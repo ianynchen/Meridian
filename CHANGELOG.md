@@ -22,12 +22,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   ingestion outbox; Portolan v0 scope and the fast-follow obligations.
 - `docs/decisions/DEC-0006` — Meridian builds the MVP UI; module UIs deferred
   with the constraints that keep them cheap.
-- `docs/decisions/DEC-0009` — a running Node presentation tier is in the MVP,
-  with three rules that deny it the ability to attest: Python authenticates
-  without trusting it, it holds no application logic or data access, and its
-  types are generated. Replaces the build-time-only position; clarifies NFR-1's
-  "never a second backend" and enlarges NFR-7 (login must mint a verifiable
-  assertion, since network trust alone no longer suffices).
+- `docs/decisions/DEC-0009` — a running Node presentation tier is in the MVP.
+  Three rules keep the attestation invariant: Python never accepts an asserted
+  actor kind (it derives kind from the credential's provenance, and agents
+  carry their own credential), the tier holds no application logic or data
+  access, and its types are generated. Replaces the build-time-only position
+  and clarifies NFR-1's "never a second backend". Rule 1 was amended the same
+  day: Node MAY own the login flow, with `meridian-router` bound to local-only
+  connections as the perimeter defence — the user-bound assertion is deferred
+  to SSO rather than required now, since with one human operator a session
+  mix-up is not a reachable failure.
 - `docs/decisions/DEC-0008` — Meridian is built with Meridian, CLI-first,
   starting from the **decision pipeline** rather than the PRD pipeline: the
   corpus (28 decision records across six repos), the system of record

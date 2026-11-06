@@ -31,22 +31,47 @@ is where that work is cheapest.
 invariant is preserved not by excluding Node but by denying it the ability to
 attest, through three rules that are checkable rather than aspirational.
 
-### Rule 1 — Python authenticates independently; Node cannot forge identity
+### Rule 1 — Node may authenticate; Python never accepts an asserted kind
 
-`meridian-router` MUST be able to authenticate every request **without trusting
-the Node tier**. The browser presents a verifiable assertion — a token signed
-by the Python tier at login for the MVP, an SSO ID token later — and
-`meridian-web` forwards it verbatim. Python validates it on every request and
-resolves identity to an `Actor` in `meridian.application.identity`, the one
-site DEC-0004 rule 6 names.
+**Amended 2026-11-06.** This rule first required a user-bound assertion Node
+could not forge. That was stricter than the threat warrants for a
+single-operator MVP, and it is replaced by the narrower requirement below.
 
-Explicitly forbidden: any header asserting a user id that Python accepts
-because Node sent it. If Python's only evidence of identity is "the front end
-said so", then the front end is an actor factory and Binnacle's central
-guarantee is gone.
+`meridian-web` MAY own the authentication flow and mint an internal token for
+`meridian-router`. Two properties must hold:
 
-The property this preserves: a compromised or merely buggy Node tier can
-**drop or garble** a request; it can never **elevate** one.
+1. **The token's human-ness is derived, never asserted.** A token may stand for
+   a human only because a human authentication event produced it. Python
+   derives the `Actor`'s kind from the token's provenance; it MUST NOT read a
+   `kind` (or user id) that the caller supplied. A service token meaning "trust
+   me, this is a human" is forbidden; a token that could only exist because a
+   human logged in is fine, whoever minted it.
+2. **Agent traffic never travels on a human credential.** Agents authenticate
+   with their own credential and resolve to `agent:<id>`. No server-side call
+   made while rendering may carry the operator's credential into work the
+   operator did not request.
+
+Resolution still happens in exactly one place,
+`meridian.application.identity` (DEC-0004 rule 6). Deployment additionally
+binds `meridian-router` to deny external connections, so the Node tier is the
+only ingress — defence in depth against the perimeter threat, which is a
+different threat from this rule's.
+
+**The threat this addresses** is not an external attacker; it is custody of the
+claim "a human did this." Binnacle's audit trail is valuable because it cannot
+lie, and a false entry is undetectable precisely because it is internally
+consistent. Network isolation does not help, because both realistic causes —
+a session defect and agent traffic on a human credential — are inside the
+perimeter.
+
+**What makes it testable:** a request on the agent path cannot produce a human
+`Actor` regardless of what it claims. That is an architecture test, not a
+convention.
+
+**Why this is proportionate.** With one human operator a session mix-up is not
+a reachable failure, so the residual risk is small and the stricter design
+bought little. What survives is the part that is cheap and load-bearing:
+Python deriving kind rather than believing it.
 
 ### Rule 2 — Node holds no application logic and no data access
 
@@ -99,6 +124,11 @@ from the OpenAPI document the Python tier emits.
 - **A reverse proxy terminating identity and both tiers trusting it** —
   deferred: it works, and it is the natural shape if a third surface appears,
   but it adds a component for no MVP gain while Rule 1 holds.
+- **A user-bound assertion Python validates, Node merely forwarding** — the
+  rule as first written, now **deferred rather than rejected**. It is the
+  natural shape once SSO arrives, since validating an IdP's ID token needs no
+  key management of Meridian's own, and it is strictly stronger. It is not
+  required while there is one human operator.
 - **Node as a presentation tier that cannot attest** — **chosen.**
 
 ## Consequences
@@ -111,8 +141,10 @@ from the OpenAPI document the Python tier emits.
   type-checks and tests it from the start.
 - Two processes to run and supervise locally; a process manager enters the
   runbook.
-- Login must mint a verifiable assertion in the MVP, which slightly enlarges
-  NFR-7's identity work — it can no longer be satisfied by network trust alone.
+- Login may be owned by the Node tier; NFR-7's identity work is not enlarged
+  beyond deriving kind from provenance and giving agents their own credential.
+- Deployment binds `meridian-router` to local-only connections, so the Node
+  tier is the sole ingress.
 - A `meridian-web` dependency audit joins the architecture tests: no database
   driver, no direct module import.
 

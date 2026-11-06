@@ -503,13 +503,18 @@ gate, so a failure names its toolchain.
 ([DEC-0009](decisions/DEC-0009-node-tier-in-mvp.md)), not a build step. Three
 rules keep the attestation invariant that NFR-7 and DEC-0004 rule 6 establish:
 
-1. **Python authenticates without trusting Node.** The browser presents a
-   verifiable assertion — a token signed by the Python tier at login for the
-   MVP, an SSO ID token later — which `meridian-web` forwards verbatim.
-   `meridian-router` validates it on every request and resolves it to an
-   `Actor` in `meridian.application.identity`. A header asserting a user id,
-   trusted because the front end sent it, is forbidden: a buggy or compromised
-   Node tier must be able to drop a request, never to elevate one.
+1. **Node may authenticate; Python never accepts an asserted kind.** The Node
+   tier may own the login flow and mint an internal token. Python derives the
+   `Actor`'s kind from that token's *provenance* — a token stands for a human
+   only because a human authentication event produced it — and never reads a
+   caller-supplied `kind` or user id. Agents authenticate with their own
+   credential and resolve to `agent:<id>`; no server-side render may carry the
+   operator's credential into work the operator did not request. Deployment
+   binds `meridian-router` to local-only connections so the Node tier is the
+   sole ingress. The threat here is custody of "a human did this", not an
+   external attacker: a false audit entry is undetectable because it is
+   internally consistent, and both realistic causes — a session defect, agent
+   traffic on a human credential — sit inside the perimeter.
 2. **Node holds no application logic and no data access.** No gate logic, no
    lint logic, no document mutation, no database driver in its `package.json`,
    no embedded module. Its only backend dependency is the generated OpenAPI
