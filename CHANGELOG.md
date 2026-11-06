@@ -62,6 +62,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   collaborative editing recorded as deliberate MVP deferrals.
 - `docs/REQUIREMENTS.md` OQ-2 — resolved: GitHub Issues first, as a native
   adapter behind FR-4.1d's port.
+- `docs/REQUIREMENTS.md` FR-1.10 — PRD template gains a **Grouping &
+  Sequencing** section (must-ship-together and ordering constraints), and
+  Terminology is stated as one-name-per-concept; both are decomposition inputs
+  that previously had no home.
+- `docs/REQUIREMENTS.md` FR-1.13/1.14c/1.14d — corrected: the PRD's claimable
+  unit is a **goal**, not a numbered requirement. `REQ-` ids are minted in the
+  FRD (FR-1.11), so the coverage lint reads "every PRD goal is claimed by a
+  feature node" and the PRD states outcomes rather than requirements of its own.
 - `docs/REQUIREMENTS.md` FR-1.2 — FRD flatness stated explicitly; FR-1.11's
   vestigial nested-feature "parent/child split test" replaced by FR-1.14a's
   decidable test. The two had contradicted each other.
