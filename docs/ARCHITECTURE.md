@@ -147,7 +147,10 @@ driver and no module. The **architectural test framework is import-linter**
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 
 A second architecture test asserts the **schema boundary** (DEC-0004 rule 1):
-no SQL text in the repository references two of the three schemas.
+no SQL text in the repository references two of the three schemas. A third
+audits `meridian-web`'s dependencies (DEC-0009 rule 2): no database driver, no
+embedded module, and — per DEC-0006 — `meridian-ui` declares no router or
+app-shell dependency and never depends on `meridian-web`.
 
 ---
 
@@ -482,7 +485,8 @@ meridian/
     meridian-cli/           # py   the MVP surface (DEC-0008); an adapter, not a
                             #      second implementation
     meridian-ui/            # ts   React component library (Vite lib build)
-    meridian-web/           # ts   the application shell that consumes it
+    meridian-web/           # ts   the application shell; a RUNNING tier in the
+                            #      MVP (DEC-0009), with no application logic
 ```
 
 Each package owns its own tool configuration — Python packages a `pyproject.toml`
@@ -493,20 +497,31 @@ config for Python members, `pnpm --filter <pkg> lint|typecheck|test|build` for T
 members. CI splits into a **python** job and a **web** job behind one required
 gate, so a failure names its toolchain.
 
-### Node is a build-time dependency, not a runtime tier (MVP)
+### The Node tier runs, and cannot attest
 
-`meridian-web` builds to static assets that `meridian-router` serves. There is no
-Node process in the running system.
+`meridian-web` is a running presentation tier in the MVP
+([DEC-0009](decisions/DEC-0009-node-tier-in-mvp.md)), not a build step. Three
+rules keep the attestation invariant that NFR-7 and DEC-0004 rule 6 establish:
 
-This is an attestation decision, not a preference. NFR-7 and DEC-0004 rule 6 put
-the construction of the attesting `Actor` in exactly one place, and a Node tier
-holding the session between the browser and the Python application becomes a
-second place that *could* mint one — the single invariant Binnacle cannot defend
-for itself. One process also means one deployment and one pool.
+1. **Python authenticates without trusting Node.** The browser presents a
+   verifiable assertion — a token signed by the Python tier at login for the
+   MVP, an SSO ID token later — which `meridian-web` forwards verbatim.
+   `meridian-router` validates it on every request and resolves it to an
+   `Actor` in `meridian.application.identity`. A header asserting a user id,
+   trusted because the front end sent it, is forbidden: a buggy or compromised
+   Node tier must be able to drop a request, never to elevate one.
+2. **Node holds no application logic and no data access.** No gate logic, no
+   lint logic, no document mutation, no database driver in its `package.json`,
+   no embedded module. Its only backend dependency is the generated OpenAPI
+   client. Server-side *rendering* is permitted; server-side *data access* is
+   not. Note the tension this creates with idiomatic server components and
+   server actions, which fetch data directly — following a framework tutorial
+   will violate this rule.
+3. **Types are generated, never mirrored** (below).
 
-Should SSR later be required, the rule survives the change: **the Node tier
-forwards an opaque authenticated identity and never constructs an `Actor`**;
-resolution stays in `meridian.application.identity`.
+NFR-1's "never a second backend" is clarified by rule 2 rather than
+contradicted: this tier is not a backend precisely because it has neither
+application logic nor data access. One that acquired either would be.
 
 ### Two cross-language rules
 

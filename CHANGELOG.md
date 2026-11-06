@@ -22,6 +22,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   ingestion outbox; Portolan v0 scope and the fast-follow obligations.
 - `docs/decisions/DEC-0006` — Meridian builds the MVP UI; module UIs deferred
   with the constraints that keep them cheap.
+- `docs/decisions/DEC-0009` — a running Node presentation tier is in the MVP,
+  with three rules that deny it the ability to attest: Python authenticates
+  without trusting it, it holds no application logic or data access, and its
+  types are generated. Replaces the build-time-only position; clarifies NFR-1's
+  "never a second backend" and enlarges NFR-7 (login must mint a verifiable
+  assertion, since network trust alone no longer suffices).
 - `docs/decisions/DEC-0008` — Meridian is built with Meridian, CLI-first,
   starting from the **decision pipeline** rather than the PRD pipeline: the
   corpus (28 decision records across six repos), the system of record

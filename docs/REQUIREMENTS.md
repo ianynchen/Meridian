@@ -460,7 +460,10 @@ every transition that matters.
   collaborative-editing approach is decided by a spike (OQ-1) before any
   collaboration code is written; if the Yjs path wins, the server side targets
   pycrdt, with one contained Node sidecar as fallback — never a second
-  backend.
+  backend. **A running Node presentation tier is in the MVP**
+  ([DEC-0009](decisions/DEC-0009-node-tier-in-mvp.md)) and is not that second
+  backend: it carries no application logic and no data access, and it cannot
+  attest identity. A Node tier that acquired any of the three would be.
 - **NFR-2** Editor stack: BlockNote (MPL 2.0) + Mantine. No AGPL dependencies
   in the product (Docmost evaluated and rejected: AGPL, EE-gated API, untyped
   page model).
@@ -492,7 +495,10 @@ every transition that matters.
   Portolan requires a curator — so Meridian MUST authenticate the operator and
   construct the attesting `Actor` in exactly one place (DEC-0004 rule 6).
   Transport trust is a Tailscale-restricted network first; SSO later, and not
-  Google (the operator works from China).
+  Google (the operator works from China). Because a Node tier sits in front
+  (DEC-0009), network trust alone is **not** sufficient: login MUST mint a
+  verifiable assertion that `meridian-router` validates itself, so identity
+  never rests on what the front end claims.
 
 ## 5. Out of scope / deferred (decisions, not gaps)
 
