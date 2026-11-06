@@ -126,7 +126,11 @@ every transition that matters.
   one-line why — the two tags have opposite architectural consequences;
   Product Description; Product-wide NFRs (`NFR-[PREFIX]-NNN`, measurable
   targets); Constraints & Assumptions (imposed facts, distinct from NFRs);
-  Terminology; Open Questions (each tagged ARCH-DETERMINING or DEFERRABLE).
+  **Grouping & Sequencing** (which outcomes must ship together, and which are
+  meaningless before others — decomposition inputs that otherwise survive only
+  in transcripts, FR-1.14d); Terminology (one name per concept — synonyms are
+  the main cause of overlapping proposed features); Open Questions (each
+  tagged ARCH-DETERMINING or DEFERRABLE).
 - **FR-1.11** FRD template sections: Feature Summary + parent PRD link
   (**the FRD test, FR-1.14a**: a capability with its own acceptance criteria
   and its own blueprint — anything lacking both belongs in the PRD or in
@@ -176,9 +180,10 @@ every transition that matters.
   named, exactly as block ids do under FR-1.4 — otherwise a split orphans the
   blueprint and the ACs that referenced it.
 - **FR-1.14d Extraction inputs.** The **material** being decomposed is one
-  **ratified** PRD revision — its requirements, goals, non-goals *with their
-  NEVER / NOT-YET tags* (the tags have opposite consequences for where a seam
-  belongs, FR-1.10), constraints and assumptions, personas and terminology.
+  **ratified** PRD revision — its goals and success metrics, non-goals *with
+  their NEVER / NOT-YET tags* (the tags have opposite consequences for where a seam
+  belongs, FR-1.10), constraints and assumptions, grouping and sequencing,
+  personas and terminology.
   Everything else is **grounding**, each optional and gap-aware exactly as
   FR-2.1 requires:
   - **Sextant's ACTUAL architecture**, at entity level — so a proposed feature
@@ -206,15 +211,18 @@ every transition that matters.
   pattern, applied one layer up.
 - **FR-1.14c** FRD→PRD provenance MUST be durable, so two lints become
   possible and are required (FR-1.13): every feature node names the PRD
-  passages it derives from, and **every PRD requirement is claimed by at least
-  one feature node** — the symmetric partner, one layer up, of FR-4.1b's
-  AC coverage and FR-4.1c's delta coverage. An unclaimed PRD requirement fails
-  feature extraction as a decomposition gap.
+  passages it derives from, and **every PRD goal is claimed by at least one
+  feature node** — the symmetric partner, one layer up, of FR-4.1b's AC
+  coverage and FR-4.1c's delta coverage. An unclaimed goal fails feature
+  extraction as a decomposition gap. The claimable unit is the **goal**, not a
+  numbered requirement: `REQ-[PREFIX]-NNN` ids are minted in the FRD
+  (FR-1.11), so a PRD states outcomes the features must deliver and never
+  requirements of its own.
 - **FR-1.13** Further deterministic lints: every REQ has at least one AC;
   every AC is when/shall-parseable and belongs to a REQ; every FRD satisfies
   FR-1.14a (has at least one AC, and a blueprint realizes it before its work
-  orders are planned); every PRD requirement is claimed by a feature node
-  (FR-1.14c); every non-goal carries a tag; every NFR states a measurable target; every open question
+  orders are planned); every PRD goal is claimed by a feature node (FR-1.14c);
+  every PRD goal carries a measurable success condition (FR-1.10); every non-goal carries a tag; every NFR states a measurable target; every open question
   carries a class; PRDs and FRDs contain no code references (FR-3.7).
 
 ### 3.2 Grounding and validation
