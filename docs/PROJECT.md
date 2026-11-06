@@ -6,7 +6,10 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 |---|---|---|
 | Requirements seed | docs/REQUIREMENTS.md | delivered (2026-09-03, seed; amended 2026-11-06 for portal scope, outbox, IssueTracker port, identity) |
 | Decision records DEC-0001/0002 | docs/decisions/ | delivered (2026-09-03) |
-| Decision records DEC-0003/0004/0005/0006 | docs/decisions/ | delivered (2026-11-06) — custody, embedded topology, MVP sequencing, UI ownership |
+| Decision records DEC-0003..0008 | docs/decisions/ | delivered (2026-11-06) — custody, embedded topology, MVP sequencing, UI ownership, FRD boundary, bootstrap |
+| Step 1 — decision pipeline (front-matter, lints, Binnacle ingest) | DEC-0008 | planned — first code |
+| Step 2 — document-model declaration + generated templates/lints/prompts | FR-1.16 | planned |
+| Meridian CLI | §5 (un-deferred), DEC-0008 | planned — the MVP surface |
 | ARCHITECTURE.md (MVP spine) | GUIDELINES §5 | delivered (2026-11-06) — principles, C4 L1/L2, `meridian` schema, interactions, stack, extension points |
 | Collaborative-editing spike (OT vs Yjs; Google Docs & Docmost survey) | OQ-1 | planned |
 | Delta schema (from Sextant export) | FR-3.1–3.3, OQ-3 | in-progress — Sextant-side requirements drafted (sextant/docs/meridian-integration.md) |
@@ -19,4 +22,4 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 | Binnacle integration (record + read) | FR-2.5–2.7 | planned |
 | Work orders → tickets (IssueTracker port, GitHub adapter) | FR-4.1–4.3, FR-4.1d | planned |
 | Waypoint Sextant-diff node | DEC-0002 | planned — owned by waypoint repo |
-| Meridian CLI · workflow generality · multi-tenancy | §5 | deferred |
+| Workflow generality · multi-tenancy | §5 | deferred |

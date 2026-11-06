@@ -22,6 +22,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   ingestion outbox; Portolan v0 scope and the fast-follow obligations.
 - `docs/decisions/DEC-0006` — Meridian builds the MVP UI; module UIs deferred
   with the constraints that keep them cheap.
+- `docs/decisions/DEC-0008` — Meridian is built with Meridian, CLI-first,
+  starting from the **decision pipeline** rather than the PRD pipeline: the
+  corpus (28 decision records across six repos), the system of record
+  (Binnacle) and the gate (PR review) all already exist. Un-defers the CLI as
+  an adapter, declares the document model single-sourced, and records the
+  accepted risks.
+- `docs/REQUIREMENTS.md` — FR-1.3a (checks run over data, never parsed prose),
+  FR-1.3b (acceptance criteria typed by shape: behavioural, threshold,
+  invariant), FR-1.15 (no agent output surfaced before passing its own
+  deterministic checks), FR-1.16 (one declaration for the document model, with
+  templates, lints and agent instructions generated from it).
 - `docs/decisions/DEC-0007` — the FRD boundary is own-acceptance-criteria and
   own-blueprint, not specificity; FRDs stay flat (a deliberate divergence from
   8090's nested Feature Requirements) and are **extracted, not authored**.
@@ -82,6 +93,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   unit is a **goal**, not a numbered requirement. `REQ-` ids are minted in the
   FRD (FR-1.11), so the coverage lint reads "every PRD goal is claimed by a
   feature node" and the PRD states outcomes rather than requirements of its own.
+- `docs/REQUIREMENTS.md` §5 — the Meridian CLI is **un-deferred** and becomes
+  the MVP surface, as an adapter over the application layer (DEC-0008).
 - `docs/REQUIREMENTS.md` FR-1.2 — FRD flatness stated explicitly; FR-1.11's
   vestigial nested-feature "parent/child split test" replaced by FR-1.14a's
   decidable test. The two had contradicted each other.

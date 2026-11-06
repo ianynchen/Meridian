@@ -98,6 +98,17 @@ every transition that matters.
   The structured part is written only by the system in response to explicit
   operations, is schema-validated at submission, and is the only surface gates
   read.
+- **FR-1.3a** Deterministic checks MUST operate on the structured part as
+  **data**, never by parsing prose. A requirement's `statement` and a
+  criterion's clause text are payload nothing inspects; what is checked is
+  field presence, id arithmetic, list cardinality and reference resolution
+  (DEC-0008).
+- **FR-1.3b** Acceptance criteria are **typed by shape**, each shape declaring
+  its own fields, so no single grammar is forced on every criterion:
+  `behavioural` (given / when / then), `threshold` (metric / operator / value
+  / conditions), `invariant` (always). A shape's fields MUST all be present and
+  non-empty; the lint checks presence, not meaning. New shapes are a
+  governance act, like document types (FR-1.1).
 - **FR-1.4** Every commentable block MUST carry one durable, opaque, globally
   unique block id that survives edit, move, split (one survivor keeps the id),
   merge, and round-trips; copy/paste mints new ids.
@@ -260,6 +271,24 @@ every transition that matters.
   - every `#mention` in a Dependencies & Affected Components section is
     syntactically resolvable (resolution itself needs Portolan, FR-5.7);
   - PRDs and FRDs contain no code references (FR-3.7).
+
+- **FR-1.15 No unvalidated agent output.** An agent proposal MUST NOT be
+  persisted or surfaced to a human before passing every deterministic check
+  that applies to it. Generation is constrained at the boundary (structured
+  output against the schema, so a malformed proposal is rejected before it is
+  written), and proposals are validated and repaired inside the operation that
+  produced them — at most three attempts, after which the failure is surfaced
+  with its reason rather than the proposal. A human seeing "the agent's
+  suggestion violates the agent's own lint" is a harness defect, not an
+  accepted cost (DEC-0008).
+- **FR-1.16 One declaration for the document model.** Document types, their
+  sections and roles, id patterns, allowed parent relationships and criterion
+  shapes MUST be declared in **one** artifact, from which the templates
+  (FR-1.9–1.11a), the deterministic lints (FR-1.13) and the **agent
+  instructions** are generated. The linter and the agent therefore cannot
+  disagree about format: they read one source. Prose restating a declared rule
+  is a defect — every contradiction found in this document so far existed
+  because one rule had two homes.
 
 ### 3.2 Grounding and validation
 
@@ -475,7 +504,10 @@ every transition that matters.
 - **Collaborative real-time editing (FR-6.1) in the MVP** — authoring through
   files and the API first; capacity preserved by NFR-6's seams, and the
   OQ-1 spike runs before any collaboration code.
-- A Meridian CLI.
+- ~~A Meridian CLI~~ — **un-deferred 2026-11-06**
+  ([DEC-0008](decisions/DEC-0008-bootstrap-and-cli.md)): the CLI is the MVP
+  surface, as an adapter over the same application layer as the router. The UI
+  follows it.
 - Conversational decision capture — Binnacle's domain.
 - Meridian absorbing execution supervision — trigger recorded in
   [DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md).
