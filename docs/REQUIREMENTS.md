@@ -89,11 +89,26 @@ every transition that matters.
   closed; new types are a governance act.
 - **FR-1.2** Parenting MUST be type-constrained: an FRD's parent is a PRD; a
   work order's parent is a blueprint. A blueprint MUST declare which FRD(s) it
-  realizes.
+  realizes. **FRDs are flat** — an FRD's parent is never another FRD
+  ([DEC-0007](decisions/DEC-0007-frd-boundary-and-extraction.md)). 8090's
+  Feature Requirements nest; Meridian deliberately does not, because nesting
+  plus the one-blueprint-per-feature binding multiplies the cases a gate must
+  reason about for no MVP gain. Hierarchy is a later, additive change.
 - **FR-1.3** Every document MUST carry a narrative part and a structured part.
   The structured part is written only by the system in response to explicit
   operations, is schema-validated at submission, and is the only surface gates
   read.
+- **FR-1.3a** Deterministic checks MUST operate on the structured part as
+  **data**, never by parsing prose. A requirement's `statement` and a
+  criterion's clause text are payload nothing inspects; what is checked is
+  field presence, id arithmetic, list cardinality and reference resolution
+  (DEC-0008).
+- **FR-1.3b** Acceptance criteria are **typed by shape**, each shape declaring
+  its own fields, so no single grammar is forced on every criterion:
+  `behavioural` (given / when / then), `threshold` (metric / operator / value
+  / conditions), `invariant` (always). A shape's fields MUST all be present and
+  non-empty; the lint checks presence, not meaning. New shapes are a
+  governance act, like document types (FR-1.1).
 - **FR-1.4** Every commentable block MUST carry one durable, opaque, globally
   unique block id that survives edit, move, split (one survivor keeps the id),
   merge, and round-trips; copy/paste mints new ids.
@@ -114,23 +129,55 @@ every transition that matters.
   ids without a later migration; markers are not a live file-sync mechanism.
 - **FR-1.9** Each document type MUST have a template with a fixed outline and
   writing conventions (requirement IDs `REQ-[PREFIX]-NNN`, acceptance criteria
-  in when/shall form, a terminology section). Convention conformance MUST be
-  checked by deterministic lint, separate from and prior to model review.
-- **FR-1.10** PRD template sections: Business Problem; Current State (grounded
-  in Portolan/Sextant facts, cited); Personas; Goals & Success Metrics (each
-  goal measurable); **Non-Goals, each tagged NEVER or NOT-YET** with a
-  one-line why — the two tags have opposite architectural consequences;
-  Product Description; Product-wide NFRs (`NFR-[PREFIX]-NNN`, measurable
-  targets); Constraints & Assumptions (imposed facts, distinct from NFRs);
-  Terminology; Open Questions (each tagged ARCH-DETERMINING or DEFERRABLE).
-- **FR-1.11** FRD template sections: Feature Summary + parent PRD link
-  (parent/child split test: the parent delivers value alone; the child
-  extends it and is meaningless without it); User Stories (specific role,
-  stated outcome); Functional Requirements (`REQ-[PREFIX]-NNN`); Acceptance
-  Criteria (`AC-[PREFIX]-NNN.N`, when/shall); Feature-specific NFRs
-  (see FR-1.12); Dependencies & Affected Components (mentions resolving to
-  Portolan entities — the input to cross-project conflict detection);
-  Terminology (non-obvious, feature-specific terms only); Open Questions.
+  in when/shall form, and the sections its type's table in FR-1.10/FR-1.11/
+  FR-1.11a names — terminology among them for the PRD only). Convention
+  conformance MUST be checked by deterministic lint, separate from and prior
+  to model review.
+- **FR-1.10 PRD template.** Eleven sections. The **Role** column is normative:
+  *material* is what feature extraction decomposes, *input* is consumed by a
+  named mechanism, *context* is for human judgement and model grounding, and
+  *gate* blocks a transition.
+
+  | Section | What goes in it | Role | Consumed by |
+  |---|---|---|---|
+  | Business Problem | why this product exists; the cost of not building it | context | humans; model review |
+  | Current State | what exists today, cited from Sextant ACTUAL facts (and Portolan once present) | context | extraction, to tell a new capability from an extension of an existing one |
+  | Product Description | what the thing *is* and how someone encounters it — three to five sentences, not prose | context | extraction, as a hint at the product's natural surfaces |
+  | Personas | the named roles, few | **material** | extraction: same role and same moment is a separability signal |
+  | Goals & Success Metrics | outcome-shaped goals, each with a measurable success condition | **material** | extraction (each goal is claimed by a feature, FR-1.14c); FRD user stories |
+  | Non-Goals | each tagged **NEVER** or **NOT-YET** with a one-line why | **material** | extraction: NOT-YET means leave a seam, NEVER means do not — opposite consequences |
+  | Product-wide NFRs | `NFR-[PREFIX]-NNN`, measurable targets | input | every FRD inherits them by reference (FR-1.12); blueprint NFR conformance |
+  | Constraints & Assumptions | facts imposed on the product, distinct from NFR targets; assumptions that would invalidate features if false | **material** | extraction (a constraint can move a boundary); blueprint |
+  | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
+  | Terminology | one name per concept, plus the near-synonyms that are deliberately *not* the same thing | **material** | extraction: synonyms are the main cause of overlapping proposed features |
+  | Open Questions | each tagged **ARCH-DETERMINING** or **DEFERRABLE** | gate | an open ARCH-DETERMINING question blocks confident decomposition; extraction MUST flag rather than guess |
+
+  A PRD may be thin: Current State is largely generated, non-goals and open
+  questions are one-liners, Terminology is a table. The effortful sections are
+  Goals and Constraints.
+- **FR-1.11 FRD template.** Ten sections. The core is indeed Functional
+  Requirements with their Acceptance Criteria — those are what a blueprint
+  realizes and what a work order cites — but six more sections do work no
+  other document can do. The **Part** column binds to FR-1.3: *structured* is
+  schema-validated and the only thing gates read; *narrative* is for humans
+  and for model grounding.
+
+  | Section | What goes in it | Part | Consumed by |
+  |---|---|---|---|
+  | Feature Summary | what this capability is, and the **FRD test** (FR-1.14a): own acceptance criteria and own blueprint | narrative | humans; model review |
+  | Goals Claimed | the PRD goals this feature delivers, by reference | structured | FR-1.14c's coverage lint — the claim must be recorded, not inferred |
+  | Parent PRD link | the PRD, and the feature node this FRD was instantiated from | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
+  | User Stories | few, motivational: role, outcome, and the *so that* | narrative | humans judging whether the REQs are the right ones; agents resolving ambiguity |
+  | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each | structured | the blueprint REALIZES them; delta entries cite them in `driven_by` |
+  | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, when/shall, each belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |
+  | Feature-specific NFRs | only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | blueprint NFR conformance |
+  | Dependencies & Affected Components | `#mentions` resolving to entities | structured | cross-project conflict detection — two in-flight features touching one service |
+  | Out of Scope | what this feature deliberately leaves to a sibling FRD, named | structured | stops duplicated design across siblings; FRDs are flat, so there is no parent to disambiguate them (DEC-0007) |
+  | Open Questions | tagged as in the PRD | gate | an open ARCH-DETERMINING question blocks blueprint design |
+
+  Terminology is **not** an FRD section: one name per concept belongs in the
+  PRD (FR-1.10). A genuinely feature-local term is a signal the feature is
+  carrying product-level vocabulary and the PRD should absorb it.
 - **FR-1.11a** Blueprint template sections: Design Summary (with REALIZES
   links to the REQ-IDs it realizes); **Current Architecture — composition**
   (the existing entities this design builds on, as `#mentions` citing ACTUAL
@@ -149,10 +196,99 @@ every transition that matters.
   per-product requirement at all: it is recorded and promoted in **Binnacle**
   (policy is in its charter) and surfaces at validation like any other
   promoted decision.
-- **FR-1.13** Further deterministic lints: every REQ has at least one AC;
-  every AC is when/shall-parseable and belongs to a REQ; every non-goal
-  carries a tag; every NFR states a measurable target; every open question
-  carries a class; PRDs and FRDs contain no code references (FR-3.7).
+- **FR-1.14 Features are extracted, not authored.** An FRD MUST NOT be
+  creatable from a blank template. Its existence requires a **feature node**:
+  the agent proposes a decomposition of the PRD into candidate features, each
+  carrying the PRD passages that justify it, and a human accepts, rejects,
+  splits, merges or renames them. An accepted node instantiates its FRD from
+  the template, pre-populated with that provenance. The human's gate is on the
+  **decomposition**, not on prose. This makes a mixed FRD — one describing two
+  capabilities, or restating product-wide context — *impossible* rather than
+  detectable: there is no path that creates one. (8090's Feature Extraction,
+  `docs/software_factory_analysis.md` §1.3.)
+- **FR-1.14a** The FRD test, applied by extraction and by the lint in FR-1.13:
+  a feature is a capability with **its own acceptance criteria and its own
+  blueprint**. Specificity is not the test — it is a slider and settles
+  nothing.
+- **FR-1.14b** Every structural change to the feature set (create, split,
+  merge, rename, reorder) MUST be human-confirmed and MUST record how identity
+  was disposed: a split names which child keeps the original node id and how
+  the parent's ACs and REQs are divided; a merge names the surviving id. A
+  feature node's id MUST survive restructuring wherever one survivor can be
+  named, exactly as block ids do under FR-1.4 — otherwise a split orphans the
+  blueprint and the ACs that referenced it.
+- **FR-1.14d Extraction inputs.** The **material** being decomposed is one
+  **ratified** PRD revision — its goals and success metrics, non-goals *with
+  their NEVER / NOT-YET tags* (the tags have opposite consequences for where a seam
+  belongs, FR-1.10), constraints and assumptions, grouping and sequencing,
+  personas and terminology.
+  Everything else is **grounding**, each optional and gap-aware exactly as
+  FR-2.1 requires:
+  - **Sextant's ACTUAL architecture**, at entity level — so a proposed feature
+    boundary respects the seams the system actually has. Absent, extraction
+    MUST report that it decomposed without knowledge of the current system.
+  - **Binnacle's current decisions and policy** — so boundaries respect
+    standing rules, and so standing policy is never proposed *as* a feature
+    (FR-1.12 puts org-wide quality policy in Binnacle, not in a document).
+  - **The artifacts the PRD was drafted from** (notes, transcripts, mocks) —
+    the PRD is a compression of them, and a co-shipping or grouping constraint
+    stated in a transcript is often lost in the narrative.
+  - **Portolan**, from the fast follow — existing features and entities across
+    projects, for collision detection.
+- **FR-1.14e Altitude discipline.** Extraction MUST NOT read raw code or file
+  paths. Its view of the system is Sextant's architecture model, because the
+  altitude of the input determines the altitude of the output: fed file paths,
+  extraction proposes file-shaped features, and FR-3.7 forbids an FRD that
+  references code. 8090 indexes the codebase as a flat artifact pool; Meridian
+  deliberately substitutes a structured model for it.
+- **FR-1.14f Extraction runs against a ratified revision**, and `derived_from`
+  pins that revision's block ids. Extracting from a draft would anchor durable
+  feature ids to moving text, invalidating provenance on every save. A later
+  PRD amendment MUST raise advisory review items on the affected feature nodes
+  rather than silently invalidating their provenance — the FR-5.3 stale-fact
+  pattern, applied one layer up.
+- **FR-1.14c** FRD→PRD provenance MUST be durable, so two lints become
+  possible and are required (FR-1.13): every feature node names the PRD
+  passages it derives from, and **every PRD goal is claimed by at least one
+  feature node** — the symmetric partner, one layer up, of FR-4.1b's AC
+  coverage and FR-4.1c's delta coverage. An unclaimed goal fails feature
+  extraction as a decomposition gap. The claimable unit is the **goal**, not a
+  numbered requirement: `REQ-[PREFIX]-NNN` ids are minted in the FRD
+  (FR-1.11), so a PRD states outcomes the features must deliver and never
+  requirements of its own.
+- **FR-1.13** Further deterministic lints, each over the structured part:
+  - every REQ has at least one AC, and every AC is when/shall-parseable and
+    belongs to a REQ;
+  - every FRD satisfies FR-1.14a — at least one AC, and a blueprint realizes
+    it before its work orders are planned;
+  - **goal coverage, both directions**: every PRD goal is claimed by at least
+    one feature node (FR-1.14c), and every FRD names at least one claimed goal
+    — a feature claiming nothing is either a goal the PRD failed to state or a
+    feature that should not exist;
+  - every PRD goal carries a measurable success condition, every non-goal
+    carries a NEVER/NOT-YET tag, every NFR states a measurable target, and
+    every open question carries a class;
+  - every `#mention` in a Dependencies & Affected Components section is
+    syntactically resolvable (resolution itself needs Portolan, FR-5.7);
+  - PRDs and FRDs contain no code references (FR-3.7).
+
+- **FR-1.15 No unvalidated agent output.** An agent proposal MUST NOT be
+  persisted or surfaced to a human before passing every deterministic check
+  that applies to it. Generation is constrained at the boundary (structured
+  output against the schema, so a malformed proposal is rejected before it is
+  written), and proposals are validated and repaired inside the operation that
+  produced them — at most three attempts, after which the failure is surfaced
+  with its reason rather than the proposal. A human seeing "the agent's
+  suggestion violates the agent's own lint" is a harness defect, not an
+  accepted cost (DEC-0008).
+- **FR-1.16 One declaration for the document model.** Document types, their
+  sections and roles, id patterns, allowed parent relationships and criterion
+  shapes MUST be declared in **one** artifact, from which the templates
+  (FR-1.9–1.11a), the deterministic lints (FR-1.13) and the **agent
+  instructions** are generated. The linter and the agent therefore cannot
+  disagree about format: they read one source. Prose restating a declared rule
+  is a defect — every contradiction found in this document so far existed
+  because one rule had two homes.
 
 ### 3.2 Grounding and validation
 
@@ -324,7 +460,10 @@ every transition that matters.
   collaborative-editing approach is decided by a spike (OQ-1) before any
   collaboration code is written; if the Yjs path wins, the server side targets
   pycrdt, with one contained Node sidecar as fallback — never a second
-  backend.
+  backend. **A running Node presentation tier is in the MVP**
+  ([DEC-0009](decisions/DEC-0009-node-tier-in-mvp.md)) and is not that second
+  backend: it carries no application logic and no data access, and it cannot
+  attest identity. A Node tier that acquired any of the three would be.
 - **NFR-2** Editor stack: BlockNote (MPL 2.0) + Mantine. No AGPL dependencies
   in the product (Docmost evaluated and rejected: AGPL, EE-gated API, untyped
   page model).
@@ -356,7 +495,13 @@ every transition that matters.
   Portolan requires a curator — so Meridian MUST authenticate the operator and
   construct the attesting `Actor` in exactly one place (DEC-0004 rule 6).
   Transport trust is a Tailscale-restricted network first; SSO later, and not
-  Google (the operator works from China).
+  Google (the operator works from China). The Node tier (DEC-0009) MAY own the
+  login flow, and `meridian-router` is bound to local-only connections so that
+  tier is the sole ingress. Two properties are nonetheless required:
+  `meridian-router` MUST derive an actor's **kind** from its credential's
+  provenance rather than from anything the caller asserts, and agent traffic
+  MUST carry its own credential rather than a human's. An architecture test
+  asserts that a request on the agent path cannot produce a human `Actor`.
 
 ## 5. Out of scope / deferred (decisions, not gaps)
 
@@ -368,7 +513,10 @@ every transition that matters.
 - **Collaborative real-time editing (FR-6.1) in the MVP** — authoring through
   files and the API first; capacity preserved by NFR-6's seams, and the
   OQ-1 spike runs before any collaboration code.
-- A Meridian CLI.
+- ~~A Meridian CLI~~ — **un-deferred 2026-11-06**
+  ([DEC-0008](decisions/DEC-0008-bootstrap-and-cli.md)): the CLI is the MVP
+  surface, as an adapter over the same application layer as the router. The UI
+  follows it.
 - Conversational decision capture — Binnacle's domain.
 - Meridian absorbing execution supervision — trigger recorded in
   [DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md).

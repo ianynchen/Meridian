@@ -5,6 +5,73 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- `docs/ARCHITECTURE.md` — the MVP spine: principles P-1–P-7, C4 L1/L2 views,
+  the `meridian` schema (documents, append-only revisions, derived block index,
+  threads/findings, ratification, delta entries, work orders, ticket links,
+  mentions, outbox, gate runs), key interactions, package layout and
+  technology, extension points, and pending decisions. Names import-linter as
+  the architectural test framework per GUIDELINES §5.2.
+- `docs/decisions/DEC-0003` — Binnacle and Portolan serve different pieces; no
+  decision projection; Portolan holds the correspondence rather than Binnacle
+  holding foreign ids. Supersedes DEC-0001's projection ruling.
+- `docs/decisions/DEC-0004` — Binnacle and Portolan as embedded modules with
+  six normative boundary rules (schemas, client-only access, no shared
+  transactions, Meridian-owned pool, per-module migrations, one attestation
+  site).
+- `docs/decisions/DEC-0005` — the MVP ships without Portolan behind an
+  ingestion outbox; Portolan v0 scope and the fast-follow obligations.
+- `docs/decisions/DEC-0006` — Meridian builds the MVP UI; module UIs deferred
+  with the constraints that keep them cheap.
+- `docs/decisions/DEC-0009` — a running Node presentation tier is in the MVP.
+  Three rules keep the attestation invariant: Python never accepts an asserted
+  actor kind (it derives kind from the credential's provenance, and agents
+  carry their own credential), the tier holds no application logic or data
+  access, and its types are generated. Replaces the build-time-only position
+  and clarifies NFR-1's "never a second backend". Rule 1 was amended the same
+  day: Node MAY own the login flow, with `meridian-router` bound to local-only
+  connections as the perimeter defence — the user-bound assertion is deferred
+  to SSO rather than required now, since with one human operator a session
+  mix-up is not a reachable failure.
+- `docs/decisions/DEC-0008` — Meridian is built with Meridian, CLI-first,
+  starting from the **decision pipeline** rather than the PRD pipeline: the
+  corpus (28 decision records across six repos), the system of record
+  (Binnacle) and the gate (PR review) all already exist. Un-defers the CLI as
+  an adapter, declares the document model single-sourced, and records the
+  accepted risks.
+- `docs/REQUIREMENTS.md` — FR-1.3a (checks run over data, never parsed prose),
+  FR-1.3b (acceptance criteria typed by shape: behavioural, threshold,
+  invariant), FR-1.15 (no agent output surfaced before passing its own
+  deterministic checks), FR-1.16 (one declaration for the document model, with
+  templates, lints and agent instructions generated from it).
+- `docs/decisions/DEC-0008` — also records the temporary decision-source
+  registry with three observable exit triggers and two detectors (per-source
+  count floor; unregistered-sibling check), the cross-repository decision id
+  form `<source>:<local-id>`, and the post-ingestion authority rule (a change
+  of mind supersedes; it never edits an ingested record).
+- `docs/decisions/DEC-0007` — the FRD boundary is own-acceptance-criteria and
+  own-blueprint, not specificity; FRDs stay flat (a deliberate divergence from
+  8090's nested Feature Requirements) and are **extracted, not authored**.
+- `docs/REQUIREMENTS.md` — FR-1.14/1.14a/1.14b/1.14c: feature nodes, the FRD
+  test, identity disposition across split and merge, FRD→PRD provenance and
+  the product-level coverage lint.
+- `docs/REQUIREMENTS.md` — FR-1.14d/1.14e/1.14f: extraction's inputs (a
+  ratified PRD revision as the material; Sextant, Binnacle, source artifacts
+  and later Portolan as optional gap-aware grounding), the altitude rule
+  barring raw code and file paths, and the ratified-revision ordering rule
+  with FR-5.3-style advisory review on later PRD amendment.
+- `docs/ARCHITECTURE.md` — `feature_node` table, `document.feature_node_id`
+  required for FRDs, and §5.2a feature extraction.
+- `docs/ARCHITECTURE.md` §6 — rewritten for a **polyglot monorepo**: dual uv +
+  pnpm workspaces over one `packages/` directory following `binnacle`'s
+  precedent, per-package tool config and CHANGELOGs, `check.sh` orchestrating
+  both toolchains, split python/web CI jobs, the `meridian-cli` and
+  `meridian-web` packages, Node as a build-time-only dependency (an attestation
+  decision, not a preference), generated-not-mirrored cross-language types, and
+  DEC-0006's component-library constraint enforced by package boundary.
+- `docs/REQUIREMENTS.md` — FR-4.1d (`IssueTracker` port, MCP as one adapter),
+  FR-5.5–5.8 (ingestion outbox, ratification-time backfill, structured
+  unresolved mentions, shared embedding and as-of conventions), NFR-2a (UI
+  ownership), NFR-7 (identity on the MVP path).
 - `docs/REQUIREMENTS.md` — requirements seed for Meridian as the document
   pipeline (two streams, three grounding sources, gates, architecture delta,
   Portolan/Binnacle/Sextant/Waypoint/Tradewind integration contracts).
@@ -15,5 +82,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - `docs/PROJECT.md`, `CHANGELOG.md` scaffolding per GUIDELINES §5.
 
 ### Changed
+- `docs/REQUIREMENTS.md` §0 — Meridian framed as the portal for Binnacle and
+  Portolan, with custody explicitly unchanged and both embedded for the MVP.
+- `docs/REQUIREMENTS.md` FR-1.8 — the `mdid`-marked serialization is now the
+  storage format, not only the ratification boundary, so block identity exists
+  from the first document.
+- `docs/REQUIREMENTS.md` FR-4.2 — the MCP surface agents pull context through
+  is Meridian's, covering all three modules, not Portolan's.
+- `docs/REQUIREMENTS.md` NFR-6 — collaboration seams made normative
+  (API-only writes, identity on every mutation, no single-writer assumption).
+- `docs/REQUIREMENTS.md` §5 — Portolan grounding/ingestion and real-time
+  collaborative editing recorded as deliberate MVP deferrals.
+- `docs/REQUIREMENTS.md` OQ-2 — resolved: GitHub Issues first, as a native
+  adapter behind FR-4.1d's port.
+- `docs/REQUIREMENTS.md` FR-1.10 — PRD template rewritten as an annotated
+  table of eleven sections, each with its content, its normative **role**
+  (material for extraction / input / context / gate) and its consumer. Adds
+  **Grouping & Sequencing** (must-ship-together and ordering constraints) and
+  states Terminology as one-name-per-concept; both are decomposition inputs
+  that previously had no home.
+- `docs/REQUIREMENTS.md` FR-1.11 — FRD template rewritten as an annotated
+  table of ten sections, each marked narrative or structured per FR-1.3. Adds
+  **Goals Claimed** (the coverage lint needs the claim recorded, not inferred)
+  and **Out of Scope** (flat FRDs have no parent to disambiguate siblings).
+  Terminology is now PRD-only: a feature-local term signals the PRD should
+  absorb it.
+- `docs/REQUIREMENTS.md` FR-1.9/FR-1.13 — FR-1.9 no longer implies every
+  document type has a terminology section; FR-1.13's lints are itemised and
+  gain symmetric goal coverage (every FRD claims a goal, not only every goal
+  being claimed) plus `#mention` syntactic resolvability.
+- `docs/REQUIREMENTS.md` FR-1.13/1.14c/1.14d — corrected: the PRD's claimable
+  unit is a **goal**, not a numbered requirement. `REQ-` ids are minted in the
+  FRD (FR-1.11), so the coverage lint reads "every PRD goal is claimed by a
+  feature node" and the PRD states outcomes rather than requirements of its own.
+- `docs/REQUIREMENTS.md` §5 — the Meridian CLI is **un-deferred** and becomes
+  the MVP surface, as an adapter over the application layer (DEC-0008).
+- `docs/REQUIREMENTS.md` FR-1.2 — FRD flatness stated explicitly; FR-1.11's
+  vestigial nested-feature "parent/child split test" replaced by FR-1.14a's
+  decidable test. The two had contradicted each other.
 - `docs/software_factory_analysis.md` — naming note added (Corpus → Portolan,
   Stratum → Sextant, Limen → Meridian).

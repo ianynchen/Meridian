@@ -1,0 +1,591 @@
+# ARCHITECTURE
+
+Design decisions, technology choices, extension points and C4 views for
+Meridian. Consistent with [REQUIREMENTS.md](REQUIREMENTS.md) (GUIDELINES §5);
+where this document and an FR disagree, the FR wins.
+
+**Scope: the MVP spine.** Per
+[DEC-0005](decisions/DEC-0005-mvp-without-portolan-outbox.md) the first release
+ships without Portolan, behind an ingestion outbox. Deferred surfaces are named
+in §7 rather than designed here.
+
+---
+
+## 1. Architectural Position
+
+Meridian is the document pipeline of the product line, and the portal through
+which the product line is used. It turns product requirements into designs and
+designs into work orders, gating every transition, and it is the single UI over
+the decision record and (from the fast follow) the knowledge graph.
+
+### Principles
+
+- **P-1 — Gates are mechanical first.** Every gate runs deterministic lint,
+  then recorded checks, then a model review, then a human decision (NFR-4). A
+  model's opinion is never the deciding input, and a pass in one layer is never
+  reported as a pass in another (FR-3.6).
+- **P-2 — The structured part is the contract.** Prose is for humans; gates,
+  diffs and coverage lints read only the schema-validated structured part
+  (FR-1.3). No gate parses narrative.
+- **P-3 — Markdown with block ids is the storage format.** Normalised markdown
+  carrying `<!-- mdid:… -->` markers is both what is stored and what is hashed
+  at ratification (FR-1.8). Block identity therefore exists from the first
+  document, and the collaborative-editing decision (OQ-1) stays deferrable.
+- **P-4 — Custody is not topology.** Binnacle owns decisions and business
+  rules; Portolan owns document and entity relationships. Meridian joins them
+  and owns neither
+  ([DEC-0003](decisions/DEC-0003-separate-custody-no-projection.md)), even
+  though for the MVP both run in this process
+  ([DEC-0004](decisions/DEC-0004-embedded-modules.md)).
+- **P-5 — Meridian is the attestation point.** It authenticates the operator
+  and constructs the attesting `Actor` in exactly one place; embedded modules
+  trust it absolutely, so nothing else may build one (NFR-7, DEC-0004 rule 6).
+- **P-6 — Degrade visibly.** A missing grounding source is reported as a gap,
+  never synthesised around and never silently omitted (FR-2.1).
+- **P-7 — Meridian supervises documents, never code.** Execution supervision
+  is Waypoint's; a work order becomes a ticket and the outcome comes back
+  ([DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md), FR-4.4).
+
+### What Meridian is not
+
+Not an issue tracker (FR-4.1), not a decision store, not a knowledge graph, not
+an execution supervisor, and — for the MVP — not a real-time collaborative
+editor (§5 of REQUIREMENTS).
+
+---
+
+## 2. Context (C4 L1)
+
+```mermaid
+graph TB
+    operator["Operator (human)<br/>authors, reviews, ratifies"]
+    agents["Agents<br/>author suggestions, pull context"]
+    meridian["<b>Meridian</b><br/>document pipeline + portal<br/><i>embeds Binnacle, later Portolan</i>"]
+    pg[("PostgreSQL 18 + pgvector<br/>schemas: meridian · binnacle · portolan")]
+    tradewind["Tradewind<br/>(library) LLM + agent invocation"]
+    sextant["Sextant<br/>(library) ACTUAL architecture from code"]
+    tracker["GitHub Issues<br/>(Jira · Plane later)"]
+    waypoint["Waypoint<br/>execution supervision, local repo"]
+
+    operator -->|UI over HTTPS, Tailscale-restricted| meridian
+    agents -->|MCP + REST| meridian
+    meridian --> pg
+    meridian -->|every LLM and agent call| tradewind
+    meridian -->|re-derive, diff| sextant
+    meridian -->|work orders become tickets| tracker
+    tracker -->|status flow-back| meridian
+    waypoint -->|consumes tickets, reports outcome| tracker
+```
+
+Binnacle and Portolan do not appear as external systems: they are libraries
+inside the Meridian process (§3, §6).
+
+---
+
+## 3. Components (C4 L2)
+
+```mermaid
+graph TB
+    subgraph ui["meridian-ui (TypeScript)"]
+        shell["App shell · editor · gate views · decision & graph views"]
+    end
+    subgraph router["meridian-router (adapters)"]
+        rest["REST API"]
+        mcp["MCP surface (all three modules)"]
+        bnmount["mounted binnacle-router<br/>make_router(binnacle, get_actor)"]
+    end
+    subgraph app["meridian-app (application)"]
+        gates["Gate pipeline"]
+        lints["Deterministic lints"]
+        authoring["Authoring · revisions · threads"]
+        planning["Work orders · coverage lints"]
+        outbox["Outbox writer"]
+        identity["Identity → the one Actor factory"]
+    end
+    subgraph domain["meridian-domain (pure)"]
+        model["Documents · blocks · structured parts · delta · findings"]
+        templates["Templates · schemas · lint rules"]
+    end
+    subgraph adapters["adapters"]
+        store["Postgres store (meridian schema)"]
+        llm["Tradewind adapter"]
+        trackers["IssueTracker port<br/>GitHub adapter · MCP adapter"]
+        sxt["Sextant adapter"]
+    end
+    subgraph embedded["embedded modules"]
+        bn["binnacle-core"]
+        pl["portolan-core (fast follow)"]
+    end
+
+    shell --> rest
+    rest --> gates & authoring & planning
+    mcp --> app
+    gates --> lints & llm & store
+    gates --> bn
+    authoring --> store
+    planning --> trackers & store
+    outbox --> store
+    app --> domain
+    adapters --> domain
+    gates --> identity
+    bnmount --> bn
+    identity --> bnmount
+```
+
+### Layering, and the contracts that enforce it
+
+`adapters → application → domain`, as in the sibling repos. `domain` imports no
+driver and no module. The **architectural test framework is import-linter**
+(GUIDELINES §5.2), with these contracts:
+
+| Contract | Rule |
+|---|---|
+| layers | `meridian.adapters` → `meridian.application` → `meridian.domain` |
+| domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core`, `portolan_core` |
+| application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
+| **modules via client only** | nothing may import `binnacle_core.adapters` or `portolan_core.adapters` — DEC-0004 rule 2 |
+| one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
+
+A second architecture test asserts the **schema boundary** (DEC-0004 rule 1):
+no SQL text in the repository references two of the three schemas. A third
+audits `meridian-web`'s dependencies (DEC-0009 rule 2): no database driver, no
+embedded module, and — per DEC-0006 — `meridian-ui` declares no router or
+app-shell dependency and never depends on `meridian-web`.
+
+---
+
+## 4. Domain Model and Schema
+
+The `meridian` schema. Ids are UUIDs except where an ordered sequence is the
+natural key. All timestamps are `TIMESTAMPTZ` in UTC.
+
+```sql
+-- A document is an identity; its content lives in immutable revisions.
+-- `feature_node_id` is required exactly when doc_type = 'frd' (FR-1.14), as a
+-- table constraint after feature_node is created.
+CREATE TABLE document (
+    id          uuid PRIMARY KEY,
+    doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','blueprint','work_order')),
+    stream      text NOT NULL CHECK (stream IN ('requirements','design')),
+    parent_id   uuid REFERENCES document(id),   -- FR-1.2, type-constrained in the engine
+    prefix      text NOT NULL,                  -- the PREFIX in REQ-[PREFIX]-NNN
+    feature_node_id uuid REFERENCES feature_node(id),  -- NOT NULL for doc_type='frd'
+    title       text NOT NULL,
+    state       text NOT NULL CHECK (state IN ('draft','in_review','ratified')),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- FR-1.14: an FRD cannot exist without a human-confirmed feature node, so the
+-- binding is NOT NULL on the document rather than a check somewhere.
+-- Flat by construction (DEC-0007): a node has no parent node column.
+CREATE TABLE feature_node (
+    id            uuid PRIMARY KEY,
+    prd_id        uuid NOT NULL REFERENCES document(id),
+    name          text NOT NULL,
+    ordinal       int  NOT NULL,
+    state         text NOT NULL CHECK (state IN ('proposed','accepted','rejected')),
+    proposed_by   text NOT NULL,            -- 'agent:…' for extraction
+    confirmed_by  text,                     -- 'human:…'; NULL while proposed
+    confirmed_at  timestamptz,
+    derived_from  jsonb NOT NULL,           -- FR-1.14c: PRD block ids + spans
+    origin        text NOT NULL CHECK (origin IN ('extracted','split','merged','manual')),
+    predecessor   uuid[] NOT NULL DEFAULT '{}',  -- FR-1.14b: ids this one descends from
+    CHECK (state <> 'accepted' OR confirmed_by IS NOT NULL)
+);
+CREATE INDEX feature_node_prd_idx ON feature_node (prd_id, ordinal);
+
+-- P-3: the serialized artifact IS the storage format. Append-only.
+CREATE TABLE revision (
+    id            uuid PRIMARY KEY,
+    document_id   uuid NOT NULL REFERENCES document(id),
+    seq           int  NOT NULL,
+    markdown      text NOT NULL,          -- normalised, with <!-- mdid:… --> markers
+    structured    jsonb NOT NULL,         -- P-2, schema-validated at submission
+    content_hash  text NOT NULL,          -- sha256 over `markdown`
+    authored_by   text NOT NULL,          -- 'kind:id'
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (document_id, seq)
+);
+
+-- Derived index over a revision's blocks; rebuilt on save, never authored.
+CREATE TABLE block_index (
+    revision_id  uuid NOT NULL REFERENCES revision(id) ON DELETE CASCADE,
+    block_id     text NOT NULL,           -- the durable mdid (FR-1.4)
+    ordinal      int  NOT NULL,
+    heading_path text,                     -- e.g. '3.2.1'
+    PRIMARY KEY (revision_id, block_id)
+);
+
+-- FR-1.5/1.6: one substrate for discussion and findings.
+CREATE TABLE thread (
+    id           uuid PRIMARY KEY,
+    document_id  uuid NOT NULL REFERENCES document(id),
+    block_id     text,                     -- NULL once detached (FR-1.5)
+    kind         text NOT NULL CHECK (kind IN ('comment','finding')),
+    severity     text,                     -- findings only
+    class        text,                     -- FR-2.2: ambiguous | conflict | missing
+    raised_against text,                   -- the stream transition it gates
+    state        text NOT NULL CHECK (state IN ('open','resolved','rejected','deferred')),
+    state_reason text,                     -- required when state <> 'open'
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    CHECK (state = 'open' OR state_reason IS NOT NULL),
+    CHECK (kind = 'comment' OR severity IS NOT NULL)
+);
+CREATE TABLE thread_message (
+    id         uuid PRIMARY KEY,
+    thread_id  uuid NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+    body       text NOT NULL,
+    author     text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX thread_open_idx ON thread (document_id) WHERE state = 'open';
+
+-- FR-1.7/1.8: identity plus the hash of exactly what was approved.
+CREATE TABLE ratification (
+    revision_id  uuid PRIMARY KEY REFERENCES revision(id),
+    document_id  uuid NOT NULL REFERENCES document(id),
+    content_hash text NOT NULL,
+    ratified_by  text NOT NULL,            -- always 'human:…' (P-5)
+    ratified_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- FR-3.3: the delta is the load-bearing contract, so it is columns, not JSON.
+CREATE TABLE delta_entry (
+    id            text PRIMARY KEY,         -- DELTA-[PREFIX]-NNN
+    revision_id   uuid NOT NULL REFERENCES revision(id),
+    op            text NOT NULL CHECK (op IN ('add','change','remove')),
+    kind          text NOT NULL,            -- delta-kind registry (OQ-3)
+    subject_ref   text NOT NULL,            -- surface form of the #mention
+    attr          text,
+    from_value    text,
+    to_value      text,
+    driven_by     text[] NOT NULL CHECK (cardinality(driven_by) > 0),
+    verification  text NOT NULL CHECK (verification IN ('observable','review_only')),
+    downgrade_reason text,                  -- required to leave 'observable' (FR-3.5)
+    CHECK (verification = 'observable' OR downgrade_reason IS NOT NULL)
+);
+
+CREATE TABLE work_order (
+    id          uuid PRIMARY KEY REFERENCES document(id),
+    blueprint_id uuid NOT NULL REFERENCES document(id),
+    enabling_only boolean NOT NULL DEFAULT false   -- FR-4.1b
+);
+CREATE TABLE work_order_ac (
+    work_order_id uuid NOT NULL REFERENCES work_order(id) ON DELETE CASCADE,
+    ac_id         text NOT NULL,            -- AC-[PREFIX]-NNN.N, by reference (FR-4.1a)
+    relation      text NOT NULL CHECK (relation IN ('completes','advances')),
+    mode          text NOT NULL CHECK (mode IN ('unit','integration','e2e','manual')),
+    PRIMARY KEY (work_order_id, ac_id)
+);
+CREATE TABLE work_order_delta (
+    work_order_id uuid NOT NULL REFERENCES work_order(id) ON DELETE CASCADE,
+    delta_id      text NOT NULL REFERENCES delta_entry(id),
+    relation      text NOT NULL CHECK (relation IN ('completes','advances')),
+    outcome       text CHECK (outcome IN ('verified','divergence','incomplete','out_of_scope')),
+    PRIMARY KEY (work_order_id, delta_id)
+);
+
+-- FR-4.1d: the idempotency mapping MCP cannot provide.
+CREATE TABLE ticket_link (
+    work_order_id uuid NOT NULL REFERENCES work_order(id),
+    tracker       text NOT NULL,
+    dedupe_key    text NOT NULL,
+    external_id   text,
+    url           text,
+    status        text,
+    synced_at     timestamptz,
+    PRIMARY KEY (work_order_id, tracker),
+    UNIQUE (tracker, dedupe_key)
+);
+
+-- FR-5.7: mentions are records, not prose, so later resolution has context.
+CREATE TABLE mention (
+    id            uuid PRIMARY KEY,
+    revision_id   uuid NOT NULL REFERENCES revision(id) ON DELETE CASCADE,
+    block_id      text NOT NULL,
+    surface_form  text NOT NULL,
+    authored_by   text NOT NULL,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    resolved_ref  text                       -- set once Portolan can resolve it
+);
+
+-- FR-5.5/5.6: the outbox that makes the Portolan follow safe.
+CREATE TABLE outbox (
+    id          bigserial PRIMARY KEY,
+    event_kind  text NOT NULL,               -- 'document_ratified'
+    document_id uuid NOT NULL REFERENCES document(id),
+    revision_id uuid NOT NULL REFERENCES revision(id),
+    occurred_at timestamptz NOT NULL,        -- the RATIFICATION time, never now()
+    payload     jsonb NOT NULL,
+    drained_at  timestamptz
+);
+CREATE INDEX outbox_pending_idx ON outbox (id) WHERE drained_at IS NULL;
+
+-- FR-3.6: three verification layers, recorded separately and never conflated.
+CREATE TABLE gate_run (
+    id          uuid PRIMARY KEY,
+    revision_id uuid NOT NULL REFERENCES revision(id),
+    gate        text NOT NULL,               -- 'prd_frd' | 'blueprint' | 'plan' | 'pr'
+    layer       text NOT NULL CHECK (layer IN ('lint','check','model','human')),
+    outcome     text NOT NULL CHECK (outcome IN ('pass','fail','gap')),
+    detail      jsonb NOT NULL,
+    cost        jsonb,                        -- NFR-3: per-gate attribution
+    ran_at      timestamptz NOT NULL DEFAULT now()
+);
+```
+
+Notes on shape:
+
+- **No content UPDATE path.** Revisions are append-only; a document's current
+  content is its highest `seq`, and a ratified revision is pinned by its hash.
+  The store defines no method that mutates `revision.markdown`.
+- `block_index` and `mention` are **derived** from a revision's markdown at
+  save time and rebuilt wholesale, which is why they cascade on delete.
+- `delta_entry` is columns rather than JSON because the PR gate diffs it and
+  coverage lints join it (FR-4.1c); a JSON blob would defeat both.
+- `outbox.occurred_at` carries the ratification timestamp — the FR-5.6 rule
+  that keeps the pre-Portolan period's as-of queries honest.
+
+---
+
+## 5. Key Interactions
+
+### 5.1 Save
+
+Normalise markdown → mint `mdid` markers for new blocks → validate the
+structured part against the document type's schema → append a `revision` →
+rebuild `block_index` and `mention` → reattach threads by `block_id`, detaching
+those whose block is gone.
+
+### 5.2 PRD/FRD gate (FR-2.2)
+
+1. **lint** — convention and completeness rules (FR-1.9, FR-1.13): every REQ
+   has an AC, every AC parses as when/shall, every non-goal is tagged, every
+   NFR states a measurable target, every open question is classed, no code
+   references. Recorded as a `gate_run` with `layer='lint'`.
+2. **model review** through Tradewind, classified ambiguous / conflict /
+   missing, each landing as a `finding` thread anchored to a block.
+3. **human ratification** — refused while any open finding was raised against
+   this transition; records actor and hash; appends to `outbox`.
+
+### 5.2a Feature extraction (FR-1.14)
+
+Between the PRD gate and any FRD. The **material** is one ratified PRD
+revision; everything else is grounding, each optional and reported as a gap
+when absent (FR-1.14d): Sextant's ACTUAL architecture so boundaries respect
+real seams, Binnacle's current decisions so they respect standing policy — and
+so policy is not proposed as a feature — the artifacts the PRD was compressed
+from, and later Portolan for cross-project collision. Extraction never reads
+raw code or file paths; its view of the system is Sextant's model, because the
+input's altitude determines the output's (FR-1.14e).
+
+The agent proposes `feature_node` rows in state `proposed` through Tradewind,
+each carrying `derived_from` — the block ids and spans of the **ratified**
+revision that justify it (FR-1.14f; extracting from a draft would anchor
+durable ids to moving text). The operator
+accepts, rejects, splits, merges or renames; every structural act is recorded
+with `origin` and `predecessor`, so a split names which child keeps the
+original id and a merge names the survivor (FR-1.14b). Accepting a node
+instantiates its FRD, pre-populated with that provenance.
+
+A later PRD amendment raises advisory review items on the affected nodes
+rather than invalidating their provenance — FR-5.3's stale-fact pattern one
+layer up.
+
+The decomposition lint runs here, not later: every PRD requirement must be
+claimed by at least one accepted node (FR-1.14c), and an unclaimed requirement
+fails extraction as a decomposition gap. There is no path that creates an FRD
+without a node — `document.feature_node_id` is required for `doc_type='frd'` —
+so a mixed FRD is impossible rather than detectable.
+
+### 5.3 Blueprint gate (FR-2.3)
+
+Lint, then grounding, then model validation, then ratification. Grounding in
+the MVP:
+
+- **Binnacle** — `relevant()` over the entities the delta touches (subject
+  refs, one call per ref until FR-6.1a's multi-subject form lands), plus
+  `relevant(tier='short_term')` surfaced as explicitly provisional (FR-2.5),
+  plus `precedent()` for near-miss history.
+- **Sextant** — ACTUAL facts for the composition section's `#mentions`.
+- **Portolan** — absent in the MVP. The gate records a `gate_run` with
+  `outcome='gap'` naming what could not be checked (P-6), and `#mentions`
+  remain unresolved `mention` rows (FR-5.7).
+
+Ratification additionally sweeps decisions recorded during the session and
+prompts for promotion (FR-2.7), so nothing rots in the short-term tier.
+
+### 5.4 Decisions during a gate
+
+A decision raised while authoring or reviewing is recorded to Binnacle's
+short-term tier with evidence refs — the Tradewind session, the document, the
+block (FR-2.6). The subject ref is a **string**, canonicalised
+opportunistically by the UI's autocomplete but never a Portolan id (DEC-0003).
+Promotion is a human act through the same attestation path as ratification.
+
+### 5.5 Plan generation and hand-off
+
+Coverage lints run first and fail the generation rather than the review: every
+AC of the realised FRDs is claimed by some work order (FR-4.1b) and every delta
+entry is claimed (FR-4.1c). Then each work order is pushed through the
+`IssueTracker` port:
+
+```python
+class IssueTracker(Protocol):
+    async def create(self, wo: WorkOrderRef, body: TicketBody, *, dedupe_key: str) -> TicketHandle: ...
+    async def link_back(self, handle: TicketHandle, refs: BackLinks) -> None: ...
+    async def read_status(self, handle: TicketHandle) -> TicketStatus: ...
+    async def comment(self, handle: TicketHandle, text: str) -> None: ...
+```
+
+`ticket_link` is written **before** the call with its `dedupe_key`, and
+reconciled after, so a timeout cannot double-create (FR-4.1d). Status
+flow-back is a poller per adapter — MCP offers no subscriptions — updating
+`work_order_delta.outcome` as slices are realised (FR-4.3).
+
+### 5.6 Outbox drain (the Portolan follow)
+
+With no Portolan mounted the outbox accumulates. Portolan v0 adds a drainer
+that reads pending rows oldest-first, calls the batch ingestion contract with
+`occurred_at` as the assertion time, resolves `mention` rows, writes
+`binnacle_ref_map` correspondences on its side, and stamps `drained_at`.
+Draining is idempotent: re-running over a drained revision is a no-op keyed by
+`content_hash`.
+
+### 5.7 Identity and attestation
+
+A request arrives over a Tailscale-restricted listener; the operator's identity
+comes from the session. `meridian.application.identity` is the **only** place
+that constructs an `Actor`, and it is exactly the `get_actor: ActorResolver`
+callable handed to Binnacle's `make_router(binnacle=…, get_actor=…)` — the
+seam Binnacle already exposes for this purpose. An agent-initiated request
+resolves to `agent:…` and therefore cannot promote, ratify, or change the
+registry; those refusals come from Binnacle's own authority checks rather than
+from Meridian's judgement.
+
+---
+
+## 6. Package Layout and Technology
+
+Meridian is a **polyglot monorepo**: Python services and libraries alongside
+TypeScript UI packages. The structure follows `binnacle`'s, which already solves
+this — two workspaces overlaying one `packages/` directory:
+
+```
+meridian/
+  pyproject.toml · uv.lock              # uv workspace (Python members)
+  package.json · pnpm-workspace.yaml    # pnpm workspace (TS members)
+  scripts/check.sh                       # one section per package, both toolchains
+  packages/
+    meridian-core/          # py   domain + application; no driver, no web framework
+    meridian-store/         # py   Postgres adapter, the `meridian` schema, yoyo set
+    meridian-integrations/  # py   Tradewind, Sextant, IssueTracker port + adapters
+    meridian-router/        # py   FastAPI app, REST + MCP, mounts binnacle-router
+    meridian-cli/           # py   the MVP surface (DEC-0008); an adapter, not a
+                            #      second implementation
+    meridian-ui/            # ts   React component library (Vite lib build)
+    meridian-web/           # ts   the application shell; a RUNNING tier in the
+                            #      MVP (DEC-0009), with no application logic
+```
+
+Each package owns its own tool configuration — Python packages a `pyproject.toml`
+carrying their mypy, import-linter and pytest config; TS packages a
+`package.json`, `tsconfig.json`, `biome.json` and Vite/Vitest config — and its
+own `CHANGELOG.md`. `check.sh` orchestrates: `uv run …` with the per-package
+config for Python members, `pnpm --filter <pkg> lint|typecheck|test|build` for TS
+members. CI splits into a **python** job and a **web** job behind one required
+gate, so a failure names its toolchain.
+
+### The Node tier runs, and cannot attest
+
+`meridian-web` is a running presentation tier in the MVP
+([DEC-0009](decisions/DEC-0009-node-tier-in-mvp.md)), not a build step. Three
+rules keep the attestation invariant that NFR-7 and DEC-0004 rule 6 establish:
+
+1. **Node may authenticate; Python never accepts an asserted kind.** The Node
+   tier may own the login flow and mint an internal token. Python derives the
+   `Actor`'s kind from that token's *provenance* — a token stands for a human
+   only because a human authentication event produced it — and never reads a
+   caller-supplied `kind` or user id. Agents authenticate with their own
+   credential and resolve to `agent:<id>`; no server-side render may carry the
+   operator's credential into work the operator did not request. Deployment
+   binds `meridian-router` to local-only connections so the Node tier is the
+   sole ingress. The threat here is custody of "a human did this", not an
+   external attacker: a false audit entry is undetectable because it is
+   internally consistent, and both realistic causes — a session defect, agent
+   traffic on a human credential — sit inside the perimeter.
+2. **Node holds no application logic and no data access.** No gate logic, no
+   lint logic, no document mutation, no database driver in its `package.json`,
+   no embedded module. Its only backend dependency is the generated OpenAPI
+   client. Server-side *rendering* is permitted; server-side *data access* is
+   not. Note the tension this creates with idiomatic server components and
+   server actions, which fetch data directly — following a framework tutorial
+   will violate this rule.
+3. **Types are generated, never mirrored** (below).
+
+NFR-1's "never a second backend" is clarified by rule 2 rather than
+contradicted: this tier is not a backend precisely because it has neither
+application logic nor data access. One that acquired either would be.
+
+### Two cross-language rules
+
+- **Types are generated, never mirrored.** FastAPI emits OpenAPI;
+  `meridian-web`'s and `meridian-ui`'s request/response types are generated from
+  it. Hand-maintained TS mirrors of pydantic models are the same
+  one-rule-two-homes defect FR-1.16 exists to remove, at the language boundary.
+- **DEC-0006's component-library constraint is enforced by the package
+  boundary.** `meridian-ui` may not depend on `meridian-web`, and its
+  `package.json` declares no router or app-shell dependency — a check, not a
+  convention. The dependency runs one way only, which is also what keeps the
+  library consumable by a future standalone Binnacle or Portolan UI.
+
+| Choice | Decision | Why |
+|---|---|---|
+| Backend | Python ≥ 3.13 | NFR-1; matches `binnacle-core`'s floor, which this process embeds |
+| Web | FastAPI ≥ 0.115 | `binnacle-router` already returns an `APIRouter`, so mounting is native |
+| DB | PostgreSQL 18 + pgvector, one database, three schemas | DEC-0004 rule 1 |
+| Driver | psycopg3 async, **one pool owned by Meridian** and passed to each module | DEC-0004 rule 4 — Binnacle's own pool hardcodes `max_size=4` |
+| Migrations | yoyo, per module, invoked separately | DEC-0004 rule 5 |
+| Models | pydantic ≥ 2.9 | house choice across the fleet |
+| LLM | Tradewind only, cost attributed per document and gate | NFR-3 |
+| UI | TypeScript · React · Vite · BlockNote (MPL-2.0) + Mantine · Biome | NFR-2; Biome matches `binnacle-ui` |
+| JS package manager | pnpm workspaces | matches `binnacle`'s `pnpm-workspace.yaml` |
+| Python workspace | uv | fleet standard |
+| Quality gate (py) | ruff, ruff-format, mypy strict, import-linter, pytest | fleet standard |
+| Quality gate (ts) | biome, `tsc --noEmit`, vitest, `vite build` | matches `binnacle-ui`'s `check.sh` section |
+| Secrets | gitleaks pre-commit, file-scoped hooks so each language's hooks run only on its files | fleet standard |
+| CI | GitHub Actions, split python/web jobs, `pgvector/pgvector:pg18` service | fleet standard |
+
+### Extension points
+
+| Seam | Shape | First implementation |
+|---|---|---|
+| `IssueTracker` | Protocol, §5.5 | GitHub (native); MCP adapter for Plane/Jira |
+| LLM / agents | Tradewind backend selection | subscription-backed SDK locally |
+| Grounding sources | each optional, gap-aware (FR-2.1) | Binnacle + Sextant; Portolan later |
+| Document types | closed set, template + schema + lint rules per type | the four of FR-1.1 |
+| Feature decomposition | agent proposes, human confirms; FRDs flat (DEC-0007) | Tradewind-backed extraction |
+| Delta kinds | registry with a coverage map (FR-3.5) | OQ-3's starter set |
+| Module UIs | React component library, host-injected client, no `Actor` | none ([DEC-0006](decisions/DEC-0006-ui-ownership.md)) |
+
+---
+
+## 7. Pending Decisions
+
+- **OQ-1 — collaborative editing.** Deferred by DEC-0006 and §5 of
+  REQUIREMENTS. The seams that keep it cheap are normative now (NFR-6):
+  API-only writes, identity on every mutation, block-granular addressing. The
+  spike precedes any collaboration code.
+- **OQ-3 — delta schema.** `delta_entry.kind` and the FR-3.5 coverage map are
+  confirmed against Sextant's export schema and COVERAGE.md; Sextant's glossary
+  prefers `module`/`service` over `component`, to be adopted at resolution.
+- **Embedding convention.** Tracked as Binnacle OQ-4: one model and dimension
+  across both corpora, driven by Portolan's language requirements. Meridian
+  states the convention (FR-5.8) and owns neither implementation.
+- **Portolan v0 cut.** Derived from §5.3's grounding needs and §5.6's drain
+  contract, owned by the Portolan repo.
+- **Auth beyond Tailscale.** NFR-7 fixes network-level trust for the MVP; SSO
+  (not Google) is a later decision with its own record.
+- **PR-time Sextant diff gate.** Specified in FR-3.6 but implemented as a
+  Waypoint function node (DEC-0002), so Meridian only consumes outcomes.

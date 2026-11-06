@@ -6,16 +6,20 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 |---|---|---|
 | Requirements seed | docs/REQUIREMENTS.md | delivered (2026-09-03, seed; amended 2026-11-06 for portal scope, outbox, IssueTracker port, identity) |
 | Decision records DEC-0001/0002 | docs/decisions/ | delivered (2026-09-03) |
-| Decision records DEC-0003/0004/0005/0006 | docs/decisions/ | delivered (2026-11-06) — custody, embedded topology, MVP sequencing, UI ownership |
-| ARCHITECTURE.md | GUIDELINES §5 | planned |
+| Decision records DEC-0003..0008 | docs/decisions/ | delivered (2026-11-06) — custody, embedded topology, MVP sequencing, UI ownership, FRD boundary, bootstrap |
+| Step 1 — decision pipeline (front-matter, lints, Binnacle ingest) | DEC-0008 | planned — first code |
+| Step 2 — document-model declaration + generated templates/lints/prompts | FR-1.16 | planned |
+| Meridian CLI | §5 (un-deferred), DEC-0008 | planned — the MVP surface |
+| ARCHITECTURE.md (MVP spine) | GUIDELINES §5 | delivered (2026-11-06) — principles, C4 L1/L2, `meridian` schema, interactions, stack, extension points |
 | Collaborative-editing spike (OT vs Yjs; Google Docs & Docmost survey) | OQ-1 | planned |
 | Delta schema (from Sextant export) | FR-3.1–3.3, OQ-3 | in-progress — Sextant-side requirements drafted (sextant/docs/meridian-integration.md) |
 | Document model + editor (BlockNote) | FR-1.x, FR-6.x, NFR-2 | planned |
 | UI ownership: Meridian builds it; module UIs deferred | DEC-0006 | delivered (2026-11-06, decision) |
 | Gates: PRD/FRD, Blueprint | FR-2.x | planned |
+| Component specs (`docs/components/`) | GUIDELINES §5.1 | planned — next artifact after ARCHITECTURE |
 | Ingestion outbox | FR-5.5–5.7 | planned — MVP, unblocks the Portolan follow |
 | Portolan ingestion (batch contract) | FR-5.1–5.4 | deferred to fast follow (DEC-0005) |
 | Binnacle integration (record + read) | FR-2.5–2.7 | planned |
 | Work orders → tickets (IssueTracker port, GitHub adapter) | FR-4.1–4.3, FR-4.1d | planned |
 | Waypoint Sextant-diff node | DEC-0002 | planned — owned by waypoint repo |
-| Meridian CLI · workflow generality · multi-tenancy | §5 | deferred |
+| Workflow generality · multi-tenancy | §5 | deferred |
