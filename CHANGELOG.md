@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- `docs/superpowers/plans/2026-11-06-decision-pipeline-lint.md` — the step-1a plan:
+  front-matter schema, corpus assembly with `<source>:<local-id>` resolution,
+  supersession and stale-citation checks, the source registry and its two
+  detectors, adapters, the `meridian decisions lint` command, migration of the
+  17 real records, and the local gate. Records that the corpus is 17 records
+  rather than 28 (sextant's 14 ADRs are fixtures of analysed repositories under
+  `examples/`), and that the real-corpus lint cannot run in CI — DEC-0008's exit
+  trigger #1, accepted for now rather than answered with a day-one
+  cross-repository CI dependency.
+
 - Monorepo scaffold (ARCHITECTURE §6) — seven packages under `packages/`, each
   with its own tool configuration and `CHANGELOG.md`, and no domain logic:
   Python (uv workspace, ≥3.13) `meridian-core` (`meridian.domain`,
