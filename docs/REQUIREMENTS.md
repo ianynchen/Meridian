@@ -14,6 +14,17 @@ validation and human gating at every transition — grounded at each step in wha
 the organization already knows (Portolan), has decided (Binnacle), and has
 actually built (Sextant).
 
+Meridian is also the **portal** through which all of it is reached: one UI, one
+identity, with Portolan's graph and Binnacle's decisions both readable and
+manageable from it. Portal does not mean custody — Portolan owns document and
+entity relationships, Binnacle owns decisions and business rules, and Meridian
+joins them without absorbing either
+([DEC-0003](decisions/DEC-0003-separate-custody-no-projection.md)). For the MVP
+both run as **embedded modules in Meridian's process**, one database and three
+schemas, under the boundary rules in
+[DEC-0004](decisions/DEC-0004-embedded-modules.md). Meridian owns no issue
+tracker of its own (FR-4.1).
+
 ### 0.1 The product line
 
 | System | Role | Meridian's relationship to it |
@@ -98,7 +109,9 @@ every transition that matters.
   serialized artifact approved.
 - **FR-1.8** The ratification serialization MUST be normalized markdown with
   block-id markers (`<!-- mdid:... -->`); the recorded hash is computed over
-  it. Markers exist only at this boundary, not as a live file-sync mechanism.
+  it. **The same serialization is the storage format**, so block identity exists
+  from the first document and threads, findings and comments anchor to durable
+  ids without a later migration; markers are not a live file-sync mechanism.
 - **FR-1.9** Each document type MUST have a template with a fixed outline and
   writing conventions (requirement IDs `REQ-[PREFIX]-NNN`, acceptance criteria
   in when/shall form, a terminology section). Convention conformance MUST be
@@ -220,9 +233,18 @@ every transition that matters.
 
 ### 3.4 Hand-off and feedback
 
-- **FR-4.1** Work orders become tickets (GitHub Issues and/or Jira) carrying
+- **FR-4.1** Work orders become tickets (GitHub Issues, Jira, Plane) carrying
   stable back-links: Meridian document id and Portolan refs. Ticket bodies are
-  a convenience, never the context of record.
+  a convenience, never the context of record. Meridian MUST NOT implement issue
+  management itself.
+- **FR-4.1d** Tracker integration goes through a narrow **`IssueTracker` port**
+  — create, link back, read status, comment — configurable per project. An MCP
+  server is one adapter behind that port, never the port itself: MCP is
+  model-facing, carries no webhooks or subscriptions (so status flow-back under
+  FR-4.3 needs polling or native hooks regardless), gives no idempotency
+  affordance (so the work-order→ticket-id mapping is stored Meridian-side with
+  a dedupe key and reconciled on retry), and is loosely typed by design.
+  Native adapters are preferred where ticket-state integrity matters.
 - **FR-4.1a** Work orders reference acceptance criteria **by ID, never by
   copy** — an FRD amendment must not leave stale AC text in flight. Each
   referenced AC is declared **completes** or **advances** (the mapping is
@@ -238,8 +260,10 @@ every transition that matters.
 - **FR-4.1c** Delta coverage lint, symmetric with FR-4.1b: every delta entry
   of the blueprint is claimed (completes or advances) by at least one work
   order; an unclaimed entry fails plan generation.
-- **FR-4.2** Implementing agents pull context through Portolan's MCP surface
-  via the back-links, not from ticket prose.
+- **FR-4.2** Implementing agents pull context through **Meridian's MCP
+  surface** via the back-links, not from ticket prose. With Portolan and
+  Binnacle embedded (DEC-0004) there is one surface over all three modules
+  rather than one per component.
 - **FR-4.3** Ticket status MUST flow back so Meridian tracks which delta
   slices are realized.
 - **FR-4.4** Execution supervision is Waypoint's job
@@ -260,6 +284,28 @@ every transition that matters.
 - **FR-5.4** Intent and observation MUST be distinguishable in Portolan
   queries (proposed / committed / actual), so validation never conflates
   aspiration with reality.
+- **FR-5.5** Meridian MUST append every ratification to an **ingestion
+  outbox** from the first release, whether or not Portolan is mounted
+  ([DEC-0005](decisions/DEC-0005-mvp-without-portolan-outbox.md)). With no
+  Portolan the outbox accumulates and is drained when Portolan v0 lands, so a
+  deferred graph is a backlog rather than lost information.
+- **FR-5.6** Backfilled ingestion MUST assert facts at the document's
+  **ratification timestamp**, never at ingestion time. Otherwise the whole
+  pre-Portolan period collapses to one assertion date and every as-of query
+  over it is wrong.
+- **FR-5.7** An unresolved `#mention` MUST be stored as a structured record —
+  surface form, block id, document, author, timestamp — never as prose alone,
+  so resolution after the fact has the context the author had. Portolan treats
+  unresolved mentions as first class; this supplies what it needs.
+- **FR-5.8** Conventions shared with the embedded modules MUST be stated once
+  and implemented by both: **one embedding model and dimension** (Binnacle
+  templates `embedding_dim` into its migration, so this is a config choice
+  there; the choice is driven by Portolan's language requirements, not by
+  Binnacle's current default), and **one as-of contract** defining what "valid
+  at T" means for a fact, a decision, and a superseded thing. Where a query
+  spans both modules, Portolan holds the correspondence between its node ids
+  and Binnacle's subject refs (DEC-0003); Meridian MUST NOT write Portolan ids
+  into Binnacle refs.
 
 ### 3.6 Authoring platform
 
@@ -293,11 +339,29 @@ every transition that matters.
   format (its NFR-4.5 names the engine replaceable and definitions durable).
 - **NFR-6** Local-first, single-operator initially; multi-user/hosted
   operation is preserved as seams (identity on ratification records, API-only
-  writes), not built.
+  writes), not built. The seams are normative, not aspirational: every write
+  goes through the API (never direct file or database edits), every mutation
+  record carries identity, and no design may assume a single writer —
+  documents stay addressable and mutable at block granularity, so the OQ-1
+  spike can be deferred without cost.
+- **NFR-7** Real identity is on the MVP's critical path, not deferred.
+  "Manageable through Meridian" means Meridian carries both embedded modules'
+  authority semantics — Binnacle refuses non-human actors on promotion,
+  Portolan requires a curator — so Meridian MUST authenticate the operator and
+  construct the attesting `Actor` in exactly one place (DEC-0004 rule 6).
+  Transport trust is a Tailscale-restricted network first; SSO later, and not
+  Google (the operator works from China).
 
 ## 5. Out of scope / deferred (decisions, not gaps)
 
 - Generalized workflow engine (NFR-5).
+- **Portolan grounding and ingestion in the MVP** — deferred to a fast follow
+  behind the FR-5.5 outbox (DEC-0005). Portolan v0 is deliberately thin:
+  document/section nodes, gated entity extraction, the four relationship
+  types, the correspondence table, basic hybrid search.
+- **Collaborative real-time editing (FR-6.1) in the MVP** — authoring through
+  files and the API first; capacity preserved by NFR-6's seams, and the
+  OQ-1 spike runs before any collaboration code.
 - A Meridian CLI.
 - Conversational decision capture — Binnacle's domain.
 - Meridian absorbing execution supervision — trigger recorded in
@@ -317,7 +381,9 @@ every transition that matters.
   means building the sync integration custom. Deliverable: a recorded
   decision (Binnacle-shaped) plus a working two-user + one-agent prototype on
   the chosen path; pycrdt evaluation belongs to the Yjs branch of the spike.
-- **OQ-2** Ticket target order: GitHub Issues first or Jira first.
+- **OQ-2** ~~Ticket target order~~ — **resolved 2026-11-06**: GitHub Issues
+  first, as a native adapter behind FR-4.1d's port; Jira and Plane follow as
+  further adapters, MCP-backed where no native client is warranted.
 - **OQ-3** Delta schema detail — confirm and refine the FR-3.3 starter kind
   set and the FR-3.5 coverage map against Sextant's export schema and
   COVERAGE.md. Progress 2026-09-03: proposed Sextant-side requirements drafted

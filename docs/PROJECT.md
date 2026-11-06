@@ -4,15 +4,17 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 
 | Item | Requirement | Status |
 |---|---|---|
-| Requirements seed | docs/REQUIREMENTS.md | delivered (2026-09-03, seed — expand at low-level design) |
+| Requirements seed | docs/REQUIREMENTS.md | delivered (2026-09-03, seed; amended 2026-11-06 for portal scope, outbox, IssueTracker port, identity) |
 | Decision records DEC-0001/0002 | docs/decisions/ | delivered (2026-09-03) |
+| Decision records DEC-0003/0004/0005 | docs/decisions/ | delivered (2026-11-06) — custody, embedded topology, MVP sequencing |
 | ARCHITECTURE.md | GUIDELINES §5 | planned |
 | Collaborative-editing spike (OT vs Yjs; Google Docs & Docmost survey) | OQ-1 | planned |
 | Delta schema (from Sextant export) | FR-3.1–3.3, OQ-3 | in-progress — Sextant-side requirements drafted (sextant/docs/meridian-integration.md) |
 | Document model + editor (BlockNote) | FR-1.x, FR-6.x, NFR-2 | planned |
 | Gates: PRD/FRD, Blueprint | FR-2.x | planned |
-| Portolan ingestion (batch contract) | FR-5.x | planned — blocked on Portolan build |
+| Ingestion outbox | FR-5.5–5.7 | planned — MVP, unblocks the Portolan follow |
+| Portolan ingestion (batch contract) | FR-5.1–5.4 | deferred to fast follow (DEC-0005) |
 | Binnacle integration (record + read) | FR-2.5–2.7 | planned |
-| Work orders → tickets | FR-4.1–4.3 | planned |
+| Work orders → tickets (IssueTracker port, GitHub adapter) | FR-4.1–4.3, FR-4.1d | planned |
 | Waypoint Sextant-diff node | DEC-0002 | planned — owned by waypoint repo |
 | Meridian CLI · workflow generality · multi-tenancy | §5 | deferred |
