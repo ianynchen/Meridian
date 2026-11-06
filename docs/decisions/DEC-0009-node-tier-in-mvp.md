@@ -148,6 +148,30 @@ from the OpenAPI document the Python tier emits.
 - A `meridian-web` dependency audit joins the architecture tests: no database
   driver, no direct module import.
 
+## Accepted, and deliberately not hardened
+
+**Impersonation against the API is a permanent property of exposing one, and is
+accepted as a concern rather than an immediate threat** (owner, 2026-11-06).
+Any API reachable by a caller can be called by a caller claiming to be someone
+else; the answer is ordinary authentication, not architecture. For a
+single-operator tool on a Tailscale-restricted network with
+`meridian-router` bound to local-only connections, no further hardening is
+warranted now, and its absence here is a decision rather than an oversight.
+
+Worth keeping the two apart, since conflating them made this decision read as a
+security argument when it is not one:
+
+| | Problem | Status |
+|---|---|---|
+| **Authentication** | a caller may claim an identity that is not theirs | generic, permanent, answered by tokens plus network restriction; accepted as non-urgent |
+| **Provenance** | correctly-authenticated agent work recorded as a human act | specific to this record's meaning; answered by Rule 1's two properties and one architecture test |
+
+The second is not an attacker problem. Nobody spoofs anything: an agent holds a
+valid agent credential and is not lying about being an agent. The defect is a
+credential travelling into work its subject did not request — authentication
+working perfectly while the record is wrong, undetectably, because it is
+internally consistent.
+
 ## Revisit trigger
 
 If the Node tier accumulates logic the Python API does not have — the signal is
