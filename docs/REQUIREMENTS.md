@@ -328,6 +328,12 @@ every transition that matters.
 - **NFR-2** Editor stack: BlockNote (MPL 2.0) + Mantine. No AGPL dependencies
   in the product (Docmost evaluated and rejected: AGPL, EE-gated API, untyped
   page model).
+- **NFR-2a** Meridian builds the UI, including the read-and-manage views over
+  both embedded modules ([DEC-0006](decisions/DEC-0006-ui-ownership.md)).
+  Module-owned UIs — runnable standalone or embedded — remain a later option,
+  and when one is built it MUST be a React component library with no app shell,
+  no second design system, injected data access, and no self-constructed
+  `Actor` (NFR-7 and DEC-0004 rule 6 own attestation).
 - **NFR-3** Every LLM and agent call goes through Tradewind; cost MUST be
   attributable per document and per gate.
 - **NFR-4** Gates are mechanical-first (Waypoint's hierarchy): deterministic
