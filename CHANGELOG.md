@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- `docs/ARCHITECTURE.md` — the MVP spine: principles P-1–P-7, C4 L1/L2 views,
+  the `meridian` schema (documents, append-only revisions, derived block index,
+  threads/findings, ratification, delta entries, work orders, ticket links,
+  mentions, outbox, gate runs), key interactions, package layout and
+  technology, extension points, and pending decisions. Names import-linter as
+  the architectural test framework per GUIDELINES §5.2.
+- `docs/decisions/DEC-0003` — Binnacle and Portolan serve different pieces; no
+  decision projection; Portolan holds the correspondence rather than Binnacle
+  holding foreign ids. Supersedes DEC-0001's projection ruling.
+- `docs/decisions/DEC-0004` — Binnacle and Portolan as embedded modules with
+  six normative boundary rules (schemas, client-only access, no shared
+  transactions, Meridian-owned pool, per-module migrations, one attestation
+  site).
+- `docs/decisions/DEC-0005` — the MVP ships without Portolan behind an
+  ingestion outbox; Portolan v0 scope and the fast-follow obligations.
+- `docs/decisions/DEC-0006` — Meridian builds the MVP UI; module UIs deferred
+  with the constraints that keep them cheap.
+- `docs/REQUIREMENTS.md` — FR-4.1d (`IssueTracker` port, MCP as one adapter),
+  FR-5.5–5.8 (ingestion outbox, ratification-time backfill, structured
+  unresolved mentions, shared embedding and as-of conventions), NFR-2a (UI
+  ownership), NFR-7 (identity on the MVP path).
 - `docs/REQUIREMENTS.md` — requirements seed for Meridian as the document
   pipeline (two streams, three grounding sources, gates, architecture delta,
   Portolan/Binnacle/Sextant/Waypoint/Tradewind integration contracts).
@@ -15,5 +36,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - `docs/PROJECT.md`, `CHANGELOG.md` scaffolding per GUIDELINES §5.
 
 ### Changed
+- `docs/REQUIREMENTS.md` §0 — Meridian framed as the portal for Binnacle and
+  Portolan, with custody explicitly unchanged and both embedded for the MVP.
+- `docs/REQUIREMENTS.md` FR-1.8 — the `mdid`-marked serialization is now the
+  storage format, not only the ratification boundary, so block identity exists
+  from the first document.
+- `docs/REQUIREMENTS.md` FR-4.2 — the MCP surface agents pull context through
+  is Meridian's, covering all three modules, not Portolan's.
+- `docs/REQUIREMENTS.md` NFR-6 — collaboration seams made normative
+  (API-only writes, identity on every mutation, no single-writer assumption).
+- `docs/REQUIREMENTS.md` §5 — Portolan grounding/ingestion and real-time
+  collaborative editing recorded as deliberate MVP deferrals.
+- `docs/REQUIREMENTS.md` OQ-2 — resolved: GitHub Issues first, as a native
+  adapter behind FR-4.1d's port.
 - `docs/software_factory_analysis.md` — naming note added (Corpus → Portolan,
   Stratum → Sextant, Limen → Meridian).
