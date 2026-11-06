@@ -28,6 +28,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - `docs/REQUIREMENTS.md` — FR-1.14/1.14a/1.14b/1.14c: feature nodes, the FRD
   test, identity disposition across split and merge, FRD→PRD provenance and
   the product-level coverage lint.
+- `docs/REQUIREMENTS.md` — FR-1.14d/1.14e/1.14f: extraction's inputs (a
+  ratified PRD revision as the material; Sextant, Binnacle, source artifacts
+  and later Portolan as optional gap-aware grounding), the altitude rule
+  barring raw code and file paths, and the ratified-revision ordering rule
+  with FR-5.3-style advisory review on later PRD amendment.
 - `docs/ARCHITECTURE.md` — `feature_node` table, `document.feature_node_id`
   required for FRDs, and §5.2a feature extraction.
 - `docs/REQUIREMENTS.md` — FR-4.1d (`IssueTracker` port, MCP as one adapter),

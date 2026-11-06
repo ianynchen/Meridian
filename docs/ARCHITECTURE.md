@@ -368,13 +368,27 @@ those whose block is gone.
 
 ### 5.2a Feature extraction (FR-1.14)
 
-Between the PRD gate and any FRD: the agent reads the ratified PRD through
-Tradewind and proposes `feature_node` rows in state `proposed`, each carrying
-`derived_from` — the PRD block ids and spans that justify it. The operator
+Between the PRD gate and any FRD. The **material** is one ratified PRD
+revision; everything else is grounding, each optional and reported as a gap
+when absent (FR-1.14d): Sextant's ACTUAL architecture so boundaries respect
+real seams, Binnacle's current decisions so they respect standing policy — and
+so policy is not proposed as a feature — the artifacts the PRD was compressed
+from, and later Portolan for cross-project collision. Extraction never reads
+raw code or file paths; its view of the system is Sextant's model, because the
+input's altitude determines the output's (FR-1.14e).
+
+The agent proposes `feature_node` rows in state `proposed` through Tradewind,
+each carrying `derived_from` — the block ids and spans of the **ratified**
+revision that justify it (FR-1.14f; extracting from a draft would anchor
+durable ids to moving text). The operator
 accepts, rejects, splits, merges or renames; every structural act is recorded
 with `origin` and `predecessor`, so a split names which child keeps the
 original id and a merge names the survivor (FR-1.14b). Accepting a node
 instantiates its FRD, pre-populated with that provenance.
+
+A later PRD amendment raises advisory review items on the affected nodes
+rather than invalidating their provenance — FR-5.3's stale-fact pattern one
+layer up.
 
 The decomposition lint runs here, not later: every PRD requirement must be
 claimed by at least one accepted node (FR-1.14c), and an unclaimed requirement

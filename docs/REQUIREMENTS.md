@@ -175,6 +175,35 @@ every transition that matters.
   feature node's id MUST survive restructuring wherever one survivor can be
   named, exactly as block ids do under FR-1.4 — otherwise a split orphans the
   blueprint and the ACs that referenced it.
+- **FR-1.14d Extraction inputs.** The **material** being decomposed is one
+  **ratified** PRD revision — its requirements, goals, non-goals *with their
+  NEVER / NOT-YET tags* (the tags have opposite consequences for where a seam
+  belongs, FR-1.10), constraints and assumptions, personas and terminology.
+  Everything else is **grounding**, each optional and gap-aware exactly as
+  FR-2.1 requires:
+  - **Sextant's ACTUAL architecture**, at entity level — so a proposed feature
+    boundary respects the seams the system actually has. Absent, extraction
+    MUST report that it decomposed without knowledge of the current system.
+  - **Binnacle's current decisions and policy** — so boundaries respect
+    standing rules, and so standing policy is never proposed *as* a feature
+    (FR-1.12 puts org-wide quality policy in Binnacle, not in a document).
+  - **The artifacts the PRD was drafted from** (notes, transcripts, mocks) —
+    the PRD is a compression of them, and a co-shipping or grouping constraint
+    stated in a transcript is often lost in the narrative.
+  - **Portolan**, from the fast follow — existing features and entities across
+    projects, for collision detection.
+- **FR-1.14e Altitude discipline.** Extraction MUST NOT read raw code or file
+  paths. Its view of the system is Sextant's architecture model, because the
+  altitude of the input determines the altitude of the output: fed file paths,
+  extraction proposes file-shaped features, and FR-3.7 forbids an FRD that
+  references code. 8090 indexes the codebase as a flat artifact pool; Meridian
+  deliberately substitutes a structured model for it.
+- **FR-1.14f Extraction runs against a ratified revision**, and `derived_from`
+  pins that revision's block ids. Extracting from a draft would anchor durable
+  feature ids to moving text, invalidating provenance on every save. A later
+  PRD amendment MUST raise advisory review items on the affected feature nodes
+  rather than silently invalidating their provenance — the FR-5.3 stale-fact
+  pattern, applied one layer up.
 - **FR-1.14c** FRD→PRD provenance MUST be durable, so two lints become
   possible and are required (FR-1.13): every feature node names the PRD
   passages it derives from, and **every PRD requirement is claimed by at least
