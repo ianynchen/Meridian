@@ -62,10 +62,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   collaborative editing recorded as deliberate MVP deferrals.
 - `docs/REQUIREMENTS.md` OQ-2 — resolved: GitHub Issues first, as a native
   adapter behind FR-4.1d's port.
-- `docs/REQUIREMENTS.md` FR-1.10 — PRD template gains a **Grouping &
-  Sequencing** section (must-ship-together and ordering constraints), and
-  Terminology is stated as one-name-per-concept; both are decomposition inputs
+- `docs/REQUIREMENTS.md` FR-1.10 — PRD template rewritten as an annotated
+  table of eleven sections, each with its content, its normative **role**
+  (material for extraction / input / context / gate) and its consumer. Adds
+  **Grouping & Sequencing** (must-ship-together and ordering constraints) and
+  states Terminology as one-name-per-concept; both are decomposition inputs
   that previously had no home.
+- `docs/REQUIREMENTS.md` FR-1.11 — FRD template rewritten as an annotated
+  table of ten sections, each marked narrative or structured per FR-1.3. Adds
+  **Goals Claimed** (the coverage lint needs the claim recorded, not inferred)
+  and **Out of Scope** (flat FRDs have no parent to disambiguate siblings).
+  Terminology is now PRD-only: a feature-local term signals the PRD should
+  absorb it.
+- `docs/REQUIREMENTS.md` FR-1.9/FR-1.13 — FR-1.9 no longer implies every
+  document type has a terminology section; FR-1.13's lints are itemised and
+  gain symmetric goal coverage (every FRD claims a goal, not only every goal
+  being claimed) plus `#mention` syntactic resolvability.
 - `docs/REQUIREMENTS.md` FR-1.13/1.14c/1.14d — corrected: the PRD's claimable
   unit is a **goal**, not a numbered requirement. `REQ-` ids are minted in the
   FRD (FR-1.11), so the coverage lint reads "every PRD goal is claimed by a

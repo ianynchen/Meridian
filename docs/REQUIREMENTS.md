@@ -118,28 +118,55 @@ every transition that matters.
   ids without a later migration; markers are not a live file-sync mechanism.
 - **FR-1.9** Each document type MUST have a template with a fixed outline and
   writing conventions (requirement IDs `REQ-[PREFIX]-NNN`, acceptance criteria
-  in when/shall form, a terminology section). Convention conformance MUST be
-  checked by deterministic lint, separate from and prior to model review.
-- **FR-1.10** PRD template sections: Business Problem; Current State (grounded
-  in Portolan/Sextant facts, cited); Personas; Goals & Success Metrics (each
-  goal measurable); **Non-Goals, each tagged NEVER or NOT-YET** with a
-  one-line why — the two tags have opposite architectural consequences;
-  Product Description; Product-wide NFRs (`NFR-[PREFIX]-NNN`, measurable
-  targets); Constraints & Assumptions (imposed facts, distinct from NFRs);
-  **Grouping & Sequencing** (which outcomes must ship together, and which are
-  meaningless before others — decomposition inputs that otherwise survive only
-  in transcripts, FR-1.14d); Terminology (one name per concept — synonyms are
-  the main cause of overlapping proposed features); Open Questions (each
-  tagged ARCH-DETERMINING or DEFERRABLE).
-- **FR-1.11** FRD template sections: Feature Summary + parent PRD link
-  (**the FRD test, FR-1.14a**: a capability with its own acceptance criteria
-  and its own blueprint — anything lacking both belongs in the PRD or in
-  another FRD); User Stories (specific role,
-  stated outcome); Functional Requirements (`REQ-[PREFIX]-NNN`); Acceptance
-  Criteria (`AC-[PREFIX]-NNN.N`, when/shall); Feature-specific NFRs
-  (see FR-1.12); Dependencies & Affected Components (mentions resolving to
-  Portolan entities — the input to cross-project conflict detection);
-  Terminology (non-obvious, feature-specific terms only); Open Questions.
+  in when/shall form, and the sections its type's table in FR-1.10/FR-1.11/
+  FR-1.11a names — terminology among them for the PRD only). Convention
+  conformance MUST be checked by deterministic lint, separate from and prior
+  to model review.
+- **FR-1.10 PRD template.** Eleven sections. The **Role** column is normative:
+  *material* is what feature extraction decomposes, *input* is consumed by a
+  named mechanism, *context* is for human judgement and model grounding, and
+  *gate* blocks a transition.
+
+  | Section | What goes in it | Role | Consumed by |
+  |---|---|---|---|
+  | Business Problem | why this product exists; the cost of not building it | context | humans; model review |
+  | Current State | what exists today, cited from Sextant ACTUAL facts (and Portolan once present) | context | extraction, to tell a new capability from an extension of an existing one |
+  | Product Description | what the thing *is* and how someone encounters it — three to five sentences, not prose | context | extraction, as a hint at the product's natural surfaces |
+  | Personas | the named roles, few | **material** | extraction: same role and same moment is a separability signal |
+  | Goals & Success Metrics | outcome-shaped goals, each with a measurable success condition | **material** | extraction (each goal is claimed by a feature, FR-1.14c); FRD user stories |
+  | Non-Goals | each tagged **NEVER** or **NOT-YET** with a one-line why | **material** | extraction: NOT-YET means leave a seam, NEVER means do not — opposite consequences |
+  | Product-wide NFRs | `NFR-[PREFIX]-NNN`, measurable targets | input | every FRD inherits them by reference (FR-1.12); blueprint NFR conformance |
+  | Constraints & Assumptions | facts imposed on the product, distinct from NFR targets; assumptions that would invalidate features if false | **material** | extraction (a constraint can move a boundary); blueprint |
+  | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
+  | Terminology | one name per concept, plus the near-synonyms that are deliberately *not* the same thing | **material** | extraction: synonyms are the main cause of overlapping proposed features |
+  | Open Questions | each tagged **ARCH-DETERMINING** or **DEFERRABLE** | gate | an open ARCH-DETERMINING question blocks confident decomposition; extraction MUST flag rather than guess |
+
+  A PRD may be thin: Current State is largely generated, non-goals and open
+  questions are one-liners, Terminology is a table. The effortful sections are
+  Goals and Constraints.
+- **FR-1.11 FRD template.** Ten sections. The core is indeed Functional
+  Requirements with their Acceptance Criteria — those are what a blueprint
+  realizes and what a work order cites — but six more sections do work no
+  other document can do. The **Part** column binds to FR-1.3: *structured* is
+  schema-validated and the only thing gates read; *narrative* is for humans
+  and for model grounding.
+
+  | Section | What goes in it | Part | Consumed by |
+  |---|---|---|---|
+  | Feature Summary | what this capability is, and the **FRD test** (FR-1.14a): own acceptance criteria and own blueprint | narrative | humans; model review |
+  | Goals Claimed | the PRD goals this feature delivers, by reference | structured | FR-1.14c's coverage lint — the claim must be recorded, not inferred |
+  | Parent PRD link | the PRD, and the feature node this FRD was instantiated from | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
+  | User Stories | few, motivational: role, outcome, and the *so that* | narrative | humans judging whether the REQs are the right ones; agents resolving ambiguity |
+  | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each | structured | the blueprint REALIZES them; delta entries cite them in `driven_by` |
+  | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, when/shall, each belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |
+  | Feature-specific NFRs | only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | blueprint NFR conformance |
+  | Dependencies & Affected Components | `#mentions` resolving to entities | structured | cross-project conflict detection — two in-flight features touching one service |
+  | Out of Scope | what this feature deliberately leaves to a sibling FRD, named | structured | stops duplicated design across siblings; FRDs are flat, so there is no parent to disambiguate them (DEC-0007) |
+  | Open Questions | tagged as in the PRD | gate | an open ARCH-DETERMINING question blocks blueprint design |
+
+  Terminology is **not** an FRD section: one name per concept belongs in the
+  PRD (FR-1.10). A genuinely feature-local term is a signal the feature is
+  carrying product-level vocabulary and the PRD should absorb it.
 - **FR-1.11a** Blueprint template sections: Design Summary (with REALIZES
   links to the REQ-IDs it realizes); **Current Architecture — composition**
   (the existing entities this design builds on, as `#mentions` citing ACTUAL
@@ -218,12 +245,21 @@ every transition that matters.
   numbered requirement: `REQ-[PREFIX]-NNN` ids are minted in the FRD
   (FR-1.11), so a PRD states outcomes the features must deliver and never
   requirements of its own.
-- **FR-1.13** Further deterministic lints: every REQ has at least one AC;
-  every AC is when/shall-parseable and belongs to a REQ; every FRD satisfies
-  FR-1.14a (has at least one AC, and a blueprint realizes it before its work
-  orders are planned); every PRD goal is claimed by a feature node (FR-1.14c);
-  every PRD goal carries a measurable success condition (FR-1.10); every non-goal carries a tag; every NFR states a measurable target; every open question
-  carries a class; PRDs and FRDs contain no code references (FR-3.7).
+- **FR-1.13** Further deterministic lints, each over the structured part:
+  - every REQ has at least one AC, and every AC is when/shall-parseable and
+    belongs to a REQ;
+  - every FRD satisfies FR-1.14a — at least one AC, and a blueprint realizes
+    it before its work orders are planned;
+  - **goal coverage, both directions**: every PRD goal is claimed by at least
+    one feature node (FR-1.14c), and every FRD names at least one claimed goal
+    — a feature claiming nothing is either a goal the PRD failed to state or a
+    feature that should not exist;
+  - every PRD goal carries a measurable success condition, every non-goal
+    carries a NEVER/NOT-YET tag, every NFR states a measurable target, and
+    every open question carries a class;
+  - every `#mention` in a Dependencies & Affected Components section is
+    syntactically resolvable (resolution itself needs Portolan, FR-5.7);
+  - PRDs and FRDs contain no code references (FR-3.7).
 
 ### 3.2 Grounding and validation
 
