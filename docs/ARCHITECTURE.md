@@ -158,17 +158,39 @@ natural key. All timestamps are `TIMESTAMPTZ` in UTC.
 
 ```sql
 -- A document is an identity; its content lives in immutable revisions.
+-- `feature_node_id` is required exactly when doc_type = 'frd' (FR-1.14), as a
+-- table constraint after feature_node is created.
 CREATE TABLE document (
     id          uuid PRIMARY KEY,
     doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','blueprint','work_order')),
     stream      text NOT NULL CHECK (stream IN ('requirements','design')),
     parent_id   uuid REFERENCES document(id),   -- FR-1.2, type-constrained in the engine
     prefix      text NOT NULL,                  -- the PREFIX in REQ-[PREFIX]-NNN
+    feature_node_id uuid REFERENCES feature_node(id),  -- NOT NULL for doc_type='frd'
     title       text NOT NULL,
     state       text NOT NULL CHECK (state IN ('draft','in_review','ratified')),
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- FR-1.14: an FRD cannot exist without a human-confirmed feature node, so the
+-- binding is NOT NULL on the document rather than a check somewhere.
+-- Flat by construction (DEC-0007): a node has no parent node column.
+CREATE TABLE feature_node (
+    id            uuid PRIMARY KEY,
+    prd_id        uuid NOT NULL REFERENCES document(id),
+    name          text NOT NULL,
+    ordinal       int  NOT NULL,
+    state         text NOT NULL CHECK (state IN ('proposed','accepted','rejected')),
+    proposed_by   text NOT NULL,            -- 'agent:…' for extraction
+    confirmed_by  text,                     -- 'human:…'; NULL while proposed
+    confirmed_at  timestamptz,
+    derived_from  jsonb NOT NULL,           -- FR-1.14c: PRD block ids + spans
+    origin        text NOT NULL CHECK (origin IN ('extracted','split','merged','manual')),
+    predecessor   uuid[] NOT NULL DEFAULT '{}',  -- FR-1.14b: ids this one descends from
+    CHECK (state <> 'accepted' OR confirmed_by IS NOT NULL)
+);
+CREATE INDEX feature_node_prd_idx ON feature_node (prd_id, ordinal);
 
 -- P-3: the serialized artifact IS the storage format. Append-only.
 CREATE TABLE revision (
@@ -344,6 +366,22 @@ those whose block is gone.
 3. **human ratification** — refused while any open finding was raised against
    this transition; records actor and hash; appends to `outbox`.
 
+### 5.2a Feature extraction (FR-1.14)
+
+Between the PRD gate and any FRD: the agent reads the ratified PRD through
+Tradewind and proposes `feature_node` rows in state `proposed`, each carrying
+`derived_from` — the PRD block ids and spans that justify it. The operator
+accepts, rejects, splits, merges or renames; every structural act is recorded
+with `origin` and `predecessor`, so a split names which child keeps the
+original id and a merge names the survivor (FR-1.14b). Accepting a node
+instantiates its FRD, pre-populated with that provenance.
+
+The decomposition lint runs here, not later: every PRD requirement must be
+claimed by at least one accepted node (FR-1.14c), and an unclaimed requirement
+fails extraction as a decomposition gap. There is no path that creates an FRD
+without a node — `document.feature_node_id` is required for `doc_type='frd'` —
+so a mixed FRD is impossible rather than detectable.
+
 ### 5.3 Blueprint gate (FR-2.3)
 
 Lint, then grounding, then model validation, then ratification. Grounding in
@@ -444,6 +482,7 @@ meridian/
 | LLM / agents | Tradewind backend selection | subscription-backed SDK locally |
 | Grounding sources | each optional, gap-aware (FR-2.1) | Binnacle + Sextant; Portolan later |
 | Document types | closed set, template + schema + lint rules per type | the four of FR-1.1 |
+| Feature decomposition | agent proposes, human confirms; FRDs flat (DEC-0007) | Tradewind-backed extraction |
 | Delta kinds | registry with a coverage map (FR-3.5) | OQ-3's starter set |
 | Module UIs | React component library, host-injected client, no `Actor` | none ([DEC-0006](decisions/DEC-0006-ui-ownership.md)) |
 

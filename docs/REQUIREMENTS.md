@@ -89,7 +89,11 @@ every transition that matters.
   closed; new types are a governance act.
 - **FR-1.2** Parenting MUST be type-constrained: an FRD's parent is a PRD; a
   work order's parent is a blueprint. A blueprint MUST declare which FRD(s) it
-  realizes.
+  realizes. **FRDs are flat** — an FRD's parent is never another FRD
+  ([DEC-0007](decisions/DEC-0007-frd-boundary-and-extraction.md)). 8090's
+  Feature Requirements nest; Meridian deliberately does not, because nesting
+  plus the one-blueprint-per-feature binding multiplies the cases a gate must
+  reason about for no MVP gain. Hierarchy is a later, additive change.
 - **FR-1.3** Every document MUST carry a narrative part and a structured part.
   The structured part is written only by the system in response to explicit
   operations, is schema-validated at submission, and is the only surface gates
@@ -124,8 +128,9 @@ every transition that matters.
   targets); Constraints & Assumptions (imposed facts, distinct from NFRs);
   Terminology; Open Questions (each tagged ARCH-DETERMINING or DEFERRABLE).
 - **FR-1.11** FRD template sections: Feature Summary + parent PRD link
-  (parent/child split test: the parent delivers value alone; the child
-  extends it and is meaningless without it); User Stories (specific role,
+  (**the FRD test, FR-1.14a**: a capability with its own acceptance criteria
+  and its own blueprint — anything lacking both belongs in the PRD or in
+  another FRD); User Stories (specific role,
   stated outcome); Functional Requirements (`REQ-[PREFIX]-NNN`); Acceptance
   Criteria (`AC-[PREFIX]-NNN.N`, when/shall); Feature-specific NFRs
   (see FR-1.12); Dependencies & Affected Components (mentions resolving to
@@ -149,9 +154,38 @@ every transition that matters.
   per-product requirement at all: it is recorded and promoted in **Binnacle**
   (policy is in its charter) and surfaces at validation like any other
   promoted decision.
+- **FR-1.14 Features are extracted, not authored.** An FRD MUST NOT be
+  creatable from a blank template. Its existence requires a **feature node**:
+  the agent proposes a decomposition of the PRD into candidate features, each
+  carrying the PRD passages that justify it, and a human accepts, rejects,
+  splits, merges or renames them. An accepted node instantiates its FRD from
+  the template, pre-populated with that provenance. The human's gate is on the
+  **decomposition**, not on prose. This makes a mixed FRD — one describing two
+  capabilities, or restating product-wide context — *impossible* rather than
+  detectable: there is no path that creates one. (8090's Feature Extraction,
+  `docs/software_factory_analysis.md` §1.3.)
+- **FR-1.14a** The FRD test, applied by extraction and by the lint in FR-1.13:
+  a feature is a capability with **its own acceptance criteria and its own
+  blueprint**. Specificity is not the test — it is a slider and settles
+  nothing.
+- **FR-1.14b** Every structural change to the feature set (create, split,
+  merge, rename, reorder) MUST be human-confirmed and MUST record how identity
+  was disposed: a split names which child keeps the original node id and how
+  the parent's ACs and REQs are divided; a merge names the surviving id. A
+  feature node's id MUST survive restructuring wherever one survivor can be
+  named, exactly as block ids do under FR-1.4 — otherwise a split orphans the
+  blueprint and the ACs that referenced it.
+- **FR-1.14c** FRD→PRD provenance MUST be durable, so two lints become
+  possible and are required (FR-1.13): every feature node names the PRD
+  passages it derives from, and **every PRD requirement is claimed by at least
+  one feature node** — the symmetric partner, one layer up, of FR-4.1b's
+  AC coverage and FR-4.1c's delta coverage. An unclaimed PRD requirement fails
+  feature extraction as a decomposition gap.
 - **FR-1.13** Further deterministic lints: every REQ has at least one AC;
-  every AC is when/shall-parseable and belongs to a REQ; every non-goal
-  carries a tag; every NFR states a measurable target; every open question
+  every AC is when/shall-parseable and belongs to a REQ; every FRD satisfies
+  FR-1.14a (has at least one AC, and a blueprint realizes it before its work
+  orders are planned); every PRD requirement is claimed by a feature node
+  (FR-1.14c); every non-goal carries a tag; every NFR states a measurable target; every open question
   carries a class; PRDs and FRDs contain no code references (FR-3.7).
 
 ### 3.2 Grounding and validation

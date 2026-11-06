@@ -22,6 +22,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   ingestion outbox; Portolan v0 scope and the fast-follow obligations.
 - `docs/decisions/DEC-0006` — Meridian builds the MVP UI; module UIs deferred
   with the constraints that keep them cheap.
+- `docs/decisions/DEC-0007` — the FRD boundary is own-acceptance-criteria and
+  own-blueprint, not specificity; FRDs stay flat (a deliberate divergence from
+  8090's nested Feature Requirements) and are **extracted, not authored**.
+- `docs/REQUIREMENTS.md` — FR-1.14/1.14a/1.14b/1.14c: feature nodes, the FRD
+  test, identity disposition across split and merge, FRD→PRD provenance and
+  the product-level coverage lint.
+- `docs/ARCHITECTURE.md` — `feature_node` table, `document.feature_node_id`
+  required for FRDs, and §5.2a feature extraction.
 - `docs/REQUIREMENTS.md` — FR-4.1d (`IssueTracker` port, MCP as one adapter),
   FR-5.5–5.8 (ingestion outbox, ratification-time backfill, structured
   unresolved mentions, shared embedding and as-of conventions), NFR-2a (UI
@@ -49,5 +57,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   collaborative editing recorded as deliberate MVP deferrals.
 - `docs/REQUIREMENTS.md` OQ-2 — resolved: GitHub Issues first, as a native
   adapter behind FR-4.1d's port.
+- `docs/REQUIREMENTS.md` FR-1.2 — FRD flatness stated explicitly; FR-1.11's
+  vestigial nested-feature "parent/child split test" replaced by FR-1.14a's
+  decidable test. The two had contradicted each other.
 - `docs/software_factory_analysis.md` — naming note added (Corpus → Portolan,
   Stratum → Sextant, Limen → Meridian).
