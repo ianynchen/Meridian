@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "meridian-core"
+version = "0.1.0"
+description = "Meridian's domain and application layers (ARCHITECTURE §6): no driver, no web framework."
+requires-python = ">=3.13"
+dependencies = [
+  "pydantic>=2.9",
+]
+
+[tool.hatch.build.targets.wheel]
+# `meridian` is a PEP 420 namespace package: this distribution contributes
+# `meridian.domain` and `meridian.application`, the adapter distributions
+# contribute `meridian.adapters.*`. One importable root is what lets
+# ARCHITECTURE §3's layers contract name `meridian.adapters` →
+# `meridian.application` → `meridian.domain` at all.
+packages = ["src/meridian"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+# Namespace packages have no `meridian/__init__.py` to climb to, so mypy needs
+# the source root declared to derive `meridian.domain.…` rather than `domain.…`.
+mypy_path = "$MYPY_CONFIG_FILE_DIR/src"
+explicit_package_bases = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.importlinter]
+# The contracts of ARCHITECTURE §3's table. They are stated once, here, because
+# every one of them is about the `meridian` root package as a whole rather than
+# about a single distribution; `uv sync --all-packages` puts all five on the
+# graph.
+root_package = "meridian"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "layers"
+type = "layers"
+layers = ["meridian.adapters", "meridian.application", "meridian.domain"]
+
+[[tool.importlinter.contracts]]
+name = "domain is pure"
+type = "forbidden"
+source_modules = ["meridian.domain"]
+forbidden_modules = ["psycopg", "yoyo", "fastapi", "binnacle_core", "portolan_core"]
+
+[[tool.importlinter.contracts]]
+name = "application is driver-free"
+type = "forbidden"
+source_modules = ["meridian.application"]
+forbidden_modules = ["psycopg", "yoyo"]
+
+# DEC-0004 rule 2 -- "nothing may import binnacle_core.adapters or
+# portolan_core.adapters" -- is NOT here, and deliberately. import-linter
+# rejects a submodule of an external package as a forbidden module ("subpackages
+# of external packages are not valid"); expressing it needs the module as a
+# *root* package, which needs it installed, and neither embedded module is a
+# dependency yet. It is enforced instead by
+# tests/architecture/test_module_boundary.py, an AST import check, and moves
+# here the day binnacle-core becomes a declared dependency.
