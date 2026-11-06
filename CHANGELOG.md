@@ -123,6 +123,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - `docs/PROJECT.md`, `CHANGELOG.md` scaffolding per GUIDELINES §5.
 
 ### Changed
+- `docs/ARCHITECTURE.md` §6 — documents what the scaffold established: one
+  importable `meridian` namespace (PEP 420) across five Python distributions,
+  which is what makes §3's layering contracts expressible, with its mypy
+  consequences; the one §3 contract that cannot be an import-linter contract
+  (DEC-0004 rule 2, implemented as an AST test); and React 19 / Biome 2 as a
+  deliberate divergence from parked `binnacle-ui`.
+
 - `docs/REQUIREMENTS.md` §0 — Meridian framed as the portal for Binnacle and
   Portolan, with custody explicitly unchanged and both embedded for the MVP.
 - `docs/REQUIREMENTS.md` FR-1.8 — the `mdid`-marked serialization is now the
