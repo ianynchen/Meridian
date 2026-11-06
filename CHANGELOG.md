@@ -33,6 +33,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   invariant), FR-1.15 (no agent output surfaced before passing its own
   deterministic checks), FR-1.16 (one declaration for the document model, with
   templates, lints and agent instructions generated from it).
+- `docs/decisions/DEC-0008` — also records the temporary decision-source
+  registry with three observable exit triggers and two detectors (per-source
+  count floor; unregistered-sibling check), the cross-repository decision id
+  form `<source>:<local-id>`, and the post-ingestion authority rule (a change
+  of mind supersedes; it never edits an ingested record).
 - `docs/decisions/DEC-0007` — the FRD boundary is own-acceptance-criteria and
   own-blueprint, not specificity; FRDs stay flat (a deliberate divergence from
   8090's nested Feature Requirements) and are **extracted, not authored**.

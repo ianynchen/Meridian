@@ -119,6 +119,62 @@ product: self-referential, single-operator, one persona, no external users.
 Portolan v0 needs a PRD anyway and is normally shaped, so it is the second
 specimen every step is tested against.
 
+### The decision-source registry is temporary, and its exit is observable
+
+The fleet's decision records live in six repositories, and no repository
+publishes its decisions. Step 1 therefore reads them through a **registry
+file** listing, per repository, its path and the id prefix its decisions use.
+
+The registry is **not** a workaround for Binnacle's readiness — Binnacle is
+released and accepts writes today. It is a workaround for the absence of a
+publication mechanism. Naming the cause correctly matters, because "replace
+this once Binnacle is ready" is a trigger that has already fired, and a
+workaround whose trigger cannot fire is permanent.
+
+**Exit triggers, any one of which ends the registry:**
+
+1. **The ingester must run where the repositories are not checked out** — CI,
+   another machine, or a cloud runner. Local paths do not travel, and this is
+   the hard wall rather than an annoyance.
+2. **A registered path goes stale without failing** — a repository moves or
+   renames its decisions directory and ingestion silently reads nothing.
+3. **Maintaining the registry costs more attention than it saves** — in
+   practice, more than one surprise per quarter.
+
+**Two detectors land with the registry**, converting its characteristic silent
+failures into loud ones:
+
+- **Per-source count floor.** The registry records the count last successfully
+  ingested per source. Reading zero, or fewer than last time, fails the run
+  rather than reporting success over a shrunken corpus.
+- **Unregistered-sibling check.** Any sibling repository containing a
+  decisions directory but absent from the registry fails the lint. A repository
+  added to the fleet cannot become invisible.
+
+At the exit, the replacement is each repository publishing its own decisions —
+which is also the shape Portolan's ingestion takes, so the two converge rather
+than compete.
+
+### Cross-repository decision identity
+
+Independent of the registry, step 1 MUST settle identity: Meridian numbers
+decisions `DEC-NNNN`, Portolan numbers them `NNNN`, and other repositories
+differ again, so local ids collide across the fleet. A decision's global id is
+therefore **`<source>:<local-id>`** (`meridian:DEC-0003`,
+`portolan:0002`), assigned at ingest from the registry's prefix. Without this,
+a cross-repository supersession reference — Portolan 0002 citing Meridian
+DEC-0001 — cannot be represented, which is the very drift this step exists to
+detect.
+
+### Authority after ingestion
+
+Once a decision is ingested, its markdown file is the **historical artifact of
+what was ratified**, not a live editing surface. A change of mind is a **new
+decision that supersedes** the old one, never an edit to the ingested record —
+Binnacle's model, and the reason it has supersession rather than UPDATE. A lint
+flags a ratified record whose file content hash no longer matches what was
+ingested.
+
 ## Risks accepted
 
 | Risk | Mitigation |
