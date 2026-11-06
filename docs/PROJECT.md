@@ -7,6 +7,7 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 | Requirements seed | docs/REQUIREMENTS.md | delivered (2026-09-03, seed; amended 2026-11-06 for portal scope, outbox, IssueTracker port, identity) |
 | Decision records DEC-0001/0002 | docs/decisions/ | delivered (2026-09-03) |
 | Decision records DEC-0003..0008 | docs/decisions/ | delivered (2026-11-06) — custody, embedded topology, MVP sequencing, UI ownership, FRD boundary, bootstrap |
+| Monorepo scaffold (7 packages, both toolchains, gates, CI, architecture tests) | ARCHITECTURE §3, §6 | delivered (2026-11-06) — skeleton only: no schema, no gates, no endpoints beyond `/health`; the architecture tests pass vacuously by design |
 | Step 1 — decision pipeline (front-matter, lints, Binnacle ingest) | DEC-0008 | planned — first code |
 | Step 2 — document-model declaration + generated templates/lints/prompts | FR-1.16 | planned |
 | Meridian CLI | §5 (un-deferred), DEC-0008 | planned — the MVP surface |

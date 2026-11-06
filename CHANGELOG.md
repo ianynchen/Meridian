@@ -5,6 +5,47 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Monorepo scaffold (ARCHITECTURE §6) — seven packages under `packages/`, each
+  with its own tool configuration and `CHANGELOG.md`, and no domain logic:
+  Python (uv workspace, ≥3.13) `meridian-core` (`meridian.domain`,
+  `meridian.application`), `meridian-store` (psycopg3 and yoyo declared, no
+  schema), `meridian-integrations` (the `IssueTracker` Protocol of §5.5),
+  `meridian-router` (`make_app()` and `GET /health`) and `meridian-cli` (the
+  `meridian` entry point with `--version` and a `lint` placeholder); TypeScript
+  (pnpm workspace) `meridian-ui` (Vite library build emitting types, React and
+  `react-dom` only, one placeholder component) and `meridian-web` (Next.js App
+  Router, one page reading `/health` through a generated-client placeholder
+  module).
+- The five Python distributions share one importable namespace, `meridian`,
+  which is what lets ARCHITECTURE §3's layers contract name
+  `meridian.adapters` → `meridian.application` → `meridian.domain` across
+  distribution boundaries.
+- Architecture tests (ARCHITECTURE §3), in
+  `packages/meridian-core/tests/architecture/`: the import-linter contract set
+  (layers, domain purity, driver-free application), the single-attestation-site
+  check (P-5, DEC-0004 rule 6), the embedded-module boundary check (DEC-0004
+  rule 2), the schema-boundary check (DEC-0004 rule 1) and the TypeScript
+  dependency audits (DEC-0006, DEC-0009 rule 2). Every one of them passes
+  vacuously against today's repository — there is no `Actor`, no SQL and no
+  forbidden dependency to find — so each detector is additionally exercised
+  against synthetic violations and each walk asserts it reached a non-empty
+  source tree.
+- `scripts/check.sh` — the quality gate, one section per package across both
+  toolchains, with `python` and `web` arguments so CI's two jobs each run one
+  half.
+- `.pre-commit-config.yaml` — gitleaks, ruff, ruff-format and Biome, file-scoped
+  so each language's hooks run only on its own files, plus a pre-push hook that
+  runs `scripts/check.sh` whole.
+- `.github/workflows/ci.yml` — a **python** job (uv sync, the Python half, a
+  `pgvector/pgvector:pg18` service with `MERIDIAN_TEST_DSN`), a **web** job
+  (pnpm install, the TypeScript half) and a **hooks** job, all behind one
+  required `gate` job.
+- DEC-0004 rule 2 ("nothing may import `binnacle_core.adapters` or
+  `portolan_core.adapters`") is enforced by an AST import test rather than by
+  import-linter, which rejects a submodule of an external package as a
+  forbidden module; expressing it needs the module installed as a root package,
+  and neither embedded module is a dependency yet. It moves into the
+  import-linter config when one becomes a dependency.
 - `docs/ARCHITECTURE.md` — the MVP spine: principles P-1–P-7, C4 L1/L2 views,
   the `meridian` schema (documents, append-only revisions, derived block index,
   threads/findings, ratification, delta entries, work orders, ticket links,
@@ -82,6 +123,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - `docs/PROJECT.md`, `CHANGELOG.md` scaffolding per GUIDELINES §5.
 
 ### Changed
+- `docs/ARCHITECTURE.md` §6 — documents what the scaffold established: one
+  importable `meridian` namespace (PEP 420) across five Python distributions,
+  which is what makes §3's layering contracts expressible, with its mypy
+  consequences; the one §3 contract that cannot be an import-linter contract
+  (DEC-0004 rule 2, implemented as an AST test); and React 19 / Biome 2 as a
+  deliberate divergence from parked `binnacle-ui`.
+
 - `docs/REQUIREMENTS.md` §0 — Meridian framed as the portal for Binnacle and
   Portolan, with custody explicitly unchanged and both embedded for the MVP.
 - `docs/REQUIREMENTS.md` FR-1.8 — the `mdid`-marked serialization is now the

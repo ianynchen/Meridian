@@ -489,6 +489,23 @@ meridian/
                             #      MVP (DEC-0009), with no application logic
 ```
 
+**One importable namespace across five distributions.** The Python packages are
+separate distributions that share a single `meridian` namespace (PEP 420):
+`meridian.domain`, `meridian.application`, `meridian.adapters`. This is not
+cosmetic — §3's layering contracts are expressed over that root package, and
+five separate top-level names (`meridian_core`, `meridian_store`, …) would make
+them inexpressible. The cost is `mypy_path` plus `explicit_package_bases` in the
+mypy configuration, and the import-linter contracts living in one package's
+`pyproject.toml` rather than five, since each contract concerns the root package
+as a whole.
+
+**One §3 contract cannot be an import-linter contract.** DEC-0004 rule 2 —
+nothing may import `binnacle_core.adapters` or `portolan_core.adapters` — is
+implemented as an AST import test instead, because import-linter's forbidden
+contracts require the target to be installed as a root package and the embedded
+modules are neither PyPI distributions nor dependencies yet. The reason is
+recorded where the contract would otherwise sit.
+
 Each package owns its own tool configuration — Python packages a `pyproject.toml`
 carrying their mypy, import-linter and pytest config; TS packages a
 `package.json`, `tsconfig.json`, `biome.json` and Vite/Vitest config — and its
@@ -549,7 +566,7 @@ application logic nor data access. One that acquired either would be.
 | Migrations | yoyo, per module, invoked separately | DEC-0004 rule 5 |
 | Models | pydantic ≥ 2.9 | house choice across the fleet |
 | LLM | Tradewind only, cost attributed per document and gate | NFR-3 |
-| UI | TypeScript · React · Vite · BlockNote (MPL-2.0) + Mantine · Biome | NFR-2; Biome matches `binnacle-ui` |
+| UI | TypeScript · React 19 · Vite · BlockNote (MPL-2.0) + Mantine · Biome 2 | NFR-2. React 19 and Biome 2 deliberately diverge from parked `binnacle-ui` (18 / Biome 1): a React major skew against Next in `meridian-web` would be a real defect. `binnacle-ui` aligns when it is un-parked (DEC-0006). |
 | JS package manager | pnpm workspaces | matches `binnacle`'s `pnpm-workspace.yaml` |
 | Python workspace | uv | fleet standard |
 | Quality gate (py) | ruff, ruff-format, mypy strict, import-linter, pytest | fleet standard |

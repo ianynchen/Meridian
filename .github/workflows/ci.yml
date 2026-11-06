@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# ARCHITECTURE §6: CI splits into a python job and a web job behind one required
+# gate, so a failure names its toolchain rather than reporting "check failed".
+jobs:
+  python:
+    name: python
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_DB: meridian_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MERIDIAN_TEST_DSN: postgresql://postgres:postgres@localhost:5432/meridian_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+
+      # No test touches the database yet -- meridian-store ships no schema. The
+      # service and the DSN are wired now so the first store test needs no CI
+      # change, and so the version Meridian is tested against is pinned from the
+      # start (ARCHITECTURE §6: PostgreSQL 18 + pgvector).
+      - name: Enable pgvector extension
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          PGPASSWORD=postgres psql -h localhost -U postgres -d meridian_test \
+            -c "CREATE EXTENSION IF NOT EXISTS vector"
+
+      - name: Install Python dependencies
+        run: uv sync --all-packages
+
+      - name: Run the Python gates
+        run: bash scripts/check.sh python
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the web gates
+        run: bash scripts/check.sh web
+
+  hooks:
+    name: hooks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      # The biome hooks are `language: system` and shell out to pnpm, so the
+      # workspace has to be installed for the hook config to be exercisable.
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Default (pre-commit) stage only: gitleaks, ruff, ruff-format, biome.
+      # The pre-push `full-check` hook runs scripts/check.sh, which the python
+      # and web jobs already run -- invoking it here would triple the suite.
+      - name: Run pre-commit
+        run: uvx pre-commit run --all-files
+
+  gate:
+    name: gate
+    # The single required check. Branch protection points at this job, so adding
+    # a toolchain job never means editing a protection rule.
+    needs: [python, web, hooks]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job succeeded
+        run: |
+          echo "python=${{ needs.python.result }}"
+          echo "web=${{ needs.web.result }}"
+          echo "hooks=${{ needs.hooks.result }}"
+          test "${{ needs.python.result }}" = success
+          test "${{ needs.web.result }}" = success
+          test "${{ needs.hooks.result }}" = success

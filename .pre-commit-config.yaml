@@ -1,0 +1,44 @@
+default_install_hook_types: [pre-commit, pre-push]
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks: [{id: gitleaks}]
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    # `types_or` narrows both hooks back to Python. Since ruff 0.17 these hooks
+    # also claim `markdown`, and would rewrite the Python blocks inside
+    # docs/ARCHITECTURE.md and the decision records. Those documents are the
+    # source of truth (GUIDELINES §5) and their snippets are illustrative prose,
+    # not compiled source; a formatter editing them would make a doc change out
+    # of a code commit.
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        types_or: [python, pyi, jupyter]
+      - id: ruff-format
+        types_or: [python, pyi, jupyter]
+  - repo: local
+    hooks:
+      # One hook per TypeScript package, each scoped to that package's files, so
+      # a Python-only commit runs no Node at all (ARCHITECTURE §6: file-scoped
+      # hooks so each language's hooks run only on its files).
+      - id: biome-check-meridian-ui
+        name: biome check (meridian-ui)
+        entry: pnpm --filter meridian-ui exec biome check --write
+        language: system
+        files: ^packages/meridian-ui/
+        types_or: [ts, tsx, json]
+        pass_filenames: false
+      - id: biome-check-meridian-web
+        name: biome check (meridian-web)
+        entry: pnpm --filter meridian-web exec biome check --write
+        language: system
+        files: ^packages/meridian-web/
+        types_or: [ts, tsx, json]
+        pass_filenames: false
+      - id: full-check
+        name: full check (mypy, import-linter, all tests, ui + web builds) -- the script CI runs
+        entry: bash scripts/check.sh
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
