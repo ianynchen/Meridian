@@ -1,0 +1,37 @@
+[project]
+name = "meridian-workspace"
+version = "0.0.0"
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+  "packages/meridian-core",
+  "packages/meridian-store",
+  "packages/meridian-integrations",
+  "packages/meridian-router",
+  "packages/meridian-cli",
+]
+
+[dependency-groups]
+dev = [
+  "pytest",
+  "pytest-asyncio",
+  "mypy",
+  "ruff",
+  "import-linter",
+  "pre-commit",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint.isort]
+# The five Python distributions share one importable namespace, `meridian`
+# (ARCHITECTURE §3 names `meridian.adapters`/`.application`/`.domain` as the
+# layers), so there is a single first-party name rather than one per package.
+known-first-party = ["meridian"]

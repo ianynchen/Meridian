@@ -1,5 +1,28 @@
 # Claude /agent scratch
 **/CLAUDE.md
 !CLAUDE.md
+.scaffold-report.md
 
 **/*.bak
+
+# Python
+.env
+.venv
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.import_linter_cache/
+*.egg-info/
+dist/
+build/
+
+# JS
+node_modules/
+packages/meridian-ui/dist/
+packages/meridian-web/.next/
+packages/meridian-web/next-env.d.ts
+*.tsbuildinfo
+coverage/
+.vite/
