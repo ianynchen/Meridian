@@ -92,6 +92,21 @@ actions fetching data directly — are precisely what this rule forbids.
 Following a framework tutorial will violate it. Server-side rendering is
 permitted; server-side *data access* is not, beyond calling the Python API.
 
+The working formulation: **Node may pass bytes through; it may not interpret
+them into decisions.** Two consequences of SSR specifically, since rendering
+server-side necessarily means fetching server-side:
+
+- **An SSR fetch carries the end user's credential, never a service
+  credential.** Rendering "as the service" would attribute the resulting reads
+  and writes to the wrong actor — Rule 1's provenance problem arriving through
+  the render path rather than the agent path. Benign with one operator, and a
+  habit worth forming before there are two.
+- **Proxying is allowed; interpreting is not.** Streamed model output during a
+  gate passes through the Node tier because `meridian-router` is local-only and
+  Node is the sole ingress. Forwarding a stream is a pass-through, not data
+  access. Parsing that stream to decide something — which findings to raise,
+  whether a gate passed — would be.
+
 ### Rule 3 — Types are generated, never mirrored
 
 Unchanged from §6: the Node tier's request and response types are generated
