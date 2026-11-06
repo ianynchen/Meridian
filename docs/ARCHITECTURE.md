@@ -465,15 +465,60 @@ from Meridian's judgement.
 
 ## 6. Package Layout and Technology
 
+Meridian is a **polyglot monorepo**: Python services and libraries alongside
+TypeScript UI packages. The structure follows `binnacle`'s, which already solves
+this — two workspaces overlaying one `packages/` directory:
+
 ```
 meridian/
+  pyproject.toml · uv.lock              # uv workspace (Python members)
+  package.json · pnpm-workspace.yaml    # pnpm workspace (TS members)
+  scripts/check.sh                       # one section per package, both toolchains
   packages/
-    meridian-core/      # domain + application; no driver, no web framework
-    meridian-store/      # Postgres adapter, the `meridian` schema, yoyo set
-    meridian-integrations/  # Tradewind, Sextant, IssueTracker port + adapters
-    meridian-router/     # FastAPI app, REST + MCP, mounts binnacle-router
-    meridian-ui/         # TypeScript, separate toolchain
+    meridian-core/          # py   domain + application; no driver, no web framework
+    meridian-store/         # py   Postgres adapter, the `meridian` schema, yoyo set
+    meridian-integrations/  # py   Tradewind, Sextant, IssueTracker port + adapters
+    meridian-router/        # py   FastAPI app, REST + MCP, mounts binnacle-router
+    meridian-cli/           # py   the MVP surface (DEC-0008); an adapter, not a
+                            #      second implementation
+    meridian-ui/            # ts   React component library (Vite lib build)
+    meridian-web/           # ts   the application shell that consumes it
 ```
+
+Each package owns its own tool configuration — Python packages a `pyproject.toml`
+carrying their mypy, import-linter and pytest config; TS packages a
+`package.json`, `tsconfig.json`, `biome.json` and Vite/Vitest config — and its
+own `CHANGELOG.md`. `check.sh` orchestrates: `uv run …` with the per-package
+config for Python members, `pnpm --filter <pkg> lint|typecheck|test|build` for TS
+members. CI splits into a **python** job and a **web** job behind one required
+gate, so a failure names its toolchain.
+
+### Node is a build-time dependency, not a runtime tier (MVP)
+
+`meridian-web` builds to static assets that `meridian-router` serves. There is no
+Node process in the running system.
+
+This is an attestation decision, not a preference. NFR-7 and DEC-0004 rule 6 put
+the construction of the attesting `Actor` in exactly one place, and a Node tier
+holding the session between the browser and the Python application becomes a
+second place that *could* mint one — the single invariant Binnacle cannot defend
+for itself. One process also means one deployment and one pool.
+
+Should SSR later be required, the rule survives the change: **the Node tier
+forwards an opaque authenticated identity and never constructs an `Actor`**;
+resolution stays in `meridian.application.identity`.
+
+### Two cross-language rules
+
+- **Types are generated, never mirrored.** FastAPI emits OpenAPI;
+  `meridian-web`'s and `meridian-ui`'s request/response types are generated from
+  it. Hand-maintained TS mirrors of pydantic models are the same
+  one-rule-two-homes defect FR-1.16 exists to remove, at the language boundary.
+- **DEC-0006's component-library constraint is enforced by the package
+  boundary.** `meridian-ui` may not depend on `meridian-web`, and its
+  `package.json` declares no router or app-shell dependency — a check, not a
+  convention. The dependency runs one way only, which is also what keeps the
+  library consumable by a future standalone Binnacle or Portolan UI.
 
 | Choice | Decision | Why |
 |---|---|---|
@@ -485,8 +530,12 @@ meridian/
 | Models | pydantic ≥ 2.9 | house choice across the fleet |
 | LLM | Tradewind only, cost attributed per document and gate | NFR-3 |
 | UI | TypeScript · React · Vite · BlockNote (MPL-2.0) + Mantine · Biome | NFR-2; Biome matches `binnacle-ui` |
-| Quality gate | ruff, ruff-format, mypy strict, import-linter, pytest, gitleaks pre-commit | fleet standard |
-| CI | GitHub Actions with a `pgvector/pgvector:pg18` service | fleet standard |
+| JS package manager | pnpm workspaces | matches `binnacle`'s `pnpm-workspace.yaml` |
+| Python workspace | uv | fleet standard |
+| Quality gate (py) | ruff, ruff-format, mypy strict, import-linter, pytest | fleet standard |
+| Quality gate (ts) | biome, `tsc --noEmit`, vitest, `vite build` | matches `binnacle-ui`'s `check.sh` section |
+| Secrets | gitleaks pre-commit, file-scoped hooks so each language's hooks run only on its files | fleet standard |
+| CI | GitHub Actions, split python/web jobs, `pgvector/pgvector:pg18` service | fleet standard |
 
 ### Extension points
 

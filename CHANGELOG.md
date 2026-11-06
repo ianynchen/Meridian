@@ -51,6 +51,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   with FR-5.3-style advisory review on later PRD amendment.
 - `docs/ARCHITECTURE.md` — `feature_node` table, `document.feature_node_id`
   required for FRDs, and §5.2a feature extraction.
+- `docs/ARCHITECTURE.md` §6 — rewritten for a **polyglot monorepo**: dual uv +
+  pnpm workspaces over one `packages/` directory following `binnacle`'s
+  precedent, per-package tool config and CHANGELOGs, `check.sh` orchestrating
+  both toolchains, split python/web CI jobs, the `meridian-cli` and
+  `meridian-web` packages, Node as a build-time-only dependency (an attestation
+  decision, not a preference), generated-not-mirrored cross-language types, and
+  DEC-0006's component-library constraint enforced by package boundary.
 - `docs/REQUIREMENTS.md` — FR-4.1d (`IssueTracker` port, MCP as one adapter),
   FR-5.5–5.8 (ingestion outbox, ratification-time backfill, structured
   unresolved mentions, shared embedding and as-of conventions), NFR-2a (UI
