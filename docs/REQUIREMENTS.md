@@ -1,0 +1,336 @@
+# Meridian — Requirements
+
+**Status: seed.** Extracted from the 2026-09-03 design sessions. This document
+states *what* Meridian must do; design decisions live in `docs/decisions/` and,
+once written, ARCHITECTURE.md. Requirement keywords follow RFC 2119.
+
+---
+
+## 0. What Meridian is
+
+Meridian is the document pipeline of the product line: the place where product
+requirements become designs and designs become work orders, with LLM-assisted
+validation and human gating at every transition — grounded at each step in what
+the organization already knows (Portolan), has decided (Binnacle), and has
+actually built (Sextant).
+
+### 0.1 The product line
+
+| System | Role | Meridian's relationship to it |
+|---|---|---|
+| **Portolan** | Temporal knowledge graph: documents, entities, relationships — cited, as-of-queryable | Reads it for grounding and validation; ratified documents ingest into it |
+| **Binnacle** | Decision record & precedent engine (short-term tier → human promotion gate → long-term tier) | Records decisions raised during gates; reads promoted decisions via Portolan and pending ones directly, as provisional context |
+| **Sextant** | Derives an architecture model from compiled code (CLI, becoming a library) | Seeds the fact vocabulary; supplies observed (ACTUAL) architecture; re-derivation powers the PR-time diff gate |
+| **Waypoint** | Workflow control plane supervising local agent execution | Consumes Meridian's work orders as tickets ([DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md)) |
+| **Tradewind** | LLM/agent invocation library (Anthropic API, Claude Agent SDK, Codex SDK, Cursor SDK) behind one port | All Meridian LLM and agent calls go through it |
+
+### 0.2 The loop
+
+```
+  Meridian:  PRD ──► FRD ──► Blueprint ──► Work order ──► ticket
+     ▲                                                      │
+     │ grounding: facts · decisions · ACTUAL architecture   ▼
+  Portolan ◄── ingest ratified docs          implementation (Waypoint + agent)
+     ▲                                                      │
+     └───────────── Sextant re-derives ACTUAL ◄─────────────┘
+```
+
+---
+
+## 1. Problem statement
+
+Deciding what to build and how it fits the existing system is the bottleneck,
+not typing code. Delay comes from misalignment, missing context, and rework:
+requirements that contradict decisions already made, designs that assume
+architecture that does not exist, and implementations that silently diverge
+from their designs. Meridian resolves these frictions at the earliest stage
+where they are visible, using LLMs to pull the relevant context — facts,
+decisions, observed architecture — into every validation, and humans to gate
+every transition that matters.
+
+## 2. Glossary
+
+| Term | Meaning |
+|---|---|
+| **PRD** | Product requirements document; root of the requirements stream. |
+| **FRD** | Feature requirements document; child of exactly one PRD. |
+| **Blueprint** | Design/spec document; realizes one or more FRDs. |
+| **Work order** | Per-ticket execution plan derived from a blueprint; carries its delta slice. |
+| **Stream** | One of the two typed document lineages: requirements (PRD → FRD) and design (Blueprint → Work order). |
+| **Narrative / structured part** | Every document has prose for humans and a schema-validated structured part written only by the system; gates read the structured part, never prose. |
+| **Architecture delta** | The structured statement of a blueprint's intended end-state changes, expressed in Portolan's governed vocabulary. |
+| **Delta slice** | The subset of a blueprint's delta one work order realizes. |
+| **Ratification** | The human gate: recorded actor identity + content hash of the exact serialized artifact approved. |
+| **Grounding sources** | Sextant architecture docs, Binnacle decisions, Portolan indexed documents — each optional. |
+| **Observable claim** | A design claim Sextant can verify from code (endpoints, calls, data boundaries), vs a **review-only claim** (NFRs, runtime semantics) checked by humans. |
+| **Acceptance criterion (AC)** | `AC-[PREFIX]-NNN.N`, "When [condition], the system shall [behavior]" — requirement-level verification, referenced by work orders (FR-4.1a). |
+| **Completes / advances** | A work order's declared relation to an AC: this work order finishes it, or moves it forward while other work orders remain. |
+| **`#mention`** | Inline reference from document text to a Portolan entity (`#checkout-service`), resolved by Portolan's resolver — the graph-native form of code linking. An entity's current code coordinates are a read-time query against Sextant's model, never a stored link. |
+
+---
+
+## 3. Functional requirements
+
+### 3.1 Document model
+
+- **FR-1.1** Meridian MUST host exactly two typed document streams:
+  requirements (PRD → FRD) and design (Blueprint → Work order). Types are
+  closed; new types are a governance act.
+- **FR-1.2** Parenting MUST be type-constrained: an FRD's parent is a PRD; a
+  work order's parent is a blueprint. A blueprint MUST declare which FRD(s) it
+  realizes.
+- **FR-1.3** Every document MUST carry a narrative part and a structured part.
+  The structured part is written only by the system in response to explicit
+  operations, is schema-validated at submission, and is the only surface gates
+  read.
+- **FR-1.4** Every commentable block MUST carry one durable, opaque, globally
+  unique block id that survives edit, move, split (one survivor keeps the id),
+  merge, and round-trips; copy/paste mints new ids.
+- **FR-1.5** Discussion threads MUST anchor to block ids; multiple independent
+  threads per block; threads on deleted blocks become detached, never
+  destroyed.
+- **FR-1.6** A **finding is a thread that gates**: review findings share the
+  thread substrate, carry severity and lifecycle
+  (open/resolved/rejected/deferred, non-open requires a reason), and open
+  findings MUST block the stream transition they were raised against.
+- **FR-1.7** Document lifecycle is draft → in-review → ratified. Ratification
+  MUST record the ratifier's identity and the content hash of the exact
+  serialized artifact approved.
+- **FR-1.8** The ratification serialization MUST be normalized markdown with
+  block-id markers (`<!-- mdid:... -->`); the recorded hash is computed over
+  it. Markers exist only at this boundary, not as a live file-sync mechanism.
+- **FR-1.9** Each document type MUST have a template with a fixed outline and
+  writing conventions (requirement IDs `REQ-[PREFIX]-NNN`, acceptance criteria
+  in when/shall form, a terminology section). Convention conformance MUST be
+  checked by deterministic lint, separate from and prior to model review.
+- **FR-1.10** PRD template sections: Business Problem; Current State (grounded
+  in Portolan/Sextant facts, cited); Personas; Goals & Success Metrics (each
+  goal measurable); **Non-Goals, each tagged NEVER or NOT-YET** with a
+  one-line why — the two tags have opposite architectural consequences;
+  Product Description; Product-wide NFRs (`NFR-[PREFIX]-NNN`, measurable
+  targets); Constraints & Assumptions (imposed facts, distinct from NFRs);
+  Terminology; Open Questions (each tagged ARCH-DETERMINING or DEFERRABLE).
+- **FR-1.11** FRD template sections: Feature Summary + parent PRD link
+  (parent/child split test: the parent delivers value alone; the child
+  extends it and is meaningless without it); User Stories (specific role,
+  stated outcome); Functional Requirements (`REQ-[PREFIX]-NNN`); Acceptance
+  Criteria (`AC-[PREFIX]-NNN.N`, when/shall); Feature-specific NFRs
+  (see FR-1.12); Dependencies & Affected Components (mentions resolving to
+  Portolan entities — the input to cross-project conflict detection);
+  Terminology (non-obvious, feature-specific terms only); Open Questions.
+- **FR-1.11a** Blueprint template sections: Design Summary (with REALIZES
+  links to the REQ-IDs it realizes); **Current Architecture — composition**
+  (the existing entities this design builds on, as `#mentions` citing ACTUAL
+  facts as-of a stated date; every mention must resolve — compose documented
+  architecture, never invent it); New & Changed Components (new entities are
+  declared here and become PROPOSED entities at ratification); Contracts
+  (APIs, events, schemas — each mirrored by delta entries); Design Decisions
+  ({id, choice, alternatives with why-rejected, rationale} — recorded to
+  Binnacle per FR-2.6); NFR Conformance (how each applicable PRD NFR and
+  Binnacle policy is met); Risks; Open Questions (classed); Architecture
+  Delta as the structured part (§3.3).
+- **FR-1.12** NFR placement — there is **no separate NFRD document type**.
+  Product-wide NFRs live in the PRD; an FRD states only feature-specific NFRs
+  or tightenings, referencing PRD NFRs by ID, never restating them. Standing
+  org-wide quality policy ("every service exposes health metrics") is not a
+  per-product requirement at all: it is recorded and promoted in **Binnacle**
+  (policy is in its charter) and surfaces at validation like any other
+  promoted decision.
+- **FR-1.13** Further deterministic lints: every REQ has at least one AC;
+  every AC is when/shall-parseable and belongs to a REQ; every non-goal
+  carries a tag; every NFR states a measurable target; every open question
+  carries a class; PRDs and FRDs contain no code references (FR-3.7).
+
+### 3.2 Grounding and validation
+
+- **FR-2.1** The three grounding sources are each optional; absence MUST
+  degrade gracefully. Validation output MUST be gap-aware: state what could
+  not be checked and why, rather than omitting or synthesizing around it.
+- **FR-2.2** PRD/FRD gate: LLM review (issues classified Ambiguous / Conflict /
+  Missing, orthogonal to severity) + human ratification.
+- **FR-2.3** Blueprint gate: LLM validation against Portolan — current facts,
+  promoted decisions, and ACTUAL architecture — AND human ratification.
+  Blueprints drive tickets and code; they are never ratified by model output
+  alone.
+- **FR-2.4** Where authored claims conflict with observed facts, observed
+  facts rank first for "what is"; conflicts MUST be surfaced, never silently
+  resolved in either direction.
+- **FR-2.5** Validation MUST additionally consult Binnacle's short-term tier
+  and present pending decisions as explicitly provisional context.
+- **FR-2.6** Decisions arising during authoring and gates MUST be recorded to
+  Binnacle (short-term) with evidence refs (tradewind session, document,
+  block).
+- **FR-2.7** Blueprint ratification MUST sweep the session's recorded
+  decisions and prompt for promotion, so decisions do not rot in short-term.
+
+### 3.3 The architecture delta (load-bearing contract)
+
+- **FR-3.1** Every blueprint MUST emit its architecture delta as structured
+  facts in Portolan's governed vocabulary. The prose is for humans; gates and
+  diffs operate on the delta only.
+- **FR-3.2** The delta vocabulary MUST be seeded from Sextant's export schema,
+  so blueprint intent and Sextant observation are directly comparable.
+- **FR-3.2a** Diffing requires shared identity: Sextant-derived entities MUST
+  keep stable identities across re-derivations (otherwise every re-derivation
+  reads as remove+add and diffs are noise), and delta subjects MUST resolve
+  into the same identity space via Portolan's resolver.
+- **FR-3.3** Each delta entry carries: a stable id (`DELTA-[PREFIX]-NNN`);
+  an op (`add | change | remove`); a kind from the delta-kind registry; a
+  subject (a `#mention` resolving to a Portolan entity, or a new entity
+  declared in this blueprint); `from`/`to` attribute values where applicable;
+  `driven_by` (one or more REQ-/NFR- ids — mandatory); and its verification
+  tag (FR-3.5). Starter kind set, pending OQ-3 confirmation: `component`,
+  `endpoint` (inbound surface), `dependency` (outbound call),
+  `data-contract` (schema/payload crossing a boundary), `boundary-property`
+  (config, consistency, visibility attributes).
+- **FR-3.4** Every work order MUST carry its delta slice.
+- **FR-3.5** A delta entry's verification tag — observable
+  (Sextant-checkable) or review-only — is **derived, not chosen**: a
+  (kind × attribute) coverage map maintained alongside Sextant's COVERAGE.md
+  decides the default. Authors MAY downgrade an entry to review-only with a
+  stated reason; they may never upgrade to observable. Review-only entries
+  route to a human checklist at the PR gate and MUST NOT be reported as
+  machine-verified.
+- **FR-3.6** PR-time gate: Sextant re-derives the module's model; the gate
+  diffs facts against the ticket's slice, answering two questions — (a) did
+  the change alter architecture facts outside its slice (scope flag), and
+  (b) does the realized slice match its spec (divergence flag). An empty diff
+  passes silently; review attention follows change. The PR gate comprises
+  three independent verification layers — AC verification (FR-4.1a), the
+  delta-slice diff (this requirement), and the mechanical green check — and a
+  pass in one is never reported as a pass in another.
+- **FR-3.6a** Diff outcomes are enumerable, recorded per entry: **verified**
+  (observed change matches its slice entry), **divergence** (observed differs
+  from spec), **incomplete** (in slice, not observed — legitimate when the
+  work order only *advances* the entry), and **out-of-scope** (an observed
+  architecture change matching no slice entry). On completion, verified
+  entries transition their Portolan facts toward ACTUAL once the post-merge
+  Sextant derivation confirms them.
+- **FR-3.7** Code references are level-dependent and entity-first. PRDs and
+  FRDs MUST NOT reference code — a requirement naming a file is design
+  leaking upward (lint, FR-1.13). Blueprints reference architecture entities
+  only, via `#mentions` resolving to Portolan entities; where those entities
+  live in code today is answered at read time from Sextant's current model,
+  never by a path stored in the document. Work orders bind to entities, delta
+  slices, and AC refs; file hints ("likely touches…") are permitted as
+  explicitly advisory, never contract. Escape hatch: an artifact Sextant does
+  not model (config, schema files, COVERAGE.md gaps) MAY be referenced by a
+  commit-pinned repo permalink — never a bare path — flagged
+  unverified-by-Sextant and never counted as machine-checked.
+
+### 3.4 Hand-off and feedback
+
+- **FR-4.1** Work orders become tickets (GitHub Issues and/or Jira) carrying
+  stable back-links: Meridian document id and Portolan refs. Ticket bodies are
+  a convenience, never the context of record.
+- **FR-4.1a** Work orders reference acceptance criteria **by ID, never by
+  copy** — an FRD amendment must not leave stale AC text in flight. Each
+  referenced AC is declared **completes** or **advances** (the mapping is
+  many-to-many and often partial) and carries a **verification mode**: unit,
+  integration, e2e, or manual. `manual` routes to the human review checklist
+  exactly as review-only delta claims do (FR-3.5). The executing workflow
+  MUST refuse completion while any AC claimed *completes* lacks a named test
+  (Waypoint-side gate; change owned by the Waypoint repo per DEC-0002).
+- **FR-4.1b** Plan-generation coverage lint (deterministic): every AC of the
+  realized FRDs is claimed by at least one work order, and every work order
+  claims at least one AC or is declared enabling-only (refactor,
+  infrastructure). An unclaimed AC fails plan generation as a planning gap.
+- **FR-4.1c** Delta coverage lint, symmetric with FR-4.1b: every delta entry
+  of the blueprint is claimed (completes or advances) by at least one work
+  order; an unclaimed entry fails plan generation.
+- **FR-4.2** Implementing agents pull context through Portolan's MCP surface
+  via the back-links, not from ticket prose.
+- **FR-4.3** Ticket status MUST flow back so Meridian tracks which delta
+  slices are realized.
+- **FR-4.4** Execution supervision is Waypoint's job
+  ([DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md)); Meridian
+  MUST NOT supervise code work directly.
+
+### 3.5 Ingestion into Portolan
+
+- **FR-5.1** Ratified PRDs, FRDs, and blueprints ingest into Portolan through
+  its batch contract, document together with structured facts; the single
+  ratification covers both — no second extraction-curation review (Portolan's
+  fused-gate rule).
+- **FR-5.2** Sextant architecture docs ingest as observed (ACTUAL) facts,
+  superseding their own prior versions under Portolan's supersession model.
+- **FR-5.3** Blueprints carry REALIZES links to requirement IDs, resolved to
+  Portolan nodes at ingestion; a PRD amendment MUST raise advisory review
+  items on dependent blueprints (Portolan's stale-fact machinery).
+- **FR-5.4** Intent and observation MUST be distinguishable in Portolan
+  queries (proposed / committed / actual), so validation never conflates
+  aspiration with reality.
+
+### 3.6 Authoring platform
+
+- **FR-6.1** Collaborative block-based editing: real-time multi-user, with
+  agents as first-class participants via the API.
+- **FR-6.2** Agent edits are proposed as reviewable suggestions, accepted or
+  rejected by humans — never silent direct writes to a document under review.
+- **FR-6.3** Mermaid diagrams (source editing + live preview) and
+  image/attachment upload are supported block types.
+
+---
+
+## 4. Non-functional requirements
+
+- **NFR-1** Backend is Python; the UI is a separate TypeScript toolchain. The
+  collaborative-editing approach is decided by a spike (OQ-1) before any
+  collaboration code is written; if the Yjs path wins, the server side targets
+  pycrdt, with one contained Node sidecar as fallback — never a second
+  backend.
+- **NFR-2** Editor stack: BlockNote (MPL 2.0) + Mantine. No AGPL dependencies
+  in the product (Docmost evaluated and rejected: AGPL, EE-gated API, untyped
+  page model).
+- **NFR-3** Every LLM and agent call goes through Tradewind; cost MUST be
+  attributable per document and per gate.
+- **NFR-4** Gates are mechanical-first (Waypoint's hierarchy): deterministic
+  lint, then recorded checks, then human decision; an agent's opinion is never
+  the deciding input.
+- **NFR-5** Fixed pipeline first: the two streams are built as a fixed graph.
+  A generalized workflow engine is deferred until at least two genuinely
+  different pipelines exist; when generalized, borrow Waypoint's definition
+  format (its NFR-4.5 names the engine replaceable and definitions durable).
+- **NFR-6** Local-first, single-operator initially; multi-user/hosted
+  operation is preserved as seams (identity on ratification records, API-only
+  writes), not built.
+
+## 5. Out of scope / deferred (decisions, not gaps)
+
+- Generalized workflow engine (NFR-5).
+- A Meridian CLI.
+- Conversational decision capture — Binnacle's domain.
+- Meridian absorbing execution supervision — trigger recorded in
+  [DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md).
+- Multi-tenancy.
+
+## 6. Open questions
+
+- **OQ-1** Collaborative editing approach — needs a proper spike before any
+  commitment. Fixed: **BlockNote** as the editor. Probable: **Yjs**. To
+  investigate first: (a) the **Google Docs approach** — operational
+  transformation with a central authoritative server — and (b) the **Docmost
+  approach** — Yjs CRDT synchronized through Hocuspocus, valuable as an open
+  production codebase whose persistence model (Tiptap JSON + ydoc binary +
+  plain text, compaction, reconnect) is readable end to end. Constraint to
+  weigh: BlockNote's built-in collaboration is Yjs-native, so choosing OT
+  means building the sync integration custom. Deliverable: a recorded
+  decision (Binnacle-shaped) plus a working two-user + one-agent prototype on
+  the chosen path; pycrdt evaluation belongs to the Yjs branch of the spike.
+- **OQ-2** Ticket target order: GitHub Issues first or Jira first.
+- **OQ-3** Delta schema detail — confirm and refine the FR-3.3 starter kind
+  set and the FR-3.5 coverage map against Sextant's export schema and
+  COVERAGE.md. Progress 2026-09-03: proposed Sextant-side requirements drafted
+  (`sextant/docs/meridian-integration.md`, FR-21–24). Naming input from
+  Sextant's glossary: the structural kind is **`module`/`service`**, not
+  `component` (a component is an enrichment judgement there) — adopt at
+  resolution.
+- **OQ-4** Portolan FR-11 re-scope (conversational formalization vs Binnacle
+  ownership) — an amendment owned by the Portolan repo, raised by
+  [DEC-0001](decisions/DEC-0001-binnacle-portolan-separation.md).
+
+## 7. References
+
+- [docs/software_factory_analysis.md](software_factory_analysis.md) — 8090 analysis; borrow list §6, two-stream model §5.
+- [docs/open_source_collaborative_markdown_editor_design.md](open_source_collaborative_markdown_editor_design.md) — block identity and comments design; superseded in part by NFR-2 (BlockNote supplies block ids natively; mdid codec survives at the ratification boundary only).
+- Sibling docs: `portolan/docs/`, `binnacle/docs/`, `sextant/docs/` (esp. COVERAGE.md), `waypoint/docs/`, `tradewind/docs/`.

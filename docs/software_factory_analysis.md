@@ -4,6 +4,12 @@
 **Sources:** 8090 public documentation (`8090.ai/docs`, `8090.ai/learn`), read August 2026.
 **Status:** Notes for design discussion.
 
+> **Naming note (2026-09-03):** written before the product line settled. Read
+> the names below as: **Corpus → Portolan** (knowledge graph), **Stratum →
+> Sextant** (architecture from code), **Limen → Meridian** (this authoring
+> platform); Waypoint is the execution control plane. Original names kept
+> below for fidelity.
+
 > Their documentation is inconsistent across pages — module names changed (Requirements → Refinery, Blueprints → Foundry, Work Orders → Planner) and the blueprint taxonomy differs between the module docs and the writing guide. Where pages disagree, this analysis notes it rather than picking one.
 
 ---
