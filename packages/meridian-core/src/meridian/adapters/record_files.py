@@ -1,0 +1,172 @@
+"""Filesystem adapter for decision records, and the YAML registry loader.
+
+`FilesystemRecordSource` implements the `RecordSource` port over a fleet checkout.
+`load_registry` / `render_registry` are the registry's YAML boundary: the domain
+`Registry` is a plain model, so reading and writing the file is an adapter concern.
+
+Registry file shape (`fleet_root` resolves relative to the registry file's own
+directory, default `..`; see `resolve_fleet_root`):
+
+    fleet_root: ..
+    sources:
+      - {name: meridian, path: meridian/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: 9}
+    known_empty: [sextant, waypoint]
+
+Finding codes: `invalid-registry`.
+"""
+
+import re
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path, PurePosixPath
+
+import yaml
+
+from meridian.domain.decisions import Finding
+from meridian.domain.registry import Registry, Source
+
+_TOP_KEYS = ("fleet_root", "sources", "known_empty")
+_SOURCE_KEYS = ("name", "path", "id_pattern", "last_count")
+_DECISION_DIRS = ("docs/decisions", "docs/adr")
+
+
+class FilesystemRecordSource:
+    """Reads decision records from a fleet checkout rooted at `fleet_root`.
+
+    `fleet_root` is the already-resolved directory; `siblings_with_decisions` ignores the
+    port's string argument for that reason (it is the registry's unresolved value).
+    """
+
+    def __init__(self, fleet_root: Path) -> None:
+        self._root = fleet_root
+
+    def discover(self, source: Source) -> Iterable[tuple[str, str]]:
+        """Yield `(origin, text)` for each `*.md` under the source's directory, sorted by
+        origin. `origin` is relative to the fleet root, with forward slashes."""
+        directory = self._root / source.path
+        if not directory.is_dir():
+            return
+        for path in sorted(directory.rglob("*.md")):
+            if path.is_file():
+                text = path.read_text(encoding="utf-8-sig", errors="replace")
+                yield path.relative_to(self._root).as_posix(), text
+
+    def siblings_with_decisions(self, fleet_root: str) -> Iterable[str]:
+        """Yield, sorted, each repo directory with a top-level `docs/decisions` or `docs/adr`."""
+        for child in sorted(self._root.iterdir()):
+            if child.is_dir() and any((child / d).is_dir() for d in _DECISION_DIRS):
+                yield child.name
+
+
+def resolve_fleet_root(registry: Registry, registry_file: Path) -> Path:
+    """The registry's `fleet_root`, resolved relative to the registry file's directory."""
+    return (registry_file.parent / registry.fleet_root).resolve()
+
+
+def load_registry(text: str) -> tuple[Registry, list[Finding]]:
+    """Parse registry YAML. Bad input yields findings, never exceptions; sources that are
+    individually valid are kept beside invalid ones."""
+    findings: list[Finding] = []
+
+    def bad(message: str) -> None:
+        findings.append(Finding("invalid-registry", "error", None, message, "registry"))
+
+    empty = Registry("..", (), ())
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        bad(f"registry is not valid YAML: {error}")
+        return empty, findings
+    if not isinstance(raw, Mapping):
+        bad("registry must be a mapping with a 'sources' list")
+        return empty, findings
+
+    for key in raw:
+        if key not in _TOP_KEYS:
+            bad(f"unknown registry field {key!r}")
+
+    fleet_root = raw.get("fleet_root", "..")
+    if not isinstance(fleet_root, str) or not fleet_root:
+        bad("'fleet_root' must be a non-empty string")
+        fleet_root = ".."
+
+    known_empty: tuple[str, ...] = ()
+    raw_empty = raw.get("known_empty")
+    if raw_empty is not None:
+        if isinstance(raw_empty, list) and all(isinstance(n, str) for n in raw_empty):
+            known_empty = tuple(raw_empty)
+        else:
+            bad("'known_empty' must be a list of repository names")
+
+    sources: list[Source] = []
+    raw_sources = raw.get("sources")
+    if not isinstance(raw_sources, list):
+        bad("'sources' must be a list")
+        raw_sources = []
+    seen: set[str] = set()
+    for index, entry in enumerate(raw_sources):
+        source = _load_source(entry, index, bad)
+        if source is None:
+            continue
+        if source.name in seen:
+            bad(f"source #{index} repeats the name {source.name!r}")
+            continue
+        seen.add(source.name)
+        sources.append(source)
+    return Registry(fleet_root, tuple(sources), known_empty), findings
+
+
+def _load_source(entry: object, index: int, bad: Callable[[str], None]) -> Source | None:
+    where = f"source #{index}"
+    if not isinstance(entry, Mapping):
+        bad(f"{where} must be a mapping")
+        return None
+    ok = True
+    for key in entry:
+        if key not in _SOURCE_KEYS:
+            bad(f"{where} has unknown field {key!r}")
+            ok = False
+    values: dict[str, str] = {}
+    for key in ("name", "path", "id_pattern"):
+        value = entry.get(key)
+        if not isinstance(value, str) or not value:
+            bad(f"{where} needs a non-empty string {key!r}")
+            ok = False
+        else:
+            values[key] = value
+    if not ok:
+        return None
+    path = PurePosixPath(values["path"])
+    if path.is_absolute() or ".." in path.parts:
+        bad(f"{where} path must stay inside the fleet root, got {values['path']!r}")
+        return None
+    try:
+        re.compile(values["id_pattern"])
+    except re.error as error:
+        bad(f"{where} id_pattern is not a valid regex: {error}")
+        return None
+    last_count = entry.get("last_count")
+    if last_count is not None and (
+        not isinstance(last_count, int) or isinstance(last_count, bool) or last_count < 0
+    ):
+        bad(f"{where} last_count must be a non-negative integer or null")
+        return None
+    return Source(values["name"], values["path"], values["id_pattern"], last_count)
+
+
+def render_registry(registry: Registry) -> str:
+    """Render a registry as YAML, in the field order `load_registry` documents."""
+    data = {
+        "fleet_root": registry.fleet_root,
+        "sources": [
+            {
+                "name": s.name,
+                "path": s.path,
+                "id_pattern": s.id_pattern,
+                "last_count": s.last_count,
+            }
+            for s in registry.sources
+        ],
+        "known_empty": list(registry.known_empty),
+    }
+    rendered: str = yaml.safe_dump(data, sort_keys=False)
+    return rendered
