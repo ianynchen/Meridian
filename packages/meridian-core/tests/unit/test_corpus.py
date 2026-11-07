@@ -36,6 +36,9 @@ def rec(
     )
 
 
+REGISTERED = ("meridian", "portolan")
+
+
 def codes(findings: list[Finding]) -> list[str]:
     return [f.code for f in findings]
 
@@ -58,6 +61,7 @@ def test_get_returns_record_or_none() -> None:
     corpus, _ = build_corpus([a])
     assert corpus.get(gid("DEC-0001")) is a
     assert corpus.get(gid("DEC-0002")) is None
+    assert corpus.get(gid("dec-0001")) is None  # ids are case-sensitive
     assert isinstance(corpus, Corpus)
 
 
@@ -109,7 +113,7 @@ def test_resolved_references_produce_no_findings() -> None:
             ),
         ]
     )
-    assert resolve_references(corpus) == []
+    assert resolve_references(corpus, REGISTERED) == []
 
 
 def test_bare_supersedes_resolves_within_own_source() -> None:
@@ -118,14 +122,14 @@ def test_bare_supersedes_resolves_within_own_source() -> None:
     corpus, _ = build_corpus(
         [rec("DEC-0001", source="portolan"), rec("DEC-0003", supersedes=("DEC-0001",))]
     )
-    found = resolve_references(corpus)
+    found = resolve_references(corpus, REGISTERED)
     assert codes(found) == ["dangling-reference"]
     assert "meridian:DEC-0001" in found[0].message
 
 
 def test_dangling_supersedes_names_both_ends() -> None:
     corpus, _ = build_corpus([rec("DEC-0001"), rec("DEC-0003", supersedes=("DEC-0009",))])
-    (f,) = resolve_references(corpus)
+    (f,) = resolve_references(corpus, REGISTERED)
     assert (f.code, f.severity) == ("dangling-reference", "error")
     assert f.subject == gid("DEC-0003")
     assert f.origin == "meridian/DEC-0003.md"
@@ -136,7 +140,7 @@ def test_dangling_supersedes_names_both_ends() -> None:
 
 def test_dangling_superseded_by() -> None:
     corpus, _ = build_corpus([rec("DEC-0001", superseded_by=("DEC-0009",))])
-    (f,) = resolve_references(corpus)
+    (f,) = resolve_references(corpus, REGISTERED)
     assert f.code == "dangling-reference"
     assert "superseded_by" in f.message
     assert "meridian:DEC-0009" in f.message
@@ -144,7 +148,7 @@ def test_dangling_superseded_by() -> None:
 
 def test_dangling_cite_target() -> None:
     corpus, _ = build_corpus([rec("DEC-0001"), rec("DEC-0003", cites=(("DEC-0009", None),))])
-    (f,) = resolve_references(corpus)
+    (f,) = resolve_references(corpus, REGISTERED)
     assert f.code == "dangling-reference"
     assert "cites" in f.message
     assert "meridian:DEC-0009" in f.message
@@ -152,7 +156,7 @@ def test_dangling_cite_target() -> None:
 
 def test_dangling_reviewed_against() -> None:
     corpus, _ = build_corpus([rec("DEC-0001"), rec("DEC-0003", cites=(("DEC-0001", "DEC-0009"),))])
-    (f,) = resolve_references(corpus)
+    (f,) = resolve_references(corpus, REGISTERED)
     assert f.code == "dangling-reference"
     assert "reviewed_against" in f.message
     assert "meridian:DEC-0009" in f.message
@@ -162,7 +166,7 @@ def test_dangling_element_of_reviewed_against_list() -> None:
     cite = Citation(gid("DEC-0001"), (gid("DEC-0001"), gid("DEC-0009")))
     record = replace(rec("DEC-0003"), cites=(cite,))
     corpus, _ = build_corpus([rec("DEC-0001"), record])
-    (f,) = resolve_references(corpus)
+    (f,) = resolve_references(corpus, REGISTERED)
     assert f.code == "dangling-reference"
     assert "reviewed_against" in f.message
     assert "meridian:DEC-0009" in f.message
@@ -170,16 +174,41 @@ def test_dangling_element_of_reviewed_against_list() -> None:
 
 def test_cite_without_reviewed_against_is_fine() -> None:
     corpus, _ = build_corpus([rec("DEC-0001"), rec("DEC-0003", cites=(("DEC-0001", None),))])
-    assert resolve_references(corpus) == []
+    assert resolve_references(corpus, REGISTERED) == []
 
 
 def test_unregistered_source_is_unknown_source_not_dangling() -> None:
     corpus, _ = build_corpus([rec("DEC-0001", supersedes=("ghost:0001",))])
-    (f,) = resolve_references(corpus)
+    (f,) = resolve_references(corpus, REGISTERED)
     assert (f.code, f.severity, f.subject) == ("unknown-source", "error", gid("DEC-0001"))
     assert "ghost" in f.message
     assert "ghost:0001" in f.message
     assert "meridian:DEC-0001" in f.message
+
+
+def test_loaded_but_unregistered_source_is_still_unknown_source() -> None:
+    # "unknown" means not in the registry, however many records were loaded from it.
+    corpus, _ = build_corpus(
+        [rec("DEC-0001", supersedes=("ghost:0001",)), rec("0001", source="ghost")]
+    )
+    assert codes(resolve_references(corpus, REGISTERED)) == ["unknown-source"]
+
+
+def test_registered_source_with_no_loaded_records_is_unloaded_not_dangling() -> None:
+    # A subset load (or a source that carries no records, like sextant) cannot verify a
+    # reference into it: that is unverifiable, not broken.
+    corpus, _ = build_corpus([rec("DEC-0001", supersedes=("sextant:0001",))])
+    (f,) = resolve_references(corpus, (*REGISTERED, "sextant"))
+    assert (f.code, f.severity, f.subject) == ("unloaded-source", "review", gid("DEC-0001"))
+    assert "sextant:0001" in f.message
+    assert "meridian:DEC-0001" in f.message
+
+
+def test_registered_source_with_loaded_records_still_dangles() -> None:
+    corpus, _ = build_corpus(
+        [rec("DEC-0001", supersedes=("portolan:0009",)), rec("0001", source="portolan")]
+    )
+    assert codes(resolve_references(corpus, REGISTERED)) == ["dangling-reference"]
 
 
 def test_unknown_source_in_each_reference_field() -> None:
@@ -192,7 +221,7 @@ def test_unknown_source_in_each_reference_field() -> None:
             )
         ]
     )
-    found = resolve_references(corpus)
+    found = resolve_references(corpus, REGISTERED)
     assert codes(found) == ["unknown-source"] * 3
 
 
@@ -208,7 +237,7 @@ def test_every_bad_reference_is_reported_in_field_order() -> None:
             ),
         ]
     )
-    found = resolve_references(corpus)
+    found = resolve_references(corpus, REGISTERED)
     assert codes(found) == [
         "dangling-reference",
         "unknown-source",
@@ -229,5 +258,5 @@ def test_findings_ordered_by_record_key_not_input_order() -> None:
             rec("DEC-0001", supersedes=("DEC-0091",)),
         ]
     )
-    found = resolve_references(corpus)
+    found = resolve_references(corpus, REGISTERED)
     assert [f.subject for f in found] == [gid("DEC-0001"), gid("DEC-0002")]

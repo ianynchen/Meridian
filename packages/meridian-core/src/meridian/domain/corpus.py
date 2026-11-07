@@ -3,10 +3,25 @@
 Pure: takes already-validated records. Ids were resolved to `GlobalId` at validation
 time; this module checks that each one exists. Output order is deterministic: records
 are keyed in sorted order and findings follow record key, then field order.
+
+Reference targets fall into three classes, by the registry's source set and by which
+sources actually contributed records:
+
+* source not registered           -> `unknown-source` (error): the name is wrong.
+* registered, no records loaded   -> `unloaded-source` (review): unverifiable.
+* registered, records loaded      -> `dangling-reference` (error) if the id is absent.
+
+A registered source with no loaded records (a subset load, or sextant and waypoint,
+which carry none of their own) cannot tell us whether an id exists. Reporting
+`dangling-reference` would assert "this is broken" with no evidence -- a false positive
+that trains operators to ignore the code. Suppressing it would be a silent miss: a typo
+in a reference into such a source would pass. A distinct `review` finding avoids both:
+it makes no claim about breakage, and it still fails the run until a human looks.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from meridian.domain.decisions import DecisionRecord, Finding, GlobalId
 
@@ -55,20 +70,27 @@ def _references(record: DecisionRecord) -> list[tuple[str, GlobalId]]:
     return refs
 
 
-def resolve_references(corpus: Corpus) -> list[Finding]:
+def resolve_references(corpus: Corpus, registered_sources: Collection[str]) -> list[Finding]:
     """Check that every reference of every record names a record in the corpus.
 
-    A source is known if the corpus holds at least one record from it.
+    `registered_sources` is the registry's source names. A source is known if it is
+    registered, whether or not any of its records were loaded.
 
-    Finding codes: `unknown-source`, `dangling-reference`.
+    Finding codes: `unknown-source`, `unloaded-source`, `dangling-reference`.
     """
-    sources = {record.id.source for record in corpus.records.values()}
+    registered = set(registered_sources)
+    loaded = {record.id.source for record in corpus.records.values()}
     findings: list[Finding] = []
     for record in corpus.records.values():
         for field, target in _references(record):
-            if target.source not in sources:
+            severity: Literal["error", "review"] = "error"
+            if target.source not in registered:
                 code = "unknown-source"
-                why = f"source {target.source!r} has no records in the corpus"
+                why = f"source {target.source!r} is not in the registry"
+            elif target.source not in loaded:
+                code = "unloaded-source"
+                severity = "review"
+                why = f"source {target.source!r} is registered but no records were loaded"
             elif corpus.get(target) is None:
                 code = "dangling-reference"
                 why = "no such record"
@@ -77,7 +99,7 @@ def resolve_references(corpus: Corpus) -> list[Finding]:
             findings.append(
                 Finding(
                     code,
-                    "error",
+                    severity,
                     record.id,
                     f"{record.id} {field} {target}: {why}",
                     record.origin,
