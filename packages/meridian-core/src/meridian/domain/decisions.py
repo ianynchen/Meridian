@@ -1,0 +1,304 @@
+"""Decision-record types and per-record front-matter validation.
+
+The front-matter schema is the contract of the decision-lint plan
+(2026-11-06-decision-pipeline-lint, "Decided here"). This module is pure: it
+receives an already-parsed mapping and knows nothing of YAML or the filesystem.
+Parsing is an adapter concern.
+
+Design notes:
+
+* **Findings, not exceptions.** `validate_front_matter` reports every problem
+  it can find in one record and returns `None` for the record if there is any
+  error, so one malformed record never aborts a corpus run. Exceptions are
+  reserved for programmer error (the constructors below raise `ValueError`).
+* **Hand-written checks, not pydantic.** Pydantic's errors are raised and
+  shaped by its own taxonomy; mapping them back onto stable `Finding.code`
+  values would cost more than the checks themselves, and the schema is small.
+* **`Actor` mirrors `binnacle_core.domain.models.Actor`** (same `kind:id`
+  string form) so ingestion needs no translation.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+from typing import Literal, get_args
+
+ActorKind = Literal["human", "agent", "engine"]
+_ACTOR_KINDS: tuple[str, ...] = get_args(ActorKind)
+
+
+class Status(StrEnum):
+    """Lifecycle state of a decision record."""
+
+    PROPOSED = "proposed"
+    ACCEPTED = "accepted"
+    SUPERSEDED = "superseded"
+    WITHDRAWN = "withdrawn"
+
+
+@dataclass(frozen=True)
+class Actor:
+    """Whoever made a decision, as `kind:id`."""
+
+    kind: ActorKind
+    id: str
+
+    def __post_init__(self) -> None:
+        if self.kind not in _ACTOR_KINDS:
+            msg = f"Invalid actor kind: {self.kind}"
+            raise ValueError(msg)
+        if not self.id:
+            msg = "Actor id must be non-empty"
+            raise ValueError(msg)
+
+    def as_str(self) -> str:
+        """Return the actor as a `kind:id` string."""
+        return f"{self.kind}:{self.id}"
+
+    @classmethod
+    def from_str(cls, raw: str) -> "Actor":
+        """Parse `kind:id`, splitting on the first colon.
+
+        Raises:
+            ValueError: If the format or the kind is invalid.
+        """
+        kind, sep, actor_id = raw.partition(":")
+        if not sep:
+            msg = f"Invalid actor string format: {raw}"
+            raise ValueError(msg)
+        if kind not in _ACTOR_KINDS:
+            msg = f"Invalid actor kind: {kind}"
+            raise ValueError(msg)
+        return cls(kind=kind, id=actor_id)  # type: ignore[arg-type]
+
+
+@dataclass(frozen=True)
+class GlobalId:
+    """A decision id qualified by its source: `meridian:DEC-0003`."""
+
+    source: str
+    local: str
+
+    def __str__(self) -> str:
+        return f"{self.source}:{self.local}"
+
+    @classmethod
+    def parse(cls, raw: str, *, default_source: str) -> "GlobalId":
+        """Parse `source:local`, or a bare `local` within `default_source`.
+
+        Raises:
+            ValueError: If either part is empty.
+        """
+        source, sep, local = raw.partition(":")
+        if not sep:
+            source, local = default_source, raw
+        if not source or not local:
+            msg = f"Invalid decision id: {raw!r}"
+            raise ValueError(msg)
+        return cls(source=source, local=local)
+
+
+@dataclass(frozen=True)
+class Citation:
+    """A `cites` entry; `reviewed_against` clears a stale-citation finding."""
+
+    target: GlobalId
+    reviewed_against: GlobalId | None
+
+
+@dataclass(frozen=True)
+class DecisionRecord:
+    """One validated decision record."""
+
+    id: GlobalId
+    title: str
+    status: Status
+    date: date
+    deciders: tuple[Actor, ...]
+    domain: str | None
+    subjects: tuple[str, ...]
+    supersedes: tuple[GlobalId, ...]
+    superseded_by: tuple[GlobalId, ...]
+    cites: tuple[Citation, ...]
+    origin: str  # the file it came from, for findings
+
+
+@dataclass(frozen=True)
+class Finding:
+    """A problem found by the lint. `code` is stable and kebab-case."""
+
+    code: str
+    severity: Literal["error", "review"]
+    subject: GlobalId | None
+    message: str
+    origin: str
+
+
+_REQUIRED = ("id", "title", "status", "date", "deciders")
+_OPTIONAL = ("domain", "subjects", "supersedes", "superseded_by", "cites")
+_CITE_KEYS = ("id", "reviewed_against")
+
+
+def validate_front_matter(
+    raw: Mapping[str, object], *, source: str, origin: str
+) -> tuple[DecisionRecord | None, list[Finding]]:
+    """Validate one parsed front-matter mapping.
+
+    Returns the record, or `None` plus at least one finding. Never raises on
+    bad input.
+
+    Finding codes: `missing-field`, `unknown-field`, `invalid-field-type`,
+    `invalid-id`, `invalid-status`, `invalid-date`, `invalid-decider`,
+    `unknown-decider-kind`, `invalid-reference`.
+    """
+    findings: list[Finding] = []
+    subject: GlobalId | None = None
+
+    def err(code: str, message: str) -> None:
+        findings.append(Finding(code, "error", subject, message, origin))
+
+    for key in _REQUIRED:
+        if key not in raw:
+            err("missing-field", f"missing required field {key!r}")
+    for key in raw:
+        if key not in _REQUIRED and key not in _OPTIONAL:
+            err("unknown-field", f"unknown field {key!r}")
+
+    def text(key: str) -> str | None:
+        value = raw.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value:
+            err("invalid-field-type", f"{key!r} must be a non-empty string")
+            return None
+        return value
+
+    def parse_id(value: object, where: str) -> GlobalId | None:
+        if not isinstance(value, str):
+            err("invalid-reference", f"{where} must be a string, got {value!r}")
+            return None
+        try:
+            return GlobalId.parse(value, default_source=source)
+        except ValueError:
+            err("invalid-reference", f"{where} is not a valid id: {value!r}")
+            return None
+
+    def id_list(key: str) -> tuple[GlobalId, ...]:
+        value = raw.get(key, [])
+        if not isinstance(value, list):
+            err("invalid-field-type", f"{key!r} must be a list")
+            return ()
+        parsed = [parse_id(item, f"{key!r} entry") for item in value]
+        return tuple(p for p in parsed if p is not None)
+
+    def str_list(key: str) -> tuple[str, ...]:
+        value = raw.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(i, str) for i in value):
+            err("invalid-field-type", f"{key!r} must be a list of strings")
+            return ()
+        return tuple(str(i) for i in value)
+
+    record_id: GlobalId | None = None
+    raw_id = raw.get("id")
+    if "id" in raw:
+        if not isinstance(raw_id, str):
+            err("invalid-id", f"'id' must be a string, got {raw_id!r}")
+        else:
+            try:
+                record_id = GlobalId.parse(raw_id, default_source=source)
+            except ValueError:
+                err("invalid-id", f"'id' is not a valid id: {raw_id!r}")
+            if record_id is not None and record_id.source != source:
+                err("invalid-id", f"'id' {raw_id!r} names a different source than {source!r}")
+                record_id = None
+    subject = record_id
+
+    title = text("title")
+    domain = text("domain")
+
+    status: Status | None = None
+    if "status" in raw:
+        try:
+            status = Status(str(raw["status"]))
+        except ValueError:
+            allowed = ", ".join(s.value for s in Status)
+            err("invalid-status", f"'status' must be one of {allowed}, got {raw['status']!r}")
+
+    decision_date: date | None = None
+    if "date" in raw:
+        raw_date = raw["date"]
+        if isinstance(raw_date, date) and not hasattr(raw_date, "hour"):
+            decision_date = raw_date
+        elif isinstance(raw_date, str) and len(raw_date) == 10:
+            try:
+                decision_date = date.fromisoformat(raw_date)
+            except ValueError:
+                pass
+        if decision_date is None:
+            err("invalid-date", f"'date' must be an ISO 8601 date (YYYY-MM-DD), got {raw_date!r}")
+
+    deciders: list[Actor] = []
+    if "deciders" in raw:
+        raw_deciders = raw["deciders"]
+        if not isinstance(raw_deciders, list) or not raw_deciders:
+            err("invalid-field-type", "'deciders' must be a non-empty list")
+        else:
+            for item in raw_deciders:
+                kind = item.partition(":")[0] if isinstance(item, str) else None
+                if not isinstance(item, str) or ":" not in item or item.endswith(":"):
+                    err("invalid-decider", f"decider must be 'kind:id', got {item!r}")
+                elif kind not in _ACTOR_KINDS:
+                    err(
+                        "unknown-decider-kind",
+                        f"decider kind must be one of {', '.join(_ACTOR_KINDS)}, got {kind!r}",
+                    )
+                else:
+                    deciders.append(Actor.from_str(item))
+
+    subjects = str_list("subjects")
+    supersedes = id_list("supersedes")
+    superseded_by = id_list("superseded_by")
+
+    cites: list[Citation] = []
+    raw_cites = raw.get("cites", [])
+    if not isinstance(raw_cites, list):
+        err("invalid-field-type", "'cites' must be a list")
+    else:
+        for entry in raw_cites:
+            if not isinstance(entry, Mapping):
+                err("invalid-reference", f"'cites' entry must be a mapping, got {entry!r}")
+                continue
+            for key in entry:
+                if key not in _CITE_KEYS:
+                    err("unknown-field", f"unknown field {key!r} in 'cites' entry")
+            if "id" not in entry:
+                err("missing-field", "'cites' entry is missing 'id'")
+                continue
+            target = parse_id(entry["id"], "'cites' id")
+            reviewed: GlobalId | None = None
+            ok = target is not None
+            if entry.get("reviewed_against") is not None:
+                reviewed = parse_id(entry["reviewed_against"], "'reviewed_against'")
+                ok = ok and reviewed is not None
+            if ok and target is not None:
+                cites.append(Citation(target, reviewed))
+
+    if findings or record_id is None or title is None or status is None or decision_date is None:
+        return None, findings
+    return (
+        DecisionRecord(
+            id=record_id,
+            title=title,
+            status=status,
+            date=decision_date,
+            deciders=tuple(deciders),
+            domain=domain,
+            subjects=subjects,
+            supersedes=supersedes,
+            superseded_by=superseded_by,
+            cites=tuple(cites),
+            origin=origin,
+        ),
+        findings,
+    )
