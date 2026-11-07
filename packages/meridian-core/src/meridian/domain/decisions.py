@@ -142,6 +142,18 @@ _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CITE_KEYS = ("id", "reviewed_against")
 
 
+def _finalise(
+    record: DecisionRecord | None, findings: list[Finding], *, origin: str
+) -> tuple[DecisionRecord | None, list[Finding]]:
+    """Enforce the module's contract: a rejected record always carries at least one
+    finding. Unreachable through `validate_front_matter` today -- every rejecting path
+    emits its own finding -- but the invariant is load-bearing for the corpus tasks, so
+    it is defended here rather than assumed."""
+    if record is None and not findings:
+        findings = [Finding("invalid-record", "error", None, "record could not be built", origin)]
+    return record, findings
+
+
 def validate_front_matter(
     raw: Mapping[str, object], *, source: str, origin: str
 ) -> tuple[DecisionRecord | None, list[Finding]]:
@@ -300,10 +312,8 @@ def validate_front_matter(
                 cites.append(Citation(target, reviewed))
 
     if findings or record_id is None or title is None or status is None or decision_date is None:
-        if not findings:  # structural guard: a rejected record always has a finding
-            err("invalid-record", "record could not be built")
-        return None, findings
-    return (
+        return _finalise(None, findings, origin=origin)
+    return _finalise(
         DecisionRecord(
             id=record_id,
             title=title,
@@ -318,4 +328,5 @@ def validate_front_matter(
             origin=origin,
         ),
         findings,
+        origin=origin,
     )

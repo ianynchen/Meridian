@@ -11,6 +11,7 @@ from meridian.domain.decisions import (
     Finding,
     GlobalId,
     Status,
+    _finalise,
     validate_front_matter,
 )
 
@@ -247,3 +248,15 @@ def test_non_mapping_cites_entry() -> None:
     raw = valid()
     raw["cites"] = ["portolan:0002"]
     assert_rejected(raw, "invalid-reference")
+
+
+def test_finalise_adds_finding_to_findingless_rejection() -> None:
+    record, findings = _finalise(None, [], origin="x")
+    assert record is None
+    assert [(f.code, f.origin) for f in findings] == [("invalid-record", "x")]
+
+
+def test_finalise_passes_valid_pair_through() -> None:
+    record, _ = run(valid())
+    assert record is not None
+    assert _finalise(record, [], origin="x") == (record, [])
