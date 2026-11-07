@@ -89,3 +89,19 @@ def test_findings_sorted_by_name_and_deduplicated() -> None:
 
 def test_nothing_seen_is_clean() -> None:
     assert check_unregistered_siblings(reg("meridian"), []) == []
+
+
+def test_sibling_matches_on_path_first_segment_not_source_name() -> None:
+    registry = Registry("..", (Source("sextant-docs", "sextant/docs/adr", r"\d{4}", None),), ())
+    assert check_unregistered_siblings(registry, ["sextant"]) == []
+    assert codes(check_unregistered_siblings(registry, ["sextant-docs"])) == ["unregistered-source"]
+
+
+def test_known_empty_does_not_affect_a_registered_source() -> None:
+    registry = reg("meridian", "portolan", known_empty=("sextant",))
+    assert check_unregistered_siblings(registry, ["meridian", "portolan"]) == []
+
+
+def test_name_both_registered_and_known_empty_is_treated_as_registered() -> None:
+    registry = reg("meridian", known_empty=("meridian",))
+    assert check_unregistered_siblings(registry, ["meridian"]) == []

@@ -242,6 +242,18 @@ def test_cycles_two_disjoint_cycles_ordered_by_smallest_member() -> None:
     assert [str(f.subject) for f in findings] == ["meridian:DEC-0001", "meridian:DEC-0003"]
 
 
+def test_cycles_many_disjoint_are_sorted_not_in_hash_order() -> None:
+    # Eight cycles: an unsorted set of tuples would come out in hash order.
+    recs = []
+    for i in range(8, 0, -1):
+        a, b = f"DEC-{2 * i - 1:04d}", f"DEC-{2 * i:04d}"
+        recs += [rec(a, supersedes=(b,)), rec(b, supersedes=(a,))]
+    findings = check_no_supersession_cycles(corpus_of(*recs))
+    assert [str(f.subject) for f in findings] == [
+        f"meridian:DEC-{2 * i - 1:04d}" for i in range(1, 9)
+    ]
+
+
 def test_cycles_ignore_dangling_targets() -> None:
     corpus = corpus_of(rec("DEC-0001", supersedes=("DEC-0099",)))
     assert check_no_supersession_cycles(corpus) == []

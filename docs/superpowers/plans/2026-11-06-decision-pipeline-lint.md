@@ -255,8 +255,10 @@ Rules:
 - **count floor** — `found < source.last_count` is `source-shrunk`, naming both numbers.
   `last_count is None` (first run) passes.
 - **unregistered sibling** — a sibling repository with a **top-level** `docs/decisions` or
-  `docs/adr` that is neither a registered source nor in `known_empty` is
-  `unregistered-source`. Top-level only, which is what keeps sextant's
+  `docs/adr` that is not a registered source is `unregistered-source` (matched on the
+  first segment of each source's `path`). A `known_empty` repo that carries decisions is
+  flagged too, with a distinct message: `known_empty` is a declaration, and a violated
+  declaration is exactly what should surface. Top-level only, which is what keeps sextant's
   `examples/*/docs/adr` out without an exclusion list; record that reason in a comment.
 
 - [ ] **Step 1: failing tests** — count floor passes on first run, passes on equal, fails on

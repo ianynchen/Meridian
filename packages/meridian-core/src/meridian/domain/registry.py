@@ -57,13 +57,16 @@ def check_unregistered_siblings(registry: Registry, seen: Sequence[str]) -> list
     `docs/decisions` or `docs/adr`. Top-level only is deliberate: it keeps sextant's
     `examples/*/docs/adr` fixtures out without an exclusion list.
 
+    Registration is matched on the first segment of each source's `path` (the repo
+    directory), not on `Source.name`, which is a label and may differ.
+
     A `known_empty` repo that appears in `seen` has acquired decisions, so its
     declaration is false and it is reported like any other. Output is sorted by name
     and each name is reported once.
 
     Finding codes: `unregistered-source`.
     """
-    registered = {source.name for source in registry.sources}
+    registered = {source.path.split("/")[0] for source in registry.sources}
     known_empty = set(registry.known_empty)
     findings: list[Finding] = []
     for name in sorted(set(seen) - registered):
