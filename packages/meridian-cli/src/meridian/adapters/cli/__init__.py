@@ -1,24 +1,44 @@
 """The `meridian` command (DEC-0008).
 
 An adapter over the application layer, exactly as `meridian-router` is. It
-holds no gate logic, no lint logic and no data access of its own; everything it
-does, the router can do too.
+holds no gate logic, no lint logic and no data access of its own beyond reading
+and rewriting the registry file; everything it does, the router can do too.
 
-Scaffold: `--version`, and a `lint` subcommand that is declared but not
-implemented.
+Commands: `--version`, and `decisions lint`.
+
+Exit codes of `decisions lint` are a contract callers branch on:
+
+- 0: no findings.
+- 1: any finding, of either severity. A `review` is cleared by acknowledging it
+  in the record, so it must not be silently ignorable.
+- 2: usage error, or a registry that cannot be read, parsed or resolved.
 """
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from importlib.metadata import version
+from pathlib import Path
+from typing import TextIO
 
-#: Returned by a subcommand that is declared but not implemented. Distinct from
-#: 1 (a real failure the user caused) and from argparse's 2 (a usage error), so
-#: a script can tell "Meridian cannot do this yet" from "Meridian says no".
-EXIT_NOT_IMPLEMENTED = 3
+from meridian.adapters.record_files import (
+    FilesystemRecordSource,
+    load_registry,
+    render_registry,
+    resolve_fleet_root,
+)
+from meridian.application.decision_lint import lint_corpus
+from meridian.domain.decisions import Finding
 
-__all__ = ["EXIT_NOT_IMPLEMENTED", "build_parser", "main"]
+EXIT_CLEAN = 0
+EXIT_FINDINGS = 1
+EXIT_USAGE = 2
+
+DEFAULT_REGISTRY = "decisions-registry.yaml"
+
+__all__ = ["EXIT_CLEAN", "EXIT_FINDINGS", "EXIT_USAGE", "build_parser", "main"]
 
 __version__ = version("meridian-cli")
 
@@ -35,33 +55,132 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=__version__)
     subcommands = parser.add_subparsers(dest="command")
-    subcommands.add_parser(
+
+    decisions = subcommands.add_parser("decisions", help="Work with decision records.")
+    decisions_commands = decisions.add_subparsers(dest="decisions_command", required=True)
+    lint = decisions_commands.add_parser(
         "lint",
-        help="Run the deterministic document lints (not implemented yet).",
+        help="Lint the decision records named by the registry.",
         description=(
-            "Placeholder. The lints are deterministic rules over the structured "
-            "part of a document (P-2, FR-1.9) and land with DEC-0008 step 1."
+            "Run the deterministic lints over every registered decision source. "
+            "Exit 0: no findings. Exit 1: any finding, error or review. "
+            "Exit 2: usage error or unusable registry."
         ),
     )
+    lint.add_argument(
+        "--registry",
+        type=Path,
+        default=Path(DEFAULT_REGISTRY),
+        help=f"registry file (default: ./{DEFAULT_REGISTRY})",
+    )
+    lint.add_argument("--json", action="store_true", help="emit findings as a JSON array")
+    lint.add_argument(
+        "--update-counts",
+        action="store_true",
+        help="after a clean run, rewrite each source's last_count in the registry",
+    )
     return parser
+
+
+def _as_json(finding: Finding) -> dict[str, str | None]:
+    return {
+        "code": finding.code,
+        "severity": finding.severity,
+        "subject": None if finding.subject is None else str(finding.subject),
+        "message": finding.message,
+        "origin": finding.origin,
+        "source": finding.source,
+    }
+
+
+def _group_of(finding: Finding) -> str:
+    if finding.source is not None:
+        return finding.source
+    if finding.subject is not None:
+        return finding.subject.source
+    return "(unattributed)"
+
+
+def _format_human(findings: Sequence[Finding]) -> str:
+    """Findings grouped by source. Groups appear in order of first finding and each group
+    keeps the report's order: nothing is re-sorted. A finding with no subject shows its
+    origin where the subject would be, so the line still says what it is about."""
+    groups: dict[str, list[Finding]] = {}
+    for finding in findings:
+        groups.setdefault(_group_of(finding), []).append(finding)
+    lines: list[str] = []
+    for group, members in groups.items():
+        lines.append(group)
+        for f in members:
+            subject = f.origin if f.subject is None else str(f.subject)
+            lines.append(f"  {f.severity} {f.code} {subject} — {f.message}")
+    return "\n".join(lines) + "\n"
+
+
+def _emit(findings: Sequence[Finding], *, as_json: bool, out: TextIO) -> None:
+    if as_json:
+        out.write(json.dumps([_as_json(f) for f in findings], indent=2) + "\n")
+    elif findings:
+        out.write(_format_human(findings))
+    else:
+        out.write("no findings\n")
+
+
+def _decisions_lint(args: argparse.Namespace) -> int:
+    registry_file: Path = args.registry
+    try:
+        text = registry_file.read_text(encoding="utf-8")
+    except OSError as error:
+        print(f"meridian: cannot read registry {str(registry_file)!r}: {error}", file=sys.stderr)
+        return EXIT_USAGE
+
+    registry, registry_findings = load_registry(text)
+    if not registry_findings:
+        root, registry_findings = resolve_fleet_root(registry, registry_file)
+    if registry_findings:
+        # The registry is the input, not the thing under test: nothing was linted, so
+        # neither a clean pass nor a findings report can be given.
+        _emit(registry_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
+        return EXIT_USAGE
+
+    report = lint_corpus(registry, FilesystemRecordSource(root))
+    _emit(report.findings, as_json=args.json, out=sys.stdout)
+
+    if report.findings:
+        if args.update_counts:
+            print(
+                "meridian: not updating last_count: the run has findings. "
+                "A count taken from a corpus with problems would bless them.",
+                file=sys.stderr,
+            )
+        return EXIT_FINDINGS
+
+    if args.update_counts:
+        updated = replace(
+            registry,
+            sources=tuple(replace(s, last_count=report.counts[s.name]) for s in registry.sources),
+        )
+        try:
+            registry_file.write_text(render_registry(updated), encoding="utf-8")
+        except OSError as error:
+            print(
+                f"meridian: could not write registry {str(registry_file)!r}: {error}",
+                file=sys.stderr,
+            )
+            return EXIT_USAGE
+    return EXIT_CLEAN
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command. Returns the process exit code.
 
-    `--version` and `--help` are handled by argparse, which exits directly.
+    `--version`, `--help` and usage errors are handled by argparse, which exits directly
+    (code 2 for a usage error).
     """
     args = build_parser().parse_args(argv)
     if args.command is None:
         build_parser().print_help()
         return 0
-    if args.command == "lint":
-        # P-1: a gate reports a pass only when it ran. A placeholder that
-        # printed nothing and exited 0 would be indistinguishable from a clean
-        # lint, which is the one answer it must never give.
-        print(
-            "meridian lint: not implemented yet (DEC-0008 step 1). No documents were checked.",
-            file=sys.stderr,
-        )
-        return EXIT_NOT_IMPLEMENTED
+    if args.command == "decisions" and args.decisions_command == "lint":
+        return _decisions_lint(args)
     raise AssertionError(f"unreachable: argparse accepted an unhandled command {args.command!r}")
