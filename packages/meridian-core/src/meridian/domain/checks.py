@@ -307,8 +307,10 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
     wholly replaced is substituted by whichever records are now in force (its heads, from
     the same walk `check_stale_citations` uses), and a replacer whose chain is cyclic or
     head-less stands for itself, so the finding stays clearable. A new partial
-    replacement grows the set and re-raises. A record's own partial replacement of its
-    target is not reported to it.
+    replacement grows the set and re-raises. The citing record is excluded from its own
+    required set **wherever it appears** -- as a direct partial replacer of the target, or
+    as a substituted head of one -- because a record cannot review itself; if the exclusion
+    empties a replacer's requirement, that replacer counts as covered.
 
     Targets with status `superseded` are skipped -- `check_stale_citations` owns them and
     their partial claims are subsumed. The message names each uncovered replacer with its
