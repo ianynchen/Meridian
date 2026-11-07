@@ -3,7 +3,7 @@ id: "DEC-0009"
 title: "A Node tier is in the MVP, as a presentation tier that cannot attest"
 status: accepted
 date: 2026-11-06
-deciders: [human:yining]
+deciders: [human:ianynchen]
 domain: architecture
 subjects: [component:meridian, component:meridian-web, concept:attestation]
 ---
@@ -17,7 +17,7 @@ once Meridian↔Binnacle integration exists.
 |---|---|
 | domain | architecture |
 | source | design session 2026-11-06 (human decision, agent-drafted record) |
-| actor | human:yining |
+| actor | human:ianynchen |
 | confidence | high |
 | valid_from | 2026-11-06 |
 | subject refs | component:meridian · component:meridian-web · concept:attestation |

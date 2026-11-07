@@ -3,14 +3,15 @@ id: "DEC-0004"
 title: "Binnacle and Portolan are embedded modules, not services"
 status: accepted
 date: 2026-11-06
-deciders: [human:yining]
+deciders: [human:ianynchen]
 domain: architecture
 subjects: [component:meridian, component:binnacle, component:portolan]
 ---
 
 # DEC-0004 — Binnacle and Portolan are embedded modules, not services
 
-> **Amended 2026-11-07 by Portolan `FLEET-0001`.** With one store, there are two embedded
+> **Partially replaced 2026-11-07 by Portolan `FLEET-0001`; the replaced ruling is rule 1's
+> "three schemas".** With one store, there are two embedded
 > modules rather than three parties: Meridian embeds Binnacle, which now holds the
 > document and entity graph too. The boundary rules below still apply — reach a module
 > only through its client class, no shared transactions, Meridian owns the pool, migrations
@@ -24,7 +25,7 @@ once Meridian↔Binnacle integration exists.
 |---|---|
 | domain | architecture |
 | source | design session 2026-11-06 (human decision, agent-drafted record) |
-| actor | human:yining |
+| actor | human:ianynchen |
 | confidence | high |
 | valid_from | 2026-11-06 |
 | subject refs | component:meridian · component:binnacle · component:portolan |

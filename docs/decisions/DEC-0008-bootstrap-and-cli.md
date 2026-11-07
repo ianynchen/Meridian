@@ -3,7 +3,7 @@ id: "DEC-0008"
 title: "Meridian is built with Meridian, CLI-first, starting from the decision pipeline"
 status: accepted
 date: 2026-11-06
-deciders: [human:yining]
+deciders: [human:ianynchen]
 domain: architecture
 subjects: [component:meridian, component:binnacle, concept:bootstrap]
 ---
@@ -18,7 +18,7 @@ candidate for that ingestion.
 |---|---|
 | domain | architecture |
 | source | design session 2026-11-06 (human decision, agent-drafted record) |
-| actor | human:yining |
+| actor | human:ianynchen |
 | confidence | high |
 | valid_from | 2026-11-06 |
 | subject refs | component:meridian · component:binnacle · concept:bootstrap |
