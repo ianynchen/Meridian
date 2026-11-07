@@ -1,3 +1,16 @@
+---
+id: "DEC-0003"
+title: "Binnacle and Portolan serve different pieces; no decision projection"
+status: superseded
+date: 2026-11-06
+deciders: [human:yining]
+domain: architecture
+subjects: [component:binnacle, component:portolan, component:meridian]
+supersedes:
+  - {id: "DEC-0001", part: "the projection ruling (promoted decisions projected into Portolan); DEC-0001's framing of Binnacle as the system of record stands"}
+superseded_by: ["portolan:FLEET-0001"]
+---
+
 # DEC-0003 — Binnacle and Portolan serve different pieces; no decision projection
 
 > **Superseded 2026-11-07 by Portolan `FLEET-0001` (one store, one vocabulary, and the

@@ -1,3 +1,13 @@
+---
+id: "DEC-0008"
+title: "Meridian is built with Meridian, CLI-first, starting from the decision pipeline"
+status: accepted
+date: 2026-11-06
+deciders: [human:yining]
+domain: architecture
+subjects: [component:meridian, component:binnacle, concept:bootstrap]
+---
+
 # DEC-0008 — Meridian is built with Meridian, CLI-first, starting from the decision pipeline
 
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim

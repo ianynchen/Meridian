@@ -1,3 +1,13 @@
+---
+id: "DEC-0004"
+title: "Binnacle and Portolan are embedded modules, not services"
+status: accepted
+date: 2026-11-06
+deciders: [human:yining]
+domain: architecture
+subjects: [component:meridian, component:binnacle, component:portolan]
+---
+
 # DEC-0004 — Binnacle and Portolan are embedded modules, not services
 
 > **Amended 2026-11-07 by Portolan `FLEET-0001`.** With one store, there are two embedded

@@ -1,3 +1,13 @@
+---
+id: "DEC-0005"
+title: "The MVP ships without Portolan; an ingestion outbox makes the follow safe"
+status: accepted
+date: 2026-11-06
+deciders: [human:yining]
+domain: architecture
+subjects: [component:meridian, component:portolan, component:binnacle]
+---
+
 # DEC-0005 — The MVP ships without Portolan; an ingestion outbox makes the follow safe
 
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim
