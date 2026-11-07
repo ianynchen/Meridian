@@ -129,13 +129,18 @@ class DecisionRecord:
 
 @dataclass(frozen=True)
 class Finding:
-    """A problem found by the lint. `code` is stable and kebab-case."""
+    """A problem found by the lint. `code` is stable and kebab-case.
+
+    `subject` is the record the finding is about; `source` is the registered source it
+    concerns (the target of an unresolved reference, or a source whose count shrank).
+    Orchestration compares `source`, never message text."""
 
     code: str
     severity: Literal["error", "review"]
     subject: GlobalId | None
     message: str
     origin: str
+    source: str | None = None  # the source this finding is about, distinct from `subject`
 
 
 _REQUIRED = ("id", "title", "status", "date", "deciders")
@@ -183,7 +188,11 @@ def validate_front_matter(
     raw_id = raw.get("id")
     if "id" in raw:
         if not isinstance(raw_id, str):
-            err("invalid-id", f"'id' must be a string, got {raw_id!r}")
+            err(
+                "invalid-id",
+                f"'id' must be a string, got {raw_id!r}: YAML parses an unquoted id such as "
+                '0001 as an integer; quote it, e.g. id: "0001"',
+            )
         else:
             try:
                 record_id = GlobalId.parse(raw_id, default_source=source)

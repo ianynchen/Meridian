@@ -103,6 +103,7 @@ def resolve_references(corpus: Corpus, registered_sources: Collection[str]) -> l
                     record.id,
                     f"{record.id} {field} {target}: {why}",
                     record.origin,
+                    target.source,
                 )
             )
     return findings

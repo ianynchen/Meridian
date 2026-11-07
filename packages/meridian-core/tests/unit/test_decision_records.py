@@ -303,3 +303,14 @@ def test_finalise_passes_valid_pair_through() -> None:
     record, _ = run(valid())
     assert record is not None
     assert _finalise(record, [], origin="x") == (record, [])
+
+
+def test_integer_id_message_names_the_yaml_cause_and_the_fix() -> None:
+    raw = valid()
+    raw["id"] = 1
+    _, findings = run(raw)
+    (message,) = [f.message for f in findings if f.code == "invalid-id"]
+    assert "YAML" in message
+    assert "integer" in message
+    assert "quote it" in message
+    assert 'id: "0001"' in message

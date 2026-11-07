@@ -13,6 +13,6 @@ class RecordSource(Protocol):
         """Yield `(origin, text)` for every record file of `source`."""
         ...
 
-    def siblings_with_decisions(self, fleet_root: str) -> Iterable[str]:
+    def siblings_with_decisions(self) -> Iterable[str]:
         """Yield names of sibling repos with a top-level `docs/decisions` or `docs/adr`."""
         ...

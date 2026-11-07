@@ -105,3 +105,8 @@ def test_known_empty_does_not_affect_a_registered_source() -> None:
 def test_name_both_registered_and_known_empty_is_treated_as_registered() -> None:
     registry = reg("meridian", known_empty=("meridian",))
     assert check_unregistered_siblings(registry, ["meridian"]) == []
+
+
+def test_count_floor_finding_carries_its_source_name() -> None:
+    (f,) = check_count_floor(Source("label", "dir/docs/decisions", r"\d", 3), 1)
+    assert f.source == "label"

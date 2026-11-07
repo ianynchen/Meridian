@@ -139,7 +139,7 @@ def test_siblings_finds_top_level_decisions_and_adr_only(tmp_path: Path) -> None
     (tmp_path / "e").write_text("a file, not a repo")
     (tmp_path / "f/docs").mkdir(parents=True)
     (tmp_path / "f/docs/decisions").write_text("a file, not a directory")
-    found = list(FilesystemRecordSource(tmp_path).siblings_with_decisions(".."))
+    found = list(FilesystemRecordSource(tmp_path).siblings_with_decisions())
     assert found == ["a", "b"]
 
 
@@ -155,12 +155,7 @@ def test_siblings_are_sorted_whatever_order_the_filesystem_lists(
         return iter(list(real_iterdir(self))[::-1])
 
     monkeypatch.setattr(Path, "iterdir", reversed_iterdir)
-    assert list(FilesystemRecordSource(tmp_path).siblings_with_decisions("..")) == names
-
-
-def test_siblings_uses_the_constructed_root_not_the_argument(tmp_path: Path) -> None:
-    (tmp_path / "a/docs/adr").mkdir(parents=True)
-    assert list(FilesystemRecordSource(tmp_path).siblings_with_decisions("/nonexistent")) == ["a"]
+    assert list(FilesystemRecordSource(tmp_path).siblings_with_decisions()) == names
 
 
 # --- load_registry / render_registry --------------------------------------------------

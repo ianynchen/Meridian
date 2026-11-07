@@ -47,7 +47,12 @@ class LintReport:
     """The outcome of one lint run."""
 
     findings: tuple[Finding, ...]
-    counts: Mapping[str, int]  # record files found per source, for the count-floor update
+    # Record *files discovered* per source, for the count-floor update. Deliberately not
+    # the number of valid records: the floor detects vanished or moved files, and counting
+    # only valid records would conflate "the path broke" with "someone wrote bad front
+    # matter" -- two failures that want different reactions. Bad front matter has its own
+    # findings.
+    counts: Mapping[str, int]
 
     def worst_severity(self) -> Literal["error", "review"] | None:
         """`error` if any finding is an error, else `review` if any finding, else `None`."""
@@ -110,13 +115,9 @@ def _parse_record(
 def _is_unloaded_noise(finding: Finding, shrunk: set[str]) -> bool:
     """An `unloaded-source` finding about a source that also tripped `source-shrunk`.
 
-    `resolve_references` names the target source only in the message, so match its exact
-    wording; the tests drive the real function, so a wording change fails loudly.
+    Compares the finding's structured `source`; message text is never read.
     """
-    return finding.code == "unloaded-source" and any(
-        f"source {name!r} is registered but no records were loaded" in finding.message
-        for name in shrunk
-    )
+    return finding.code == "unloaded-source" and finding.source in shrunk
 
 
 def _sort_key(finding: Finding) -> tuple[int, str, str]:
@@ -152,7 +153,5 @@ def lint_corpus(registry: Registry, source: RecordSource) -> LintReport:
     findings += [f for f in resolution if not _is_unloaded_noise(f, shrunk)]
     for check in ALL_GRAPH_CHECKS:
         findings += check(corpus)
-    findings += check_unregistered_siblings(
-        registry, list(source.siblings_with_decisions(registry.fleet_root))
-    )
+    findings += check_unregistered_siblings(registry, list(source.siblings_with_decisions()))
     return LintReport(tuple(sorted(findings, key=_sort_key)), counts)

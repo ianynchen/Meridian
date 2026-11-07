@@ -32,8 +32,7 @@ _DECISION_DIRS = ("docs/decisions", "docs/adr")
 class FilesystemRecordSource:
     """Reads decision records from a fleet checkout rooted at `fleet_root`.
 
-    `fleet_root` is the already-resolved directory; `siblings_with_decisions` ignores the
-    port's string argument for that reason (it is the registry's unresolved value).
+    `fleet_root` is the already-resolved directory (see `resolve_fleet_root`).
     """
 
     def __init__(self, fleet_root: Path) -> None:
@@ -50,7 +49,7 @@ class FilesystemRecordSource:
                 text = path.read_text(encoding="utf-8-sig", errors="replace")
                 yield path.relative_to(self._root).as_posix(), text
 
-    def siblings_with_decisions(self, fleet_root: str) -> Iterable[str]:
+    def siblings_with_decisions(self) -> Iterable[str]:
         """Yield, sorted, each repo directory with a top-level `docs/decisions` or `docs/adr`."""
         for child in sorted(self._root.iterdir()):
             if child.is_dir() and any((child / d).is_dir() for d in _DECISION_DIRS):

@@ -46,6 +46,7 @@ def check_count_floor(source: Source, found: int) -> list[Finding]:
             f"source {source.name!r} yielded {found} records, fewer than the {source.last_count} "
             "found last run",
             source.path,
+            source.name,
         )
     ]
 

@@ -25,13 +25,11 @@ class StubSource:
     ) -> None:
         self.files = files or {}
         self.siblings = list(siblings)
-        self.sibling_args: list[str] = []
 
     def discover(self, source: Source) -> Iterable[tuple[str, str]]:
         return iter(self.files.get(source.name, []))
 
-    def siblings_with_decisions(self, fleet_root: str) -> Iterable[str]:
-        self.sibling_args.append(fleet_root)
+    def siblings_with_decisions(self) -> Iterable[str]:
         return iter(self.siblings)
 
 
@@ -189,12 +187,6 @@ STAGES: dict[str, tuple[Registry, StubSource]] = {
 def test_every_stage_of_the_pipeline_runs(code: str) -> None:
     registry, stub = STAGES[code]
     assert code in codes(run(registry, stub))
-
-
-def test_siblings_are_asked_for_with_the_registrys_fleet_root() -> None:
-    stub = StubSource()
-    run(Registry("../elsewhere", (src(),), ()), stub)
-    assert stub.sibling_args == ["../elsewhere"]
 
 
 # --- id pattern ------------------------------------------------------------------------
@@ -373,6 +365,23 @@ def test_suppression_is_per_source() -> None:
     assert sorted(codes(report)) == ["source-shrunk", "unloaded-source"]
     unloaded = next(f for f in report.findings if f.code == "unloaded-source")
     assert "sextant" in unloaded.message
+
+
+def test_post_filter_reads_the_structured_source_never_the_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def reworded(corpus: object, registered: object) -> list[Finding]:
+        return [
+            Finding("unloaded-source", "review", None, "wording changed", "o", source="portolan"),
+            Finding("unloaded-source", "review", None, "mentions portolan", "o", source="sextant"),
+        ]
+
+    monkeypatch.setattr(decision_lint, "resolve_references", reworded)
+    report = run(two_sources(2), StubSource())
+    assert [(f.code, f.source) for f in report.findings] == [
+        ("source-shrunk", "portolan"),
+        ("unloaded-source", "sextant"),
+    ]
 
 
 def test_shrunk_source_still_reports_unknown_source() -> None:

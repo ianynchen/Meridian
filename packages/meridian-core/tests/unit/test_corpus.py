@@ -260,3 +260,20 @@ def test_findings_ordered_by_record_key_not_input_order() -> None:
     )
     found = resolve_references(corpus, REGISTERED)
     assert [f.subject for f in found] == [gid("DEC-0001"), gid("DEC-0002")]
+
+
+def test_reference_findings_carry_the_target_source_structurally() -> None:
+    corpus, _ = build_corpus(
+        [
+            rec("DEC-0001", supersedes=("ghost:0001",)),
+            rec("DEC-0002", supersedes=("sextant:0001",)),
+            rec("DEC-0003", supersedes=("portolan:0009",)),
+            rec("0001", source="portolan"),
+        ]
+    )
+    found = resolve_references(corpus, (*REGISTERED, "sextant"))
+    assert {f.code: f.source for f in found} == {
+        "unknown-source": "ghost",
+        "unloaded-source": "sextant",
+        "dangling-reference": "portolan",
+    }
