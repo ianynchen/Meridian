@@ -130,7 +130,7 @@ def _decisions_lint(args: argparse.Namespace) -> int:
     registry_file: Path = args.registry
     try:
         text = registry_file.read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         print(f"meridian: cannot read registry {str(registry_file)!r}: {error}", file=sys.stderr)
         return EXIT_USAGE
 

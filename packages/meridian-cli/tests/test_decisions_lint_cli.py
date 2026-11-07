@@ -8,6 +8,7 @@ in meridian-core and is not re-tested here.
 """
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -187,7 +188,9 @@ def test_json_carries_every_field_in_lint_report_order(
     mixed_corpus(fleet)
     assert run(fleet, "--json") == 1
     findings = json.loads(capsys.readouterr().out)
-    # Exact order: errors before reviews, then code, then subject. Not re-sorted.
+    # Exact order: errors before reviews, then code, then subject. Not re-sorted. Note the
+    # two errors have no subject, so they tie on subject and `code` decides; a fixture change
+    # that gives them subjects could let a wrong sort pass.
     assert [(f["severity"], f["code"], f["subject"]) for f in findings] == [
         ("error", "no-front-matter", None),
         ("error", "unterminated-front-matter", None),
@@ -352,3 +355,75 @@ def test_a_failed_registry_write_exits_2(fleet: Path, capsys: pytest.CaptureFixt
     finally:
         registry_path(fleet).chmod(0o644)
     assert "could not write" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------- review fixes
+
+
+@pytest.mark.parametrize("payload", [b"\xff\xfe", b"\x80abc"])
+def test_non_utf8_registry_exits_2_not_a_traceback(
+    fleet: Path, capsys: pytest.CaptureFixture[str], payload: bytes
+) -> None:
+    """An uncaught UnicodeDecodeError would exit 1, which means 'findings exist'."""
+    registry_path(fleet).write_bytes(payload)
+    assert run(fleet) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "cannot read registry" in captured.err
+
+
+@pytest.mark.parametrize("corpus", [clean_corpus, review_only_corpus, mixed_corpus])
+def test_registry_is_untouched_without_update_counts(
+    fleet: Path, corpus: Callable[[Path], None]
+) -> None:
+    corpus(fleet)
+    before = registry_path(fleet).read_bytes()
+    run(fleet)
+    run(fleet, "--json")
+    assert registry_path(fleet).read_bytes() == before
+
+
+def test_human_output_keeps_report_order_within_one_source(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Three findings in one source: an error, then two reviews in subject order."""
+    review_only_corpus(fleet)
+    write(
+        fleet,
+        "alpha/docs/decisions/DEC-0005.md",
+        record("DEC-0005", extra="cites:\n  - {id: DEC-0001}\n"),
+    )
+    write(
+        fleet,
+        "alpha/docs/decisions/DEC-0004.md",
+        record("DEC-0004", "superseded", "superseded_by: [DEC-0003]\n"),
+    )
+    assert run(fleet) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "alpha"
+    assert [line.split(" ")[3:5] for line in lines[1:]] == [
+        ["asymmetric-supersession", "alpha:DEC-0003"],
+        ["stale-citation", "alpha:DEC-0002"],
+        ["stale-citation", "alpha:DEC-0005"],
+    ]
+    assert [line.split(" ")[2] for line in lines[1:]] == ["error", "review", "review"]
+
+
+def test_human_output_groups_a_finding_by_its_structured_source(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`source-shrunk` has no subject; only its `source` can put it under `alpha`."""
+    clean_corpus(fleet)
+    text = registry_path(fleet).read_text(encoding="utf-8")
+    registry_path(fleet).write_text(
+        text.replace(
+            "name: alpha, path: alpha/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: null",
+            "name: alpha, path: alpha/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: 5",
+        ),
+        encoding="utf-8",
+    )
+    assert run(fleet) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "alpha"
+    assert len(lines) == 2
+    assert lines[1].startswith("  error source-shrunk alpha/docs/decisions — ")
