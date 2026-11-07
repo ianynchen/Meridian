@@ -1,6 +1,6 @@
 """Per-record front-matter validation: one test per rule."""
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -34,10 +34,10 @@ def run(raw: dict[str, object]) -> tuple[DecisionRecord | None, list[Finding]]:
     return validate_front_matter(raw, source="meridian", origin="DEC-0003.md")
 
 
-def assert_rejected(raw: dict[str, object], code: str) -> None:
+def assert_rejected(raw: dict[str, object], *codes: str) -> None:
     record, findings = run(raw)
     assert record is None
-    assert code in {f.code for f in findings}
+    assert {f.code for f in findings} == set(codes)
     assert all(f.origin == "DEC-0003.md" for f in findings)
 
 
@@ -148,3 +148,102 @@ def test_actor_round_trip_splits_on_first_colon() -> None:
     actor = Actor.from_str("agent:meridian/s1:x")
     assert actor == Actor("agent", "meridian/s1:x")
     assert actor.as_str() == "agent:meridian/s1:x"
+
+
+def test_null_required_scalar_is_a_finding() -> None:
+    raw = valid()
+    raw["title"] = None
+    assert_rejected(raw, "invalid-field-type")
+
+
+def test_null_optional_lists_mean_empty() -> None:
+    raw = valid()
+    for key in ("subjects", "supersedes", "superseded_by", "cites", "domain"):
+        raw[key] = None
+    record, findings = run(raw)
+    assert findings == []
+    assert record is not None
+    assert record.cites == ()
+    assert record.supersedes == ()
+    assert record.subjects == ()
+    assert record.domain is None
+
+
+def test_iso_week_date_rejected() -> None:
+    raw = valid()
+    raw["date"] = "2026-W01-1"
+    assert_rejected(raw, "invalid-date")
+
+
+def test_datetime_is_not_a_date() -> None:
+    raw = valid()
+    raw["date"] = datetime(2026, 11, 6, 12, 0)
+    assert_rejected(raw, "invalid-date")
+
+
+def test_findings_carry_subject_when_id_parses() -> None:
+    raw = valid()
+    del raw["title"]
+    raw["bogus"] = 1
+    _, findings = run(raw)
+    assert {f.code for f in findings} == {"missing-field", "unknown-field"}
+    assert all(f.subject == GlobalId("meridian", "DEC-0003") for f in findings)
+
+
+@pytest.mark.parametrize("bad", [7, "", "meridian:", ":DEC-1", "portolan:DEC-1"])
+def test_invalid_id(bad: object) -> None:
+    raw = valid()
+    raw["id"] = bad
+    assert_rejected(raw, "invalid-id")
+
+
+def test_prefixed_own_source_id_is_accepted() -> None:
+    raw = valid()
+    raw["id"] = "meridian:DEC-0003"
+    record, findings = run(raw)
+    assert findings == []
+    assert record is not None
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [
+        ("cites", "DEC-1"),
+        ("subjects", ["ok", 3]),
+        ("subjects", "component:x"),
+        ("supersedes", "DEC-1"),
+        ("superseded_by", {"a": 1}),
+        ("title", ""),
+        ("title", 5),
+        ("domain", 5),
+        ("deciders", "human:yining"),
+    ],
+)
+def test_invalid_field_type(key: str, bad: object) -> None:
+    raw = valid()
+    raw[key] = bad
+    assert_rejected(raw, "invalid-field-type")
+
+
+def test_empty_deciders_rejected() -> None:
+    raw = valid()
+    raw["deciders"] = []
+    assert_rejected(raw, "invalid-field-type")
+
+
+def test_unknown_field_inside_cites_entry() -> None:
+    raw = valid()
+    raw["cites"] = [{"id": "portolan:0002", "reviewd_against": "meridian:DEC-0003"}]
+    assert_rejected(raw, "unknown-field")
+
+
+def test_cites_entry_missing_id() -> None:
+    raw = valid()
+    raw["cites"] = [{"reviewed_against": "meridian:DEC-0003"}]
+    assert_rejected(raw, "missing-field")
+
+
+def test_non_mapping_cites_entry() -> None:
+    raw = valid()
+    raw["cites"] = ["portolan:0002"]
+    assert_rejected(raw, "invalid-reference")

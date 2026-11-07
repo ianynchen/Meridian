@@ -18,9 +18,10 @@ Design notes:
   string form) so ingestion needs no translation.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal, get_args
 
@@ -137,6 +138,7 @@ class Finding:
 
 _REQUIRED = ("id", "title", "status", "date", "deciders")
 _OPTIONAL = ("domain", "subjects", "supersedes", "superseded_by", "cites")
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CITE_KEYS = ("id", "reviewed_against")
 
 
@@ -145,18 +147,38 @@ def validate_front_matter(
 ) -> tuple[DecisionRecord | None, list[Finding]]:
     """Validate one parsed front-matter mapping.
 
-    Returns the record, or `None` plus at least one finding. Never raises on
-    bad input.
+    Returns the record, or `None` plus at least one finding (an invariant the
+    function defends structurally). Never raises on bad input.
+
+    Null rule: for the optional list fields (`subjects`, `supersedes`,
+    `superseded_by`, `cites`) a null value (a bare YAML key) means the empty
+    list; for required scalars (`title`, `status`, `date`, `deciders`, `id`)
+    null is a finding.
 
     Finding codes: `missing-field`, `unknown-field`, `invalid-field-type`,
     `invalid-id`, `invalid-status`, `invalid-date`, `invalid-decider`,
-    `unknown-decider-kind`, `invalid-reference`.
+    `unknown-decider-kind`, `invalid-reference`, `invalid-record` (safety net).
     """
     findings: list[Finding] = []
     subject: GlobalId | None = None
 
     def err(code: str, message: str) -> None:
         findings.append(Finding(code, "error", subject, message, origin))
+
+    record_id: GlobalId | None = None
+    raw_id = raw.get("id")
+    if "id" in raw:
+        if not isinstance(raw_id, str):
+            err("invalid-id", f"'id' must be a string, got {raw_id!r}")
+        else:
+            try:
+                record_id = GlobalId.parse(raw_id, default_source=source)
+            except ValueError:
+                err("invalid-id", f"'id' is not a valid id: {raw_id!r}")
+            if record_id is not None and record_id.source != source:
+                err("invalid-id", f"'id' {raw_id!r} names a different source than {source!r}")
+                record_id = None
+    subject = record_id
 
     for key in _REQUIRED:
         if key not in raw:
@@ -165,9 +187,11 @@ def validate_front_matter(
         if key not in _REQUIRED and key not in _OPTIONAL:
             err("unknown-field", f"unknown field {key!r}")
 
-    def text(key: str) -> str | None:
+    def text(key: str, *, required: bool) -> str | None:
         value = raw.get(key)
         if value is None:
+            if required and key in raw:
+                err("invalid-field-type", f"{key!r} must not be null")
             return None
         if not isinstance(value, str) or not value:
             err("invalid-field-type", f"{key!r} must be a non-empty string")
@@ -185,7 +209,9 @@ def validate_front_matter(
             return None
 
     def id_list(key: str) -> tuple[GlobalId, ...]:
-        value = raw.get(key, [])
+        value = raw.get(key)
+        if value is None:
+            value = []
         if not isinstance(value, list):
             err("invalid-field-type", f"{key!r} must be a list")
             return ()
@@ -193,29 +219,16 @@ def validate_front_matter(
         return tuple(p for p in parsed if p is not None)
 
     def str_list(key: str) -> tuple[str, ...]:
-        value = raw.get(key, [])
+        value = raw.get(key)
+        if value is None:
+            value = []
         if not isinstance(value, list) or not all(isinstance(i, str) for i in value):
             err("invalid-field-type", f"{key!r} must be a list of strings")
             return ()
         return tuple(str(i) for i in value)
 
-    record_id: GlobalId | None = None
-    raw_id = raw.get("id")
-    if "id" in raw:
-        if not isinstance(raw_id, str):
-            err("invalid-id", f"'id' must be a string, got {raw_id!r}")
-        else:
-            try:
-                record_id = GlobalId.parse(raw_id, default_source=source)
-            except ValueError:
-                err("invalid-id", f"'id' is not a valid id: {raw_id!r}")
-            if record_id is not None and record_id.source != source:
-                err("invalid-id", f"'id' {raw_id!r} names a different source than {source!r}")
-                record_id = None
-    subject = record_id
-
-    title = text("title")
-    domain = text("domain")
+    title = text("title", required=True)
+    domain = text("domain", required=False)
 
     status: Status | None = None
     if "status" in raw:
@@ -228,9 +241,9 @@ def validate_front_matter(
     decision_date: date | None = None
     if "date" in raw:
         raw_date = raw["date"]
-        if isinstance(raw_date, date) and not hasattr(raw_date, "hour"):
+        if isinstance(raw_date, date) and not isinstance(raw_date, datetime):
             decision_date = raw_date
-        elif isinstance(raw_date, str) and len(raw_date) == 10:
+        elif isinstance(raw_date, str) and _ISO_DATE.fullmatch(raw_date):
             try:
                 decision_date = date.fromisoformat(raw_date)
             except ValueError:
@@ -261,7 +274,9 @@ def validate_front_matter(
     superseded_by = id_list("superseded_by")
 
     cites: list[Citation] = []
-    raw_cites = raw.get("cites", [])
+    raw_cites = raw.get("cites")
+    if raw_cites is None:
+        raw_cites = []
     if not isinstance(raw_cites, list):
         err("invalid-field-type", "'cites' must be a list")
     else:
@@ -285,6 +300,8 @@ def validate_front_matter(
                 cites.append(Citation(target, reviewed))
 
     if findings or record_id is None or title is None or status is None or decision_date is None:
+        if not findings:  # structural guard: a rejected record always has a finding
+            err("invalid-record", "record could not be built")
         return None, findings
     return (
         DecisionRecord(
