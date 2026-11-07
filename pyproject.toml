@@ -24,6 +24,7 @@ dev = [
   "ruff",
   "import-linter",
   "pre-commit",
+  "types-pyyaml",
 ]
 
 [tool.ruff]

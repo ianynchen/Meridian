@@ -1,0 +1,155 @@
+"""The decision-lint pipeline: composes the pure checks over a `RecordSource`.
+
+This module never touches the filesystem: records arrive as text through the port, which
+is what keeps every check test in-memory. Front matter is split and parsed here because
+the port yields raw text; the `domain` layer receives only already-parsed mappings.
+
+Pipeline: discover -> split and parse front matter -> validate -> id pattern -> count
+floor -> corpus (duplicates) -> reference resolution -> graph checks -> unregistered
+siblings. Every stage reports findings rather than raising, so one bad record never hides
+the rest.
+
+Finding codes added here: `no-front-matter`, `unterminated-front-matter`, `invalid-yaml`,
+`front-matter-not-mapping`, `id-pattern-mismatch`.
+
+Ordering is explicit. Discovered files are sorted by origin before assembly -- the port
+promises no order, and `build_corpus` keeps the *first* copy of a repeated id -- and the
+final findings are sorted by (severity, code, subject). The sort is stable and every stage is
+deterministic, so ties keep pipeline order.
+"""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Literal
+
+import yaml
+
+from meridian.application.ports import RecordSource
+from meridian.domain.checks import ALL_GRAPH_CHECKS
+from meridian.domain.corpus import build_corpus, resolve_references
+from meridian.domain.decisions import DecisionRecord, Finding, validate_front_matter
+from meridian.domain.registry import (
+    Registry,
+    Source,
+    check_count_floor,
+    check_unregistered_siblings,
+)
+
+_DELIMITER = "---"
+_SEVERITY_RANK = {"error": 0, "review": 1}
+
+SplitKind = Literal["ok", "missing", "unterminated"]
+
+
+@dataclass(frozen=True)
+class LintReport:
+    """The outcome of one lint run."""
+
+    findings: tuple[Finding, ...]
+    # Record *files discovered* per source, for the count-floor update. Deliberately not
+    # the number of valid records: the floor detects vanished or moved files, and counting
+    # only valid records would conflate "the path broke" with "someone wrote bad front
+    # matter" -- two failures that want different reactions. Bad front matter has its own
+    # findings.
+    counts: Mapping[str, int]
+
+    def worst_severity(self) -> Literal["error", "review"] | None:
+        """`error` if any finding is an error, else `review` if any finding, else `None`."""
+        if any(f.severity == "error" for f in self.findings):
+            return "error"
+        return "review" if self.findings else None
+
+
+def split_front_matter(text: str) -> tuple[SplitKind, str]:
+    """Split the YAML front matter off a record file.
+
+    Front matter opens with a `---` line as the very first line and closes at the next
+    `---` line. CRLF line endings are accepted. Returns `("ok", front_matter)`,
+    `("missing", "")` when the file does not open with a delimiter, or
+    `("unterminated", "")` when it opens but never closes. The body is not needed.
+    """
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines[0] != _DELIMITER:
+        return "missing", ""
+    for index in range(1, len(lines)):
+        if lines[index] == _DELIMITER:
+            return "ok", "\n".join(lines[1:index])
+    return "unterminated", ""
+
+
+def _parse_record(
+    source: Source, origin: str, text: str
+) -> tuple[DecisionRecord | None, list[Finding]]:
+    def fail(code: str, message: str) -> tuple[None, list[Finding]]:
+        return None, [Finding(code, "error", None, message, origin)]
+
+    kind, front = split_front_matter(text)
+    if kind == "missing":
+        return fail("no-front-matter", "file does not begin with a '---' front-matter block")
+    if kind == "unterminated":
+        return fail("unterminated-front-matter", "front matter is opened but never closed by '---'")
+    try:
+        raw = yaml.safe_load(front)
+    except yaml.YAMLError as error:
+        return fail("invalid-yaml", f"front matter is not valid YAML: {error}")
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, Mapping):
+        return fail("front-matter-not-mapping", "front matter must be a mapping of fields")
+    record, findings = validate_front_matter(raw, source=source.name, origin=origin)
+    if record is not None and re.fullmatch(source.id_pattern, record.id.local) is None:
+        findings.append(
+            Finding(
+                "id-pattern-mismatch",
+                "error",
+                record.id,
+                f"id {record.id.local!r} does not match source {source.name!r} "
+                f"pattern {source.id_pattern!r}",
+                origin,
+            )
+        )
+    return record, findings
+
+
+def _is_unloaded_noise(finding: Finding, shrunk: set[str]) -> bool:
+    """An `unloaded-source` finding about a source that also tripped `source-shrunk`.
+
+    Compares the finding's structured `source`; message text is never read.
+    """
+    return finding.code == "unloaded-source" and finding.source in shrunk
+
+
+def _sort_key(finding: Finding) -> tuple[int, str, str]:
+    subject = "" if finding.subject is None else str(finding.subject)
+    return (_SEVERITY_RANK[finding.severity], finding.code, subject)
+
+
+def lint_corpus(registry: Registry, source: RecordSource) -> LintReport:
+    """Run every check over the records `source` yields for each registered source."""
+    findings: list[Finding] = []
+    records: list[DecisionRecord] = []
+    counts: dict[str, int] = {}
+    shrunk: set[str] = set()
+
+    for entry in registry.sources:
+        discovered = sorted(source.discover(entry), key=lambda pair: pair[0])
+        counts[entry.name] = len(discovered)
+        for origin, text in discovered:
+            record, record_findings = _parse_record(entry, origin, text)
+            findings += record_findings
+            if record is not None:  # an id-pattern mismatch is reported but the record stays
+                records.append(record)
+        floor = check_count_floor(entry, counts[entry.name])
+        if floor:
+            shrunk.add(entry.name)
+            findings += floor
+
+    corpus, duplicates = build_corpus(records)
+    findings += duplicates
+    resolution = resolve_references(corpus, [s.name for s in registry.sources])
+    findings += [f for f in resolution if not _is_unloaded_noise(f, shrunk)]
+    for check in ALL_GRAPH_CHECKS:
+        findings += check(corpus)
+    findings += check_unregistered_siblings(registry, list(source.siblings_with_decisions()))
+    return LintReport(tuple(sorted(findings, key=_sort_key)), counts)
