@@ -370,7 +370,7 @@ def test_malformed_partial_replacement_is_one_invalid_reference(entry: dict[str,
 
 def test_each_malformed_supersedes_entry_is_reported_separately() -> None:
     raw = valid()
-    raw["supersedes"] = [{"id": "DEC-0002"}, 7, {"id": "DEC-0003", "part": "ok"}]
+    raw["supersedes"] = [{"id": "DEC-0002"}, 7, {"id": "DEC-0004", "part": "ok"}]
     record, findings = run(raw)
     assert record is None
     assert [f.code for f in findings] == ["invalid-reference", "invalid-reference"]
@@ -398,3 +398,18 @@ def test_null_supersedes_is_still_empty_in_both_forms() -> None:
     assert findings == []
     assert record is not None
     assert (record.supersedes, record.supersedes_partial) == ((), ())
+
+
+def test_a_record_cannot_partially_replace_itself() -> None:
+    raw = valid()
+    raw["supersedes"] = [{"id": "DEC-0003", "part": "a part of itself"}]
+    record, findings = run(raw)
+    assert record is None
+    assert [f.code for f in findings] == ["invalid-reference"]
+    assert "itself" in findings[0].message
+
+
+def test_a_record_cannot_partially_replace_itself_by_qualified_id() -> None:
+    raw = valid()
+    raw["supersedes"] = [{"id": "meridian:DEC-0003", "part": "a part of itself"}]
+    assert_rejected(raw, "invalid-reference")

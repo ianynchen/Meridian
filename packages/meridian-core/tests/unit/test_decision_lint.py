@@ -42,8 +42,10 @@ def doc(
     body: str = "Body.\n",
 ) -> str:
     title_line = f"title: {title or 'T ' + raw_id}\n" if title != "" else ""
+    # A record that cites is written before the replacements it must acknowledge.
+    when = "2026-01-01" if "cites:" in extra else "2026-11-06"
     return (
-        f'---\nid: "{raw_id}"\n{title_line}status: {status}\ndate: 2026-11-06\n'
+        f'---\nid: "{raw_id}"\n{title_line}status: {status}\ndate: {when}\n'
         f"deciders: [human:yining]\n{extra}---\n{body}"
     )
 
@@ -529,3 +531,60 @@ def test_decision_lint_imports_no_filesystem_module() -> None:
     assert not imported & {"os", "pathlib", "io", "glob", "shutil", "tempfile", "fnmatch"}
     calls = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and hasattr(n.func, "id")}
     assert "open" not in calls
+
+
+# --- front matter to partially-superseded-citation, end to end -----------------------
+
+
+def test_dec_0003_partially_replacing_dec_0001_flows_from_front_matter_to_a_finding() -> None:
+    stub = StubSource(
+        files(
+            "meridian",
+            ("dec-1.md", doc("DEC-0001").replace("2026-11-06", "2026-11-01")),
+            (
+                "dec-3.md",
+                doc(
+                    "DEC-0003",
+                    extra="supersedes:\n  - {id: DEC-0001, part: the projection ruling}\n",
+                ),
+            ),
+            (
+                "dec-2.md",
+                doc("DEC-0002", extra="cites:\n  - id: DEC-0001\n").replace(
+                    "2026-11-06", "2026-11-02"
+                ),
+            ),
+        )
+    )
+    report = run(reg(), stub)
+    [f] = report.findings
+    assert (f.code, f.severity, f.subject) == (
+        "partially-superseded-citation",
+        "review",
+        GlobalId("meridian", "DEC-0002"),
+    )
+    assert "meridian:DEC-0003 (the projection ruling)" in f.message
+
+
+def test_acknowledging_the_partial_replacer_in_front_matter_clears_the_finding() -> None:
+    stub = StubSource(
+        files(
+            "meridian",
+            ("dec-1.md", doc("DEC-0001").replace("2026-11-06", "2026-11-01")),
+            (
+                "dec-3.md",
+                doc(
+                    "DEC-0003",
+                    extra="supersedes:\n  - {id: DEC-0001, part: the projection ruling}\n",
+                ),
+            ),
+            (
+                "dec-2.md",
+                doc(
+                    "DEC-0002",
+                    extra="cites:\n  - id: DEC-0001\n    reviewed_against: DEC-0003\n",
+                ).replace("2026-11-06", "2026-11-02"),
+            ),
+        )
+    )
+    assert run(reg(), stub).findings == ()

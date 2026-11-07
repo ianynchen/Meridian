@@ -204,7 +204,10 @@ def validate_front_matter(
     A `supersedes` entry is a bare id (whole replacement) or a mapping with exactly the
     keys `id` and `part` (partial replacement; binnacle ADR 0002). A mapping missing
     `part`, carrying other keys, or with a `part` that is not a non-blank string is one
-    `invalid-reference`. `superseded_by` takes bare ids only.
+    `invalid-reference`; so is a partial replacement of the record itself (irreflexive).
+    A *mutual* partial pair (A replaces part of B and B part of A) is coherent -- two
+    records splitting a ruling between them -- and is accepted; so is it by
+    `check_no_supersession_cycles`, which walks whole `supersedes` only. `superseded_by` takes bare ids only.
     """
     findings: list[Finding] = []
     subject: GlobalId | None = None
@@ -306,7 +309,9 @@ def validate_front_matter(
                 )
             else:
                 target = parse_id(item["id"], "'supersedes' id")
-                if target is not None:
+                if target is not None and target == record_id:
+                    err("invalid-reference", "a record cannot partially replace itself")
+                elif target is not None:
                     partial.append(PartialReplacement(target, part))
         return tuple(whole), tuple(partial)
 
