@@ -135,6 +135,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - `docs/PROJECT.md`, `CHANGELOG.md` scaffolding per GUIDELINES §5.
 
 ### Changed
+- `docs/decisions/DEC-0003` — marked **superseded** by Portolan `FLEET-0001`: the
+  separation of Binnacle and Portolan is reversed in favour of one store. Records
+  what survives (the rejection of a projection) and what was wrong (the claim that
+  the two needed differently-shaped relationship vocabularies).
+- `docs/decisions/DEC-0004` — **amended**: two schemas rather than three, since
+  Binnacle now holds the document and entity graph; every boundary rule otherwise
+  stands.
+
 - `docs/ARCHITECTURE.md` §6 — documents what the scaffold established: one
   importable `meridian` namespace (PEP 420) across five Python distributions,
   which is what makes §3's layering contracts expressible, with its mypy

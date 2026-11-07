@@ -1,5 +1,21 @@
 # DEC-0003 — Binnacle and Portolan serve different pieces; no decision projection
 
+> **Superseded 2026-11-07 by Portolan `FLEET-0001` (one store, one vocabulary, and the
+> naming scheme).** The separation this record defends is reversed: Portolan's design is
+> built into Binnacle as one store, and Portolan becomes the name of the whole system.
+>
+> What survives: this record's rejection of a *projection* — copies of decisions pushed
+> into a second store — was right, and the merge achieves its goal by a different route.
+> Ids are native rather than corresponded, so Portolan decision `0004`'s
+> `binnacle_ref_map` is unnecessary.
+>
+> What was wrong: the defence rested on the two systems needing differently-shaped
+> relationship vocabularies — an open governed catalog for documents, a closed enum for
+> decisions. Portolan's own decision `0002` defines exactly four relationship types and
+> requires extraction to map into them, so both are closed sets deliberately extended.
+> The distinction did not exist, and keeping them apart meant defining replacement,
+> supplementation, definition and mention twice.
+
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim
 once Meridian↔Binnacle integration exists.
 
