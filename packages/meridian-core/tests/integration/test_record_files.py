@@ -250,21 +250,48 @@ def test_load_registry_keeps_the_good_sources_beside_a_bad_one() -> None:
     assert len(findings) == 1
 
 
+def test_load_registry_reports_a_duplicate_name_and_skips_the_duplicate() -> None:
+    text = (
+        "sources:\n  - {name: a, path: first/d, id_pattern: '\\d'}\n"
+        "  - {name: a, path: second/d, id_pattern: '\\d'}\n"
+    )
+    registry, findings = load_registry(text)
+    assert [f.code for f in findings] == ["invalid-registry"]
+    assert [s.path for s in registry.sources] == ["first/d"]
+
+
 def test_load_registry_reports_every_problem_not_just_the_first() -> None:
     text = "sources:\n  - {name: a, path: a/d}\n  - {name: b, path: b/d}\n"
     _, findings = load_registry(text)
     assert len(findings) == 2
 
 
-def test_load_registry_unsafe_yaml_is_refused() -> None:
-    _, findings = load_registry("sources: !!python/object/apply:os.getcwd []\n")
+def test_load_registry_unsafe_yaml_is_refused_by_the_loader_not_by_a_type_error() -> None:
+    # Under an unsafe loader this builds a well-shaped source, so the only thing that can
+    # produce a finding is the safe loader refusing the tag.
+    text = (
+        "sources:\n"
+        "  - !!python/object/apply:builtins.dict\n"
+        "    - {name: a, path: a/d, id_pattern: '\\d'}\n"
+    )
+    registry, findings = load_registry(text)
     assert [f.code for f in findings] == ["invalid-registry"]
+    assert "not valid YAML" in findings[0].message
+    assert registry.sources == ()
 
 
 def test_render_then_load_round_trips() -> None:
     registry, _ = load_registry(REGISTRY_TEXT)
     again, findings = load_registry(render_registry(registry))
     assert findings == []
+    assert again == registry
+
+
+def test_render_round_trips_a_custom_fleet_root() -> None:
+    registry = Registry("../x", (Source("a", "a/d", r"\d", 2),), ("w",))
+    again, findings = load_registry(render_registry(registry))
+    assert findings == []
+    assert again.fleet_root == "../x"
     assert again == registry
 
 
@@ -291,22 +318,47 @@ def test_render_is_stable() -> None:
 
 
 def test_fleet_root_resolves_relative_to_the_registry_files_directory(tmp_path: Path) -> None:
+    (tmp_path / "fleet" / "meridian").mkdir(parents=True)
     registry_file = tmp_path / "fleet" / "meridian" / "decisions-registry.yaml"
-    assert resolve_fleet_root(Registry("..", (), ()), registry_file) == tmp_path / "fleet"
+    root, findings = resolve_fleet_root(Registry("..", (), ()), registry_file)
+    assert (root, findings) == (tmp_path / "fleet", [])
 
 
 def test_fleet_root_resolution_ignores_the_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "meridian").mkdir()
     monkeypatch.chdir(tmp_path / "elsewhere")
     registry_file = tmp_path / "meridian" / "decisions-registry.yaml"
-    assert resolve_fleet_root(Registry("..", (), ()), registry_file) == tmp_path
+    root, findings = resolve_fleet_root(Registry("..", (), ()), registry_file)
+    assert (root, findings) == (tmp_path, [])
 
 
 def test_absolute_fleet_root_is_used_as_is(tmp_path: Path) -> None:
     other = tmp_path / "abs"
-    assert resolve_fleet_root(Registry(str(other), (), ()), tmp_path / "r.yaml") == other
+    other.mkdir()
+    root, findings = resolve_fleet_root(Registry(str(other), (), ()), tmp_path / "r.yaml")
+    assert (root, findings) == (other, [])
+
+
+def test_missing_fleet_root_is_a_finding_not_an_exception(tmp_path: Path) -> None:
+    root, findings = resolve_fleet_root(Registry("../nope", (), ()), tmp_path / "r.yaml")
+    assert root == (tmp_path / ".." / "nope").resolve()
+    assert [(f.code, f.severity) for f in findings] == [("invalid-registry", "error")]
+    assert "fleet_root" in findings[0].message
+
+
+def test_fleet_root_that_is_a_file_is_a_finding(tmp_path: Path) -> None:
+    (tmp_path / "afile").write_text("x")
+    _, findings = resolve_fleet_root(Registry("afile", (), ()), tmp_path / "r.yaml")
+    assert [f.code for f in findings] == ["invalid-registry"]
+
+
+def test_a_missing_root_makes_neither_adapter_method_raise(tmp_path: Path) -> None:
+    adapter = FilesystemRecordSource(tmp_path / "nope")
+    assert list(adapter.discover(source())) == []
+    assert list(adapter.siblings_with_decisions()) == []
 
 
 # --- end to end ---------------------------------------------------------------------

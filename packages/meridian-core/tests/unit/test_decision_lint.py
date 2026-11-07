@@ -196,8 +196,23 @@ def test_id_pattern_must_match_the_whole_local_id() -> None:
     stub = StubSource(files("meridian", ("a.md", doc("DEC-00012"))))
     report = run(reg(), stub)
     assert codes(report) == ["id-pattern-mismatch"]
+    assert report.findings[0].severity == "error"
     assert report.findings[0].subject == GlobalId("meridian", "DEC-00012")
     assert report.findings[0].origin == "meridian/docs/decisions/a.md"
+
+
+def test_record_failing_the_id_pattern_stays_in_the_corpus() -> None:
+    # Non-conforming, not unusable: dropping it would silently skip reference checks.
+    stub = StubSource(
+        files(
+            "meridian",
+            ("a.md", doc("DEC-1")),
+            ("b.md", doc("DEC-0002", extra="supersedes: [DEC-1]\n")),
+        )
+    )
+    report = run(reg(), stub)
+    assert "dangling-reference" not in codes(report)
+    assert "asymmetric-supersession" in codes(report)  # the pair is still checked
 
 
 def test_id_pattern_matching_id_is_clean() -> None:
@@ -483,6 +498,21 @@ def test_findings_with_no_subject_sort_before_those_with_one() -> None:
     none_count = subjects.count(None)
     assert 0 < none_count < len(subjects)
     assert subjects[:none_count] == [None] * none_count  # though a.md sorts before z.md
+
+
+def test_none_subject_key_does_not_depend_on_how_source_names_are_cased() -> None:
+    # str(None) == "None" would sort before "meridian:..." by luck but after "Alpha:...".
+    registry = reg(src("Alpha"), src("meridian"))
+    stub = StubSource(
+        {
+            "Alpha": [("Alpha/docs/decisions/a.md", "---\nid: DEC-0001\n---\n")],
+            "meridian": [("meridian/docs/decisions/z.md", "---\ntitle: x\n---\n")],
+        }
+    )
+    subjects = [f.subject for f in run(registry, stub).findings if f.code == "missing-field"]
+    none_count = subjects.count(None)
+    assert 0 < none_count < len(subjects)
+    assert subjects[:none_count] == [None] * none_count
 
 
 # --- the application layer does not touch the filesystem --------------------------------

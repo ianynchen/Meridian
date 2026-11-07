@@ -51,14 +51,23 @@ class FilesystemRecordSource:
 
     def siblings_with_decisions(self) -> Iterable[str]:
         """Yield, sorted, each repo directory with a top-level `docs/decisions` or `docs/adr`."""
+        if not self._root.is_dir():
+            return
         for child in sorted(self._root.iterdir()):
             if child.is_dir() and any((child / d).is_dir() for d in _DECISION_DIRS):
                 yield child.name
 
 
-def resolve_fleet_root(registry: Registry, registry_file: Path) -> Path:
-    """The registry's `fleet_root`, resolved relative to the registry file's directory."""
-    return (registry_file.parent / registry.fleet_root).resolve()
+def resolve_fleet_root(registry: Registry, registry_file: Path) -> tuple[Path, list[Finding]]:
+    """The registry's `fleet_root`, resolved relative to the registry file's directory.
+
+    Returns the resolved path plus an `invalid-registry` finding if it is not a directory.
+    """
+    root = (registry_file.parent / registry.fleet_root).resolve()
+    if root.is_dir():
+        return root, []
+    message = f"fleet_root {registry.fleet_root!r} resolves to {str(root)!r}, not a directory"
+    return root, [Finding("invalid-registry", "error", None, message, "registry")]
 
 
 def load_registry(text: str) -> tuple[Registry, list[Finding]]:

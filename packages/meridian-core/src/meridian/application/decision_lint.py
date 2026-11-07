@@ -138,9 +138,7 @@ def lint_corpus(registry: Registry, source: RecordSource) -> LintReport:
         for origin, text in discovered:
             record, record_findings = _parse_record(entry, origin, text)
             findings += record_findings
-            if record is not None and not any(
-                f.code == "id-pattern-mismatch" for f in record_findings
-            ):
+            if record is not None:  # an id-pattern mismatch is reported but the record stays
                 records.append(record)
         floor = check_count_floor(entry, counts[entry.name])
         if floor:
