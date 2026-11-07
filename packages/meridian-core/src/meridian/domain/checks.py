@@ -338,7 +338,7 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
                 if replacer.id in (record.id, target.id):
                     continue
                 heads = _heads(corpus, replacer)
-                required = heads or (replacer.id,)
+                required = tuple(g for g in (heads or (replacer.id,)) if g != record.id)
                 missing = [g for g in required if g not in cite.reviewed_against]
                 if not missing:
                     continue

@@ -1144,3 +1144,31 @@ def test_acknowledgements_to_add_are_listed_sorted_across_replacers() -> None:
         f.message.rsplit(" add ", 1)[1]
         == "meridian:DEC-0020, meridian:DEC-0030 to reviewed_against"
     )
+
+
+def head_citer_corpus() -> Corpus:
+    # A is partially replaced by B; B is wholly replaced by C; C and D both cite A.
+    return corpus_of(
+        rec("DEC-0001"),
+        rec(
+            "DEC-0002",
+            status=Status.SUPERSEDED,
+            partial=(("DEC-0001", PROJECTION),),
+            superseded_by=("DEC-0003",),
+        ),
+        rec("DEC-0003", supersedes=("DEC-0002",), cites=(("meridian:DEC-0001", None),)),
+        rec("DEC-0004", cites=(("meridian:DEC-0001", None),)),
+    )
+
+
+def test_a_citer_that_is_the_substituted_head_is_not_asked_to_acknowledge_itself() -> None:
+    findings = check_partially_superseded_citations(head_citer_corpus())
+    assert [str(f.subject) for f in findings] == ["meridian:DEC-0004"]
+
+
+def test_the_exclusion_is_scoped_to_the_citer_so_others_still_acknowledge_the_head() -> None:
+    [f] = check_partially_superseded_citations(head_citer_corpus())
+    assert f.message.rsplit(" add ", 1)[1] == "meridian:DEC-0003 to reviewed_against"
+    assert (
+        "meridian:DEC-0002 (the projection ruling; now replaced by meridian:DEC-0003)" in f.message
+    )
