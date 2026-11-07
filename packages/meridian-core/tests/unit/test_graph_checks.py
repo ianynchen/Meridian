@@ -5,6 +5,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 
+import pytest
+
 from meridian.domain.checks import (
     ALL_GRAPH_CHECKS,
     check_no_supersession_cycles,
@@ -22,6 +24,10 @@ from meridian.domain.decisions import (
     PartialReplacement,
     Status,
 )
+
+# A citing record is written before the replacements it must acknowledge; a record that
+# cites nothing defaults to later. Tests about dates pass `on=` explicitly.
+EARLY, LATE = date(2026, 1, 1), date(2026, 11, 6)
 
 
 def gid(raw: str, source: str = "meridian") -> GlobalId:
@@ -42,13 +48,14 @@ def rec(
     supersedes: tuple[str, ...] = (),
     partial: tuple[tuple[str, str], ...] = (),
     superseded_by: tuple[str, ...] = (),
+    on: date | None = None,
     cites: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (),
 ) -> DecisionRecord:
     return DecisionRecord(
         id=gid(raw_id, source),
         title="A decision",
         status=status,
-        date=date(2026, 11, 6),
+        date=on or (EARLY if cites else LATE),
         deciders=(),
         domain=None,
         subjects=(),
@@ -1149,15 +1156,16 @@ def test_acknowledgements_to_add_are_listed_sorted_across_replacers() -> None:
 def head_citer_corpus() -> Corpus:
     # A is partially replaced by B; B is wholly replaced by C; C and D both cite A.
     return corpus_of(
-        rec("DEC-0001"),
+        rec("DEC-0001", on=d(1)),
         rec(
             "DEC-0002",
             status=Status.SUPERSEDED,
             partial=(("DEC-0001", PROJECTION),),
             superseded_by=("DEC-0003",),
+            on=d(5),
         ),
-        rec("DEC-0003", supersedes=("DEC-0002",), cites=(("meridian:DEC-0001", None),)),
-        rec("DEC-0004", cites=(("meridian:DEC-0001", None),)),
+        rec("DEC-0003", supersedes=("DEC-0002",), on=d(8), cites=(("meridian:DEC-0001", None),)),
+        rec("DEC-0004", on=d(6), cites=(("meridian:DEC-0001", None),)),
     )
 
 
@@ -1172,3 +1180,144 @@ def test_the_exclusion_is_scoped_to_the_citer_so_others_still_acknowledge_the_he
     assert (
         "meridian:DEC-0002 (the projection ruling; now replaced by meridian:DEC-0003)" in f.message
     )
+
+
+# --- acknowledgement follows the record's date (Task 6c) ---------------------------
+
+
+def d(day: int) -> date:
+    return date(2026, 11, day)
+
+
+def test_the_real_portolan_pair_each_cite_and_partially_replace_0001() -> None:
+    # 0002 (earlier) is asked to acknowledge 0004 (later); 0004 is not asked for 0002.
+    corpus = corpus_of(
+        rec("0001", source="portolan", on=d(1)),
+        rec(
+            "0002",
+            source="portolan",
+            on=d(2),
+            partial=(("0001", "the Claim inclusion"),),
+            cites=(("portolan:0001", None),),
+        ),
+        rec(
+            "0004",
+            source="portolan",
+            on=d(4),
+            partial=(("0001", "the projection expectation"),),
+            cites=(("portolan:0001", None),),
+        ),
+    )
+    [f] = check_partially_superseded_citations(corpus)
+    assert f.subject == gid("0002", "portolan")
+    assert f.message.rsplit(" add ", 1)[1] == "portolan:0004 to reviewed_against"
+    assert "portolan:0004 (the projection expectation)" in f.message
+    assert "portolan:0002 (" not in f.message
+
+
+@pytest.mark.parametrize(("replacer_day", "fires"), [(9, False), (10, False), (11, True)])
+def test_partial_replacer_must_be_strictly_after_the_citer(replacer_day: int, fires: bool) -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", on=d(1)),
+        rec("DEC-0003", on=d(replacer_day), partial=(("DEC-0001", PROJECTION),)),
+        rec("0002", source="portolan", on=d(10), cites=(("meridian:DEC-0001", None),)),
+    )
+    assert codes(check_partially_superseded_citations(corpus)) == (
+        ["partially-superseded-citation"] if fires else []
+    )
+
+
+@pytest.mark.parametrize(("head_day", "fires"), [(9, False), (10, False), (11, True)])
+def test_whole_replacer_must_be_strictly_after_the_citer(head_day: int, fires: bool) -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0002",), on=d(1)),
+        rec("DEC-0002", supersedes=("DEC-0001",), on=d(head_day)),
+        rec("0002", source="portolan", on=d(10), cites=(("meridian:DEC-0001", None),)),
+    )
+    assert codes(check_stale_citations(corpus)) == (["stale-citation"] if fires else [])
+
+
+def test_stale_names_only_the_heads_that_postdate_the_citer() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0002", "DEC-0003"), on=d(1)),
+        rec("DEC-0002", supersedes=("DEC-0001",), on=d(5)),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=d(15)),
+        rec("0002", source="portolan", on=d(10), cites=(("meridian:DEC-0001", None),)),
+    )
+    [f] = check_stale_citations(corpus)
+    assert "superseded by meridian:DEC-0003;" in f.message
+
+
+def head_dates_corpus(citer_day: int) -> Corpus:
+    # DEC-0003 (day 5) partially replaces DEC-0001; DEC-0005 (day 12) wholly replaces DEC-0003.
+    return corpus_of(
+        rec("DEC-0001", on=d(1)),
+        rec(
+            "DEC-0003",
+            status=Status.SUPERSEDED,
+            superseded_by=("DEC-0005",),
+            partial=(("DEC-0001", PROJECTION),),
+            on=d(5),
+        ),
+        rec("DEC-0005", supersedes=("DEC-0003",), on=d(12)),
+        rec("0002", source="portolan", on=d(citer_day), cites=(("meridian:DEC-0001", None),)),
+    )
+
+
+def test_a_replacer_that_predates_the_citer_still_requires_a_later_head() -> None:
+    [f] = check_partially_superseded_citations(head_dates_corpus(8))
+    assert f.message.rsplit(" add ", 1)[1] == "meridian:DEC-0005 to reviewed_against"
+
+
+def test_a_replacer_and_head_that_both_predate_the_citer_require_nothing() -> None:
+    assert check_partially_superseded_citations(head_dates_corpus(12)) == []
+    assert check_partially_superseded_citations(head_dates_corpus(20)) == []
+
+
+def test_acknowledgement_compares_the_whole_global_id_not_the_local_part() -> None:
+    corpus = corpus_of(
+        rec("0001", source="portolan", on=d(1)),
+        rec("0002", source="portolan", on=d(5), partial=(("0001", "a part"),)),
+        rec("DEC-0009", on=d(2), cites=(("portolan:0001", "meridian:0002"),)),
+    )
+    [f] = check_partially_superseded_citations(corpus)
+    assert f.subject == gid("DEC-0009")
+
+
+def test_replacers_are_named_by_id_even_when_their_parts_sort_the_other_way() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001"),
+        rec("DEC-0002", partial=(("DEC-0001", "zeta"),)),
+        rec("DEC-0003", partial=(("DEC-0001", "alpha"),)),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", None),)),
+    )
+    [f] = check_partially_superseded_citations(corpus)
+    assert f.message.index("meridian:DEC-0002 (zeta)") < f.message.index(
+        "meridian:DEC-0003 (alpha)"
+    )
+
+
+def test_every_unacknowledged_head_of_a_replacer_is_listed_to_add() -> None:
+    [f] = check_partially_superseded_citations(replaced_corpus((), two_heads=True))
+    assert f.message.rsplit(" add ", 1)[1] == (
+        "meridian:DEC-0005, meridian:DEC-0006 to reviewed_against"
+    )
+
+
+@pytest.mark.parametrize("status", [Status.PROPOSED, Status.WITHDRAWN])
+def test_partial_citation_also_fires_for_proposed_and_withdrawn_targets(status: Status) -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=status),
+        rec("DEC-0003", partial=(("DEC-0001", PROJECTION),)),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", None),)),
+    )
+    assert codes(check_partially_superseded_citations(corpus)) == ["partially-superseded-citation"]
+
+
+def test_a_mutual_partial_pair_is_coherent_and_raises_nothing() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", partial=(("DEC-0002", "its threshold"),)),
+        rec("DEC-0002", partial=(("DEC-0001", "its framing"),)),
+    )
+    for check in ALL_GRAPH_CHECKS:
+        assert check(corpus) == [], check.__name__

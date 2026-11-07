@@ -364,6 +364,35 @@ Commit `feat(decisions): whole and partial replacement`.
 
 ---
 
+### Task 6b/6c (INSERTED): whole and partial replacement, and the date rule
+
+Inserted after Task 6 because surveying the real records showed **every** replacement
+relationship among the fleet's 17 decisions is partial and none is whole, so the migration
+could not have recorded any of them truthfully. Canonical definition: binnacle
+`ADR 0002`, widened to all node kinds by portolan `FLEET-0001`.
+
+- **Whole replacement** — `supersedes: [X]`, no part named. X's status MUST be
+  `superseded`.
+- **Partial replacement** — `supersedes: [{id: X, part: "<prose>"}]`. X stays `accepted`,
+  remaining the authority for what was untouched. `part` is prose; nothing parses it.
+- `superseded_by` mirrors **whole** replacements only — partial is recorded once, on the
+  replacing record, because a non-empty `superseded_by` is what implies `superseded`.
+  Partial replacers are derived by scanning the corpus.
+- New finding `partially-superseded-citation` (severity `review`), clearing through the
+  existing `reviewed_against` covering mechanism.
+- **The date rule.** A replacement enters a citation's required set only when it is dated
+  **strictly after** the citing record. A replacement that predates a record was context
+  its author had; one arriving later is new information, which is what "stale" means.
+  Found by the real data: portolan `0002` and `0004` each cite `0001` *and* each partially
+  replace it, so without this rule the lint demanded that `0002` acknowledge a record from
+  its own future. The rule also subsumes the self-exclusion — a record cannot postdate
+  itself — so that special case was deleted.
+- A record partially replacing **itself** is refused (`invalid-reference`). A **mutual**
+  partial pair is allowed and documented: two records may legitimately split a ruling.
+- `accepted` here maps to binnacle's `current`; same concept, two vocabularies.
+
+---
+
 ### Task 7: Migrate the 17 real records and prove the finding
 
 **Files:**
@@ -374,7 +403,9 @@ Commit `feat(decisions): whole and partial replacement`.
 repository, on its own branch and PR, because no repository takes direct pushes to main.
 
 - [ ] **Step 1:** write `decisions-registry.yaml` — sources meridian (`DEC-\d{4}`),
-      portolan (`\d{4}`), tradewind (`ADR-\d{4}`), binnacle (`\d{4}`, path `docs/adr`);
+      portolan (`\d{4}|FLEET-\d{4}` — the fleet series lives there and a bare `\d{4}`
+      would reject `FLEET-0001`), tradewind (`ADR-\d{4}`), binnacle (`\d{4}`, path
+      `docs/adr`);
       `known_empty: [sextant, waypoint]` with a comment recording that sextant's
       `examples/*/docs/adr` are fixtures of analysed repositories.
 - [ ] **Step 2:** migrate meridian's 9 records (the binnacle-shaped table already carries

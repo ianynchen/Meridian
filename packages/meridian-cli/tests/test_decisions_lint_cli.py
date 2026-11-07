@@ -25,8 +25,11 @@ known_empty: []
 
 
 def record(local: str, status: str = "accepted", extra: str = "") -> str:
+    # A citing record predates the replacements it must acknowledge (acknowledgement
+    # follows the record's date), so records that cite are dated earlier.
+    when = "2025-06-01" if "cites:" in extra else "2026-01-01"
     return (
-        f"---\nid: {local}\ntitle: T {local}\nstatus: {status}\ndate: 2026-01-01\n"
+        f"---\nid: {local}\ntitle: T {local}\nstatus: {status}\ndate: {when}\n"
         f"deciders: [human:yining]\n{extra}---\nbody\n"
     )
 

@@ -250,6 +250,19 @@ def _stale_candidates(
     return sorted(out, key=lambda t: (_key(t[0].id), _key(t[2].id)))
 
 
+def _postdates(corpus: Corpus, gid: GlobalId, citer: DecisionRecord) -> bool:
+    """Whether `gid` is dated strictly after `citer`.
+
+    A replacement a citing record's author could already see is context, not news, and
+    whether they read it is not this lint's job; only a replacement arriving afterwards
+    makes a citation stale. Dates are the only signal available and are deliberately
+    coarse: two records of the same day are treated as contemporaries, so neither is
+    asked to acknowledge the other. Used by both citation checks.
+    """
+    other = corpus.get(gid)
+    return other is not None and other.date > citer.date
+
+
 def _names(ids: tuple[GlobalId, ...]) -> str:
     return ", ".join(str(g) for g in ids)
 
@@ -259,6 +272,8 @@ def check_stale_citations(corpus: Corpus) -> list[Finding]:
 
     Wholly-replaced targets only (status `superseded`); partially replaced targets belong
     to `check_partially_superseded_citations`, so one target is never reported by both.
+
+    Only heads dated strictly after the citing record count (see `_postdates`).
 
     Clear iff `reviewed_against` covers *every* current head of the target's supersession
     chain (the transitive `superseded_by` closure, keeping records with empty
@@ -276,7 +291,9 @@ def check_stale_citations(corpus: Corpus) -> list[Finding]:
         pair = (_key(record.id), _key(target.id))
         if pair in seen:  # one finding per (citer, target), however often it is cited
             continue
-        uncovered = tuple(h for h in heads if h not in cite.reviewed_against)
+        uncovered = tuple(
+            h for h in heads if h not in cite.reviewed_against and _postdates(corpus, h, record)
+        )
         if not uncovered:
             continue
         seen.add(pair)
@@ -312,7 +329,15 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
     as a substituted head of one -- because a record cannot review itself; if the exclusion
     empties a replacer's requirement, that replacer counts as covered.
 
-    Targets with status `superseded` are skipped -- `check_stale_citations` owns them and
+    Like `check_stale_citations`, only replacements dated strictly after the citing record
+    are required (see `_postdates`): in portolan, 0002 must acknowledge 0004 but 0004 need
+    not acknowledge 0002, though both cite and partially replace 0001. The target's own
+    status is not consulted beyond `superseded`, so the check also fires for `proposed`
+    and `withdrawn` targets, intentionally: a partial replacement means a ruling in them
+    may be gone whatever their lifecycle state.
+
+    A record partially replacing itself is refused at validation; a mutual partial pair is
+    allowed. Targets with status `superseded` are skipped -- `check_stale_citations` owns them and
     their partial claims are subsumed. The message names each uncovered replacer with its
     part. One finding per (citer, target). Sorted by (citing record, cited target).
     """
@@ -340,7 +365,9 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
                 if replacer.id in (record.id, target.id):
                     continue
                 heads = _heads(corpus, replacer)
-                required = tuple(g for g in (heads or (replacer.id,)) if g != record.id)
+                required = tuple(
+                    g for g in (heads or (replacer.id,)) if _postdates(corpus, g, record)
+                )
                 missing = [g for g in required if g not in cite.reviewed_against]
                 if not missing:
                     continue
