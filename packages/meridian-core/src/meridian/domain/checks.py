@@ -118,6 +118,10 @@ def _successors(corpus: Corpus, key: str) -> list[str]:
 def check_no_supersession_cycles(corpus: Corpus) -> list[Finding]:
     """A record must not (transitively) supersede itself.
 
+    Walks `supersedes`, the authoritative direction. A cycle present only in
+    `superseded_by` surfaces as `asymmetric-supersession` (the missing mirrors are the
+    primary defect); once that is fixed the cycle becomes visible here.
+
     One finding per distinct cycle, subject the smallest member, message naming all
     members. Sorted by cycle (its keys, starting at the smallest).
     """
@@ -141,8 +145,10 @@ def _heads(corpus: Corpus, target: DecisionRecord) -> tuple[GlobalId, ...] | Non
     """The current heads of `target`'s supersession chain, sorted; `None` on a cycle.
 
     A head is a record reachable through `superseded_by` whose own `superseded_by` is
-    empty. Ids absent from the corpus are skipped. A cycle yields `None`:
-    `check_no_supersession_cycles` owns that failure, so callers emit nothing.
+    empty. Ids absent from the corpus are skipped. A cycle in the `superseded_by` chain
+    yields `None` (the walk is independently cycle-guarded, so it always terminates) and
+    callers emit nothing; the cycle itself is reported by `check_no_supersession_cycles`
+    when it is mirrored in `supersedes`, otherwise as `asymmetric-supersession`.
     """
     heads: dict[str, GlobalId] = {}
     done: set[str] = set()
@@ -186,7 +192,7 @@ def _stale_candidates(
             if target is None or target.status is not Status.SUPERSEDED:
                 continue
             heads = _heads(corpus, target)
-            # None: a cycle, owned by check_no_supersession_cycles. Empty: a superseded
+            # None: a cyclic chain, reported as a cycle or as asymmetry. Empty: a superseded
             # record with no superseder, owned by check_status_consistency.
             if heads:
                 out.append((record, cite, target, heads))
@@ -206,14 +212,20 @@ def check_stale_citations(corpus: Corpus) -> list[Finding]:
     acknowledgement stops covering and the finding returns. The message names the heads
     not yet covered. An acknowledgement must be able to clear what it acknowledges, so
     divergent supersession is settled by acknowledging all heads, not by a second rule.
-    A cyclic or head-less chain emits nothing here (owned by other checks).
+    A cyclic or head-less chain emits nothing here (reported by the cycle, asymmetry
+    and status checks instead).
     Severity `review`. Sorted by (citing record, cited target).
     """
     findings: list[Finding] = []
+    seen: set[tuple[str, str]] = set()
     for record, cite, target, heads in _stale_candidates(corpus):
+        pair = (_key(record.id), _key(target.id))
+        if pair in seen:  # one finding per (citer, target), however often it is cited
+            continue
         uncovered = tuple(h for h in heads if h not in cite.reviewed_against)
         if not uncovered:
             continue
+        seen.add(pair)
         findings.append(
             Finding(
                 "stale-citation",

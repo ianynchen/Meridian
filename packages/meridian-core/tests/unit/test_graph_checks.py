@@ -467,3 +467,137 @@ def test_clean_corpus_passes_every_check() -> None:
         rec("0001", source="portolan", cites=(("meridian:DEC-0001", "meridian:DEC-0002"),)),
     )
     assert [f for check in ALL_GRAPH_CHECKS for f in check(corpus)] == []
+
+
+# --- mutation-pinning additions ----------------------------------------------
+
+
+def test_head_walk_dangling_superseded_by_alone_yields_no_finding() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0099",)),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", None),)),
+    )
+    assert check_stale_citations(corpus) == []
+
+
+def test_head_walk_skips_dangling_id_but_keeps_real_head() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0099", "DEC-0002")),
+        rec("DEC-0002", supersedes=("DEC-0001",)),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", None),)),
+    )
+    [f] = check_stale_citations(corpus)
+    assert f.message.endswith(
+        "superseded by meridian:DEC-0002; review the citation and add it to reviewed_against"
+    )
+
+
+def test_cyclic_chain_with_a_live_head_still_emits_nothing() -> None:
+    # The head DEC-0004 is found before the cycle DEC-0001 <-> DEC-0002 is hit.
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0004", "DEC-0002")),
+        rec("DEC-0002", status=Status.SUPERSEDED, superseded_by=("DEC-0001",)),
+        rec("DEC-0004"),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", None),)),
+    )
+    assert run_with_timeout(lambda: check_stale_citations(corpus)) == []
+
+
+def test_uncovered_heads_listed_sorted_and_comma_separated() -> None:
+    corpus = corpus_of(
+        rec(
+            "DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0004", "DEC-0002", "DEC-0003")
+        ),
+        rec("DEC-0002", supersedes=("DEC-0001",)),
+        rec("DEC-0003", supersedes=("DEC-0001",)),
+        rec("DEC-0004", supersedes=("DEC-0001",)),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", "meridian:DEC-0003"),)),
+    )
+    [f] = check_stale_citations(corpus)
+    assert f.message == (
+        "portolan:0002 cites meridian:DEC-0001, which is superseded by "
+        "meridian:DEC-0002, meridian:DEC-0004; review the citation and add it to reviewed_against"
+    )
+
+
+def test_same_target_cited_twice_yields_one_finding() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0002",)),
+        rec("DEC-0002", supersedes=("DEC-0001",)),
+        rec(
+            "0002",
+            source="portolan",
+            cites=(("meridian:DEC-0001", None), ("meridian:DEC-0001", None)),
+        ),
+    )
+    assert codes(check_stale_citations(corpus)) == ["stale-citation"]
+
+
+def test_symmetry_forward_findings_precede_reverse_ones_for_one_subject() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001"),
+        rec("DEC-0002", status=Status.SUPERSEDED, superseded_by=("DEC-0001",)),  # reverse
+        rec("DEC-0003", supersedes=("DEC-0001",)),  # forward
+    )
+    first, second = check_supersession_symmetry(corpus)
+    assert first.message.startswith("meridian:DEC-0003 supersedes")
+    assert second.message.startswith("meridian:DEC-0002 is superseded_by")
+    assert first.subject == second.subject == gid("DEC-0001")
+
+
+def test_symmetry_findings_sorted_by_subject_not_by_declaring_record() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", supersedes=("DEC-0005",)),
+        rec("DEC-0002", supersedes=("DEC-0003",)),
+        rec("DEC-0003"),
+        rec("DEC-0005"),
+    )
+    assert [str(f.subject) for f in check_supersession_symmetry(corpus)] == [
+        "meridian:DEC-0003",
+        "meridian:DEC-0005",
+    ]
+
+
+def test_cycle_is_rotated_to_smallest_member_and_closed() -> None:
+    corpus = corpus_of(
+        rec("DEC-0000", supersedes=("DEC-0003",)),  # tail entering at a non-minimal node
+        rec("DEC-0001", supersedes=("DEC-0003",)),
+        rec("DEC-0002", supersedes=("DEC-0001",)),
+        rec("DEC-0003", supersedes=("DEC-0002",)),
+    )
+    [f] = check_no_supersession_cycles(corpus)
+    assert f.subject == gid("DEC-0001")
+    assert f.message == (
+        "supersession cycle: meridian:DEC-0001 -> meridian:DEC-0003 -> meridian:DEC-0002 "
+        "-> meridian:DEC-0001"
+    )
+
+
+def test_overlapping_cycles_are_found_in_sorted_successor_order() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", supersedes=("DEC-0003", "DEC-0002")),
+        rec("DEC-0002", supersedes=("DEC-0003",)),
+        rec("DEC-0003", supersedes=("DEC-0002", "DEC-0001")),
+    )
+    findings = run_with_timeout(lambda: check_no_supersession_cycles(corpus))
+    assert [f.message for f in findings] == [
+        (
+            "supersession cycle: meridian:DEC-0001 -> meridian:DEC-0002 -> meridian:DEC-0003 "
+            "-> meridian:DEC-0001"
+        ),
+        "supersession cycle: meridian:DEC-0002 -> meridian:DEC-0003 -> meridian:DEC-0002",
+    ]
+
+
+def test_superseded_by_only_cycle_surfaces_as_asymmetry_not_a_cycle() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0002",)),
+        rec("DEC-0002", status=Status.SUPERSEDED, superseded_by=("DEC-0001",)),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", None),)),
+    )
+    assert codes(run_with_timeout(lambda: check_supersession_symmetry(corpus))) == [
+        "asymmetric-supersession",
+        "asymmetric-supersession",
+    ]
+    assert run_with_timeout(lambda: check_no_supersession_cycles(corpus)) == []
+    assert run_with_timeout(lambda: check_stale_citations(corpus)) == []

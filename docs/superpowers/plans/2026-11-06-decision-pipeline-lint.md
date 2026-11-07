@@ -75,7 +75,7 @@ supersedes: [DEC-0001]             # local or `source:id`
 superseded_by: []
 cites:
   - id: meridian:DEC-0001
-    reviewed_against: meridian:DEC-0003   # optional; clears a stale-citation finding
+    reviewed_against: meridian:DEC-0003   # scalar or list; must cover every current head to clear a stale-citation finding
 ---
 ```
 
@@ -102,7 +102,7 @@ class GlobalId:
 @dataclass(frozen=True)
 class Citation:
     target: GlobalId
-    reviewed_against: GlobalId | None
+    reviewed_against: tuple[GlobalId, ...]
 
 @dataclass(frozen=True)
 class DecisionRecord:
