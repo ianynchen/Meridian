@@ -1,5 +1,12 @@
 # DEC-0004 — Binnacle and Portolan are embedded modules, not services
 
+> **Amended 2026-11-07 by Portolan `FLEET-0001`.** With one store, there are two embedded
+> modules rather than three parties: Meridian embeds Binnacle, which now holds the
+> document and entity graph too. The boundary rules below still apply — reach a module
+> only through its client class, no shared transactions, Meridian owns the pool, migrations
+> per module, and one attestation site — but rule 1's "three schemas" becomes two
+> (`meridian`, `binnacle`), and the cross-schema-join prohibition applies to that pair.
+
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim
 once Meridian↔Binnacle integration exists.
 
