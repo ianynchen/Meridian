@@ -102,10 +102,12 @@ class GlobalId:
 
 @dataclass(frozen=True)
 class Citation:
-    """A `cites` entry; `reviewed_against` clears a stale-citation finding."""
+    """A `cites` entry; `reviewed_against` is the set of ids the citation was reviewed
+    against. Covering every current head of the target's supersession chain clears a
+    stale-citation finding. Empty means unacknowledged."""
 
     target: GlobalId
-    reviewed_against: GlobalId | None
+    reviewed_against: tuple[GlobalId, ...]
 
 
 @dataclass(frozen=True)
@@ -303,13 +305,14 @@ def validate_front_matter(
                 err("missing-field", "'cites' entry is missing 'id'")
                 continue
             target = parse_id(entry["id"], "'cites' id")
-            reviewed: GlobalId | None = None
-            ok = target is not None
-            if entry.get("reviewed_against") is not None:
-                reviewed = parse_id(entry["reviewed_against"], "'reviewed_against'")
-                ok = ok and reviewed is not None
-            if ok and target is not None:
-                cites.append(Citation(target, reviewed))
+            raw_reviewed = entry.get("reviewed_against")
+            if raw_reviewed is None:
+                raw_reviewed = []
+            elif not isinstance(raw_reviewed, list):
+                raw_reviewed = [raw_reviewed]  # a bare scalar is a one-element list
+            reviewed = [parse_id(item, "'reviewed_against'") for item in raw_reviewed]
+            if target is not None and None not in reviewed:
+                cites.append(Citation(target, tuple(r for r in reviewed if r is not None)))
 
     if findings or record_id is None or title is None or status is None or decision_date is None:
         return _finalise(None, findings, origin=origin)

@@ -52,7 +52,7 @@ def test_valid_record_round_trips() -> None:
     assert record.deciders == (Actor("human", "yining"),)
     assert record.supersedes == (GlobalId("meridian", "DEC-0001"),)
     assert record.cites == (
-        Citation(GlobalId("portolan", "0002"), GlobalId("meridian", "DEC-0003")),
+        Citation(GlobalId("portolan", "0002"), (GlobalId("meridian", "DEC-0003"),)),
     )
 
 
@@ -242,6 +242,49 @@ def test_cites_entry_missing_id() -> None:
     raw = valid()
     raw["cites"] = [{"reviewed_against": "meridian:DEC-0003"}]
     assert_rejected(raw, "missing-field")
+
+
+def cite_reviewed(value: object) -> tuple[DecisionRecord | None, list[Finding]]:
+    raw = valid()
+    raw["cites"] = [{"id": "portolan:0002", "reviewed_against": value}]
+    return run(raw)
+
+
+def test_reviewed_against_scalar_coerces_to_one_element_tuple() -> None:
+    record, findings = cite_reviewed("meridian:DEC-0003")
+    assert findings == []
+    assert record is not None
+    assert [c.reviewed_against for c in record.cites] == [(GlobalId("meridian", "DEC-0003"),)]
+
+
+def test_reviewed_against_list_form() -> None:
+    record, findings = cite_reviewed(["meridian:DEC-0003", "DEC-0004"])
+    assert findings == []
+    assert record is not None
+    assert [c.reviewed_against for c in record.cites] == [
+        (GlobalId("meridian", "DEC-0003"), GlobalId("meridian", "DEC-0004"))
+    ]
+
+
+def test_reviewed_against_null_and_absent_and_empty_list_mean_empty() -> None:
+    for value in (None, []):
+        record, findings = cite_reviewed(value)
+        assert findings == []
+        assert record is not None
+        assert [c.reviewed_against for c in record.cites] == [()]
+    raw = valid()
+    raw["cites"] = [{"id": "portolan:0002"}]
+    record, findings = run(raw)
+    assert findings == []
+    assert record is not None
+    assert [c.reviewed_against for c in record.cites] == [()]
+
+
+def test_reviewed_against_bad_element_rejected() -> None:
+    for value in ([3], ["meridian:DEC-0003", ""], 7, {"a": 1}):
+        record, findings = cite_reviewed(value)
+        assert record is None
+        assert {f.code for f in findings} == {"invalid-reference"}, value
 
 
 def test_non_mapping_cites_entry() -> None:

@@ -51,8 +51,7 @@ def _references(record: DecisionRecord) -> list[tuple[str, GlobalId]]:
     refs += [("superseded_by", g) for g in record.superseded_by]
     for cite in record.cites:
         refs.append(("cites", cite.target))
-        if cite.reviewed_against is not None:
-            refs.append(("reviewed_against", cite.reviewed_against))
+        refs += [("reviewed_against", g) for g in cite.reviewed_against]
     return refs
 
 

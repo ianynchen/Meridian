@@ -9,7 +9,7 @@ the output does not depend on traversal incidentals. `ALL_GRAPH_CHECKS` fixes th
 the checks themselves run in.
 
 Finding codes: `asymmetric-supersession`, `status-inconsistent`, `supersession-cycle`,
-`stale-citation`, `divergent-supersession`.
+`stale-citation`.
 """
 
 from collections.abc import Callable
@@ -176,7 +176,7 @@ def _stale_candidates(
     corpus: Corpus,
 ) -> list[tuple[DecisionRecord, Citation, DecisionRecord, tuple[GlobalId, ...]]]:
     """(citer, citation, superseded target, heads) for accepted citers, sorted by
-    (citer key, target key). Cycles in the target's chain are dropped."""
+    (citer key, target key). Targets with a cyclic or empty chain are dropped."""
     out = []
     for record in corpus.records.values():
         if record.status is not Status.ACCEPTED:
@@ -186,27 +186,33 @@ def _stale_candidates(
             if target is None or target.status is not Status.SUPERSEDED:
                 continue
             heads = _heads(corpus, target)
-            if heads is not None:
+            # None: a cycle, owned by check_no_supersession_cycles. Empty: a superseded
+            # record with no superseder, owned by check_status_consistency.
+            if heads:
                 out.append((record, cite, target, heads))
     return sorted(out, key=lambda t: (_key(t[0].id), _key(t[2].id)))
 
 
 def _names(ids: tuple[GlobalId, ...]) -> str:
-    return ", ".join(str(g) for g in ids) or "no recorded superseder"
+    return ", ".join(str(g) for g in ids)
 
 
 def check_stale_citations(corpus: Corpus) -> list[Finding]:
     """An accepted record citing a superseded one must have reviewed the supersession.
 
-    Clear iff `reviewed_against` names a current head of the target's supersession chain
-    (the transitive `superseded_by` closure, keeping records with empty `superseded_by`).
-    Acknowledging an intermediate superseder, or any one of several heads' predecessors,
-    does not clear it, so a later supersession re-raises. A cycle in the chain emits
-    nothing here. Severity `review`. Sorted by (citing record, cited target).
+    Clear iff `reviewed_against` covers *every* current head of the target's supersession
+    chain (the transitive `superseded_by` closure, keeping records with empty
+    `superseded_by`). A further supersession changes the head set, so an old
+    acknowledgement stops covering and the finding returns. The message names the heads
+    not yet covered. An acknowledgement must be able to clear what it acknowledges, so
+    divergent supersession is settled by acknowledging all heads, not by a second rule.
+    A cyclic or head-less chain emits nothing here (owned by other checks).
+    Severity `review`. Sorted by (citing record, cited target).
     """
     findings: list[Finding] = []
     for record, cite, target, heads in _stale_candidates(corpus):
-        if cite.reviewed_against is not None and cite.reviewed_against in heads:
+        uncovered = tuple(h for h in heads if h not in cite.reviewed_against)
+        if not uncovered:
             continue
         findings.append(
             Finding(
@@ -214,30 +220,12 @@ def check_stale_citations(corpus: Corpus) -> list[Finding]:
                 "review",
                 record.id,
                 f"{record.id} cites {target.id}, which is superseded by "
-                f"{_names(heads)}; review the citation and set reviewed_against "
-                "to the current superseder",
+                f"{_names(uncovered)}; review the citation and add it to "
+                "reviewed_against",
                 record.origin,
             )
         )
     return findings
-
-
-def check_divergent_supersession(corpus: Corpus) -> list[Finding]:
-    """A cited, superseded target with more than one head cannot be settled by a single
-    `reviewed_against`. Emitted independently of acknowledgement. Severity `review`.
-    Sorted by (citing record, cited target)."""
-    return [
-        Finding(
-            "divergent-supersession",
-            "review",
-            record.id,
-            f"{record.id} cites {target.id}, whose supersession diverges into "
-            f"{_names(heads)}; a single reviewed_against cannot settle it",
-            record.origin,
-        )
-        for record, _cite, target, heads in _stale_candidates(corpus)
-        if len(heads) > 1
-    ]
 
 
 ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...] = (
@@ -245,5 +233,4 @@ ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...] = (
     check_status_consistency,
     check_no_supersession_cycles,
     check_stale_citations,
-    check_divergent_supersession,
 )

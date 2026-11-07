@@ -198,18 +198,16 @@ Rules, exactly:
 - **stale citation** — for each record with `status == ACCEPTED`, for each citation whose
   target has `status == SUPERSEDED`: compute the target's **heads**, the transitive closure
   over `superseded_by` keeping only records whose own `superseded_by` is empty (visited-set
-  guarded; on a cycle the heads are undefined and this check emits nothing, since
-  `check_no_supersession_cycles` owns that failure). Emit `stale-citation` at severity
-  `review`, naming the citing record, the target, and the heads, unless `reviewed_against`
-  is present and is a member of the heads. An acknowledgement records review against the
-  ruling that replaced the citation, so it must name the current head of the chain:
-  acknowledging the head clears it; acknowledging an intermediate superseder, or a later
-  supersession of the acknowledged one, re-raises it.
-- **divergent supersession** — for the same citing/cited pairs, if the target has **more
-  than one** head, emit `divergent-supersession` at severity `review`, naming the citing
-  record, the target and its heads. A single `reviewed_against` cannot settle divergence,
-  so this fires regardless of acknowledgement and independently of `stale-citation`.
-  `ALL_GRAPH_CHECKS` runs it after `check_stale_citations`.
+  guarded). `reviewed_against` is a **set** of ids (YAML scalar or list; null is empty).
+  Emit `stale-citation` at severity `review` unless `reviewed_against` **covers every
+  head**; the message names the citing record, the target and the *uncovered* heads. A
+  further supersession changes the head set, so an old acknowledgement stops covering and
+  the finding returns; acknowledging only an intermediate superseder never clears it. When
+  the chain has a cycle, or the superseded target has no heads, emit nothing: those belong
+  to `check_no_supersession_cycles` and `check_status_consistency`, and two findings for
+  one cause is noise. There is deliberately no separate divergent-supersession rule: an
+  acknowledgement must be able to clear what it acknowledges, and covering all heads is
+  how a human settles divergence.
 
 - [ ] **Step 1: failing tests** — one per rule above, plus **the regression fixture that is
       this plan's reason to exist**: three records where `portolan:0002` cites

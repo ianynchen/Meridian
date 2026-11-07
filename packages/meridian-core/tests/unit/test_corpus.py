@@ -1,5 +1,6 @@
 """Corpus assembly and reference resolution: one test per branch."""
 
+from dataclasses import replace
 from datetime import date
 
 from meridian.domain.corpus import Corpus, build_corpus, resolve_references
@@ -30,7 +31,7 @@ def rec(
         subjects=(),
         supersedes=tuple(gid(s, source) for s in supersedes),
         superseded_by=tuple(gid(s, source) for s in superseded_by),
-        cites=tuple(Citation(gid(t, source), gid(r, source) if r else None) for t, r in cites),
+        cites=tuple(Citation(gid(t, source), (gid(r, source),) if r else ()) for t, r in cites),
         origin=origin or f"{source}/{raw_id}.md",
     )
 
@@ -151,6 +152,16 @@ def test_dangling_cite_target() -> None:
 
 def test_dangling_reviewed_against() -> None:
     corpus, _ = build_corpus([rec("DEC-0001"), rec("DEC-0003", cites=(("DEC-0001", "DEC-0009"),))])
+    (f,) = resolve_references(corpus)
+    assert f.code == "dangling-reference"
+    assert "reviewed_against" in f.message
+    assert "meridian:DEC-0009" in f.message
+
+
+def test_dangling_element_of_reviewed_against_list() -> None:
+    cite = Citation(gid("DEC-0001"), (gid("DEC-0001"), gid("DEC-0009")))
+    record = replace(rec("DEC-0003"), cites=(cite,))
+    corpus, _ = build_corpus([rec("DEC-0001"), record])
     (f,) = resolve_references(corpus)
     assert f.code == "dangling-reference"
     assert "reviewed_against" in f.message

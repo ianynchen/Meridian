@@ -7,7 +7,6 @@ from datetime import date
 
 from meridian.domain.checks import (
     ALL_GRAPH_CHECKS,
-    check_divergent_supersession,
     check_no_supersession_cycles,
     check_stale_citations,
     check_status_consistency,
@@ -21,6 +20,12 @@ def gid(raw: str, source: str = "meridian") -> GlobalId:
     return GlobalId.parse(raw, default_source=source)
 
 
+def _acks(raw: str | tuple[str, ...] | None) -> tuple[GlobalId, ...]:
+    if raw is None:
+        return ()
+    return tuple(gid(r) for r in ((raw,) if isinstance(raw, str) else raw))
+
+
 def rec(
     raw_id: str,
     *,
@@ -28,7 +33,7 @@ def rec(
     status: Status = Status.ACCEPTED,
     supersedes: tuple[str, ...] = (),
     superseded_by: tuple[str, ...] = (),
-    cites: tuple[tuple[str, str | None], ...] = (),
+    cites: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (),
 ) -> DecisionRecord:
     return DecisionRecord(
         id=gid(raw_id, source),
@@ -40,7 +45,7 @@ def rec(
         subjects=(),
         supersedes=tuple(gid(s) for s in supersedes),
         superseded_by=tuple(gid(s) for s in superseded_by),
-        cites=tuple(Citation(gid(t), gid(r) if r else None) for t, r in cites),
+        cites=tuple(Citation(gid(t), _acks(r)) for t, r in cites),
         origin=f"{source}/{raw_id}.md",
     )
 
@@ -322,7 +327,6 @@ def test_stale_citation_two_step_chain_intermediate_goes_stale() -> None:
     [f] = check_stale_citations(chain_corpus("meridian:DEC-0002"))
     assert f.code == "stale-citation"
     assert "meridian:DEC-0003" in f.message
-    assert check_divergent_supersession(chain_corpus("meridian:DEC-0002")) == []
 
 
 def test_stale_citation_two_step_chain_head_clears() -> None:
@@ -336,10 +340,9 @@ def test_stale_citation_cycle_in_chain_emits_nothing() -> None:
         rec("0002", source="portolan", cites=(("meridian:DEC-0001", None),)),
     )
     assert run_with_timeout(lambda: check_stale_citations(corpus)) == []
-    assert run_with_timeout(lambda: check_divergent_supersession(corpus)) == []
 
 
-def divergent_corpus(reviewed: str | None) -> Corpus:
+def divergent_corpus(reviewed: str | tuple[str, ...] | None) -> Corpus:
     return corpus_of(
         rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0002", "DEC-0003")),
         rec("DEC-0002", supersedes=("DEC-0001",)),
@@ -348,34 +351,56 @@ def divergent_corpus(reviewed: str | None) -> Corpus:
     )
 
 
-def test_divergent_supersession_unacknowledged_fires_both() -> None:
-    corpus = divergent_corpus(None)
-    assert codes(check_stale_citations(corpus)) == ["stale-citation"]
-    [f] = check_divergent_supersession(corpus)
-    assert (f.code, f.severity, f.subject) == (
-        "divergent-supersession",
-        "review",
-        gid("0002", "portolan"),
+def test_two_heads_unacknowledged_names_both() -> None:
+    [f] = check_stale_citations(divergent_corpus(None))
+    assert f.code == "stale-citation"
+    assert "meridian:DEC-0002" in f.message
+    assert "meridian:DEC-0003" in f.message
+
+
+def test_two_heads_one_acknowledged_fires_naming_only_the_uncovered_head() -> None:
+    [f] = check_stale_citations(divergent_corpus("meridian:DEC-0002"))
+    assert (f.code, f.severity) == ("stale-citation", "review")
+    assert "meridian:DEC-0003" in f.message
+    assert "meridian:DEC-0002" not in f.message
+
+
+def test_two_heads_both_acknowledged_clears() -> None:
+    both = ("meridian:DEC-0002", "meridian:DEC-0003")
+    assert check_stale_citations(divergent_corpus(both)) == []
+
+
+def test_covering_acknowledgement_with_extra_ids_still_clears() -> None:
+    extra = ("meridian:DEC-0002", "meridian:DEC-0003", "meridian:DEC-0001")
+    assert check_stale_citations(divergent_corpus(extra)) == []
+
+
+def test_covering_acknowledgement_stops_covering_after_further_supersession() -> None:
+    both = ("meridian:DEC-0002", "meridian:DEC-0003")
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0002", "DEC-0003")),
+        rec(
+            "DEC-0002",
+            status=Status.SUPERSEDED,
+            supersedes=("DEC-0001",),
+            superseded_by=("DEC-0004",),
+        ),
+        rec("DEC-0003", supersedes=("DEC-0001",)),
+        rec("DEC-0004", supersedes=("DEC-0002",)),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", both),)),
     )
-    for needle in ("portolan:0002", "meridian:DEC-0001", "meridian:DEC-0002", "meridian:DEC-0003"):
-        assert needle in f.message
+    [f] = check_stale_citations(corpus)
+    assert "meridian:DEC-0004" in f.message
+    assert "meridian:DEC-0003" not in f.message
 
 
-def test_divergent_supersession_fires_even_when_one_head_acknowledged() -> None:
-    corpus = divergent_corpus("meridian:DEC-0002")
+def test_superseded_target_with_no_heads_emits_only_status_inconsistent() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED),
+        rec("0002", source="portolan", cites=(("meridian:DEC-0001", None),)),
+    )
     assert check_stale_citations(corpus) == []
-    assert codes(check_divergent_supersession(corpus)) == ["divergent-supersession"]
-
-
-def test_divergent_supersession_not_raised_for_single_head() -> None:
-    assert check_divergent_supersession(stale_fixture()) == []
-    assert check_divergent_supersession(stale_fixture(further=True)) == []
-
-
-def test_divergent_supersession_only_for_accepted_citers() -> None:
-    base = divergent_corpus(None)
-    citer = replace(base.records["portolan:0002"], status=Status.PROPOSED)
-    assert check_divergent_supersession(Corpus({**base.records, "portolan:0002": citer})) == []
+    assert codes(check_status_consistency(corpus)) == ["status-inconsistent"]
 
 
 def test_stale_citation_only_for_accepted_citers() -> None:
@@ -398,14 +423,6 @@ def test_stale_citation_ignores_unsuperseded_targets() -> None:
 def test_stale_citation_dangling_target_does_not_crash() -> None:
     corpus = corpus_of(rec("0002", source="portolan", cites=(("meridian:DEC-0099", None),)))
     assert check_stale_citations(corpus) == []
-
-
-def test_stale_citation_superseded_target_with_no_superseder_still_raised() -> None:
-    corpus = corpus_of(
-        rec("DEC-0001", status=Status.SUPERSEDED),
-        rec("0002", source="portolan", cites=(("meridian:DEC-0001", "meridian:DEC-0001"),)),
-    )
-    assert codes(check_stale_citations(corpus)) == ["stale-citation"]
 
 
 def test_stale_citation_order_is_by_citer_then_target() -> None:
@@ -440,7 +457,6 @@ def test_all_graph_checks_order_is_fixed() -> None:
         check_status_consistency,
         check_no_supersession_cycles,
         check_stale_citations,
-        check_divergent_supersession,
     )
 
 
