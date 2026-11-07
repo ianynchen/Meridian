@@ -40,13 +40,25 @@ the registry and its exit triggers, cross-repository id form, post-ingestion aut
 
 ## Decided here, recorded for the executor
 
-**The real-corpus lint cannot run in meridian's CI.** CI checks out one repository; the
-registry points at siblings that are not present. This is DEC-0008 exit trigger #1 firing
-immediately. Resolution for this plan: **unit tests run in CI over in-memory fixtures; the
-real-corpus lint is a local command.** Multi-repository checkout in CI
-(`actions/checkout` per sibling) is a viable follow-on and is deliberately NOT done now —
-on day one it would make every red build ambiguous between "my change" and "something
-changed in portolan." Revisit once the lint is trusted.
+**Two scopes, both correct — this is not a CI limitation.** CI checks out one
+repository because that is what CI is for, and the fleet is six repositories because that
+is what the fleet is. The two facts do not conflict; they describe different scopes:
+
+| Scope | What runs | Where |
+|---|---|---|
+| repo-scoped | the lint's unit tests, over in-memory fixtures | CI, per PR |
+| fleet-scoped | the corpus lint over the real records | wherever the fleet is — the operator's machine |
+
+A fleet-level operation running in a fleet-level context is correct, not a workaround.
+Multi-repository checkout in CI and a scheduled multi-checkout workflow were both
+considered and **rejected**: each gives a repo-scoped context fleet-scoped powers in order
+to work around an input shape that step 1b changes anyway. Once records are ingested, the
+corpus lint reads Binnacle rather than a filesystem tree and therefore runs anywhere
+Binnacle is reachable; the registry's role shrinks to discovery at ingest time, which only
+ever needs to run where the repositories are.
+
+DEC-0008's exit trigger #1 has **not** fired. It concerns the ingester needing to run where
+the repositories are *not*; it runs where they are.
 
 **Front-matter schema** (the contract every task works against):
 
@@ -343,9 +355,11 @@ repository, on its own branch and PR, because no repository takes direct pushes 
 - Modify: `scripts/check.sh`, `docs/PROJECT.md`, `CHANGELOG.md`, `README.md`
 - Create: `docs/RUNBOOK.md` (GUIDELINES §5 names it; this is its first entry)
 
-- [ ] **Step 1:** add the lint's **unit tests** to `check.sh` (they already run via pytest);
-      do NOT add the real-corpus run — CI has no siblings. Add a `scripts/lint-decisions.sh`
-      wrapper for the local run instead, and say in its header why it is not in `check.sh`.
+- [ ] **Step 1:** add the lint's **unit tests** to `check.sh` (they already run via pytest).
+      The real-corpus run is fleet-scoped and belongs in a separate
+      `scripts/lint-decisions.sh`, whose header states the scope distinction: `check.sh`
+      gates this repository, that script checks the fleet, and conflating them would make a
+      repo-scoped gate depend on five repositories it has no business knowing about.
 - [ ] **Step 2:** RUNBOOK's first entries — how to run the corpus lint; that a
       `stale-citation` is cleared by `reviewed_against` rather than by editing the
       superseded record; that `--update-counts` only follows a clean run.
@@ -372,7 +386,7 @@ Task 7 Step 1 fixes from the real records.
 produces them, and referenced by name thereafter. `Actor` is reused from the existing
 domain rather than redefined.
 
-**Known gap, accepted.** The real-corpus lint runs only locally until repositories publish
-their own decisions or CI checks out siblings. DEC-0008's exit trigger #1 has therefore
-already fired; this plan proceeds anyway because the alternative — a cross-repository CI
-dependency on day one — makes every red build ambiguous.
+**No known gap on the scope question.** The corpus lint is fleet-scoped and runs where the
+fleet is; the unit tests are repo-scoped and run in CI. Step 1b moves the corpus into
+Binnacle, after which the fleet-scoped check no longer needs a filesystem view of six
+repositories at all. Nothing here is deferred work.

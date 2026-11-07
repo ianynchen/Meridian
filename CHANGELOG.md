@@ -11,9 +11,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   detectors, adapters, the `meridian decisions lint` command, migration of the
   17 real records, and the local gate. Records that the corpus is 17 records
   rather than 28 (sextant's 14 ADRs are fixtures of analysed repositories under
-  `examples/`), and that the real-corpus lint cannot run in CI — DEC-0008's exit
-  trigger #1, accepted for now rather than answered with a day-one
-  cross-repository CI dependency.
+  `examples/`), and distinguishes two scopes: repo-scoped unit tests run in CI,
+  while the fleet-scoped corpus lint runs where the fleet is. Multi-repository
+  checkout and a scheduled multi-checkout workflow are both rejected, since
+  step 1b moves the corpus into Binnacle and removes the need for a filesystem
+  view of six repositories.
 
 - Monorepo scaffold (ARCHITECTURE §6) — seven packages under `packages/`, each
   with its own tool configuration and `CHANGELOG.md`, and no domain logic:
