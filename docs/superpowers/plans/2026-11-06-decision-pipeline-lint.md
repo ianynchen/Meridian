@@ -71,13 +71,23 @@ date: 2026-11-06                   # ISO 8601 date
 deciders: [human:yining]           # each `kind:id`, kind in human|agent|engine
 domain: architecture
 subjects: [component:binnacle, component:portolan]
-supersedes: [DEC-0001]             # local or `source:id`
-superseded_by: []
+supersedes:                        # whole: a bare id. partial: id plus a prose `part`
+  - DEC-0001                       #   local or `source:id`; target must be `superseded`
+  - {id: DEC-0002, part: the retry threshold}   # target stays `accepted`; no mirror
+superseded_by: []                  # mirrors WHOLE replacements only
 cites:
   - id: meridian:DEC-0001
     reviewed_against: meridian:DEC-0003   # scalar or list; must cover every current head to clear a stale-citation finding
 ---
 ```
+
+**Whole and partial replacement** (inserted as Task 6b; binnacle ADR 0002,
+`binnacle/docs/adr/0002-whole-and-partial-replacement.md`). A *ruling* is one position a
+decision takes on one question; to *replace* it is for a later decision to take a different
+position. A bare `supersedes` id is a **whole** replacement (every ruling; target
+`superseded`). A `{id, part}` entry is a **partial** one (some rulings; target stays
+`accepted`). `part` is prose, never parsed. `superseded_by` mirrors whole replacements
+only, because a non-empty `superseded_by` implies `status: superseded`.
 
 ---
 
@@ -189,10 +199,13 @@ ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...]
 ```
 
 Rules, exactly:
-- **symmetry** — `A.supersedes` contains B ⟹ `B.superseded_by` contains A, and the
-  converse. Either direction missing is `asymmetric-supersession`.
-- **status consistency** — `superseded_by` non-empty ⟺ `status == SUPERSEDED`. Violations
-  are `status-inconsistent`.
+- **symmetry** — `A.supersedes` (bare ids, **whole replacement only**) contains B ⟹
+  `B.superseded_by` contains A, and the converse. Either direction missing is
+  `asymmetric-supersession`. Partial replacements have no mirror and are not checked here.
+- **status consistency** — `superseded_by` non-empty ⟺ `status == SUPERSEDED`, and: a
+  record named in any whole-replacement claim MUST be `superseded`; a record named **only**
+  in partial claims MUST NOT be `superseded`; named in both ⟹ `superseded` (partial claims
+  are subsumed). Violations are `status-inconsistent`, one per record.
 - **cycles** — depth-first over `supersedes`; a revisit is `supersession-cycle`, naming the
   cycle members. Must terminate on a two-cycle.
 - **stale citation** — for each record with `status == ACCEPTED`, for each citation whose
@@ -207,7 +220,15 @@ Rules, exactly:
   to `check_no_supersession_cycles` and `check_status_consistency`, and two findings for
   one cause is noise. There is deliberately no separate divergent-supersession rule: an
   acknowledgement must be able to clear what it acknowledges, and covering all heads is
-  how a human settles divergence.
+  how a human settles divergence. `stale-citation` covers wholly-replaced targets only.
+- **partially-superseded citation** (Task 6b) — for each `ACCEPTED` record citing a target
+  that has partial replacers (found by scanning the corpus for `{id, part}` entries naming
+  it) and is not itself `SUPERSEDED`, emit `partially-superseded-citation` at severity
+  `review`, naming each uncovered replacer and its `part`, unless `reviewed_against` covers
+  the **current** replacer set: a replacer that has itself been wholly replaced is
+  substituted by its heads (same head walk); a replacer with a cyclic or head-less chain
+  stands for itself. A new partial replacement grows the set and re-raises. A record's own
+  partial replacement of its target is not reported to it. Added to `ALL_GRAPH_CHECKS`.
 
 - [ ] **Step 1: failing tests** — one per rule above, plus **the regression fixture that is
       this plan's reason to exist**: three records where `portolan:0002` cites
@@ -326,6 +347,20 @@ class LintReport:
       when findings exist.
 - [ ] **Step 2–4: RED → implement → GREEN → check.sh.**
 - [ ] **Step 5: commit** `feat(cli): meridian decisions lint`.
+
+---
+
+### Task 6b (inserted): Whole and partial replacement
+
+Inserted between Tasks 6 and 7 after surveying the fleet's real records: every replacement
+relationship among them is partial and none is whole (meridian `DEC-0003` replaces only
+`DEC-0001`'s projection ruling; portolan `0002` and `0004` each replace part of `0001`), so
+the whole-only model could not record them without asserting falsehoods. The definition is
+binnacle ADR 0002; this task implements it over front matter (`PartialReplacement`,
+`DecisionRecord.supersedes_partial`, the status invariants, and
+`check_partially_superseded_citations` with code `partially-superseded-citation`). Task 7
+therefore records partial replacement as `supersedes: [{id, part}]`, not as a `cites` edge.
+Commit `feat(decisions): whole and partial replacement`.
 
 ---
 

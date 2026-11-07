@@ -4,7 +4,14 @@ from dataclasses import replace
 from datetime import date
 
 from meridian.domain.corpus import Corpus, build_corpus, resolve_references
-from meridian.domain.decisions import Citation, DecisionRecord, Finding, GlobalId, Status
+from meridian.domain.decisions import (
+    Citation,
+    DecisionRecord,
+    Finding,
+    GlobalId,
+    PartialReplacement,
+    Status,
+)
 
 
 def gid(raw: str, source: str = "meridian") -> GlobalId:
@@ -18,6 +25,7 @@ def rec(
     title: str = "A decision",
     origin: str | None = None,
     supersedes: tuple[str, ...] = (),
+    partial: tuple[tuple[str, str], ...] = (),
     superseded_by: tuple[str, ...] = (),
     cites: tuple[tuple[str, str | None], ...] = (),
 ) -> DecisionRecord:
@@ -33,6 +41,7 @@ def rec(
         superseded_by=tuple(gid(s, source) for s in superseded_by),
         cites=tuple(Citation(gid(t, source), (gid(r, source),) if r else ()) for t, r in cites),
         origin=origin or f"{source}/{raw_id}.md",
+        supersedes_partial=tuple(PartialReplacement(gid(t, source), p) for t, p in partial),
     )
 
 
@@ -277,3 +286,53 @@ def test_reference_findings_carry_the_target_source_structurally() -> None:
         "unloaded-source": "sextant",
         "dangling-reference": "portolan",
     }
+
+
+# --- partial replacement resolves like any other reference -------------------
+
+
+def test_resolved_partial_replacement_produces_no_findings() -> None:
+    corpus, _ = build_corpus(
+        [rec("DEC-0001"), rec("DEC-0003", partial=(("DEC-0001", "the projection ruling"),))]
+    )
+    assert resolve_references(corpus, REGISTERED) == []
+
+
+def test_dangling_partial_replacement_target_is_dangling_reference() -> None:
+    corpus, _ = build_corpus(
+        [rec("DEC-0001"), rec("DEC-0003", partial=(("DEC-0009", "the projection ruling"),))]
+    )
+    (f,) = resolve_references(corpus, REGISTERED)
+    assert (f.code, f.severity, f.subject) == ("dangling-reference", "error", gid("DEC-0003"))
+    assert f.source == "meridian"
+    assert "meridian:DEC-0009" in f.message
+    assert "supersedes" in f.message
+
+
+def test_partial_replacement_into_unknown_or_unloaded_source_is_classified() -> None:
+    corpus, _ = build_corpus(
+        [
+            rec(
+                "DEC-0003",
+                partial=(("ghost:0001", "a"), ("sextant:0001", "b"), ("portolan:0009", "c")),
+            ),
+            rec("0001", source="portolan"),
+        ]
+    )
+    found = resolve_references(corpus, ("meridian", "portolan", "sextant"))
+    assert [(f.code, f.severity, f.source) for f in found] == [
+        ("unknown-source", "error", "ghost"),
+        ("unloaded-source", "review", "sextant"),
+        ("dangling-reference", "error", "portolan"),
+    ]
+
+
+def test_whole_references_are_resolved_before_partial_ones_in_one_record() -> None:
+    corpus, _ = build_corpus(
+        [rec("DEC-0003", partial=(("DEC-0008", "x"),), supersedes=("DEC-0009",))]
+    )
+    found = resolve_references(corpus, REGISTERED)
+    assert [f.message.split(": ")[0] for f in found] == [
+        "meridian:DEC-0003 supersedes meridian:DEC-0009",
+        "meridian:DEC-0003 supersedes meridian:DEC-0008",
+    ]

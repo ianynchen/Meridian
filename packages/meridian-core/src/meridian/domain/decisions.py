@@ -111,6 +111,27 @@ class Citation:
 
 
 @dataclass(frozen=True)
+class PartialReplacement:
+    """One `supersedes` entry that names a part: this record replaces some rulings of
+    `target` and leaves the rest in force. `part` is prose for a human; nothing parses it.
+
+    See binnacle ADR 0002 (docs/adr/0002-whole-and-partial-replacement.md). A bare id in
+    `supersedes` is a *whole* replacement and a `{id, part}` mapping is a *partial* one;
+    the two are distinguished by exactly one thing, whether the replacing record names
+    the part.
+
+    **`superseded_by` mirrors whole replacements only.** A partial replacement is recorded
+    once, on the replacing record, with no mirror: a non-empty `superseded_by` implies
+    `status: superseded`, which is exactly what partial replacement must not cause (the
+    target stays `accepted`, the authority for what was not touched). To find the partial
+    replacers of a record, scan the corpus for `supersedes_partial` entries naming it.
+    """
+
+    target: GlobalId
+    part: str
+
+
+@dataclass(frozen=True)
 class DecisionRecord:
     """One validated decision record."""
 
@@ -125,6 +146,7 @@ class DecisionRecord:
     superseded_by: tuple[GlobalId, ...]
     cites: tuple[Citation, ...]
     origin: str  # the file it came from, for findings
+    supersedes_partial: tuple[PartialReplacement, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -147,6 +169,7 @@ _REQUIRED = ("id", "title", "status", "date", "deciders")
 _OPTIONAL = ("domain", "subjects", "supersedes", "superseded_by", "cites")
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CITE_KEYS = ("id", "reviewed_against")
+_PARTIAL_KEYS = frozenset({"id", "part"})
 
 
 def _finalise(
@@ -177,6 +200,11 @@ def validate_front_matter(
     Finding codes: `missing-field`, `unknown-field`, `invalid-field-type`,
     `invalid-id`, `invalid-status`, `invalid-date`, `invalid-decider`,
     `unknown-decider-kind`, `invalid-reference`, `invalid-record` (safety net).
+
+    A `supersedes` entry is a bare id (whole replacement) or a mapping with exactly the
+    keys `id` and `part` (partial replacement; binnacle ADR 0002). A mapping missing
+    `part`, carrying other keys, or with a `part` that is not a non-blank string is one
+    `invalid-reference`. `superseded_by` takes bare ids only.
     """
     findings: list[Finding] = []
     subject: GlobalId | None = None
@@ -250,6 +278,38 @@ def validate_front_matter(
             return ()
         return tuple(str(i) for i in value)
 
+    def supersedes_entries() -> tuple[tuple[GlobalId, ...], tuple[PartialReplacement, ...]]:
+        value = raw.get("supersedes")
+        if value is None:
+            value = []
+        if not isinstance(value, list):
+            err("invalid-field-type", "'supersedes' must be a list")
+            return (), ()
+        whole: list[GlobalId] = []
+        partial: list[PartialReplacement] = []
+        for item in value:
+            if not isinstance(item, Mapping):
+                parsed = parse_id(item, "'supersedes' entry")
+                if parsed is not None:
+                    whole.append(parsed)
+                continue
+            part = item.get("part")
+            if set(item) != _PARTIAL_KEYS:
+                err(
+                    "invalid-reference",
+                    f"'supersedes' mapping must have exactly the keys 'id' and 'part', got {item!r}",
+                )
+            elif not isinstance(part, str) or not part.strip():
+                err(
+                    "invalid-reference",
+                    f"'supersedes' part must be a non-blank string, got {part!r}",
+                )
+            else:
+                target = parse_id(item["id"], "'supersedes' id")
+                if target is not None:
+                    partial.append(PartialReplacement(target, part))
+        return tuple(whole), tuple(partial)
+
     title = text("title", required=True)
     domain = text("domain", required=False)
 
@@ -293,7 +353,7 @@ def validate_front_matter(
                     deciders.append(Actor.from_str(item))
 
     subjects = str_list("subjects")
-    supersedes = id_list("supersedes")
+    supersedes, supersedes_partial = supersedes_entries()
     superseded_by = id_list("superseded_by")
 
     cites: list[Citation] = []
@@ -338,6 +398,7 @@ def validate_front_matter(
             superseded_by=superseded_by,
             cites=tuple(cites),
             origin=origin,
+            supersedes_partial=supersedes_partial,
         ),
         findings,
         origin=origin,

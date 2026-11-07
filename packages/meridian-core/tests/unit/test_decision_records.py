@@ -10,6 +10,7 @@ from meridian.domain.decisions import (
     DecisionRecord,
     Finding,
     GlobalId,
+    PartialReplacement,
     Status,
     _finalise,
     validate_front_matter,
@@ -314,3 +315,86 @@ def test_integer_id_message_names_the_yaml_cause_and_the_fix() -> None:
     assert "integer" in message
     assert "quote it" in message
     assert 'id: "0001"' in message
+
+
+# --- whole and partial replacement (binnacle ADR 0002) ----------------------
+
+
+def test_supersedes_accepts_bare_ids_and_part_mappings_together() -> None:
+    raw = valid()
+    raw["supersedes"] = [
+        "DEC-0001",
+        {"id": "DEC-0002", "part": "the retry threshold"},
+        {"id": "portolan:0001", "part": "the Claim inclusion"},
+    ]
+    record, findings = run(raw)
+    assert findings == []
+    assert record is not None
+    assert record.supersedes == (GlobalId("meridian", "DEC-0001"),)
+    assert record.supersedes_partial == (
+        PartialReplacement(GlobalId("meridian", "DEC-0002"), "the retry threshold"),
+        PartialReplacement(GlobalId("portolan", "0001"), "the Claim inclusion"),
+    )
+
+
+def test_supersedes_with_only_bare_ids_has_no_partial_replacements() -> None:
+    record, findings = run(valid())
+    assert findings == []
+    assert record is not None
+    assert record.supersedes_partial == ()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"id": "DEC-0002"},  # a partial claim must name its part
+        {"id": "DEC-0002", "part": 7},
+        {"id": "DEC-0002", "part": None},
+        {"id": "DEC-0002", "part": ""},
+        {"id": "DEC-0002", "part": "   "},
+        {"id": "DEC-0002", "part": ["the retry threshold"]},
+        {"id": "DEC-0002", "part": "x", "reviewed_against": "DEC-0003"},  # unknown key
+        {"part": "the retry threshold"},  # no target
+        {"id": 7, "part": "the retry threshold"},
+        {"id": "", "part": "the retry threshold"},
+        {},
+    ],
+)
+def test_malformed_partial_replacement_is_one_invalid_reference(entry: dict[str, object]) -> None:
+    raw = valid()
+    raw["supersedes"] = [entry]
+    record, findings = run(raw)
+    assert record is None
+    assert [f.code for f in findings] == ["invalid-reference"]
+
+
+def test_each_malformed_supersedes_entry_is_reported_separately() -> None:
+    raw = valid()
+    raw["supersedes"] = [{"id": "DEC-0002"}, 7, {"id": "DEC-0003", "part": "ok"}]
+    record, findings = run(raw)
+    assert record is None
+    assert [f.code for f in findings] == ["invalid-reference", "invalid-reference"]
+
+
+def test_part_mapping_is_not_accepted_in_superseded_by() -> None:
+    # superseded_by mirrors whole replacements only; there is no partial form.
+    raw = valid()
+    raw["superseded_by"] = [{"id": "DEC-0009", "part": "the retry threshold"}]
+    assert_rejected(raw, "invalid-reference")
+
+
+def test_part_text_is_kept_verbatim() -> None:
+    raw = valid()
+    raw["supersedes"] = [{"id": "DEC-0002", "part": "  the retry: threshold  "}]
+    record, _ = run(raw)
+    assert record is not None
+    assert [p.part for p in record.supersedes_partial] == ["  the retry: threshold  "]
+
+
+def test_null_supersedes_is_still_empty_in_both_forms() -> None:
+    raw = valid()
+    raw["supersedes"] = None
+    record, findings = run(raw)
+    assert findings == []
+    assert record is not None
+    assert (record.supersedes, record.supersedes_partial) == ((), ())

@@ -63,6 +63,7 @@ def build_corpus(records: Sequence[DecisionRecord]) -> tuple[Corpus, list[Findin
 
 def _references(record: DecisionRecord) -> list[tuple[str, GlobalId]]:
     refs = [("supersedes", g) for g in record.supersedes]
+    refs += [("supersedes", p.target) for p in record.supersedes_partial]
     refs += [("superseded_by", g) for g in record.superseded_by]
     for cite in record.cites:
         refs.append(("cites", cite.target))

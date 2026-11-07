@@ -1,4 +1,11 @@
-"""Supersession-graph checks and the stale-citation rule.
+"""Supersession-graph checks and the stale-citation rules.
+
+Whole and partial replacement are defined in binnacle ADR 0002
+(docs/adr/0002-whole-and-partial-replacement.md). A bare id in `supersedes` replaces
+*every* ruling of its target (target `superseded`); a `{id, part}` entry replaces *some*
+(target stays `accepted`, still the authority for the rest). `superseded_by` mirrors the
+whole kind only, because a non-empty `superseded_by` implies `status: superseded`;
+partial replacers of a record are found by scanning the corpus.
 
 Pure: each check takes a `Corpus` and returns findings; none raises. References to
 records absent from the corpus are skipped -- `resolve_references` reports those -- so
@@ -9,7 +16,7 @@ the output does not depend on traversal incidentals. `ALL_GRAPH_CHECKS` fixes th
 the checks themselves run in.
 
 Finding codes: `asymmetric-supersession`, `status-inconsistent`, `supersession-cycle`,
-`stale-citation`.
+`stale-citation`, `partially-superseded-citation`.
 """
 
 from collections.abc import Callable
@@ -24,6 +31,11 @@ def _key(gid: GlobalId) -> str:
 
 def check_supersession_symmetry(corpus: Corpus) -> list[Finding]:
     """`A.supersedes` has B iff `B.superseded_by` has A. Either side missing is a finding.
+
+    Whole replacement only. A partial replacement (`supersedes_partial`) has no mirror by
+    design -- a `superseded_by` entry would imply `status: superseded` -- so it is never
+    asked for one, and a `superseded_by` that names a merely partial replacer is reported
+    here as the missing whole claim.
 
     The finding's subject is the record whose declaration is missing the counterpart.
     Sorted by (subject, missing field, other id).
@@ -63,16 +75,55 @@ def check_supersession_symmetry(corpus: Corpus) -> list[Finding]:
     return [f for _, f in sorted(found, key=lambda pair: pair[0])]
 
 
-def check_status_consistency(corpus: Corpus) -> list[Finding]:
-    """`superseded_by` is non-empty iff `status` is `superseded`. Sorted by record key."""
-    findings: list[Finding] = []
+def _claimants(corpus: Corpus) -> tuple[dict[str, list[GlobalId]], dict[str, list[GlobalId]]]:
+    """(whole, partial): target key -> ids of the records claiming to replace it, in
+    corpus (sorted) order. Callers look targets up by record key, so claims on records
+    absent from the corpus are never consulted."""
+    whole: dict[str, list[GlobalId]] = {}
+    partial: dict[str, list[GlobalId]] = {}
     for record in corpus.records.values():
-        if record.superseded_by and record.status is not Status.SUPERSEDED:
+        for gid in record.supersedes:
+            whole.setdefault(_key(gid), []).append(record.id)
+        for claim in record.supersedes_partial:
+            partial.setdefault(_key(claim.target), []).append(record.id)
+    return whole, partial
+
+
+def check_status_consistency(corpus: Corpus) -> list[Finding]:
+    """`status` must agree with the replacement relations. Sorted by record key.
+
+    Four invariants, all `status-inconsistent`; a record gets at most one finding, the
+    first that applies:
+
+    * `superseded_by` non-empty => `superseded`;
+    * `superseded` => `superseded_by` non-empty;
+    * named in any *whole* replacement claim => `superseded` (nothing in it is in force);
+    * named *only* in partial claims => not `superseded` (it stays the authority for the
+      rulings the partial claims did not touch).
+
+    A record named in both kinds is `superseded`: if everything was replaced, the partial
+    claims are subsumed (binnacle ADR 0002).
+    """
+    whole, partial = _claimants(corpus)
+    findings: list[Finding] = []
+    for key, record in corpus.records.items():
+        superseded = record.status is Status.SUPERSEDED
+        if record.superseded_by and not superseded:
             message = (
                 f"{record.id} has superseded_by but status is {record.status.value}, not superseded"
             )
-        elif record.status is Status.SUPERSEDED and not record.superseded_by:
+        elif superseded and not record.superseded_by:
             message = f"{record.id} is superseded but superseded_by is empty"
+        elif key in whole and not superseded:
+            message = (
+                f"{record.id} is wholly replaced by {_names(tuple(whole[key]))} "
+                f"but status is {record.status.value}, not superseded"
+            )
+        elif key in partial and key not in whole and superseded:
+            message = (
+                f"{record.id} is only partially replaced by {_names(tuple(partial[key]))} "
+                "but status is superseded; a partial replacement leaves it in force"
+            )
         else:
             continue
         findings.append(Finding("status-inconsistent", "error", record.id, message, record.origin))
@@ -204,7 +255,10 @@ def _names(ids: tuple[GlobalId, ...]) -> str:
 
 
 def check_stale_citations(corpus: Corpus) -> list[Finding]:
-    """An accepted record citing a superseded one must have reviewed the supersession.
+    """An accepted record citing a *wholly* superseded one must have reviewed the supersession.
+
+    Wholly-replaced targets only (status `superseded`); partially replaced targets belong
+    to `check_partially_superseded_citations`, so one target is never reported by both.
 
     Clear iff `reviewed_against` covers *every* current head of the target's supersession
     chain (the transitive `superseded_by` closure, keeping records with empty
@@ -240,9 +294,82 @@ def check_stale_citations(corpus: Corpus) -> list[Finding]:
     return findings
 
 
+def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
+    """An accepted record citing a *partially* replaced one must have reviewed it.
+
+    Citing a partially replaced record means one of its rulings is gone and no tool can
+    tell whether it was the one relied upon (binnacle ADR 0002), so this is a question
+    for a human, at severity `review`: the finding does not say the citation is broken.
+
+    The partial replacers of a target are found by scanning the corpus for
+    `supersedes_partial` entries naming it (they have no `superseded_by` mirror). The
+    acknowledgement must cover the *current* set of them: a replacer that has itself been
+    wholly replaced is substituted by whichever records are now in force (its heads, from
+    the same walk `check_stale_citations` uses), and a replacer whose chain is cyclic or
+    head-less stands for itself, so the finding stays clearable. A new partial
+    replacement grows the set and re-raises. A record's own partial replacement of its
+    target is not reported to it.
+
+    Targets with status `superseded` are skipped -- `check_stale_citations` owns them and
+    their partial claims are subsumed. The message names each uncovered replacer with its
+    part. One finding per (citer, target). Sorted by (citing record, cited target).
+    """
+    claims: dict[str, list[tuple[DecisionRecord, str]]] = {}
+    for record in corpus.records.values():
+        for claim in record.supersedes_partial:
+            claims.setdefault(_key(claim.target), []).append((record, claim.part))
+    findings: list[tuple[tuple[str, str], Finding]] = []
+    seen: set[tuple[str, str]] = set()
+    for record in corpus.records.values():
+        if record.status is not Status.ACCEPTED:
+            continue
+        for cite in record.cites:
+            target = corpus.get(cite.target)
+            if target is None or target.status is Status.SUPERSEDED:
+                continue
+            pair = (_key(record.id), _key(target.id))
+            if pair in seen:
+                continue
+            named: list[str] = []
+            uncovered: dict[str, GlobalId] = {}
+            for replacer, part in sorted(
+                claims.get(_key(target.id), []), key=lambda c: (_key(c[0].id), c[1])
+            ):
+                if replacer.id in (record.id, target.id):
+                    continue
+                heads = _heads(corpus, replacer)
+                required = heads or (replacer.id,)
+                missing = [g for g in required if g not in cite.reviewed_against]
+                if not missing:
+                    continue
+                uncovered.update((_key(g), g) for g in missing)
+                now = f"; now replaced by {_names(heads)}" if heads else ""
+                named.append(f"{replacer.id} ({part}{now})")
+            if not named:
+                continue
+            seen.add(pair)
+            add = _names(tuple(uncovered[k] for k in sorted(uncovered)))
+            findings.append(
+                (
+                    pair,
+                    Finding(
+                        "partially-superseded-citation",
+                        "review",
+                        record.id,
+                        f"{record.id} cites {target.id}, which is partially replaced by "
+                        f"{', '.join(named)}; the replaced ruling may be the one relied on, "
+                        f"so review the citation and add {add} to reviewed_against",
+                        record.origin,
+                    ),
+                )
+            )
+    return [f for _, f in sorted(findings, key=lambda pair: pair[0])]
+
+
 ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...] = (
     check_supersession_symmetry,
     check_status_consistency,
     check_no_supersession_cycles,
     check_stale_citations,
+    check_partially_superseded_citations,
 )
