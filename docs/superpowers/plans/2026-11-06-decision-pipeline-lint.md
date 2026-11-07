@@ -196,10 +196,20 @@ Rules, exactly:
 - **cycles** — depth-first over `supersedes`; a revisit is `supersession-cycle`, naming the
   cycle members. Must terminate on a two-cycle.
 - **stale citation** — for each record with `status == ACCEPTED`, for each citation whose
-  target has `status == SUPERSEDED`: if `reviewed_against` is absent, or names an id that
-  is not among the target's current `superseded_by`, emit `stale-citation` at severity
-  `review`, naming the citing record, the target, and the superseder. Acknowledging the
-  *current* superseder clears it; a later supersession re-raises it.
+  target has `status == SUPERSEDED`: compute the target's **heads**, the transitive closure
+  over `superseded_by` keeping only records whose own `superseded_by` is empty (visited-set
+  guarded; on a cycle the heads are undefined and this check emits nothing, since
+  `check_no_supersession_cycles` owns that failure). Emit `stale-citation` at severity
+  `review`, naming the citing record, the target, and the heads, unless `reviewed_against`
+  is present and is a member of the heads. An acknowledgement records review against the
+  ruling that replaced the citation, so it must name the current head of the chain:
+  acknowledging the head clears it; acknowledging an intermediate superseder, or a later
+  supersession of the acknowledged one, re-raises it.
+- **divergent supersession** — for the same citing/cited pairs, if the target has **more
+  than one** head, emit `divergent-supersession` at severity `review`, naming the citing
+  record, the target and its heads. A single `reviewed_against` cannot settle divergence,
+  so this fires regardless of acknowledgement and independently of `stale-citation`.
+  `ALL_GRAPH_CHECKS` runs it after `check_stale_citations`.
 
 - [ ] **Step 1: failing tests** — one per rule above, plus **the regression fixture that is
       this plan's reason to exist**: three records where `portolan:0002` cites
