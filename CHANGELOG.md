@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- `meridian-core` — whole and partial replacement between decisions, per binnacle
+  `ADR 0002`: `supersedes_partial`, the `partially-superseded-citation` check, two
+  status invariants, and **the date rule** — acknowledgement is required only for
+  replacements dated strictly after the citing record, since a replacement that
+  predates a record was context its author had. Self-partial replacement is refused;
+  mutual partial pairs are allowed.
+
 - `docs/superpowers/plans/2026-11-06-decision-pipeline-lint.md` — the step-1a plan:
   front-matter schema, corpus assembly with `<source>:<local-id>` resolution,
   supersession and stale-citation checks, the source registry and its two
