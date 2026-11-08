@@ -1,3 +1,13 @@
+---
+id: "DEC-0002"
+title: "Meridian owns the document pipeline; Waypoint owns execution supervision"
+status: accepted
+date: 2026-09-03
+deciders: [human:ianynchen]
+domain: architecture
+subjects: [component:meridian, component:waypoint, component:tradewind]
+---
+
 # DEC-0002 — Meridian owns the document pipeline; Waypoint owns execution supervision
 
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim
@@ -7,7 +17,7 @@ once Meridian↔Binnacle integration exists.
 |---|---|
 | domain | architecture |
 | source | design session 2026-09-03 (human decision, agent-drafted record) |
-| actor | human:yining |
+| actor | human:ianynchen |
 | confidence | high |
 | valid_from | 2026-09-03 |
 | subject refs | component:meridian · component:waypoint · component:tradewind |

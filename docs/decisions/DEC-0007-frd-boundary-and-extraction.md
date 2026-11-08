@@ -1,3 +1,13 @@
+---
+id: "DEC-0007"
+title: "The FRD boundary is own-ACs-own-blueprint; FRDs are flat and extracted"
+status: accepted
+date: 2026-11-06
+deciders: [human:ianynchen]
+domain: process
+subjects: [component:meridian, concept:frd, concept:prd]
+---
+
 # DEC-0007 — The FRD boundary is own-ACs-own-blueprint; FRDs are flat and extracted
 
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim
@@ -7,7 +17,7 @@ once Meridian↔Binnacle integration exists.
 |---|---|
 | domain | process |
 | source | design session 2026-11-06 (human decision, agent-drafted record) |
-| actor | human:yining |
+| actor | human:ianynchen |
 | confidence | high |
 | valid_from | 2026-11-06 |
 | subject refs | component:meridian · concept:frd · concept:prd |

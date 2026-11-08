@@ -1,3 +1,13 @@
+---
+id: "DEC-0006"
+title: "Meridian builds the UI for the MVP; module UIs are a later option"
+status: accepted
+date: 2026-11-06
+deciders: [human:ianynchen]
+domain: architecture
+subjects: [component:meridian, component:binnacle, component:portolan]
+---
+
 # DEC-0006 — Meridian builds the UI for the MVP; module UIs are a later option
 
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim
@@ -7,7 +17,7 @@ once Meridian↔Binnacle integration exists.
 |---|---|
 | domain | architecture |
 | source | design session 2026-11-06 (human decision, agent-drafted record) |
-| actor | human:yining |
+| actor | human:ianynchen |
 | confidence | high |
 | valid_from | 2026-11-06 |
 | subject refs | component:meridian · component:binnacle · component:portolan |

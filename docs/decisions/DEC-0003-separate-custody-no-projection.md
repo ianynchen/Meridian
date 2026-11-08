@@ -1,11 +1,26 @@
+---
+id: "DEC-0003"
+title: "Binnacle and Portolan serve different pieces; no decision projection"
+status: superseded
+date: 2026-11-06
+deciders: [human:ianynchen]
+domain: architecture
+subjects: [component:binnacle, component:portolan, component:meridian]
+supersedes:
+  - {id: "DEC-0001", part: "the projection ruling (promoted decisions projected into Portolan); DEC-0001's framing of Binnacle as the system of record stands"}
+superseded_by: ["portolan:FLEET-0001"]
+---
+
 # DEC-0003 — Binnacle and Portolan serve different pieces; no decision projection
 
 > **Superseded 2026-11-07 by Portolan `FLEET-0001` (one store, one vocabulary, and the
 > naming scheme).** The separation this record defends is reversed: Portolan's design is
 > built into Binnacle as one store, and Portolan becomes the name of the whole system.
 >
-> What survives: this record's rejection of a *projection* — copies of decisions pushed
-> into a second store — was right, and the merge achieves its goal by a different route.
+> What was overtaken: this record's rejection of a *projection* — copies of decisions pushed
+> into a second store — was right in its day, but with one store there is nothing to
+> project into, so the ruling is moot rather than standing; the merge achieves its goal
+> by a different route.
 > Ids are native rather than corresponded, so Portolan decision `0004`'s
 > `binnacle_ref_map` is unnecessary.
 >
@@ -23,7 +38,7 @@ once Meridian↔Binnacle integration exists.
 |---|---|
 | domain | architecture |
 | source | design session 2026-11-06 (human decision, agent-drafted record) |
-| actor | human:yining |
+| actor | human:ianynchen |
 | confidence | high |
 | valid_from | 2026-11-06 |
 | subject refs | component:binnacle · component:portolan · component:meridian |

@@ -1,3 +1,13 @@
+---
+id: "DEC-0001"
+title: "Binnacle and Portolan: separate custody, converged graph"
+status: accepted
+date: 2026-09-03
+deciders: [human:ianynchen]
+domain: architecture
+subjects: [component:binnacle, component:portolan, component:meridian]
+---
+
 # DEC-0001 — Binnacle and Portolan: separate custody, converged graph
 
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim
@@ -7,7 +17,7 @@ once Meridian↔Binnacle integration exists.
 |---|---|
 | domain | architecture |
 | source | design session 2026-09-03 (human decision, agent-drafted record) |
-| actor | human:yining |
+| actor | human:ianynchen |
 | confidence | high |
 | valid_from | 2026-09-03 |
 | subject refs | component:binnacle · component:portolan · component:meridian |
