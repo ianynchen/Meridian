@@ -9,6 +9,7 @@ import pytest
 
 from meridian.domain.checks import (
     ALL_GRAPH_CHECKS,
+    check_chain_depth,
     check_no_supersession_cycles,
     check_partially_superseded_citations,
     check_replacement_ordering,
@@ -489,6 +490,7 @@ def test_all_graph_checks_order_is_fixed() -> None:
         check_stale_citations,
         check_partially_superseded_citations,
         check_replacement_ordering,
+        check_chain_depth,
     )
 
 
@@ -1105,6 +1107,7 @@ def test_unacknowledged_partial_replacement_is_found_only_by_the_partial_check()
         "check_stale_citations": [],
         "check_partially_superseded_citations": ["partially-superseded-citation"],
         "check_replacement_ordering": [],
+        "check_chain_depth": [],
     }
 
 
@@ -1317,7 +1320,7 @@ def test_partial_citation_also_fires_for_proposed_and_withdrawn_targets(status: 
     assert codes(check_partially_superseded_citations(corpus)) == ["partially-superseded-citation"]
 
 
-def test_a_mutual_partial_pair_is_coherent_and_raises_nothing() -> None:
+def test_a_same_day_mutual_partial_pair_is_coherent_and_raises_nothing() -> None:
     corpus = corpus_of(
         rec("DEC-0001", partial=(("DEC-0002", "its threshold"),)),
         rec("DEC-0002", partial=(("DEC-0001", "its framing"),)),
@@ -1426,3 +1429,104 @@ def test_ordering_findings_are_sorted_by_replacer_then_target() -> None:
         "meridian:DEC-0009",
     ]
     assert "DEC-0001" in found[1].message and "DEC-0002" in found[2].message
+
+
+def test_a_mutual_partial_pair_on_different_days_reports_the_earlier_half() -> None:
+    """The real rule, stated with explicit dates: each half partially replaces the other,
+    so the one dated earlier predates its target. Only a same-day pair is clean."""
+    corpus = corpus_of(
+        rec("DEC-0001", partial=(("DEC-0002", "its threshold"),), on=T_EARLY),
+        rec("DEC-0002", partial=(("DEC-0001", "its framing"),), on=T_LATE),
+    )
+    (f,) = check_replacement_ordering(corpus)
+    assert str(f.subject) == "meridian:DEC-0001"
+
+
+CYCLE_DATES = (T_EARLY, T_MID, T_LATE)
+
+
+def cycle_corpus(*dates: date) -> Corpus:
+    a, b, c = dates
+    return corpus_of(
+        rec(
+            "DEC-0001",
+            status=Status.SUPERSEDED,
+            supersedes=("DEC-0003",),
+            superseded_by=("DEC-0002",),
+            on=a,
+        ),
+        rec(
+            "DEC-0002",
+            status=Status.SUPERSEDED,
+            supersedes=("DEC-0001",),
+            superseded_by=("DEC-0003",),
+            on=b,
+        ),
+        rec(
+            "DEC-0003",
+            status=Status.SUPERSEDED,
+            supersedes=("DEC-0002",),
+            superseded_by=("DEC-0001",),
+            on=c,
+        ),
+    )
+
+
+@pytest.mark.parametrize("dates", [CYCLE_DATES, CYCLE_DATES[::-1], (T_MID, T_LATE, T_EARLY)])
+def test_a_supersession_cycle_is_left_to_the_cycle_check_whatever_its_dates(
+    dates: tuple[date, ...],
+) -> None:
+    """A cycle has a backwards edge under every ordering, so no date can clear it."""
+    corpus = cycle_corpus(*dates)
+    assert codes(check_no_supersession_cycles(corpus)) == ["supersession-cycle"]
+    assert check_replacement_ordering(corpus) == []
+
+
+def test_a_non_cycle_edge_off_a_cycle_is_still_checked() -> None:
+    """B replaces A (outside the cycle) but predates it; the cycle exemption is per edge."""
+    corpus = corpus_of(
+        rec("DEC-0001", on=T_LATE),
+        rec(
+            "DEC-0002", supersedes=("DEC-0003", "DEC-0001"), superseded_by=("DEC-0003",), on=T_EARLY
+        ),
+        rec("DEC-0003", supersedes=("DEC-0002",), superseded_by=("DEC-0002",), on=T_MID),
+    )
+    found = check_replacement_ordering(corpus)
+    assert [(str(f.subject), "DEC-0001" in f.message) for f in found] == [
+        ("meridian:DEC-0002", True)
+    ]
+
+
+# --- chain depth ---------------------------------------------------------------------------
+
+
+def chain(n: int) -> Corpus:
+    """DEC-1 superseded by DEC-2 ... by DEC-n, newest last."""
+    records = []
+    for i in range(1, n + 1):
+        records.append(
+            rec(
+                f"DEC-{i}",
+                status=Status.SUPERSEDED if i < n else Status.ACCEPTED,
+                supersedes=(f"DEC-{i - 1}",) if i > 1 else (),
+                superseded_by=(f"DEC-{i + 1}",) if i < n else (),
+            )
+        )
+    return corpus_of(*records)
+
+
+def test_a_runaway_chain_is_a_finding_naming_the_depth_not_a_recursion_error() -> None:
+    corpus = chain(1500)
+    [f] = check_chain_depth(corpus)
+    assert (f.code, f.severity, "1500" in f.message) == (
+        "supersession-chain-too-deep",
+        "error",
+        True,
+    )
+    # and the checks that walk heads stay inside the interpreter's limit
+    for check in ALL_GRAPH_CHECKS:
+        check(corpus)
+
+
+def test_a_long_but_reasonable_chain_is_clean() -> None:
+    assert check_chain_depth(chain(300)) == []

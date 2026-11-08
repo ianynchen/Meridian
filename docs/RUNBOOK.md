@@ -65,6 +65,17 @@ count.
 - `replacement-predates-target` (error): a record replaces one dated after it. One of the
   two dates is wrong; fix the date, do not remove the replacement.
 
+- `invalid-yaml` also covers a value PyYAML resolves to a type and then cannot construct:
+  `date: 2026-13-01`, `2026-02-30`, `!!int 0x`. It is one finding for that record; the rest
+  of the fleet is still checked.
+- `supersession-chain-too-deep` (error): a `superseded_by` chain over 400 records. Not
+  reachable by hand-authoring; it means a generated or broken corpus.
+
+Exit 2 is reserved for causes outside the records' content. Do not widen the CLI's
+`except` clause to `Exception` to "be safe": an unexpected exception is a bug in this tool
+and should look like one, and widening would turn every record-level bug into
+"cannot read the corpus" with the corpus unchecked. A test pins this.
+
 ### `id_pattern` is trusted
 
 `id_pattern` is a regular expression from hand-authored configuration in this repository,
@@ -87,7 +98,9 @@ That is by design: a shrinking corpus should need a human. The procedure:
 
 Exit 1 means the lint ran and found problems in the records. Exit 2 means it did not run:
 the **registry** is missing, non-UTF-8, unparseable or invalid (`invalid-registry`), the
-`fleet_root` does not resolve, or a counts file that **exists** is unusable, or a record or directory cannot be read (permissions, `OSError`) or is nested too deeply to parse (`RecursionError`)
+`fleet_root` does not resolve, or a counts file that **exists** is unusable, or a record file, a sibling directory or a registered source directory cannot be read
+(permissions, `OSError`; a source directory that exists but is unreadable is cannot-run,
+not `empty-source`) or is nested too deeply to parse (`RecursionError`)
 (`invalid-counts`: non-UTF-8, not a JSON object of non-negative integers, unreadable, or
 a directory). A counts file that is simply absent is not an error (first run, exit 0).
 `scripts/lint-decisions.sh` also exits 2, before linting, if a registered source
@@ -141,14 +154,20 @@ ingestion-health concerns when discovery becomes a query.
 **New codes.** FLEET-0002's table enumerates 27 codes as of its writing; its ruling is the
 classification *method* and the oracle rule, not a frozen list. Codes added since are
 classified by that method (what each becomes once records are rows), not by amending it.
-The lint now has 31 codes:
+The lint now has 32 codes:
 
 | Code | Becomes |
 |---|---|
 | `invalid-counts` | artifact of discovery (the counts file is ingestion state); retires with the discovery codes |
 | `empty-source` | artifact of discovery; retires with the discovery codes |
 | `duplicate-field` | artifact of files (a store row cannot repeat a column); **Job A**, persists while any record is a file |
+| `supersession-chain-too-deep` | artifact of the in-memory walk (a store walks a chain with a recursive CTE); a graph check, retired with Job B |
 | `replacement-predates-target` | catalog-driven trigger (a constraint between two rows' dates), a graph check; **Job B**, retired by the same three conditions. The oracle comparison must include it |
+
+`replacement-predates-target` is not reported for an edge inside a supersession cycle:
+`supersession-cycle` owns it, and no date can clear a cycle. It also means a *mutual* partial
+pair (A and B each partially replace the other) is clean only if both are dated the same
+day; on different days the earlier-dated half predates its target.
 
 `replacement-predates-target` flags only `replacer.date < target.date`; a same-day
 replacement is allowed because front matter has no finer timestamp to order two records of

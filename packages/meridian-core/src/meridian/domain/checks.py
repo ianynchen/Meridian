@@ -16,7 +16,8 @@ the output does not depend on traversal incidentals. `ALL_GRAPH_CHECKS` fixes th
 the checks themselves run in.
 
 Finding codes: `asymmetric-supersession`, `status-inconsistent`, `supersession-cycle`,
-`stale-citation`, `partially-superseded-citation`, `replacement-predates-target`.
+`stale-citation`, `partially-superseded-citation`, `replacement-predates-target`,
+`supersession-chain-too-deep`.
 """
 
 from collections.abc import Callable
@@ -130,6 +131,11 @@ def check_status_consistency(corpus: Corpus) -> list[Finding]:
     return sorted(findings, key=lambda f: _key(f.subject) if f.subject else "")
 
 
+# `_heads` recurses once per link; keep well inside Python's recursion limit. Hand-authored
+# chains are a handful long, so this is a guard against a runaway, not a working limit.
+_MAX_CHAIN_DEPTH = 400
+
+
 def _find_cycles(corpus: Corpus) -> list[tuple[str, ...]]:
     """Every distinct cycle over `supersedes`, as keys rotated to start at the smallest.
 
@@ -206,6 +212,8 @@ def _heads(corpus: Corpus, target: DecisionRecord) -> tuple[GlobalId, ...] | Non
     on_path: set[str] = {_key(target.id)}
 
     def walk(record: DecisionRecord) -> bool:
+        if len(on_path) > _MAX_CHAIN_DEPTH:
+            return False  # reported by check_chain_depth; treated like a cycle by callers
         for gid in record.superseded_by:
             nxt = corpus.get(gid)
             key = _key(gid)
@@ -395,6 +403,21 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
     return [f for _, f in sorted(findings, key=lambda pair: pair[0])]
 
 
+def _reaches(corpus: Corpus, start: str, goal: str) -> bool:
+    """Whether `goal` is reachable from `start` along whole `supersedes` edges."""
+    seen: set[str] = set()
+    todo = [start]
+    while todo:
+        key = todo.pop()
+        if key == goal:
+            return True
+        if key in seen or key not in corpus.records:
+            continue
+        seen.add(key)
+        todo.extend(_successors(corpus, key))
+    return False
+
+
 def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
     """A replacement must not be dated before the record it replaces.
 
@@ -412,6 +435,9 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
     """
     findings: list[tuple[tuple[str, str], Finding]] = []
     for record in corpus.records.values():
+        # A cycle has a backwards edge under every date assignment, so no date can clear
+        # it. check_no_supersession_cycles owns it; reporting it here as well would be a
+        # double report with a remedy that does not exist.
         targets = {
             _key(gid): gid
             for gid in (*record.supersedes, *(c.target for c in record.supersedes_partial))
@@ -420,6 +446,8 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
             target = corpus.get(targets[key])
             if target is None or record.date >= target.date:
                 continue
+            if _reaches(corpus, key, _key(record.id)):
+                continue  # the replacement closes a supersession cycle
             findings.append(
                 (
                     (_key(record.id), key),
@@ -437,6 +465,52 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
     return [f for _, f in sorted(findings, key=lambda pair: pair[0])]
 
 
+def check_chain_depth(corpus: Corpus) -> list[Finding]:
+    """A supersession chain longer than `_MAX_CHAIN_DEPTH` is reported, not walked.
+
+    Computed iteratively over `superseded_by` (cycles ignored; they are reported
+    elsewhere). One finding for the deepest chain, subject its first record, naming the
+    depth. Finding codes: `supersession-chain-too-deep`.
+    """
+    depth: dict[str, int] = {}
+    for root in sorted(corpus.records):
+        if root in depth:
+            continue
+        on_stack = {root}
+        stack = [(root, iter(sorted(str(g) for g in corpus.records[root].superseded_by)))]
+        while stack:
+            key, children = stack[-1]
+            child = next(children, None)
+            if child is None:
+                stack.pop()
+                on_stack.discard(key)
+                depth[key] = 1 + max(
+                    (depth[c] for c in map(str, corpus.records[key].superseded_by) if c in depth),
+                    default=0,
+                )
+            elif child in corpus.records and child not in depth and child not in on_stack:
+                on_stack.add(child)
+                stack.append(
+                    (child, iter(sorted(str(g) for g in corpus.records[child].superseded_by)))
+                )
+    deepest = max(depth.values(), default=0)
+    if deepest <= _MAX_CHAIN_DEPTH:
+        return []
+    key = min(k for k, d in depth.items() if d == deepest)
+    record = corpus.records[key]
+    return [
+        Finding(
+            "supersession-chain-too-deep",
+            "error",
+            record.id,
+            f"supersession chain from {record.id} is {deepest} records deep, over the limit "
+            f"of {_MAX_CHAIN_DEPTH}; the chain cannot be walked, so staleness through it is "
+            "not checked",
+            record.origin,
+        )
+    ]
+
+
 ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...] = (
     check_supersession_symmetry,
     check_status_consistency,
@@ -444,4 +518,5 @@ ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...] = (
     check_stale_citations,
     check_partially_superseded_citations,
     check_replacement_ordering,
+    check_chain_depth,
 )

@@ -18,6 +18,7 @@ Finding codes: `invalid-registry`, `invalid-counts`.
 """
 
 import json
+import os
 import re
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path, PurePosixPath
@@ -48,10 +49,22 @@ class FilesystemRecordSource:
         directory = self._root / source.path
         if not directory.is_dir():
             return
-        for path in sorted(directory.rglob("*.md")):
-            if path.is_file():
-                text = path.read_text(encoding="utf-8-sig", errors="replace")
-                yield path.relative_to(self._root).as_posix(), text
+
+        def unreadable(error: OSError) -> None:
+            # A directory that exists but cannot be read leaves the corpus unknown. The
+            # default (and `rglob`) swallows this and reports zero records, which would
+            # read as "empty" rather than "could not run".
+            raise error
+
+        found = [
+            Path(here) / name
+            for here, _, names in os.walk(directory, onerror=unreadable)
+            for name in names
+            if name.endswith(".md")
+        ]
+        for path in sorted(p for p in found if p.is_file()):
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+            yield path.relative_to(self._root).as_posix(), text
 
     def siblings_with_decisions(self) -> Iterable[str]:
         """Yield, sorted, each repo directory with a top-level `docs/decisions` or `docs/adr`."""
@@ -85,7 +98,7 @@ def load_registry(text: str) -> tuple[Registry, list[Finding]]:
     empty = Registry("..", (), ())
     try:
         raw = load_unique(text)
-    except (yaml.YAMLError, RecursionError) as error:
+    except (yaml.YAMLError, RecursionError, ValueError, KeyError) as error:
         bad(f"registry is not valid YAML: {error}")
         return empty, findings
     if not isinstance(raw, Mapping):

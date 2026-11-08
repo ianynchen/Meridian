@@ -402,3 +402,30 @@ def test_lint_flags_an_unregistered_sibling_on_a_real_tree(tmp_path: Path) -> No
     registry, _ = load_registry(REGISTRY_TEXT)
     report = lint_corpus(registry, FilesystemRecordSource(tmp_path))
     assert [f.code for f in report.findings] == ["unregistered-source"]
+
+
+def test_merge_keys_are_not_duplicates_but_real_duplicates_still_are() -> None:
+    from meridian.application.strict_yaml import DuplicateKeyError, load_unique
+
+    merged = load_unique("base: &b {name: x, kind: k}\nuse:\n  <<: *b\n  name: y\n")
+    assert merged["use"] == {"name": "y", "kind": "k"}  # explicit wins over the merge
+    with pytest.raises(DuplicateKeyError):
+        load_unique("base: &b {name: x}\nuse:\n  <<: *b\n  name: y\n  name: z\n")
+    with pytest.raises(DuplicateKeyError):
+        load_unique("a: 1\na: 2\n")
+
+
+def test_load_registry_unconstructible_value_is_a_finding() -> None:
+    _, findings = load_registry("sources: []\nx: !!int 0x\n")
+    assert [f.code for f in findings] == ["invalid-registry"]
+
+
+def test_an_unreadable_source_directory_raises_rather_than_looking_empty(tmp_path: Path) -> None:
+    d = tmp_path / "meridian/docs/decisions"
+    d.mkdir(parents=True)
+    d.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            list(FilesystemRecordSource(tmp_path).discover(source()))
+    finally:
+        d.chmod(0o755)

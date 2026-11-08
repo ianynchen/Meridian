@@ -387,14 +387,14 @@ def test_shrunk_source_with_no_records_reports_one_cause_not_one_plus_n() -> Non
     assert codes(report) == ["source-shrunk"]
 
 
-def test_unloaded_source_is_kept_when_last_count_is_null() -> None:
+def test_unloaded_source_is_kept_for_a_known_empty_source_with_no_floor() -> None:
     report = run(
         two_sources(("portolan",)), StubSource(files("meridian", *CITERS)), portolan_floor(None)
     )
     assert codes(report) == ["unloaded-source"] * 3
 
 
-def test_unloaded_source_is_kept_when_last_count_is_zero() -> None:
+def test_unloaded_source_is_kept_for_a_known_empty_source_with_a_zero_floor() -> None:
     report = run(
         two_sources(("portolan",)), StubSource(files("meridian", *CITERS)), portolan_floor(0)
     )
@@ -661,3 +661,37 @@ def test_acknowledging_the_partial_replacer_in_front_matter_clears_the_finding()
         )
     )
     assert run(reg(), stub).findings == ()
+
+
+# --- one bad record is one finding, not a dead run -----------------------------------------
+
+UNCONSTRUCTIBLE = [
+    "date: 2026-13-01",
+    "date: 2026-02-30",
+    "date: 0000-01-01",
+    "date: 2026-01-01 25:00:00",
+    "date: 2026-01-01T10:00:00+99:00",
+    "x: !!int 0x",
+    "x: !!bool maybe",
+]
+
+
+@pytest.mark.parametrize("line", UNCONSTRUCTIBLE)
+def test_a_value_pyyaml_cannot_construct_is_one_finding_and_the_rest_is_still_checked(
+    line: str,
+) -> None:
+    bad = f"---\nid: DEC-0001\ntitle: T\nstatus: accepted\n{line}\ndeciders: [human:y]\n---\n"
+    broken_neighbour = ("c.md", "no front matter\n")
+    stub = StubSource(files("meridian", ("a.md", bad), ("b.md", doc("DEC-0002")), broken_neighbour))
+    report = run(reg(), stub)
+    assert sorted(codes(report)) == ["invalid-yaml", "no-front-matter"]
+    assert report.counts == {"meridian": 3}
+
+
+def test_a_fault_in_a_check_is_a_bug_and_is_not_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(corpus: object) -> list[Finding]:
+        raise RuntimeError("injected")
+
+    monkeypatch.setattr(decision_lint, "ALL_GRAPH_CHECKS", (boom,))
+    with pytest.raises(RuntimeError, match="injected"):
+        run(reg(), StubSource(files("meridian", ("a.md", doc()))))

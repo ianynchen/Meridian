@@ -4,7 +4,7 @@
 > (recommended) or superpowers:executing-plans to implement this plan task-by-task.
 > Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `meridian decisions lint` validates the fleet's 17 decision records as one
+**Goal:** `meridian decisions lint` validates the fleet's 20 decision records as one
 addressable corpus, resolving cross-repository references through a registry, and reports
 that `portolan:0002` cites `meridian:DEC-0001` which `meridian:DEC-0003` superseded.
 
@@ -367,7 +367,7 @@ Commit `feat(decisions): whole and partial replacement`.
 ### Task 6b/6c (INSERTED): whole and partial replacement, and the date rule
 
 Inserted after Task 6 because surveying the real records showed **every** replacement
-relationship among the fleet's 17 decisions is partial and none is whole, so the migration
+relationship among the fleet's 20 decisions is partial and none is whole, so the migration
 could not have recorded any of them truthfully. Canonical definition: binnacle
 `ADR 0002`, widened to all node kinds by portolan `FLEET-0001`.
 

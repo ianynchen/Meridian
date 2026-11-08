@@ -512,7 +512,7 @@ def test_deeply_nested_yaml_in_a_record_exits_2_not_1(fleet: Path) -> None:
     assert run(fleet) == 2
 
 
-def test_fleet_root_that_cannot_be_walked_exits_2_not_1(fleet: Path) -> None:
+def test_fleet_root_whose_sibling_walk_fails_exits_2_not_1(fleet: Path) -> None:
     registry_path(fleet).write_text(
         REGISTRY.replace("fleet_root: ..", "fleet_root: /"), encoding="utf-8"
     )
@@ -527,3 +527,59 @@ def test_a_record_with_a_repeated_key_is_findings_exit_1(fleet: Path) -> None:
         record("DEC-0002", extra="cites: []\ncites: []\n"),
     )
     assert run(fleet) == 1
+
+
+def test_an_overlong_fleet_root_exits_2_through_the_resolve_wrap(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ENAMETOOLONG is raised by resolving fleet_root itself, before any walk happens."""
+    registry_path(fleet).write_text(
+        REGISTRY.replace("fleet_root: ..", "fleet_root: " + "a" * 5000), encoding="utf-8"
+    )
+    assert run(fleet) == 2
+    assert "cannot resolve fleet_root" in capsys.readouterr().err
+
+
+def test_an_unreadable_source_directory_exits_2_not_empty_source(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    locked = fleet / "alpha/docs/decisions"
+    locked.chmod(0)
+    try:
+        assert run(fleet) == 2
+    finally:
+        locked.chmod(0o755)
+    err = capsys.readouterr().err
+    assert "alpha/docs/decisions" in err and "Permission" in err
+
+
+def test_a_malformed_date_is_one_finding_exit_1_and_the_rest_is_checked(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    write(
+        fleet,
+        "alpha/docs/decisions/DEC-0002.md",
+        record("DEC-0002").replace("date: 2026-01-01", "date: 2026-13-01"),
+    )
+    write(fleet, "beta/docs/decisions/DEC-0001.md", "no front matter here\n")
+    assert run(fleet, "--json") == 1
+    found = json.loads(capsys.readouterr().out)
+    assert sorted(f["code"] for f in found) == ["invalid-yaml", "no-front-matter"]
+
+
+def test_a_bug_in_a_check_is_not_laundered_into_exit_2(
+    fleet: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exit 2 means could-not-run. An unexpected exception is a bug in this tool and must
+    look like one; widening the CLI's except clause to Exception would hide it."""
+    from meridian.application import decision_lint
+
+    def boom(corpus: object) -> list[object]:
+        raise RuntimeError("injected")
+
+    clean_corpus(fleet)
+    monkeypatch.setattr(decision_lint, "ALL_GRAPH_CHECKS", (boom,))
+    with pytest.raises(RuntimeError, match="injected"):
+        run(fleet)

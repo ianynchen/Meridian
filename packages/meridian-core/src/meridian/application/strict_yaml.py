@@ -22,9 +22,13 @@ class DuplicateKeyError(yaml.YAMLError):
 
 class _UniqueKeyLoader(yaml.SafeLoader):
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
-        self.flatten_mapping(node)  # resolve `<<` merges first, as SafeLoader does
+        # Scan the raw node *before* flattening. `<<: *base` merges keys the mapping then
+        # overrides explicitly (explicit wins); that is a merge, not a duplicate. Flattening
+        # first would make every override look like one.
         seen: set[Any] = set()
         for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
             key = self.construct_object(key_node, deep=True)
             try:
                 if key in seen:
@@ -32,6 +36,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
                 seen.add(key)
             except TypeError:
                 pass  # unhashable key: the base constructor reports it
+        self.flatten_mapping(node)
         return super().construct_mapping(node, deep=deep)
 
 

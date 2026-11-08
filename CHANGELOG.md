@@ -15,6 +15,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   count floor holds on a fresh clone.
 
 ### Fixed
+- **One bad record is one finding, not a dead run.** A value PyYAML cannot construct
+  (`date: 2026-13-01`, `2026-02-30`, `!!int 0x`, `!!bool maybe`) escaped as `ValueError` or
+  `KeyError`: a traceback at exit 1 and the rest of the fleet unchecked. It is now an
+  `invalid-yaml` finding for that record. The CLI's handler stays narrow, pinned by a test.
+- `replacement-predates-target` no longer fires on edges of a supersession cycle (it
+  duplicated `supersession-cycle` with a remedy that could not exist).
+- A YAML merge key (`<<: *base`) is no longer rejected as a duplicate.
+- A supersession chain over 400 records is a `supersession-chain-too-deep` finding rather
+  than a `RecursionError`.
+- An unreadable registered source directory exits 2 instead of looking empty.
 - **Duplicate front-matter keys are rejected** (`duplicate-field`, at any depth, for any
   key). `yaml.safe_load` kept the last silently, so a second `cites: []` turned a correctly
   reported `stale-citation` into `no findings`, exit 0. The registry loader rejects them too.
