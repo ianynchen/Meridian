@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- `scripts/lint-decisions.sh` — the fleet-scoped decision lint, deliberately separate
+  from `check.sh` (which gates this repository only; the lint's unit tests already run
+  there via pytest). `docs/RUNBOOK.md` — its first entries: running the lint, clearing
+  stale citations with `reviewed_against` (never by editing the replaced record),
+  `--update-counts` only after a clean run, exit 2 versus exit 1, and FLEET-0002's
+  condition for retiring the graph checks.
+- `decisions-counts.json` — last successful record count per source, committed so the
+  count floor holds on a fresh clone.
+
+### Changed
+- **Counts are state, not configuration.** `last_count` is gone from the registry and
+  from `Source`; `decisions-registry.yaml` is purely declarative and never rewritten, so
+  its comments survive (`--update-counts` used to delete the header comment). The
+  counts file is written by `--update-counts`, read on every run (absent means first
+  run, no floor), and an unusable one exits 2. `check_count_floor` and `lint_corpus`
+  take the last counts as an argument. `render_registry` is removed; `load_counts` and
+  `render_counts` replace it. A `last_count` left in a registry is now `invalid-registry`.
 - `meridian-core` — whole and partial replacement between decisions, per binnacle
   `ADR 0002`: `supersedes_partial`, the `partially-superseded-citation` check, two
   status invariants, and **the date rule** — acknowledgement is required only for
