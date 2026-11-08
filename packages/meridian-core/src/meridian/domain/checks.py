@@ -479,10 +479,15 @@ def check_chain_depth(corpus: Corpus) -> list[Finding]:
 
     Computed iteratively over `superseded_by`. A chain running into a cycle is ignored,
     because its depth is an artefact of where the walk cut the cycle and no date or length
-    can clear it: `check_no_supersession_cycles` owns it, as everywhere else. One finding
-    for the deepest remaining chain, subject its first record, naming the depth. The
-    threshold is shared with `_heads`, which stops walking exactly the chains reported
-    here, so the finding's "not checked" is true.
+    can clear it. The cycle is always reported by something else -- mirrored, by
+    `check_no_supersession_cycles`; unmirrored or partially mirrored, by
+    `check_supersession_symmetry` -- so ignoring it here defers the depth finding rather
+    than losing it: fix the cycle and a genuinely over-deep chain is reported on the next
+    run. One finding for the deepest remaining chain, subject its first record, naming the
+    depth. The threshold is shared with `_heads`, which stops walking exactly the chains
+    reported here, so the finding's "not checked" is true *of that chain* -- a record
+    citing into it from elsewhere is still checked, and may produce `stale-citation`
+    alongside this finding.
 
     Finding codes: `supersession-chain-too-deep`.
     """

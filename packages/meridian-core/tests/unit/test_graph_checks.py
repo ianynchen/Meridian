@@ -1582,15 +1582,20 @@ def test_a_chain_one_over_the_limit_is_reported_and_not_walked() -> None:
 def test_a_cycle_longer_than_the_limit_is_left_to_the_cycle_check() -> None:
     """A cycle's depth is an artefact of where the walk cut it, and no length or date can
     clear it, so reporting it here too would be the double report the standing rule
-    forbids -- and `check_chain_depth`'s own docstring says cycles are reported elsewhere."""
+    forbids -- and `check_chain_depth`'s own docstring says cycles are reported elsewhere.
+
+    402 members, not 401: at exactly 401 an off-by-one in the taint set leaves the suite
+    green, because the cycle is reported either way. Two over the limit is the shortest
+    length that tells a correct taint from one that is one member short (re-review 4,
+    R4)."""
     members = [
         rec(
             f"DEC-{i}",
             status=Status.SUPERSEDED,
-            supersedes=(f"DEC-{(i - 2) % 401 + 1}",),
-            superseded_by=(f"DEC-{i % 401 + 1}",),
+            supersedes=(f"DEC-{(i - 2) % 402 + 1}",),
+            superseded_by=(f"DEC-{i % 402 + 1}",),
         )
-        for i in range(1, 402)
+        for i in range(1, 403)
     ]
     corpus = corpus_of(*members)
     assert codes(check_no_supersession_cycles(corpus)) == ["supersession-cycle"]
