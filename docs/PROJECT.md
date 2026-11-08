@@ -8,8 +8,8 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 | Decision records DEC-0001/0002 | docs/decisions/ | delivered (2026-09-03) |
 | Decision records DEC-0003..0008 | docs/decisions/ | delivered (2026-11-06) — custody, embedded topology, MVP sequencing, UI ownership, FRD boundary, bootstrap |
 | Monorepo scaffold (7 packages, both toolchains, gates, CI, architecture tests) | ARCHITECTURE §3, §6 | delivered (2026-11-06) — skeleton only: no schema, no gates, no endpoints beyond `/health`; the architecture tests pass vacuously by design |
-| Step 1a — decision front matter + lints | DEC-0008; `docs/superpowers/plans/2026-11-06-decision-pipeline-lint.md` | planned — plan written |
-| Step 1b — Binnacle ingestion of the corpus | DEC-0008 | planned — follows 1a |
+| Step 1a — decision front matter + lints | DEC-0008; `docs/superpowers/plans/2026-11-06-decision-pipeline-lint.md` | delivered (2026-11-08) — schema, corpus lints, registry, `meridian decisions lint`, 20 migrated records across the fleet, `scripts/lint-decisions.sh`, RUNBOOK. Registry PR #9 and the wiring PR may still be open |
+| Step 1b — Binnacle ingestion of the corpus | DEC-0008; FLEET-0002 | planned — next. Blocked on Binnacle `ADR 0002`'s partial-replacement implementation: every replacement relationship in the fleet is partial. The graph checks retire only after ingestion plus an oracle comparison (RUNBOOK) |
 | Step 2 — document-model declaration + generated templates/lints/prompts | FR-1.16 | planned |
 | Meridian CLI | §5 (un-deferred), DEC-0008 | planned — the MVP surface |
 | ARCHITECTURE.md (MVP spine) | GUIDELINES §5 | delivered (2026-11-06) — principles, C4 L1/L2, `meridian` schema, interactions, stack, extension points |
