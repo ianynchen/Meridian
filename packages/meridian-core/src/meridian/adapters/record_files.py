@@ -1,20 +1,23 @@
 """Filesystem adapter for decision records, and the YAML registry loader.
 
 `FilesystemRecordSource` implements the `RecordSource` port over a fleet checkout.
-`load_registry` / `render_registry` are the registry's YAML boundary: the domain
-`Registry` is a plain model, so reading and writing the file is an adapter concern.
+`load_registry` is the registry's YAML boundary: the domain `Registry` is a plain model,
+so reading the file is an adapter concern. The registry is purely declarative and is
+never rewritten, so its comments survive. `load_counts` / `render_counts` are the
+boundary of the counts file, which the tool owns outright (state, not configuration).
 
 Registry file shape (`fleet_root` resolves relative to the registry file's own
 directory, default `..`; see `resolve_fleet_root`):
 
     fleet_root: ..
     sources:
-      - {name: meridian, path: meridian/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: 9}
+      - {name: meridian, path: meridian/docs/decisions, id_pattern: 'DEC-\\d{4}'}
     known_empty: [sextant, waypoint]
 
 Finding codes: `invalid-registry`.
 """
 
+import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path, PurePosixPath
@@ -25,7 +28,7 @@ from meridian.domain.decisions import Finding
 from meridian.domain.registry import Registry, Source
 
 _TOP_KEYS = ("fleet_root", "sources", "known_empty")
-_SOURCE_KEYS = ("name", "path", "id_pattern", "last_count")
+_SOURCE_KEYS = ("name", "path", "id_pattern")
 _DECISION_DIRS = ("docs/decisions", "docs/adr")
 
 
@@ -152,29 +155,36 @@ def _load_source(entry: object, index: int, bad: Callable[[str], None]) -> Sourc
     except re.error as error:
         bad(f"{where} id_pattern is not a valid regex: {error}")
         return None
-    last_count = entry.get("last_count")
-    if last_count is not None and (
-        not isinstance(last_count, int) or isinstance(last_count, bool) or last_count < 0
-    ):
-        bad(f"{where} last_count must be a non-negative integer or null")
-        return None
-    return Source(values["name"], values["path"], values["id_pattern"], last_count)
+    return Source(values["name"], values["path"], values["id_pattern"])
 
 
-def render_registry(registry: Registry) -> str:
-    """Render a registry as YAML, in the field order `load_registry` documents."""
-    data = {
-        "fleet_root": registry.fleet_root,
-        "sources": [
-            {
-                "name": s.name,
-                "path": s.path,
-                "id_pattern": s.id_pattern,
-                "last_count": s.last_count,
-            }
-            for s in registry.sources
-        ],
-        "known_empty": list(registry.known_empty),
-    }
-    rendered: str = yaml.safe_dump(data, sort_keys=False)
-    return rendered
+def load_counts(text: str | None) -> tuple[dict[str, int], list[Finding]]:
+    """Parse the counts file: a JSON object mapping source name to last successful count.
+
+    `None` (no file yet) is the first run and yields no counts and no findings. Bad input
+    yields an `invalid-registry` finding, never an exception: the counts file is input to
+    the run just as the registry is.
+    """
+    if text is None:
+        return {}, []
+
+    def bad(message: str) -> tuple[dict[str, int], list[Finding]]:
+        return {}, [Finding("invalid-registry", "error", None, message, "counts")]
+
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        return bad(f"counts file is not valid JSON: {error}")
+    if not isinstance(data, dict):
+        return bad("counts file must be a JSON object mapping source name to count")
+    counts: dict[str, int] = {}
+    for name, value in data.items():
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            return bad(f"count for {name!r} must be a non-negative integer")
+        counts[name] = value
+    return counts, []
+
+
+def render_counts(counts: Mapping[str, int]) -> str:
+    """Render the counts file: sorted keys, indented, trailing newline, stable."""
+    return json.dumps(dict(counts), indent=2, sort_keys=True) + "\n"

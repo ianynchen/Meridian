@@ -125,8 +125,17 @@ def _sort_key(finding: Finding) -> tuple[int, str, str]:
     return (_SEVERITY_RANK[finding.severity], finding.code, subject)
 
 
-def lint_corpus(registry: Registry, source: RecordSource) -> LintReport:
-    """Run every check over the records `source` yields for each registered source."""
+def lint_corpus(
+    registry: Registry,
+    source: RecordSource,
+    last_counts: Mapping[str, int] | None = None,
+) -> LintReport:
+    """Run every check over the records `source` yields for each registered source.
+
+    `last_counts` maps source name to the last successful count (the counts file); a
+    source with no entry has no floor yet.
+    """
+    last_counts = last_counts or {}
     findings: list[Finding] = []
     records: list[DecisionRecord] = []
     counts: dict[str, int] = {}
@@ -140,7 +149,7 @@ def lint_corpus(registry: Registry, source: RecordSource) -> LintReport:
             findings += record_findings
             if record is not None:  # an id-pattern mismatch is reported but the record stays
                 records.append(record)
-        floor = check_count_floor(entry, counts[entry.name])
+        floor = check_count_floor(entry, counts[entry.name], last_counts.get(entry.name))
         if floor:
             shrunk.add(entry.name)
             findings += floor

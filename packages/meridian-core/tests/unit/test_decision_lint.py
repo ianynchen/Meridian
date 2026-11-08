@@ -50,10 +50,8 @@ def doc(
     )
 
 
-def src(
-    name: str = "meridian", last_count: int | None = None, pattern: str = r"DEC-\d{4}"
-) -> Source:
-    return Source(name, f"{name}/docs/decisions", pattern, last_count)
+def src(name: str = "meridian", pattern: str = r"DEC-\d{4}") -> Source:
+    return Source(name, f"{name}/docs/decisions", pattern)
 
 
 def reg(*sources: Source, known_empty: tuple[str, ...] = ()) -> Registry:
@@ -64,8 +62,10 @@ def files(name: str, *docs: tuple[str, str]) -> dict[str, list[tuple[str, str]]]
     return {name: [(f"{name}/docs/decisions/{fname}", text) for fname, text in docs]}
 
 
-def run(registry: Registry, source: StubSource) -> LintReport:
-    return lint_corpus(registry, source)
+def run(
+    registry: Registry, source: StubSource, last_counts: dict[str, int] | None = None
+) -> LintReport:
+    return lint_corpus(registry, source, last_counts)
 
 
 def codes(report: LintReport) -> list[str]:
@@ -176,7 +176,7 @@ STAGES: dict[str, tuple[Registry, StubSource]] = {
             )
         ),
     ),
-    "source-shrunk": (reg(src(last_count=5)), StubSource(files("meridian", ("a.md", doc())))),
+    "source-shrunk": (reg(), StubSource(files("meridian", ("a.md", doc())))),
     "unregistered-source": (reg(), StubSource(siblings=["tradewind"])),
     "id-pattern-mismatch": (
         reg(),
@@ -185,10 +185,14 @@ STAGES: dict[str, tuple[Registry, StubSource]] = {
 }
 
 
+# last-run counts (the counts file) for the stages that need a floor
+STAGE_COUNTS = {"source-shrunk": {"meridian": 5}}
+
+
 @pytest.mark.parametrize("code", sorted(STAGES))
 def test_every_stage_of_the_pipeline_runs(code: str) -> None:
     registry, stub = STAGES[code]
-    assert code in codes(run(registry, stub))
+    assert code in codes(run(registry, stub, STAGE_COUNTS.get(code)))
 
 
 # --- id pattern ------------------------------------------------------------------------
@@ -335,22 +339,26 @@ CITERS = tuple(
 )
 
 
-def two_sources(last: int | None) -> Registry:
-    return reg(src(), src("portolan", last_count=last, pattern=r"\d{4}"))
+def two_sources() -> Registry:
+    return reg(src(), src("portolan", pattern=r"\d{4}"))
+
+
+def portolan_floor(last: int | None) -> dict[str, int]:
+    return {} if last is None else {"portolan": last}
 
 
 def test_shrunk_source_with_no_records_reports_one_cause_not_one_plus_n() -> None:
-    report = run(two_sources(2), StubSource(files("meridian", *CITERS)))
+    report = run(two_sources(), StubSource(files("meridian", *CITERS)), portolan_floor(2))
     assert codes(report) == ["source-shrunk"]
 
 
 def test_unloaded_source_is_kept_when_last_count_is_null() -> None:
-    report = run(two_sources(None), StubSource(files("meridian", *CITERS)))
+    report = run(two_sources(), StubSource(files("meridian", *CITERS)), portolan_floor(None))
     assert codes(report) == ["unloaded-source"] * 3
 
 
 def test_unloaded_source_is_kept_when_last_count_is_zero() -> None:
-    report = run(two_sources(0), StubSource(files("meridian", *CITERS)))
+    report = run(two_sources(), StubSource(files("meridian", *CITERS)), portolan_floor(0))
     assert codes(report) == ["unloaded-source"] * 3
 
 
@@ -361,7 +369,7 @@ def test_dangling_reference_into_a_partially_shrunk_source_is_kept() -> None:
             **files("portolan", ("p.md", doc("0001"))),
         }
     )
-    report = run(two_sources(3), stub)
+    report = run(two_sources(), stub, portolan_floor(3))
     assert sorted(codes(report)) == [
         "dangling-reference",
         "source-shrunk",
@@ -375,10 +383,10 @@ def test_suppression_is_per_source() -> None:
     )
     registry = reg(
         src(),
-        src("portolan", last_count=2, pattern=r"\d{4}"),
-        src("sextant", last_count=None, pattern=r"\d{4}"),
+        src("portolan", pattern=r"\d{4}"),
+        src("sextant", pattern=r"\d{4}"),
     )
-    report = run(registry, StubSource(files("meridian", *CITERS, other)))
+    report = run(registry, StubSource(files("meridian", *CITERS, other)), {"portolan": 2})
     assert sorted(codes(report)) == ["source-shrunk", "unloaded-source"]
     unloaded = next(f for f in report.findings if f.code == "unloaded-source")
     assert "sextant" in unloaded.message
@@ -394,7 +402,7 @@ def test_post_filter_reads_the_structured_source_never_the_message(
         ]
 
     monkeypatch.setattr(decision_lint, "resolve_references", reworded)
-    report = run(two_sources(2), StubSource())
+    report = run(two_sources(), StubSource(), portolan_floor(2))
     assert [(f.code, f.source) for f in report.findings] == [
         ("source-shrunk", "portolan"),
         ("unloaded-source", "sextant"),
@@ -403,7 +411,7 @@ def test_post_filter_reads_the_structured_source_never_the_message(
 
 def test_shrunk_source_still_reports_unknown_source() -> None:
     cite = ("e.md", doc("DEC-0005", extra="supersedes: [nowhere:1]\n"))
-    report = run(two_sources(2), StubSource(files("meridian", *CITERS, cite)))
+    report = run(two_sources(), StubSource(files("meridian", *CITERS, cite)), portolan_floor(2))
     assert sorted(codes(report)) == ["source-shrunk", "unknown-source"]
 
 
@@ -462,7 +470,7 @@ def _mixed_scenario(seed: int) -> StubSource:
 
 @pytest.mark.parametrize("seed", range(5))
 def test_findings_are_ordered_by_severity_then_code_then_subject(seed: int) -> None:
-    report = run(reg(src(last_count=999)), _mixed_scenario(seed))
+    report = run(reg(), _mixed_scenario(seed), {"meridian": 999})
     assert list(report.findings) == _expected_order(report.findings)
     present = {(f.severity, f.code) for f in report.findings}
     # the scenario must exercise the ordering rules, or the assertion above is vacuous
@@ -478,13 +486,13 @@ def test_findings_are_ordered_by_severity_then_code_then_subject(seed: int) -> N
 
 def test_output_is_identical_whatever_order_the_port_yields() -> None:
     outputs = {
-        tuple(run(reg(src(last_count=999)), _mixed_scenario(seed)).findings) for seed in range(10)
+        tuple(run(reg(), _mixed_scenario(seed), {"meridian": 999}).findings) for seed in range(10)
     }
     assert len(outputs) == 1
 
 
 def test_error_findings_precede_review_findings_even_when_the_review_code_sorts_first() -> None:
-    report = run(reg(src(last_count=999)), _mixed_scenario(0))
+    report = run(reg(), _mixed_scenario(0), {"meridian": 999})
     severities = [f.severity for f in report.findings]
     assert severities == sorted(severities, key=lambda s: s != "error")
     assert codes(report).index("stale-citation") > codes(report).index("unknown-source")
