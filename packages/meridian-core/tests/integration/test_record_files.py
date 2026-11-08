@@ -301,7 +301,8 @@ def test_load_counts_none_is_a_first_run() -> None:
 def test_load_counts_rejects_bad_input_with_a_finding(text: str) -> None:
     counts, findings = load_counts(text)
     assert counts == {}
-    assert [f.code for f in findings] == ["invalid-registry"]
+    assert [f.code for f in findings] == ["invalid-counts"]
+    assert findings[0].source is not None
 
 
 # --- resolve_fleet_root ------------------------------------------------------------

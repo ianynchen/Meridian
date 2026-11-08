@@ -14,7 +14,7 @@ directory, default `..`; see `resolve_fleet_root`):
       - {name: meridian, path: meridian/docs/decisions, id_pattern: 'DEC-\\d{4}'}
     known_empty: [sextant, waypoint]
 
-Finding codes: `invalid-registry`.
+Finding codes: `invalid-registry`, `invalid-counts`.
 """
 
 import json
@@ -158,23 +158,31 @@ def _load_source(entry: object, index: int, bad: Callable[[str], None]) -> Sourc
     return Source(values["name"], values["path"], values["id_pattern"])
 
 
+COUNTS_FILENAME = "decisions-counts.json"
+
+
+def counts_finding(message: str) -> Finding:
+    """An `invalid-counts` finding: the counts file, not the registry, is unusable."""
+    return Finding("invalid-counts", "error", None, message, COUNTS_FILENAME, COUNTS_FILENAME)
+
+
 def load_counts(text: str | None) -> tuple[dict[str, int], list[Finding]]:
     """Parse the counts file: a JSON object mapping source name to last successful count.
 
     `None` (no file yet) is the first run and yields no counts and no findings. Bad input
-    yields an `invalid-registry` finding, never an exception: the counts file is input to
+    yields an `invalid-counts` finding, never an exception: the counts file is input to
     the run just as the registry is.
     """
     if text is None:
         return {}, []
 
     def bad(message: str) -> tuple[dict[str, int], list[Finding]]:
-        return {}, [Finding("invalid-registry", "error", None, message, "counts")]
+        return {}, [counts_finding(message)]
 
     try:
         data = json.loads(text)
-    except json.JSONDecodeError as error:
-        return bad(f"counts file is not valid JSON: {error}")
+    except (json.JSONDecodeError, RecursionError) as error:
+        return bad(f"counts file is not valid JSON ({type(error).__name__}): {error}")
     if not isinstance(data, dict):
         return bad("counts file must be a JSON object mapping source name to count")
     counts: dict[str, int] = {}
