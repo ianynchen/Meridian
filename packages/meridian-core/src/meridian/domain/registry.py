@@ -18,7 +18,6 @@ class Source:
     name: str
     path: str  # relative to the fleet root
     id_pattern: str  # regex, e.g. r"DEC-\d{4}" or r"\d{4}"
-    last_count: int | None  # records found last run; `None` on the first run
 
 
 @dataclass(frozen=True)
@@ -31,19 +30,22 @@ class Registry:
     known_empty: tuple[str, ...]
 
 
-def check_count_floor(source: Source, found: int) -> list[Finding]:
+def check_count_floor(source: Source, found: int, last_count: int | None) -> list[Finding]:
     """Report a source that now yields fewer records than last run.
+
+    `last_count` is state, not configuration: it comes from the counts file, never the
+    registry. `None` means no count is recorded yet (first run), which passes.
 
     Finding codes: `source-shrunk`.
     """
-    if source.last_count is None or found >= source.last_count:
+    if last_count is None or found >= last_count:
         return []
     return [
         Finding(
             "source-shrunk",
             "error",
             None,
-            f"source {source.name!r} yielded {found} records, fewer than the {source.last_count} "
+            f"source {source.name!r} yielded {found} records, fewer than the {last_count} "
             "found last run",
             source.path,
             source.name,

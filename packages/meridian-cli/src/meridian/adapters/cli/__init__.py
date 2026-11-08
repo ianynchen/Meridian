@@ -2,7 +2,7 @@
 
 An adapter over the application layer, exactly as `meridian-router` is. It
 holds no gate logic, no lint logic and no data access of its own beyond reading
-and rewriting the registry file; everything it does, the router can do too.
+and writing the counts file; everything it does, the router can do too.
 
 Commands: `--version`, and `decisions lint`.
 
@@ -18,15 +18,15 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
-from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from typing import TextIO
 
 from meridian.adapters.record_files import (
     FilesystemRecordSource,
+    load_counts,
     load_registry,
-    render_registry,
+    render_counts,
     resolve_fleet_root,
 )
 from meridian.application.decision_lint import lint_corpus
@@ -37,6 +37,7 @@ EXIT_FINDINGS = 1
 EXIT_USAGE = 2
 
 DEFAULT_REGISTRY = "decisions-registry.yaml"
+COUNTS_FILENAME = "decisions-counts.json"  # sibling of the registry; the tool owns it
 
 __all__ = ["EXIT_CLEAN", "EXIT_FINDINGS", "EXIT_USAGE", "build_parser", "main"]
 
@@ -77,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     lint.add_argument(
         "--update-counts",
         action="store_true",
-        help="after a clean run, rewrite each source's last_count in the registry",
+        help="after a clean run, record each source's count in decisions-counts.json (beside the registry)",
     )
     return parser
 
@@ -143,28 +144,37 @@ def _decisions_lint(args: argparse.Namespace) -> int:
         _emit(registry_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
         return EXIT_USAGE
 
-    report = lint_corpus(registry, FilesystemRecordSource(root))
+    counts_file = registry_file.with_name(COUNTS_FILENAME)
+    try:
+        counts_text: str | None = counts_file.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        counts_text = None  # first run: no floor yet
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"meridian: cannot read counts {str(counts_file)!r}: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    last_counts, counts_findings = load_counts(counts_text)
+    if counts_findings:
+        _emit(counts_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
+        return EXIT_USAGE
+
+    report = lint_corpus(registry, FilesystemRecordSource(root), last_counts)
     _emit(report.findings, as_json=args.json, out=sys.stdout)
 
     if report.findings:
         if args.update_counts:
             print(
-                "meridian: not updating last_count: the run has findings. "
+                "meridian: not updating counts: the run has findings. "
                 "A count taken from a corpus with problems would bless them.",
                 file=sys.stderr,
             )
         return EXIT_FINDINGS
 
     if args.update_counts:
-        updated = replace(
-            registry,
-            sources=tuple(replace(s, last_count=report.counts[s.name]) for s in registry.sources),
-        )
         try:
-            registry_file.write_text(render_registry(updated), encoding="utf-8")
+            counts_file.write_text(render_counts(report.counts), encoding="utf-8")
         except OSError as error:
             print(
-                f"meridian: could not write registry {str(registry_file)!r}: {error}",
+                f"meridian: could not write counts {str(counts_file)!r}: {error}",
                 file=sys.stderr,
             )
             return EXIT_USAGE
