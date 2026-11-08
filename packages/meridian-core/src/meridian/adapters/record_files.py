@@ -1,31 +1,36 @@
 """Filesystem adapter for decision records, and the YAML registry loader.
 
 `FilesystemRecordSource` implements the `RecordSource` port over a fleet checkout.
-`load_registry` / `render_registry` are the registry's YAML boundary: the domain
-`Registry` is a plain model, so reading and writing the file is an adapter concern.
+`load_registry` is the registry's YAML boundary: the domain `Registry` is a plain model,
+so reading the file is an adapter concern. The registry is purely declarative and is
+never rewritten, so its comments survive. `load_counts` / `render_counts` are the
+boundary of the counts file, which the tool owns outright (state, not configuration).
 
 Registry file shape (`fleet_root` resolves relative to the registry file's own
 directory, default `..`; see `resolve_fleet_root`):
 
     fleet_root: ..
     sources:
-      - {name: meridian, path: meridian/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: 9}
+      - {name: meridian, path: meridian/docs/decisions, id_pattern: 'DEC-\\d{4}'}
     known_empty: [sextant, waypoint]
 
-Finding codes: `invalid-registry`.
+Finding codes: `invalid-registry`, `invalid-counts`.
 """
 
+import json
+import os
 import re
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path, PurePosixPath
 
 import yaml
 
+from meridian.application.strict_yaml import load_unique
 from meridian.domain.decisions import Finding
 from meridian.domain.registry import Registry, Source
 
 _TOP_KEYS = ("fleet_root", "sources", "known_empty")
-_SOURCE_KEYS = ("name", "path", "id_pattern", "last_count")
+_SOURCE_KEYS = ("name", "path", "id_pattern")
 _DECISION_DIRS = ("docs/decisions", "docs/adr")
 
 
@@ -44,10 +49,22 @@ class FilesystemRecordSource:
         directory = self._root / source.path
         if not directory.is_dir():
             return
-        for path in sorted(directory.rglob("*.md")):
-            if path.is_file():
-                text = path.read_text(encoding="utf-8-sig", errors="replace")
-                yield path.relative_to(self._root).as_posix(), text
+
+        def unreadable(error: OSError) -> None:
+            # A directory that exists but cannot be read leaves the corpus unknown. The
+            # default (and `rglob`) swallows this and reports zero records, which would
+            # read as "empty" rather than "could not run".
+            raise error
+
+        found = [
+            Path(here) / name
+            for here, _, names in os.walk(directory, onerror=unreadable)
+            for name in names
+            if name.endswith(".md")
+        ]
+        for path in sorted(p for p in found if p.is_file()):
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+            yield path.relative_to(self._root).as_posix(), text
 
     def siblings_with_decisions(self) -> Iterable[str]:
         """Yield, sorted, each repo directory with a top-level `docs/decisions` or `docs/adr`."""
@@ -80,8 +97,8 @@ def load_registry(text: str) -> tuple[Registry, list[Finding]]:
 
     empty = Registry("..", (), ())
     try:
-        raw = yaml.safe_load(text)
-    except yaml.YAMLError as error:
+        raw = load_unique(text)
+    except (yaml.YAMLError, RecursionError, ValueError, KeyError, AttributeError) as error:
         bad(f"registry is not valid YAML: {error}")
         return empty, findings
     if not isinstance(raw, Mapping):
@@ -152,29 +169,44 @@ def _load_source(entry: object, index: int, bad: Callable[[str], None]) -> Sourc
     except re.error as error:
         bad(f"{where} id_pattern is not a valid regex: {error}")
         return None
-    last_count = entry.get("last_count")
-    if last_count is not None and (
-        not isinstance(last_count, int) or isinstance(last_count, bool) or last_count < 0
-    ):
-        bad(f"{where} last_count must be a non-negative integer or null")
-        return None
-    return Source(values["name"], values["path"], values["id_pattern"], last_count)
+    return Source(values["name"], values["path"], values["id_pattern"])
 
 
-def render_registry(registry: Registry) -> str:
-    """Render a registry as YAML, in the field order `load_registry` documents."""
-    data = {
-        "fleet_root": registry.fleet_root,
-        "sources": [
-            {
-                "name": s.name,
-                "path": s.path,
-                "id_pattern": s.id_pattern,
-                "last_count": s.last_count,
-            }
-            for s in registry.sources
-        ],
-        "known_empty": list(registry.known_empty),
-    }
-    rendered: str = yaml.safe_dump(data, sort_keys=False)
-    return rendered
+COUNTS_FILENAME = "decisions-counts.json"
+
+
+def counts_finding(message: str) -> Finding:
+    """An `invalid-counts` finding: the counts file, not the registry, is unusable."""
+    return Finding("invalid-counts", "error", None, message, COUNTS_FILENAME, COUNTS_FILENAME)
+
+
+def load_counts(text: str | None) -> tuple[dict[str, int], list[Finding]]:
+    """Parse the counts file: a JSON object mapping source name to last successful count.
+
+    `None` (no file yet) is the first run and yields no counts and no findings. Bad input
+    yields an `invalid-counts` finding, never an exception: the counts file is input to
+    the run just as the registry is.
+    """
+    if text is None:
+        return {}, []
+
+    def bad(message: str) -> tuple[dict[str, int], list[Finding]]:
+        return {}, [counts_finding(message)]
+
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, RecursionError) as error:
+        return bad(f"counts file is not valid JSON ({type(error).__name__}): {error}")
+    if not isinstance(data, dict):
+        return bad("counts file must be a JSON object mapping source name to count")
+    counts: dict[str, int] = {}
+    for name, value in data.items():
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            return bad(f"count for {name!r} must be a non-negative integer")
+        counts[name] = value
+    return counts, []
+
+
+def render_counts(counts: Mapping[str, int]) -> str:
+    """Render the counts file: sorted keys, indented, trailing newline, stable."""
+    return json.dumps(dict(counts), indent=2, sort_keys=True) + "\n"

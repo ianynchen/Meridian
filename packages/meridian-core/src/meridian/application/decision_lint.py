@@ -10,7 +10,13 @@ siblings. Every stage reports findings rather than raising, so one bad record ne
 the rest.
 
 Finding codes added here: `no-front-matter`, `unterminated-front-matter`, `invalid-yaml`,
-`front-matter-not-mapping`, `id-pattern-mismatch`.
+`front-matter-not-mapping`, `duplicate-field`, `id-pattern-mismatch`, `empty-source`.
+
+A `RecursionError` from a pathologically nested record, or an `OSError` from the port,
+is not a finding: it propagates, and the caller decides it means "could not run".
+A value PyYAML cannot construct (`ValueError`/`KeyError`/`AttributeError`) is one
+`invalid-yaml` finding.
+Any other exception is a bug here and is deliberately not caught.
 
 Ordering is explicit. Discovered files are sorted by origin before assembly -- the port
 promises no order, and `build_corpus` keeps the *first* copy of a repeated id -- and the
@@ -26,6 +32,7 @@ from typing import Literal
 import yaml
 
 from meridian.application.ports import RecordSource
+from meridian.application.strict_yaml import DuplicateKeyError, load_unique
 from meridian.domain.checks import ALL_GRAPH_CHECKS
 from meridian.domain.corpus import build_corpus, resolve_references
 from meridian.domain.decisions import DecisionRecord, Finding, validate_front_matter
@@ -90,9 +97,25 @@ def _parse_record(
     if kind == "unterminated":
         return fail("unterminated-front-matter", "front matter is opened but never closed by '---'")
     try:
-        raw = yaml.safe_load(front)
+        raw = load_unique(front)
+    except DuplicateKeyError as error:
+        return fail(
+            "duplicate-field",
+            f"front matter repeats the field {error.key!r} in {origin}; a repeated key "
+            "silently discards all but the last, so remove one",
+        )
     except yaml.YAMLError as error:
         return fail("invalid-yaml", f"front matter is not valid YAML: {error}")
+    except (ValueError, KeyError, AttributeError) as error:
+        # PyYAML resolves `2026-13-01` to a timestamp and then fails to construct it with a
+        # plain ValueError (likewise `!!int 0x`; `!!bool maybe` is a KeyError, and an
+        # explicit `!!timestamp nope` an AttributeError, off an unguarded regex match).
+        # One bad record is one finding; the rest of the corpus must still be checked.
+        # Deliberately narrow: anything else is a bug in this tool and must propagate.
+        return fail(
+            "invalid-yaml",
+            f"front matter has a value that cannot be constructed ({type(error).__name__}: {error})",
+        )
     if raw is None:
         raw = {}
     if not isinstance(raw, Mapping):
@@ -125,12 +148,22 @@ def _sort_key(finding: Finding) -> tuple[int, str, str]:
     return (_SEVERITY_RANK[finding.severity], finding.code, subject)
 
 
-def lint_corpus(registry: Registry, source: RecordSource) -> LintReport:
-    """Run every check over the records `source` yields for each registered source."""
+def lint_corpus(
+    registry: Registry,
+    source: RecordSource,
+    last_counts: Mapping[str, int] | None = None,
+) -> LintReport:
+    """Run every check over the records `source` yields for each registered source.
+
+    `last_counts` maps source name to the last successful count (the counts file); a
+    source with no entry has no floor yet.
+    """
+    last_counts = last_counts or {}
     findings: list[Finding] = []
     records: list[DecisionRecord] = []
     counts: dict[str, int] = {}
-    shrunk: set[str] = set()
+    shrunk: set[str] = set()  # sources already reported as quiet, so unloaded-source is noise
+    known_empty = set(registry.known_empty)
 
     for entry in registry.sources:
         discovered = sorted(source.discover(entry), key=lambda pair: pair[0])
@@ -140,10 +173,25 @@ def lint_corpus(registry: Registry, source: RecordSource) -> LintReport:
             findings += record_findings
             if record is not None:  # an id-pattern mismatch is reported but the record stays
                 records.append(record)
-        floor = check_count_floor(entry, counts[entry.name])
+        floor = check_count_floor(entry, counts[entry.name], last_counts.get(entry.name))
         if floor:
             shrunk.add(entry.name)
             findings += floor
+        elif not discovered and entry.name not in known_empty:
+            # No floor yet (first run) or a floor of zero: silence would be indistinguishable
+            # from "checked and clean", and a mistyped path is likeliest on a new source.
+            shrunk.add(entry.name)
+            findings.append(
+                Finding(
+                    "empty-source",
+                    "review",
+                    None,
+                    f"source {entry.name!r} yielded no records from {entry.path!r}; check the "
+                    "path, or list the repository in known_empty if it has no decisions",
+                    entry.path,
+                    entry.name,
+                )
+            )
 
     corpus, duplicates = build_corpus(records)
     findings += duplicates

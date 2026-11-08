@@ -1,0 +1,190 @@
+# RUNBOOK — lessons learned
+
+Per GUIDELINES §5. Review before performing a task, to avoid past mistakes. Newest
+entries last within each section.
+
+## Decision lint (DEC-0008)
+
+### Running the fleet-scoped lint
+
+```
+bash scripts/lint-decisions.sh            # human output, grouped by source
+bash scripts/lint-decisions.sh --json     # findings as a JSON array
+```
+
+It reads `decisions-registry.yaml` and resolves `fleet_root` (default `..`) relative to
+the registry file, so meridian, portolan, tradewind and binnacle must be checked out as
+siblings, each on the branch carrying its migrated records. `scripts/check.sh` does not
+run it and must not: `check.sh` gates this repository; the lint checks the fleet.
+Check.sh already runs the lint's unit tests (pytest), which is all a repo-scoped gate
+should know about the lint.
+
+Exit 0 means no findings, 1 means findings of either severity (a `review` finding is
+not ignorable), 2 means the lint did not run.
+
+### Registry and counts are different files
+
+- `decisions-registry.yaml` is **declarative and hand-authored**: sources, id patterns,
+  `known_empty`. The tool never writes it, so its comments (such as why sextant's 14
+  example ADRs are excluded) survive. A `last_count` field in it is an
+  `invalid-registry` error.
+- `decisions-counts.json` is **state, owned by the tool**: source name to the last
+  successful record count. It is committed so the count floor works on a fresh clone.
+  A missing file, or a missing entry for one source, is a first run: no floor, exit 0.
+
+Lesson: `last_count` used to live in the registry and `--update-counts` rewrote the whole
+file, silently deleting the header comment. Machine-written values do not belong in a
+hand-authored file.
+
+### Clearing `stale-citation` and `partially-superseded-citation`
+
+Both mean: this record cites a decision that a later record replaced (wholly, or in
+part), and the citing record does not say it noticed. The fix is to review the citing
+record against the replacement and add the replacement to its `reviewed_against`.
+
+**Never** clear it by editing the record that was replaced. That record is history;
+changing it to silence a citer falsifies the past and defeats the lint. If the
+replacement itself is wrong, supersede it with a new record.
+
+### `--update-counts` only follows a clean run
+
+Run the lint, get "no findings", then rerun with `--update-counts` (or pass it from the
+start: it refuses unless the run is clean, and says so). A count taken from a corpus with
+findings would bless the problem; for example, it would lower the floor after records
+went missing. Commit `decisions-counts.json` with the change that legitimately altered a
+count.
+
+### `empty-source`, `duplicate-field`, `replacement-predates-target`
+
+- `empty-source` (review): a registered source yielded no records. Fix the path, or list
+  the repository in `known_empty` if it genuinely has no decisions. It is the only signal
+  for a new source's first run, before any counts entry exists.
+- `duplicate-field` (error): a front-matter key appears twice, at any depth. YAML keeps the
+  last silently, so a second `cites:` would delete the first and hide a stale citation.
+  Remove one. A merge key (`<<: *base`) is not a duplicate of the keys it merges, but two
+  `<<` keys in one mapping are: YAML 1.1 allows one per mapping, and merging several bases
+  is written `<<: [*a, *b]`.
+- `replacement-predates-target` (error): a record replaces one dated after it. One of the
+  two dates is wrong; fix the date, do not remove the replacement.
+
+- `invalid-yaml` also covers a value PyYAML resolves to a type and then cannot construct:
+  `date: 2026-13-01`, `2026-02-30`, `!!int 0x`, `!!timestamp nope`. It is one finding for
+  that record; the rest of the fleet is still checked. The same value in the registry is
+  `invalid-registry`, exit 2.
+- `supersession-chain-too-deep` (error): a `superseded_by` chain over 400 records. Not
+  reachable by hand-authoring; it means a generated or broken corpus. Such a chain is not
+  walked, so citations through it are not checked -- that is what the finding says, and the
+  walk stops at exactly the chains reported. A chain running into a cycle is reported as
+  `supersession-cycle` only.
+
+Exit 2 is reserved for causes outside the records' content. Do not widen the CLI's
+`except` clause to `Exception` to "be safe": an unexpected exception is a bug in this tool
+and should look like one, and widening would turn every record-level bug into
+"cannot read the corpus" with the corpus unchecked. A test pins this.
+
+### `id_pattern` is trusted
+
+`id_pattern` is a regular expression from hand-authored configuration in this repository,
+not untrusted input, and Python's `re` has no timeout. A pathological pattern such as
+`(a+)+b` will hang the lint rather than fail it. If a lint run wedges after an
+`id_pattern` edit, that is why: interrupt it and simplify the pattern.
+
+### Lowering the floor after a legitimate deletion
+
+Deleting a record makes the source yield fewer records than last run, so `source-shrunk`
+fires; any finding blocks `--update-counts`, so the tool can never lower the floor itself.
+That is by design: a shrinking corpus should need a human. The procedure:
+
+1. Edit `decisions-counts.json` by hand to the new count for that source.
+2. Commit it **in the same commit as the deletion**, so the floor and the corpus never
+   disagree on any commit.
+3. Re-run the lint; it should now be clean.
+
+### Exit 2 is not exit 1
+
+Exit 1 means the lint ran and found problems in the records. Exit 2 means it did not run:
+the **registry** is missing, non-UTF-8, unparseable or invalid (`invalid-registry`), the
+`fleet_root` does not resolve, or a counts file that **exists** is unusable, or a record file, a sibling directory or a registered source directory cannot be read
+(permissions, `OSError`; a source directory that exists but is unreadable is cannot-run,
+not `empty-source`) or is nested too deeply to parse (`RecursionError`)
+(`invalid-counts`: non-UTF-8, not a JSON object of non-negative integers, unreadable, or
+a directory). A counts file that is simply absent is not an error (first run, exit 0).
+`scripts/lint-decisions.sh` also exits 2, before linting, if a registered source
+directory does not exist, because a missing sibling checkout would otherwise be reported
+as `source-shrunk`. A repo that is present but on an unmigrated branch is different: it
+yields `no-front-matter` findings and exit 1.
+
+Nothing was checked on exit 2, so neither "clean" nor "findings" is a truthful answer.
+Callers branch on this: treating 2 as 1 sends someone hunting for a record problem that
+does not exist; treating 2 as 0 would let an unreadable registry pass the gate. The codes
+are the contract: `invalid-registry` means the registry is broken, `invalid-counts` the
+counts file. (A non-UTF-8 registry once escaped as an uncaught exception and exited 1,
+which read as "findings"; it is caught and exits 2.)
+
+### When the checks retire (FLEET-0002, "narrowing")
+
+The lint is a stopgap for records stored as files. FLEET-0002 (portolan,
+`docs/decisions/FLEET-0002-where-the-checks-live.md`) splits its work in two.
+
+**Job B, corpus coherence (the graph checks: `asymmetric-supersession`,
+`status-inconsistent`, `supersession-cycle`, `stale-citation`,
+`partially-superseded-citation`) is dropped when ALL hold:**
+
+1. the store's constraints and triggers are live;
+2. the staleness sweep is live (Binnacle's discovery sweep with the stale-citation
+   candidate query; `reviewed_against` becomes a queue resolution);
+3. the oracle comparison over the fleet's real corpus produces **identical findings**
+   from this lint and from the store. This lint is the reference oracle; a disagreement
+   means the SQL is wrong until proven otherwise.
+
+The key and foreign-key codes (`duplicate-id`, `dangling-reference`, `invalid-reference`,
+`unknown-source`) are not graph checks in FLEET-0002's classification: they become primary
+and foreign keys, and the column-level codes become types and `CHECK` constraints. Schema
+constraints, not Job B.
+
+Do not drop a check because the store is believed to do it. Until all three hold, keep
+running the lint. Once the store is live, outside a deliberate oracle comparison the
+store wins and a disagreeing file lint is the one that is wrong (FLEET-0002 §5).
+
+**Job A, schema validation (is this file a well-formed record?) persists** for as long
+as any record is authored as a file. Architectural decisions are written as markdown,
+reviewed in a pull request and ratified at merge (DEC-0008), and FLEET-0002 deliberately
+keeps that path, so full retirement is not planned and may never happen. The lint
+narrows and then persists, small, as a parser, not a second implementation of
+coherence. Its test suite outlives it as the oracle's test suite.
+
+The discovery codes (`source-shrunk`, `unregistered-source`, `unloaded-source`,
+`invalid-registry`, and the later `invalid-counts` and `empty-source`) become
+ingestion-health concerns when discovery becomes a query.
+
+**New codes.** FLEET-0002's table enumerates 27 codes as of its writing; its ruling is the
+classification *method* and the oracle rule, not a frozen list. Codes added since are
+classified by that method (what each becomes once records are rows), not by amending it.
+The lint now has 32 codes:
+
+| Code | Becomes |
+|---|---|
+| `invalid-counts` | artifact of discovery (the counts file is ingestion state); retires with the discovery codes |
+| `empty-source` | artifact of discovery; retires with the discovery codes |
+| `duplicate-field` | artifact of files (a store row cannot repeat a column); **Job A**, persists while any record is a file |
+| `supersession-chain-too-deep` | artifact of the in-memory walk (a store walks a chain with a recursive CTE); a graph check, retired with Job B |
+| `replacement-predates-target` | catalog-driven trigger (a constraint between two rows' dates), a graph check; **Job B**, retired by the same three conditions. The oracle comparison must include it |
+
+`replacement-predates-target` is not reported for a *whole* edge inside a supersession
+cycle: `supersession-cycle` owns it, and no date can clear a cycle. The exemption stops
+there, because `supersession-cycle` walks whole `supersedes` only: a **partial** edge is
+always checked, even when its target wholly supersedes the replacer, since no other check
+would say anything. It also means a *mutual* partial pair (A and B each partially replace
+the other) is clean only if both are dated the same day; on different days the
+earlier-dated half predates its target.
+
+`replacement-predates-target` flags only `replacer.date < target.date`; a same-day
+replacement is allowed because front matter has no finer timestamp to order two records of
+one day, so a same-day date typo escapes. That is the accepted residue.
+
+**Revisit trigger (FLEET-0002):** if write-time enforcement of `supersession-cycle` proves
+expensive on real volumes, move it to the sweep and record that. It is the one
+classification made on expectation rather than measurement.
+
+Step 1b (Binnacle ingestion, `docs/PROJECT.md`) is what makes the first condition
+possible, and is blocked on Binnacle `ADR 0002`'s partial-replacement implementation.

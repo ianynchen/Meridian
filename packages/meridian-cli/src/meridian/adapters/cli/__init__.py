@@ -2,7 +2,7 @@
 
 An adapter over the application layer, exactly as `meridian-router` is. It
 holds no gate logic, no lint logic and no data access of its own beyond reading
-and rewriting the registry file; everything it does, the router can do too.
+and writing the counts file; everything it does, the router can do too.
 
 Commands: `--version`, and `decisions lint`.
 
@@ -11,22 +11,25 @@ Exit codes of `decisions lint` are a contract callers branch on:
 - 0: no findings.
 - 1: any finding, of either severity. A `review` is cleared by acknowledging it
   in the record, so it must not be silently ignorable.
-- 2: usage error, or a registry that cannot be read, parsed or resolved.
+- 2: usage error, or the lint could not run: a registry or counts file that cannot be read,
+  parsed or resolved, or a corpus that cannot be read (permissions, pathological nesting).
 """
 
 import argparse
 import json
 import sys
 from collections.abc import Sequence
-from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from typing import TextIO
 
 from meridian.adapters.record_files import (
+    COUNTS_FILENAME,
     FilesystemRecordSource,
+    counts_finding,
+    load_counts,
     load_registry,
-    render_registry,
+    render_counts,
     resolve_fleet_root,
 )
 from meridian.application.decision_lint import lint_corpus
@@ -77,7 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     lint.add_argument(
         "--update-counts",
         action="store_true",
-        help="after a clean run, rewrite each source's last_count in the registry",
+        help="after a clean run, record each source's count in decisions-counts.json (beside the registry)",
     )
     return parser
 
@@ -126,6 +129,11 @@ def _emit(findings: Sequence[Finding], *, as_json: bool, out: TextIO) -> None:
         out.write("no findings\n")
 
 
+def _could_not_run(message: str) -> int:
+    print(f"meridian: {message}", file=sys.stderr)
+    return EXIT_USAGE
+
+
 def _decisions_lint(args: argparse.Namespace) -> int:
     registry_file: Path = args.registry
     try:
@@ -136,35 +144,53 @@ def _decisions_lint(args: argparse.Namespace) -> int:
 
     registry, registry_findings = load_registry(text)
     if not registry_findings:
-        root, registry_findings = resolve_fleet_root(registry, registry_file)
+        try:
+            root, registry_findings = resolve_fleet_root(registry, registry_file)
+        except OSError as error:
+            return _could_not_run(f"cannot resolve fleet_root: {error}")
     if registry_findings:
         # The registry is the input, not the thing under test: nothing was linted, so
         # neither a clean pass nor a findings report can be given.
         _emit(registry_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
         return EXIT_USAGE
 
-    report = lint_corpus(registry, FilesystemRecordSource(root))
+    counts_file = registry_file.with_name(COUNTS_FILENAME)
+    try:
+        counts_text: str | None = counts_file.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        counts_text = None  # first run: no floor yet
+    except (OSError, UnicodeDecodeError) as error:
+        counts_findings = [counts_finding(f"cannot read counts file {str(counts_file)!r}: {error}")]
+        _emit(counts_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
+        return EXIT_USAGE
+    last_counts, counts_findings = load_counts(counts_text)
+    if counts_findings:
+        _emit(counts_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
+        return EXIT_USAGE
+
+    try:
+        report = lint_corpus(registry, FilesystemRecordSource(root), last_counts)
+    except (OSError, UnicodeDecodeError, RecursionError) as error:
+        # An unreadable file or directory, or YAML too deep to parse, is not a finding
+        # about the corpus: the lint could not run. Exit 1 would read as "findings exist".
+        return _could_not_run(f"cannot read the corpus ({type(error).__name__}): {error}")
     _emit(report.findings, as_json=args.json, out=sys.stdout)
 
     if report.findings:
         if args.update_counts:
             print(
-                "meridian: not updating last_count: the run has findings. "
+                "meridian: not updating counts: the run has findings. "
                 "A count taken from a corpus with problems would bless them.",
                 file=sys.stderr,
             )
         return EXIT_FINDINGS
 
     if args.update_counts:
-        updated = replace(
-            registry,
-            sources=tuple(replace(s, last_count=report.counts[s.name]) for s in registry.sources),
-        )
         try:
-            registry_file.write_text(render_registry(updated), encoding="utf-8")
+            counts_file.write_text(render_counts(report.counts), encoding="utf-8")
         except OSError as error:
             print(
-                f"meridian: could not write registry {str(registry_file)!r}: {error}",
+                f"meridian: could not write counts {str(counts_file)!r}: {error}",
                 file=sys.stderr,
             )
             return EXIT_USAGE

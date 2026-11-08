@@ -3,24 +3,23 @@
 # Sextant's own `examples/*/docs/adr` (14 ADRs) are fixtures of repositories it
 # analyses, not Sextant's decisions. They are kept out because only top-level
 # `docs/decisions` / `docs/adr` are registered or detected, not by an exclusion list.
+#
+# This file is purely declarative and is never rewritten by the tool, so these comments
+# survive. Last-run counts are state and live in decisions-counts.json.
 fleet_root: ..
 sources:
 - name: meridian
   path: meridian/docs/decisions
   id_pattern: DEC-\d{4}
-  last_count: 9
 - name: portolan
   path: portolan/docs/decisions
   id_pattern: \d{4}|FLEET-\d{4}
-  last_count: 6
 - name: tradewind
   path: tradewind/docs/adr
   id_pattern: ADR-\d{4}
-  last_count: 3
 - name: binnacle
   path: binnacle/docs/adr
   id_pattern: \d{4}
-  last_count: 2
 known_empty:
 - sextant
 - waypoint

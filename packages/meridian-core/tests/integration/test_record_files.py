@@ -7,8 +7,9 @@ import pytest
 
 from meridian.adapters.record_files import (
     FilesystemRecordSource,
+    load_counts,
     load_registry,
-    render_registry,
+    render_counts,
     resolve_fleet_root,
 )
 from meridian.application.decision_lint import lint_corpus
@@ -20,7 +21,6 @@ sources:
   - name: meridian
     path: meridian/docs/decisions
     id_pattern: 'DEC-\\d{4}'
-    last_count: 9
   - name: portolan
     path: portolan/docs/decisions
     id_pattern: '\\d{4}'
@@ -36,7 +36,7 @@ def record(raw_id: str = "DEC-0001") -> str:
 
 
 def source(path: str = "meridian/docs/decisions", name: str = "meridian") -> Source:
-    return Source(name, path, r"DEC-\d{4}", None)
+    return Source(name, path, r"DEC-\d{4}")
 
 
 # --- FilesystemRecordSource.discover -------------------------------------------------
@@ -167,8 +167,8 @@ def test_load_registry_reads_every_field() -> None:
     assert registry == Registry(
         "..",
         (
-            Source("meridian", "meridian/docs/decisions", r"DEC-\d{4}", 9),
-            Source("portolan", "portolan/docs/decisions", r"\d{4}", None),
+            Source("meridian", "meridian/docs/decisions", r"DEC-\d{4}"),
+            Source("portolan", "portolan/docs/decisions", r"\d{4}"),
         ),
         ("sextant", "waypoint"),
     )
@@ -180,12 +180,30 @@ def test_load_registry_defaults() -> None:
     assert registry == Registry("..", (), ())
 
 
-def test_load_registry_null_known_empty_and_last_count_are_empty_and_none() -> None:
-    text = "sources:\n  - {name: a, path: a/d, id_pattern: '\\d', last_count: null}\nknown_empty:\n"
+def test_load_registry_null_known_empty_is_empty() -> None:
+    text = "sources:\n  - {name: a, path: a/d, id_pattern: '\\d'}\nknown_empty:\n"
     registry, findings = load_registry(text)
     assert findings == []
-    assert registry.sources[0].last_count is None
     assert registry.known_empty == ()
+
+
+def test_load_registry_rejects_last_count_it_is_state_not_configuration() -> None:
+    text = "sources:\n  - {name: a, path: a/d, id_pattern: '\\d', last_count: 3}\n"
+    _, findings = load_registry(text)
+    assert [f.code for f in findings] == ["invalid-registry"]
+    assert "last_count" in findings[0].message
+
+
+@pytest.mark.parametrize("key", ["known_empty", "fleet_root", "sources"])
+def test_load_registry_rejects_a_repeated_key(key: str) -> None:
+    text = f"sources: []\nknown_empty: []\nfleet_root: ..\n{key}: {'[]' if key != 'fleet_root' else '..'}\n"
+    _, findings = load_registry(text)
+    assert [f.code for f in findings] == ["invalid-registry"]
+
+
+def test_load_registry_deeply_nested_yaml_is_a_finding_not_a_crash() -> None:
+    _, findings = load_registry("sources: " + "[" * 10000)
+    assert [f.code for f in findings] == ["invalid-registry"]
 
 
 def test_load_registry_fleet_root_is_carried_as_written() -> None:
@@ -212,15 +230,6 @@ BAD_REGISTRIES = {
     "source-empty-name": "sources:\n  - {name: '', path: a/d, id_pattern: '\\d'}\n",
     "source-name-not-string": "sources:\n  - {name: 1, path: a/d, id_pattern: '\\d'}\n",
     "source-bad-regex": "sources:\n  - {name: a, path: a/d, id_pattern: '('}\n",
-    "source-last-count-string": (
-        "sources:\n  - {name: a, path: a/d, id_pattern: '\\d', last_count: '3'}\n"
-    ),
-    "source-last-count-bool": (
-        "sources:\n  - {name: a, path: a/d, id_pattern: '\\d', last_count: true}\n"
-    ),
-    "source-last-count-negative": (
-        "sources:\n  - {name: a, path: a/d, id_pattern: '\\d', last_count: -1}\n"
-    ),
     "duplicate-name": (
         "sources:\n  - {name: a, path: a/d, id_pattern: '\\d'}\n"
         "  - {name: a, path: b/d, id_pattern: '\\d'}\n"
@@ -280,38 +289,32 @@ def test_load_registry_unsafe_yaml_is_refused_by_the_loader_not_by_a_type_error(
     assert registry.sources == ()
 
 
-def test_render_then_load_round_trips() -> None:
-    registry, _ = load_registry(REGISTRY_TEXT)
-    again, findings = load_registry(render_registry(registry))
+def test_render_counts_then_load_round_trips() -> None:
+    counts = {"meridian": 9, "portolan": 6, "tradewind": 3, "binnacle": 2}
+    again, findings = load_counts(render_counts(counts))
     assert findings == []
-    assert again == registry
+    assert again == counts
 
 
-def test_render_round_trips_a_custom_fleet_root() -> None:
-    registry = Registry("../x", (Source("a", "a/d", r"\d", 2),), ("w",))
-    again, findings = load_registry(render_registry(registry))
-    assert findings == []
-    assert again.fleet_root == "../x"
-    assert again == registry
+def test_render_counts_is_stable_sorted_and_newline_terminated() -> None:
+    rendered = render_counts({"b": 2, "a": 1})
+    assert rendered == '{\n  "a": 1,\n  "b": 2\n}\n'
+    assert render_counts({"a": 1, "b": 2}) == rendered
 
 
-def test_render_preserves_field_order_and_regex_text() -> None:
-    registry, _ = load_registry(REGISTRY_TEXT)
-    rendered = render_registry(registry)
-    assert rendered.index("fleet_root") < rendered.index("sources") < rendered.index("known_empty")
-    assert rendered.index("name:") < rendered.index("path:") < rendered.index("id_pattern:")
-    assert rendered.index("id_pattern:") < rendered.index("last_count:")
-    assert "DEC-\\d{4}" in rendered
+def test_load_counts_none_is_a_first_run() -> None:
+    assert load_counts(None) == ({}, [])
 
 
-def test_render_writes_null_last_count_explicitly() -> None:
-    registry = Registry("..", (Source("a", "a/d", r"\d", None),), ())
-    assert "last_count: null" in render_registry(registry)
-
-
-def test_render_is_stable() -> None:
-    registry, _ = load_registry(REGISTRY_TEXT)
-    assert render_registry(registry) == render_registry(registry)
+@pytest.mark.parametrize(
+    "text",
+    ["", "{", "[1]", "3", '{"a": "1"}', '{"a": 1.5}', '{"a": true}', '{"a": -1}', '{"a": null}'],
+)
+def test_load_counts_rejects_bad_input_with_a_finding(text: str) -> None:
+    counts, findings = load_counts(text)
+    assert counts == {}
+    assert [f.code for f in findings] == ["invalid-counts"]
+    assert findings[0].source is not None
 
 
 # --- resolve_fleet_root ------------------------------------------------------------
@@ -379,7 +382,7 @@ def test_lint_over_a_real_tree_applies_the_count_floor(tmp_path: Path) -> None:
     _write_fleet(tmp_path)
     registry, findings = load_registry(REGISTRY_TEXT)
     assert findings == []
-    report = lint_corpus(registry, FilesystemRecordSource(tmp_path))
+    report = lint_corpus(registry, FilesystemRecordSource(tmp_path), {"meridian": 9})
     assert [(f.code, f.origin) for f in report.findings] == [
         ("source-shrunk", "meridian/docs/decisions")
     ]
@@ -388,13 +391,59 @@ def test_lint_over_a_real_tree_applies_the_count_floor(tmp_path: Path) -> None:
 
 def test_lint_over_a_real_tree_with_correct_floor_is_clean(tmp_path: Path) -> None:
     _write_fleet(tmp_path)
-    registry, _ = load_registry(REGISTRY_TEXT.replace("last_count: 9", "last_count: 1"))
-    assert lint_corpus(registry, FilesystemRecordSource(tmp_path)).findings == ()
+    registry, _ = load_registry(REGISTRY_TEXT)
+    floor = {"meridian": 1, "portolan": 1}
+    assert lint_corpus(registry, FilesystemRecordSource(tmp_path), floor).findings == ()
 
 
 def test_lint_flags_an_unregistered_sibling_on_a_real_tree(tmp_path: Path) -> None:
     _write_fleet(tmp_path)
     (tmp_path / "tradewind/docs/adr").mkdir(parents=True)
-    registry, _ = load_registry(REGISTRY_TEXT.replace("last_count: 9", "last_count: 1"))
+    registry, _ = load_registry(REGISTRY_TEXT)
     report = lint_corpus(registry, FilesystemRecordSource(tmp_path))
     assert [f.code for f in report.findings] == ["unregistered-source"]
+
+
+def test_merge_keys_are_not_duplicates_but_real_duplicates_still_are() -> None:
+    from meridian.application.strict_yaml import DuplicateKeyError, load_unique
+
+    merged = load_unique("base: &b {name: x, kind: k}\nuse:\n  <<: *b\n  name: y\n")
+    assert merged["use"] == {"name": "y", "kind": "k"}  # explicit wins over the merge
+    with pytest.raises(DuplicateKeyError):
+        load_unique("base: &b {name: x}\nuse:\n  <<: *b\n  name: y\n  name: z\n")
+    with pytest.raises(DuplicateKeyError):
+        load_unique("a: 1\na: 2\n")
+
+
+def test_a_mapping_may_carry_only_one_merge_key() -> None:
+    """YAML 1.1 allows one `<<` per mapping and spells "merge several" as the sequence form;
+    PyYAML silently accepts a repeat. `<<` is a key, and this loader exists because a
+    repeated key quietly discards a declaration, so a repeated `<<` is a duplicate too --
+    and the sequence form says the same thing without the ambiguity (re-review 3, nit 4)."""
+    from meridian.application.strict_yaml import DuplicateKeyError, load_unique
+
+    two = "a: &a {x: 1}\nb: &b {y: 2}\nuse:\n  <<: *a\n  <<: *b\n"
+    with pytest.raises(DuplicateKeyError) as caught:
+        load_unique(two)
+    assert caught.value.key == "<<"
+    sequence = "a: &a {x: 1}\nb: &b {y: 2}\nuse:\n  <<: [*a, *b]\n"
+    assert load_unique(sequence)["use"] == {"x": 1, "y": 2}
+
+
+@pytest.mark.parametrize("line", ["x: !!int 0x", "x: !!timestamp nope", "x: !!timestamp 5"])
+def test_load_registry_unconstructible_value_is_a_finding(line: str) -> None:
+    """A bad registry is `invalid-registry` (exit 2), never a traceback: `!!timestamp` with
+    a value the constructor's regex rejects raises `AttributeError` (re-review 3, NEW-3)."""
+    _, findings = load_registry(f"sources: []\n{line}\n")
+    assert [f.code for f in findings] == ["invalid-registry"]
+
+
+def test_an_unreadable_source_directory_raises_rather_than_looking_empty(tmp_path: Path) -> None:
+    d = tmp_path / "meridian/docs/decisions"
+    d.mkdir(parents=True)
+    d.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            list(FilesystemRecordSource(tmp_path).discover(source()))
+    finally:
+        d.chmod(0o755)

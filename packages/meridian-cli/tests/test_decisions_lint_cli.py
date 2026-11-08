@@ -18,8 +18,8 @@ from meridian.adapters.cli import main
 REGISTRY = """\
 fleet_root: ..
 sources:
-  - {name: alpha, path: alpha/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: null}
-  - {name: beta, path: beta/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: null}
+  - {name: alpha, path: alpha/docs/decisions, id_pattern: 'DEC-\\d{4}'}
+  - {name: beta, path: beta/docs/decisions, id_pattern: 'DEC-\\d{4}'}
 known_empty: []
 """
 
@@ -53,6 +53,10 @@ def registry_path(fleet: Path) -> Path:
     return fleet / "meridian" / "decisions-registry.yaml"
 
 
+def counts_path(fleet: Path) -> Path:
+    return fleet / "meridian" / "decisions-counts.json"
+
+
 def run(fleet: Path, *flags: str) -> int:
     return main(["decisions", "lint", "--registry", str(registry_path(fleet)), *flags])
 
@@ -80,6 +84,7 @@ def review_only_corpus(fleet: Path) -> None:
         "alpha/docs/decisions/DEC-0003.md",
         record("DEC-0003", extra="supersedes: [DEC-0001]\n"),
     )
+    write(fleet, "beta/docs/decisions/DEC-0001.md", record("DEC-0001"))  # beta is not empty
 
 
 def mixed_corpus(fleet: Path) -> None:
@@ -213,14 +218,7 @@ def test_json_source_is_the_findings_structured_source(
 ) -> None:
     """`source-shrunk` is the finding that sets `source`; it must reach the output."""
     clean_corpus(fleet)
-    text = registry_path(fleet).read_text(encoding="utf-8")
-    registry_path(fleet).write_text(
-        text.replace(
-            "name: alpha, path: alpha/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: null",
-            "name: alpha, path: alpha/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: 5",
-        ),
-        encoding="utf-8",
-    )
+    counts_path(fleet).write_text('{"alpha": 5}\n', encoding="utf-8")
     assert run(fleet, "--json") == 1
     findings = json.loads(capsys.readouterr().out)
     assert [(f["code"], f["source"]) for f in findings] == [("source-shrunk", "alpha")]
@@ -277,38 +275,93 @@ def test_human_findings_without_a_subject_show_their_origin(
 # ------------------------------------------------------------ --update-counts
 
 
-def test_update_counts_after_a_clean_run_writes_exact_counts_and_keeps_the_rest(
+def test_update_counts_after_a_clean_run_writes_the_counts_file_and_leaves_the_registry_alone(
     fleet: Path,
 ) -> None:
-    from meridian.adapters.record_files import load_registry
-
     clean_corpus(fleet)
     registry_path(fleet).write_text(
-        REGISTRY.replace("known_empty: []", "known_empty: [gamma]"), encoding="utf-8"
+        "# why: a comment that must survive\n"
+        + REGISTRY.replace("known_empty: []", "known_empty: [gamma]"),
+        encoding="utf-8",
     )
+    before = registry_path(fleet).read_bytes()
     assert run(fleet, "--update-counts") == 0
-    registry, findings = load_registry(registry_path(fleet).read_text(encoding="utf-8"))
-    assert findings == []
-    assert registry.fleet_root == ".."
-    assert registry.known_empty == ("gamma",)
-    assert [(s.name, s.path, s.id_pattern, s.last_count) for s in registry.sources] == [
-        ("alpha", "alpha/docs/decisions", r"DEC-\d{4}", 2),
-        ("beta", "beta/docs/decisions", r"DEC-\d{4}", 1),
-    ]
-    # And the rewritten registry still lints clean from the same place.
+    assert registry_path(fleet).read_bytes() == before
+    assert json.loads(counts_path(fleet).read_text(encoding="utf-8")) == {"alpha": 2, "beta": 1}
+    # And the counts just written are a floor the same corpus still clears.
     assert run(fleet) == 0
 
 
-def test_update_counts_preserves_a_custom_fleet_root(fleet: Path) -> None:
+def test_counts_file_is_found_beside_a_custom_registry(fleet: Path) -> None:
     clean_corpus(fleet)
     moved = fleet / "meridian" / "sub"
     moved.mkdir()
     custom = moved / "registry.yaml"
     custom.write_text(REGISTRY.replace("fleet_root: ..", "fleet_root: ../.."), encoding="utf-8")
     assert main(["decisions", "lint", "--registry", str(custom), "--update-counts"]) == 0
-    text = custom.read_text(encoding="utf-8")
-    assert text.splitlines()[0] == "fleet_root: ../.."
-    assert "last_count: 2" in text
+    assert json.loads((moved / "decisions-counts.json").read_text(encoding="utf-8")) == {
+        "alpha": 2,
+        "beta": 1,
+    }
+
+
+def test_missing_counts_file_is_a_first_run_and_passes(fleet: Path) -> None:
+    clean_corpus(fleet)
+    assert not counts_path(fleet).exists()
+    assert run(fleet) == 0
+    assert not counts_path(fleet).exists()  # a plain lint never writes
+
+
+def test_a_source_with_no_entry_in_the_counts_file_has_no_floor(fleet: Path) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).write_text('{"alpha": 2}\n', encoding="utf-8")
+    assert run(fleet) == 0
+
+
+@pytest.mark.parametrize(
+    "payload", ["{", "[1]", '{"alpha": "2"}', '{"alpha": -1}', '{"alpha": true}']
+)
+def test_unusable_counts_file_exits_2_not_1(
+    fleet: Path, capsys: pytest.CaptureFixture[str], payload: str
+) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).write_text(payload, encoding="utf-8")
+    assert run(fleet, "--update-counts") == 2
+    assert counts_path(fleet).read_text(encoding="utf-8") == payload
+    assert "invalid-counts" in capsys.readouterr().err
+
+
+def test_deeply_nested_counts_file_exits_2_not_a_traceback(fleet: Path) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).write_text("[" * 10000, encoding="utf-8")
+    assert run(fleet) == 2
+
+
+def test_non_utf8_counts_file_exits_2_with_invalid_counts(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).write_bytes(b"\xff\xfe")
+    assert run(fleet, "--json") == 2
+    assert [f["code"] for f in json.loads(capsys.readouterr().out)] == ["invalid-counts"]
+
+
+def test_directory_in_place_of_the_counts_file_exits_2_with_invalid_counts(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).mkdir()
+    assert run(fleet, "--json") == 2
+    assert [f["code"] for f in json.loads(capsys.readouterr().out)] == ["invalid-counts"]
+
+
+def test_counts_findings_are_grouped_not_unattributed(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).write_text("{", encoding="utf-8")
+    run(fleet)
+    assert "(unattributed)" not in capsys.readouterr().err
 
 
 def test_update_counts_is_refused_when_there_are_error_findings(
@@ -316,20 +369,18 @@ def test_update_counts_is_refused_when_there_are_error_findings(
 ) -> None:
     clean_corpus(fleet)
     write(fleet, "alpha/docs/decisions/DEC-0003.md", "no front matter\n")
-    before = registry_path(fleet).read_bytes()
     assert run(fleet, "--update-counts") == 1
-    assert registry_path(fleet).read_bytes() == before
-    assert "not updating last_count" in capsys.readouterr().err
+    assert not counts_path(fleet).exists()
+    assert "not updating counts" in capsys.readouterr().err
 
 
 def test_update_counts_is_refused_when_there_are_only_review_findings(
     fleet: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     review_only_corpus(fleet)
-    before = registry_path(fleet).read_bytes()
     assert run(fleet, "--update-counts") == 1
-    assert registry_path(fleet).read_bytes() == before
-    assert "not updating last_count" in capsys.readouterr().err
+    assert not counts_path(fleet).exists()
+    assert "not updating counts" in capsys.readouterr().err
 
 
 def test_update_counts_never_writes_over_a_registry_that_failed_to_load(
@@ -347,16 +398,17 @@ def test_update_counts_keeps_stdout_pure_json_when_combined_with_json(
     clean_corpus(fleet)
     assert run(fleet, "--json", "--update-counts") == 0
     assert json.loads(capsys.readouterr().out) == []
-    assert "last_count: 2" in registry_path(fleet).read_text(encoding="utf-8")
+    assert json.loads(counts_path(fleet).read_text(encoding="utf-8")) == {"alpha": 2, "beta": 1}
 
 
-def test_a_failed_registry_write_exits_2(fleet: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_failed_counts_write_exits_2(fleet: Path, capsys: pytest.CaptureFixture[str]) -> None:
     clean_corpus(fleet)
-    registry_path(fleet).chmod(0o444)
+    counts_path(fleet).write_text('{"alpha": 0, "beta": 0}\n', encoding="utf-8")
+    counts_path(fleet).chmod(0o444)
     try:
         assert run(fleet, "--update-counts") == 2
     finally:
-        registry_path(fleet).chmod(0o644)
+        counts_path(fleet).chmod(0o644)
     assert "could not write" in capsys.readouterr().err
 
 
@@ -376,7 +428,7 @@ def test_non_utf8_registry_exits_2_not_a_traceback(
 
 
 @pytest.mark.parametrize("corpus", [clean_corpus, review_only_corpus, mixed_corpus])
-def test_registry_is_untouched_without_update_counts(
+def test_nothing_is_written_without_update_counts(
     fleet: Path, corpus: Callable[[Path], None]
 ) -> None:
     corpus(fleet)
@@ -384,6 +436,7 @@ def test_registry_is_untouched_without_update_counts(
     run(fleet)
     run(fleet, "--json")
     assert registry_path(fleet).read_bytes() == before
+    assert not counts_path(fleet).exists()
 
 
 def test_human_output_keeps_report_order_within_one_source(
@@ -417,16 +470,116 @@ def test_human_output_groups_a_finding_by_its_structured_source(
 ) -> None:
     """`source-shrunk` has no subject; only its `source` can put it under `alpha`."""
     clean_corpus(fleet)
-    text = registry_path(fleet).read_text(encoding="utf-8")
-    registry_path(fleet).write_text(
-        text.replace(
-            "name: alpha, path: alpha/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: null",
-            "name: alpha, path: alpha/docs/decisions, id_pattern: 'DEC-\\d{4}', last_count: 5",
-        ),
-        encoding="utf-8",
-    )
+    counts_path(fleet).write_text('{"alpha": 5}\n', encoding="utf-8")
     assert run(fleet) == 1
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "alpha"
     assert len(lines) == 2
     assert lines[1].startswith("  error source-shrunk alpha/docs/decisions — ")
+
+
+# ------------------------------------------------- could not run: exit 2, never 1
+
+
+def test_unreadable_record_file_exits_2_not_1(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    target = fleet / "alpha/docs/decisions/DEC-0001.md"
+    target.chmod(0)
+    try:
+        assert run(fleet) == 2
+    finally:
+        target.chmod(0o644)
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_unreadable_sibling_directory_exits_2_not_1(fleet: Path) -> None:
+    clean_corpus(fleet)
+    locked = fleet / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        assert run(fleet) == 2
+    finally:
+        locked.chmod(0o755)
+
+
+def test_deeply_nested_yaml_in_a_record_exits_2_not_1(fleet: Path) -> None:
+    clean_corpus(fleet)
+    nested = "---\nid: DEC-0009\nx: " + "[" * 10000 + "\n---\n"
+    write(fleet, "alpha/docs/decisions/DEC-0009.md", nested)
+    assert run(fleet) == 2
+
+
+def test_fleet_root_whose_sibling_walk_fails_exits_2_not_1(fleet: Path) -> None:
+    registry_path(fleet).write_text(
+        REGISTRY.replace("fleet_root: ..", "fleet_root: /"), encoding="utf-8"
+    )
+    assert run(fleet) == 2
+
+
+def test_a_record_with_a_repeated_key_is_findings_exit_1(fleet: Path) -> None:
+    clean_corpus(fleet)
+    write(
+        fleet,
+        "alpha/docs/decisions/DEC-0002.md",
+        record("DEC-0002", extra="cites: []\ncites: []\n"),
+    )
+    assert run(fleet) == 1
+
+
+def test_an_overlong_fleet_root_exits_2_through_the_resolve_wrap(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ENAMETOOLONG is raised by resolving fleet_root itself, before any walk happens."""
+    registry_path(fleet).write_text(
+        REGISTRY.replace("fleet_root: ..", "fleet_root: " + "a" * 5000), encoding="utf-8"
+    )
+    assert run(fleet) == 2
+    assert "cannot resolve fleet_root" in capsys.readouterr().err
+
+
+def test_an_unreadable_source_directory_exits_2_not_empty_source(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    locked = fleet / "alpha/docs/decisions"
+    locked.chmod(0)
+    try:
+        assert run(fleet) == 2
+    finally:
+        locked.chmod(0o755)
+    err = capsys.readouterr().err
+    assert "alpha/docs/decisions" in err and "Permission" in err
+
+
+def test_a_malformed_date_is_one_finding_exit_1_and_the_rest_is_checked(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    write(
+        fleet,
+        "alpha/docs/decisions/DEC-0002.md",
+        record("DEC-0002").replace("date: 2026-01-01", "date: 2026-13-01"),
+    )
+    write(fleet, "beta/docs/decisions/DEC-0001.md", "no front matter here\n")
+    assert run(fleet, "--json") == 1
+    found = json.loads(capsys.readouterr().out)
+    assert sorted(f["code"] for f in found) == ["invalid-yaml", "no-front-matter"]
+
+
+def test_a_bug_in_a_check_is_not_laundered_into_exit_2(
+    fleet: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exit 2 means could-not-run. An unexpected exception is a bug in this tool and must
+    look like one; widening the CLI's except clause to Exception would hide it."""
+    from meridian.application import decision_lint
+
+    def boom(corpus: object) -> list[object]:
+        raise RuntimeError("injected")
+
+    clean_corpus(fleet)
+    monkeypatch.setattr(decision_lint, "ALL_GRAPH_CHECKS", (boom,))
+    with pytest.raises(RuntimeError, match="injected"):
+        run(fleet)

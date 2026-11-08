@@ -9,8 +9,8 @@ from meridian.domain.registry import (
 )
 
 
-def src(name: str = "meridian", last_count: int | None = None) -> Source:
-    return Source(name, f"{name}/docs/decisions", r"DEC-\d{4}", last_count)
+def src(name: str = "meridian") -> Source:
+    return Source(name, f"{name}/docs/decisions", r"DEC-\d{4}")
 
 
 def reg(*names: str, known_empty: tuple[str, ...] = ()) -> Registry:
@@ -22,23 +22,23 @@ def codes(findings: list[Finding]) -> list[str]:
 
 
 def test_count_floor_first_run_passes() -> None:
-    assert check_count_floor(src(last_count=None), 0) == []
+    assert check_count_floor(src(), 0, None) == []
 
 
 def test_count_floor_equal_passes() -> None:
-    assert check_count_floor(src(last_count=9), 9) == []
+    assert check_count_floor(src(), 9, 9) == []
 
 
 def test_count_floor_growth_passes() -> None:
-    assert check_count_floor(src(last_count=9), 10) == []
+    assert check_count_floor(src(), 10, 9) == []
 
 
 def test_count_floor_zero_floor_passes() -> None:
-    assert check_count_floor(src(last_count=0), 0) == []
+    assert check_count_floor(src(), 0, 0) == []
 
 
 def test_count_floor_shrink_names_both_numbers() -> None:
-    (f,) = check_count_floor(src(last_count=9), 7)
+    (f,) = check_count_floor(src(), 7, 9)
     assert (f.code, f.severity, f.subject) == ("source-shrunk", "error", None)
     assert f.origin == "meridian/docs/decisions"
     assert "meridian" in f.message
@@ -47,7 +47,7 @@ def test_count_floor_shrink_names_both_numbers() -> None:
 
 
 def test_count_floor_one_fewer_fails() -> None:
-    assert codes(check_count_floor(src(last_count=9), 8)) == ["source-shrunk"]
+    assert codes(check_count_floor(src(), 8, 9)) == ["source-shrunk"]
 
 
 def test_unregistered_sibling_detected() -> None:
@@ -76,6 +76,16 @@ def test_known_empty_repo_that_acquires_decisions_is_detected() -> None:
     assert "known_empty" in f.message
 
 
+def test_unregistered_source_carries_its_source_so_it_is_not_unattributed() -> None:
+    (f,) = check_unregistered_siblings(reg("meridian"), ["newrepo"])
+    assert f.source == "newrepo"
+
+
+def test_known_empty_message_does_not_double_the_conjunction() -> None:
+    (f,) = check_unregistered_siblings(reg("meridian", known_empty=("sextant",)), ["sextant"])
+    assert f.message.count(" but ") == 1
+
+
 def test_plain_unregistered_message_does_not_mention_known_empty() -> None:
     (f,) = check_unregistered_siblings(reg("meridian"), ["newrepo"])
     assert "known_empty" not in f.message
@@ -92,7 +102,7 @@ def test_nothing_seen_is_clean() -> None:
 
 
 def test_sibling_matches_on_path_first_segment_not_source_name() -> None:
-    registry = Registry("..", (Source("sextant-docs", "sextant/docs/adr", r"\d{4}", None),), ())
+    registry = Registry("..", (Source("sextant-docs", "sextant/docs/adr", r"\d{4}"),), ())
     assert check_unregistered_siblings(registry, ["sextant"]) == []
     assert codes(check_unregistered_siblings(registry, ["sextant-docs"])) == ["unregistered-source"]
 
@@ -108,5 +118,5 @@ def test_name_both_registered_and_known_empty_is_treated_as_registered() -> None
 
 
 def test_count_floor_finding_carries_its_source_name() -> None:
-    (f,) = check_count_floor(Source("label", "dir/docs/decisions", r"\d", 3), 1)
+    (f,) = check_count_floor(Source("label", "dir/docs/decisions", r"\d"), 1, 3)
     assert f.source == "label"

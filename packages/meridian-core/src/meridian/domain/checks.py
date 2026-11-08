@@ -16,7 +16,8 @@ the output does not depend on traversal incidentals. `ALL_GRAPH_CHECKS` fixes th
 the checks themselves run in.
 
 Finding codes: `asymmetric-supersession`, `status-inconsistent`, `supersession-cycle`,
-`stale-citation`, `partially-superseded-citation`.
+`stale-citation`, `partially-superseded-citation`, `replacement-predates-target`,
+`supersession-chain-too-deep`.
 """
 
 from collections.abc import Callable
@@ -130,6 +131,11 @@ def check_status_consistency(corpus: Corpus) -> list[Finding]:
     return sorted(findings, key=lambda f: _key(f.subject) if f.subject else "")
 
 
+# `_heads` recurses once per link; keep well inside Python's recursion limit. Hand-authored
+# chains are a handful long, so this is a guard against a runaway, not a working limit.
+_MAX_CHAIN_DEPTH = 400
+
+
 def _find_cycles(corpus: Corpus) -> list[tuple[str, ...]]:
     """Every distinct cycle over `supersedes`, as keys rotated to start at the smallest.
 
@@ -206,6 +212,12 @@ def _heads(corpus: Corpus, target: DecisionRecord) -> tuple[GlobalId, ...] | Non
     on_path: set[str] = {_key(target.id)}
 
     def walk(record: DecisionRecord) -> bool:
+        # `>=`, not `>`: `on_path` holds the records walked *so far*, and the record this
+        # frame is about to read a head through is one deeper. Stopping here means the walk
+        # gives up on exactly the chains check_chain_depth reports, so the finding's claim
+        # that staleness through them is not checked is true (re-review 3, nit 1).
+        if len(on_path) >= _MAX_CHAIN_DEPTH:
+            return False  # reported by check_chain_depth; treated like a cycle by callers
         for gid in record.superseded_by:
             nxt = corpus.get(gid)
             key = _key(gid)
@@ -395,10 +407,139 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
     return [f for _, f in sorted(findings, key=lambda pair: pair[0])]
 
 
+def _reaches(corpus: Corpus, start: str, goal: str) -> bool:
+    """Whether `goal` is reachable from `start` along whole `supersedes` edges."""
+    seen: set[str] = set()
+    todo = [start]
+    while todo:
+        key = todo.pop()
+        if key == goal:
+            return True
+        if key in seen or key not in corpus.records:
+            continue
+        seen.add(key)
+        todo.extend(_successors(corpus, key))
+    return False
+
+
+def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
+    """A replacement must not be dated before the record it replaces.
+
+    Binnacle ADR 0002 defines replacement as "a later decision" taking a different
+    position, and the date rule keys the whole staleness requirement off the replacer's
+    date, so one mistyped date on a replacer would silently retire every finding it should
+    raise. The predicate is `replacer.date < target.date`; **same-day is allowed**, because
+    two records of one day can genuinely stand in replacement order and front matter has no
+    finer timestamp to order them by. A same-day typo therefore escapes: a narrow residue
+    accepted over false positives on legitimate sequences. Applies to whole and partial
+    replacement alike -- only the cycle exemption below is whole-only. One finding per
+    (replacer, target), sorted by that pair; targets absent from the corpus are skipped
+    (`resolve_references` reports them).
+
+    Finding codes: `replacement-predates-target`.
+    """
+    findings: list[tuple[tuple[str, str], Finding]] = []
+    for record in corpus.records.values():
+        # A cycle has a backwards edge under every date assignment, so no date can clear
+        # it. check_no_supersession_cycles owns it; reporting it here as well would be a
+        # double report with a remedy that does not exist. Exempt an edge only when that
+        # check will report the cycle the edge closes, and it walks *whole* `supersedes`
+        # only -- so a partial edge is never exempted, however its target reaches back.
+        # Widening `_reaches` instead would exempt a legitimate mutual partial pair.
+        targets = {
+            _key(gid): gid
+            for gid in (*record.supersedes, *(c.target for c in record.supersedes_partial))
+        }
+        whole = {_key(gid) for gid in record.supersedes}
+        for key in sorted(targets):
+            target = corpus.get(targets[key])
+            if target is None or record.date >= target.date:
+                continue
+            if key in whole and _reaches(corpus, key, _key(record.id)):
+                continue  # the replacement closes a supersession cycle
+            findings.append(
+                (
+                    (_key(record.id), key),
+                    Finding(
+                        "replacement-predates-target",
+                        "error",
+                        record.id,
+                        f"{record.id} (dated {record.date.isoformat()}) replaces {target.id} "
+                        f"(dated {target.date.isoformat()}), but a replacement cannot predate "
+                        "what it replaces; one of the two dates is wrong",
+                        record.origin,
+                    ),
+                )
+            )
+    return [f for _, f in sorted(findings, key=lambda pair: pair[0])]
+
+
+def check_chain_depth(corpus: Corpus) -> list[Finding]:
+    """A supersession chain longer than `_MAX_CHAIN_DEPTH` is reported, not walked.
+
+    Computed iteratively over `superseded_by`. A chain running into a cycle is ignored,
+    because its depth is an artefact of where the walk cut the cycle and no date or length
+    can clear it. The cycle is always reported by something else -- mirrored, by
+    `check_no_supersession_cycles`; unmirrored or partially mirrored, by
+    `check_supersession_symmetry` -- so ignoring it here defers the depth finding rather
+    than losing it: fix the cycle and a genuinely over-deep chain is reported on the next
+    run. One finding for the deepest remaining chain, subject its first record, naming the
+    depth. The threshold is shared with `_heads`, which stops walking exactly the chains
+    reported here, so the finding's "not checked" is true *of that chain* -- a record
+    citing into it from elsewhere is still checked, and may produce `stale-citation`
+    alongside this finding.
+
+    Finding codes: `supersession-chain-too-deep`.
+    """
+    depth: dict[str, int] = {}
+    cyclic: set[str] = set()  # chains running into a cycle; owned by the cycle check
+    for root in sorted(corpus.records):
+        if root in depth:
+            continue
+        on_stack = {root}
+        stack = [(root, iter(sorted(str(g) for g in corpus.records[root].superseded_by)))]
+        while stack:
+            key, children = stack[-1]
+            child = next(children, None)
+            if child is None:
+                stack.pop()
+                on_stack.discard(key)
+                reachable = [c for c in map(str, corpus.records[key].superseded_by) if c in depth]
+                depth[key] = 1 + max((depth[c] for c in reachable), default=0)
+                if any(c in cyclic for c in reachable):
+                    cyclic.add(key)  # the taint reaches every record whose chain enters it
+            elif child in on_stack:
+                cyclic.add(key)  # a back edge: the depth here is an artefact of the cut
+            elif child in corpus.records and child not in depth:
+                on_stack.add(child)
+                stack.append(
+                    (child, iter(sorted(str(g) for g in corpus.records[child].superseded_by)))
+                )
+    walkable = {k: d for k, d in depth.items() if k not in cyclic}
+    deepest = max(walkable.values(), default=0)
+    if deepest <= _MAX_CHAIN_DEPTH:
+        return []
+    key = min(k for k, d in walkable.items() if d == deepest)
+    record = corpus.records[key]
+    return [
+        Finding(
+            "supersession-chain-too-deep",
+            "error",
+            record.id,
+            f"supersession chain from {record.id} is {deepest} records deep, over the limit "
+            f"of {_MAX_CHAIN_DEPTH}; the chain cannot be walked, so staleness through it is "
+            "not checked",
+            record.origin,
+        )
+    ]
+
+
 ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...] = (
     check_supersession_symmetry,
     check_status_consistency,
     check_no_supersession_cycles,
     check_stale_citations,
     check_partially_superseded_citations,
+    check_replacement_ordering,
+    check_chain_depth,
 )

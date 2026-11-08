@@ -9,8 +9,10 @@ import pytest
 
 from meridian.domain.checks import (
     ALL_GRAPH_CHECKS,
+    check_chain_depth,
     check_no_supersession_cycles,
     check_partially_superseded_citations,
+    check_replacement_ordering,
     check_stale_citations,
     check_status_consistency,
     check_supersession_symmetry,
@@ -487,6 +489,8 @@ def test_all_graph_checks_order_is_fixed() -> None:
         check_no_supersession_cycles,
         check_stale_citations,
         check_partially_superseded_citations,
+        check_replacement_ordering,
+        check_chain_depth,
     )
 
 
@@ -1102,6 +1106,8 @@ def test_unacknowledged_partial_replacement_is_found_only_by_the_partial_check()
         "check_no_supersession_cycles": [],
         "check_stale_citations": [],
         "check_partially_superseded_citations": ["partially-superseded-citation"],
+        "check_replacement_ordering": [],
+        "check_chain_depth": [],
     }
 
 
@@ -1314,10 +1320,294 @@ def test_partial_citation_also_fires_for_proposed_and_withdrawn_targets(status: 
     assert codes(check_partially_superseded_citations(corpus)) == ["partially-superseded-citation"]
 
 
-def test_a_mutual_partial_pair_is_coherent_and_raises_nothing() -> None:
+def test_a_same_day_mutual_partial_pair_is_coherent_and_raises_nothing() -> None:
     corpus = corpus_of(
         rec("DEC-0001", partial=(("DEC-0002", "its threshold"),)),
         rec("DEC-0002", partial=(("DEC-0001", "its framing"),)),
     )
     for check in ALL_GRAPH_CHECKS:
         assert check(corpus) == [], check.__name__
+
+
+# --- stale-citation only owns *superseded* targets ---------------------------------------
+
+
+def test_stale_citation_ignores_a_target_that_is_not_superseded_even_with_a_chain() -> None:
+    """An accepted target with a (status-inconsistent) superseded_by chain belongs to
+    check_status_consistency; reporting it as stale as well would double-report it."""
+    corpus = corpus_of(
+        rec("DEC-0001", superseded_by=("DEC-0003",)),
+        rec("DEC-0003", supersedes=("DEC-0001",)),
+        rec("DEC-0009", cites=(("DEC-0001", None),)),
+    )
+    assert check_stale_citations(corpus) == []
+
+
+# --- replacement ordering ----------------------------------------------------------------
+
+T_EARLY, T_MID, T_LATE = date(2026, 1, 1), date(2026, 6, 1), date(2026, 11, 7)
+
+
+def test_a_whole_replacement_dated_before_its_target_is_an_error() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0003",), on=T_LATE),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=T_EARLY),
+    )
+    (f,) = check_replacement_ordering(corpus)
+    assert (f.code, f.severity, str(f.subject)) == (
+        "replacement-predates-target",
+        "error",
+        "meridian:DEC-0003",
+    )
+    for needle in ("meridian:DEC-0003", "meridian:DEC-0001", "2026-01-01", "2026-11-07"):
+        assert needle in f.message
+
+
+def test_a_partial_replacement_dated_before_its_target_is_an_error() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", on=T_LATE),
+        rec("DEC-0003", partial=(("DEC-0001", PROJECTION),), on=T_EARLY),
+    )
+    assert codes(check_replacement_ordering(corpus)) == ["replacement-predates-target"]
+
+
+def test_a_same_day_replacement_is_allowed() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0003",), on=T_MID),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=T_MID),
+    )
+    assert check_replacement_ordering(corpus) == []
+
+
+def test_a_later_replacement_is_allowed() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0003",), on=T_EARLY),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=T_LATE),
+    )
+    assert check_replacement_ordering(corpus) == []
+
+
+def test_one_day_before_is_flagged() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0003",), on=date(2026, 6, 2)),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=date(2026, 6, 1)),
+    )
+    assert codes(check_replacement_ordering(corpus)) == ["replacement-predates-target"]
+
+
+def test_a_target_both_whole_and_partial_is_reported_once() -> None:
+    corpus = build_corpus(
+        [
+            rec("DEC-0001", on=T_LATE),
+            rec(
+                "DEC-0003",
+                supersedes=("DEC-0001",),
+                partial=(("DEC-0001", PROJECTION),),
+                on=T_EARLY,
+            ),
+        ]
+    )[0]
+    assert codes(check_replacement_ordering(corpus)) == ["replacement-predates-target"]
+
+
+def test_a_target_absent_from_the_corpus_is_skipped() -> None:
+    corpus = corpus_of(rec("DEC-0003", supersedes=("DEC-0001",), on=T_EARLY))
+    assert check_replacement_ordering(corpus) == []
+
+
+def test_ordering_findings_are_sorted_by_replacer_then_target() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", on=T_LATE),
+        rec("DEC-0002", on=T_LATE),
+        rec("DEC-0009", supersedes=("DEC-0002", "DEC-0001"), on=T_EARLY),
+        rec("DEC-0005", supersedes=("DEC-0001",), on=T_EARLY),
+    )
+    found = check_replacement_ordering(corpus)
+    assert [str(f.subject) for f in found] == [
+        "meridian:DEC-0005",
+        "meridian:DEC-0009",
+        "meridian:DEC-0009",
+    ]
+    assert "DEC-0001" in found[1].message and "DEC-0002" in found[2].message
+
+
+def test_a_mutual_partial_pair_on_different_days_reports_the_earlier_half() -> None:
+    """The real rule, stated with explicit dates: each half partially replaces the other,
+    so the one dated earlier predates its target. Only a same-day pair is clean."""
+    corpus = corpus_of(
+        rec("DEC-0001", partial=(("DEC-0002", "its threshold"),), on=T_EARLY),
+        rec("DEC-0002", partial=(("DEC-0001", "its framing"),), on=T_LATE),
+    )
+    (f,) = check_replacement_ordering(corpus)
+    assert str(f.subject) == "meridian:DEC-0001"
+
+
+CYCLE_DATES = (T_EARLY, T_MID, T_LATE)
+
+
+def cycle_corpus(*dates: date) -> Corpus:
+    a, b, c = dates
+    return corpus_of(
+        rec(
+            "DEC-0001",
+            status=Status.SUPERSEDED,
+            supersedes=("DEC-0003",),
+            superseded_by=("DEC-0002",),
+            on=a,
+        ),
+        rec(
+            "DEC-0002",
+            status=Status.SUPERSEDED,
+            supersedes=("DEC-0001",),
+            superseded_by=("DEC-0003",),
+            on=b,
+        ),
+        rec(
+            "DEC-0003",
+            status=Status.SUPERSEDED,
+            supersedes=("DEC-0002",),
+            superseded_by=("DEC-0001",),
+            on=c,
+        ),
+    )
+
+
+@pytest.mark.parametrize("dates", [CYCLE_DATES, CYCLE_DATES[::-1], (T_MID, T_LATE, T_EARLY)])
+def test_a_supersession_cycle_is_left_to_the_cycle_check_whatever_its_dates(
+    dates: tuple[date, ...],
+) -> None:
+    """A cycle has a backwards edge under every ordering, so no date can clear it."""
+    corpus = cycle_corpus(*dates)
+    assert codes(check_no_supersession_cycles(corpus)) == ["supersession-cycle"]
+    assert check_replacement_ordering(corpus) == []
+
+
+def test_a_non_cycle_edge_off_a_cycle_is_still_checked() -> None:
+    """B replaces A (outside the cycle) but predates it; the cycle exemption is per edge."""
+    corpus = corpus_of(
+        rec("DEC-0001", on=T_LATE),
+        rec(
+            "DEC-0002", supersedes=("DEC-0003", "DEC-0001"), superseded_by=("DEC-0003",), on=T_EARLY
+        ),
+        rec("DEC-0003", supersedes=("DEC-0002",), superseded_by=("DEC-0002",), on=T_MID),
+    )
+    found = check_replacement_ordering(corpus)
+    assert [(str(f.subject), "DEC-0001" in f.message) for f in found] == [
+        ("meridian:DEC-0002", True)
+    ]
+
+
+def test_a_backwards_partial_edge_whose_target_wholly_supersedes_it_is_still_reported() -> None:
+    """The exemption holds only for the edges the cycle check can report, and that check
+    walks whole `supersedes`. DEC-0003 wholly supersedes DEC-0001, so DEC-0001's *partial*
+    claim on DEC-0003 closes no reportable cycle: were it exempted, a replacement recorded
+    two months backwards on the wrong record would leave the corpus reading clean."""
+    corpus = corpus_of(
+        rec("DEC-0003", supersedes=("DEC-0001",), on=T_LATE),
+        rec(
+            "DEC-0001",
+            status=Status.SUPERSEDED,
+            superseded_by=("DEC-0003",),
+            partial=(("DEC-0003", PROJECTION),),
+            on=T_EARLY,
+        ),
+    )
+    assert check_no_supersession_cycles(corpus) == []
+    (f,) = check_replacement_ordering(corpus)
+    assert (f.code, str(f.subject)) == ("replacement-predates-target", "meridian:DEC-0001")
+
+
+# --- chain depth ---------------------------------------------------------------------------
+
+
+def chain(n: int) -> Corpus:
+    """DEC-1 superseded by DEC-2 ... by DEC-n, newest last, plus a record citing DEC-1.
+
+    The citing record is load-bearing, not scenery: `_heads` is reached only from the two
+    citation checks, both of which iterate citations, so a chain nobody cites never enters
+    the walk and leaves its depth guard unexercised (re-review 3, NEW-2).
+    """
+    records = [rec("DEC-CITER", cites=(("DEC-1", None),))]
+    for i in range(1, n + 1):
+        records.append(
+            rec(
+                f"DEC-{i}",
+                status=Status.SUPERSEDED if i < n else Status.ACCEPTED,
+                supersedes=(f"DEC-{i - 1}",) if i > 1 else (),
+                superseded_by=(f"DEC-{i + 1}",) if i < n else (),
+            )
+        )
+    return corpus_of(*records)
+
+
+def test_a_runaway_chain_is_a_finding_naming_the_depth_not_a_recursion_error() -> None:
+    corpus = chain(1500)
+    [f] = check_chain_depth(corpus)
+    assert (f.code, f.severity, "1500" in f.message) == (
+        "supersession-chain-too-deep",
+        "error",
+        True,
+    )
+    # DEC-CITER's citation sends `check_stale_citations` into the chain: the guard must stop
+    # the walk and silence the check, rather than recursing to a RecursionError.
+    assert check_stale_citations(corpus) == []
+    # and no check that walks heads leaves the interpreter's limit
+    for check in ALL_GRAPH_CHECKS:
+        check(corpus)
+
+
+def test_a_long_but_reasonable_chain_is_clean() -> None:
+    corpus = chain(300)
+    assert check_chain_depth(corpus) == []
+    # the walk really runs on a chain this long -- otherwise the runaway test proves nothing
+    assert codes(check_stale_citations(corpus)) == ["stale-citation"]
+
+
+def test_a_chain_at_the_limit_is_walked_and_not_reported() -> None:
+    """400 == `_MAX_CHAIN_DEPTH`, written out so lowering the limit turns this red."""
+    corpus = chain(400)
+    assert check_chain_depth(corpus) == []
+    assert codes(check_stale_citations(corpus)) == ["stale-citation"]
+
+
+def test_a_chain_one_over_the_limit_is_reported_and_not_walked() -> None:
+    """The finding says the chain "cannot be walked, so staleness through it is not
+    checked". At 401 the two thresholds disagreed, so it was reported *and* walked, with
+    `stale-citation` alongside (re-review 3, nit 1)."""
+    corpus = chain(401)
+    assert codes(check_chain_depth(corpus)) == ["supersession-chain-too-deep"]
+    assert check_stale_citations(corpus) == []
+
+
+def test_a_cycle_longer_than_the_limit_is_left_to_the_cycle_check() -> None:
+    """A cycle's depth is an artefact of where the walk cut it, and no length or date can
+    clear it, so reporting it here too would be the double report the standing rule
+    forbids -- and `check_chain_depth`'s own docstring says cycles are reported elsewhere.
+
+    402 members, not 401: at exactly 401 an off-by-one in the taint set leaves the suite
+    green, because the cycle is reported either way. Two over the limit is the shortest
+    length that tells a correct taint from one that is one member short (re-review 4,
+    R4)."""
+    members = [
+        rec(
+            f"DEC-{i}",
+            status=Status.SUPERSEDED,
+            supersedes=(f"DEC-{(i - 2) % 402 + 1}",),
+            superseded_by=(f"DEC-{i % 402 + 1}",),
+        )
+        for i in range(1, 403)
+    ]
+    corpus = corpus_of(*members)
+    assert codes(check_no_supersession_cycles(corpus)) == ["supersession-cycle"]
+    assert check_chain_depth(corpus) == []
+
+
+def test_a_deep_chain_beside_a_cycle_is_still_reported() -> None:
+    """Deferring to the cycle check must not silence an unrelated runaway chain."""
+    cyclic = (
+        rec("CY-1", status=Status.SUPERSEDED, supersedes=("CY-2",), superseded_by=("CY-2",)),
+        rec("CY-2", status=Status.SUPERSEDED, supersedes=("CY-1",), superseded_by=("CY-1",)),
+    )
+    corpus = corpus_of(*cyclic, *chain(500).records.values())
+    assert codes(check_no_supersession_cycles(corpus)) == ["supersession-cycle"]
+    assert codes(check_chain_depth(corpus)) == ["supersession-chain-too-deep"]

@@ -4,7 +4,7 @@
 > (recommended) or superpowers:executing-plans to implement this plan task-by-task.
 > Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `meridian decisions lint` validates the fleet's 17 decision records as one
+**Goal:** `meridian decisions lint` validates the fleet's 20 decision records as one
 addressable corpus, resolving cross-repository references through a registry, and reports
 that `portolan:0002` cites `meridian:DEC-0001` which `meridian:DEC-0003` superseded.
 
@@ -25,7 +25,7 @@ the registry and its exit triggers, cross-repository id form, post-ingestion aut
 - **Layering** (ARCHITECTURE §3, enforced by import-linter): `adapters → application →
   domain`. `domain` imports no YAML, no filesystem, no pydantic-settings — pure types and
   pure functions. Reading files and parsing YAML are adapter concerns.
-- **The corpus is 17 records**, not 28: meridian 9, portolan 4, tradewind 3, binnacle 1;
+- **The corpus is 20 records** (17 when planned; portolan grew to 6 and binnacle to 2), not 28: meridian 9, portolan 6, tradewind 3, binnacle 2;
   sextant and waypoint have none of their own. Sextant's 14 ADRs live under `examples/`
   and belong to repositories it *analyses* — they MUST NOT enter the corpus.
 - **Global id form** is `<source>:<local-id>` (DEC-0008). A bare reference resolves within
@@ -367,7 +367,7 @@ Commit `feat(decisions): whole and partial replacement`.
 ### Task 6b/6c (INSERTED): whole and partial replacement, and the date rule
 
 Inserted after Task 6 because surveying the real records showed **every** replacement
-relationship among the fleet's 17 decisions is partial and none is whole, so the migration
+relationship among the fleet's 20 decisions is partial and none is whole, so the migration
 could not have recorded any of them truthfully. Canonical definition: binnacle
 `ADR 0002`, widened to all node kinds by portolan `FLEET-0001`.
 
@@ -393,11 +393,11 @@ could not have recorded any of them truthfully. Canonical definition: binnacle
 
 ---
 
-### Task 7: Migrate the 17 real records and prove the finding
+### Task 7: Migrate the 20 real records and prove the finding
 
 **Files:**
 - Create: `decisions-registry.yaml` (fleet root is `..` from meridian)
-- Modify: front matter of all 17 records across four repositories
+- Modify: front matter of all 20 records across four repositories
 
 **This is the acceptance task.** Each repository's records are migrated in that
 repository, on its own branch and PR, because no repository takes direct pushes to main.
@@ -428,7 +428,7 @@ repository, on its own branch and PR, because no repository takes direct pushes 
 ### Task 8: Wire it into the local gate and document it
 
 **Files:**
-- Modify: `scripts/check.sh`, `docs/PROJECT.md`, `CHANGELOG.md`, `README.md`
+- Modify: `scripts/check.sh`, `docs/PROJECT.md`, `CHANGELOG.md`
 - Create: `docs/RUNBOOK.md` (GUIDELINES §5 names it; this is its first entry)
 
 - [ ] **Step 1:** add the lint's **unit tests** to `check.sh` (they already run via pytest).
