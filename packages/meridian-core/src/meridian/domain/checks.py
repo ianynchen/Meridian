@@ -16,8 +16,8 @@ the output does not depend on traversal incidentals. `ALL_GRAPH_CHECKS` fixes th
 the checks themselves run in.
 
 Finding codes: `asymmetric-supersession`, `status-inconsistent`, `supersession-cycle`,
-`stale-citation`, `partially-superseded-citation`, `replacement-predates-target`,
-`supersession-chain-too-deep`.
+`stale-citation`, `partially-superseded-citation`, `mutual-partial-replacement`,
+`replacement-predates-target`, `supersession-chain-too-deep`.
 """
 
 from collections.abc import Callable
@@ -348,8 +348,12 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
     and `withdrawn` targets, intentionally: a partial replacement means a ruling in them
     may be gone whatever their lifecycle state.
 
-    A record partially replacing itself is refused at validation; a mutual partial pair is
-    allowed. Targets with status `superseded` are skipped -- `check_stale_citations` owns them and
+    A record partially replacing itself is refused at validation; a *mutual* partial pair
+    (A replaces part of B and B part of A) is refused by
+    `check_no_mutual_partial_replacement`, because replacement needs a ruling that was in
+    force first and neither half of such a pair ever was (binnacle ADR 0002) -- so there is
+    no acknowledgement to require between them. Targets with status `superseded` are
+    skipped -- `check_stale_citations` owns them and
     their partial claims are subsumed. The message names each uncovered replacer with its
     part. One finding per (citer, target). Sorted by (citing record, cited target).
     """
@@ -407,6 +411,86 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
     return [f for _, f in sorted(findings, key=lambda pair: pair[0])]
 
 
+def _replaces_part_of(corpus: Corpus, replacer: str, target: str) -> bool:
+    """Whether the record keyed `replacer` declares a partial replacement of `target`."""
+    record = corpus.records.get(replacer)
+    return record is not None and any(
+        _key(claim.target) == target for claim in record.supersedes_partial
+    )
+
+
+def _is_mutual_partial(corpus: Corpus, a: str, b: str) -> bool:
+    """Whether `a` and `b` are two *distinct* records each declaring a partial replacement
+    of the other.
+
+    Exactly that reciprocal condition on exactly that pair. Deliberately not a
+    reachability walk and not "either record is half of some mutual pair elsewhere":
+    `check_replacement_ordering` defers to `check_no_mutual_partial_replacement` on this
+    predicate, and a guard broader than the thing it defers to deletes real findings
+    (re-review 3, NEW-1). A record partially replacing *itself* never reaches here --
+    `validate_front_matter` refuses it as `invalid-reference` -- and is excluded anyway.
+    """
+    return a != b and _replaces_part_of(corpus, a, b) and _replaces_part_of(corpus, b, a)
+
+
+def _parts_of(record: DecisionRecord, target: GlobalId) -> str:
+    """The parts `record` claims to replace in `target`, sorted, for a message."""
+    return ", ".join(sorted(c.part for c in record.supersedes_partial if c.target == target))
+
+
+def check_no_mutual_partial_replacement(corpus: Corpus) -> list[Finding]:
+    """Two records must not each declare a partial replacement of the other.
+
+    Replacement is defined over primitives (binnacle ADR 0002): it takes a ruling that
+    **was in force** and a later decision taking a different position on the question that
+    ruling answered. For two records that each replace part of the other, neither was ever
+    in force before the other, so replacement between them is not rare -- it is
+    **undefined**. Records written at the same time partition scope; they do not replace
+    each other. Records written at different times admit only the later-replaces-earlier
+    direction. So a mutual partial pair is an error, and **dates are irrelevant**: a shared
+    `date` never made the pair coherent, it only made the field too coarse to reveal which
+    record came first.
+
+    One finding per pair, not one per direction: the defect is the pair, and neither half
+    is individually at fault, so there is nothing to fix twice. The subject is the
+    lexicographically smaller global id, chosen for determinism rather than blame; the
+    message names both records and both parts, because the repair is to delete one of the
+    two declarations and the reader has to know which two they are.
+
+    Note what this does *not* refuse: a one-directional same-day partial replacement. A
+    decision written in the morning and partly replaced by a new record that afternoon is
+    real, and `date` cannot distinguish it -- see `check_replacement_ordering`. Only the
+    reciprocal case is impossible.
+
+    Sorted by (subject, other record), which is the order the walk produces.
+
+    Finding codes: `mutual-partial-replacement`.
+    """
+    findings: list[Finding] = []
+    for key in sorted(corpus.records):
+        record = corpus.records[key]
+        for other_key in sorted({_key(claim.target) for claim in record.supersedes_partial}):
+            # `<=` keeps one finding per pair and makes the smaller id the subject; it also
+            # drops the self-edge, which validation has already refused.
+            if other_key <= key or not _is_mutual_partial(corpus, key, other_key):
+                continue
+            other = corpus.records[other_key]
+            findings.append(
+                Finding(
+                    "mutual-partial-replacement",
+                    "error",
+                    record.id,
+                    f"{record.id} replaces part of {other.id} "
+                    f"({_parts_of(record, other.id)}) and {other.id} replaces part of "
+                    f"{record.id} ({_parts_of(other, record.id)}); neither was in force "
+                    "before the other, so neither can replace the other -- records written "
+                    "together partition scope. Delete one of the two declarations",
+                    record.origin,
+                )
+            )
+    return findings
+
+
 def _reaches(corpus: Corpus, start: str, goal: str) -> bool:
     """Whether `goal` is reachable from `start` along whole `supersedes` edges."""
     seen: set[str] = set()
@@ -436,6 +520,11 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
     (replacer, target), sorted by that pair; targets absent from the corpus are skipped
     (`resolve_references` reports them).
 
+    Two exemptions, each because another check owns the defect and this one's remedy
+    ("one of the two dates is wrong") would point at the wrong fix: a whole edge closing a
+    supersession cycle, and an edge between the two halves of a *mutual partial pair*,
+    where the repair is to delete a declaration rather than to correct a date.
+
     Finding codes: `replacement-predates-target`.
     """
     findings: list[tuple[tuple[str, str], Finding]] = []
@@ -445,7 +534,11 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
         # double report with a remedy that does not exist. Exempt an edge only when that
         # check will report the cycle the edge closes, and it walks *whole* `supersedes`
         # only -- so a partial edge is never exempted, however its target reaches back.
-        # Widening `_reaches` instead would exempt a legitimate mutual partial pair.
+        # Widening `_reaches` instead would exempt partial edges closing no cycle anyone
+        # reports. The second exemption is the mutual partial pair, which
+        # check_no_mutual_partial_replacement owns, keyed on exactly the reciprocal
+        # condition for *this* edge -- a backwards edge that merely touches a record which
+        # is elsewhere half of a mutual pair is still reported.
         targets = {
             _key(gid): gid
             for gid in (*record.supersedes, *(c.target for c in record.supersedes_partial))
@@ -457,6 +550,8 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
                 continue
             if key in whole and _reaches(corpus, key, _key(record.id)):
                 continue  # the replacement closes a supersession cycle
+            if _is_mutual_partial(corpus, _key(record.id), key):
+                continue  # owned by check_no_mutual_partial_replacement
             findings.append(
                 (
                     (_key(record.id), key),
@@ -540,6 +635,7 @@ ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...] = (
     check_no_supersession_cycles,
     check_stale_citations,
     check_partially_superseded_citations,
+    check_no_mutual_partial_replacement,
     check_replacement_ordering,
     check_chain_depth,
 )

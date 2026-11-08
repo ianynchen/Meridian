@@ -15,6 +15,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   count floor holds on a fresh clone.
 
 ### Fixed
+- **A mutual partial pair is not a real relationship.** A and B each declaring a partial
+  replacement of the other is now `mutual-partial-replacement` (error), whatever their
+  dates. Binnacle `ADR 0002` defines replacement over primitives — a ruling that **was in
+  force**, and a later decision taking a different position on it — and neither half of
+  such a pair was ever in force before the other, so replacement between them is
+  *undefined*, not merely rare; records written together partition scope. The previous
+  "clean if both dates match" allowance mistook the `date` field being too coarse to show
+  which record came first for a legitimate shape. One finding per pair (the pair is the
+  defect; neither half is individually at fault), subject the lexicographically smaller
+  id, naming both records and both parts, because the repair is to delete one of the two
+  declarations. `replacement-predates-target` defers to it on exactly that reciprocal
+  condition for exactly that edge — a backwards partial edge that merely touches a record
+  which is elsewhere half of a mutual pair is still reported. **One-directional** same-day
+  partial replacement stays legal.
 - **One bad record is one finding, not a dead run.** A value PyYAML cannot construct
   (`date: 2026-13-01`, `2026-02-30`, `!!int 0x`, `!!bool maybe`, `!!timestamp nope`) escaped
   as `ValueError`, `KeyError` or `AttributeError`: a traceback at exit 1 and the rest of the
@@ -58,8 +72,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `ADR 0002`: `supersedes_partial`, the `partially-superseded-citation` check, two
   status invariants, and **the date rule** — acknowledgement is required only for
   replacements dated strictly after the citing record, since a replacement that
-  predates a record was context its author had. Self-partial replacement is refused;
-  mutual partial pairs are allowed.
+  predates a record was context its author had. Self-partial replacement is refused; so is
+  a mutual partial pair (see `mutual-partial-replacement` under Fixed).
 
 - `docs/superpowers/plans/2026-11-06-decision-pipeline-lint.md` — the step-1a plan:
   front-matter schema, corpus assembly with `<source>:<local-id>` resolution,

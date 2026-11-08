@@ -205,9 +205,15 @@ def validate_front_matter(
     keys `id` and `part` (partial replacement; binnacle ADR 0002). A mapping missing
     `part`, carrying other keys, or with a `part` that is not a non-blank string is one
     `invalid-reference`; so is a partial replacement of the record itself (irreflexive).
-    A *mutual* partial pair (A replaces part of B and B part of A) is coherent -- two
-    records splitting a ruling between them -- and is accepted; so is it by
-    `check_no_supersession_cycles`, which walks whole `supersedes` only. `superseded_by` takes bare ids only.
+    A *mutual* partial pair (A replaces part of B and B part of A) parses here but is a
+    corpus-level error, reported as `mutual-partial-replacement`: replacement means a
+    *later* decision taking a different position on a ruling that **was in force**
+    (binnacle ADR 0002), and neither half of such a pair was ever in force before the
+    other, so replacement between them is undefined rather than merely unusual. Records
+    written together partition scope; they do not replace each other. Dates do not enter
+    into it -- a shared `date` only hides which record came first. It is not caught by
+    `check_no_supersession_cycles`, which walks whole `supersedes` only. `superseded_by`
+    takes bare ids only.
     """
     findings: list[Finding] = []
     subject: GlobalId | None = None

@@ -10,6 +10,7 @@ import pytest
 from meridian.domain.checks import (
     ALL_GRAPH_CHECKS,
     check_chain_depth,
+    check_no_mutual_partial_replacement,
     check_no_supersession_cycles,
     check_partially_superseded_citations,
     check_replacement_ordering,
@@ -489,6 +490,7 @@ def test_all_graph_checks_order_is_fixed() -> None:
         check_no_supersession_cycles,
         check_stale_citations,
         check_partially_superseded_citations,
+        check_no_mutual_partial_replacement,
         check_replacement_ordering,
         check_chain_depth,
     )
@@ -1106,6 +1108,7 @@ def test_unacknowledged_partial_replacement_is_found_only_by_the_partial_check()
         "check_no_supersession_cycles": [],
         "check_stale_citations": [],
         "check_partially_superseded_citations": ["partially-superseded-citation"],
+        "check_no_mutual_partial_replacement": [],
         "check_replacement_ordering": [],
         "check_chain_depth": [],
     }
@@ -1320,15 +1323,6 @@ def test_partial_citation_also_fires_for_proposed_and_withdrawn_targets(status: 
     assert codes(check_partially_superseded_citations(corpus)) == ["partially-superseded-citation"]
 
 
-def test_a_same_day_mutual_partial_pair_is_coherent_and_raises_nothing() -> None:
-    corpus = corpus_of(
-        rec("DEC-0001", partial=(("DEC-0002", "its threshold"),)),
-        rec("DEC-0002", partial=(("DEC-0001", "its framing"),)),
-    )
-    for check in ALL_GRAPH_CHECKS:
-        assert check(corpus) == [], check.__name__
-
-
 # --- stale-citation only owns *superseded* targets ---------------------------------------
 
 
@@ -1431,17 +1425,6 @@ def test_ordering_findings_are_sorted_by_replacer_then_target() -> None:
     assert "DEC-0001" in found[1].message and "DEC-0002" in found[2].message
 
 
-def test_a_mutual_partial_pair_on_different_days_reports_the_earlier_half() -> None:
-    """The real rule, stated with explicit dates: each half partially replaces the other,
-    so the one dated earlier predates its target. Only a same-day pair is clean."""
-    corpus = corpus_of(
-        rec("DEC-0001", partial=(("DEC-0002", "its threshold"),), on=T_EARLY),
-        rec("DEC-0002", partial=(("DEC-0001", "its framing"),), on=T_LATE),
-    )
-    (f,) = check_replacement_ordering(corpus)
-    assert str(f.subject) == "meridian:DEC-0001"
-
-
 CYCLE_DATES = (T_EARLY, T_MID, T_LATE)
 
 
@@ -1515,6 +1498,109 @@ def test_a_backwards_partial_edge_whose_target_wholly_supersedes_it_is_still_rep
     assert check_no_supersession_cycles(corpus) == []
     (f,) = check_replacement_ordering(corpus)
     assert (f.code, str(f.subject)) == ("replacement-predates-target", "meridian:DEC-0001")
+
+
+# --- mutual partial replacement ----------------------------------------------------------
+
+THRESHOLD, FRAMING = "its threshold", "its framing"
+
+
+def mutual_pair(first: date, second: date) -> Corpus:
+    """DEC-0001 and DEC-0002 each declare a partial replacement of the other."""
+    return corpus_of(
+        rec("DEC-0001", partial=(("DEC-0002", THRESHOLD),), on=first),
+        rec("DEC-0002", partial=(("DEC-0001", FRAMING),), on=second),
+    )
+
+
+@pytest.mark.parametrize(
+    "dates",
+    [(T_MID, T_MID), (T_EARLY, T_LATE), (T_LATE, T_EARLY)],
+    ids=["same-day", "smaller-id-earlier", "smaller-id-later"],
+)
+def test_a_mutual_partial_pair_is_one_error_whatever_its_dates(dates: tuple[date, date]) -> None:
+    """Replacement is defined over primitives (binnacle ADR 0002): a ruling that **was in
+    force**, and a later decision taking a different position on the question it answered.
+    Neither half of a mutual pair was ever in force before the other, so replacement
+    between them is undefined, not rare -- records written together partition scope. Dates
+    are therefore not in the condition: the same-day case is reported exactly like the two
+    differing-dates orderings, so a check that fires only when dates match, or only when
+    they differ, turns one of these three red. `(f,)` is the other half of the pinning: the
+    pair is one defect, so reporting it once per direction is also wrong."""
+    corpus = mutual_pair(*dates)
+    (f,) = check_no_mutual_partial_replacement(corpus)
+    assert (f.code, f.severity, str(f.subject), f.origin) == (
+        "mutual-partial-replacement",
+        "error",
+        "meridian:DEC-0001",  # the lexicographically smaller id: determinism, not blame
+        "meridian/DEC-0001.md",
+    )
+
+
+def test_the_mutual_pair_finding_names_both_records_and_both_parts() -> None:
+    """The repair is to delete one of the two declarations, so the reader has to see which
+    two they are. Neither half is individually at fault, so the message cannot just name
+    the subject."""
+    (f,) = check_no_mutual_partial_replacement(mutual_pair(T_EARLY, T_LATE))
+    for needle in ("meridian:DEC-0001", "meridian:DEC-0002", THRESHOLD, FRAMING):
+        assert needle in f.message, needle
+
+
+@pytest.mark.parametrize(
+    "dates", [(T_MID, T_MID), (T_EARLY, T_LATE)], ids=["same-day", "differing"]
+)
+def test_a_mutual_partial_pair_is_reported_by_that_check_alone(dates: tuple[date, date]) -> None:
+    """One defect, one finding. On differing dates the earlier half also predates its
+    target, so `check_replacement_ordering` would report it too -- a double report whose
+    remedy ("one of the two dates is wrong") points at the wrong fix, since the repair is
+    to delete a declaration. The mutual-pair finding owns the case, exactly as the cycle
+    check owns cycles. Dropping that deferral turns the `differing` case red."""
+    corpus = mutual_pair(*dates)
+    assert {check.__name__: codes(check(corpus)) for check in ALL_GRAPH_CHECKS} == {
+        "check_supersession_symmetry": [],
+        "check_status_consistency": [],
+        "check_no_supersession_cycles": [],
+        "check_stale_citations": [],
+        "check_partially_superseded_citations": [],
+        "check_no_mutual_partial_replacement": ["mutual-partial-replacement"],
+        "check_replacement_ordering": [],
+        "check_chain_depth": [],
+    }
+
+
+def test_a_one_directional_same_day_partial_replacement_is_clean() -> None:
+    """Writing a decision in the morning and replacing part of it in a new record that
+    afternoon is real, and `date` has no finer resolution to order the two by. Only the
+    reciprocal case is impossible, so this must stay clean under every check."""
+    corpus = corpus_of(
+        rec("DEC-0001", on=T_MID),
+        rec("DEC-0002", partial=(("DEC-0001", THRESHOLD),), on=T_MID),
+    )
+    for check in ALL_GRAPH_CHECKS:
+        assert check(corpus) == [], check.__name__
+
+
+def test_a_backwards_partial_edge_touching_a_mutual_pair_is_still_reported() -> None:
+    """The deferral is that one reciprocal condition on that one edge -- not "either record
+    appears in some mutual pair", and not a reachability walk. Round 3 of this plan keyed a
+    guard on a broad notion, over-skipped, and silently deleted a legitimate finding; it
+    took a full review round to find, because the suite stayed green.
+
+    Both ends are covered. DEC-0001 -> DEC-0003 is a backwards edge whose *replacer* is half
+    of the pair; DEC-0004 -> DEC-0002 is one whose *target* is the other half. Only
+    DEC-0001 <-> DEC-0002, the reciprocal edge itself, is exempt.
+    """
+    corpus = corpus_of(
+        rec("DEC-0001", partial=(("DEC-0002", FRAMING), ("DEC-0003", PROJECTION)), on=T_MID),
+        rec("DEC-0002", partial=(("DEC-0001", THRESHOLD),), on=T_LATE),
+        rec("DEC-0003", on=T_LATE),
+        rec("DEC-0004", partial=(("DEC-0002", PROJECTION),), on=T_EARLY),
+    )
+    assert codes(check_no_mutual_partial_replacement(corpus)) == ["mutual-partial-replacement"]
+    assert [(str(f.subject), f.code) for f in check_replacement_ordering(corpus)] == [
+        ("meridian:DEC-0001", "replacement-predates-target"),
+        ("meridian:DEC-0004", "replacement-predates-target"),
+    ]
 
 
 # --- chain depth ---------------------------------------------------------------------------
