@@ -10,7 +10,10 @@ siblings. Every stage reports findings rather than raising, so one bad record ne
 the rest.
 
 Finding codes added here: `no-front-matter`, `unterminated-front-matter`, `invalid-yaml`,
-`front-matter-not-mapping`, `id-pattern-mismatch`.
+`front-matter-not-mapping`, `duplicate-field`, `id-pattern-mismatch`, `empty-source`.
+
+A `RecursionError` from a pathologically nested record, or an `OSError` from the port,
+is not a finding: it propagates, and the caller decides it means "could not run".
 
 Ordering is explicit. Discovered files are sorted by origin before assembly -- the port
 promises no order, and `build_corpus` keeps the *first* copy of a repeated id -- and the
@@ -26,6 +29,7 @@ from typing import Literal
 import yaml
 
 from meridian.application.ports import RecordSource
+from meridian.application.strict_yaml import DuplicateKeyError, load_unique
 from meridian.domain.checks import ALL_GRAPH_CHECKS
 from meridian.domain.corpus import build_corpus, resolve_references
 from meridian.domain.decisions import DecisionRecord, Finding, validate_front_matter
@@ -90,7 +94,13 @@ def _parse_record(
     if kind == "unterminated":
         return fail("unterminated-front-matter", "front matter is opened but never closed by '---'")
     try:
-        raw = yaml.safe_load(front)
+        raw = load_unique(front)
+    except DuplicateKeyError as error:
+        return fail(
+            "duplicate-field",
+            f"front matter repeats the field {error.key!r} in {origin}; a repeated key "
+            "silently discards all but the last, so remove one",
+        )
     except yaml.YAMLError as error:
         return fail("invalid-yaml", f"front matter is not valid YAML: {error}")
     if raw is None:
@@ -139,7 +149,8 @@ def lint_corpus(
     findings: list[Finding] = []
     records: list[DecisionRecord] = []
     counts: dict[str, int] = {}
-    shrunk: set[str] = set()
+    shrunk: set[str] = set()  # sources already reported as quiet, so unloaded-source is noise
+    known_empty = set(registry.known_empty)
 
     for entry in registry.sources:
         discovered = sorted(source.discover(entry), key=lambda pair: pair[0])
@@ -153,6 +164,21 @@ def lint_corpus(
         if floor:
             shrunk.add(entry.name)
             findings += floor
+        elif not discovered and entry.name not in known_empty:
+            # No floor yet (first run) or a floor of zero: silence would be indistinguishable
+            # from "checked and clean", and a mistyped path is likeliest on a new source.
+            shrunk.add(entry.name)
+            findings.append(
+                Finding(
+                    "empty-source",
+                    "review",
+                    None,
+                    f"source {entry.name!r} yielded no records from {entry.path!r}; check the "
+                    "path, or list the repository in known_empty if it has no decisions",
+                    entry.path,
+                    entry.name,
+                )
+            )
 
     corpus, duplicates = build_corpus(records)
     findings += duplicates

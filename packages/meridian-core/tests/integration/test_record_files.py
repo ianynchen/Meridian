@@ -194,6 +194,18 @@ def test_load_registry_rejects_last_count_it_is_state_not_configuration() -> Non
     assert "last_count" in findings[0].message
 
 
+@pytest.mark.parametrize("key", ["known_empty", "fleet_root", "sources"])
+def test_load_registry_rejects_a_repeated_key(key: str) -> None:
+    text = f"sources: []\nknown_empty: []\nfleet_root: ..\n{key}: {'[]' if key != 'fleet_root' else '..'}\n"
+    _, findings = load_registry(text)
+    assert [f.code for f in findings] == ["invalid-registry"]
+
+
+def test_load_registry_deeply_nested_yaml_is_a_finding_not_a_crash() -> None:
+    _, findings = load_registry("sources: " + "[" * 10000)
+    assert [f.code for f in findings] == ["invalid-registry"]
+
+
 def test_load_registry_fleet_root_is_carried_as_written() -> None:
     registry, _ = load_registry("fleet_root: ../../fleet\nsources: []\n")
     assert registry.fleet_root == "../../fleet"

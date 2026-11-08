@@ -11,7 +11,8 @@ Exit codes of `decisions lint` are a contract callers branch on:
 - 0: no findings.
 - 1: any finding, of either severity. A `review` is cleared by acknowledging it
   in the record, so it must not be silently ignorable.
-- 2: usage error, or a registry that cannot be read, parsed or resolved.
+- 2: usage error, or the lint could not run: a registry or counts file that cannot be read,
+  parsed or resolved, or a corpus that cannot be read (permissions, pathological nesting).
 """
 
 import argparse
@@ -128,6 +129,11 @@ def _emit(findings: Sequence[Finding], *, as_json: bool, out: TextIO) -> None:
         out.write("no findings\n")
 
 
+def _could_not_run(message: str) -> int:
+    print(f"meridian: {message}", file=sys.stderr)
+    return EXIT_USAGE
+
+
 def _decisions_lint(args: argparse.Namespace) -> int:
     registry_file: Path = args.registry
     try:
@@ -138,7 +144,10 @@ def _decisions_lint(args: argparse.Namespace) -> int:
 
     registry, registry_findings = load_registry(text)
     if not registry_findings:
-        root, registry_findings = resolve_fleet_root(registry, registry_file)
+        try:
+            root, registry_findings = resolve_fleet_root(registry, registry_file)
+        except OSError as error:
+            return _could_not_run(f"cannot resolve fleet_root: {error}")
     if registry_findings:
         # The registry is the input, not the thing under test: nothing was linted, so
         # neither a clean pass nor a findings report can be given.
@@ -159,7 +168,12 @@ def _decisions_lint(args: argparse.Namespace) -> int:
         _emit(counts_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
         return EXIT_USAGE
 
-    report = lint_corpus(registry, FilesystemRecordSource(root), last_counts)
+    try:
+        report = lint_corpus(registry, FilesystemRecordSource(root), last_counts)
+    except (OSError, UnicodeDecodeError, RecursionError) as error:
+        # An unreadable file or directory, or YAML too deep to parse, is not a finding
+        # about the corpus: the lint could not run. Exit 1 would read as "findings exist".
+        return _could_not_run(f"cannot read the corpus ({type(error).__name__}): {error}")
     _emit(report.findings, as_json=args.json, out=sys.stdout)
 
     if report.findings:

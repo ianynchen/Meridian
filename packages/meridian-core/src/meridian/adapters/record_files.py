@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
+from meridian.application.strict_yaml import load_unique
 from meridian.domain.decisions import Finding
 from meridian.domain.registry import Registry, Source
 
@@ -83,8 +84,8 @@ def load_registry(text: str) -> tuple[Registry, list[Finding]]:
 
     empty = Registry("..", (), ())
     try:
-        raw = yaml.safe_load(text)
-    except yaml.YAMLError as error:
+        raw = load_unique(text)
+    except (yaml.YAMLError, RecursionError) as error:
         bad(f"registry is not valid YAML: {error}")
         return empty, findings
     if not isinstance(raw, Mapping):

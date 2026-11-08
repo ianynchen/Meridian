@@ -16,7 +16,7 @@ the output does not depend on traversal incidentals. `ALL_GRAPH_CHECKS` fixes th
 the checks themselves run in.
 
 Finding codes: `asymmetric-supersession`, `status-inconsistent`, `supersession-cycle`,
-`stale-citation`, `partially-superseded-citation`.
+`stale-citation`, `partially-superseded-citation`, `replacement-predates-target`.
 """
 
 from collections.abc import Callable
@@ -395,10 +395,53 @@ def check_partially_superseded_citations(corpus: Corpus) -> list[Finding]:
     return [f for _, f in sorted(findings, key=lambda pair: pair[0])]
 
 
+def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
+    """A replacement must not be dated before the record it replaces.
+
+    Binnacle ADR 0002 defines replacement as "a later decision" taking a different
+    position, and the date rule keys the whole staleness requirement off the replacer's
+    date, so one mistyped date on a replacer would silently retire every finding it should
+    raise. The predicate is `replacer.date < target.date`; **same-day is allowed**, because
+    two records of one day can genuinely stand in replacement order and front matter has no
+    finer timestamp to order them by. A same-day typo therefore escapes: a narrow residue
+    accepted over false positives on legitimate sequences. Applies to whole and partial
+    replacement alike. One finding per (replacer, target), sorted by that pair; targets
+    absent from the corpus are skipped (`resolve_references` reports them).
+
+    Finding codes: `replacement-predates-target`.
+    """
+    findings: list[tuple[tuple[str, str], Finding]] = []
+    for record in corpus.records.values():
+        targets = {
+            _key(gid): gid
+            for gid in (*record.supersedes, *(c.target for c in record.supersedes_partial))
+        }
+        for key in sorted(targets):
+            target = corpus.get(targets[key])
+            if target is None or record.date >= target.date:
+                continue
+            findings.append(
+                (
+                    (_key(record.id), key),
+                    Finding(
+                        "replacement-predates-target",
+                        "error",
+                        record.id,
+                        f"{record.id} (dated {record.date.isoformat()}) replaces {target.id} "
+                        f"(dated {target.date.isoformat()}), but a replacement cannot predate "
+                        "what it replaces; one of the two dates is wrong",
+                        record.origin,
+                    ),
+                )
+            )
+    return [f for _, f in sorted(findings, key=lambda pair: pair[0])]
+
+
 ALL_GRAPH_CHECKS: tuple[Callable[[Corpus], list[Finding]], ...] = (
     check_supersession_symmetry,
     check_status_consistency,
     check_no_supersession_cycles,
     check_stale_citations,
     check_partially_superseded_citations,
+    check_replacement_ordering,
 )

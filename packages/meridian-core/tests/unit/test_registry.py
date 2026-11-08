@@ -76,6 +76,16 @@ def test_known_empty_repo_that_acquires_decisions_is_detected() -> None:
     assert "known_empty" in f.message
 
 
+def test_unregistered_source_carries_its_source_so_it_is_not_unattributed() -> None:
+    (f,) = check_unregistered_siblings(reg("meridian"), ["newrepo"])
+    assert f.source == "newrepo"
+
+
+def test_known_empty_message_does_not_double_the_conjunction() -> None:
+    (f,) = check_unregistered_siblings(reg("meridian", known_empty=("sextant",)), ["sextant"])
+    assert f.message.count(" but ") == 1
+
+
 def test_plain_unregistered_message_does_not_mention_known_empty() -> None:
     (f,) = check_unregistered_siblings(reg("meridian"), ["newrepo"])
     assert "known_empty" not in f.message

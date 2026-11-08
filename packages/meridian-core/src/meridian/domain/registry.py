@@ -74,7 +74,7 @@ def check_unregistered_siblings(registry: Registry, seen: Sequence[str]) -> list
     findings: list[Finding] = []
     for name in sorted(set(seen) - registered):
         reason = (
-            "it is listed in known_empty but now carries decisions"
+            "it is listed in known_empty, which says it has none"
             if name in known_empty
             else "it is not registered"
         )
@@ -85,6 +85,7 @@ def check_unregistered_siblings(registry: Registry, seen: Sequence[str]) -> list
                 None,
                 f"repository {name!r} has decisions but {reason}",
                 name,
+                source=name,
             )
         )
     return findings

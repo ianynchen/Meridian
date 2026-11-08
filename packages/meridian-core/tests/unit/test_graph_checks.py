@@ -11,6 +11,7 @@ from meridian.domain.checks import (
     ALL_GRAPH_CHECKS,
     check_no_supersession_cycles,
     check_partially_superseded_citations,
+    check_replacement_ordering,
     check_stale_citations,
     check_status_consistency,
     check_supersession_symmetry,
@@ -487,6 +488,7 @@ def test_all_graph_checks_order_is_fixed() -> None:
         check_no_supersession_cycles,
         check_stale_citations,
         check_partially_superseded_citations,
+        check_replacement_ordering,
     )
 
 
@@ -1102,6 +1104,7 @@ def test_unacknowledged_partial_replacement_is_found_only_by_the_partial_check()
         "check_no_supersession_cycles": [],
         "check_stale_citations": [],
         "check_partially_superseded_citations": ["partially-superseded-citation"],
+        "check_replacement_ordering": [],
     }
 
 
@@ -1321,3 +1324,105 @@ def test_a_mutual_partial_pair_is_coherent_and_raises_nothing() -> None:
     )
     for check in ALL_GRAPH_CHECKS:
         assert check(corpus) == [], check.__name__
+
+
+# --- stale-citation only owns *superseded* targets ---------------------------------------
+
+
+def test_stale_citation_ignores_a_target_that_is_not_superseded_even_with_a_chain() -> None:
+    """An accepted target with a (status-inconsistent) superseded_by chain belongs to
+    check_status_consistency; reporting it as stale as well would double-report it."""
+    corpus = corpus_of(
+        rec("DEC-0001", superseded_by=("DEC-0003",)),
+        rec("DEC-0003", supersedes=("DEC-0001",)),
+        rec("DEC-0009", cites=(("DEC-0001", None),)),
+    )
+    assert check_stale_citations(corpus) == []
+
+
+# --- replacement ordering ----------------------------------------------------------------
+
+T_EARLY, T_MID, T_LATE = date(2026, 1, 1), date(2026, 6, 1), date(2026, 11, 7)
+
+
+def test_a_whole_replacement_dated_before_its_target_is_an_error() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0003",), on=T_LATE),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=T_EARLY),
+    )
+    (f,) = check_replacement_ordering(corpus)
+    assert (f.code, f.severity, str(f.subject)) == (
+        "replacement-predates-target",
+        "error",
+        "meridian:DEC-0003",
+    )
+    for needle in ("meridian:DEC-0003", "meridian:DEC-0001", "2026-01-01", "2026-11-07"):
+        assert needle in f.message
+
+
+def test_a_partial_replacement_dated_before_its_target_is_an_error() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", on=T_LATE),
+        rec("DEC-0003", partial=(("DEC-0001", PROJECTION),), on=T_EARLY),
+    )
+    assert codes(check_replacement_ordering(corpus)) == ["replacement-predates-target"]
+
+
+def test_a_same_day_replacement_is_allowed() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0003",), on=T_MID),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=T_MID),
+    )
+    assert check_replacement_ordering(corpus) == []
+
+
+def test_a_later_replacement_is_allowed() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0003",), on=T_EARLY),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=T_LATE),
+    )
+    assert check_replacement_ordering(corpus) == []
+
+
+def test_one_day_before_is_flagged() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", status=Status.SUPERSEDED, superseded_by=("DEC-0003",), on=date(2026, 6, 2)),
+        rec("DEC-0003", supersedes=("DEC-0001",), on=date(2026, 6, 1)),
+    )
+    assert codes(check_replacement_ordering(corpus)) == ["replacement-predates-target"]
+
+
+def test_a_target_both_whole_and_partial_is_reported_once() -> None:
+    corpus = build_corpus(
+        [
+            rec("DEC-0001", on=T_LATE),
+            rec(
+                "DEC-0003",
+                supersedes=("DEC-0001",),
+                partial=(("DEC-0001", PROJECTION),),
+                on=T_EARLY,
+            ),
+        ]
+    )[0]
+    assert codes(check_replacement_ordering(corpus)) == ["replacement-predates-target"]
+
+
+def test_a_target_absent_from_the_corpus_is_skipped() -> None:
+    corpus = corpus_of(rec("DEC-0003", supersedes=("DEC-0001",), on=T_EARLY))
+    assert check_replacement_ordering(corpus) == []
+
+
+def test_ordering_findings_are_sorted_by_replacer_then_target() -> None:
+    corpus = corpus_of(
+        rec("DEC-0001", on=T_LATE),
+        rec("DEC-0002", on=T_LATE),
+        rec("DEC-0009", supersedes=("DEC-0002", "DEC-0001"), on=T_EARLY),
+        rec("DEC-0005", supersedes=("DEC-0001",), on=T_EARLY),
+    )
+    found = check_replacement_ordering(corpus)
+    assert [str(f.subject) for f in found] == [
+        "meridian:DEC-0005",
+        "meridian:DEC-0009",
+        "meridian:DEC-0009",
+    ]
+    assert "DEC-0001" in found[1].message and "DEC-0002" in found[2].message

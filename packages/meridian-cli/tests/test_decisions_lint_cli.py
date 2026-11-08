@@ -84,6 +84,7 @@ def review_only_corpus(fleet: Path) -> None:
         "alpha/docs/decisions/DEC-0003.md",
         record("DEC-0003", extra="supersedes: [DEC-0001]\n"),
     )
+    write(fleet, "beta/docs/decisions/DEC-0001.md", record("DEC-0001"))  # beta is not empty
 
 
 def mixed_corpus(fleet: Path) -> None:
@@ -475,3 +476,54 @@ def test_human_output_groups_a_finding_by_its_structured_source(
     assert lines[0] == "alpha"
     assert len(lines) == 2
     assert lines[1].startswith("  error source-shrunk alpha/docs/decisions — ")
+
+
+# ------------------------------------------------- could not run: exit 2, never 1
+
+
+def test_unreadable_record_file_exits_2_not_1(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    target = fleet / "alpha/docs/decisions/DEC-0001.md"
+    target.chmod(0)
+    try:
+        assert run(fleet) == 2
+    finally:
+        target.chmod(0o644)
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_unreadable_sibling_directory_exits_2_not_1(fleet: Path) -> None:
+    clean_corpus(fleet)
+    locked = fleet / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        assert run(fleet) == 2
+    finally:
+        locked.chmod(0o755)
+
+
+def test_deeply_nested_yaml_in_a_record_exits_2_not_1(fleet: Path) -> None:
+    clean_corpus(fleet)
+    nested = "---\nid: DEC-0009\nx: " + "[" * 10000 + "\n---\n"
+    write(fleet, "alpha/docs/decisions/DEC-0009.md", nested)
+    assert run(fleet) == 2
+
+
+def test_fleet_root_that_cannot_be_walked_exits_2_not_1(fleet: Path) -> None:
+    registry_path(fleet).write_text(
+        REGISTRY.replace("fleet_root: ..", "fleet_root: /"), encoding="utf-8"
+    )
+    assert run(fleet) == 2
+
+
+def test_a_record_with_a_repeated_key_is_findings_exit_1(fleet: Path) -> None:
+    clean_corpus(fleet)
+    write(
+        fleet,
+        "alpha/docs/decisions/DEC-0002.md",
+        record("DEC-0002", extra="cites: []\ncites: []\n"),
+    )
+    assert run(fleet) == 1

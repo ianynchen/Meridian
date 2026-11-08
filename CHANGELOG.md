@@ -14,6 +14,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - `decisions-counts.json` — last successful record count per source, committed so the
   count floor holds on a fresh clone.
 
+### Fixed
+- **Duplicate front-matter keys are rejected** (`duplicate-field`, at any depth, for any
+  key). `yaml.safe_load` kept the last silently, so a second `cites: []` turned a correctly
+  reported `stale-citation` into `no findings`, exit 0. The registry loader rejects them too.
+- **A replacement may not predate its target** (`replacement-predates-target`, error,
+  whole and partial alike). Same-day is allowed. One mistyped date on a replacer used to
+  silence every finding it should raise.
+- **Unreadable files and directories, deeply nested YAML, and an unwalkable `fleet_root`
+  exit 2** (could not run), not 1 (findings exist).
+- **A registered source yielding no records is reported** (`empty-source`, review), unless
+  listed in `known_empty`.
+- `unregistered-source` carries its `source`; the `known_empty` message no longer says
+  "but" twice. Plan corrected (20 records, no `README.md`).
+
 ### Changed
 - **Counts are state, not configuration.** `last_count` is gone from the registry and
   from `Source`; `decisions-registry.yaml` is purely declarative and never rewritten, so

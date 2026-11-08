@@ -133,7 +133,7 @@ STAGES: dict[str, tuple[Registry, StubSource]] = {
         StubSource(files("meridian", ("a.md", doc(extra="supersedes: [nope:DEC-0099]\n")))),
     ),
     "unloaded-source": (
-        reg(src(), src("portolan", pattern=r"\d{4}")),
+        reg(src(), src("portolan", pattern=r"\d{4}"), known_empty=("portolan",)),
         StubSource(files("meridian", ("a.md", doc(extra="supersedes: [portolan:0001]\n")))),
     ),
     "asymmetric-supersession": (
@@ -313,6 +313,41 @@ def test_lint_invalid_yaml_is_a_finding() -> None:
     assert codes(report) == ["invalid-yaml"]
 
 
+def test_lint_repeated_top_level_key_is_a_duplicate_field_error() -> None:
+    """Last-wins would silently turn `cites: [..]` into `cites: []`: no finding, exit 0."""
+    text = doc("DEC-0001", extra="cites: []\ncites: []\n")
+    report = run(reg(), StubSource(files("meridian", ("a.md", text))))
+    assert codes(report) == ["duplicate-field"]
+    (f,) = report.findings
+    assert f.severity == "error"
+    assert "cites" in f.message and "meridian/docs/decisions/a.md" in f.message
+
+
+@pytest.mark.parametrize("key", ["id", "title", "status", "date", "deciders", "domain", "novel"])
+def test_lint_any_repeated_key_is_rejected_not_just_the_ones_we_care_about(key: str) -> None:
+    text = doc("DEC-0001", extra=f"{key}: x\n{key}: y\n")
+    report = run(reg(), StubSource(files("meridian", ("a.md", text))))
+    assert codes(report) == ["duplicate-field"]
+    assert repr(key) in report.findings[0].message
+
+
+def test_lint_a_repeated_key_in_a_nested_mapping_is_rejected() -> None:
+    text = doc("DEC-0001", extra="cites:\n  - id: DEC-0002\n    id: DEC-0003\n")
+    report = run(reg(), StubSource(files("meridian", ("a.md", text))))
+    assert codes(report) == ["duplicate-field"]
+
+
+def test_lint_the_duplicate_that_hides_a_stale_citation_is_now_loud() -> None:
+    """The reviewer's K1: a second `cites` deleted the stale-citation finding."""
+    hidden = doc("DEC-0004", extra="cites:\n  - id: DEC-0002\ncites: []\n")
+    report = run(reg(), StubSource(files("meridian", *SUPERSEDED_PAIR, ("d.md", hidden))))
+    assert "duplicate-field" in codes(report)
+
+
+def test_lint_a_record_with_unique_keys_is_not_flagged() -> None:
+    assert run(reg(), StubSource(files("meridian", ("a.md", doc())))).findings == ()
+
+
 def test_lint_front_matter_that_is_not_a_mapping_is_a_finding() -> None:
     text = "---\n- a\n- b\n---\n"
     report = run(reg(), StubSource(files("meridian", ("a.md", text))))
@@ -339,8 +374,8 @@ CITERS = tuple(
 )
 
 
-def two_sources() -> Registry:
-    return reg(src(), src("portolan", pattern=r"\d{4}"))
+def two_sources(known_empty: tuple[str, ...] = ()) -> Registry:
+    return reg(src(), src("portolan", pattern=r"\d{4}"), known_empty=known_empty)
 
 
 def portolan_floor(last: int | None) -> dict[str, int]:
@@ -353,13 +388,42 @@ def test_shrunk_source_with_no_records_reports_one_cause_not_one_plus_n() -> Non
 
 
 def test_unloaded_source_is_kept_when_last_count_is_null() -> None:
-    report = run(two_sources(), StubSource(files("meridian", *CITERS)), portolan_floor(None))
+    report = run(
+        two_sources(("portolan",)), StubSource(files("meridian", *CITERS)), portolan_floor(None)
+    )
     assert codes(report) == ["unloaded-source"] * 3
 
 
 def test_unloaded_source_is_kept_when_last_count_is_zero() -> None:
-    report = run(two_sources(), StubSource(files("meridian", *CITERS)), portolan_floor(0))
+    report = run(
+        two_sources(("portolan",)), StubSource(files("meridian", *CITERS)), portolan_floor(0)
+    )
     assert codes(report) == ["unloaded-source"] * 3
+
+
+def test_empty_source_with_no_floor_reports_one_cause_not_one_plus_n() -> None:
+    report = run(two_sources(), StubSource(files("meridian", *CITERS)), portolan_floor(None))
+    assert codes(report) == ["empty-source"]
+    assert report.findings[0].severity == "review"
+    assert report.findings[0].source == "portolan"
+
+
+def test_empty_source_is_silent_when_listed_in_known_empty() -> None:
+    stub = StubSource(files("meridian", ("a.md", doc())))
+    registry = two_sources(("portolan",))
+    assert codes(run(registry, stub)) == []
+
+
+def test_empty_source_is_not_reported_on_top_of_source_shrunk() -> None:
+    report = run(two_sources(), StubSource(files("meridian", ("a.md", doc()))), portolan_floor(2))
+    assert codes(report) == ["source-shrunk"]
+
+
+def test_a_source_with_records_is_not_empty() -> None:
+    stub = StubSource(
+        {**files("meridian", ("a.md", doc())), **files("portolan", ("p.md", doc("0001")))}
+    )
+    assert codes(run(two_sources(), stub)) == []
 
 
 def test_dangling_reference_into_a_partially_shrunk_source_is_kept() -> None:
@@ -385,6 +449,7 @@ def test_suppression_is_per_source() -> None:
         src(),
         src("portolan", pattern=r"\d{4}"),
         src("sextant", pattern=r"\d{4}"),
+        known_empty=("sextant",),
     )
     report = run(registry, StubSource(files("meridian", *CITERS, other)), {"portolan": 2})
     assert sorted(codes(report)) == ["source-shrunk", "unloaded-source"]
@@ -402,7 +467,7 @@ def test_post_filter_reads_the_structured_source_never_the_message(
         ]
 
     monkeypatch.setattr(decision_lint, "resolve_references", reworded)
-    report = run(two_sources(), StubSource(), portolan_floor(2))
+    report = run(two_sources(("meridian",)), StubSource(), portolan_floor(2))
     assert [(f.code, f.source) for f in report.findings] == [
         ("source-shrunk", "portolan"),
         ("unloaded-source", "sextant"),

@@ -54,6 +54,24 @@ findings would bless the problem; for example, it would lower the floor after re
 went missing. Commit `decisions-counts.json` with the change that legitimately altered a
 count.
 
+### `empty-source`, `duplicate-field`, `replacement-predates-target`
+
+- `empty-source` (review): a registered source yielded no records. Fix the path, or list
+  the repository in `known_empty` if it genuinely has no decisions. It is the only signal
+  for a new source's first run, before any counts entry exists.
+- `duplicate-field` (error): a front-matter key appears twice, at any depth. YAML keeps the
+  last silently, so a second `cites:` would delete the first and hide a stale citation.
+  Remove one.
+- `replacement-predates-target` (error): a record replaces one dated after it. One of the
+  two dates is wrong; fix the date, do not remove the replacement.
+
+### `id_pattern` is trusted
+
+`id_pattern` is a regular expression from hand-authored configuration in this repository,
+not untrusted input, and Python's `re` has no timeout. A pathological pattern such as
+`(a+)+b` will hang the lint rather than fail it. If a lint run wedges after an
+`id_pattern` edit, that is why: interrupt it and simplify the pattern.
+
 ### Lowering the floor after a legitimate deletion
 
 Deleting a record makes the source yield fewer records than last run, so `source-shrunk`
@@ -69,7 +87,7 @@ That is by design: a shrinking corpus should need a human. The procedure:
 
 Exit 1 means the lint ran and found problems in the records. Exit 2 means it did not run:
 the **registry** is missing, non-UTF-8, unparseable or invalid (`invalid-registry`), the
-`fleet_root` does not resolve, or a counts file that **exists** is unusable
+`fleet_root` does not resolve, or a counts file that **exists** is unusable, or a record or directory cannot be read (permissions, `OSError`) or is nested too deeply to parse (`RecursionError`)
 (`invalid-counts`: non-UTF-8, not a JSON object of non-negative integers, unreadable, or
 a directory). A counts file that is simply absent is not an error (first run, exit 0).
 `scripts/lint-decisions.sh` also exits 2, before linting, if a registered source
@@ -117,7 +135,24 @@ narrows and then persists, small, as a parser, not a second implementation of
 coherence. Its test suite outlives it as the oracle's test suite.
 
 The discovery codes (`source-shrunk`, `unregistered-source`, `unloaded-source`,
-`invalid-registry`) become ingestion-health concerns when discovery becomes a query.
+`invalid-registry`, and the later `invalid-counts` and `empty-source`) become
+ingestion-health concerns when discovery becomes a query.
+
+**New codes.** FLEET-0002's table enumerates 27 codes as of its writing; its ruling is the
+classification *method* and the oracle rule, not a frozen list. Codes added since are
+classified by that method (what each becomes once records are rows), not by amending it.
+The lint now has 31 codes:
+
+| Code | Becomes |
+|---|---|
+| `invalid-counts` | artifact of discovery (the counts file is ingestion state); retires with the discovery codes |
+| `empty-source` | artifact of discovery; retires with the discovery codes |
+| `duplicate-field` | artifact of files (a store row cannot repeat a column); **Job A**, persists while any record is a file |
+| `replacement-predates-target` | catalog-driven trigger (a constraint between two rows' dates), a graph check; **Job B**, retired by the same three conditions. The oracle comparison must include it |
+
+`replacement-predates-target` flags only `replacer.date < target.date`; a same-day
+replacement is allowed because front matter has no finer timestamp to order two records of
+one day, so a same-day date typo escapes. That is the accepted residue.
 
 **Revisit trigger (FLEET-0002):** if write-time enforcement of `supersession-cycle` proves
 expensive on real volumes, move it to the sweep and record that. It is the one
