@@ -23,7 +23,9 @@ from pathlib import Path
 from typing import TextIO
 
 from meridian.adapters.record_files import (
+    COUNTS_FILENAME,
     FilesystemRecordSource,
+    counts_finding,
     load_counts,
     load_registry,
     render_counts,
@@ -37,7 +39,6 @@ EXIT_FINDINGS = 1
 EXIT_USAGE = 2
 
 DEFAULT_REGISTRY = "decisions-registry.yaml"
-COUNTS_FILENAME = "decisions-counts.json"  # sibling of the registry; the tool owns it
 
 __all__ = ["EXIT_CLEAN", "EXIT_FINDINGS", "EXIT_USAGE", "build_parser", "main"]
 
@@ -150,7 +151,8 @@ def _decisions_lint(args: argparse.Namespace) -> int:
     except FileNotFoundError:
         counts_text = None  # first run: no floor yet
     except (OSError, UnicodeDecodeError) as error:
-        print(f"meridian: cannot read counts {str(counts_file)!r}: {error}", file=sys.stderr)
+        counts_findings = [counts_finding(f"cannot read counts file {str(counts_file)!r}: {error}")]
+        _emit(counts_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
         return EXIT_USAGE
     last_counts, counts_findings = load_counts(counts_text)
     if counts_findings:

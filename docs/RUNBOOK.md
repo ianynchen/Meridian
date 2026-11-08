@@ -30,6 +30,7 @@ not ignorable), 2 means the lint did not run.
   `invalid-registry` error.
 - `decisions-counts.json` is **state, owned by the tool**: source name to the last
   successful record count. It is committed so the count floor works on a fresh clone.
+  A missing file, or a missing entry for one source, is a first run: no floor, exit 0.
 
 Lesson: `last_count` used to live in the registry and `--update-counts` rewrote the whole
 file, silently deleting the header comment. Machine-written values do not belong in a
@@ -53,15 +54,35 @@ findings would bless the problem; for example, it would lower the floor after re
 went missing. Commit `decisions-counts.json` with the change that legitimately altered a
 count.
 
+### Lowering the floor after a legitimate deletion
+
+Deleting a record makes the source yield fewer records than last run, so `source-shrunk`
+fires; any finding blocks `--update-counts`, so the tool can never lower the floor itself.
+That is by design: a shrinking corpus should need a human. The procedure:
+
+1. Edit `decisions-counts.json` by hand to the new count for that source.
+2. Commit it **in the same commit as the deletion**, so the floor and the corpus never
+   disagree on any commit.
+3. Re-run the lint; it should now be clean.
+
 ### Exit 2 is not exit 1
 
 Exit 1 means the lint ran and found problems in the records. Exit 2 means it did not run:
-the registry or counts file is missing, non-UTF-8, unparseable or invalid, or the
-`fleet_root` does not resolve. Nothing was checked, so neither "clean" nor "findings"
-is a truthful answer. Callers branch on this: treating 2 as 1 sends someone to hunt for
-a record problem that does not exist; treating 2 as 0 would let an unreadable registry
-pass the gate. (A non-UTF-8 registry once escaped as an uncaught exception and exited
-1, which read as "findings"; it is caught and exits 2.)
+the **registry** is missing, non-UTF-8, unparseable or invalid (`invalid-registry`), the
+`fleet_root` does not resolve, or a counts file that **exists** is unusable
+(`invalid-counts`: non-UTF-8, not a JSON object of non-negative integers, unreadable, or
+a directory). A counts file that is simply absent is not an error (first run, exit 0).
+`scripts/lint-decisions.sh` also exits 2, before linting, if a registered source
+directory does not exist, because a missing sibling checkout would otherwise be reported
+as `source-shrunk`. A repo that is present but on an unmigrated branch is different: it
+yields `no-front-matter` findings and exit 1.
+
+Nothing was checked on exit 2, so neither "clean" nor "findings" is a truthful answer.
+Callers branch on this: treating 2 as 1 sends someone hunting for a record problem that
+does not exist; treating 2 as 0 would let an unreadable registry pass the gate. The codes
+are the contract: `invalid-registry` means the registry is broken, `invalid-counts` the
+counts file. (A non-UTF-8 registry once escaped as an uncaught exception and exited 1,
+which read as "findings"; it is caught and exits 2.)
 
 ### When the checks retire (FLEET-0002, "narrowing")
 
@@ -70,7 +91,7 @@ The lint is a stopgap for records stored as files. FLEET-0002 (portolan,
 
 **Job B, corpus coherence (the graph checks: `asymmetric-supersession`,
 `status-inconsistent`, `supersession-cycle`, `stale-citation`,
-`partially-superseded-citation`, and the key/foreign-key codes) is dropped when ALL hold:**
+`partially-superseded-citation`) is dropped when ALL hold:**
 
 1. the store's constraints and triggers are live;
 2. the staleness sweep is live (Binnacle's discovery sweep with the stale-citation
@@ -78,6 +99,11 @@ The lint is a stopgap for records stored as files. FLEET-0002 (portolan,
 3. the oracle comparison over the fleet's real corpus produces **identical findings**
    from this lint and from the store. This lint is the reference oracle; a disagreement
    means the SQL is wrong until proven otherwise.
+
+The key and foreign-key codes (`duplicate-id`, `dangling-reference`, `invalid-reference`,
+`unknown-source`) are not graph checks in FLEET-0002's classification: they become primary
+and foreign keys, and the column-level codes become types and `CHECK` constraints. Schema
+constraints, not Job B.
 
 Do not drop a check because the store is believed to do it. Until all three hold, keep
 running the lint. Once the store is live, outside a deliberate oracle comparison the
@@ -92,6 +118,10 @@ coherence. Its test suite outlives it as the oracle's test suite.
 
 The discovery codes (`source-shrunk`, `unregistered-source`, `unloaded-source`,
 `invalid-registry`) become ingestion-health concerns when discovery becomes a query.
+
+**Revisit trigger (FLEET-0002):** if write-time enforcement of `supersession-cycle` proves
+expensive on real volumes, move it to the sweep and record that. It is the one
+classification made on expectation rather than measurement.
 
 Step 1b (Binnacle ingestion, `docs/PROJECT.md`) is what makes the first condition
 possible, and is blocked on Binnacle `ADR 0002`'s partial-replacement implementation.

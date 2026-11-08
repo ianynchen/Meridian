@@ -327,7 +327,40 @@ def test_unusable_counts_file_exits_2_not_1(
     counts_path(fleet).write_text(payload, encoding="utf-8")
     assert run(fleet, "--update-counts") == 2
     assert counts_path(fleet).read_text(encoding="utf-8") == payload
-    assert "counts" in capsys.readouterr().err
+    assert "invalid-counts" in capsys.readouterr().err
+
+
+def test_deeply_nested_counts_file_exits_2_not_a_traceback(fleet: Path) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).write_text("[" * 10000, encoding="utf-8")
+    assert run(fleet) == 2
+
+
+def test_non_utf8_counts_file_exits_2_with_invalid_counts(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).write_bytes(b"\xff\xfe")
+    assert run(fleet, "--json") == 2
+    assert [f["code"] for f in json.loads(capsys.readouterr().out)] == ["invalid-counts"]
+
+
+def test_directory_in_place_of_the_counts_file_exits_2_with_invalid_counts(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).mkdir()
+    assert run(fleet, "--json") == 2
+    assert [f["code"] for f in json.loads(capsys.readouterr().out)] == ["invalid-counts"]
+
+
+def test_counts_findings_are_grouped_not_unattributed(
+    fleet: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean_corpus(fleet)
+    counts_path(fleet).write_text("{", encoding="utf-8")
+    run(fleet)
+    assert "(unattributed)" not in capsys.readouterr().err
 
 
 def test_update_counts_is_refused_when_there_are_error_findings(
