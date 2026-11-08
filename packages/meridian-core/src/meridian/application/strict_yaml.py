@@ -4,7 +4,8 @@
 `cites: []` under an existing `cites:` silently deletes the declaration while the lint
 reports a clean corpus. That is the failure mode this subsystem exists to prevent, so
 every mapping, at any depth, rejects a repeated key. No field is special-cased: a loader
-that named `cites` and `supersedes` would be wrong the next time a field is added.
+that named `cites` and `supersedes` would be wrong the next time a field is added -- and
+`<<` is a key like any other, so a mapping carries at most one of those too.
 """
 
 from typing import Any
@@ -26,8 +27,16 @@ class _UniqueKeyLoader(yaml.SafeLoader):
         # overrides explicitly (explicit wins); that is a merge, not a duplicate. Flattening
         # first would make every override look like one.
         seen: set[Any] = set()
+        merged = False
         for key_node, _ in node.value:
             if key_node.tag == "tag:yaml.org,2002:merge":
+                # One `<<` per mapping, as YAML 1.1 has it: merging several bases is spelt
+                # `<<: [*a, *b]`. PyYAML accepts a repeat and merges both, so which base
+                # wins is decided by file order and nothing says so -- the same quiet
+                # discard this loader exists to refuse.
+                if merged:
+                    raise DuplicateKeyError(key_node.value)
+                merged = True
                 continue
             key = self.construct_object(key_node, deep=True)
             try:

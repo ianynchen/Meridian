@@ -16,14 +16,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Fixed
 - **One bad record is one finding, not a dead run.** A value PyYAML cannot construct
-  (`date: 2026-13-01`, `2026-02-30`, `!!int 0x`, `!!bool maybe`) escaped as `ValueError` or
-  `KeyError`: a traceback at exit 1 and the rest of the fleet unchecked. It is now an
-  `invalid-yaml` finding for that record. The CLI's handler stays narrow, pinned by a test.
-- `replacement-predates-target` no longer fires on edges of a supersession cycle (it
-  duplicated `supersession-cycle` with a remedy that could not exist).
-- A YAML merge key (`<<: *base`) is no longer rejected as a duplicate.
+  (`date: 2026-13-01`, `2026-02-30`, `!!int 0x`, `!!bool maybe`, `!!timestamp nope`) escaped
+  as `ValueError`, `KeyError` or `AttributeError`: a traceback at exit 1 and the rest of the
+  fleet unchecked. It is now an `invalid-yaml` finding for that record (`invalid-registry`,
+  exit 2, in the registry). The CLI's handler stays narrow, pinned by a test.
+- `replacement-predates-target` no longer fires on *whole* edges of a supersession cycle
+  (it duplicated `supersession-cycle` with a remedy that could not exist). A **partial**
+  edge is never exempted: the cycle check walks whole `supersedes` only, so nothing else
+  would report one, and a replacement recorded backwards on the wrong record left the
+  corpus reading clean.
+- A YAML merge key (`<<: *base`) is no longer rejected as a duplicate. A mapping carrying
+  two of them is (`duplicate-field`, key `<<`): YAML 1.1 allows one per mapping and spells
+  "merge several" `<<: [*a, *b]`, which is accepted.
 - A supersession chain over 400 records is a `supersession-chain-too-deep` finding rather
-  than a `RecursionError`.
+  than a `RecursionError`. The finding and the walk agree at the boundary — a chain is
+  either walked or reported, never both — and a chain running into a cycle is left to
+  `supersession-cycle` alone.
 - An unreadable registered source directory exits 2 instead of looking empty.
 - **Duplicate front-matter keys are rejected** (`duplicate-field`, at any depth, for any
   key). `yaml.safe_load` kept the last silently, so a second `cites: []` turned a correctly

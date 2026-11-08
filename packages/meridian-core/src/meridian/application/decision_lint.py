@@ -14,7 +14,8 @@ Finding codes added here: `no-front-matter`, `unterminated-front-matter`, `inval
 
 A `RecursionError` from a pathologically nested record, or an `OSError` from the port,
 is not a finding: it propagates, and the caller decides it means "could not run".
-A value PyYAML cannot construct (`ValueError`/`KeyError`) is one `invalid-yaml` finding.
+A value PyYAML cannot construct (`ValueError`/`KeyError`/`AttributeError`) is one
+`invalid-yaml` finding.
 Any other exception is a bug here and is deliberately not caught.
 
 Ordering is explicit. Discovered files are sorted by origin before assembly -- the port
@@ -105,11 +106,12 @@ def _parse_record(
         )
     except yaml.YAMLError as error:
         return fail("invalid-yaml", f"front matter is not valid YAML: {error}")
-    except (ValueError, KeyError) as error:
+    except (ValueError, KeyError, AttributeError) as error:
         # PyYAML resolves `2026-13-01` to a timestamp and then fails to construct it with a
-        # plain ValueError (likewise `!!int 0x`; `!!bool maybe` is a KeyError). One bad
-        # record is one finding; the rest of the corpus must still be checked. Deliberately
-        # narrow: anything else is a bug in this tool and must propagate.
+        # plain ValueError (likewise `!!int 0x`; `!!bool maybe` is a KeyError, and an
+        # explicit `!!timestamp nope` an AttributeError, off an unguarded regex match).
+        # One bad record is one finding; the rest of the corpus must still be checked.
+        # Deliberately narrow: anything else is a bug in this tool and must propagate.
         return fail(
             "invalid-yaml",
             f"front matter has a value that cannot be constructed ({type(error).__name__}: {error})",

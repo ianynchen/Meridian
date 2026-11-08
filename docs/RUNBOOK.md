@@ -61,15 +61,21 @@ count.
   for a new source's first run, before any counts entry exists.
 - `duplicate-field` (error): a front-matter key appears twice, at any depth. YAML keeps the
   last silently, so a second `cites:` would delete the first and hide a stale citation.
-  Remove one.
+  Remove one. A merge key (`<<: *base`) is not a duplicate of the keys it merges, but two
+  `<<` keys in one mapping are: YAML 1.1 allows one per mapping, and merging several bases
+  is written `<<: [*a, *b]`.
 - `replacement-predates-target` (error): a record replaces one dated after it. One of the
   two dates is wrong; fix the date, do not remove the replacement.
 
 - `invalid-yaml` also covers a value PyYAML resolves to a type and then cannot construct:
-  `date: 2026-13-01`, `2026-02-30`, `!!int 0x`. It is one finding for that record; the rest
-  of the fleet is still checked.
+  `date: 2026-13-01`, `2026-02-30`, `!!int 0x`, `!!timestamp nope`. It is one finding for
+  that record; the rest of the fleet is still checked. The same value in the registry is
+  `invalid-registry`, exit 2.
 - `supersession-chain-too-deep` (error): a `superseded_by` chain over 400 records. Not
-  reachable by hand-authoring; it means a generated or broken corpus.
+  reachable by hand-authoring; it means a generated or broken corpus. Such a chain is not
+  walked, so citations through it are not checked -- that is what the finding says, and the
+  walk stops at exactly the chains reported. A chain running into a cycle is reported as
+  `supersession-cycle` only.
 
 Exit 2 is reserved for causes outside the records' content. Do not widen the CLI's
 `except` clause to `Exception` to "be safe": an unexpected exception is a bug in this tool
@@ -164,10 +170,13 @@ The lint now has 32 codes:
 | `supersession-chain-too-deep` | artifact of the in-memory walk (a store walks a chain with a recursive CTE); a graph check, retired with Job B |
 | `replacement-predates-target` | catalog-driven trigger (a constraint between two rows' dates), a graph check; **Job B**, retired by the same three conditions. The oracle comparison must include it |
 
-`replacement-predates-target` is not reported for an edge inside a supersession cycle:
-`supersession-cycle` owns it, and no date can clear a cycle. It also means a *mutual* partial
-pair (A and B each partially replace the other) is clean only if both are dated the same
-day; on different days the earlier-dated half predates its target.
+`replacement-predates-target` is not reported for a *whole* edge inside a supersession
+cycle: `supersession-cycle` owns it, and no date can clear a cycle. The exemption stops
+there, because `supersession-cycle` walks whole `supersedes` only: a **partial** edge is
+always checked, even when its target wholly supersedes the replacer, since no other check
+would say anything. It also means a *mutual* partial pair (A and B each partially replace
+the other) is clean only if both are dated the same day; on different days the
+earlier-dated half predates its target.
 
 `replacement-predates-target` flags only `replacer.date < target.date`; a same-day
 replacement is allowed because front matter has no finer timestamp to order two records of

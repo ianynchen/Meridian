@@ -1497,12 +1497,37 @@ def test_a_non_cycle_edge_off_a_cycle_is_still_checked() -> None:
     ]
 
 
+def test_a_backwards_partial_edge_whose_target_wholly_supersedes_it_is_still_reported() -> None:
+    """The exemption holds only for the edges the cycle check can report, and that check
+    walks whole `supersedes`. DEC-0003 wholly supersedes DEC-0001, so DEC-0001's *partial*
+    claim on DEC-0003 closes no reportable cycle: were it exempted, a replacement recorded
+    two months backwards on the wrong record would leave the corpus reading clean."""
+    corpus = corpus_of(
+        rec("DEC-0003", supersedes=("DEC-0001",), on=T_LATE),
+        rec(
+            "DEC-0001",
+            status=Status.SUPERSEDED,
+            superseded_by=("DEC-0003",),
+            partial=(("DEC-0003", PROJECTION),),
+            on=T_EARLY,
+        ),
+    )
+    assert check_no_supersession_cycles(corpus) == []
+    (f,) = check_replacement_ordering(corpus)
+    assert (f.code, str(f.subject)) == ("replacement-predates-target", "meridian:DEC-0001")
+
+
 # --- chain depth ---------------------------------------------------------------------------
 
 
 def chain(n: int) -> Corpus:
-    """DEC-1 superseded by DEC-2 ... by DEC-n, newest last."""
-    records = []
+    """DEC-1 superseded by DEC-2 ... by DEC-n, newest last, plus a record citing DEC-1.
+
+    The citing record is load-bearing, not scenery: `_heads` is reached only from the two
+    citation checks, both of which iterate citations, so a chain nobody cites never enters
+    the walk and leaves its depth guard unexercised (re-review 3, NEW-2).
+    """
+    records = [rec("DEC-CITER", cites=(("DEC-1", None),))]
     for i in range(1, n + 1):
         records.append(
             rec(
@@ -1523,10 +1548,61 @@ def test_a_runaway_chain_is_a_finding_naming_the_depth_not_a_recursion_error() -
         "error",
         True,
     )
-    # and the checks that walk heads stay inside the interpreter's limit
+    # DEC-CITER's citation sends `check_stale_citations` into the chain: the guard must stop
+    # the walk and silence the check, rather than recursing to a RecursionError.
+    assert check_stale_citations(corpus) == []
+    # and no check that walks heads leaves the interpreter's limit
     for check in ALL_GRAPH_CHECKS:
         check(corpus)
 
 
 def test_a_long_but_reasonable_chain_is_clean() -> None:
-    assert check_chain_depth(chain(300)) == []
+    corpus = chain(300)
+    assert check_chain_depth(corpus) == []
+    # the walk really runs on a chain this long -- otherwise the runaway test proves nothing
+    assert codes(check_stale_citations(corpus)) == ["stale-citation"]
+
+
+def test_a_chain_at_the_limit_is_walked_and_not_reported() -> None:
+    """400 == `_MAX_CHAIN_DEPTH`, written out so lowering the limit turns this red."""
+    corpus = chain(400)
+    assert check_chain_depth(corpus) == []
+    assert codes(check_stale_citations(corpus)) == ["stale-citation"]
+
+
+def test_a_chain_one_over_the_limit_is_reported_and_not_walked() -> None:
+    """The finding says the chain "cannot be walked, so staleness through it is not
+    checked". At 401 the two thresholds disagreed, so it was reported *and* walked, with
+    `stale-citation` alongside (re-review 3, nit 1)."""
+    corpus = chain(401)
+    assert codes(check_chain_depth(corpus)) == ["supersession-chain-too-deep"]
+    assert check_stale_citations(corpus) == []
+
+
+def test_a_cycle_longer_than_the_limit_is_left_to_the_cycle_check() -> None:
+    """A cycle's depth is an artefact of where the walk cut it, and no length or date can
+    clear it, so reporting it here too would be the double report the standing rule
+    forbids -- and `check_chain_depth`'s own docstring says cycles are reported elsewhere."""
+    members = [
+        rec(
+            f"DEC-{i}",
+            status=Status.SUPERSEDED,
+            supersedes=(f"DEC-{(i - 2) % 401 + 1}",),
+            superseded_by=(f"DEC-{i % 401 + 1}",),
+        )
+        for i in range(1, 402)
+    ]
+    corpus = corpus_of(*members)
+    assert codes(check_no_supersession_cycles(corpus)) == ["supersession-cycle"]
+    assert check_chain_depth(corpus) == []
+
+
+def test_a_deep_chain_beside_a_cycle_is_still_reported() -> None:
+    """Deferring to the cycle check must not silence an unrelated runaway chain."""
+    cyclic = (
+        rec("CY-1", status=Status.SUPERSEDED, supersedes=("CY-2",), superseded_by=("CY-2",)),
+        rec("CY-2", status=Status.SUPERSEDED, supersedes=("CY-1",), superseded_by=("CY-1",)),
+    )
+    corpus = corpus_of(*cyclic, *chain(500).records.values())
+    assert codes(check_no_supersession_cycles(corpus)) == ["supersession-cycle"]
+    assert codes(check_chain_depth(corpus)) == ["supersession-chain-too-deep"]

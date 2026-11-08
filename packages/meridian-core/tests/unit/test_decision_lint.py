@@ -673,6 +673,12 @@ UNCONSTRUCTIBLE = [
     "date: 2026-01-01T10:00:00+99:00",
     "x: !!int 0x",
     "x: !!bool maybe",
+    # An explicit `!!timestamp` whose value the constructor's regex does not match leaves
+    # `match` None and raises `AttributeError` off `match.groupdict()` (re-review 3, NEW-3).
+    "date: !!timestamp nope",
+    "date: !!timestamp ''",
+    "date: !!timestamp 5",
+    "date: !!timestamp 2026-01-01T10:00:00+999999999:00",
 ]
 
 

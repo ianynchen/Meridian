@@ -98,7 +98,7 @@ def load_registry(text: str) -> tuple[Registry, list[Finding]]:
     empty = Registry("..", (), ())
     try:
         raw = load_unique(text)
-    except (yaml.YAMLError, RecursionError, ValueError, KeyError) as error:
+    except (yaml.YAMLError, RecursionError, ValueError, KeyError, AttributeError) as error:
         bad(f"registry is not valid YAML: {error}")
         return empty, findings
     if not isinstance(raw, Mapping):

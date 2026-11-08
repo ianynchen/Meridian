@@ -415,8 +415,26 @@ def test_merge_keys_are_not_duplicates_but_real_duplicates_still_are() -> None:
         load_unique("a: 1\na: 2\n")
 
 
-def test_load_registry_unconstructible_value_is_a_finding() -> None:
-    _, findings = load_registry("sources: []\nx: !!int 0x\n")
+def test_a_mapping_may_carry_only_one_merge_key() -> None:
+    """YAML 1.1 allows one `<<` per mapping and spells "merge several" as the sequence form;
+    PyYAML silently accepts a repeat. `<<` is a key, and this loader exists because a
+    repeated key quietly discards a declaration, so a repeated `<<` is a duplicate too --
+    and the sequence form says the same thing without the ambiguity (re-review 3, nit 4)."""
+    from meridian.application.strict_yaml import DuplicateKeyError, load_unique
+
+    two = "a: &a {x: 1}\nb: &b {y: 2}\nuse:\n  <<: *a\n  <<: *b\n"
+    with pytest.raises(DuplicateKeyError) as caught:
+        load_unique(two)
+    assert caught.value.key == "<<"
+    sequence = "a: &a {x: 1}\nb: &b {y: 2}\nuse:\n  <<: [*a, *b]\n"
+    assert load_unique(sequence)["use"] == {"x": 1, "y": 2}
+
+
+@pytest.mark.parametrize("line", ["x: !!int 0x", "x: !!timestamp nope", "x: !!timestamp 5"])
+def test_load_registry_unconstructible_value_is_a_finding(line: str) -> None:
+    """A bad registry is `invalid-registry` (exit 2), never a traceback: `!!timestamp` with
+    a value the constructor's regex rejects raises `AttributeError` (re-review 3, NEW-3)."""
+    _, findings = load_registry(f"sources: []\n{line}\n")
     assert [f.code for f in findings] == ["invalid-registry"]
 
 

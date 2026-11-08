@@ -212,7 +212,11 @@ def _heads(corpus: Corpus, target: DecisionRecord) -> tuple[GlobalId, ...] | Non
     on_path: set[str] = {_key(target.id)}
 
     def walk(record: DecisionRecord) -> bool:
-        if len(on_path) > _MAX_CHAIN_DEPTH:
+        # `>=`, not `>`: `on_path` holds the records walked *so far*, and the record this
+        # frame is about to read a head through is one deeper. Stopping here means the walk
+        # gives up on exactly the chains check_chain_depth reports, so the finding's claim
+        # that staleness through them is not checked is true (re-review 3, nit 1).
+        if len(on_path) >= _MAX_CHAIN_DEPTH:
             return False  # reported by check_chain_depth; treated like a cycle by callers
         for gid in record.superseded_by:
             nxt = corpus.get(gid)
@@ -428,8 +432,9 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
     two records of one day can genuinely stand in replacement order and front matter has no
     finer timestamp to order them by. A same-day typo therefore escapes: a narrow residue
     accepted over false positives on legitimate sequences. Applies to whole and partial
-    replacement alike. One finding per (replacer, target), sorted by that pair; targets
-    absent from the corpus are skipped (`resolve_references` reports them).
+    replacement alike -- only the cycle exemption below is whole-only. One finding per
+    (replacer, target), sorted by that pair; targets absent from the corpus are skipped
+    (`resolve_references` reports them).
 
     Finding codes: `replacement-predates-target`.
     """
@@ -437,16 +442,20 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
     for record in corpus.records.values():
         # A cycle has a backwards edge under every date assignment, so no date can clear
         # it. check_no_supersession_cycles owns it; reporting it here as well would be a
-        # double report with a remedy that does not exist.
+        # double report with a remedy that does not exist. Exempt an edge only when that
+        # check will report the cycle the edge closes, and it walks *whole* `supersedes`
+        # only -- so a partial edge is never exempted, however its target reaches back.
+        # Widening `_reaches` instead would exempt a legitimate mutual partial pair.
         targets = {
             _key(gid): gid
             for gid in (*record.supersedes, *(c.target for c in record.supersedes_partial))
         }
+        whole = {_key(gid) for gid in record.supersedes}
         for key in sorted(targets):
             target = corpus.get(targets[key])
             if target is None or record.date >= target.date:
                 continue
-            if _reaches(corpus, key, _key(record.id)):
+            if key in whole and _reaches(corpus, key, _key(record.id)):
                 continue  # the replacement closes a supersession cycle
             findings.append(
                 (
@@ -468,11 +477,17 @@ def check_replacement_ordering(corpus: Corpus) -> list[Finding]:
 def check_chain_depth(corpus: Corpus) -> list[Finding]:
     """A supersession chain longer than `_MAX_CHAIN_DEPTH` is reported, not walked.
 
-    Computed iteratively over `superseded_by` (cycles ignored; they are reported
-    elsewhere). One finding for the deepest chain, subject its first record, naming the
-    depth. Finding codes: `supersession-chain-too-deep`.
+    Computed iteratively over `superseded_by`. A chain running into a cycle is ignored,
+    because its depth is an artefact of where the walk cut the cycle and no date or length
+    can clear it: `check_no_supersession_cycles` owns it, as everywhere else. One finding
+    for the deepest remaining chain, subject its first record, naming the depth. The
+    threshold is shared with `_heads`, which stops walking exactly the chains reported
+    here, so the finding's "not checked" is true.
+
+    Finding codes: `supersession-chain-too-deep`.
     """
     depth: dict[str, int] = {}
+    cyclic: set[str] = set()  # chains running into a cycle; owned by the cycle check
     for root in sorted(corpus.records):
         if root in depth:
             continue
@@ -484,19 +499,22 @@ def check_chain_depth(corpus: Corpus) -> list[Finding]:
             if child is None:
                 stack.pop()
                 on_stack.discard(key)
-                depth[key] = 1 + max(
-                    (depth[c] for c in map(str, corpus.records[key].superseded_by) if c in depth),
-                    default=0,
-                )
-            elif child in corpus.records and child not in depth and child not in on_stack:
+                reachable = [c for c in map(str, corpus.records[key].superseded_by) if c in depth]
+                depth[key] = 1 + max((depth[c] for c in reachable), default=0)
+                if any(c in cyclic for c in reachable):
+                    cyclic.add(key)  # the taint reaches every record whose chain enters it
+            elif child in on_stack:
+                cyclic.add(key)  # a back edge: the depth here is an artefact of the cut
+            elif child in corpus.records and child not in depth:
                 on_stack.add(child)
                 stack.append(
                     (child, iter(sorted(str(g) for g in corpus.records[child].superseded_by)))
                 )
-    deepest = max(depth.values(), default=0)
+    walkable = {k: d for k, d in depth.items() if k not in cyclic}
+    deepest = max(walkable.values(), default=0)
     if deepest <= _MAX_CHAIN_DEPTH:
         return []
-    key = min(k for k, d in depth.items() if d == deepest)
+    key = min(k for k, d in walkable.items() if d == deepest)
     record = corpus.records[key]
     return [
         Finding(
