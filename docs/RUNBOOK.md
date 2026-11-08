@@ -160,7 +160,7 @@ ingestion-health concerns when discovery becomes a query.
 **New codes.** FLEET-0002's table enumerates 27 codes as of its writing; its ruling is the
 classification *method* and the oracle rule, not a frozen list. Codes added since are
 classified by that method (what each becomes once records are rows), not by amending it.
-The lint now has 32 codes:
+The lint now has 33 codes:
 
 | Code | Becomes |
 |---|---|
@@ -169,14 +169,33 @@ The lint now has 32 codes:
 | `duplicate-field` | artifact of files (a store row cannot repeat a column); **Job A**, persists while any record is a file |
 | `supersession-chain-too-deep` | artifact of the in-memory walk (a store walks a chain with a recursive CTE); a graph check, retired with Job B |
 | `replacement-predates-target` | catalog-driven trigger (a constraint between two rows' dates), a graph check; **Job B**, retired by the same three conditions. The oracle comparison must include it |
+| `mutual-partial-replacement` | catalog-driven trigger — Portolan's `edge_validate` idiom, the same family as `asymmetric-supersession`: inserting a partial-replacement edge checks for the reverse edge between the same two rows and refuses it, which is a single indexed lookup. A graph check; **Job B**, retired by the same three conditions, and in the oracle comparison |
 
 `replacement-predates-target` is not reported for a *whole* edge inside a supersession
 cycle: `supersession-cycle` owns it, and no date can clear a cycle. The exemption stops
 there, because `supersession-cycle` walks whole `supersedes` only: a **partial** edge is
 always checked, even when its target wholly supersedes the replacer, since no other check
-would say anything. It also means a *mutual* partial pair (A and B each partially replace
-the other) is clean only if both are dated the same day; on different days the
-earlier-dated half predates its target.
+would say anything.
+
+The one other exemption is the **mutual partial pair** — A replaces part of B while B
+replaces part of A — which `mutual-partial-replacement` owns. Such a pair is an error
+whatever its dates. Binnacle `ADR 0002` defines replacement over primitives: a ruling that
+**was in force**, and a later decision taking a different position on the question that
+ruling answered. Neither half of a mutual pair was ever in force before the other, so
+replacement between them is **undefined** rather than rare; records written together
+partition scope, they do not replace each other. The remedy is to delete one of the two
+declarations, never to adjust a date — which is why the ordering check stays quiet: it
+would otherwise report the same defect twice and send the reader to fix a date.
+
+The deferral is keyed on exactly that reciprocal condition for exactly that edge. A
+backwards partial edge that merely happens to touch a record which is elsewhere half of a
+mutual pair is still reported as `replacement-predates-target`. (Round 3 of this plan
+widened a guard to a broad reachability notion and silently deleted a legitimate finding;
+a guard must never be broader than the check it defers to.)
+
+**One-directional** same-day partial replacement remains legal: a decision written in the
+morning and partly replaced by a new record that afternoon is real, and `date` cannot
+distinguish it.
 
 `replacement-predates-target` flags only `replacer.date < target.date`; a same-day
 replacement is allowed because front matter has no finer timestamp to order two records of

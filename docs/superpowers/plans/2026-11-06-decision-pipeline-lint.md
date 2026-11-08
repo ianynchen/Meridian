@@ -387,8 +387,20 @@ could not have recorded any of them truthfully. Canonical definition: binnacle
   replace it, so without this rule the lint demanded that `0002` acknowledge a record from
   its own future. The rule also subsumes the self-exclusion — a record cannot postdate
   itself — so that special case was deleted.
-- A record partially replacing **itself** is refused (`invalid-reference`). A **mutual**
-  partial pair is allowed and documented: two records may legitimately split a ruling.
+- A record partially replacing **itself** is refused (`invalid-reference`). So is a
+  **mutual** partial pair — A replaces part of B while B replaces part of A —
+  reported as `mutual-partial-replacement` (error). Replacement is defined over
+  primitives in binnacle `ADR 0002`: it needs a ruling that **was in force** and a later
+  decision taking a different position on the question that ruling answered. For two
+  records that each replace part of the other, neither was ever in force before the other,
+  so replacement between them is **undefined**, not merely rare. Records written together
+  partition scope; they do not replace each other. Dates are irrelevant to the refusal: a
+  shared `date` never made the pair coherent, it only made the field too coarse to show
+  which record came first. One finding per pair (the pair is the defect; neither half is
+  individually at fault), subject the lexicographically smaller id, naming both records
+  and both parts, because the repair is to delete one of the two declarations.
+  **One-directional** same-day partial replacement stays legal — a decision written in the
+  morning and partly replaced that afternoon is real, and `date` cannot distinguish it.
 - `accepted` here maps to binnacle's `current`; same concept, two vocabularies.
 
 ---
