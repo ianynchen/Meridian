@@ -482,11 +482,14 @@ meridian/
     meridian-store/         # py   Postgres adapter, the `meridian` schema, yoyo set
     meridian-integrations/  # py   Tradewind, Sextant, IssueTracker port + adapters
     meridian-router/        # py   FastAPI app, REST + MCP, mounts binnacle-router
-    meridian-cli/           # py   the MVP surface (DEC-0008); an adapter, not a
-                            #      second implementation
+    meridian-cli/           # py   operational tooling (decisions lint); as a
+                            #      pipeline surface, re-deferred (DEC-0010).
+                            #      Still an adapter, never a second implementation
     meridian-ui/            # ts   React component library (Vite lib build)
     meridian-web/           # ts   the application shell; a RUNNING tier in the
-                            #      MVP (DEC-0009), with no application logic
+                            #      MVP (DEC-0009), with no application logic.
+                            #      Carries the MVP surface: the review views
+                            #      (DEC-0010, FR-6.4)
 ```
 
 **One importable namespace across five distributions.** The Python packages are
@@ -544,6 +547,20 @@ rules keep the attestation invariant that NFR-7 and DEC-0004 rule 6 establish:
 NFR-1's "never a second backend" is clarified by rule 2 rather than
 contradicted: this tier is not a backend precisely because it has neither
 application logic nor data access. One that acquired either would be.
+
+### The MVP surface is the review views (DEC-0010)
+
+`meridian-web`'s first views are four verbs — list documents, render one, diff
+a proposed revision, accept/reject — and nothing else
+([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md),
+FR-6.4). A **review** surface, not an editor: BlockNote and the OQ-1 spike stay
+deferred, and authoring is agent-driven through the API. Accept on a gated
+transition is the ratification act of §5.2/§5.3, through the same application
+layer and attestation path — the browser replaces the terminal, not the
+pipeline. If the review views slip, proposed revisions additionally render to
+markdown gated via PR until they land (the DB stays authoritative; the files
+are a mirror). The revisit triggers for this surface growing into an editor by
+accretion are recorded in DEC-0010.
 
 ### Two cross-language rules
 

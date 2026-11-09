@@ -451,6 +451,16 @@ every transition that matters.
   rejected by humans — never silent direct writes to a document under review.
 - **FR-6.3** Mermaid diagrams (source editing + live preview) and
   image/attachment upload are supported block types.
+- **FR-6.4** The MVP authoring platform is a **minimal review surface** in
+  `meridian-web`
+  ([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md)):
+  list documents, render one, show a proposed revision as a diff, accept or
+  reject it. It is an adapter over the same application layer as the router
+  (DEC-0009 rule 2 binds it), and a review surface, not an editor — authoring
+  is agent-driven under FR-6.2, and the block editor with FR-6.1 stays behind
+  the OQ-1 spike. Accepting a proposed revision is the FR-1.7 ratification act
+  where the transition is a gate: it records the actor and content hash exactly
+  as FR-1.7/1.8 require.
 
 ---
 
@@ -511,12 +521,18 @@ every transition that matters.
   document/section nodes, gated entity extraction, the four relationship
   types, the correspondence table, basic hybrid search.
 - **Collaborative real-time editing (FR-6.1) in the MVP** — authoring through
-  files and the API first; capacity preserved by NFR-6's seams, and the
-  OQ-1 spike runs before any collaboration code.
-- ~~A Meridian CLI~~ — **un-deferred 2026-11-06**
-  ([DEC-0008](decisions/DEC-0008-bootstrap-and-cli.md)): the CLI is the MVP
-  surface, as an adapter over the same application layer as the router. The UI
-  follows it.
+  the API first, with documents DB-stored from the first step and reviewed in
+  the FR-6.4 review views
+  ([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md));
+  capacity preserved by NFR-6's seams, and the OQ-1 spike runs before any
+  collaboration code.
+- A Meridian CLI — un-deferred 2026-11-06
+  ([DEC-0008](decisions/DEC-0008-bootstrap-and-cli.md)) as the MVP surface;
+  **re-deferred 2026-11-09**
+  ([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md)):
+  the MVP surface is `meridian-web`'s review views (FR-6.4). Existing
+  operational subcommands (`meridian decisions lint`) remain; what is deferred
+  is the CLI as a pipeline surface.
 - Conversational decision capture — Binnacle's domain.
 - Meridian absorbing execution supervision — trigger recorded in
   [DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md).

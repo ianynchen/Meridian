@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- **The MVP surface is `meridian-web`'s review views; documents are DB-stored
+  from the first step** ([DEC-0010](docs/decisions/DEC-0010-web-review-surface-and-db-stored-documents.md),
+  partially replacing DEC-0008's CLI-as-surface and artifacts-are-files rulings;
+  decision records stay on files, and the control case becomes the FLEET-0001
+  Binnacle widening). REQUIREMENTS §5 re-defers the CLI as a pipeline surface
+  and adds FR-6.4 (the four-verb review surface); ARCHITECTURE §6 moves the MVP
+  surface to `meridian-web`. PROJECT.md: step 1b is unblocked — binnacle
+  ADR 0002's partial-replacement support shipped in binnacle-core.
+
 ### Added
 - `scripts/lint-decisions.sh` — the fleet-scoped decision lint, deliberately separate
   from `check.sh` (which gates this repository only; the lint's unit tests already run
