@@ -11,26 +11,27 @@ once written, ARCHITECTURE.md. Requirement keywords follow RFC 2119.
 Meridian is the document pipeline of the product line: the place where product
 requirements become designs and designs become work orders, with LLM-assisted
 validation and human gating at every transition — grounded at each step in what
-the organization already knows (Portolan), has decided (Binnacle), and has
-actually built (Sextant).
+the organization already knows and has decided (Binnacle), and has actually
+built (Sextant).
 
 Meridian is also the **portal** through which all of it is reached: one UI, one
-identity, with Portolan's graph and Binnacle's decisions both readable and
-manageable from it. Portal does not mean custody — Portolan owns document and
-entity relationships, Binnacle owns decisions and business rules, and Meridian
-joins them without absorbing either
-([DEC-0003](decisions/DEC-0003-separate-custody-no-projection.md)). For the MVP
-both run as **embedded modules in Meridian's process**, one database and three
-schemas, under the boundary rules in
-[DEC-0004](decisions/DEC-0004-embedded-modules.md). Meridian owns no issue
-tracker of its own (FR-4.1).
+identity, with Binnacle's graph and decisions both readable and manageable from
+it. Portal does not mean custody — Binnacle owns the store: document and entity
+relationships alongside decisions and business rules, in one vocabulary
+(Portolan `FLEET-0001`, superseding
+[DEC-0003](decisions/DEC-0003-separate-custody-no-projection.md)'s split
+custody) — and Meridian joins it without absorbing it. For the MVP Binnacle runs
+as an **embedded module in Meridian's process**, one database and two schemas,
+under the boundary rules in
+[DEC-0004](decisions/DEC-0004-embedded-modules.md) as amended by `FLEET-0001`.
+Meridian owns no issue tracker of its own (FR-4.1).
 
 ### 0.1 The product line
 
 | System | Role | Meridian's relationship to it |
 |---|---|---|
-| **Portolan** | Temporal knowledge graph: documents, entities, relationships — cited, as-of-queryable | Reads it for grounding and validation; ratified documents ingest into it |
-| **Binnacle** | Decision record & precedent engine (short-term tier → human promotion gate → long-term tier) | Records decisions raised during gates; reads promoted decisions via Portolan and pending ones directly, as provisional context |
+| **Portolan** | The system (`FLEET-0001`): the name of the whole fleet, whose repository holds fleet-level decisions and the shared vocabulary — not a component | Meridian is one of its components: the portal and the document pipeline |
+| **Binnacle** | The store (`FLEET-0001`): temporal knowledge graph (documents, entities, relationships — cited, as-of-queryable) and decision record & precedent engine (short-term tier → human promotion gate → long-term tier) | Reads it for grounding and validation; records decisions raised during gates, reading promoted ones and pending ones as provisional context; ratified documents ingest into its node store from the fast follow |
 | **Sextant** | Derives an architecture model from compiled code (CLI, becoming a library) | Seeds the fact vocabulary; supplies observed (ACTUAL) architecture; re-derivation powers the PR-time diff gate |
 | **Waypoint** | Workflow control plane supervising local agent execution | Consumes Meridian's work orders as tickets ([DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md)) |
 | **Tradewind** | LLM/agent invocation library (Anthropic API, Claude Agent SDK, Codex SDK, Cursor SDK) behind one port | All Meridian LLM and agent calls go through it |
@@ -41,7 +42,7 @@ tracker of its own (FR-4.1).
   Meridian:  PRD ──► FRD ──► Blueprint ──► Work order ──► ticket
      ▲                                                      │
      │ grounding: facts · decisions · ACTUAL architecture   ▼
-  Portolan ◄── ingest ratified docs          implementation (Waypoint + agent)
+  Binnacle ◄── ingest ratified docs          implementation (Waypoint + agent)
      ▲                                                      │
      └───────────── Sextant re-derives ACTUAL ◄─────────────┘
 ```
@@ -69,14 +70,14 @@ every transition that matters.
 | **Work order** | Per-ticket execution plan derived from a blueprint; carries its delta slice. |
 | **Stream** | One of the two typed document lineages: requirements (PRD → FRD) and design (Blueprint → Work order). |
 | **Narrative / structured part** | Every document has prose for humans and a schema-validated structured part written only by the system; gates read the structured part, never prose. |
-| **Architecture delta** | The structured statement of a blueprint's intended end-state changes, expressed in Portolan's governed vocabulary. |
+| **Architecture delta** | The structured statement of a blueprint's intended end-state changes, expressed in Binnacle's governed vocabulary (`FLEET-0001`). |
 | **Delta slice** | The subset of a blueprint's delta one work order realizes. |
 | **Ratification** | The human gate: recorded actor identity + content hash of the exact serialized artifact approved. |
-| **Grounding sources** | Sextant architecture docs, Binnacle decisions, Portolan indexed documents — each optional. |
+| **Grounding sources** | Sextant architecture docs, Binnacle decisions, Binnacle-indexed documents — each optional. |
 | **Observable claim** | A design claim Sextant can verify from code (endpoints, calls, data boundaries), vs a **review-only claim** (NFRs, runtime semantics) checked by humans. |
 | **Acceptance criterion (AC)** | `AC-[PREFIX]-NNN.N`, "When [condition], the system shall [behavior]" — requirement-level verification, referenced by work orders (FR-4.1a). |
 | **Completes / advances** | A work order's declared relation to an AC: this work order finishes it, or moves it forward while other work orders remain. |
-| **`#mention`** | Inline reference from document text to a Portolan entity (`#checkout-service`), resolved by Portolan's resolver — the graph-native form of code linking. An entity's current code coordinates are a read-time query against Sextant's model, never a stored link. |
+| **`#mention`** | Inline reference from document text to a graph entity (`#checkout-service`), resolved by Binnacle's resolver — the graph-native form of code linking. An entity's current code coordinates are a read-time query against Sextant's model, never a stored link. |
 
 ---
 
@@ -141,7 +142,7 @@ every transition that matters.
   | Section | What goes in it | Role | Consumed by |
   |---|---|---|---|
   | Business Problem | why this product exists; the cost of not building it | context | humans; model review |
-  | Current State | what exists today, cited from Sextant ACTUAL facts (and Portolan once present) | context | extraction, to tell a new capability from an extension of an existing one |
+  | Current State | what exists today, cited from Sextant ACTUAL facts (and Binnacle's node store once present) | context | extraction, to tell a new capability from an extension of an existing one |
   | Product Description | what the thing *is* and how someone encounters it — three to five sentences, not prose | context | extraction, as a hint at the product's natural surfaces |
   | Personas | the named roles, few | **material** | extraction: same role and same moment is a separability signal |
   | Goals & Success Metrics | outcome-shaped goals, each with a measurable success condition | **material** | extraction (each goal is claimed by a feature, FR-1.14c); FRD user stories |
@@ -233,8 +234,8 @@ every transition that matters.
   - **The artifacts the PRD was drafted from** (notes, transcripts, mocks) —
     the PRD is a compression of them, and a co-shipping or grouping constraint
     stated in a transcript is often lost in the narrative.
-  - **Portolan**, from the fast follow — existing features and entities across
-    projects, for collision detection.
+  - **Binnacle's node store**, from the fast follow — existing features and
+    entities across projects, for collision detection.
 - **FR-1.14e Altitude discipline.** Extraction MUST NOT read raw code or file
   paths. Its view of the system is Sextant's architecture model, because the
   altitude of the input determines the altitude of the output: fed file paths,
@@ -269,7 +270,7 @@ every transition that matters.
     carries a NEVER/NOT-YET tag, every NFR states a measurable target, and
     every open question carries a class;
   - every `#mention` in a Dependencies & Affected Components section is
-    syntactically resolvable (resolution itself needs Portolan, FR-5.7);
+    syntactically resolvable (resolution itself needs the node store, FR-5.7);
   - PRDs and FRDs contain no code references (FR-3.7).
 
 - **FR-1.15 No unvalidated agent output.** An agent proposal MUST NOT be
@@ -297,8 +298,8 @@ every transition that matters.
   not be checked and why, rather than omitting or synthesizing around it.
 - **FR-2.2** PRD/FRD gate: LLM review (issues classified Ambiguous / Conflict /
   Missing, orthogonal to severity) + human ratification.
-- **FR-2.3** Blueprint gate: LLM validation against Portolan — current facts,
-  promoted decisions, and ACTUAL architecture — AND human ratification.
+- **FR-2.3** Blueprint gate: LLM validation against Binnacle — current facts
+  and promoted decisions — and ACTUAL architecture, AND human ratification.
   Blueprints drive tickets and code; they are never ratified by model output
   alone.
 - **FR-2.4** Where authored claims conflict with observed facts, observed
@@ -315,17 +316,17 @@ every transition that matters.
 ### 3.3 The architecture delta (load-bearing contract)
 
 - **FR-3.1** Every blueprint MUST emit its architecture delta as structured
-  facts in Portolan's governed vocabulary. The prose is for humans; gates and
+  facts in Binnacle's governed vocabulary. The prose is for humans; gates and
   diffs operate on the delta only.
 - **FR-3.2** The delta vocabulary MUST be seeded from Sextant's export schema,
   so blueprint intent and Sextant observation are directly comparable.
 - **FR-3.2a** Diffing requires shared identity: Sextant-derived entities MUST
   keep stable identities across re-derivations (otherwise every re-derivation
   reads as remove+add and diffs are noise), and delta subjects MUST resolve
-  into the same identity space via Portolan's resolver.
+  into the same identity space via Binnacle's resolver.
 - **FR-3.3** Each delta entry carries: a stable id (`DELTA-[PREFIX]-NNN`);
   an op (`add | change | remove`); a kind from the delta-kind registry; a
-  subject (a `#mention` resolving to a Portolan entity, or a new entity
+  subject (a `#mention` resolving to a graph entity, or a new entity
   declared in this blueprint); `from`/`to` attribute values where applicable;
   `driven_by` (one or more REQ-/NFR- ids — mandatory); and its verification
   tag (FR-3.5). Starter kind set, pending OQ-3 confirmation: `component`,
@@ -353,12 +354,12 @@ every transition that matters.
   from spec), **incomplete** (in slice, not observed — legitimate when the
   work order only *advances* the entry), and **out-of-scope** (an observed
   architecture change matching no slice entry). On completion, verified
-  entries transition their Portolan facts toward ACTUAL once the post-merge
+  entries transition their Binnacle facts toward ACTUAL once the post-merge
   Sextant derivation confirms them.
 - **FR-3.7** Code references are level-dependent and entity-first. PRDs and
   FRDs MUST NOT reference code — a requirement naming a file is design
   leaking upward (lint, FR-1.13). Blueprints reference architecture entities
-  only, via `#mentions` resolving to Portolan entities; where those entities
+  only, via `#mentions` resolving to graph entities; where those entities
   live in code today is answered at read time from Sextant's current model,
   never by a path stored in the document. Work orders bind to entities, delta
   slices, and AC refs; file hints ("likely touches…") are permitted as
@@ -370,7 +371,7 @@ every transition that matters.
 ### 3.4 Hand-off and feedback
 
 - **FR-4.1** Work orders become tickets (GitHub Issues, Jira, Plane) carrying
-  stable back-links: Meridian document id and Portolan refs. Ticket bodies are
+  stable back-links: Meridian document id and Binnacle node refs. Ticket bodies are
   a convenience, never the context of record. Meridian MUST NOT implement issue
   management itself.
 - **FR-4.1d** Tracker integration goes through a narrow **`IssueTracker` port**
@@ -397,51 +398,51 @@ every transition that matters.
   of the blueprint is claimed (completes or advances) by at least one work
   order; an unclaimed entry fails plan generation.
 - **FR-4.2** Implementing agents pull context through **Meridian's MCP
-  surface** via the back-links, not from ticket prose. With Portolan and
-  Binnacle embedded (DEC-0004) there is one surface over all three modules
-  rather than one per component.
+  surface** via the back-links, not from ticket prose. With Binnacle embedded
+  (DEC-0004) there is one surface over both modules rather than one per
+  component.
 - **FR-4.3** Ticket status MUST flow back so Meridian tracks which delta
   slices are realized.
 - **FR-4.4** Execution supervision is Waypoint's job
   ([DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md)); Meridian
   MUST NOT supervise code work directly.
 
-### 3.5 Ingestion into Portolan
+### 3.5 Ingestion into Binnacle
 
-- **FR-5.1** Ratified PRDs, FRDs, and blueprints ingest into Portolan through
-  its batch contract, document together with structured facts; the single
-  ratification covers both — no second extraction-curation review (Portolan's
-  fused-gate rule).
+- **FR-5.1** Ratified PRDs, FRDs, and blueprints ingest into Binnacle's node
+  store through its batch contract, document together with structured facts;
+  the single ratification covers both — no second extraction-curation review
+  (Binnacle's fused-gate rule).
 - **FR-5.2** Sextant architecture docs ingest as observed (ACTUAL) facts,
-  superseding their own prior versions under Portolan's supersession model.
+  superseding their own prior versions under Binnacle's supersession model.
 - **FR-5.3** Blueprints carry REALIZES links to requirement IDs, resolved to
-  Portolan nodes at ingestion; a PRD amendment MUST raise advisory review
-  items on dependent blueprints (Portolan's stale-fact machinery).
-- **FR-5.4** Intent and observation MUST be distinguishable in Portolan
+  Binnacle nodes at ingestion; a PRD amendment MUST raise advisory review
+  items on dependent blueprints (Binnacle's stale-fact machinery).
+- **FR-5.4** Intent and observation MUST be distinguishable in Binnacle
   queries (proposed / committed / actual), so validation never conflates
   aspiration with reality.
 - **FR-5.5** Meridian MUST append every ratification to an **ingestion
-  outbox** from the first release, whether or not Portolan is mounted
-  ([DEC-0005](decisions/DEC-0005-mvp-without-portolan-outbox.md)). With no
-  Portolan the outbox accumulates and is drained when Portolan v0 lands, so a
-  deferred graph is a backlog rather than lost information.
+  outbox** from the first release, whether or not the ingestion drain is
+  mounted ([DEC-0005](decisions/DEC-0005-mvp-without-portolan-outbox.md)).
+  With no drainer the outbox accumulates and is drained when the `FLEET-0001`
+  Binnacle widening lands, so a deferred graph is a backlog rather than lost
+  information.
 - **FR-5.6** Backfilled ingestion MUST assert facts at the document's
   **ratification timestamp**, never at ingestion time. Otherwise the whole
-  pre-Portolan period collapses to one assertion date and every as-of query
+  pre-ingestion period collapses to one assertion date and every as-of query
   over it is wrong.
 - **FR-5.7** An unresolved `#mention` MUST be stored as a structured record —
   surface form, block id, document, author, timestamp — never as prose alone,
-  so resolution after the fact has the context the author had. Portolan treats
-  unresolved mentions as first class; this supplies what it needs.
-- **FR-5.8** Conventions shared with the embedded modules MUST be stated once
-  and implemented by both: **one embedding model and dimension** (Binnacle
+  so resolution after the fact has the context the author had. Binnacle's node
+  store treats unresolved mentions as first class; this supplies what it needs.
+- **FR-5.8** Conventions MUST be stated once and implemented once, in Binnacle
+  (`FLEET-0001`'s one store): **one embedding model and dimension** (Binnacle
   templates `embedding_dim` into its migration, so this is a config choice
-  there; the choice is driven by Portolan's language requirements, not by
+  there; the choice is driven by the corpus's language requirements, not by
   Binnacle's current default), and **one as-of contract** defining what "valid
-  at T" means for a fact, a decision, and a superseded thing. Where a query
-  spans both modules, Portolan holds the correspondence between its node ids
-  and Binnacle's subject refs (DEC-0003); Meridian MUST NOT write Portolan ids
-  into Binnacle refs.
+  at T" means for a fact, a decision, and a superseded thing. Node ids are
+  native — `FLEET-0001` deleted the correspondence table DEC-0003's split
+  custody required — so there is no second id space for Meridian to write into.
 
 ### 3.6 Authoring platform
 
@@ -500,9 +501,10 @@ every transition that matters.
   documents stay addressable and mutable at block granularity, so the OQ-1
   spike can be deferred without cost.
 - **NFR-7** Real identity is on the MVP's critical path, not deferred.
-  "Manageable through Meridian" means Meridian carries both embedded modules'
-  authority semantics — Binnacle refuses non-human actors on promotion,
-  Portolan requires a curator — so Meridian MUST authenticate the operator and
+  "Manageable through Meridian" means Meridian carries the embedded module's
+  authority semantics — Binnacle refuses non-human actors on promotion, and
+  its node store's curation gate likewise requires a human — so Meridian MUST
+  authenticate the operator and
   construct the attesting `Actor` in exactly one place (DEC-0004 rule 6).
   Transport trust is a Tailscale-restricted network first; SSO later, and not
   Google (the operator works from China). The Node tier (DEC-0009) MAY own the
@@ -516,10 +518,10 @@ every transition that matters.
 ## 5. Out of scope / deferred (decisions, not gaps)
 
 - Generalized workflow engine (NFR-5).
-- **Portolan grounding and ingestion in the MVP** — deferred to a fast follow
-  behind the FR-5.5 outbox (DEC-0005). Portolan v0 is deliberately thin:
-  document/section nodes, gated entity extraction, the four relationship
-  types, the correspondence table, basic hybrid search.
+- **Graph grounding and ingestion in the MVP** — deferred to a fast follow
+  behind the FR-5.5 outbox (DEC-0005). The fast follow is the `FLEET-0001`
+  Binnacle widening, deliberately thin: document/section nodes, gated entity
+  extraction, the four relationship types, basic hybrid search.
 - **Collaborative real-time editing (FR-6.1) in the MVP** — authoring through
   the API first, with documents DB-stored from the first step and reviewed in
   the FR-6.4 review views
