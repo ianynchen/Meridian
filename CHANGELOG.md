@@ -13,6 +13,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and adds FR-6.4 (the four-verb review surface); ARCHITECTURE §6 moves the MVP
   surface to `meridian-web`. PROJECT.md: step 1b is unblocked — binnacle
   ADR 0002's partial-replacement support shipped in binnacle-core.
+- **REQUIREMENTS.md and ARCHITECTURE.md reconciled with Portolan `FLEET-0001`**
+  (one store, 2026-11-07, which superseded DEC-0003 and amended DEC-0004):
+  Binnacle is the one store, holding the knowledge graph alongside decisions —
+  no separate Portolan module, no `portolan` schema (two schemas, not three),
+  no `binnacle_ref_map` correspondence table. §0/P-4 custody language restated,
+  grounding and §3.5 ingestion now target Binnacle's node store, §5.6's drain
+  resolves to native node ids, and "Portolan" remains only as the system name.
+  Doc reconciliation only; no requirement dropped, no design change beyond what
+  FLEET-0001 already ruled.
 
 ### Added
 - `scripts/lint-decisions.sh` — the fleet-scoped decision lint, deliberately separate
