@@ -6,7 +6,8 @@ where this document and an FR disagree, the FR wins.
 
 **Scope: the MVP spine.** Per
 [DEC-0005](decisions/DEC-0005-mvp-without-portolan-outbox.md) the first release
-ships without Portolan, behind an ingestion outbox. Deferred surfaces are named
+ships without graph ingestion (the `FLEET-0001` Binnacle widening is the fast
+follow), behind an ingestion outbox. Deferred surfaces are named
 in §7 rather than designed here.
 
 ---
@@ -31,11 +32,12 @@ the decision record and (from the fast follow) the knowledge graph.
   carrying `<!-- mdid:… -->` markers is both what is stored and what is hashed
   at ratification (FR-1.8). Block identity therefore exists from the first
   document, and the collaborative-editing decision (OQ-1) stays deferrable.
-- **P-4 — Custody is not topology.** Binnacle owns decisions and business
-  rules; Portolan owns document and entity relationships. Meridian joins them
-  and owns neither
-  ([DEC-0003](decisions/DEC-0003-separate-custody-no-projection.md)), even
-  though for the MVP both run in this process
+- **P-4 — Custody is not topology.** Binnacle owns the store — decisions,
+  business rules, and document and entity relationships in one vocabulary
+  (Portolan `FLEET-0001`, superseding
+  [DEC-0003](decisions/DEC-0003-separate-custody-no-projection.md)'s split
+  custody). Meridian joins it and owns none of it, even though for the MVP it
+  runs in this process
   ([DEC-0004](decisions/DEC-0004-embedded-modules.md)).
 - **P-5 — Meridian is the attestation point.** It authenticates the operator
   and constructs the attesting `Actor` in exactly one place; embedded modules
@@ -60,8 +62,8 @@ editor (§5 of REQUIREMENTS).
 graph TB
     operator["Operator (human)<br/>authors, reviews, ratifies"]
     agents["Agents<br/>author suggestions, pull context"]
-    meridian["<b>Meridian</b><br/>document pipeline + portal<br/><i>embeds Binnacle, later Portolan</i>"]
-    pg[("PostgreSQL 18 + pgvector<br/>schemas: meridian · binnacle · portolan")]
+    meridian["<b>Meridian</b><br/>document pipeline + portal<br/><i>embeds Binnacle</i>"]
+    pg[("PostgreSQL 18 + pgvector<br/>schemas: meridian · binnacle")]
     tradewind["Tradewind<br/>(library) LLM + agent invocation"]
     sextant["Sextant<br/>(library) ACTUAL architecture from code"]
     tracker["GitHub Issues<br/>(Jira · Plane later)"]
@@ -77,8 +79,8 @@ graph TB
     waypoint -->|consumes tickets, reports outcome| tracker
 ```
 
-Binnacle and Portolan do not appear as external systems: they are libraries
-inside the Meridian process (§3, §6).
+Binnacle does not appear as an external system: it is a library inside the
+Meridian process (§3, §6).
 
 ---
 
@@ -114,7 +116,6 @@ graph TB
     end
     subgraph embedded["embedded modules"]
         bn["binnacle-core"]
-        pl["portolan-core (fast follow)"]
     end
 
     shell --> rest
@@ -141,13 +142,14 @@ driver and no module. The **architectural test framework is import-linter**
 | Contract | Rule |
 |---|---|
 | layers | `meridian.adapters` → `meridian.application` → `meridian.domain` |
-| domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core`, `portolan_core` |
+| domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
-| **modules via client only** | nothing may import `binnacle_core.adapters` or `portolan_core.adapters` — DEC-0004 rule 2 |
+| **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 
-A second architecture test asserts the **schema boundary** (DEC-0004 rule 1):
-no SQL text in the repository references two of the three schemas. A third
+A second architecture test asserts the **schema boundary** (DEC-0004 rule 1,
+as amended by `FLEET-0001`): no SQL text in the repository references both of
+the two schemas (`meridian`, `binnacle`). A third
 audits `meridian-web`'s dependencies (DEC-0009 rule 2): no database driver, no
 embedded module, and — per DEC-0006 — `meridian-ui` declares no router or
 app-shell dependency and never depends on `meridian-web`.
@@ -307,10 +309,10 @@ CREATE TABLE mention (
     surface_form  text NOT NULL,
     authored_by   text NOT NULL,
     created_at    timestamptz NOT NULL DEFAULT now(),
-    resolved_ref  text                       -- set once Portolan can resolve it
+    resolved_ref  text                       -- set once Binnacle can resolve it
 );
 
--- FR-5.5/5.6: the outbox that makes the Portolan follow safe.
+-- FR-5.5/5.6: the outbox that makes the ingestion follow safe.
 CREATE TABLE outbox (
     id          bigserial PRIMARY KEY,
     event_kind  text NOT NULL,               -- 'document_ratified'
@@ -345,7 +347,7 @@ Notes on shape:
 - `delta_entry` is columns rather than JSON because the PR gate diffs it and
   coverage lints join it (FR-4.1c); a JSON blob would defeat both.
 - `outbox.occurred_at` carries the ratification timestamp — the FR-5.6 rule
-  that keeps the pre-Portolan period's as-of queries honest.
+  that keeps the pre-ingestion period's as-of queries honest.
 
 ---
 
@@ -376,7 +378,7 @@ revision; everything else is grounding, each optional and reported as a gap
 when absent (FR-1.14d): Sextant's ACTUAL architecture so boundaries respect
 real seams, Binnacle's current decisions so they respect standing policy — and
 so policy is not proposed as a feature — the artifacts the PRD was compressed
-from, and later Portolan for cross-project collision. Extraction never reads
+from, and later Binnacle's node store for cross-project collision. Extraction never reads
 raw code or file paths; its view of the system is Sextant's model, because the
 input's altitude determines the output's (FR-1.14e).
 
@@ -409,7 +411,8 @@ the MVP:
   `relevant(tier='short_term')` surfaced as explicitly provisional (FR-2.5),
   plus `precedent()` for near-miss history.
 - **Sextant** — ACTUAL facts for the composition section's `#mentions`.
-- **Portolan** — absent in the MVP. The gate records a `gate_run` with
+- **Binnacle's node store** — absent in the MVP (its widening is the
+  `FLEET-0001` fast follow). The gate records a `gate_run` with
   `outcome='gap'` naming what could not be checked (P-6), and `#mentions`
   remain unresolved `mention` rows (FR-5.7).
 
@@ -421,7 +424,8 @@ prompts for promotion (FR-2.7), so nothing rots in the short-term tier.
 A decision raised while authoring or reviewing is recorded to Binnacle's
 short-term tier with evidence refs — the Tradewind session, the document, the
 block (FR-2.6). The subject ref is a **string**, canonicalised
-opportunistically by the UI's autocomplete but never a Portolan id (DEC-0003).
+opportunistically by the UI's autocomplete but never a node id — resolution is
+the ingestion follow's job, not capture's.
 Promotion is a human act through the same attestation path as ratification.
 
 ### 5.5 Plan generation and hand-off
@@ -444,12 +448,13 @@ reconciled after, so a timeout cannot double-create (FR-4.1d). Status
 flow-back is a poller per adapter — MCP offers no subscriptions — updating
 `work_order_delta.outcome` as slices are realised (FR-4.3).
 
-### 5.6 Outbox drain (the Portolan follow)
+### 5.6 Outbox drain (the ingestion follow)
 
-With no Portolan mounted the outbox accumulates. Portolan v0 adds a drainer
-that reads pending rows oldest-first, calls the batch ingestion contract with
-`occurred_at` as the assertion time, resolves `mention` rows, writes
-`binnacle_ref_map` correspondences on its side, and stamps `drained_at`.
+With no drainer mounted the outbox accumulates. The `FLEET-0001` Binnacle
+widening adds a drainer that reads pending rows oldest-first, calls the batch
+ingestion contract with `occurred_at` as the assertion time, resolves
+`mention` rows to native node ids (`FLEET-0001` deleted the `binnacle_ref_map`
+correspondence table), and stamps `drained_at`.
 Draining is idempotent: re-running over a drained revision is a no-op keyed by
 `content_hash`.
 
@@ -503,10 +508,10 @@ mypy configuration, and the import-linter contracts living in one package's
 as a whole.
 
 **One §3 contract cannot be an import-linter contract.** DEC-0004 rule 2 —
-nothing may import `binnacle_core.adapters` or `portolan_core.adapters` — is
+nothing may import `binnacle_core.adapters` — is
 implemented as an AST import test instead, because import-linter's forbidden
 contracts require the target to be installed as a root package and the embedded
-modules are neither PyPI distributions nor dependencies yet. The reason is
+module is neither a PyPI distribution nor a dependency yet. The reason is
 recorded where the contract would otherwise sit.
 
 Each package owns its own tool configuration — Python packages a `pyproject.toml`
@@ -572,13 +577,13 @@ accretion are recorded in DEC-0010.
   boundary.** `meridian-ui` may not depend on `meridian-web`, and its
   `package.json` declares no router or app-shell dependency — a check, not a
   convention. The dependency runs one way only, which is also what keeps the
-  library consumable by a future standalone Binnacle or Portolan UI.
+  library consumable by a future standalone Binnacle UI.
 
 | Choice | Decision | Why |
 |---|---|---|
 | Backend | Python ≥ 3.13 | NFR-1; matches `binnacle-core`'s floor, which this process embeds |
 | Web | FastAPI ≥ 0.115 | `binnacle-router` already returns an `APIRouter`, so mounting is native |
-| DB | PostgreSQL 18 + pgvector, one database, three schemas | DEC-0004 rule 1 |
+| DB | PostgreSQL 18 + pgvector, one database, two schemas | DEC-0004 rule 1, as amended by `FLEET-0001` |
 | Driver | psycopg3 async, **one pool owned by Meridian** and passed to each module | DEC-0004 rule 4 — Binnacle's own pool hardcodes `max_size=4` |
 | Migrations | yoyo, per module, invoked separately | DEC-0004 rule 5 |
 | Models | pydantic ≥ 2.9 | house choice across the fleet |
@@ -597,7 +602,7 @@ accretion are recorded in DEC-0010.
 |---|---|---|
 | `IssueTracker` | Protocol, §5.5 | GitHub (native); MCP adapter for Plane/Jira |
 | LLM / agents | Tradewind backend selection | subscription-backed SDK locally |
-| Grounding sources | each optional, gap-aware (FR-2.1) | Binnacle + Sextant; Portolan later |
+| Grounding sources | each optional, gap-aware (FR-2.1) | Binnacle + Sextant; the node store from the fast follow |
 | Document types | closed set, template + schema + lint rules per type | the four of FR-1.1 |
 | Feature decomposition | agent proposes, human confirms; FRDs flat (DEC-0007) | Tradewind-backed extraction |
 | Delta kinds | registry with a coverage map (FR-3.5) | OQ-3's starter set |
@@ -615,10 +620,11 @@ accretion are recorded in DEC-0010.
   confirmed against Sextant's export schema and COVERAGE.md; Sextant's glossary
   prefers `module`/`service` over `component`, to be adopted at resolution.
 - **Embedding convention.** Tracked as Binnacle OQ-4: one model and dimension
-  across both corpora, driven by Portolan's language requirements. Meridian
-  states the convention (FR-5.8) and owns neither implementation.
-- **Portolan v0 cut.** Derived from §5.3's grounding needs and §5.6's drain
-  contract, owned by the Portolan repo.
+  across the corpus, driven by its language requirements (`FLEET-0001`
+  dissolved the dual-convention question). Meridian states the convention
+  (FR-5.8) and owns no implementation.
+- **The Binnacle widening cut.** Derived from §5.3's grounding needs and §5.6's
+  drain contract, owned by the Binnacle repo (`FLEET-0001`).
 - **Auth beyond Tailscale.** NFR-7 fixes network-level trust for the MVP; SSO
   (not Google) is a later decision with its own record.
 - **PR-time Sextant diff gate.** Specified in FR-3.6 but implemented as a
