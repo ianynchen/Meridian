@@ -9,9 +9,11 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 | Decision records DEC-0003..0008 | docs/decisions/ | delivered (2026-11-06) — custody, embedded topology, MVP sequencing, UI ownership, FRD boundary, bootstrap |
 | Monorepo scaffold (7 packages, both toolchains, gates, CI, architecture tests) | ARCHITECTURE §3, §6 | delivered (2026-11-06) — skeleton only: no schema, no gates, no endpoints beyond `/health`; the architecture tests pass vacuously by design |
 | Step 1a — decision front matter + lints | DEC-0008; `docs/superpowers/plans/2026-11-06-decision-pipeline-lint.md` | delivered (2026-11-08) — schema, corpus lints, registry, `meridian decisions lint`, 20 migrated records across the fleet, `scripts/lint-decisions.sh`, RUNBOOK. Registry PR #9 and the wiring PR may still be open |
-| Step 1b — Binnacle ingestion of the corpus | DEC-0008; FLEET-0002 | planned — next. Blocked on Binnacle `ADR 0002`'s partial-replacement implementation: every replacement relationship in the fleet is partial. The graph checks retire only after ingestion plus an oracle comparison (RUNBOOK) |
+| Decision records DEC-0009/0010 | docs/decisions/ | delivered (2026-11-06 / 2026-11-09) — Node tier in MVP; web review surface + DB-stored documents (partially replaces DEC-0008) |
+| Step 1b — Binnacle ingestion of the corpus | DEC-0008; FLEET-0002 | planned — next. Unblocked 2026-11-09: Binnacle `ADR 0002`'s partial-replacement support shipped in binnacle-core (`PARTIALLY_SUPERSEDES`, `partially_supersede()`). The graph checks retire only after ingestion plus an oracle comparison (RUNBOOK) |
 | Step 2 — document-model declaration + generated templates/lints/prompts | FR-1.16 | planned |
-| Meridian CLI | §5 (un-deferred), DEC-0008 | planned — the MVP surface |
+| Meridian CLI | §5, DEC-0008 | re-deferred (DEC-0010) — the MVP surface is meridian-web's review views |
+| Web review surface (list, render, diff, accept/reject) | DEC-0010 | planned — the MVP surface |
 | ARCHITECTURE.md (MVP spine) | GUIDELINES §5 | delivered (2026-11-06) — principles, C4 L1/L2, `meridian` schema, interactions, stack, extension points |
 | Collaborative-editing spike (OT vs Yjs; Google Docs & Docmost survey) | OQ-1 | planned |
 | Delta schema (from Sextant export) | FR-3.1–3.3, OQ-3 | in-progress — Sextant-side requirements drafted (sextant/docs/meridian-integration.md) |
