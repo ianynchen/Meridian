@@ -10,7 +10,7 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 | Monorepo scaffold (7 packages, both toolchains, gates, CI, architecture tests) | ARCHITECTURE §3, §6 | delivered (2026-11-06) — skeleton only: no schema, no gates, no endpoints beyond `/health`; the architecture tests pass vacuously by design |
 | Step 1a — decision front matter + lints | DEC-0008; `docs/superpowers/plans/2026-11-06-decision-pipeline-lint.md` | delivered (2026-11-08) — schema, corpus lints, registry, `meridian decisions lint`, 20 migrated records across the fleet, `scripts/lint-decisions.sh`, RUNBOOK. Registry PR #9 and the wiring PR may still be open |
 | Decision records DEC-0009/0010 | docs/decisions/ | delivered (2026-11-06 / 2026-11-09) — Node tier in MVP; web review surface + DB-stored documents (partially replaces DEC-0008) |
-| Step 1b — Binnacle ingestion of the corpus | DEC-0008; FLEET-0002 | planned — next. Unblocked 2026-11-09: Binnacle `ADR 0002`'s partial-replacement support shipped in binnacle-core (`PARTIALLY_SUPERSEDES`, `partially_supersede()`). The graph checks retire only after ingestion plus an oracle comparison (RUNBOOK) |
+| Step 1b — Binnacle ingestion of the corpus | DEC-0008; FLEET-0002 | planned — next. Unblocked 2026-11-09: Binnacle `ADR 0002`'s partial-replacement support shipped in binnacle-core (`PARTIALLY_SUPERSEDES`, `partially_supersede()`). The graph checks retire only after ingestion plus an oracle comparison (RUNBOOK). Spec: `docs/components/decision-ingestion.md` (2026-11-09) — step 1b ships ingestion plus a verification pass; the oracle comparison is M3 work |
 | Step 2 — document-model declaration + generated templates/lints/prompts | FR-1.16 | planned |
 | Meridian CLI | §5, DEC-0008 | re-deferred (DEC-0010) — the MVP surface is meridian-web's review views |
 | Web review surface (list, render, diff, accept/reject) | DEC-0010 | planned — the MVP surface |
@@ -20,7 +20,7 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 | Document model + editor (BlockNote) | FR-1.x, FR-6.x, NFR-2 | planned |
 | UI ownership: Meridian builds it; module UIs deferred | DEC-0006 | delivered (2026-11-06, decision) |
 | Gates: PRD/FRD, Blueprint | FR-2.x | planned |
-| Component specs (`docs/components/`) | GUIDELINES §5.1 | planned — next artifact after ARCHITECTURE |
+| Component specs (`docs/components/`) | GUIDELINES §5.1 | in-progress — first spec: `decision-ingestion.md` (2026-11-09) |
 | Ingestion outbox | FR-5.5–5.7 | planned — MVP, unblocks the Portolan follow |
 | Portolan ingestion (batch contract) | FR-5.1–5.4 | deferred to fast follow (DEC-0005) |
 | Binnacle integration (record + read) | FR-2.5–2.7 | planned |

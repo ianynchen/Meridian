@@ -24,6 +24,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   FLEET-0001 already ruled.
 
 ### Added
+- `docs/components/decision-ingestion.md` — the first component spec: DEC-0008
+  step 1b, ingesting the fleet's decision records into Binnacle's long-term tier
+  through `meridian decisions ingest`. Settles placement, deterministic identity,
+  field mapping (the full body is kept, so nothing is lost), two-phase
+  record-then-link, drift as a finding with `--accept-drift`, and a
+  post-ingestion verification pass. The oracle comparison (FLEET-0002 §4) is M3
+  work. Design only; no code.
 - `scripts/lint-decisions.sh` — the fleet-scoped decision lint, deliberately separate
   from `check.sh` (which gates this repository only; the lint's unit tests already run
   there via pytest). `docs/RUNBOOK.md` — its first entries: running the lint, clearing
