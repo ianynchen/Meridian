@@ -212,6 +212,21 @@ def test_missing_links_returns_only_absent() -> None:
     assert missing_links(plan.links, set()) == list(plan.links)
 
 
+def test_link_stored_with_another_part_is_present() -> None:
+    # An edited `part:` must not re-fire the link on every run: Binnacle keeps one link per
+    # (from, kind, to) and its part never changes, so a second call would only append
+    # transitions. The mismatch is verify's to report, not the link phase's to "repair".
+    plan = build_plan(four(), read_bytes)
+    present = {("PARTIALLY_SUPERSEDES", UB, UA, "rule 3"), ("SUPERSEDES", UC, UD, None)}
+    assert missing_links(plan.links, present) == []
+    statuses = {UA: "current", UB: "current", UC: "current", UD: "superseded"}
+    findings = verify(plan, statuses, present, {"alpha": 4})
+    assert [(f.code, f.subject) for f in findings] == [
+        ("verify-link-missing", gid(2)),
+        ("verify-link-extra", gid(2)),
+    ]
+
+
 def clean_state() -> tuple[IngestPlan, dict[UUID, str], set[tuple[str, UUID, UUID, str | None]]]:
     plan = build_plan(four(), read_bytes)
     statuses = {UA: "current", UB: "current", UC: "current", UD: "superseded"}

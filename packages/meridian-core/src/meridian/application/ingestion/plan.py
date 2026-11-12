@@ -137,8 +137,16 @@ def classify(mapped: MappedRecord, stored: Decision | None) -> RecordState:
 def missing_links(
     planned: Sequence[PlannedLink], present: Collection[LinkKey]
 ) -> list[PlannedLink]:
-    """The planned links that are not yet in the store, in plan order."""
-    return [link for link in planned if link.key() not in present]
+    """The planned links that are not yet in the store, in plan order.
+
+    A link is present when the store has one with the same `(kind, from_id, to_id)`,
+    whatever its part: Binnacle keeps one link per triple and never changes its part, so
+    writing it again would only append transitions (spec §5: links are reconciled, not
+    re-fired). A part that differs is reported by `verify` (`verify-link-missing` and
+    `verify-link-extra`), never written.
+    """
+    stored = {(kind, from_id, to_id) for kind, from_id, to_id, _part in present}
+    return [link for link in planned if link.key()[:3] not in stored]
 
 
 def verify(

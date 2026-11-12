@@ -135,6 +135,28 @@ async def test_second_run_is_a_no_op(store: Binnacle, actor: StoreActor) -> None
     assert again.clean()
 
 
+async def test_edited_part_is_reported_not_linked_again(store: Binnacle, actor: StoreActor) -> None:
+    # Spec §5: links are reconciled, not re-fired. Binnacle keeps the first part and would
+    # only append transitions on each call, so an edited `part:` is a verify finding.
+    await ingest(four(), store, actor)
+    edited = plan_of(
+        entry(1),
+        entry(2, partial=(PartialReplacement(gid(1), "rule 3"),)),
+        entry(3, supersedes=(gid(4),)),
+        entry(4, Status.SUPERSEDED),
+    )
+    transitions = [len((await store.history(u)).transitions) for u in (UA, UB)]
+    for _ in range(2):
+        report = await ingest(edited, store, actor)
+        assert report.linked == ()
+        assert [(f.code, f.subject) for f in report.findings] == [
+            ("verify-link-missing", gid(2)),
+            ("verify-link-extra", gid(2)),
+        ]
+        assert (await store.history(UA)).partial_replacers[0].part == "rule 2"
+        assert [len((await store.history(u)).transitions) for u in (UA, UB)] == transitions
+
+
 async def test_dates_survive(store: Binnacle, actor: StoreActor) -> None:
     await ingest(four(), store, actor)
     [stored] = await store.get_many([UA])
