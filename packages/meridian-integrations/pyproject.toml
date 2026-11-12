@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-integrations"
-version = "0.1.0"
+version = "0.2.0"
 description = "Meridian's outward adapters: Tradewind, Sextant, and the IssueTracker port (ARCHITECTURE §5.5)."
 requires-python = ">=3.13"
 dependencies = [
@@ -25,6 +25,13 @@ python_version = "3.13"
 strict = true
 mypy_path = "$MYPY_CONFIG_FILE_DIR/src:$MYPY_CONFIG_FILE_DIR/../meridian-core/src"
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# sentence-transformers is the optional `embeddings` extra and CI does not
+# install it, so mypy must not fail on its absence (narrow override for one
+# dependency, not a relaxation of strict mode).
+module = "sentence_transformers.*"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
