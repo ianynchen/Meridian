@@ -53,7 +53,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   files reported and not written, the planned-count check, the corpus size (140 KB), and
   OQ-ing-1 resolved.
 - `docs/ARCHITECTURE.md`: an embedding call is not an LLM or agent call.
-
 - `docs/components/decision-ingestion.md` — the first component spec: DEC-0008
   step 1b, ingesting the fleet's decision records into Binnacle's long-term tier
   through `meridian decisions ingest`. Settles placement, deterministic identity,

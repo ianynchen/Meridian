@@ -63,7 +63,7 @@ forbidden_modules = ["psycopg", "yoyo"]
 # portolan_core.adapters" -- is NOT here, and deliberately. import-linter
 # rejects a submodule of an external package as a forbidden module ("subpackages
 # of external packages are not valid"); expressing it needs the module as a
-# *root* package, which needs it installed, and neither embedded module is a
+# *root* package, which needs it installed, and `portolan_core` is not a
 # dependency yet. It is enforced instead by
 # tests/architecture/test_module_boundary.py, an AST import check. The rule
 # stays in the test, because `binnacle_core` is an external package to

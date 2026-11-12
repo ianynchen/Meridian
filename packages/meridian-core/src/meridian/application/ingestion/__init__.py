@@ -1,7 +1,8 @@
 """Decision ingestion: map decision records to Binnacle decisions (spec decision-ingestion).
 
-This package is pure. It reads already-loaded records and builds `binnacle_core` values;
-the store, the filesystem and the embedder stay behind ports.
+This package is pure except `run.py`, the one module that drives the store. The rest reads
+already-loaded records and builds `binnacle_core` values; the filesystem and the embedder
+stay behind ports.
 """
 
 from typing import Final
