@@ -152,6 +152,17 @@ def test_read_bytes_refuses_origin_outside_fleet_root(tmp_path: Path) -> None:
         FilesystemRecordSource(fleet).read_bytes("../outside.md")
 
 
+def test_read_bytes_refuses_in_root_symlink_to_outside(tmp_path: Path) -> None:
+    # The origin is inside the root by name, but its bytes live elsewhere: the hash would
+    # cover a file the fleet does not hold.
+    fleet = tmp_path / "fleet"
+    (fleet / "alpha").mkdir(parents=True)
+    (tmp_path / "outside.md").write_bytes(b"secret")
+    (fleet / "alpha/DEC-0001.md").symlink_to(tmp_path / "outside.md")
+    with pytest.raises(ValueError, match="outside the fleet root"):
+        FilesystemRecordSource(fleet).read_bytes("alpha/DEC-0001.md")
+
+
 # --- FilesystemRecordSource.siblings_with_decisions ----------------------------------
 
 

@@ -34,7 +34,7 @@ def open_store(
     config = binnacle_core.BinnacleConfig(
         dsn=dsn,
         schema_name=schema_name,
-        embedder=embedder or SentenceTransformerEmbedder(),
+        embedder=SentenceTransformerEmbedder() if embedder is None else embedder,
         embedding_dim=EMBEDDING_DIM,
     )
     return binnacle_core.Binnacle(config)

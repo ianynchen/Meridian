@@ -16,7 +16,8 @@ Exit codes of `decisions lint` are a contract callers branch on:
   parsed or resolved, or a corpus that cannot be read (permissions, pathological nesting).
 
 `decisions ingest` uses the same three codes: 1 for any lint or ingestion finding, and 2
-also when no DSN is given, the `embeddings` extra is missing, or the store cannot be used.
+also when a record's file resolves outside the fleet root, no DSN is given, the
+`embeddings` extra is missing, or the store cannot be used.
 """
 
 import argparse
@@ -355,7 +356,12 @@ def _decisions_ingest(
     source = FilesystemRecordSource(inputs.root)
     try:
         run = run_lint(inputs.registry, source, inputs.last_counts)
-        plan = None if run.report.findings else build_plan(run, source.read_bytes)
+        try:
+            plan = None if run.report.findings else build_plan(run, source.read_bytes)
+        except ValueError as error:
+            # A record whose file resolves outside the fleet root (a symlinked repository):
+            # its bytes cannot be hashed from the fleet, so the run cannot be planned.
+            return _could_not_run(f"cannot hash a record: {error}")
     except (OSError, UnicodeDecodeError, RecursionError) as error:
         # As in the lint: an unreadable corpus is could-not-run, not a finding.
         return _could_not_run(f"cannot read the corpus ({type(error).__name__}): {error}")

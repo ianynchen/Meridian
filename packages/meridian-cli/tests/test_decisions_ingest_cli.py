@@ -168,6 +168,24 @@ def test_unreachable_store_is_exit_two(
     assert not counts_path(fleet).exists()
 
 
+def test_record_outside_the_fleet_root_is_exit_two(
+    fleet: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A source repository that is a symlink to a directory outside the fleet root lints
+    clean, but its files cannot be hashed from inside the root: could-not-run, not a
+    traceback (the hash must cover the file the fleet actually holds)."""
+    refuse_store(monkeypatch)
+    outside = tmp_path / "elsewhere" / "alpha"
+    outside.parent.mkdir()
+    (fleet / "alpha").rename(outside)
+    (fleet / "alpha").symlink_to(outside, target_is_directory=True)
+    assert run(fleet, "--dry-run") == 2
+    err = capsys.readouterr().err
+    assert err.startswith("meridian: ")
+    assert "alpha/docs/decisions/DEC-0001.md" in err
+    assert "Traceback" not in err
+
+
 def test_json_dry_run_has_the_fixed_keys(fleet: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write(
         fleet,
