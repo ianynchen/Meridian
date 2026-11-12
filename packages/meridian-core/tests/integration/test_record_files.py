@@ -128,6 +128,30 @@ def test_discover_yields_sorted_origins_whatever_order_the_filesystem_lists(
         assert origins == expected
 
 
+# --- FilesystemRecordSource.read_bytes -----------------------------------------------
+
+
+def test_read_bytes_returns_disk_bytes(tmp_path: Path) -> None:
+    # The ingestion hash covers the bytes on disk, so a BOM or CRLF edit is drift, while
+    # `discover` (which decodes and normalises) must not be the hash input.
+    d = tmp_path / "meridian/docs/decisions"
+    d.mkdir(parents=True)
+    raw = b"\xef\xbb\xbf---\r\nid: X\r\n---\r\n"
+    (d / "DEC-0001.md").write_bytes(raw)
+    reader = FilesystemRecordSource(tmp_path)
+    [(origin, text)] = list(reader.discover(source()))
+    assert reader.read_bytes(origin) == raw
+    assert not text.startswith("\ufeff")
+
+
+def test_read_bytes_refuses_origin_outside_fleet_root(tmp_path: Path) -> None:
+    fleet = tmp_path / "fleet"
+    fleet.mkdir()
+    (tmp_path / "outside.md").write_bytes(b"secret")
+    with pytest.raises(ValueError):
+        FilesystemRecordSource(fleet).read_bytes("../outside.md")
+
+
 # --- FilesystemRecordSource.siblings_with_decisions ----------------------------------
 
 

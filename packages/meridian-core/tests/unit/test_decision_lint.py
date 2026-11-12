@@ -12,7 +12,13 @@ from pathlib import Path
 import pytest
 
 from meridian.application import decision_lint
-from meridian.application.decision_lint import LintReport, lint_corpus, split_front_matter
+from meridian.application.decision_lint import (
+    LintReport,
+    lint_corpus,
+    run_lint,
+    split_front_matter,
+    split_record,
+)
 from meridian.domain.decisions import Finding, GlobalId
 from meridian.domain.registry import Registry, Source
 
@@ -263,6 +269,53 @@ def test_split_crlf() -> None:
 
 def test_split_file_that_is_only_front_matter_without_trailing_newline() -> None:
     assert split_front_matter("---\na: 1\n---") == ("ok", "a: 1")
+
+
+def test_split_record_returns_the_body() -> None:
+    text = "---\nid: X\n---\n\nPreamble\n\n## Scenario\ntext\n"
+    assert split_record(text) == ("ok", "id: X", "\nPreamble\n\n## Scenario\ntext\n")
+
+
+def test_split_record_normalises_crlf_in_body() -> None:
+    # The body feeds section extraction and must not depend on the editor's line ends.
+    kind, _, body = split_record("---\r\nid: X\r\n---\r\n## A\r\ntext\r\n")
+    assert (kind, body) == ("ok", "## A\ntext\n")
+
+
+def test_split_record_body_is_empty_unless_ok() -> None:
+    assert split_record("no front matter\n")[2] == ""
+    assert split_record("---\na: 1\nbody forever\n")[2] == ""
+
+
+def test_run_lint_loads_every_corpus_record() -> None:
+    stub = StubSource(
+        files(
+            "meridian",
+            ("a.md", doc("DEC-0001", body="## Scenario\ntext\n")),
+            ("b.md", doc("DEC-0002", body="## Scenario\nother\n")),
+        )
+    )
+    result = run_lint(reg(), stub)
+    assert set(result.loaded) == set(result.corpus.records)
+    gid = "meridian:DEC-0001"
+    assert "## Scenario" in result.loaded[gid].body
+    assert result.loaded[gid].record is result.corpus.records[gid]
+    assert result.loaded[gid].source.name == "meridian"
+
+
+def test_run_lint_keeps_the_body_of_the_first_duplicate() -> None:
+    stub = StubSource(
+        files("meridian", ("a.md", doc(body="first\n")), ("b.md", doc(body="second\n")))
+    )
+    result = run_lint(reg(), stub)
+    assert result.loaded["meridian:DEC-0001"].body == "first\n"
+
+
+def test_run_lint_report_equals_lint_corpus() -> None:
+    stub = StubSource(files("meridian", ("a.md", doc("DEC-0001")), ("b.md", "no front matter")))
+    assert run_lint(reg(), stub, {"meridian": 5}).report == lint_corpus(
+        reg(), stub, {"meridian": 5}
+    )
 
 
 def test_split_empty_front_matter() -> None:
