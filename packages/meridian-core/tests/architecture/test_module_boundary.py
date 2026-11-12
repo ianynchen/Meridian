@@ -9,12 +9,9 @@ unable to ratify.
 Why this is a test and not an import-linter contract: import-linter rejects a
 submodule of an *external* package as a forbidden module, so the rule needs
 `binnacle_core` on the graph as a root package, which needs it installed.
-Neither module is a declared dependency yet. The contract moves into
-`pyproject.toml` the day one becomes one; until then the rule is checked here,
-over imports, which is exactly what it is about.
-
-Currently vacuous against the repository (nothing imports either module), but
-the detector itself is exercised below against synthetic sources.
+The rule stays in this test, because `binnacle_core` is an external package to
+import-linter and the test also reads the `tests` directories; the detector
+itself is exercised below against synthetic sources.
 """
 
 import ast
