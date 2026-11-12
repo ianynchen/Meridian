@@ -757,7 +757,7 @@ wheels = [
 
 [[package]]
 name = "meridian-cli"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/meridian-cli" }
 dependencies = [
     { name = "binnacle-core" },

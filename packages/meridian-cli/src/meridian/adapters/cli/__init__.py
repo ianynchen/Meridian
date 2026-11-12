@@ -2,9 +2,10 @@
 
 An adapter over the application layer, exactly as `meridian-router` is. It
 holds no gate logic, no lint logic and no data access of its own beyond reading
-and writing the counts file; everything it does, the router can do too.
+and writing the counts file and opening the Binnacle store (`store.py`);
+everything it does, the router can do too.
 
-Commands: `--version`, and `decisions lint`.
+Commands: `--version`, `decisions lint` and `decisions ingest`.
 
 Exit codes of `decisions lint` are a contract callers branch on:
 
@@ -13,16 +14,26 @@ Exit codes of `decisions lint` are a contract callers branch on:
   in the record, so it must not be silently ignorable.
 - 2: usage error, or the lint could not run: a registry or counts file that cannot be read,
   parsed or resolved, or a corpus that cannot be read (permissions, pathological nesting).
+
+`decisions ingest` uses the same three codes: 1 for any lint or ingestion finding, and 2
+also when no DSN is given, the `embeddings` extra is missing, or the store cannot be used.
 """
 
 import argparse
+import asyncio
 import json
+import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 from typing import TextIO
 
+import psycopg
+from binnacle_core import Binnacle, BinnacleError, Embedder
+
+from meridian.adapters.cli.store import open_store
 from meridian.adapters.record_files import (
     COUNTS_FILENAME,
     FilesystemRecordSource,
@@ -32,8 +43,14 @@ from meridian.adapters.record_files import (
     render_counts,
     resolve_fleet_root,
 )
-from meridian.application.decision_lint import lint_corpus
+from meridian.application.decision_lint import lint_corpus, run_lint
+from meridian.application.identity import operator
+from meridian.application.ingestion.mapping import MappedRecord
+from meridian.application.ingestion.plan import IngestPlan, PlannedLink, build_plan
+from meridian.application.ingestion.run import IngestReport, ingest
+from meridian.application.ports import EmbedderError
 from meridian.domain.decisions import Finding
+from meridian.domain.registry import Registry
 
 EXIT_CLEAN = 0
 EXIT_FINDINGS = 1
@@ -82,6 +99,32 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="after a clean run, record each source's count in decisions-counts.json (beside the registry)",
     )
+    ingest_command = decisions_commands.add_parser(
+        "ingest",
+        help="Write the registered decision records to the Binnacle store.",
+        description=(
+            "Lint, map and write every registered decision record to the store, then verify "
+            "and embed. Exit 0: clean (decisions-counts.json is updated). Exit 1: any finding. "
+            "Exit 2: usage error, unusable registry, no DSN, missing embeddings extra, or an "
+            "unusable store."
+        ),
+    )
+    ingest_command.add_argument(
+        "--registry",
+        type=Path,
+        default=Path(DEFAULT_REGISTRY),
+        help=f"registry file (default: ./{DEFAULT_REGISTRY})",
+    )
+    ingest_command.add_argument(
+        "--dsn",
+        help="PostgreSQL connection string (default: the MERIDIAN_DSN environment variable)",
+    )
+    ingest_command.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the plan; touch no store and need no DSN or embeddings extra",
+    )
+    ingest_command.add_argument("--json", action="store_true", help="emit the report as JSON")
     return parser
 
 
@@ -134,8 +177,21 @@ def _could_not_run(message: str) -> int:
     return EXIT_USAGE
 
 
-def _decisions_lint(args: argparse.Namespace) -> int:
-    registry_file: Path = args.registry
+@dataclass(frozen=True)
+class _Inputs:
+    """What both decisions commands read before the corpus: the registry and the counts."""
+
+    registry: Registry
+    root: Path  # the resolved fleet root
+    last_counts: Mapping[str, int]
+    counts_file: Path
+
+
+def _load_inputs(registry_file: Path, *, as_json: bool) -> _Inputs | int:
+    """Read the registry and the counts file beside it.
+
+    Returns the inputs, or the exit code (2) after printing why they cannot be used.
+    """
     try:
         text = registry_file.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
@@ -151,7 +207,7 @@ def _decisions_lint(args: argparse.Namespace) -> int:
     if registry_findings:
         # The registry is the input, not the thing under test: nothing was linted, so
         # neither a clean pass nor a findings report can be given.
-        _emit(registry_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
+        _emit(registry_findings, as_json=as_json, out=sys.stdout if as_json else sys.stderr)
         return EXIT_USAGE
 
     counts_file = registry_file.with_name(COUNTS_FILENAME)
@@ -161,15 +217,25 @@ def _decisions_lint(args: argparse.Namespace) -> int:
         counts_text = None  # first run: no floor yet
     except (OSError, UnicodeDecodeError) as error:
         counts_findings = [counts_finding(f"cannot read counts file {str(counts_file)!r}: {error}")]
-        _emit(counts_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
+        _emit(counts_findings, as_json=as_json, out=sys.stdout if as_json else sys.stderr)
         return EXIT_USAGE
     last_counts, counts_findings = load_counts(counts_text)
     if counts_findings:
-        _emit(counts_findings, as_json=args.json, out=sys.stdout if args.json else sys.stderr)
+        _emit(counts_findings, as_json=as_json, out=sys.stdout if as_json else sys.stderr)
         return EXIT_USAGE
+    return _Inputs(registry, root, last_counts, counts_file)
+
+
+def _decisions_lint(args: argparse.Namespace) -> int:
+    inputs = _load_inputs(args.registry, as_json=args.json)
+    if isinstance(inputs, int):
+        return inputs
+    counts_file = inputs.counts_file
 
     try:
-        report = lint_corpus(registry, FilesystemRecordSource(root), last_counts)
+        report = lint_corpus(
+            inputs.registry, FilesystemRecordSource(inputs.root), inputs.last_counts
+        )
     except (OSError, UnicodeDecodeError, RecursionError) as error:
         # An unreadable file or directory, or YAML too deep to parse, is not a finding
         # about the corpus: the lint could not run. Exit 1 would read as "findings exist".
@@ -197,6 +263,137 @@ def _decisions_lint(args: argparse.Namespace) -> int:
     return EXIT_CLEAN
 
 
+def _fields(record: MappedRecord) -> list[str]:
+    """The names of the body fields `record` maps, in a fixed order (§6)."""
+    names = ["scenario", "outcome", "reasoning"]
+    if record.new.consequences is not None:
+        names.append("consequences")
+    if "options_considered_markdown" in record.new.metadata:
+        names.append("options_considered")
+    if "revisit_trigger" in record.new.metadata:
+        names.append("revisit_trigger")
+    return names
+
+
+def _link_json(link: PlannedLink) -> dict[str, str | None]:
+    return {"kind": link.kind, "new": link.new, "old": link.old, "part": link.part}
+
+
+def _emit_ingest(
+    plan: IngestPlan, report: IngestReport | None, *, as_json: bool, out: TextIO
+) -> None:
+    """Print the plan and, after a real run (`report` not None), what the run did."""
+    states = {} if report is None else report.states
+    findings = plan.findings if report is None else report.findings
+    if as_json:
+        document = {
+            "mode": "dry-run" if report is None else "ingest",
+            "records": [
+                {
+                    "global_id": r.global_id,
+                    "decision_id": str(r.decision_id),
+                    "state": states.get(r.global_id),
+                    "source": r.new.source,
+                    "domain": r.new.domain,
+                    "domain_defaulted": r.domain_defaulted,
+                    "path": r.path,
+                    "file_sha256": r.file_sha256,
+                    "fields": _fields(r),
+                }
+                for r in plan.records
+            ],
+            "links": [_link_json(link) for link in plan.links],
+            "recorded": [] if report is None else list(report.recorded),
+            "linked": [] if report is None else [_link_json(link) for link in report.linked],
+            "moved": [] if report is None else list(report.moved),
+            "embedded": None if report is None else report.embedded,
+            "backlog_empty": None if report is None else report.backlog_empty,
+            "findings": [_as_json(f) for f in findings],
+            "clean": not findings,
+        }
+        out.write(json.dumps(document, indent=2) + "\n")
+        return
+    for r in plan.records:
+        defaulted = " (defaulted)" if r.domain_defaulted else ""
+        out.write(
+            f"{r.global_id}  {r.decision_id}  {states.get(r.global_id, '-')}  "
+            f"domain={r.new.domain}{defaulted}  fields={', '.join(_fields(r))}\n"
+        )
+    for link in plan.links:
+        part = "" if link.part is None else f"  part: {link.part}"
+        out.write(f"{link.new} -> {link.old}  {link.kind}{part}\n")
+    if findings:
+        out.write(_format_human(findings))
+    recorded, linked = (0, 0) if report is None else (len(report.recorded), len(report.linked))
+    embedded = 0 if report is None else report.embedded
+    backlog = ", backlog 0" if report is not None and report.backlog_empty else ""
+    out.write(f"recorded {recorded}, linked {linked}, embedded {embedded}{backlog}\n")
+
+
+async def _ingest_and_close(plan: IngestPlan, store: Binnacle) -> IngestReport:
+    try:
+        return await ingest(plan, store, operator())
+    finally:
+        await store.aclose()
+
+
+def _decisions_ingest(
+    args: argparse.Namespace,
+    *,
+    schema_name: str = "binnacle",
+    embedder: Embedder | None = None,
+) -> int:
+    """`decisions ingest`: lint, plan, then (unless `--dry-run`) write to the store.
+
+    Every reason to stop is checked before the store is opened: lint findings, a blocked
+    plan, no DSN, a missing `embeddings` extra. `schema_name` and `embedder` are for tests
+    (a scratch schema, a fake embedder); they are not flags.
+    """
+    inputs = _load_inputs(args.registry, as_json=args.json)
+    if isinstance(inputs, int):
+        return inputs
+    source = FilesystemRecordSource(inputs.root)
+    try:
+        run = run_lint(inputs.registry, source, inputs.last_counts)
+        plan = None if run.report.findings else build_plan(run, source.read_bytes)
+    except (OSError, UnicodeDecodeError, RecursionError) as error:
+        # As in the lint: an unreadable corpus is could-not-run, not a finding.
+        return _could_not_run(f"cannot read the corpus ({type(error).__name__}): {error}")
+    if plan is None:
+        _emit(run.report.findings, as_json=args.json, out=sys.stdout)
+        return EXIT_FINDINGS
+
+    if args.dry_run:
+        _emit_ingest(plan, None, as_json=args.json, out=sys.stdout)
+        return EXIT_FINDINGS if plan.findings else EXIT_CLEAN
+    if plan.blocked():
+        # The runner's own blocked result, without opening a store it would not touch.
+        blocked = IngestReport(plan, {}, (), (), (), 0, False, plan.findings)
+        _emit_ingest(plan, blocked, as_json=args.json, out=sys.stdout)
+        return EXIT_FINDINGS
+
+    dsn = args.dsn or os.environ.get("MERIDIAN_DSN")
+    if not dsn:
+        return _could_not_run("no DSN: pass --dsn or set MERIDIAN_DSN")
+    try:
+        store = open_store(dsn, schema_name=schema_name, embedder=embedder)
+    except EmbedderError as error:
+        return _could_not_run(str(error))
+    try:
+        report = asyncio.run(_ingest_and_close(plan, store))
+    except (psycopg.OperationalError, BinnacleError) as error:
+        return _could_not_run(f"cannot use the store ({type(error).__name__}): {error}")
+    _emit_ingest(plan, report, as_json=args.json, out=sys.stdout)
+    if not report.clean():
+        return EXIT_FINDINGS
+
+    try:
+        inputs.counts_file.write_text(render_counts(run.report.counts), encoding="utf-8")
+    except OSError as error:
+        return _could_not_run(f"could not write counts {str(inputs.counts_file)!r}: {error}")
+    return EXIT_CLEAN
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command. Returns the process exit code.
 
@@ -209,4 +406,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "decisions" and args.decisions_command == "lint":
         return _decisions_lint(args)
+    if args.command == "decisions" and args.decisions_command == "ingest":
+        return _decisions_ingest(args)
     raise AssertionError(f"unreachable: argparse accepted an unhandled command {args.command!r}")
