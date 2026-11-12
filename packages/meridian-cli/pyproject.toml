@@ -9,6 +9,9 @@ description = "The `meridian` command: the MVP surface (DEC-0008), an adapter ov
 requires-python = ">=3.13"
 dependencies = [
   "meridian-core",
+  "meridian-integrations",
+  "binnacle-core",
+  "psycopg[binary,pool]==3.3.5",
 ]
 
 [project.scripts]
@@ -16,6 +19,7 @@ meridian = "meridian.adapters.cli:main"
 
 [tool.uv.sources]
 meridian-core = { workspace = true }
+meridian-integrations = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/meridian"]

@@ -11,6 +11,9 @@ dependencies = [
   "meridian-core",
 ]
 
+[project.optional-dependencies]
+embeddings = ["sentence-transformers==6.2.0"]
+
 [tool.uv.sources]
 meridian-core = { workspace = true }
 

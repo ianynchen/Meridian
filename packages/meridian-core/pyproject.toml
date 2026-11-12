@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
   "pydantic>=2.9",
   "pyyaml>=6",
+  "binnacle-core",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -64,5 +65,6 @@ forbidden_modules = ["psycopg", "yoyo"]
 # of external packages are not valid"); expressing it needs the module as a
 # *root* package, which needs it installed, and neither embedded module is a
 # dependency yet. It is enforced instead by
-# tests/architecture/test_module_boundary.py, an AST import check, and moves
-# here the day binnacle-core becomes a declared dependency.
+# tests/architecture/test_module_boundary.py, an AST import check. The rule
+# stays in the test, because `binnacle_core` is an external package to
+# import-linter and the test also reads the `tests` directories.
