@@ -214,14 +214,20 @@ def verify(
                     path,
                 )
             )
+
+    def name_of(decision_id: UUID) -> str:
+        record = by_uuid.get(decision_id)
+        return str(decision_id) if record is None else record.global_id
+
     for kind, from_id, to_id, part in sorted(stored - planned_keys, key=str):
-        subject, path = subject_of(from_id)
+        # `links` comes from the history of planned ids, so one end at least is planned.
+        subject, path = subject_of(from_id if from_id in by_uuid else to_id)
         findings.append(
             Finding(
                 "verify-link-extra",
                 "error",
                 subject,
-                f"the store has a {kind} link {from_id} -> {to_id}"
+                f"the store has a {kind} link {name_of(from_id)} -> {name_of(to_id)}"
                 + (f" ({part})" if part else "")
                 + " that this run did not plan",
                 path,

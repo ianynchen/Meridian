@@ -269,10 +269,22 @@ def test_verify_link_missing() -> None:
 
 
 def test_verify_link_extra() -> None:
+    # The operator reads global ids, not UUIDs: each planned end is named, and the finding
+    # is filed under a planned end even when the link comes from a record not in the run.
     plan, statuses, links = clean_state()
+    stranger = UUID("00000000-0000-4000-8000-000000000001")
     links.add(("SUPERSEDES", UB, UC, None))
+    links.add(("PARTIALLY_SUPERSEDES", stranger, UA, "rule 9"))
     findings = verify(plan, statuses, links, {"alpha": 4})
-    assert [(f.code, f.subject) for f in findings] == [("verify-link-extra", gid(2))]
+    assert sorted((f.code, str(f.subject)) for f in findings) == [
+        ("verify-link-extra", A),
+        ("verify-link-extra", B),
+    ]
+    by_subject = {f.subject: f for f in findings}
+    assert f"SUPERSEDES link {B} -> {C}" in by_subject[gid(2)].message
+    assert by_subject[gid(2)].origin == "docs/decisions/DEC-0002-x.md"
+    assert f"{stranger} -> {A} (rule 9)" in by_subject[gid(1)].message
+    assert by_subject[gid(1)].origin == "docs/decisions/DEC-0001-x.md"
 
 
 def test_verify_compares_parts_stripped() -> None:
