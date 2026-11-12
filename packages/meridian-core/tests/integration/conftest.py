@@ -20,16 +20,18 @@ from meridian.application.ports import EmbedderError
 
 @dataclass
 class FakeEmbedder:
-    """Records each call; returns 8 numbers per text, or raises `EmbedderError` when `fail`."""
+    """Records each call; returns `width` numbers per text (8, the scratch schema's width),
+    or raises `EmbedderError` when `fail`."""
 
     calls: list[list[str]] = field(default_factory=list)
     fail: bool = False
+    width: int = 8
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         self.calls.append(texts)
         if self.fail:
             raise EmbedderError("down")
-        return [[float(i + 1) for i in range(8)] for _ in texts]
+        return [[float(i + 1) for i in range(self.width)] for _ in texts]
 
 
 @pytest.fixture
@@ -51,7 +53,9 @@ async def store(embedder: FakeEmbedder) -> AsyncIterator[Binnacle]:
     finally:
         await client.aclose()
         async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
-            await conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+            await conn.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )
 
 
 @pytest.fixture

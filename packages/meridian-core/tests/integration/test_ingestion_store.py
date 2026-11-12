@@ -30,6 +30,7 @@ class Embedder(Protocol):
 
     calls: list[list[str]]
     fail: bool
+    width: int
 
 
 def gid(n: int) -> GlobalId:
@@ -247,6 +248,9 @@ async def test_extra_store_row_fails_the_count(store: Binnacle, actor: StoreActo
     await seed(store, plan_of(entry(5)), actor)
     report = await ingest(four(), store, actor)
     assert [(f.code, f.source) for f in report.findings] == [("verify-count", "alpha")]
+    # E6: a verify finding does not stop the embed phase; the extra row is embedded too.
+    assert report.embedded == 5
+    assert report.backlog_empty
 
 
 # -- embed phase --------------------------------------------------------------
@@ -296,6 +300,21 @@ async def test_embedder_failure_keeps_records_and_links(
     assert again.recorded == ()
     assert again.embedded == 4
     assert again.clean()
+
+
+async def test_wrong_vector_width_is_an_embedding_failure(
+    store: Binnacle, embedder: Embedder, actor: StoreActor
+) -> None:
+    # E5: an embedder whose vectors do not fit the schema's width is a finding, not a crash,
+    # and it must not undo the records and links already written.
+    embedder.width = 7
+    report = await ingest(four(), store, actor)
+    assert [f.code for f in report.findings] == ["embedding-failed"]
+    assert "7-dim" in report.findings[0].message
+    assert report.embedded == 0
+    assert not report.backlog_empty
+    assert len(await store.get_many([UA, UB, UC, UD])) == 4
+    assert {PARTIAL_BA.key(), WHOLE_CD.key()} <= await link_keys(store)
 
 
 async def test_ingested_records_answer_precedent(store: Binnacle, actor: StoreActor) -> None:

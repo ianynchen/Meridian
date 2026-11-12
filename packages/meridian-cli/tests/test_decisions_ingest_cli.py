@@ -164,7 +164,9 @@ def test_unreachable_store_is_exit_two(
 ) -> None:
     """A store that cannot be reached is could-not-run, not findings and not a traceback."""
     assert run_against(fleet, UNREACHABLE, "binnacle", embedder) == 2
-    assert capsys.readouterr().err.startswith("meridian: ")
+    err = capsys.readouterr().err
+    assert err.startswith("meridian: ")
+    assert "cannot use the store (OperationalError)" in err
     assert not counts_path(fleet).exists()
 
 
@@ -248,6 +250,37 @@ def test_ingest_writes_and_updates_counts(
     assert "alpha:DEC-0001" in out and "  new  " in out
     assert "recorded 2, linked 0, embedded 2, backlog 0" in out
     assert counts_path(fleet).read_text(encoding="utf-8") == render_counts({"alpha": 2})
+
+
+def test_json_of_a_real_run(
+    fleet: Path,
+    test_dsn: str,
+    scratch_schema: str,
+    embedder: Embedder,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Callers branch on the JSON report: after a real run its run fields are filled in."""
+    write(
+        fleet,
+        "alpha/docs/decisions/DEC-0002.md",
+        record("DEC-0002", extra="supersedes:\n  - {id: DEC-0001, part: rule 2}\n"),
+    )
+    assert run_against(fleet, test_dsn, scratch_schema, embedder, "--json") == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["mode"] == "ingest"
+    assert [r["state"] for r in report["records"]] == ["new", "new"]
+    assert report["recorded"] == ["alpha:DEC-0001", "alpha:DEC-0002"]
+    assert report["linked"] == [
+        {
+            "kind": "PARTIALLY_SUPERSEDES",
+            "new": "alpha:DEC-0002",
+            "old": "alpha:DEC-0001",
+            "part": "rule 2",
+        }
+    ]
+    assert report["embedded"] == 2
+    assert report["backlog_empty"] is True
+    assert report["clean"] is True
 
 
 def test_rerun_is_clean(

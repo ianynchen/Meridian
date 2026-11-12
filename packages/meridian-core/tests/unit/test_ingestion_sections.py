@@ -48,10 +48,8 @@ def test_heading_match_ignores_case_and_outer_spaces() -> None:
 
 def test_two_headings_for_one_field_are_joined_in_order() -> None:
     sections = split_sections("## Risks accepted\nR\n\n## Consequences\nC\n")
-    text = field_text(sections, "consequences")
-    assert text is not None
-    assert text.index("## Risks accepted") < text.index("R") < text.index("## Consequences")
-    assert text.index("## Consequences") < text.index("C", text.index("## Consequences") + 15)
+    # Each part keeps its heading line, so the stored text still says which is which.
+    assert field_text(sections, "consequences") == "## Risks accepted\nR\n\n## Consequences\nC"
 
 
 def test_whitespace_only_section_is_missing() -> None:

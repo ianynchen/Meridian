@@ -163,6 +163,36 @@ def test_metadata_identity_fields() -> None:
     assert metadata["subjects"] == []
 
 
+BASE_KEYS = {
+    "global_id",
+    "path",
+    "file_sha256",
+    "id",
+    "title",
+    "status",
+    "deciders",
+    "subjects",
+    "reviewed_against",
+    "body_markdown",
+}
+
+
+def test_metadata_has_exactly_the_ten_base_keys() -> None:
+    # Stored content is permanent from the first ingest: a key added or dropped later
+    # cannot be written back to records already in the store.
+    assert set(mapped().new.metadata) == BASE_KEYS
+
+
+def test_metadata_with_every_optional_key() -> None:
+    body = FULL_BODY + "\n## Options considered\nX or Y\n\n## Revisit when\nV\n"
+    metadata = mapped(body=body, domain=None).new.metadata
+    assert set(metadata) == BASE_KEYS | {
+        "domain_defaulted",
+        "revisit_trigger",
+        "options_considered_markdown",
+    }
+
+
 def test_path_drops_the_repository_segment() -> None:
     result = mapped()
     assert result.path == "docs/decisions/DEC-0001-x.md"
