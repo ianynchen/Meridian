@@ -8,6 +8,11 @@ All notable changes to `meridian-core` are documented here. Format follows
 
 ### Added
 
+- Decision ingestion (0.2.0): `meridian.application.ingestion` (mapping, plan,
+  runner: record, link, verify, embed), `meridian.application.identity` (the one
+  `Actor` construction site, `operator()`), `run_lint` beside `lint_corpus`, and the
+  `EmbedderError` port type. Depends on `binnacle-core`. Spec:
+  `docs/components/decision-ingestion.md`.
 - Initial package scaffold: the `meridian.domain` and `meridian.application`
   namespace packages (ARCHITECTURE §6), with ruff, mypy strict, import-linter
   and pytest wired per-package.

@@ -79,6 +79,10 @@ graph TB
     waypoint -->|consumes tickets, reports outcome| tracker
 ```
 
+An embedding call is not an LLM or agent call (no session, no tools, no reply text),
+so the embedder adapter in `meridian-integrations` calls its library directly and
+not through Tradewind.
+
 Binnacle does not appear as an external system: it is a library inside the
 Meridian process (§3, §6).
 
@@ -485,7 +489,7 @@ meridian/
   packages/
     meridian-core/          # py   domain + application; no driver, no web framework
     meridian-store/         # py   Postgres adapter, the `meridian` schema, yoyo set
-    meridian-integrations/  # py   Tradewind, Sextant, IssueTracker port + adapters
+    meridian-integrations/  # py   Tradewind, Sextant, embedder, IssueTracker port + adapters
     meridian-router/        # py   FastAPI app, REST + MCP, mounts binnacle-router
     meridian-cli/           # py   operational tooling (decisions lint); as a
                             #      pipeline surface, re-deferred (DEC-0010).

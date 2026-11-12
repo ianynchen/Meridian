@@ -1,6 +1,6 @@
 # Component: decision ingestion (DEC-0008 step 1b)
 
-**Status: draft for review.** The design for ingesting the fleet's decision
+**Status: accepted.** The design for ingesting the fleet's decision
 records into Binnacle's long-term tier. Composes contracts that already exist —
 DEC-0008 (registry, global identity, detectors, authority-after-ingestion),
 binnacle ADR 0002 (whole and partial replacement, shipped in binnacle-core),
@@ -33,11 +33,12 @@ condition wait for the M3 widening, which brings the citation tables they need.
   embedded module through its public client only (DEC-0004 rule 2). The DSN
   comes from a `--dsn` flag or `MERIDIAN_DSN`; there is no config file yet and
   this does not create one.
-- **Actor**: the operator, `human:ianynchen`, constructed at the CLI boundary —
-  the one-Actor-site rule (DEC-0004 rule 6) applies when `meridian-router`
-  exists; until then the CLI is the process's only entry and constructs it in
-  one place. The id is **one named constant in meridian-cli**, not a flag, an
-  environment variable or a lookup. It is a self-asserted claim: binnacle-core
+- **Actor**: the operator, `human:ianynchen`, constructed in
+  `meridian.application.identity` (`operator()`) — the one place the
+  one-Actor-site rule (DEC-0004 rule 6) permits, and which the architecture
+  test enforces; the CLI calls it and constructs nothing itself. The id is
+  **one named constant in that module**, not a flag, an environment variable
+  or a lookup. It is a self-asserted claim: binnacle-core
   validates an Actor's kind and nothing else, so no source available today
   would authenticate it, and a constant is the simplest honest form for a
   single-operator fleet. It is replaced, not extended, when either a second
@@ -46,6 +47,13 @@ condition wait for the M3 widening, which brings the citation tables they need.
   binnacle-core, which is correct: ingestion is a human act performed on
   already-ratified records. The record's own `deciders` are content, not the
   acting identity.
+- **Embedder**: `SentenceTransformerEmbedder` in `meridian-integrations`, an
+  adapter that calls the `sentence-transformers` library directly and not
+  through Tradewind (an embedding call has no session, no tools and no reply
+  text, so it is not an LLM or agent call). The model is `BAAI/bge-m3` at a
+  pinned revision, 1024 numbers per vector, fixed as constants in the adapter.
+  The library is the optional `embeddings` extra, imported only when the first
+  vector is needed, so a dry run and CI need neither the extra nor the model.
 
 ## 2. Identity
 
@@ -54,8 +62,8 @@ condition wait for the M3 widening, which brings the citation tables they need.
   passed as `NewDecision.decision_id`. Deterministic ids make every re-run
   address the same rows — idempotency falls out of identity rather than being
   bolted on.
-- The namespace UUID is a constant in `meridian.application.ingestion`,
-  recorded in this spec once minted. Changing it would re-mint the corpus and
+- The namespace UUID is a constant in `meridian.application.ingestion`:
+  `1801c4ed-265d-446c-8941-985904fa2d5f`. Changing it would re-mint the corpus and
   is forbidden short of a decision record.
 - `NewDecision.source` carries the registry source name (`meridian`,
   `portolan`, `tradewind`, `binnacle`); `metadata` carries the global id, the
@@ -77,8 +85,10 @@ first), so mapping is total on the structured fields:
 | `deciders`, `status`, `title`, `id` | `metadata` | status is **not** written — a record ends `superseded` only through its replacer's link (§4); the lint's `status-inconsistent` check already guarantees corpus agreement |
 | `supersedes` (bare ids) | *deferred to §4* | whole replacement links |
 | `supersedes` ({id, part}) | *deferred to §4* | partial replacement links |
-| `cites` | `refs` where `Ref`'s shape fits, else `metadata.cites` | resolve the shape question at implementation against `binnacle_core.Ref`; never silently dropped |
-| `reviewed_against` | `metadata.reviewed_against` | the staleness acknowledgement set (FLEET-0002 §3), kept losslessly for the citation tables when they land |
+| `subjects` (`kind:identifier` entries) | `refs` | `Ref(role="subject", kind, identifier)` per entry, split at the first colon; an entry with no colon is an `invalid-subject` finding and that record is not written. Only Meridian's records have `subjects` |
+| `cites` | `refs` | `Ref(role="evidence", kind="decision", identifier=<global id>)` per citation; the acknowledgements go to `metadata.reviewed_against`, a map from cited id to its list |
+| `reviewed_against` | `metadata.reviewed_against` | the staleness acknowledgement set (FLEET-0002 §3), kept losslessly for the citation tables when they land; per cited record, as above |
+| options considered (section) | `metadata.options_considered_markdown` | the typed `options_considered` list stays empty: the sections are prose, and Meridian's records list the chosen option there too, so parsing bullets would record chosen options as rejected |
 
 Body sections map by a **heading-synonyms table**, because the repos predate
 one template (DEC-0008: "some repos' decision records need mapping into the
@@ -102,7 +112,7 @@ additive when that day comes.
 body of every record, so record-specific sections ("Ontology scope", "What
 stands from DEC-0008") survive in the store, a later better mapping needs no
 re-ingest, and full-text search over the corpus stays possible. The whole
-corpus is roughly 200 KB, so the duplication costs nothing that matters.
+corpus is about 140 KB (measured), so the duplication costs nothing that matters.
 
 A record with no heading matching a **required** field is an ingestion
 finding naming the record and the field — never a guess, never an empty
@@ -113,7 +123,7 @@ before anything is written.
 
 ## 4. Ordering and links
 
-Two phases, so link targets always exist:
+Three phases; the first two are ordered so link targets always exist:
 
 1. **Record**: every corpus record via `record_long_term`, with
    `NewDecision.supersedes` left empty — links are phase 2, uniformly, rather
@@ -121,6 +131,12 @@ Two phases, so link targets always exist:
 2. **Link**, in a deterministic order (sorted by replacer id): `supersede(new,
    old)` for whole edges, `partially_supersede(new, old, part)` for partial
    edges, `supplement` if any source ever declares one (none does today).
+3. **Embed**, after the §7 verification pass: `backfill_embeddings` is called
+   again until it embeds nothing. Its backlog is every decision in the schema
+   that has no embedding, not only this run's records. The phase runs even when
+   verification has findings (an embedding is derived data). A failure of the
+   embedder leaves the records and links as they are, is one `embedding-failed`
+   finding, and the next run embeds the backlog.
 
 Deterministic UUIDs make phase 2 independent of phase 1's insert order.
 binnacle-core's own guards (`InvalidTransition` on self-replacement, mutual
@@ -135,25 +151,27 @@ FLEET-0002 §4 exists to catch, and it outranks finishing the run.
   registry (exit 2) refuses ingestion. The count-floor and
   unregistered-sibling detectors therefore gate ingestion exactly as they gate
   the lint. First use runs `Binnacle.migrate()` before anything else.
-- **Status filter**: only records with `status: accepted` are ingested. A
-  record with any other status is skipped and reported — a non-accepted record
-  must never become a current long-term row.
+- **Status filter**: records with `status: accepted` or `status: superseded`
+  are ingested; a superseded record was ratified, and it becomes `superseded`
+  in the store only through its replacer's link (§3), which needs both ends.
+  A `proposed` or `withdrawn` record is skipped and reported
+  (`skipped-status`) — it must never become a current long-term row.
 - **Skip unchanged**: a decision whose deterministic UUID already exists with
   the same `metadata` file hash is skipped silently. Same UUID, same hash, new
-  file path updates `metadata.path` only — a moved file is not drift.
+  file path is a moved file, not drift: it is reported and not written, because
+  updating `metadata.path` needs a metadata write that binnacle-core does not
+  have (§8).
 - **Drift is a finding, with an explicit exit**: same UUID, different file
   hash **skips that record and reports it; the run continues** — one drifted
   file must never block new records from entering the store. The stored
   content never changes either way (DEC-0008's authority ruling: the file of
   an ingested record is a historical artifact; a change of mind is a new
   decision, and binnacle-core deliberately has no content-mutation API).
-  Cosmetic drift (a typo fix) is cleared by a recorded human act:
-  `meridian decisions ingest --accept-drift <global-id>` re-pins the stored
-  file hash and appends who, when, old hash and new hash to
-  `metadata.hash_acknowledgements` — the `reviewed_against` idiom, applied to
-  files. A meaningful edit acknowledged this way stays traceable through the
-  recorded hashes and git history, but the honest repair for one is a new
-  decision record.
+  There is no acknowledgement yet: until the metadata verb of §8 exists, a
+  drifted record is reported on every run, and the honest repair for a
+  meaningful edit is a new decision record. Drift will be common — the lint's
+  symmetry rule makes the operator edit a replaced record's file (`status`,
+  `superseded_by`), and that changes its hash.
 - **Links are reconciled, not re-fired**: phase 2 reads `history(decision_id)`
   first and applies only links not already present, so a run interrupted
   between phases completes on re-run.
@@ -179,7 +197,10 @@ public read API only:
 - every record the corpus only partially replaces is `current`;
 - every whole, partial and supplement link in the corpus is present on
   `history()`, with its `part` text, and no extra link exists;
-- per-source counts in the store match `decisions-counts.json`.
+- per-source counts in the store match the records this run planned. The
+  planned count is a number true at that moment; `decisions-counts.json` can
+  only be a floor, so it would be stale each time a record is added. The
+  command writes the file after a clean run (§5).
 
 Any mismatch fails the run loudly. This checks the *ingestion*, not staleness
 semantics — it needs nothing Binnacle does not already have, and it settles
@@ -211,15 +232,16 @@ lint remains the reference oracle and its test suite becomes the oracle's.
   the current decision rate; a hook is a later convenience.
 - **Decisions authored in Meridian's gates** (FR-2.6): those go straight to
   the store and never pass through this path.
-- **Embeddings**: `precedent()` needs embeddings, which `backfill_embeddings`
-  fills asynchronously through a configured `Embedder`. Ingestion does not
-  require one; running the backfill is a follow-up step with its own
-  configuration, named here so the gap is a plan item and not a surprise.
+- **The Binnacle metadata verb**: `--accept-drift` (re-pin a drifted file's
+  hash with a recorded acknowledgement) and the moved-path update both need a
+  write to a decision's metadata, which binnacle-core lacks. Both are deferred
+  until a Binnacle change adds the verb; until then drift is a finding on each
+  run and a moved file is reported (§5).
 
 ## 9. Open questions
 
-- **OQ-ing-1** — `Ref` shape for `cites`: map into `refs` or hold in
-  `metadata` until the shape is confirmed against binnacle-core.
+- ~~OQ-ing-1~~ — **resolved**: `cites` map into `refs` as evidence refs, and
+  the acknowledgements are kept in `metadata.reviewed_against` (§3).
 - **OQ-ing-2** — domain taxonomy: `architecture` as the single initial domain,
   or one per repo? Settle at the dry-run review, where the real distribution
   is visible.

@@ -24,6 +24,36 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   FLEET-0001 already ruled.
 
 ### Added
+- **`meridian decisions ingest`** (DEC-0008 step 1b): lints the fleet, maps each
+  accepted or superseded record onto Binnacle's long-term tier, records, links the
+  replacements, verifies the stored statuses, links and counts, then embeds. `--dry-run`
+  prints the plan with no database and no extra; `--json`; exit 0 clean, 1 findings,
+  2 could not run. `scripts/ingest-decisions.sh` is the fleet-scoped entry, and
+  `docs/RUNBOOK.md` has the finding codes and their repairs. `--accept-drift` and the
+  moved-path update are deferred until binnacle-core has a metadata verb.
+- **Embedder adapter** in `meridian-integrations`: `BAAI/bge-m3` (pinned revision, 1024
+  numbers per vector) through `sentence-transformers`, called directly and not through
+  Tradewind. Model, revision and dimension are constants in the adapter.
+- New dependencies:
+  - `binnacle-core`, a git pin (`c26cefc`) in the root `pyproject.toml`, declared by
+    `meridian-core` and `meridian-cli`: the store client the command writes through. It
+    is not published.
+  - `psycopg[binary,pool]==3.3.5` in `meridian-cli` (the pin `meridian-store` has): the
+    command opens the store and catches the connection error.
+  - `pgvector==0.5.0`, transitive through `binnacle-core`: the vector column.
+  - the optional extra `embeddings = ["sentence-transformers==6.2.0"]` in
+    `meridian-integrations`: the embedder runtime, with `torch`, `transformers`,
+    `scikit-learn`, `scipy` and `numpy`. CI does not install it; install it with
+    `uv sync --all-packages --extra embeddings`.
+- `meridian-cli` now depends on `meridian-integrations` (for the embedder).
+- `meridian-core`, `meridian-cli` and `meridian-integrations` are 0.2.0.
+- `docs/components/decision-ingestion.md` amended and accepted: the actor in
+  `application/identity.py`, the namespace UUID, `subjects`, `cites` and options
+  mappings, accepted-and-superseded status filter, a third (embed) phase, drift and moved
+  files reported and not written, the planned-count check, the corpus size (140 KB), and
+  OQ-ing-1 resolved.
+- `docs/ARCHITECTURE.md`: an embedding call is not an LLM or agent call.
+
 - `docs/components/decision-ingestion.md` — the first component spec: DEC-0008
   step 1b, ingesting the fleet's decision records into Binnacle's long-term tier
   through `meridian decisions ingest`. Settles placement, deterministic identity,
