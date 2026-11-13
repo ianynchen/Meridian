@@ -79,6 +79,10 @@ graph TB
     waypoint -->|consumes tickets, reports outcome| tracker
 ```
 
+An embedding call is not an LLM or agent call (no session, no tools, no reply text),
+so the embedder adapter in `meridian-integrations` calls its library directly and
+not through Tradewind.
+
 Binnacle does not appear as an external system: it is a library inside the
 Meridian process (§3, §6).
 
@@ -485,9 +489,10 @@ meridian/
   packages/
     meridian-core/          # py   domain + application; no driver, no web framework
     meridian-store/         # py   Postgres adapter, the `meridian` schema, yoyo set
-    meridian-integrations/  # py   Tradewind, Sextant, IssueTracker port + adapters
+    meridian-integrations/  # py   Tradewind, Sextant, embedder, IssueTracker port + adapters
     meridian-router/        # py   FastAPI app, REST + MCP, mounts binnacle-router
-    meridian-cli/           # py   operational tooling (decisions lint); as a
+    meridian-cli/           # py   operational tooling (decisions lint, decisions
+                            #      ingest); as a
                             #      pipeline surface, re-deferred (DEC-0010).
                             #      Still an adapter, never a second implementation
     meridian-ui/            # ts   React component library (Vite lib build)
@@ -588,6 +593,7 @@ accretion are recorded in DEC-0010.
 | Migrations | yoyo, per module, invoked separately | DEC-0004 rule 5 |
 | Models | pydantic ≥ 2.9 | house choice across the fleet |
 | LLM | Tradewind only, cost attributed per document and gate | NFR-3 |
+| Embeddings | `sentence-transformers` in process, model `BAAI/bge-m3` (1024 numbers, pinned revision), optional `embeddings` extra of `meridian-integrations` | decision D5 of the decision-ingestion plan (`docs/superpowers/plans/2026-11-09-decision-ingestion.md`); an embedding call is not an LLM turn |
 | UI | TypeScript · React 19 · Vite · BlockNote (MPL-2.0) + Mantine · Biome 2 | NFR-2. React 19 and Biome 2 deliberately diverge from parked `binnacle-ui` (18 / Biome 1): a React major skew against Next in `meridian-web` would be a real defect. `binnacle-ui` aligns when it is un-parked (DEC-0006). |
 | JS package manager | pnpm workspaces | matches `binnacle`'s `pnpm-workspace.yaml` |
 | Python workspace | uv | fleet standard |

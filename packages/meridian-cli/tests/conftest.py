@@ -1,0 +1,56 @@
+"""Fixtures for the CLI's store tests.
+
+The embedder is a fake that returns `EMBEDDING_DIM` numbers per text, the shape the
+command's store is configured for: no test loads a model. Each store test gets its own
+scratch schema in the database `MERIDIAN_TEST_DSN` names, dropped afterwards.
+"""
+
+import os
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from uuid import uuid4
+
+import psycopg
+import pytest
+from psycopg import sql
+
+from meridian.adapters.integrations.embedding import EMBEDDING_DIM
+from meridian.application.ports import EmbedderError
+
+
+@dataclass
+class FakeEmbedder:
+    """Records each call; returns 1024 numbers per text, or raises `EmbedderError` when `fail`."""
+
+    calls: list[list[str]] = field(default_factory=list)
+    fail: bool = False
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(texts)
+        if self.fail:
+            raise EmbedderError("down")
+        return [[float(i + 1) for i in range(EMBEDDING_DIM)] for _ in texts]
+
+
+@pytest.fixture
+def embedder() -> FakeEmbedder:
+    return FakeEmbedder()
+
+
+@pytest.fixture
+def test_dsn() -> str:
+    dsn = os.environ.get("MERIDIAN_TEST_DSN")
+    if not dsn:
+        pytest.skip("MERIDIAN_TEST_DSN is not set")
+    return dsn
+
+
+@pytest.fixture
+def scratch_schema(test_dsn: str) -> Iterator[str]:
+    """A fresh schema name; the schema the command creates under it is dropped afterwards."""
+    schema = f"cli_{uuid4().hex[:12]}"
+    try:
+        yield schema
+    finally:
+        with psycopg.connect(test_dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))

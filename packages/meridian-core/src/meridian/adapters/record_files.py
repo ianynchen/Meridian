@@ -66,6 +66,19 @@ class FilesystemRecordSource:
             text = path.read_text(encoding="utf-8-sig", errors="replace")
             yield path.relative_to(self._root).as_posix(), text
 
+    def read_bytes(self, origin: str) -> bytes:
+        """Return the raw bytes of the file at `origin` (as yielded by `discover`).
+
+        Unlike `discover`, nothing is decoded or normalised, so a BOM or CRLF line ends
+        are kept. Raises `ValueError` when `origin` resolves outside the fleet root, and
+        `OSError` when the file cannot be read.
+        """
+        root = self._root.resolve()
+        path = (root / origin).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError(f"record origin {origin!r} is outside the fleet root")
+        return path.read_bytes()
+
     def siblings_with_decisions(self) -> Iterable[str]:
         """Yield, sorted, each repo directory with a top-level `docs/decisions` or `docs/adr`."""
         if not self._root.is_dir():

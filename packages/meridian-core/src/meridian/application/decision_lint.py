@@ -34,7 +34,7 @@ import yaml
 from meridian.application.ports import RecordSource
 from meridian.application.strict_yaml import DuplicateKeyError, load_unique
 from meridian.domain.checks import ALL_GRAPH_CHECKS
-from meridian.domain.corpus import build_corpus, resolve_references
+from meridian.domain.corpus import Corpus, build_corpus, resolve_references
 from meridian.domain.decisions import DecisionRecord, Finding, validate_front_matter
 from meridian.domain.registry import (
     Registry,
@@ -68,30 +68,55 @@ class LintReport:
         return "review" if self.findings else None
 
 
-def split_front_matter(text: str) -> tuple[SplitKind, str]:
-    """Split the YAML front matter off a record file.
+@dataclass(frozen=True)
+class LoadedRecord:
+    """A record that entered the corpus, with where it came from and its markdown body."""
+
+    record: DecisionRecord
+    source: Source
+    body: str  # text after the closing '---' line, newlines normalised to "\n"
+
+
+@dataclass(frozen=True)
+class LintRun:
+    """The outcome of `run_lint`: the report, the corpus, and each record's body."""
+
+    report: LintReport
+    corpus: Corpus
+    loaded: Mapping[str, LoadedRecord]  # keyed by str(GlobalId), same keys as corpus.records
+
+
+def split_record(text: str) -> tuple[SplitKind, str, str]:
+    """Split a record file into front matter and body.
 
     Front matter opens with a `---` line as the very first line and closes at the next
-    `---` line. CRLF line endings are accepted. Returns `("ok", front_matter)`,
-    `("missing", "")` when the file does not open with a delimiter, or
-    `("unterminated", "")` when it opens but never closes. The body is not needed.
+    `---` line. CRLF line endings are accepted and the body is returned with `\n` line
+    ends. Returns `("ok", front_matter, body)`, `("missing", "", "")` when the file does
+    not open with a delimiter, or `("unterminated", "", "")` when it opens but never
+    closes. The body is `""` unless the kind is `"ok"`.
     """
     lines = text.replace("\r\n", "\n").split("\n")
     if lines[0] != _DELIMITER:
-        return "missing", ""
+        return "missing", "", ""
     for index in range(1, len(lines)):
         if lines[index] == _DELIMITER:
-            return "ok", "\n".join(lines[1:index])
-    return "unterminated", ""
+            return "ok", "\n".join(lines[1:index]), "\n".join(lines[index + 1 :])
+    return "unterminated", "", ""
+
+
+def split_front_matter(text: str) -> tuple[SplitKind, str]:
+    """Split the YAML front matter off a record file: the first two items of `split_record`."""
+    kind, front, _ = split_record(text)
+    return kind, front
 
 
 def _parse_record(
     source: Source, origin: str, text: str
-) -> tuple[DecisionRecord | None, list[Finding]]:
-    def fail(code: str, message: str) -> tuple[None, list[Finding]]:
-        return None, [Finding(code, "error", None, message, origin)]
+) -> tuple[DecisionRecord | None, list[Finding], str]:
+    def fail(code: str, message: str) -> tuple[None, list[Finding], str]:
+        return None, [Finding(code, "error", None, message, origin)], ""
 
-    kind, front = split_front_matter(text)
+    kind, front, body = split_record(text)
     if kind == "missing":
         return fail("no-front-matter", "file does not begin with a '---' front-matter block")
     if kind == "unterminated":
@@ -132,7 +157,7 @@ def _parse_record(
                 origin,
             )
         )
-    return record, findings
+    return record, findings, body
 
 
 def _is_unloaded_noise(finding: Finding, shrunk: set[str]) -> bool:
@@ -153,14 +178,26 @@ def lint_corpus(
     source: RecordSource,
     last_counts: Mapping[str, int] | None = None,
 ) -> LintReport:
+    """Run every check over the records `source` yields; the report of `run_lint`."""
+    return run_lint(registry, source, last_counts).report
+
+
+def run_lint(
+    registry: Registry,
+    source: RecordSource,
+    last_counts: Mapping[str, int] | None = None,
+) -> LintRun:
     """Run every check over the records `source` yields for each registered source.
 
     `last_counts` maps source name to the last successful count (the counts file); a
-    source with no entry has no floor yet.
+    source with no entry has no floor yet. Besides the report, returns the corpus and the
+    body of every record in it, so ingestion needs no second parser. For a repeated id the
+    body is that of the copy the corpus kept.
     """
     last_counts = last_counts or {}
     findings: list[Finding] = []
     records: list[DecisionRecord] = []
+    parsed: list[LoadedRecord] = []
     counts: dict[str, int] = {}
     shrunk: set[str] = set()  # sources already reported as quiet, so unloaded-source is noise
     known_empty = set(registry.known_empty)
@@ -169,10 +206,11 @@ def lint_corpus(
         discovered = sorted(source.discover(entry), key=lambda pair: pair[0])
         counts[entry.name] = len(discovered)
         for origin, text in discovered:
-            record, record_findings = _parse_record(entry, origin, text)
+            record, record_findings, body = _parse_record(entry, origin, text)
             findings += record_findings
             if record is not None:  # an id-pattern mismatch is reported but the record stays
                 records.append(record)
+                parsed.append(LoadedRecord(record, entry, body))
         floor = check_count_floor(entry, counts[entry.name], last_counts.get(entry.name))
         if floor:
             shrunk.add(entry.name)
@@ -200,4 +238,10 @@ def lint_corpus(
     for check in ALL_GRAPH_CHECKS:
         findings += check(corpus)
     findings += check_unregistered_siblings(registry, list(source.siblings_with_decisions()))
-    return LintReport(tuple(sorted(findings, key=_sort_key)), counts)
+    report = LintReport(tuple(sorted(findings, key=_sort_key)), counts)
+    loaded: dict[str, LoadedRecord] = {}
+    for item in parsed:
+        key = str(item.record.id)
+        if corpus.records.get(key) is item.record:  # not an ignored duplicate
+            loaded[key] = item
+    return LintRun(report, corpus, loaded)

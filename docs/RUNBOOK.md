@@ -206,4 +206,100 @@ expensive on real volumes, move it to the sweep and record that. It is the one
 classification made on expectation rather than measurement.
 
 Step 1b (Binnacle ingestion, `docs/PROJECT.md`) is what makes the first condition
-possible, and is blocked on Binnacle `ADR 0002`'s partial-replacement implementation.
+possible; Binnacle `ADR 0002`'s partial replacement, which it needed, shipped in
+binnacle-core 0.6.0.
+
+## Decision ingestion (DEC-0008 step 1b)
+
+Spec: `docs/components/decision-ingestion.md`. The command writes the fleet's decision
+records to Binnacle's long-term tier, links the replacements, verifies the result and
+embeds. It is fleet-scoped like the lint: `scripts/check.sh` and CI never run it.
+
+### Running it
+
+```
+bash scripts/ingest-decisions.sh --dry-run   # the plan; no database, no extra, writes nothing
+bash scripts/ingest-decisions.sh             # ingest (DSN from MERIDIAN_DSN, or --dsn)
+bash scripts/ingest-decisions.sh --json      # the report as JSON
+```
+
+Prerequisites for a real run:
+
+- PostgreSQL with the `vector` extension, and its connection string in `MERIDIAN_DSN`
+  (or `--dsn`). The `binnacle` schema must be new or already made with dimension 1024.
+- The embedder: `uv sync --all-packages --extra embeddings`. `uv sync` is exact, so a
+  later `uv sync --all-packages` without the flag removes those packages again; `uv run`
+  does not. `scripts/ingest-decisions.sh` does not install the extra.
+- The first real run downloads the model (about 2.3 GB) into the Hugging Face cache.
+  A run with nothing to embed loads nothing; a later run with a backlog loads the model
+  from the cache.
+
+**Always run `--dry-run` first.** It prints the whole plan (per record: global id, store
+id, domain with `(defaulted)` when the front matter had none, the mapped fields; then the
+links and the findings) and ends with `recorded 0, linked 0, embedded 0`. With `--json`
+the same plan is one document; `recorded`, `moved` and `linked` are `[]` and `embedded`
+and `backlog_empty` are `null`. If the lint finds anything, the dry run prints the lint's
+findings (with `--json`, the lint's JSON array) and stops there.
+
+A real run prints the same lines with the state of each record (`new`, `unchanged`,
+`moved`, `drifted`) and ends with `recorded N, linked N, embedded N`, followed by
+`, backlog 0` only when the embed phase finished with nothing left. In the
+JSON document `recorded` and `moved` are lists of global ids and `linked` is a list of
+link objects.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Clean: no finding of any code. After a clean real run `decisions-counts.json` is rewritten with this run's counts; a clean dry run writes nothing. |
+| 1 | Findings (lint or ingestion), including `skipped-status`, in a dry run as in a real one. |
+| 2 | Could not run. The causes the lint shares (registry, counts file or corpus unreadable), and four of ingestion's own: a record's file resolves outside the fleet root (a repository that is a symlink to elsewhere); no DSN; the `embeddings` extra is not installed (the message names the install command); the store cannot be used, printed as `cannot use the store (<ExceptionType>): <error>`, because it is not reachable or the schema was made with a dimension other than 1024 (the command does not repair a schema). |
+
+Exit 1 before exit 2, within limits. An unusable registry, counts file or corpus is exit
+2 before any finding; a record outside the fleet root is exit 2 before any ingestion
+finding (lint findings come first). Lint, gap (`mapping-gap`, `invalid-subject`) and
+`link-end-not-ingested` findings are exit 1 before the DSN, the extra and the store are
+looked at: a corpus with a gap exits 1 on a machine with no DSN, and nothing is written.
+A plan whose only findings are `skipped-status` is not blocked, so a real run with no DSN
+is exit 2. As with the lint, do not treat 2 as 1: nothing was checked
+or written because of a problem outside the records. One 2 comes late: if the counts file
+cannot be written after a clean run, the records are stored and the exit is still 2.
+
+Known limitation: a malformed DSN (not an unreachable one) ends with a psycopg traceback,
+not exit 2; nothing is written. Whether to catch it is an open operator decision.
+
+### Findings and their repair
+
+| Code | Means | Repair |
+|---|---|---|
+| `mapping-gap` | a record has no heading for a required field (`scenario`, `outcome`, `reasoning`) | add a heading to the record, or a row to the heading table in the spec (§3) and the mapping; nothing is written until none is left |
+| `invalid-subject` | a `subjects` entry is not `kind:identifier` | write the entry as `kind:identifier` |
+| `file-drift` | a stored record's file has changed since it was ingested | the stored record stands and is not rewritten; a change of mind is a new decision. The finding returns on every run until the Binnacle metadata verb exists (spec §8) |
+| `oracle-disagreement` | the store refused a link the lint accepted | stop and file a defect: the lint and the store differ on what a replacement is. Do not retry; the run ended before verification and embedding |
+| `embedding-failed` | the embedder failed after the records and links were written | the records are stored; repair the cause (no network and no cached model, a wrong dimension) and run again, which embeds the backlog |
+| `skipped-status` | a record is `proposed` or `withdrawn`, so it is not ingested | none needed to continue; the rest is written and the exit is still 1 |
+| `link-end-not-ingested` | a replacement names a record that is not in this run | ingest the other end (give it an ingested status, or add the missing record) |
+| `verify-status`, `verify-link-missing`, `verify-link-extra`, `verify-count` | the store disagrees with the corpus after the write | a defect in ingestion or a store changed by hand; investigate, do not edit rows to match |
+
+An edited `part:` on a link that is already stored is reported as a pair,
+`verify-link-missing` (the new text) and `verify-link-extra` (the stored text), and is not
+written: the store keeps one link per replacer, kind and target, and its part never
+changes. As with `file-drift`, a change of mind is a new decision.
+
+A `moved` record (same content, new path) is shown in the state column and in `moved`.
+It is not a finding and it is not written: updating the stored path needs the same
+metadata verb.
+
+### Embeddings
+
+The embed phase runs after verification, on every run that got that far, and embeds
+every decision in the schema that has no embedding, not only the fleet's records. The
+model, its revision and the vector dimension (`BAAI/bge-m3`, 1024) are constants in
+`meridian.adapters.integrations.embedding`. A change of model is a fleet decision and a
+re-embed of everything, not a code edit.
+
+### `subjects` exist only on Meridian's records
+
+Only Meridian's records have `subjects`, so `by_source` and `relevant` return subject
+refs for those records only. A record from another source has none, because its source
+has no such field, not because ingestion lost it.

@@ -10,8 +10,7 @@ The check is an AST walk rather than a grep so that the word appearing in a
 docstring, a comment or a string literal — as it does throughout this file —
 cannot trip it, and so that `domain.Actor(...)` is caught alongside `Actor(...)`.
 
-Currently vacuous: no `Actor` type exists yet. It stays non-vacuous in the only
-way that matters — the day one is constructed outside `identity`, this fails.
+The day an `Actor` is constructed outside `identity`, this fails.
 """
 
 import ast
