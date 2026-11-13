@@ -34,6 +34,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - **Embedder adapter** in `meridian-integrations`: `BAAI/bge-m3` (pinned revision, 1024
   numbers per vector) through `sentence-transformers`, called directly and not through
   Tradewind. Model, revision and dimension are constants in the adapter.
+- **Embedding rules** in ARCHITECTURE §6: one interface (`binnacle_core.Embedder`), one
+  place that chooses (`open_store`), one contract and one model, so a service-backed
+  embedder can be added later as one adapter and one setting. Written rules; no code.
 - New dependencies:
   - `binnacle-core`, a git pin (`c26cefc`) in the root `pyproject.toml`, declared by
     `meridian-core` and `meridian-cli`: the store client the command writes through. It
