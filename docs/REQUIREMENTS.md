@@ -118,8 +118,16 @@ every transition that matters.
   destroyed.
 - **FR-1.6** A **finding is a thread that gates**: review findings share the
   thread substrate, carry severity and lifecycle
-  (open/resolved/rejected/deferred, non-open requires a reason), and open
-  findings MUST block the stream transition they were raised against.
+  (open/resolved/rejected/deferred, non-open requires a reason, except that an
+  advisory finding may be rejected without one), and gate the stream transition
+  they were raised against **by severity**: an open **blocking** finding MUST
+  refuse the transition; open **major** findings MUST be acknowledged, once for
+  all of them, before it proceeds; an **advisory** finding has no effect. The
+  agent that raises a finding chooses its severity; a human may raise it
+  freely, and may lower a blocking one only with a recorded reason. The items a
+  drafting agent raises about its own draft — a recommendation, a question, an
+  assumption, a request to confirm an assumption — are findings and follow the
+  same rules.
 - **FR-1.7** Document lifecycle is draft → in-review → ratified. Ratification
   MUST record the ratifier's identity and the content hash of the exact
   serialized artifact approved.
@@ -283,13 +291,28 @@ every transition that matters.
   suggestion violates the agent's own lint" is a harness defect, not an
   accepted cost (DEC-0008).
 - **FR-1.16 One declaration for the document model.** Document types, their
-  sections and roles, id patterns, allowed parent relationships and criterion
-  shapes MUST be declared in **one** artifact, from which the templates
+  sections and roles, id patterns, allowed parent relationships, criterion
+  shapes, the kinds and severities of findings (FR-1.6) and each type's lane
+  (FR-1.17) MUST be declared in **one** artifact, from which the templates
   (FR-1.9–1.11a), the deterministic lints (FR-1.13) and the **agent
   instructions** are generated. The linter and the agent therefore cannot
   disagree about format: they read one source. Prose restating a declared rule
   is a defect — every contradiction found in this document so far existed
-  because one rule had two homes.
+  because one rule had two homes. The declaration is **versioned**: every
+  revision records the version it was written against, a ratified document is
+  never re-checked against a later version, and a draft is checked against the
+  latest at its next revision
+  ([document-model-declaration.md](components/document-model-declaration.md)).
+- **FR-1.17 Lane discipline.** Each drafting assistant works at its own
+  document's level and MUST NOT write or ask about what belongs to another.
+  The PRD assistant states the problem, the outcomes and the limits; it MUST
+  NOT write individual requirements or acceptance criteria (the FRD's) or ask
+  how the product is built (the blueprint's). The FRD assistant states one
+  feature's behaviours and how each is verified; it MUST NOT restate
+  product-wide context (the PRD's) or ask how the feature is built. An
+  ARCH-DETERMINING open question (FR-1.10) is a product question whose answer
+  shapes the architecture, and is inside the PRD's lane. Lanes are declared
+  per document type (FR-1.16). FR-1.14e is the same rule for extraction.
 
 ### 3.2 Grounding and validation
 

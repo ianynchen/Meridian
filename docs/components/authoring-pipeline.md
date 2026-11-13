@@ -1,0 +1,96 @@
+# Authoring pipeline: pieces, order, and decisions already taken
+
+**Status: a record, not a design.** The owner decided the points below in the
+design session of 2026-11-13. Each belongs to a piece that has not been
+designed yet. They are written here so that the piece's design starts from
+them and does not reopen them. The surface itself is ruled by
+[DEC-0011](../decisions/DEC-0011-authoring-by-direction-in-the-browser.md).
+
+## Pieces, in order
+
+| # | Piece | Design |
+|---|---|---|
+| 1 | Decision record widening the browser surface | DEC-0011 |
+| 2 | Document-model declaration for PRD and FRD | [document-model-declaration.md](document-model-declaration.md) |
+| 3 | Storage: documents, revisions, briefs, review items | not yet designed |
+| 4 | PRD assistant | not yet designed |
+| 5 | Browser surface | not yet designed |
+| 6 | Feature extraction and the FRD assistant | not yet designed |
+
+## Decisions for piece 3 — storage
+
+1. **A revision arrives as a list of changes that name block ids**: replace a
+   block's text, insert a block after another, delete a block, split a block
+   (one part keeps the id), merge blocks (one id survives). Meridian applies
+   the list. The agent never writes an id; Meridian keeps existing ids and
+   assigns new ones. A change naming a block that does not exist is rejected
+   before anything is shown. The list is also the diff the operator reviews.
+   The first draft is the one exception: the agent writes the whole document
+   and Meridian assigns every id.
+2. **A block's id never changes, whatever happens to its content** (FR-1.4).
+3. **A review item belongs to a document and is anchored to one block id.** It
+   records the revision it was raised on and the revision it was decided on.
+4. **A decision on an item carries forward to every later revision while that
+   block's text is unchanged**, including amendments after ratification.
+5. **If the block's text changes**, the earlier decision stays closed, and a
+   new item about the new text is allowed. The earlier decision and its reason
+   are shown with it. If the block is deleted, the item closes and stays in
+   the history.
+6. **Ratification records a snapshot** of which items were open, acknowledged
+   or rejected, beside the content hash.
+7. **Every revision records the declaration version** it was written against.
+8. **A revision has a state**: proposed, accepted or rejected (DEC-0011).
+9. **The two-part brief is stored with the document** (DEC-0011).
+10. **ARCHITECTURE §4's `thread` table changes with this piece**: it needs the
+    item kind, the three severities as a checked set, and a reason that is
+    optional when an advisory finding is rejected (FR-1.6). §4 is not edited
+    before then.
+
+## Decisions for piece 4 — the PRD assistant
+
+1. **Draft first.** The assistant returns a complete draft and does not
+   interview the operator beforehand (DEC-0011 ruling 5).
+2. **For what the brief does not say, it does one of four things**, each
+   visible: recommends, asks, assumes, or asks for confirmation of an
+   assumption. Each becomes a review item with a kind and a rating
+   ([document-model-declaration.md](document-model-declaration.md) §2.4).
+3. **The assistant rates; rules fix the effects.** Some ratings are forced by
+   rule. The operator may raise any rating, and may lower a blocking one only
+   with a typed reason, which is recorded.
+4. **The operator's rejection is final and takes effect at once.** Rejecting a
+   blocking or major item needs a typed reason. An advisory item may be
+   rejected without one.
+5. **The assistant never raises a rejected item again** while the block's text
+   is unchanged. Whether a change to the text is relevant to the item is the
+   assistant's judgement and is not checked.
+6. **The assistant may respond to a rejection once**, in the next revision, in
+   one of two ways. It follows through: applies the rejection and states what
+   changed as a result. Or it raises one conflict item: the rejection now
+   contradicts a specific other part of the document or a standing decision in
+   the store, both sides are quoted, and the operator picks. It may not answer
+   with disagreement that points at nothing.
+7. **No second round.** A rejected conflict item stays closed unless the text
+   it quoted changes.
+8. **A rejection applies to one document.** A rule meant to hold for every
+   document is a decision record, which every assistant reads as a standing
+   rule.
+9. **The assistant stays in its lane** (FR-1.17). It does not write or ask
+   about FRD-level detail or about how the product is built. Whether it may
+   pass a note forward to the FRD or the blueprint is decided in this piece's
+   design.
+
+## Decisions for piece 5 — the browser surface
+
+1. **A new PRD starts from a title and two boxes**: the problem users face
+   today, then what we want to do to solve it.
+2. **Plain text inputs only**: brief, comment, reason. No editor (DEC-0011).
+3. **Ratifying with open major items** shows the list and asks for one
+   acknowledgement of all of them.
+
+## Decisions for piece 6 — the FRD assistant
+
+1. **Same mechanics as the PRD assistant**: item kinds, ratings, rejection
+   rules.
+2. **A different lane** (FR-1.17): one feature's behaviours and how each is
+   verified. It does not restate product-wide context and does not ask how the
+   feature is built.

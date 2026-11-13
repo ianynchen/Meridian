@@ -13,6 +13,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and adds FR-6.4 (the four-verb review surface); ARCHITECTURE §6 moves the MVP
   surface to `meridian-web`. PROJECT.md: step 1b is unblocked — binnacle
   ADR 0002's partial-replacement support shipped in binnacle-core.
+- **Finding severities are defined and the document-model declaration is
+  designed** ([docs/components/document-model-declaration.md](docs/components/document-model-declaration.md),
+  [docs/components/authoring-pipeline.md](docs/components/authoring-pipeline.md)).
+  REQUIREMENTS FR-1.6 names three severities (blocking, major, advisory) with
+  their effect on a transition and extends findings to the items a drafting
+  agent raises; FR-1.16 adds versioning, finding kinds and lanes to the
+  declaration; new FR-1.17 keeps each drafting assistant in its own document's
+  lane. Design only; no code.
 - **REQUIREMENTS.md and ARCHITECTURE.md reconciled with Portolan `FLEET-0001`**
   (one store, 2026-11-07, which superseded DEC-0003 and amended DEC-0004):
   Binnacle is the one store, holding the knowledge graph alongside decisions —
