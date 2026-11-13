@@ -47,6 +47,20 @@ Topology is not custody: [DEC-0003](DEC-0003-separate-custody-no-projection.md)
 stands unchanged. The boundary rules below are what keep it true once the
 network boundary is gone.
 
+## Reasoning
+
+- **The scale does not require separation.** Separate services now would mean
+  three deployments and an auth story each, for nothing.
+- **Both are already built for embedding.** Binnacle and Portolan are
+  libraries whose routers mount into a host.
+- **Embedding removes the network boundary, so the rules replace it.** In one
+  process on one database, a cross-schema join is one keystroke away; the
+  boundary rules below are what keep custody separate once the network
+  boundary is gone.
+- **The exit stays cheap.** Both routers already exist, so if scale ever
+  demands separation, constructing the two clients in one place makes
+  swapping an in-process client for an HTTP client a constructor change.
+
 ## Boundary rules (normative)
 
 1. **One database, three schemas** (`meridian`, `binnacle`, `portolan`), no

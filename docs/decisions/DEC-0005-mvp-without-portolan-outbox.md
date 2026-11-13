@@ -55,6 +55,25 @@ MVP (see the requirements amendments this decision carries):
    later resolution has the context the author had. Portolan already treats
    unresolved mentions as first class, so this hands it exactly what it needs.
 
+## Reasoning
+
+- **The requirements already permit it.** FR-2.1 requires each grounding
+  source to be optional and absence to degrade gracefully, stating what could
+  not be checked — the licence for this sequencing, not a workaround of it.
+- **Waiting costs too much.** Portolan's full specification is quarters of
+  work; the factory would deliver nothing meanwhile, and nothing would be
+  learned about what grounding is actually needed.
+- **Delay loses little.** Portolan is a derived store — late ingestion is
+  delayed, not lossy. The documents, the decisions, the architecture deltas
+  and Sextant's ACTUAL facts are retained regardless of when it arrives.
+- **The three obligations cover what delay would otherwise lose.** Without
+  them, timeline fidelity, mention context, and the enumerability of the
+  subject-ref backlog are at risk. With the outbox, the risk changes from
+  "information was never captured" to "a queue has a backlog."
+- **The follow must be fast.** Cross-project conflict detection does not
+  happen in the gap, and a conflict that ships in month two cannot be
+  un-shipped.
+
 ## What delay cannot lose, and what it can
 
 Retained regardless of when Portolan arrives: the documents themselves
