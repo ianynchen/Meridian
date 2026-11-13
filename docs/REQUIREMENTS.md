@@ -458,8 +458,9 @@ every transition that matters.
   widened by
   [DEC-0011](decisions/DEC-0011-authoring-by-direction-in-the-browser.md)).
   Its actions are: list documents, render one, start a PRD from a title and a
-  two-part brief (the problem, then the intended solution), comment on a block (FR-1.5), ask for a revision, show a proposed
-  revision as a diff, accept or reject it, close a finding with a reason
+  two-part brief (the problem, then the intended solution), comment on a block
+  (FR-1.5), ask for a revision, show a proposed revision as a diff, accept or
+  reject it, close a finding with a reason
   (FR-1.6), ratify, accept or reject a proposed feature set (FR-1.14), and ask
   for an FRD draft from a confirmed feature. The operator types briefs,
   comments and reasons; the operator never types document text, and every
