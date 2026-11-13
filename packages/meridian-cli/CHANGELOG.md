@@ -16,3 +16,9 @@ All notable changes to `meridian-cli` are documented here. Format follows
 - Initial package scaffold: the `meridian` entry point with `--version` and a
   `lint` subcommand placeholder. The placeholder exits non-zero rather than
   reporting success, so it cannot be mistaken for a passing gate (P-1).
+
+### Fixed
+
+- `meridian decisions ingest`: a DSN that psycopg cannot parse is exit 2 with
+  `cannot use the store (ProgrammingError): …`, not a traceback. The command now
+  catches `psycopg.Error`, so every database error during a run ends this way.

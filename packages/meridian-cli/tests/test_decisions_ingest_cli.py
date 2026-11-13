@@ -170,6 +170,17 @@ def test_unreachable_store_is_exit_two(
     assert not counts_path(fleet).exists()
 
 
+def test_malformed_dsn_is_exit_two(
+    fleet: Path, embedder: Embedder, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A DSN psycopg cannot parse is could-not-run like an unreachable one, not a traceback."""
+    assert run_against(fleet, "localhost/meridian", "binnacle", embedder) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("meridian: ")
+    assert "cannot use the store (ProgrammingError)" in err
+    assert not counts_path(fleet).exists()
+
+
 def test_record_outside_the_fleet_root_is_exit_two(
     fleet: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
