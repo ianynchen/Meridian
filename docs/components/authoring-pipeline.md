@@ -42,9 +42,8 @@ them and does not reopen them. The surface itself is ruled by
 8. **A revision has a state**: proposed, accepted or rejected (DEC-0011).
 9. **The two-part brief is stored with the document** (DEC-0011).
 10. **ARCHITECTURE §4's `thread` table changes with this piece**: it needs the
-    item kind, the three severities as a checked set, and a reason that is
-    optional when an advisory finding is rejected (FR-1.6). §4 is not edited
-    before then.
+    item kind and the three severities as a checked set (FR-1.6). §4 is not
+    edited before then.
 
 ## Decisions for piece 4 — the PRD assistant
 
@@ -57,14 +56,16 @@ them and does not reopen them. The surface itself is ruled by
 3. **The assistant rates; rules fix the effects.** Some ratings are forced by
    rule. The operator may raise any rating, and may lower a blocking one only
    with a typed reason, which is recorded.
-4. **The operator's rejection is final and takes effect at once.** Rejecting a
-   blocking or major item needs a typed reason. An advisory item may be
-   rejected without one.
+4. **The operator's rejection is final and takes effect at once.** Every
+   rejection needs a typed reason, whatever the rating (FR-1.6). The reason is
+   the record of why.
 5. **The assistant never raises a rejected item again** while the block's text
    is unchanged. Whether a change to the text is relevant to the item is the
    assistant's judgement and is not checked.
-6. **The assistant may respond to a rejection once**, in the next revision, in
-   one of two ways. It follows through: applies the rejection and states what
+6. **The assistant may respond once to the rejection of a blocking or major
+   item**, in the next revision, in one of two ways. It does not re-examine a
+   rejected advisory item; that rejection is recorded and nothing more happens.
+   The two ways: It follows through: applies the rejection and states what
    changed as a result. Or it raises one conflict item: the rejection now
    contradicts a specific other part of the document or a standing decision in
    the store, both sides are quoted, and the operator picks. It may not answer

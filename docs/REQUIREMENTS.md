@@ -118,11 +118,11 @@ every transition that matters.
   destroyed.
 - **FR-1.6** A **finding is a thread that gates**: review findings share the
   thread substrate, carry severity and lifecycle
-  (open/resolved/rejected/deferred, non-open requires a reason, except that an
-  advisory finding may be rejected without one), and gate the stream transition
-  they were raised against **by severity**: an open **blocking** finding MUST
-  refuse the transition; open **major** findings MUST be acknowledged, once for
-  all of them, before it proceeds; an **advisory** finding has no effect. The
+  (open/resolved/rejected/deferred, non-open requires a reason), and gate the
+  stream transition they were raised against **by severity**: an open
+  **blocking** finding MUST refuse the transition; open **major** findings MUST
+  be acknowledged, once for all of them, before it proceeds; an **advisory**
+  finding has no effect. The
   agent that raises a finding chooses its severity; a human may raise it
   freely, and may lower a blocking one only with a recorded reason. The items a
   drafting agent raises about its own draft — a recommendation, a question, an
