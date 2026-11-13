@@ -253,7 +253,7 @@ link objects.
 |---|---|
 | 0 | Clean: no finding of any code. After a clean real run `decisions-counts.json` is rewritten with this run's counts; a clean dry run writes nothing. |
 | 1 | Findings (lint or ingestion), including `skipped-status`, in a dry run as in a real one. |
-| 2 | Could not run. The causes the lint shares (registry, counts file or corpus unreadable), and four of ingestion's own: a record's file resolves outside the fleet root (a repository that is a symlink to elsewhere); no DSN; the `embeddings` extra is not installed (the message names the install command); the store cannot be used, printed as `cannot use the store (<ExceptionType>): <error>`, because it is not reachable or the schema was made with a dimension other than 1024 (the command does not repair a schema). |
+| 2 | Could not run. The causes the lint shares (registry, counts file or corpus unreadable), and four of ingestion's own: a record's file resolves outside the fleet root (a repository that is a symlink to elsewhere); no DSN; the `embeddings` extra is not installed (the message names the install command); the store cannot be used, printed as `cannot use the store (<ExceptionType>): <error>`, because the DSN is malformed, the store is not reachable, or the schema was made with a dimension other than 1024 (the command does not repair a schema). Any database error during the run ends this way. |
 
 Exit 1 before exit 2, within limits. An unusable registry, counts file or corpus is exit
 2 before any finding; a record outside the fleet root is exit 2 before any ingestion
@@ -264,9 +264,6 @@ A plan whose only findings are `skipped-status` is not blocked, so a real run wi
 is exit 2. As with the lint, do not treat 2 as 1: nothing was checked
 or written because of a problem outside the records. One 2 comes late: if the counts file
 cannot be written after a clean run, the records are stored and the exit is still 2.
-
-Known limitation: a malformed DSN (not an unreachable one) ends with a psycopg traceback,
-not exit 2; nothing is written. Whether to catch it is an open operator decision.
 
 ### Findings and their repair
 

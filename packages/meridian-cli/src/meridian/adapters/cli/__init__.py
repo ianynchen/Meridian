@@ -387,7 +387,7 @@ def _decisions_ingest(
         return _could_not_run(str(error))
     try:
         report = asyncio.run(_ingest_and_close(plan, store))
-    except (psycopg.OperationalError, BinnacleError) as error:
+    except (psycopg.Error, BinnacleError) as error:
         return _could_not_run(f"cannot use the store ({type(error).__name__}): {error}")
     _emit_ingest(plan, report, as_json=args.json, out=sys.stdout)
     if not report.clean():
