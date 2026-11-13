@@ -613,6 +613,37 @@ accretion are recorded in DEC-0010.
 | Feature decomposition | agent proposes, human confirms; FRDs flat (DEC-0007) | Tradewind-backed extraction |
 | Delta kinds | registry with a coverage map (FR-3.5) | OQ-3's starter set |
 | Module UIs | React component library, host-injected client, no `Actor` | none ([DEC-0006](decisions/DEC-0006-ui-ownership.md)) |
+| Embedder | `binnacle_core.Embedder` Protocol, chosen in `open_store` (rules below) | `sentence-transformers` in process |
+
+### Embedding rules
+
+Embeddings are made in process today. A second implementation — for example an
+adapter that calls an embedding service — may be added later. These rules are not
+checked by a test; they are binding all the same, and a change that breaks one needs
+the operator's approval first (GUIDELINES §1.1).
+
+1. **One interface.** Every embedding goes through `binnacle_core.Embedder`: texts in,
+   one vector per text out. Only an adapter in `meridian-integrations` may import an
+   embedding library or call an embedding service. No other package does either.
+2. **One place chooses.** `open_store` (`meridian.adapters.cli.store`) is the only
+   place that constructs an embedder. When a second implementation exists, one
+   setting read there selects it. No other code constructs an embedder or reads that
+   setting. Tests pass a fake through the `embedder` argument.
+3. **One contract for every implementation.** `embed` returns exactly one vector per
+   text, in order, each of 1024 numbers, and the adapter checks both. Every failure
+   is an `EmbedderError`. Nothing is loaded and no connection is opened before the
+   first `embed` call, and no call blocks the event loop.
+4. **One model.** Every implementation produces `BAAI/bge-m3` vectors, because
+   vectors from different models cannot be compared. An implementation that calls a
+   service must state, in its module docstring and in the RUNBOOK, how it confirms
+   that the service serves that model; a build that changes the numbers (for example
+   a quantized one) is a different model. A change of model is a fleet decision and a
+   re-embed of everything.
+5. **Adding an implementation.** It takes one adapter module in
+   `meridian-integrations`, one setting read in `open_store`, tests against a fake
+   (no network, no model), and a RUNBOOK entry. The ingestion modules
+   (`meridian.application.ingestion`) and Binnacle do not change; if they must, the
+   design is wrong and the work stops for a ruling.
 
 ---
 

@@ -54,6 +54,9 @@ condition wait for the M3 widening, which brings the citation tables they need.
   pinned revision, 1024 numbers per vector, fixed as constants in the adapter.
   The library is the optional `embeddings` extra, imported only when the first
   vector is needed, so a dry run and CI need neither the extra nor the model.
+  The rules for this adapter and for any later implementation (one interface,
+  one place that chooses, one contract, one model) are in
+  [ARCHITECTURE §6, Embedding rules](../ARCHITECTURE.md#embedding-rules).
 
 ## 2. Identity
 
