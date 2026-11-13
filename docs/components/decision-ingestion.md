@@ -242,8 +242,10 @@ lint remains the reference oracle and its test suite becomes the oracle's.
 
 - ~~OQ-ing-1~~ — **resolved**: `cites` map into `refs` as evidence refs, and
   the acknowledgements are kept in `metadata.reviewed_against` (§3).
-- **OQ-ing-2** — domain taxonomy: `architecture` as the single initial domain,
-  or one per repo? Settle at the dry-run review, where the real distribution
-  is visible.
+- ~~OQ-ing-2~~ — **resolved 2026-11-12** at the dry-run review: `architecture`
+  is the default domain for every record that declares none (§3), and there is
+  no domain per repo. A record may still declare its own; in today's corpus
+  one does (`DEC-0007`, `process`), and the records of portolan, tradewind and
+  binnacle declare none.
 - ~~OQ-ing-3~~ — **resolved**: the §7 verification pass cross-checks statuses
   and links against the corpus as part of every run.
