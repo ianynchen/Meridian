@@ -122,9 +122,9 @@ every transition that matters.
   stream transition they were raised against **by severity**: an open
   **blocking** finding MUST refuse the transition; open **major** findings MUST
   be acknowledged, once for all of them, before it proceeds; an **advisory**
-  finding has no effect. The
-  agent that raises a finding chooses its severity; a human may raise it
-  freely, and may lower a blocking one only with a recorded reason. The items a
+  finding has no effect. The agent that raises a finding chooses its severity;
+  a human may raise it freely, and may lower a blocking one only with a
+  recorded reason. The items a
   drafting agent raises about its own draft — a recommendation, a question, an
   assumption, a request to confirm an assumption — are findings and follow the
   same rules.
