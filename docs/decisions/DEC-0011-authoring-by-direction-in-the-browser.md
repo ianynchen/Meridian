@@ -50,7 +50,8 @@ else in DEC-0010 stands.**
 The operator never types document text. The operator types three kinds of
 plain text, and each is stored as its own record, not as document content:
 
-- a **brief**: what the product or change is, in the operator's own words;
+- a **brief**, in two parts and in the operator's own words: first the problem
+  users face today, then what we want to do to solve it;
 - a **comment** on a block of a document (a thread, FR-1.5);
 - a **reason**, when closing a finding (FR-1.6).
 
@@ -66,7 +67,7 @@ deferred, as DEC-0010 ruled.
 | Action | What the operator does | What Meridian does |
 |---|---|---|
 | List, render | opens a document | shows it (unchanged from DEC-0010) |
-| New PRD | types a title and a brief | stores the brief with the document; the PRD assistant proposes the first revision |
+| New PRD | types a title and the two parts of the brief, each in its own box: the problem, then the intended solution | stores the brief with the document; the PRD assistant proposes the first revision |
 | Comment | types a comment on a block | stores it as a thread anchored to the block id |
 | Revise | presses one button | an agent reads the open comments and proposes a new revision |
 | Diff, accept or reject | reads the diff, chooses | records the choice; an accepted revision becomes the current draft (unchanged from DEC-0010 except as ruling 3 states) |
@@ -90,6 +91,23 @@ Meridian's application layer, through Tradewind. Its instructions are generated
 from the document-model declaration (FR-1.16), and its output passes the
 deterministic checks before it is stored or shown (FR-1.15). No path exists by
 which an agent outside Meridian submits a document in the MVP.
+
+### Ruling 5 — The agent drafts first and never guesses silently
+
+The PRD assistant does not interview the operator before writing. It returns a
+complete draft, and for everything the brief does not say it does one of four
+things, each visible in the draft:
+
+- **recommends**: writes a concrete proposal the operator can overrule by
+  comment;
+- **asks**: writes a question into Open Questions instead of an answer, when it
+  cannot know and a wrong guess would change the product's shape;
+- **assumes**: lists what it took to be true under Constraints & Assumptions,
+  labelled as its own assumption;
+- **asks for confirmation** of an assumption it is less sure of.
+
+The operator answers with comments and Revise. How each of these is
+represented and checked is settled in the PRD assistant's design.
 
 ## What stands from DEC-0010
 
@@ -132,6 +150,10 @@ DEC-0010's revisit triggers.
   product.
 - **Pull the block editor forward** — rejected: DEC-0008's and DEC-0010's
   reasoning still holds. It is the slowest surface and OQ-1 is unresolved.
+- **Interview first: the agent asks its questions before it drafts** —
+  rejected for now: it gives a better first draft but needs a conversation
+  screen. Draft first reuses the comment box, and an interview step can be
+  added later without changing how documents are stored.
 - **Plain-text direction in the browser, agents inside Meridian** — **chosen.**
 
 ## Consequences
