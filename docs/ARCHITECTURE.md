@@ -656,10 +656,12 @@ the operator's approval first (GUIDELINES §1.1).
 - **OQ-3 — delta schema.** `delta_entry.kind` and the FR-3.5 coverage map are
   confirmed against Sextant's export schema and COVERAGE.md; Sextant's glossary
   prefers `module`/`service` over `component`, to be adopted at resolution.
-- **Embedding convention.** Tracked as Binnacle OQ-4: one model and dimension
-  across the corpus, driven by its language requirements (`FLEET-0001`
-  dissolved the dual-convention question). Meridian states the convention
-  (FR-5.8) and owns no implementation.
+- **Embedding convention** (FR-5.8). Decided for Meridian: one model and dimension
+  across the corpus, `BAAI/bge-m3` at 1024 numbers (decision D5a of the decision-ingestion
+  plan). Meridian owns one implementation, the adapter in `meridian-integrations`,
+  under §6's embedding rules. Still pending outside this repository: the fleet
+  decision record in portolan, and the Binnacle text (OQ-3, OQ-4 and the `Embedder`
+  docstring) that names the earlier model.
 - **The Binnacle widening cut.** Derived from §5.3's grounding needs and §5.6's
   drain contract, owned by the Binnacle repo (`FLEET-0001`).
 - **Auth beyond Tailscale.** NFR-7 fixes network-level trust for the MVP; SSO
