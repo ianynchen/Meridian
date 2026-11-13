@@ -498,7 +498,7 @@ meridian/
     meridian-ui/            # ts   React component library (Vite lib build)
     meridian-web/           # ts   the application shell; a RUNNING tier in the
                             #      MVP (DEC-0009), with no application logic.
-                            #      Carries the MVP surface: the review views
+                            #      Carries the MVP surface: the FR-6.4 views
                             #      (DEC-0010, FR-6.4)
 ```
 
@@ -558,19 +558,27 @@ NFR-1's "never a second backend" is clarified by rule 2 rather than
 contradicted: this tier is not a backend precisely because it has neither
 application logic nor data access. One that acquired either would be.
 
-### The MVP surface is the review views (DEC-0010)
+### The MVP surface is authoring by direction (DEC-0010, DEC-0011)
 
-`meridian-web`'s first views are four verbs — list documents, render one, diff
-a proposed revision, accept/reject — and nothing else
+`meridian-web`'s first views let the operator direct the pipeline and review
+its proposals
 ([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md),
-FR-6.4). A **review** surface, not an editor: BlockNote and the OQ-1 spike stay
-deferred, and authoring is agent-driven through the API. Accept on a gated
-transition is the ratification act of §5.2/§5.3, through the same application
-layer and attestation path — the browser replaces the terminal, not the
-pipeline. If the review views slip, proposed revisions additionally render to
-markdown gated via PR until they land (the DB stays authoritative; the files
-are a mirror). The revisit triggers for this surface growing into an editor by
-accretion are recorded in DEC-0010.
+widened by
+[DEC-0011](decisions/DEC-0011-authoring-by-direction-in-the-browser.md),
+FR-6.4): list documents, render one, start a PRD from a brief, comment on a
+block, ask for a revision, diff a proposed revision, accept/reject, close a
+finding, ratify, accept/reject a feature set, ask for an FRD draft. The
+operator types briefs, comments and reasons, never document text. It is **not
+an editor**: BlockNote and the OQ-1 spike stay deferred, and every proposal is
+written by one of Meridian's own agents through the application layer. Accept
+makes a proposed revision the current draft; ratify is the separate act of
+§5.2/§5.3, through the same application layer and attestation path — the
+browser replaces the terminal, not the pipeline. If the views slip, proposed
+revisions additionally render to markdown gated via PR until they land (the DB
+stays authoritative; the files are a mirror). The revisit triggers for this
+surface growing into an editor by accretion are recorded in DEC-0010 and
+DEC-0011. DEC-0011 names two additions §4 does not yet have — a state on a
+revision and a stored brief per document; they land with the storage design.
 
 ### Two cross-language rules
 
