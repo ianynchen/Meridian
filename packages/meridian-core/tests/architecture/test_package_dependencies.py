@@ -85,11 +85,6 @@ def _declared_dependencies(package: str) -> dict[str, str]:
     return declared
 
 
-def _matches(name: str, needles: tuple[str, ...]) -> bool:
-    bare = name.split("/")[-1] if name.startswith("@") else name
-    return any(needle in name or bare == needle for needle in needles)
-
-
 def test_meridian_web_declares_no_database_driver() -> None:
     offenders = [
         name for name in _declared_dependencies("meridian-web") if _matches(name, DATABASE_PACKAGES)
