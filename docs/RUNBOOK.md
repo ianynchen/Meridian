@@ -300,3 +300,42 @@ re-embed of everything, not a code edit.
 Only Meridian's records have `subjects`, so `by_source` and `relevant` return subject
 refs for those records only. A record from another source has none, because its source
 has no such field, not because ingestion lost it.
+
+## Document model (FR-1.16)
+
+The one declaration of the document model — the PRD's and the FRD's sections,
+fields, id patterns, criterion shapes, review-item kinds and ratings, and each
+type's lane — is `packages/meridian-core/src/meridian/domain/docmodel/v1.yaml`,
+shipped as package data. Everything that must agree with it is generated from
+it at run time; nothing generated is committed, so nothing can drift.
+
+### Reading what it produces
+
+```
+meridian docmodel show prd --template        # the markdown template (FR-1.9)
+meridian docmodel show prd --checks          # one line per single-document check (FR-1.13)
+meridian docmodel show frd --schema          # the agent output schema, JSON (FR-1.15)
+meridian docmodel show frd --instructions    # the format instructions (FR-1.16)
+meridian docmodel show prd --checks --declaration-version 1
+```
+
+Exit 0: printed. Exit 2: usage error, an undeclared type (the message lists the
+declared ones), or an absent version.
+
+### Changing the declaration
+
+Edit `v1.yaml` by pull request, like a decision record. Until the storage piece
+ships, `v1.yaml` may change freely, because no document exists to be bound to
+it. From then on a merged version is frozen: a change means a new `v<N+1>.yaml`
+beside it, and the old files stay so a stored revision can always be read under
+the rules it was written with (spec §3). The storage piece adds the test that
+enforces the freeze.
+
+### Reading its errors
+
+A bad declaration never loads partially: `DeclarationError`'s message starts
+with the dotted path of the first problem, for example
+`document_types.prd.sections[4].item.fields[0]: unknown key 'requried'`. A bad
+*document* is different — `check_document` returns findings
+(`meridian docmodel show <type> --checks` lists what it checks) and raises only
+for an undeclared document type.

@@ -8,6 +8,10 @@ All notable changes to `meridian-cli` are documented here. Format follows
 
 ### Added
 
+- `meridian docmodel show <type> (--template | --checks | --schema |
+  --instructions) [--declaration-version N]`: print one generated artifact of
+  the document-model declaration (FR-1.16). Exit 2 for an undeclared type or an
+  absent version.
 - `meridian decisions ingest` (0.2.0): `--registry`, `--dsn` (or `MERIDIAN_DSN`),
   `--dry-run`, `--json`. Exit 0 clean, 1 findings, 2 could not run (no DSN, the
   `embeddings` extra missing, the store unusable). Writes `decisions-counts.json` after a

@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- **The workspace splits into `packages/` and `apps/`** (owner review,
+  2026-11-14): `meridian-store` and `meridian-integrations` fold into
+  `meridian-core` as `meridian.adapters.store` and
+  `meridian.adapters.integrations`; `meridian-router` becomes
+  `apps/meridian-api` (module `meridian.adapters.api`); `meridian-cli` and
+  `meridian-web` move under `apps/`. Three Python distributions instead of
+  five; no behaviour change.
 - **The MVP web surface grows from review to authoring by direction**
   ([DEC-0011](docs/decisions/DEC-0011-authoring-by-direction-in-the-browser.md),
   partially replacing DEC-0010's four-action limit). The operator types briefs,
@@ -55,6 +62,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   FLEET-0001 already ruled.
 
 ### Added
+- **The document-model declaration, and everything generated from it**
+  (FR-1.16, DEC-0008 step 2): `v1.yaml` in `meridian-core` declares the PRD and
+  the FRD — sections, fields, id patterns, criterion shapes, review-item kinds,
+  ratings and lanes — and the template, the single-document checks, the agent
+  output schema (vendor-strict subset) and the format instructions are produced
+  from it at run time by generators that name no document type (an architecture
+  test proves it). `meridian docmodel show <type>
+  (--template|--checks|--schema|--instructions)` prints them. Deferred to the
+  storage piece: cross-document checks and the version freeze.
 - **`meridian decisions ingest`** (DEC-0008 step 1b): lints the fleet, maps each
   accepted or superseded record onto Binnacle's long-term tier, records, links the
   replacements, verifies the stored statuses, links and counts, then embeds. `--dry-run`

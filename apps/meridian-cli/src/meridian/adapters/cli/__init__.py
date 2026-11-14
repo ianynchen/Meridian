@@ -5,7 +5,7 @@ holds no gate logic, no lint logic and no data access of its own beyond reading
 and writing the counts file and opening the Binnacle store (`store.py`);
 everything it does, the API can do too.
 
-Commands: `--version`, `decisions lint` and `decisions ingest`.
+Commands: `--version`, `decisions lint`, `decisions ingest` and `docmodel show`.
 
 Exit codes of `decisions lint` are a contract callers branch on:
 
@@ -18,6 +18,10 @@ Exit codes of `decisions lint` are a contract callers branch on:
 `decisions ingest` uses the same three codes: 1 for any lint or ingestion finding, and 2
 also when a record's file resolves outside the fleet root, no DSN is given, the
 `embeddings` extra is missing, or the store cannot be used.
+
+`docmodel show` prints one generated artifact of the document-model declaration
+(FR-1.16): exit 0 when printed, exit 2 for a usage error, an undeclared document
+type or an absent declaration version.
 """
 
 import argparse
@@ -45,12 +49,21 @@ from meridian.adapters.record_files import (
     resolve_fleet_root,
 )
 from meridian.application.decision_lint import lint_corpus, run_lint
+from meridian.application.docmodel import (
+    DeclarationError,
+    describe_checks,
+    format_instructions,
+    load_declaration,
+    output_schema,
+    render_template,
+)
 from meridian.application.identity import operator
 from meridian.application.ingestion.mapping import MappedRecord
 from meridian.application.ingestion.plan import IngestPlan, PlannedLink, build_plan
 from meridian.application.ingestion.run import IngestReport, ingest
 from meridian.application.ports import EmbedderError
 from meridian.domain.decisions import Finding
+from meridian.domain.docmodel import UnknownDocumentType
 from meridian.domain.registry import Registry
 
 EXIT_CLEAN = 0
@@ -126,6 +139,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the plan; touch no store and need no DSN or embeddings extra",
     )
     ingest_command.add_argument("--json", action="store_true", help="emit the report as JSON")
+
+    docmodel = subcommands.add_parser("docmodel", help="Read the document-model declaration.")
+    docmodel_commands = docmodel.add_subparsers(dest="docmodel_command", required=True)
+    show = docmodel_commands.add_parser(
+        "show",
+        help="Print one generated artifact for a document type.",
+        description=(
+            "Print what the declaration produces for a document type. Exit 0: printed. "
+            "Exit 2: usage error, an undeclared document type, or an absent declaration "
+            "version."
+        ),
+    )
+    # Not an argparse `choices` list: the declared types come from the declaration,
+    # and the error must name them from there, not from this module.
+    show.add_argument("type", help="a declared document type id (for example: prd, frd)")
+    artifact = show.add_mutually_exclusive_group(required=True)
+    artifact.add_argument("--template", action="store_true", help="the markdown template (FR-1.9)")
+    artifact.add_argument(
+        "--checks", action="store_true", help="one line per single-document check (FR-1.13)"
+    )
+    artifact.add_argument(
+        "--schema", action="store_true", help="the agent output schema, as JSON (FR-1.15)"
+    )
+    artifact.add_argument(
+        "--instructions", action="store_true", help="the format instructions (FR-1.16)"
+    )
+    show.add_argument(
+        "--declaration-version",
+        type=int,
+        default=None,
+        help="a declaration version (default: the latest)",
+    )
     return parser
 
 
@@ -400,6 +445,26 @@ def _decisions_ingest(
     return EXIT_CLEAN
 
 
+def _docmodel_show(args: argparse.Namespace) -> int:
+    try:
+        declaration = load_declaration(args.declaration_version)
+    except DeclarationError as error:
+        return _could_not_run(str(error))
+    try:
+        if args.template:
+            text = render_template(declaration, args.type)
+        elif args.checks:
+            text = "\n".join(describe_checks(declaration, args.type)) + "\n"
+        elif args.schema:
+            text = json.dumps(output_schema(declaration, args.type), indent=2) + "\n"
+        else:
+            text = format_instructions(declaration, args.type)
+    except UnknownDocumentType as error:
+        return _could_not_run(str(error))
+    sys.stdout.write(text)
+    return EXIT_CLEAN
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command. Returns the process exit code.
 
@@ -414,4 +479,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _decisions_lint(args)
     if args.command == "decisions" and args.decisions_command == "ingest":
         return _decisions_ingest(args)
+    if args.command == "docmodel" and args.docmodel_command == "show":
+        return _docmodel_show(args)
     raise AssertionError(f"unreachable: argparse accepted an unhandled command {args.command!r}")

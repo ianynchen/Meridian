@@ -8,6 +8,17 @@ All notable changes to `meridian-core` are documented here. Format follows
 
 ### Added
 
+- The document-model declaration (FR-1.16, DEC-0008 step 2):
+  `meridian.domain.docmodel` (frozen strict pydantic models, id patterns, the
+  content model with narrative blocks and review items) and
+  `meridian.application.docmodel` (strict loader with dotted-path errors,
+  `v1.yaml` as package data, `check_document`/`describe_checks`,
+  `empty_content`/`render_template`, `output_schema` in the LLM vendors' strict
+  subset, `format_instructions`).
+- `meridian.adapters.store` and `meridian.adapters.integrations`, absorbed from
+  the retired `meridian-store` (0.1.0) and `meridian-integrations` (0.2.0)
+  distributions (their changelogs live in git history); the `embeddings` extra
+  moves here.
 - Decision ingestion (0.2.0): `meridian.application.ingestion` (mapping, plan,
   runner: record, link, verify, embed), `meridian.application.identity` (the one
   `Actor` construction site, `operator()`), `run_lint` beside `lint_corpus`, and the
