@@ -8,6 +8,11 @@ All notable changes to `meridian-core` are documented here. Format follows
 
 ### Added
 
+- Document storage: `meridian.domain.authoring` (normalisation, content model, change
+  lists), `meridian.adapters.store` (`MeridianStore`, yoyo migration `0001-authoring`),
+  `meridian.application.authoring` (`AuthoringService`, rendering) and the declaration
+  freeze test (`tests/unit/test_declaration_freeze.py`).
+
 - The document-model declaration (FR-1.16, DEC-0008 step 2):
   `meridian.domain.docmodel` (frozen strict pydantic models, id patterns, the
   content model with narrative blocks and review items) and

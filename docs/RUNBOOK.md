@@ -339,3 +339,65 @@ with the dotted path of the first problem, for example
 *document* is different — `check_document` returns findings
 (`meridian docmodel show <type> --checks` lists what it checks) and raises only
 for an undeclared document type.
+
+## Document storage
+
+The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
+(`meridian` by default). The DDL is one file,
+`packages/meridian-core/src/meridian/adapters/store/migrations/0001-authoring.py`
+(ARCHITECTURE §4).
+
+### Applying migrations
+
+```python
+store = MeridianStore(dsn, schema_name="meridian")
+await store.apply_migrations()   # creates the schema if absent; yoyo; idempotent
+```
+
+Names in the migrations are unqualified: the adapter points yoyo's connection at the
+target schema, so the same file serves `meridian` and a scratch schema. Running it twice
+applies nothing the second time.
+
+### The scratch-schema test pattern
+
+Integration tests need a real database (no mocks). Point `MERIDIAN_TEST_DSN` at one:
+
+```
+MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
+  uv run pytest -c packages/meridian-core/pyproject.toml packages/meridian-core/tests/integration
+```
+
+The `meridian_store` fixture (`tests/integration/conftest.py`) gives each test its own
+`authoring_<hex>` schema, migrates it, and drops it afterwards. Without the variable the
+tests skip.
+
+### The acts
+
+`meridian.application.authoring.AuthoringService`; every act that changes a document is
+the operator's unless noted (a `RatificationRefused` or `ChecksFailed` leaves nothing
+behind).
+
+| Service method | What it does |
+|---|---|
+| `create_document` | Creates a document (a PRD with its brief) |
+| `submit_draft`, `submit_changes` | An assistant submits a whole draft or a change list as the one live proposal; checks run first |
+| `reject_proposal` | The operator rejects the live proposal, with a reason |
+| `save` | The operator saves a proposal (with optional block edits) as the next revision |
+| `comment`, `reply` | Block-anchored comment thread and its messages |
+| `accept_item`, `reject_item`, `defer_item`, `close_comment` | Settle a review item or comment thread |
+| `ratify` | The operator ratifies the latest revision: appends a ratification event and the outbox row |
+| `document_view`, `diff_view` | Read: rendered document with threads and derived state; diff between two revisions |
+
+### The outbox drains later
+
+`ratify` writes a `document_ratified` row to `outbox` in the same transaction.
+`payload_version` is 1; the payload is frozen at ratification and `occurred_at` is the
+ratification time. Nothing drains it yet: the drainer arrives with the FLEET-0001
+widening. Rows wait with `drained_at IS NULL`.
+
+### The declaration freeze
+
+Edit `v1.yaml` freely only while no `v2.yaml` exists. Once a v2 is shipped,
+`tests/unit/test_declaration_freeze.py` fails if any version below the highest differs
+from its pinned sha256 ("add v<N+1>.yaml instead"). When you add `v<N+1>.yaml`, add the
+now-frozen `v<N>` hash to `PINS` in that test.

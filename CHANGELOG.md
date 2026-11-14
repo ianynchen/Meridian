@@ -73,6 +73,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   FLEET-0001 already ruled.
 
 ### Added
+- **Document storage** ([docs/components/document-storage.md](docs/components/document-storage.md)):
+  the `meridian` schema (documents, append-only revisions, proposals, block-anchored
+  threads, ratification as an event log, the outbox, derived document state) with yoyo
+  migrations, the `MeridianStore` adapter, every authoring act as a service (create,
+  submit, reject, save, comment and item settling, ratify, rendering and diffs), and the
+  declaration freeze test. Tested against real PostgreSQL. ARCHITECTURE §4 and the
+  RUNBOOK describe it; the outbox drainer, assistants, HTTP pages and extraction are
+  later pieces.
 - **The document-model declaration, and everything generated from it**
   (FR-1.16, DEC-0008 step 2): `v1.yaml` in `meridian-core` declares the PRD and
   the FRD — sections, fields, id patterns, criterion shapes, review-item kinds,

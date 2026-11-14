@@ -163,78 +163,101 @@ app-shell dependency and never depends on `meridian-web`.
 ## 4. Domain Model and Schema
 
 The `meridian` schema. Ids are UUIDs except where an ordered sequence is the
-natural key. All timestamps are `TIMESTAMPTZ` in UTC.
+natural key. All timestamps are `TIMESTAMPTZ` in UTC. The authoritative DDL is
+`packages/meridian-core/src/meridian/adapters/store/migrations/0001-authoring.py`
+(yoyo, one source); the snippets below describe each table and are not a second copy.
+The rules behind them are in `docs/components/document-storage.md`.
 
 ```sql
--- A document is an identity; its content lives in immutable revisions.
--- `feature_node_id` is required exactly when doc_type = 'frd' (FR-1.14), as a
--- table constraint after feature_node is created.
+-- A document is an identity; its content lives in immutable revisions. There is NO
+-- state column: state is derived (the document_state view below). The brief lives on
+-- the PRD itself.
 CREATE TABLE document (
     id          uuid PRIMARY KEY,
     doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','blueprint','work_order')),
     stream      text NOT NULL CHECK (stream IN ('requirements','design')),
     parent_id   uuid REFERENCES document(id),   -- FR-1.2, type-constrained in the engine
     prefix      text NOT NULL,                  -- the PREFIX in REQ-[PREFIX]-NNN
-    feature_node_id uuid REFERENCES feature_node(id),  -- NOT NULL for doc_type='frd'
+    feature_node_id uuid,                       -- FK to feature_node, added after it exists
     title       text NOT NULL,
-    state       text NOT NULL CHECK (state IN ('draft','in_review','ratified')),
+    brief_problem  text,                        -- the operator's brief (PRD only)
+    brief_proposal text,
+    created_by  text NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now(),
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    CHECK (doc_type <> 'prd' OR (brief_problem IS NOT NULL AND brief_proposal IS NOT NULL))
 );
+-- plus: CHECK (doc_type <> 'frd' OR feature_node_id IS NOT NULL)   (FR-1.14)
 
--- FR-1.14: an FRD cannot exist without a human-confirmed feature node, so the
--- binding is NOT NULL on the document rather than a check somewhere.
--- Flat by construction (DEC-0007): a node has no parent node column.
+-- FR-1.14: an FRD cannot exist without a human-confirmed feature node. Flat by
+-- construction (DEC-0007): a node has no parent node column. Unchanged by the
+-- storage piece; extraction (piece 6) fills it.
 CREATE TABLE feature_node (
     id            uuid PRIMARY KEY,
     prd_id        uuid NOT NULL REFERENCES document(id),
     name          text NOT NULL,
     ordinal       int  NOT NULL,
     state         text NOT NULL CHECK (state IN ('proposed','accepted','rejected')),
-    proposed_by   text NOT NULL,            -- 'agent:…' for extraction
+    proposed_by   text NOT NULL,
     confirmed_by  text,                     -- 'human:…'; NULL while proposed
     confirmed_at  timestamptz,
-    derived_from  jsonb NOT NULL,           -- FR-1.14c: PRD block ids + spans
+    derived_from  jsonb NOT NULL,           -- FR-1.14c
     origin        text NOT NULL CHECK (origin IN ('extracted','split','merged','manual')),
-    predecessor   uuid[] NOT NULL DEFAULT '{}',  -- FR-1.14b: ids this one descends from
+    predecessor   uuid[] NOT NULL DEFAULT '{}',
     CHECK (state <> 'accepted' OR confirmed_by IS NOT NULL)
 );
-CREATE INDEX feature_node_prd_idx ON feature_node (prd_id, ordinal);
 
--- P-3: the serialized artifact IS the storage format. Append-only.
+-- Append-only. The content is structured (blocks with authored markdown plus frozen
+-- normalized text); there is NO markdown column: markdown is rendered from `content`.
 CREATE TABLE revision (
-    id            uuid PRIMARY KEY,
-    document_id   uuid NOT NULL REFERENCES document(id),
-    seq           int  NOT NULL,
-    markdown      text NOT NULL,          -- normalised, with <!-- mdid:… --> markers
-    structured    jsonb NOT NULL,         -- P-2, schema-validated at submission
-    content_hash  text NOT NULL,          -- sha256 over `markdown`
-    authored_by   text NOT NULL,          -- 'kind:id'
-    created_at    timestamptz NOT NULL DEFAULT now(),
+    id                  uuid PRIMARY KEY,
+    document_id         uuid NOT NULL REFERENCES document(id),
+    seq                 int  NOT NULL,
+    content             jsonb NOT NULL,
+    content_hash        text NOT NULL,      -- what ratification pins
+    declaration_version int  NOT NULL,      -- the rules it was written under (§3 freeze)
+    saved_by            text NOT NULL CHECK (saved_by LIKE 'human:%'),  -- saves are the operator's
+    created_at          timestamptz NOT NULL DEFAULT now(),
     UNIQUE (document_id, seq)
 );
 
--- Derived index over a revision's blocks; rebuilt on save, never authored.
-CREATE TABLE block_index (
-    revision_id  uuid NOT NULL REFERENCES revision(id) ON DELETE CASCADE,
-    block_id     text NOT NULL,           -- the durable mdid (FR-1.4)
-    ordinal      int  NOT NULL,
-    heading_path text,                     -- e.g. '3.2.1'
-    PRIMARY KEY (revision_id, block_id)
+-- An agent's (or the operator's) candidate content; at most one is live per document.
+CREATE TABLE proposal (
+    id               uuid PRIMARY KEY,
+    document_id      uuid NOT NULL REFERENCES document(id),
+    base_revision_id uuid REFERENCES revision(id),
+    content          jsonb NOT NULL,
+    change_list      jsonb,
+    authored_by      text NOT NULL,
+    state            text NOT NULL DEFAULT 'live'
+                     CHECK (state IN ('live','superseded','rejected','saved')),
+    state_reason     text,                  -- required for 'rejected'
+    saved_revision_id uuid REFERENCES revision(id),   -- set exactly when 'saved'
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    decided_at       timestamptz
 );
+-- plus: UNIQUE INDEX on (document_id) WHERE state = 'live'
 
--- FR-1.5/1.6: one substrate for discussion and findings.
+-- FR-1.5/1.6: one substrate for comments, findings and review items. A thread's
+-- block_id is immutable; "detached" is derived (its block is absent from the latest
+-- revision), never stored.
 CREATE TABLE thread (
-    id           uuid PRIMARY KEY,
-    document_id  uuid NOT NULL REFERENCES document(id),
-    block_id     text,                     -- NULL once detached (FR-1.5)
-    kind         text NOT NULL CHECK (kind IN ('comment','finding')),
-    severity     text,                     -- findings only
-    class        text,                     -- FR-2.2: ambiguous | conflict | missing
-    raised_against text,                   -- the stream transition it gates
-    state        text NOT NULL CHECK (state IN ('open','resolved','rejected','deferred')),
-    state_reason text,                     -- required when state <> 'open'
-    created_at   timestamptz NOT NULL DEFAULT now(),
+    id                  uuid PRIMARY KEY,
+    document_id         uuid NOT NULL REFERENCES document(id),
+    block_id            text NOT NULL,
+    kind                text NOT NULL CHECK (kind IN
+        ('comment','finding','recommendation','question','assumption','confirmation')),
+    severity            text CHECK (severity IN ('blocking','major','advisory')),
+    class               text,               -- FR-2.2: ambiguous | conflict | missing
+    raised_against      text,
+    state               text NOT NULL DEFAULT 'open' CHECK (state IN
+        ('open','accepted','rejected','edited','answered','addressed','withdrawn','deferred')),
+    state_reason        text,
+    raised_on_proposal  uuid REFERENCES proposal(id),
+    raised_on_revision  uuid REFERENCES revision(id),
+    decided_on_revision uuid,
+    anchor_meta         jsonb,
+    created_at          timestamptz NOT NULL DEFAULT now(),
     CHECK (state = 'open' OR state_reason IS NOT NULL),
     CHECK (kind = 'comment' OR severity IS NOT NULL)
 );
@@ -245,111 +268,57 @@ CREATE TABLE thread_message (
     author     text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX thread_open_idx ON thread (document_id) WHERE state = 'open';
 
--- FR-1.7/1.8: identity plus the hash of exactly what was approved.
+-- FR-1.7/1.8: an event log, not a single row. Each ratification pins the hash of
+-- exactly what was approved and, for a child document, the parent ratification it
+-- was ratified under.
 CREATE TABLE ratification (
-    revision_id  uuid PRIMARY KEY REFERENCES revision(id),
-    document_id  uuid NOT NULL REFERENCES document(id),
-    content_hash text NOT NULL,
-    ratified_by  text NOT NULL,            -- always 'human:…' (P-5)
-    ratified_at  timestamptz NOT NULL DEFAULT now()
+    id                      uuid PRIMARY KEY,
+    seq                     bigserial NOT NULL UNIQUE,
+    document_id             uuid NOT NULL REFERENCES document(id),
+    revision_id             uuid NOT NULL REFERENCES revision(id),
+    content_hash            text NOT NULL,
+    ratified_by             text NOT NULL CHECK (ratified_by LIKE 'human:%'),   -- P-5
+    ratified_at             timestamptz NOT NULL DEFAULT now(),
+    items_snapshot          jsonb NOT NULL,  -- the review items as they stood
+    majors_acknowledged_by  text,            -- set when open major findings were acknowledged
+    majors_acknowledged_at  timestamptz,
+    parent_ratification_id  uuid REFERENCES ratification(id)
 );
 
--- FR-3.3: the delta is the load-bearing contract, so it is columns, not JSON.
-CREATE TABLE delta_entry (
-    id            text PRIMARY KEY,         -- DELTA-[PREFIX]-NNN
-    revision_id   uuid NOT NULL REFERENCES revision(id),
-    op            text NOT NULL CHECK (op IN ('add','change','remove')),
-    kind          text NOT NULL,            -- delta-kind registry (OQ-3)
-    subject_ref   text NOT NULL,            -- surface form of the #mention
-    attr          text,
-    from_value    text,
-    to_value      text,
-    driven_by     text[] NOT NULL CHECK (cardinality(driven_by) > 0),
-    verification  text NOT NULL CHECK (verification IN ('observable','review_only')),
-    downgrade_reason text,                  -- required to leave 'observable' (FR-3.5)
-    CHECK (verification = 'observable' OR downgrade_reason IS NOT NULL)
-);
-
-CREATE TABLE work_order (
-    id          uuid PRIMARY KEY REFERENCES document(id),
-    blueprint_id uuid NOT NULL REFERENCES document(id),
-    enabling_only boolean NOT NULL DEFAULT false   -- FR-4.1b
-);
-CREATE TABLE work_order_ac (
-    work_order_id uuid NOT NULL REFERENCES work_order(id) ON DELETE CASCADE,
-    ac_id         text NOT NULL,            -- AC-[PREFIX]-NNN.N, by reference (FR-4.1a)
-    relation      text NOT NULL CHECK (relation IN ('completes','advances')),
-    mode          text NOT NULL CHECK (mode IN ('unit','integration','e2e','manual')),
-    PRIMARY KEY (work_order_id, ac_id)
-);
-CREATE TABLE work_order_delta (
-    work_order_id uuid NOT NULL REFERENCES work_order(id) ON DELETE CASCADE,
-    delta_id      text NOT NULL REFERENCES delta_entry(id),
-    relation      text NOT NULL CHECK (relation IN ('completes','advances')),
-    outcome       text CHECK (outcome IN ('verified','divergence','incomplete','out_of_scope')),
-    PRIMARY KEY (work_order_id, delta_id)
-);
-
--- FR-4.1d: the idempotency mapping MCP cannot provide.
-CREATE TABLE ticket_link (
-    work_order_id uuid NOT NULL REFERENCES work_order(id),
-    tracker       text NOT NULL,
-    dedupe_key    text NOT NULL,
-    external_id   text,
-    url           text,
-    status        text,
-    synced_at     timestamptz,
-    PRIMARY KEY (work_order_id, tracker),
-    UNIQUE (tracker, dedupe_key)
-);
-
--- FR-5.7: mentions are records, not prose, so later resolution has context.
-CREATE TABLE mention (
-    id            uuid PRIMARY KEY,
-    revision_id   uuid NOT NULL REFERENCES revision(id) ON DELETE CASCADE,
-    block_id      text NOT NULL,
-    surface_form  text NOT NULL,
-    authored_by   text NOT NULL,
-    created_at    timestamptz NOT NULL DEFAULT now(),
-    resolved_ref  text                       -- set once Binnacle can resolve it
-);
-
--- FR-5.5/5.6: the outbox that makes the ingestion follow safe.
+-- FR-5.5/5.6: the outbox that makes the ingestion follow safe. Written in the
+-- ratification transaction; the drainer is not built (FLEET-0001 widening).
 CREATE TABLE outbox (
     id          bigserial PRIMARY KEY,
     event_kind  text NOT NULL,               -- 'document_ratified'
     document_id uuid NOT NULL REFERENCES document(id),
     revision_id uuid NOT NULL REFERENCES revision(id),
     occurred_at timestamptz NOT NULL,        -- the RATIFICATION time, never now()
-    payload     jsonb NOT NULL,
+    payload     jsonb NOT NULL,              -- payload_version 1
     drained_at  timestamptz
 );
-CREATE INDEX outbox_pending_idx ON outbox (id) WHERE drained_at IS NULL;
 
--- FR-3.6: three verification layers, recorded separately and never conflated.
-CREATE TABLE gate_run (
-    id          uuid PRIMARY KEY,
-    revision_id uuid NOT NULL REFERENCES revision(id),
-    gate        text NOT NULL,               -- 'prd_frd' | 'blueprint' | 'plan' | 'pr'
-    layer       text NOT NULL CHECK (layer IN ('lint','check','model','human')),
-    outcome     text NOT NULL CHECK (outcome IN ('pass','fail','gap')),
-    detail      jsonb NOT NULL,
-    cost        jsonb,                        -- NFR-3: per-gate attribution
-    ran_at      timestamptz NOT NULL DEFAULT now()
-);
+-- Document state is derived: 'ratified' when the latest ratification pins the latest
+-- revision and still matches the parent's latest ratification; otherwise 'draft'.
+CREATE VIEW document_state AS …;   -- the lateral joins are in the migration
 ```
+
+Designed, not yet created (later pieces; the DDL is withheld until a piece needs it):
+
+- `delta_entry` (FR-3.3): the blueprint's delta as columns, not JSON, because the PR
+  gate diffs it and coverage lints join it (FR-4.1c).
+- `work_order`, `work_order_ac`, `work_order_delta` (FR-4.1): a work order's
+  acceptance-criterion and delta coverage, by reference.
+- `ticket_link` (FR-4.1d): the idempotency mapping MCP cannot provide.
+- `mention` (FR-5.7): mentions as records so later resolution has context.
+- `gate_run` (FR-3.6): the three verification layers, recorded separately.
 
 Notes on shape:
 
 - **No content UPDATE path.** Revisions are append-only; a document's current
   content is its highest `seq`, and a ratified revision is pinned by its hash.
-  The store defines no method that mutates `revision.markdown`.
-- `block_index` and `mention` are **derived** from a revision's markdown at
-  save time and rebuilt wholesale, which is why they cascade on delete.
-- `delta_entry` is columns rather than JSON because the PR gate diffs it and
-  coverage lints join it (FR-4.1c); a JSON blob would defeat both.
+- **No `block_index`.** The design dropped it (spec §3): block order and ids live in
+  `revision.content`, and anything derived from them is derived at read time.
 - `outbox.occurred_at` carries the ratification timestamp — the FR-5.6 rule
   that keeps the pre-ingestion period's as-of queries honest.
 
@@ -359,10 +328,10 @@ Notes on shape:
 
 ### 5.1 Save
 
-Normalise markdown → mint `mdid` markers for new blocks → validate the
-structured part against the document type's schema → append a `revision` →
-rebuild `block_index` and `mention` → reattach threads by `block_id`, detaching
-those whose block is gone.
+Validate the candidate content against the declaration → append a `revision`
+(the operator's save) → settle the proposal it came from. Threads keep their
+`block_id` for good; a thread whose block is absent from the latest revision is
+*detached*, which is derived at read time, never stored.
 
 ### 5.2 PRD/FRD gate (FR-2.2)
 
