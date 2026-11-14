@@ -24,6 +24,7 @@ __all__ = [
     "check_document",
     "describe_checks",
     "empty_content",
+    "format_instructions",
     "load_declaration",
     "output_schema",
     "parse_declaration",

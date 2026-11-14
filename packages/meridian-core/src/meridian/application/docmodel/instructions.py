@@ -21,9 +21,11 @@ def format_instructions(declaration: Declaration, type_id: str) -> str:
         _shapes(declaration, doc_type),
         _kinds(declaration),
         _ratings(declaration, doc_type),
-        "Mark everything you wrote without a basis in the operator's input as a "
-        "review item: its kind, its rating, the section and item it is about, and "
-        "a short note.",
+        (
+            "Mark everything you wrote without a basis in the operator's input as a "
+            "review item: its kind, its rating, the section and item it is about, and "
+            "a short note."
+        ),
     ]
     return "\n\n".join(block for block in blocks if block) + "\n"
 
