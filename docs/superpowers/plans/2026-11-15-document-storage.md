@@ -425,7 +425,8 @@ async def close_comment(self, thread_id, actor) -> None
 - Produces:
 
 ```python
-def render_markdown(declaration: Declaration, title: str, stored: StoredContent) -> str
+def render_markdown(declaration: Declaration, title: str, stored: StoredContent,
+                    layer: Literal["authored", "normalized"] = "authored") -> str
 # the one assembly (spec §2): "<!-- mdid:… -->" then "# <title>"; per section the
 # marker + "## <declaration title>"; narrative blocks verbatim (markdown layer),
 # structured items as the template's field layout filled in; blank line between
