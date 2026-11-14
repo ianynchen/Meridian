@@ -28,7 +28,7 @@ from meridian.domain.docmodel import Declaration, ReviewItem
 from meridian.domain.docmodel.content import DocFinding
 
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream.
-_PRD_STREAM = "requirements"
+_STREAMS = {"prd": "requirements"}
 
 
 class ChecksFailed(Exception):
@@ -60,13 +60,17 @@ class AuthoringService:
         brief (PRD-only until piece 6) or a blank brief box."""
         if self._declaration.document_type(doc_type).created_from != "brief":
             raise ValueError(f"{doc_type!r} is not created from a brief")
+        # TODO(piece 6): other document types arrive with their own stream.
+        stream = _STREAMS.get(doc_type)
+        if stream is None:
+            raise ValueError(f"{doc_type!r} has no stream yet; only the PRD is created here")
         if not brief_problem.strip() or not brief_proposal.strip():
             raise ValueError("both brief boxes (problem and proposal) need text")
         return await self._store.create_document(
             NewDocument(
                 id=uuid4(),
                 doc_type=doc_type,
-                stream=_PRD_STREAM,
+                stream=stream,
                 prefix=prefix,
                 title=title,
                 created_by=actor.as_str(),
@@ -158,9 +162,24 @@ class AuthoringService:
             if live is not None
             else []
         )
-        proposal = await self._store.insert_proposal(
-            NewProposal(
+        proposal_id = uuid4()
+        threads = []
+        for item, block_id in anchors:
+            thread = NewThread(
                 id=uuid4(),
+                document_id=doc.id,
+                block_id=block_id,
+                kind=item.kind,
+                severity=item.rating,
+                raised_on_proposal=proposal_id,
+            )
+            message = NewThreadMessage(
+                id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
+            )
+            threads.append((thread, message))
+        return await self._store.insert_proposal(
+            NewProposal(
+                id=proposal_id,
                 document_id=doc.id,
                 base_revision_id=latest.id if latest is not None else None,
                 content=content.model_dump(mode="json"),
@@ -168,27 +187,8 @@ class AuthoringService:
                 change_list=change_list,
             ),
             orphans,
+            threads,
         )
-        threads = await self._store.insert_threads(
-            [
-                NewThread(
-                    id=uuid4(),
-                    document_id=doc.id,
-                    block_id=block_id,
-                    kind=item.kind,
-                    severity=item.rating,
-                    raised_on_proposal=proposal.id,
-                )
-                for item, block_id in anchors
-            ]
-        )
-        for thread, (item, _) in zip(threads, anchors, strict=True):
-            await self._store.add_message(
-                NewThreadMessage(
-                    id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
-                )
-            )
-        return proposal
 
     async def _orphans(
         self,
@@ -224,8 +224,4 @@ def _anchor(content: StoredContent, item: ReviewItem) -> str:
     for position, entry in enumerate(structured, 1):
         if item.item in (entry.get("id"), f"#{position}"):
             return str(entry["block_id"])
-    narrative = content.narrative.get(item.section, ())
-    for position, block in enumerate(narrative, 1):
-        if item.item == f"#{position}" and block.block_id is not None:
-            return block.block_id
     raise ValueError(f"review item {item.item!r} not found in section {item.section!r}")

@@ -1,7 +1,7 @@
 """The authoring services against the real scratch store (document-storage §4, §5, §7)."""
 
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from binnacle_core import Actor
@@ -11,7 +11,14 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, ChecksFailed
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
-from meridian.application.ports import ProposalNotLive
+from meridian.application.ports import (
+    NewProposal,
+    NewThread,
+    NewThreadMessage,
+    ProposalNotLive,
+    ThreadClose,
+    ThreadNotFound,
+)
 from meridian.domain.authoring import DeleteBlock, InsertAfter, ReplaceBlock, StoredContent
 
 AGENT = Actor("agent", "prd-assistant")
@@ -229,3 +236,67 @@ async def test_reject_records_reason_and_withdraws_orphans(
     assert rows[0]["state"] == "rejected" and rows[0]["state_reason"] == "Wrong direction."
     with pytest.raises(ProposalNotLive):
         await service.reject_proposal(doc_id, "again", operator())
+
+
+async def test_proposal_threads_and_first_messages_land_together(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await new_prd(service)
+    items = [{"kind": "assumption", "rating": "advisory", "section": "goals",
+              "item": None, "note": "n"}]  # fmt: skip
+    row = await service.submit_draft(doc_id, payload(review_items=items), AGENT)
+    rows = await query(
+        meridian_store,
+        "SELECT p.id AS pid, m.body FROM {s}.proposal p"
+        " JOIN {s}.thread t ON t.raised_on_proposal = p.id"
+        " JOIN {s}.thread_message m ON m.thread_id = t.id WHERE p.document_id = %s",
+        doc_id,
+    )
+    assert [(r["pid"], r["body"]) for r in rows] == [(row.id, "n")]
+
+
+async def test_a_failing_write_rolls_back_proposal_threads_and_messages(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await new_prd(service)
+    thread = NewThread(uuid4(), doc_id, "b", "comment")
+    message = NewThreadMessage(uuid4(), thread.id, "x", "agent:a")
+    bad_close = ThreadClose(uuid4(), "withdrawn", "r", None)
+    with pytest.raises(ThreadNotFound):
+        await meridian_store.insert_proposal(
+            NewProposal(uuid4(), doc_id, None, {}, "agent:a"), [bad_close], [(thread, message)]
+        )
+    for table in ("proposal", "thread", "thread_message"):
+        assert await query(meridian_store, f"SELECT 1 FROM {{s}}.{table}") == []
+
+
+async def test_narrative_item_anchor_is_refused_by_the_checks(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Piece 2 admits item anchors only in structured sections, so `#N` on a narrative
+    section never reaches translation: it is a finding, and nothing is stored."""
+    doc_id = await new_prd(service)
+    item = {"kind": "assumption", "rating": "advisory", "section": "business-problem",
+            "item": "#2", "note": "n"}  # fmt: skip
+    with pytest.raises(ChecksFailed) as err:
+        await service.submit_draft(doc_id, payload(review_items=[item]), AGENT)
+    assert [f.code for f in err.value.findings] == ["review-anchor-unresolved"]
+    assert await meridian_store.live_proposal(doc_id) is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"section": "no-such-section", "item": None},
+        {"section": "goals", "item": "GOAL-ACME-999"},
+    ],
+)
+async def test_unresolvable_anchor_raises_and_stores_nothing(
+    service: AuthoringService, meridian_store: MeridianStore, bad: dict[str, Any]
+):
+    doc_id = await new_prd(service)
+    item = {"kind": "assumption", "rating": "advisory", "note": "n", **bad}
+    with pytest.raises((ValueError, ChecksFailed)):
+        await service.submit_draft(doc_id, payload(review_items=[item]), AGENT)
+    assert await meridian_store.live_proposal(doc_id) is None
+    assert await query(meridian_store, "SELECT 1 FROM {s}.thread") == []

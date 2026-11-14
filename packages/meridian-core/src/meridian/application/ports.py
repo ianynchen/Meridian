@@ -249,9 +249,16 @@ class DocumentStore(Protocol):
     async def get_document(self, document_id: UUID) -> DocumentRow | None: ...
 
     async def insert_proposal(
-        self, proposal: NewProposal, withdraw_orphans: Sequence[ThreadClose]
+        self,
+        proposal: NewProposal,
+        withdraw_orphans: Sequence[ThreadClose],
+        threads: Sequence[tuple[NewThread, NewThreadMessage]] = (),
     ) -> ProposalRow:
-        """Supersede any live proposal, withdraw `withdraw_orphans`, insert `proposal`.
+        """Supersede any live proposal, withdraw `withdraw_orphans`, insert `proposal`, and
+        insert `threads` (each with its first message) -- all in one transaction, so a crash
+        never leaves a proposal without the review items that came with it. The pairs are
+        passed alongside rather than as a `NewThread` field because a message needs its own
+        id and author; `insert_threads`/`add_message` stay for standalone comments.
         Raises `DocumentNotFound`, or `ThreadNotFound` for an unknown orphan thread."""
         ...
 

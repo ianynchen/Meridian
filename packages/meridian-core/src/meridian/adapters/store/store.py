@@ -172,7 +172,10 @@ class MeridianStore:
     # -- proposals ---------------------------------------------------------
 
     async def insert_proposal(
-        self, proposal: NewProposal, withdraw_orphans: Sequence[ThreadClose]
+        self,
+        proposal: NewProposal,
+        withdraw_orphans: Sequence[ThreadClose],
+        threads: Sequence[tuple[NewThread, NewThreadMessage]] = (),
     ) -> ProposalRow:
         async with self._tx() as conn:
             await self._lock(conn, proposal.document_id)
@@ -200,7 +203,11 @@ class MeridianStore:
                     proposal.authored_by,
                 ),
             )
-            return ProposalRow(**await _one(cur))
+            row = ProposalRow(**await _one(cur))
+            for thread, first_message in threads:
+                await self._insert_thread(conn, thread)
+                await self._insert_message(conn, first_message)
+            return row
 
     async def reject_proposal(
         self, proposal_id: UUID, reason: str, orphan_closes: Sequence[ThreadClose]
@@ -312,42 +319,45 @@ class MeridianStore:
     # -- threads -----------------------------------------------------------
 
     async def insert_threads(self, threads: Sequence[NewThread]) -> list[ThreadRow]:
-        rows: list[ThreadRow] = []
         async with self._tx() as conn:
-            for t in threads:
-                cur = await conn.execute(
-                    self._q(
-                        "INSERT INTO {s}.thread (id, document_id, block_id, kind, severity,"
-                        " class, raised_against, raised_on_proposal, raised_on_revision,"
-                        " anchor_meta) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
-                        f" RETURNING {_THREAD}"
-                    ),
-                    (
-                        t.id,
-                        t.document_id,
-                        t.block_id,
-                        t.kind,
-                        t.severity,
-                        t.class_,
-                        t.raised_against,
-                        t.raised_on_proposal,
-                        t.raised_on_revision,
-                        _json(t.anchor_meta),
-                    ),
-                )
-                rows.append(ThreadRow(**await _one(cur)))
-        return rows
+            return [await self._insert_thread(conn, t) for t in threads]
+
+    async def _insert_thread(self, conn: Conn, t: NewThread) -> ThreadRow:
+        cur = await conn.execute(
+            self._q(
+                "INSERT INTO {s}.thread (id, document_id, block_id, kind, severity,"
+                " class, raised_against, raised_on_proposal, raised_on_revision,"
+                " anchor_meta) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                f" RETURNING {_THREAD}"
+            ),
+            (
+                t.id,
+                t.document_id,
+                t.block_id,
+                t.kind,
+                t.severity,
+                t.class_,
+                t.raised_against,
+                t.raised_on_proposal,
+                t.raised_on_revision,
+                _json(t.anchor_meta),
+            ),
+        )
+        return ThreadRow(**await _one(cur))
 
     async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow:
         async with self._tx() as conn:
-            cur = await conn.execute(
-                self._q(
-                    "INSERT INTO {s}.thread_message (id, thread_id, body, author)"
-                    " VALUES (%s, %s, %s, %s) RETURNING id, thread_id, body, author, created_at"
-                ),
-                (message.id, message.thread_id, message.body, message.author),
-            )
-            return ThreadMessageRow(**await _one(cur))
+            return await self._insert_message(conn, message)
+
+    async def _insert_message(self, conn: Conn, message: NewThreadMessage) -> ThreadMessageRow:
+        cur = await conn.execute(
+            self._q(
+                "INSERT INTO {s}.thread_message (id, thread_id, body, author)"
+                " VALUES (%s, %s, %s, %s) RETURNING id, thread_id, body, author, created_at"
+            ),
+            (message.id, message.thread_id, message.body, message.author),
+        )
+        return ThreadMessageRow(**await _one(cur))
 
     async def set_thread_state(
         self, thread_id: UUID, state: str, reason: str | None, decided_on: UUID | None
