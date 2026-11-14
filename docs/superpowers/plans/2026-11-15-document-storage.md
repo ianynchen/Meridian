@@ -245,8 +245,11 @@ def diff(base: StoredContent | None, new: StoredContent) -> tuple[BlockChange, .
 
 - [ ] **Step 1: Failing tests** — one per op; order-dependence (delete then replace →
   `UnknownBlock` naming op 2); split keeps first id / merge keeps first id; implicit split
-  on a two-paragraph replace; structured split → `IllegalOp`; `fields` containing `"id"`
-  or `"block_id"` → `IllegalOp`; first draft: ids everywhere, headers minted, items
+  on a two-paragraph replace; structured split → `IllegalOp`; `fields` containing
+  `"block_id"` → `IllegalOp`, while `"id"` is allowed — the agent authors domain ids
+  (piece-2 D5; the output schema carries them; only block ids are Meridian's), and a
+  structured insert needs one to be checkable (controller ruling 2026-11-15; the
+  operator's BlockEdit in Task 6 still forbids both); first draft: ids everywhere, headers minted, items
   returned not embedded, round-trips `check_document` clean; diff reports exactly the
   changed ids.
 - [ ] **Step 2: Run** — fail. **Step 3: Implement.** **Step 4: Gate** — green.
