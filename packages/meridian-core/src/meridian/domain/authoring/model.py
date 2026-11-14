@@ -1,0 +1,114 @@
+"""The stored-content envelope and the content hash (spec §2).
+
+`StoredContent` is what a revision (or proposal) persists: narrative blocks
+carrying both layers (`markdown` as authored, `text` normalized) plus
+provenance, structured items carrying their block id and author, and one
+immutable header block per document and per declared section. The content
+hash reads only the normalized layer: provenance (`authored_by`) and
+presentation (`markdown`) are not content.
+
+Like `DocumentContent`, these models are frozen and reject unknown keys but
+are not strict, because an item's insides are `check_document`'s business.
+"""
+
+import hashlib
+import json
+from collections.abc import Mapping
+from typing import Any
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict
+
+from meridian.domain.authoring.normalize import normalize_markdown
+from meridian.domain.docmodel import Normalization
+from meridian.domain.docmodel.content import DocumentContent, NarrativeBlock
+
+_FROZEN = ConfigDict(frozen=True, extra="forbid")
+
+
+def mint_block_id() -> str:
+    """The one place a block id is minted (R2: Meridian mints, never the agent)."""
+    return uuid4().hex
+
+
+class StoredContent(BaseModel):
+    """One stored version of a document's content."""
+
+    model_config = _FROZEN
+
+    document_type: str
+    prefix: str
+    document_header: str
+    section_headers: Mapping[str, str]
+    narrative: Mapping[str, tuple[NarrativeBlock, ...]]
+    structured: Mapping[str, tuple[Mapping[str, object], ...]]
+
+    def as_document_content(self) -> DocumentContent:
+        """The piece-2 view `check_document` reads (header blocks dropped)."""
+        return DocumentContent(
+            document_type=self.document_type,
+            prefix=self.prefix,
+            narrative=self.narrative,
+            structured=self.structured,
+            review_items=(),
+        )
+
+    def block_ids(self) -> frozenset[str]:
+        """Every block id: headers, narrative blocks and structured items."""
+        ids = {self.document_header, *self.section_headers.values()}
+        for blocks in self.narrative.values():
+            ids.update(b.block_id for b in blocks if b.block_id is not None)
+        for items in self.structured.values():
+            for item in items:
+                block_id = item.get("block_id")
+                if isinstance(block_id, str):
+                    ids.add(block_id)
+        return frozenset(ids)
+
+
+def _normalize_value(value: object, rules: Normalization) -> object:
+    """Normalize the strings inside a field value; anything else passes as-is."""
+    if isinstance(value, str):
+        return normalize_markdown(value, rules)
+    if isinstance(value, list | tuple):
+        return [_normalize_value(v, rules) for v in value]
+    if isinstance(value, Mapping):
+        return {k: _normalize_value(v, rules) for k, v in value.items()}
+    return value
+
+
+def canonical_form(stored: StoredContent, rules: Normalization) -> dict[str, Any]:
+    """The normalized identity of `stored`: ids, structure and normalized text.
+
+    Excludes `authored_by` and the markdown layer. Key order is fixed by
+    `content_hash`'s `sort_keys`; section and block order is the stored order.
+    """
+    narrative = {
+        section: [{"block_id": b.block_id, "text": b.text} for b in blocks]
+        for section, blocks in stored.narrative.items()
+    }
+    structured = {
+        section: [
+            {
+                key: _normalize_value(value, rules)
+                for key, value in item.items()
+                if key != "authored_by"
+            }
+            for item in items
+        ]
+        for section, items in stored.structured.items()
+    }
+    return {
+        "document_type": stored.document_type,
+        "prefix": stored.prefix,
+        "document_header": stored.document_header,
+        "section_headers": dict(stored.section_headers),
+        "narrative": narrative,
+        "structured": structured,
+    }
+
+
+def content_hash(stored: StoredContent, rules: Normalization) -> str:
+    """sha256 hex of the canonical form's compact, key-sorted JSON."""
+    blob = json.dumps(canonical_form(stored, rules), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()

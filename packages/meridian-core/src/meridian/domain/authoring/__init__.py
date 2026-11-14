@@ -7,6 +7,19 @@ by contract. The marker classes it strips are declared by the document model
 boundary rule. Pure functions; nothing here does I/O.
 """
 
+from meridian.domain.authoring.model import (
+    StoredContent,
+    canonical_form,
+    content_hash,
+    mint_block_id,
+)
 from meridian.domain.authoring.normalize import normalize_markdown, split_paragraphs
 
-__all__ = ["normalize_markdown", "split_paragraphs"]
+__all__ = [
+    "StoredContent",
+    "canonical_form",
+    "content_hash",
+    "mint_block_id",
+    "normalize_markdown",
+    "split_paragraphs",
+]

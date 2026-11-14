@@ -25,6 +25,8 @@ class NarrativeBlock(BaseModel):
 
     block_id: str | None = None
     markdown: str
+    text: str | None = None
+    authored_by: str | None = None
 
 
 class ReviewItem(BaseModel):

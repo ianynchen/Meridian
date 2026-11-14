@@ -279,6 +279,12 @@ def test_block_id_must_be_a_string() -> None:  # review fix 11
     assert tuples(findings) == [("field-type", "heroes", "HERO-AB-001", "block_id")]
 
 
+def test_checks_allow_authored_by_and_type_check_it() -> None:
+    assert check_document(D, saga(hero_extra={"authored_by": "agent:x"})) == []
+    findings = check_document(D, saga(hero_extra={"authored_by": 7}))
+    assert tuples(findings) == [("field-type", "heroes", "HERO-AB-001", "authored_by")]
+
+
 def test_duplicate_ids_report_uncovered_once() -> None:  # review fix 12
     findings = check_document(
         D,
