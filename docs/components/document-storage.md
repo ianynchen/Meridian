@@ -73,10 +73,16 @@ introduces a blank line inside an existing block is applied as a split — the
 first part keeps the block id, as the declared split rule already says.
 *(My call.)*
 
-**The normalizer** is one pure, deterministic function, markdown → text:
-inline emphasis, strong and strikethrough markers are stripped; **links and
-inline code are content** and pass through unchanged; whitespace is collapsed;
-the block boundary is the paragraph. Its output is recorded whenever content is stored — in a
+**The normalizer** is one pure, deterministic function, markdown → text,
+whose rules are **declared, not coded** (owner ruling, 2026-11-15): the
+declaration gains a `normalization:` section selecting, from a closed
+vocabulary the code implements, which marker classes are presentation. In v1:
+`strip: [emphasis, strong, strikethrough]` — so **links and inline code are
+content** and pass through unchanged. A config naming an unimplemented rule is
+a `DeclarationError`; moving the presentation/content line is a new
+declaration version, inheriting the existing versioning semantics (ratified
+documents are never re-judged; drafts move at their next save). Whitespace is
+collapsed; the block boundary is the paragraph. Its output is recorded whenever content is stored — in a
 proposal at submit (checks, item anchoring and carry-forward comparisons need
 it before any save) and *frozen into the revision* at save, like the hash —
 so a later normalizer change cannot re-identify old content.

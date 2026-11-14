@@ -62,7 +62,10 @@ them and does not reopen them. The surface itself is ruled by
     strikethrough stripped; links and inline code are content). The content
     hash, carry-forward comparisons, the Binnacle payload and embeddings read
     the normalized layer; no whole-document markdown is stored (FR-1.8
-    restated). Revisit on BlockNote, or when emphasis first carries meaning.
+    restated). The rule set is declared, not coded: the declaration's
+    `normalization:` section selects from a closed vocabulary, and moving the
+    presentation/content line is a new declaration version (2026-11-15).
+    Revisit on BlockNote, or when emphasis first carries meaning.
 14. **Proposals and saves** (DEC-0012, 2026-11-15): agent output lands as a
     stored proposal (at most one live; superseded by further direction); a
     save — the operator's act alone — makes the immutable next revision.

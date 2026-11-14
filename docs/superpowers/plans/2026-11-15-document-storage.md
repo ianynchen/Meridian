@@ -44,8 +44,8 @@ Executors read the spec and this plan.
   scripts/check.sh python` and `pre-commit run --all-files`. Conventional Commits ending
   `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>`.
 - Work happens on branch `docs/document-storage-design` (PR #24). No CI config changes.
-- **D1 (owner approval pending):** version bumps (`meridian-core` 0.2.0 → 0.3.0) happen in
-  Task 8 only if the owner approves; otherwise skip that step.
+- **D1 (decided):** the owner declined the version bump (2026-11-15); Task 8's version
+  step is skipped and `meridian-core` stays 0.2.0.
 
 ## Review Focus
 
@@ -91,18 +91,26 @@ Executors read the spec and this plan.
 
 **Files:**
 - Create: `packages/meridian-core/src/meridian/domain/authoring/{__init__,normalize}.py`
+- Modify: `packages/meridian-core/src/meridian/domain/docmodel/model.py` (`Normalization`
+  model: `strip: tuple[NormalizationRule, ...]` where
+  `NormalizationRule = Literal["emphasis", "strong", "strikethrough"]` — the closed
+  vocabulary; `Declaration` gains `normalization: Normalization`),
+  `…/domain/docmodel/v1.yaml` (`normalization:\n  strip: [emphasis, strong,
+  strikethrough]` — legal: v1 is editable until this piece ships, piece-2 §3) and the
+  loader tests (an unknown rule name in the YAML → `DeclarationError` via the Literal)
 - Test: `packages/meridian-core/tests/unit/test_authoring_normalize.py`
 
 **Interfaces:**
 - Produces:
 
 ```python
-def normalize_markdown(markdown: str) -> str
-# The content identity of authored markdown (spec §2): code spans (`…`) are kept
-# verbatim; outside them the emphasis markers **, __, *, _, ~~ are stripped; links
-# ([text](url), bare urls) pass through (minus emphasis inside the text part);
-# whitespace runs collapse to one space; ends stripped. Deterministic, idempotent,
-# ASCII-indifferent (it never interprets \d or case).
+def normalize_markdown(markdown: str, rules: Normalization) -> str
+# The content identity of authored markdown (spec §2), driven by the declaration's
+# closed rule vocabulary: code spans (`…`) are kept verbatim; outside them each
+# selected rule strips its marker class (strong: ** and __; emphasis: * and _;
+# strikethrough: ~~); links ([text](url), bare urls) pass through (minus stripped
+# markers inside the text part); whitespace runs collapse to one space; ends
+# stripped. Deterministic, idempotent, ASCII-indifferent.
 def split_paragraphs(markdown: str) -> list[str]
 # Blank-line-separated paragraphs, each stripped; no empty entries. The block
 # boundary rule of spec §2.
@@ -123,6 +131,9 @@ def split_paragraphs(markdown: str) -> list[str]
 def test_normalize(markdown, text): assert normalize_markdown(markdown) == text
 
 def test_normalize_is_idempotent(): ...   # over every parametrized case
+def test_rules_are_selectable():          # strip=[strong] keeps *italics*, drops **bold**
+def test_v1_declares_the_rules():         # load_declaration().normalization.strip == ("emphasis", "strong", "strikethrough")
+def test_unknown_rule_is_a_declaration_error():  # 'ruthless' in the YAML -> DeclarationError
 def test_split_paragraphs():
     assert split_paragraphs("one\n\ntwo\n\n\nthree\n") == ["one", "two", "three"]
     assert split_paragraphs("  \n\n") == []
@@ -150,7 +161,8 @@ def test_split_paragraphs():
 - Test: `packages/meridian-core/tests/unit/test_authoring_model.py`
 
 **Interfaces:**
-- Consumes: `normalize_markdown`, `split_paragraphs` (Task 1); `DocumentContent`,
+- Consumes: `normalize_markdown` (with `declaration.normalization`), `split_paragraphs`
+  (Task 1); `DocumentContent`,
   `NarrativeBlock`, `Declaration` (piece 2).
 - Produces (frozen pydantic, as the house style):
 
