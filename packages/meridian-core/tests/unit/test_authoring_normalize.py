@@ -60,3 +60,37 @@ def test_unknown_rule_is_a_declaration_error() -> None:
 def test_split_paragraphs() -> None:
     assert split_paragraphs("one\n\ntwo\n\n\nthree\n") == ["one", "two", "three"]
     assert split_paragraphs("  \n\n") == []
+
+
+@pytest.mark.parametrize(
+    ("markdown", "text"),
+    [
+        ("**a *b* c**", "a b c"),
+        ("**a *b**", "a *b"),
+        ("*a*b*", "ab*"),
+        ("*a* *b*", "a b"),
+        ("``code *x*`` and *y*", "``code *x*`` and y"),
+        ("`unterminated *x* ", "`unterminated x"),
+    ],
+)
+def test_adversarial_cases_are_idempotent(markdown: str, text: str) -> None:
+    once = normalize_markdown(markdown, V1)
+    assert once == text
+    assert normalize_markdown(once, V1) == once
+
+
+def test_strong_only_keeps_nested_emphasis() -> None:
+    rules = Normalization(strip=("strong",))
+    once = normalize_markdown("**a *b* c**", rules)
+    assert once == "a *b* c"
+    assert normalize_markdown(once, rules) == once
+
+
+def test_bare_url_excludes_trailing_markers() -> None:
+    assert normalize_markdown("**https://x.y/a_b_c**", V1) == "https://x.y/a_b_c"
+    assert normalize_markdown("*see https://x.y/a_b*", V1) == "see https://x.y/a_b"
+
+
+def test_input_sentinels_do_not_corrupt_restoration() -> None:
+    hostile = "0 and `code` **b**"
+    assert normalize_markdown(hostile, V1) == "0 and `code` b"

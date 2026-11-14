@@ -5,12 +5,15 @@ from typing import Final
 
 from meridian.domain.docmodel import Normalization, NormalizationRule
 
-# Spans that pass through verbatim: code spans, a link's `](url)` part, bare urls.
+_OPEN: Final = "\ue000"
+_CLOSE: Final = "\ue001"
+# Spans that pass through verbatim: code spans, a link's `](url)` part, bare urls,
+# and any sentinel already in the input (stashed like the rest, so it can never
+# be mistaken for a placeholder on restore).
 _PROTECTED: Final = re.compile(
-    r"`[^`]*`|\]\([^)\s]*\)|https?://\S*[^\s*_~.,;:!?)\]]",
+    r"(`+)(?!`).*?(?<!`)\1(?!`)|\]\([^)\s]*\)|https?://\S*[^\s*_~.,;:!?)\]]|[\ue000\ue001]",
+    re.DOTALL,
 )
-_OPEN: Final = ""
-_CLOSE: Final = ""
 _PLACEHOLDER: Final = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
 
 # Applied in this fixed order whatever order the declaration lists them in,
