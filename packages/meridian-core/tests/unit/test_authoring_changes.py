@@ -99,12 +99,32 @@ def test_replace_payload_must_match_the_block_kind() -> None:
         apply(ReplaceBlock(block_id="p1", markdown="x", fields={"a": 1}))
 
 
-@pytest.mark.parametrize("key", ["id", "block_id"])
-def test_fields_may_not_carry_identity_keys(key: str) -> None:
-    with pytest.raises(IllegalOp, match=key):
-        apply(ReplaceBlock(block_id="i1", fields={key: "z", "name": "x"}))
-    with pytest.raises(IllegalOp, match=key):
-        apply(InsertAfter(section_id="heroes", after=None, fields={key: "z", "name": "x"}))
+def test_fields_may_not_carry_block_id() -> None:
+    with pytest.raises(IllegalOp, match="block_id"):
+        apply(ReplaceBlock(block_id="i1", fields={"block_id": "z", "name": "x"}))
+    with pytest.raises(IllegalOp, match="block_id"):
+        apply(InsertAfter(section_id="heroes", after=None, fields={"block_id": "z", "name": "x"}))
+
+
+def test_fields_may_carry_a_domain_id() -> None:
+    out = apply(
+        InsertAfter(section_id="heroes", after="i2", fields={"id": "HERO-AB-003", "name": "Elm"}),
+        ReplaceBlock(block_id="i1", fields={"id": "HERO-AB-009", "name": "Ash"}),
+    )
+    assert out.structured["heroes"][2]["id"] == "HERO-AB-003"
+    assert out.structured["heroes"][2]["block_id"] == "n1"
+    assert out.structured["heroes"][0]["id"] == "HERO-AB-009"
+
+
+def test_merge_with_a_repeated_id_is_illegal() -> None:
+    with pytest.raises(IllegalOp):
+        apply(MergeBlocks(block_ids=("p1", "p1"), markdown="x"))
+
+
+@pytest.mark.parametrize("parts", [("a\n\nb", "c"), ("a", ""), ("a", "  ")])
+def test_split_parts_must_each_be_one_paragraph(parts: tuple[str, ...]) -> None:
+    with pytest.raises(IllegalOp):
+        apply(SplitBlock(block_id="p2", parts=parts))
 
 
 def test_insert_after_a_block_mints_an_id() -> None:
@@ -337,3 +357,42 @@ def test_diff_reports_a_block_changing_section_as_moved() -> None:
     p1, p2, p3 = b.narrative["preface"]
     new = b.model_copy(update={"narrative": {"preface": (p2, p3), "deeds": (p1,)}})
     assert BlockChange(block_id="p1", section_id="deeds", kind="moved") in diff(b, new)
+
+
+def test_diff_reports_a_block_once_text_changed_wins_over_moved() -> None:
+    b = base()
+    _p1, p2, p3 = b.narrative["preface"]
+    p1b = block("p1", "One, changed.")
+    new = b.model_copy(update={"narrative": {"preface": (p2, p3, p1b)}})
+    got = [c for c in diff(b, new) if c.block_id == "p1"]
+    assert got == [BlockChange(block_id="p1", section_id="preface", kind="text_changed")]
+
+
+def test_first_draft_splits_paragraphs_and_drops_empty_ones() -> None:
+    payload = {"narrative": {"preface": ["One.\n\nTwo.", "   ", "Three."]}, "review_items": []}
+    stored, _ = build_first_draft(D, "saga", "AB", payload, "agent:x")
+    assert [b.markdown for b in stored.narrative["preface"]] == ["One.", "Two.", "Three."]
+
+
+@pytest.mark.parametrize(
+    ("payload", "match"),
+    [
+        ({"narrative": {"nope": ["x"]}}, "nope"),
+        ({"structured": {"nope": []}}, "nope"),
+        ({"narrative": {"heroes": ["x"]}}, "heroes"),
+        ({"structured": {"preface": []}}, "preface"),
+        ({"narrative": {"preface": [7]}}, "preface"),
+        ({"structured": {"heroes": ["not a mapping"]}}, "heroes"),
+    ],
+)
+def test_first_draft_rejects_payload_content_with_nowhere_to_land(
+    payload: dict[str, object], match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        build_first_draft(D, "saga", "AB", {**payload, "review_items": []}, "agent:x")
+
+
+def test_first_draft_rejects_content_for_a_system_section() -> None:
+    payload = {"structured": {"origin": [{"hero": "HERO-AB-001"}]}, "review_items": []}
+    with pytest.raises(ValueError, match="origin"):
+        build_first_draft(D, "ballad", "AB", payload, "agent:x")

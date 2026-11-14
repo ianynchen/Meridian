@@ -15,11 +15,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from meridian.domain.authoring.model import StoredContent, mint_block_id
 from meridian.domain.authoring.normalize import normalize_markdown, split_paragraphs
-from meridian.domain.docmodel import Declaration, Normalization, ReviewItem
+from meridian.domain.docmodel import Declaration, DocumentType, Normalization, ReviewItem
 from meridian.domain.docmodel.content import NarrativeBlock
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
-_IDENTITY_KEYS = ("id", "block_id")
 
 
 class UnknownBlock(ValueError):
@@ -144,11 +143,10 @@ class _Draft:
     def item(
         self, index: int, fields: Mapping[str, object], block_id: str, keep_id: object
     ) -> dict[str, object]:
-        for key in _IDENTITY_KEYS:
-            if key in fields:
-                raise IllegalOp(f"op {index}: fields may not carry {key!r}")
+        if "block_id" in fields:
+            raise IllegalOp(f"op {index}: fields may not carry 'block_id'")
         item: dict[str, object] = {**fields, "block_id": block_id, "authored_by": self.author}
-        if keep_id is not None:
+        if "id" not in fields and keep_id is not None:
             item["id"] = keep_id
         return item
 
@@ -213,12 +211,17 @@ def _split(d: _Draft, index: int, op: SplitBlock) -> None:
         raise IllegalOp(f"op {index}: split applies to narrative blocks only")
     if not op.parts:
         raise IllegalOp(f"op {index}: split needs at least one part")
+    for part_text in op.parts:
+        if len(split_paragraphs(part_text)) != 1:
+            raise IllegalOp(f"op {index}: each split part must be exactly one paragraph")
     d.narrative[section][position : position + 1] = d.blocks("\n\n".join(op.parts), op.block_id)
 
 
 def _merge(d: _Draft, index: int, op: MergeBlocks) -> None:
     if not op.block_ids:
         raise IllegalOp(f"op {index}: merge needs block ids")
+    if len(set(op.block_ids)) != len(op.block_ids):
+        raise IllegalOp(f"op {index}: merge names a block id twice")
     where = [d.locate(index, block_id) for block_id in op.block_ids]
     if any(part != "narrative" for part, _, _ in where):
         raise IllegalOp(f"op {index}: merge applies to narrative blocks only")
@@ -276,6 +279,7 @@ def build_first_draft(
     rules = declaration.normalization
     payload_narrative = _section_map(agent_payload.get("narrative"))
     payload_structured = _section_map(agent_payload.get("structured"))
+    _reject_unplaceable(doc_type, payload_narrative, payload_structured)
     document_header = mint()
     section_headers = {section.id: mint() for section in doc_type.sections}
     narrative: dict[str, tuple[NarrativeBlock, ...]] = {}
@@ -284,21 +288,31 @@ def build_first_draft(
         if section.populated_by != "agent":
             continue
         if section.part == "narrative":
+            paragraphs: list[str] = []
+            for paragraph in payload_narrative.get(section.id, []):
+                if not isinstance(paragraph, str):
+                    raise ValueError(  # noqa: TRY004 - contract is ValueError
+                        f"narrative {section.id!r}: paragraph is not a string"
+                    )
+                paragraphs.extend(split_paragraphs(paragraph))
             narrative[section.id] = tuple(
                 NarrativeBlock(
                     block_id=mint(),
-                    markdown=str(paragraph),
-                    text=normalize_markdown(str(paragraph), rules),
+                    markdown=paragraph,
+                    text=normalize_markdown(paragraph, rules),
                     authored_by=author,
                 )
-                for paragraph in payload_narrative.get(section.id, [])
+                for paragraph in paragraphs
             )
         else:
-            structured[section.id] = tuple(
-                {**item, "block_id": mint(), "authored_by": author}
-                for item in payload_structured.get(section.id, [])
-                if isinstance(item, Mapping)
-            )
+            built: list[Mapping[str, object]] = []
+            for position, item in enumerate(payload_structured.get(section.id, []), 1):
+                if not isinstance(item, Mapping):
+                    raise ValueError(  # noqa: TRY004 - contract is ValueError
+                        f"structured {section.id!r} item #{position} is not a mapping"
+                    )
+                built.append({**item, "block_id": mint(), "authored_by": author})
+            structured[section.id] = tuple(built)
     raw_items = agent_payload.get("review_items")
     review_items = tuple(
         ReviewItem.model_validate(raw) for raw in (raw_items if isinstance(raw_items, list) else [])
@@ -312,6 +326,26 @@ def build_first_draft(
         structured=structured,
     )
     return stored, review_items
+
+
+def _reject_unplaceable(
+    doc_type: DocumentType,
+    payload_narrative: Mapping[str, list[object]],
+    payload_structured: Mapping[str, list[object]],
+) -> None:
+    """Payload content with nowhere to land is an error, never silently dropped."""
+    for part, payload in (("narrative", payload_narrative), ("structured", payload_structured)):
+        for section_id in payload:
+            try:
+                section = doc_type.section(section_id)
+            except KeyError:
+                raise ValueError(
+                    f"{part} {section_id!r}: no such section in {doc_type.id!r}"
+                ) from None
+            if section.part != part:
+                raise ValueError(f"{part} {section_id!r}: that section is {section.part}")
+            if section.populated_by != "agent":
+                raise ValueError(f"{part} {section_id!r}: system-populated, not agent content")
 
 
 def _section_map(value: object) -> Mapping[str, list[object]]:
@@ -372,7 +406,7 @@ def diff(
         old_section, _, old_content = old[block_id]
         if content != old_content:
             changes.append(BlockChange(block_id=block_id, section_id=section, kind="text_changed"))
-        if old_section != section or shared_order(old, section).index(block_id) != shared_order(
+        elif old_section != section or shared_order(old, section).index(block_id) != shared_order(
             now, section
         ).index(block_id):
             changes.append(BlockChange(block_id=block_id, section_id=section, kind="moved"))
