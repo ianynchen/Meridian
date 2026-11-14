@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- **The MVP web surface grows from review to authoring by direction**
+  ([DEC-0011](docs/decisions/DEC-0011-authoring-by-direction-in-the-browser.md),
+  partially replacing DEC-0010's four-action limit). The operator types briefs,
+  block comments and finding reasons in the browser; Meridian's own agents
+  write every proposal; accepting a revision and ratifying a document become
+  two acts. Still no editor, and the CLI stays deferred. REQUIREMENTS FR-6.4,
+  ARCHITECTURE §6 and PROJECT.md reconciled.
 - **The MVP surface is `meridian-web`'s review views; documents are DB-stored
   from the first step** ([DEC-0010](docs/decisions/DEC-0010-web-review-surface-and-db-stored-documents.md),
   partially replacing DEC-0008's CLI-as-surface and artifacts-are-files rulings;
