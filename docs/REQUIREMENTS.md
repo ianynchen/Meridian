@@ -478,16 +478,25 @@ every transition that matters.
   rejected by humans — never silent direct writes to a document under review.
 - **FR-6.3** Mermaid diagrams (source editing + live preview) and
   image/attachment upload are supported block types.
-- **FR-6.4** The MVP authoring platform is a **minimal review surface** in
-  `meridian-web`
-  ([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md)):
-  list documents, render one, show a proposed revision as a diff, accept or
-  reject it. It is an adapter over the same application layer as the router
-  (DEC-0009 rule 2 binds it), and a review surface, not an editor — authoring
-  is agent-driven under FR-6.2, and the block editor with FR-6.1 stays behind
-  the OQ-1 spike. Accepting a proposed revision is the FR-1.7 ratification act
-  where the transition is a gate: it records the actor and content hash exactly
-  as FR-1.7/1.8 require.
+- **FR-6.4** The MVP authoring platform is a **minimal surface for authoring
+  by direction** in `meridian-web`
+  ([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md),
+  widened by
+  [DEC-0011](decisions/DEC-0011-authoring-by-direction-in-the-browser.md)).
+  Its actions are: list documents, render one, start a PRD from a title and a
+  two-part brief (the problem, then the intended solution), comment on a block
+  (FR-1.5), ask for a revision, show a proposed revision as a diff, accept or
+  reject it, close a finding with a reason
+  (FR-1.6), ratify, accept or reject a proposed feature set (FR-1.14), and ask
+  for an FRD draft from a confirmed feature. The operator types briefs,
+  comments and reasons; the operator never types document text, and every
+  proposal is written by one of Meridian's own agents under FR-1.15 and FR-6.2.
+  It is an adapter over the same application layer as the router (DEC-0009
+  rule 2 binds it), and not an editor — the block editor with FR-6.1 stays
+  behind the OQ-1 spike. Accepting a proposed revision makes it the current
+  draft; **ratifying** the current draft is a separate act, and it is the
+  FR-1.7 act: it records the actor and content hash exactly as FR-1.7/1.8
+  require.
 
 ---
 
@@ -550,7 +559,7 @@ every transition that matters.
   extraction, the four relationship types, basic hybrid search.
 - **Collaborative real-time editing (FR-6.1) in the MVP** — authoring through
   the API first, with documents DB-stored from the first step and reviewed in
-  the FR-6.4 review views
+  the FR-6.4 views
   ([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md));
   capacity preserved by NFR-6's seams, and the OQ-1 spike runs before any
   collaboration code.
@@ -558,7 +567,7 @@ every transition that matters.
   ([DEC-0008](decisions/DEC-0008-bootstrap-and-cli.md)) as the MVP surface;
   **re-deferred 2026-11-09**
   ([DEC-0010](decisions/DEC-0010-web-review-surface-and-db-stored-documents.md)):
-  the MVP surface is `meridian-web`'s review views (FR-6.4). Existing
+  the MVP surface is `meridian-web`'s views (FR-6.4). Existing
   operational subcommands (`meridian decisions lint`) remain; what is deferred
   is the CLI as a pipeline surface.
 - Conversational decision capture — Binnacle's domain.
