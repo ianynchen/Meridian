@@ -10,6 +10,8 @@ strict models demand, and translates the first `ValidationError` into a
 (`document_types.saga.sections[0]: unknown key 'requried'`).
 """
 
+import re
+from importlib import resources
 from typing import Any
 
 import yaml
@@ -17,6 +19,8 @@ from pydantic import ValidationError
 
 from meridian.application.strict_yaml import load_unique
 from meridian.domain.docmodel import Declaration
+
+_VERSION_FILE = re.compile(r"v(\d+)\.yaml")
 
 #: The collections whose YAML form is a mapping keyed by id.
 _KEYED = {
@@ -44,6 +48,36 @@ def parse_declaration(text: str) -> Declaration:
         return Declaration.model_validate(_tuples(prepared))
     except ValidationError as error:
         raise DeclarationError(_first_error(error, names)) from error
+
+
+def available_versions() -> tuple[int, ...]:
+    """Every declaration version shipped as package data, ascending."""
+    found = []
+    for entry in resources.files("meridian.domain.docmodel").iterdir():
+        match = _VERSION_FILE.fullmatch(entry.name)
+        if match is not None:
+            found.append(int(match.group(1)))
+    return tuple(sorted(found))
+
+
+def load_declaration(version: int | None = None) -> Declaration:
+    """Load one shipped declaration version; `None` means the highest.
+
+    A ratified document is never re-checked against a later version (§3), which
+    is why the version is a parameter and the old files stay.
+    """
+    versions = available_versions()
+    if version is None:
+        version = versions[-1]
+    if version not in versions:
+        listed = ", ".join(str(v) for v in versions)
+        raise DeclarationError(f"version {version}: not found; available: {listed}")
+    name = f"v{version}.yaml"
+    text = (resources.files("meridian.domain.docmodel") / name).read_text(encoding="utf-8")
+    declaration = parse_declaration(text)
+    if declaration.version != version:
+        raise DeclarationError(f"{name}: declares version {declaration.version}")
+    return declaration
 
 
 def _inject_ids(data: dict[Any, Any]) -> tuple[dict[Any, Any], dict[str, list[str]]]:

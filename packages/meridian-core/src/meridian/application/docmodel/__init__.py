@@ -7,9 +7,16 @@ the agent instructions. None of them names a document type or a section: a
 rule lives in the declaration or it does not exist.
 """
 
-from meridian.application.docmodel.loader import DeclarationError, parse_declaration
+from meridian.application.docmodel.loader import (
+    DeclarationError,
+    available_versions,
+    load_declaration,
+    parse_declaration,
+)
 
 __all__ = [
     "DeclarationError",
+    "available_versions",
+    "load_declaration",
     "parse_declaration",
 ]
