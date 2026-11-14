@@ -30,36 +30,21 @@ run_python() {
   uv run mypy --config-file packages/meridian-core/pyproject.toml packages/meridian-core/src
   # ARCHITECTURE §3's import-linter contracts are declared in this package's
   # pyproject.toml and cover the whole `meridian` namespace, so they run once
-  # here rather than per package.
+  # here rather than per member.
   uv run lint-imports --config packages/meridian-core/pyproject.toml
   uv run pytest -c packages/meridian-core/pyproject.toml packages/meridian-core/tests -q
 
-  echo "== meridian-store =="
-  uv run ruff format --check packages/meridian-store/src packages/meridian-store/tests
-  uv run ruff check packages/meridian-store/src packages/meridian-store/tests
-  uv run mypy --config-file packages/meridian-store/pyproject.toml packages/meridian-store/src
-  uv run pytest -c packages/meridian-store/pyproject.toml packages/meridian-store/tests -q
-
-  echo "== meridian-integrations =="
-  uv run ruff format --check \
-    packages/meridian-integrations/src packages/meridian-integrations/tests
-  uv run ruff check packages/meridian-integrations/src packages/meridian-integrations/tests
-  uv run mypy --config-file packages/meridian-integrations/pyproject.toml \
-    packages/meridian-integrations/src
-  uv run pytest -c packages/meridian-integrations/pyproject.toml \
-    packages/meridian-integrations/tests -q
-
-  echo "== meridian-router =="
-  uv run ruff format --check packages/meridian-router/src packages/meridian-router/tests
-  uv run ruff check packages/meridian-router/src packages/meridian-router/tests
-  uv run mypy --config-file packages/meridian-router/pyproject.toml packages/meridian-router/src
-  uv run pytest -c packages/meridian-router/pyproject.toml packages/meridian-router/tests -q
+  echo "== meridian-api =="
+  uv run ruff format --check apps/meridian-api/src apps/meridian-api/tests
+  uv run ruff check apps/meridian-api/src apps/meridian-api/tests
+  uv run mypy --config-file apps/meridian-api/pyproject.toml apps/meridian-api/src
+  uv run pytest -c apps/meridian-api/pyproject.toml apps/meridian-api/tests -q
 
   echo "== meridian-cli =="
-  uv run ruff format --check packages/meridian-cli/src packages/meridian-cli/tests
-  uv run ruff check packages/meridian-cli/src packages/meridian-cli/tests
-  uv run mypy --config-file packages/meridian-cli/pyproject.toml packages/meridian-cli/src
-  uv run pytest -c packages/meridian-cli/pyproject.toml packages/meridian-cli/tests -q
+  uv run ruff format --check apps/meridian-cli/src apps/meridian-cli/tests
+  uv run ruff check apps/meridian-cli/src apps/meridian-cli/tests
+  uv run mypy --config-file apps/meridian-cli/pyproject.toml apps/meridian-cli/src
+  uv run pytest -c apps/meridian-cli/pyproject.toml apps/meridian-cli/tests -q
 }
 
 run_web() {

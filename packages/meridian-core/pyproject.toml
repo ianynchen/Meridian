@@ -11,7 +11,12 @@ dependencies = [
   "pydantic>=2.9",
   "pyyaml>=6",
   "binnacle-core",
+  "psycopg[binary,pool]==3.3.5",
+  "yoyo-migrations==9.0.0",
 ]
+
+[project.optional-dependencies]
+embeddings = ["sentence-transformers==6.2.0"]
 
 [tool.hatch.build.targets.wheel]
 # `meridian` is a PEP 420 namespace package: this distribution contributes
@@ -28,6 +33,20 @@ strict = true
 # the source root declared to derive `meridian.domain.…` rather than `domain.…`.
 mypy_path = "$MYPY_CONFIG_FILE_DIR/src"
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# yoyo-migrations ships no py.typed marker or stubs (house precedent from
+# binnacle-core: a narrowly scoped override for one untyped dependency, not a
+# relaxation of strict mode).
+module = "yoyo.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# sentence-transformers is the optional `embeddings` extra and CI does not
+# install it, so mypy must not fail on its absence (narrow override for one
+# dependency, not a relaxation of strict mode).
+module = "sentence_transformers.*"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

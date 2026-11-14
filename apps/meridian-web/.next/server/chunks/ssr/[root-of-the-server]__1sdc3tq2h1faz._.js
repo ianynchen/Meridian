@@ -1,0 +1,3 @@
+module.exports=[18622,(a,b,c)=>{b.exports=a.x("next/dist/compiled/next-server/app-page-turbo.runtime.prod.js",()=>require("next/dist/compiled/next-server/app-page-turbo.runtime.prod.js"))},83803,a=>{"use strict";var b=a.i(4567);a.s(["default",0,function({children:a}){return(0,b.jsx)("html",{lang:"en",children:(0,b.jsx)("body",{children:a})})},"metadata",0,{title:"Meridian",description:"The document pipeline and portal."}])},19934,function(a){a.n(a.i(83803))},64077,(a,b,c)=>{"use strict";b.exports=a.r(18622)},4567,(a,b,c)=>{"use strict";b.exports=a.r(64077).vendored["react-rsc"].ReactJsxRuntime}];
+
+//# sourceMappingURL=%5Broot-of-the-server%5D__1sdc3tq2h1faz._.js.map

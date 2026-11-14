@@ -1,0 +1,3 @@
+module.exports=[98511,a=>{"use strict";var b=a.i(3139),c=a.i(74761);async function d(a=fetch){let b=await a(`${process.env.NEXT_PUBLIC_MERIDIAN_API_URL??"http://127.0.0.1:8000"}/health`);if(!b.ok)throw Error(`GET /health failed with status ${b.status}`);return await b.json()}a.s(["default",0,function(){let[a,e]=(0,c.useState)("checking…");return(0,c.useEffect)(()=>{d().then(a=>e(a.status)).catch(a=>e(`unreachable (${String(a)})`))},[]),(0,b.jsxs)("main",{children:[(0,b.jsx)("h1",{children:"Meridian"}),(0,b.jsxs)("p",{"data-testid":"api-health",children:["meridian-api: ",a]})]})}],98511)}];
+
+//# sourceMappingURL=apps_meridian-web_src_app_page_tsx_089oq9ebg9slw._.js.map

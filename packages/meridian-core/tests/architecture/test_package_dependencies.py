@@ -73,8 +73,11 @@ def _declared_dependencies(package: str) -> dict[str, str]:
     is still a driver on the machine, and the rule is about what the tier is
     able to reach.
     """
+    manifest_paths = [
+        REPO_ROOT / group / package / "package.json" for group in ("packages", "apps")
+    ]
     manifest = json.loads(
-        (REPO_ROOT / "packages" / package / "package.json").read_text(encoding="utf-8")
+        next(path for path in manifest_paths if path.exists()).read_text(encoding="utf-8")
     )
     declared: dict[str, str] = {}
     for field in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):

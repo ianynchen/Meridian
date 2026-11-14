@@ -25,7 +25,8 @@ FORBIDDEN_MODULES = ("binnacle_core.adapters", "portolan_core.adapters")
 def _python_sources() -> list[Path]:
     return sorted(
         path
-        for package in (REPO_ROOT / "packages").iterdir()
+        for tree in ("packages", "apps")
+        for package in (REPO_ROOT / tree).iterdir()
         for subtree in ("src", "tests")
         for path in package.glob(f"{subtree}/**/*.py")
     )

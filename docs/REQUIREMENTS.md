@@ -543,9 +543,9 @@ every transition that matters.
   construct the attesting `Actor` in exactly one place (DEC-0004 rule 6).
   Transport trust is a Tailscale-restricted network first; SSO later, and not
   Google (the operator works from China). The Node tier (DEC-0009) MAY own the
-  login flow, and `meridian-router` is bound to local-only connections so that
+  login flow, and `meridian-api` is bound to local-only connections so that
   tier is the sole ingress. Two properties are nonetheless required:
-  `meridian-router` MUST derive an actor's **kind** from its credential's
+  `meridian-api` MUST derive an actor's **kind** from its credential's
   provenance rather than from anything the caller asserts, and agent traffic
   MUST carry its own credential rather than a human's. An architecture test
   asserts that a request on the agent path cannot produce a human `Actor`.

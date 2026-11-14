@@ -1,6 +1,6 @@
 packages:
   - "packages/meridian-ui"
-  - "packages/meridian-web"
+  - "apps/meridian-web"
 allowBuilds:
   '@biomejs/biome': true
   esbuild: true
