@@ -257,3 +257,28 @@ async def test_diff_view_proposal_vs_latest_and_revision_vs_revision(service: Au
         await service.diff_view(doc_id)  # nothing live and no revision named
     with pytest.raises(ValueError, match="revision 9"):
         await service.diff_view(doc_id, against_seq=9)
+
+
+async def test_a_tampered_revision_hash_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await revision_one(service)
+    await query(meridian_store, "UPDATE {s}.revision SET content_hash = 'x'")
+    with pytest.raises(RatificationRefused, match="stored hash"):
+        await service.ratify(doc_id, revision_seq=1, acknowledge_majors=False, actor=operator())
+    assert await meridian_store.ratifications(doc_id) == []
+
+
+async def test_ratify_reads_the_revision_under_its_own_declaration_version(
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch
+):
+    doc_id = await revision_one(service)
+    seen: list[int | None] = []
+
+    def spy(version: int | None = None):  # type: ignore[no-untyped-def]
+        seen.append(version)
+        return load_declaration(version)
+
+    monkeypatch.setattr("meridian.application.authoring.service.load_declaration", spy)
+    await service.ratify(doc_id, revision_seq=1, acknowledge_majors=False, actor=operator())
+    assert seen == [DECL.version]

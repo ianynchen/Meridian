@@ -13,7 +13,7 @@ from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
 from meridian.application.authoring.render import render_markdown
-from meridian.application.docmodel import check_document
+from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
@@ -294,7 +294,10 @@ class AuthoringService:
         majors = [t for t in open_items if t.severity == "major"]
         if majors and not acknowledge_majors:
             raise RatificationRefused(f"open major items need acknowledgement: {_describe(majors)}")
-        rules = self._declaration.normalization
+        # A stored revision is always read with the rules it was written under (piece 2 §3):
+        # the attestation and the payload use the revision's declaration, not the current one.
+        decl = load_declaration(latest.declaration_version)
+        rules = decl.normalization
         stored = StoredContent.model_validate(latest.content)
         digest = content_hash(stored, rules)
         if digest != latest.content_hash:
@@ -314,7 +317,7 @@ class AuthoringService:
         ]
         outbox = {
             "payload_version": 1,
-            "markdown": render_markdown(self._declaration, doc.title, stored, layer="normalized"),
+            "markdown": render_markdown(decl, doc.title, stored, layer="normalized"),
             "content": canonical_form(stored, rules),
             "content_hash": digest,
             "declaration_version": latest.declaration_version,

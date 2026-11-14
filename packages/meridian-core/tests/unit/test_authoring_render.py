@@ -1,5 +1,6 @@
 """The one markdown assembly (document-storage §2) over the synthetic declaration."""
 
+import pytest
 from docmodel_fixtures import SYNTHETIC
 
 from meridian.application.authoring.render import render_markdown
@@ -118,3 +119,19 @@ def test_ends_with_one_newline_and_is_deterministic() -> None:
     out = render_markdown(D, "Tale", saga())
     assert out.endswith("\n") and not out.endswith("\n\n")
     assert out == render_markdown(D, "Tale", saga())
+
+
+def without_deeds_header() -> StoredContent:
+    stored = saga()
+    headers = {k: v for k, v in stored.section_headers.items() if k != "deeds"}
+    return stored.model_copy(update={"section_headers": headers})
+
+
+def test_authored_layer_tolerates_a_missing_section_header() -> None:
+    out = render_markdown(D, "Tale", without_deeds_header())
+    assert "## Deeds" in out and "mdid:h-dee" not in out
+
+
+def test_normalized_layer_refuses_a_missing_section_header() -> None:
+    with pytest.raises(ValueError, match="deeds"):
+        render_markdown(D, "Tale", without_deeds_header(), layer="normalized")

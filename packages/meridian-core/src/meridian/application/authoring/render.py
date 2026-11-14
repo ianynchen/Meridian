@@ -20,18 +20,20 @@ def render_markdown(
     declaration: Declaration, title: str, stored: StoredContent, layer: Layer = "authored"
 ) -> str:
     """The document as markdown. Every declared section renders, empty or system-filled
-    alike; a section with no stored header gets its heading without a marker."""
+    alike. A section with no stored header gets its heading without a marker in the authored
+    layer; the normalized layer (the payload) raises `ValueError` instead."""
     structured = (
         canonical_form(stored, declaration.normalization)["structured"]
         if layer == "normalized"
         else stored.structured
     )
-    parts = [_marker(stored.document_header), f"# {title}"]
     # Marker and heading are one paragraph; blocks are separated by a blank line.
-    parts = ["\n".join(parts)]
+    parts = [f"{_marker(stored.document_header)}\n# {title}"]
     for section in declaration.document_type(stored.document_type).sections:
         header = stored.section_headers.get(section.id)
         heading = f"## {section.title}"
+        if header is None and layer == "normalized":
+            raise ValueError(f"section {section.id!r} has no header block id")
         parts.append(f"{_marker(header)}\n{heading}" if header is not None else heading)
         if section.part == "narrative":
             for blk in stored.narrative.get(section.id, ()):
