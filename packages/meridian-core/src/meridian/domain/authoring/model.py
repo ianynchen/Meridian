@@ -17,13 +17,15 @@ from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from meridian.domain.authoring.normalize import normalize_markdown
 from meridian.domain.docmodel import Normalization
 from meridian.domain.docmodel.content import DocumentContent, NarrativeBlock
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
+_ITEM_META = ("block_id", "authored_by")
+_RAW_KEYS = frozenset({"id", "block_id", "authored_by"})
 
 
 def mint_block_id() -> str:
@@ -42,6 +44,26 @@ class StoredContent(BaseModel):
     section_headers: Mapping[str, str]
     narrative: Mapping[str, tuple[NarrativeBlock, ...]]
     structured: Mapping[str, tuple[Mapping[str, object], ...]]
+
+    @model_validator(mode="after")
+    def _blocks_are_complete(self) -> "StoredContent":
+        """Stored means minted and normalized: every block has id, text and author."""
+        for section, blocks in self.narrative.items():
+            for index, block in enumerate(blocks, 1):
+                if block.block_id is None or block.text is None or block.authored_by is None:
+                    raise ValueError(
+                        f"narrative {section!r} block #{index} needs block_id, text and authored_by"
+                    )
+        for section, items in self.structured.items():
+            for index, item in enumerate(items, 1):
+                if not isinstance(item, Mapping):
+                    continue
+                for key in _ITEM_META:
+                    if not isinstance(item.get(key), str):
+                        raise ValueError(  # noqa: TRY004 - pydantic wraps ValueError only
+                            f"structured {section!r} item #{index} needs a string {key}"
+                        )
+        return self
 
     def as_document_content(self) -> DocumentContent:
         """The piece-2 view `check_document` reads (header blocks dropped)."""
@@ -90,7 +112,7 @@ def canonical_form(stored: StoredContent, rules: Normalization) -> dict[str, Any
     structured = {
         section: [
             {
-                key: _normalize_value(value, rules)
+                key: value if key in _RAW_KEYS else _normalize_value(value, rules)
                 for key, value in item.items()
                 if key != "authored_by"
             }

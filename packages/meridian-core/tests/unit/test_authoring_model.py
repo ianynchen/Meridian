@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import pytest
 from docmodel_fixtures import SYNTHETIC
 
 from meridian.application.docmodel import check_document, load_declaration, parse_declaration
@@ -104,7 +105,8 @@ def test_as_document_content_drops_headers_and_passes_checks() -> None:
     view = stored().as_document_content()
     assert view.review_items == ()
     assert check_document(D, view) == []
-    assert not hasattr(view, "document_header")
+    assert view.narrative == stored().narrative
+    assert view.structured == stored().structured
 
 
 def test_block_ids_cover_headers_blocks_and_items() -> None:
@@ -116,3 +118,62 @@ def test_mint_block_id_is_unique_hex() -> None:
     assert a != b
     assert len(a) == 32
     int(a, 16)
+
+
+BLOCK: dict[str, Any] = {"block_id": "b", "markdown": "m", "text": "m", "authored_by": "a"}
+
+
+def envelope(narrative: dict[str, Any], structured: dict[str, Any]) -> StoredContent:
+    return StoredContent(
+        document_type="saga",
+        prefix="AB",
+        document_header="h",
+        section_headers={},
+        narrative=narrative,
+        structured=structured,
+    )
+
+
+@pytest.mark.parametrize("missing", ["block_id", "text", "authored_by"])
+def test_a_narrative_block_must_be_complete(missing: str) -> None:
+    block = {k: v for k, v in BLOCK.items() if k != missing}
+    with pytest.raises(ValueError, match=missing):
+        envelope({"preface": [block]}, {})
+
+
+@pytest.mark.parametrize("key", ["block_id", "authored_by"])
+@pytest.mark.parametrize("bad", ["absent", 7])
+def test_a_structured_item_needs_string_meta(key: str, bad: object) -> None:
+    item: dict[str, object] = {"block_id": "b", "authored_by": "a", "id": "X"}
+    if bad == "absent":
+        del item[key]
+    else:
+        item[key] = bad
+    with pytest.raises(ValueError, match=key):
+        envelope({}, {"heroes": [item]})
+
+
+def test_identifiers_pass_through_raw() -> None:
+    item = {"block_id": "b_*x*_", "authored_by": "a", "id": "HERO_*a*_1", "name": "N"}
+    form = canonical_form(envelope({}, {"heroes": [item]}), RULES)
+    assert form["structured"]["heroes"][0]["id"] == "HERO_*a*_1"
+    assert form["structured"]["heroes"][0]["block_id"] == "b_*x*_"
+
+
+def two_blocks(order: tuple[str, str]) -> StoredContent:
+    blocks = [{**BLOCK, "block_id": i, "text": i} for i in order]
+    return envelope({"preface": blocks}, {})
+
+
+def test_block_order_moves_the_hash() -> None:
+    assert content_hash(two_blocks(("a", "b")), RULES) != content_hash(
+        two_blocks(("b", "a")), RULES
+    )
+
+
+def test_section_insertion_order_does_not_move_the_hash() -> None:
+    one = {"block_id": "x", "authored_by": "a", "id": "I1"}
+    two = {"block_id": "y", "authored_by": "a", "id": "I2"}
+    a = envelope({}, {"heroes": [one], "deeds": [two]})
+    b = envelope({}, {"deeds": [two], "heroes": [one]})
+    assert content_hash(a, RULES) == content_hash(b, RULES)
