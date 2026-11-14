@@ -15,8 +15,10 @@ from psycopg_pool import AsyncConnectionPool
 from yoyo import get_backend, read_migrations
 
 from meridian.application.ports import (
+    DocumentNotFound,
     DocumentRow,
     Json,
+    LiveProposal,
     NewDocument,
     NewProposal,
     NewRatification,
@@ -46,7 +48,7 @@ _PROPOSAL = (
 )
 _THREAD = (
     "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
-    " state_reason, raised_in_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
+    " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
     " created_at"
 )
 _RATIFICATION = (
@@ -165,7 +167,7 @@ class MeridianStore:
             self._q("SELECT 1 FROM {s}.document WHERE id = %s FOR UPDATE"), (document_id,)
         )
         if await cur.fetchone() is None:
-            raise LookupError(f"no document {document_id}")
+            raise DocumentNotFound(str(document_id))
 
     # -- proposals ---------------------------------------------------------
 
@@ -316,7 +318,7 @@ class MeridianStore:
                 cur = await conn.execute(
                     self._q(
                         "INSERT INTO {s}.thread (id, document_id, block_id, kind, severity,"
-                        " class, raised_against, raised_in_proposal, raised_on_revision,"
+                        " class, raised_against, raised_on_proposal, raised_on_revision,"
                         " anchor_meta) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                         f" RETURNING {_THREAD}"
                     ),
@@ -328,7 +330,7 @@ class MeridianStore:
                         t.severity,
                         t.class_,
                         t.raised_against,
-                        t.raised_in_proposal,
+                        t.raised_on_proposal,
                         t.raised_on_revision,
                         _json(t.anchor_meta),
                     ),
@@ -382,6 +384,12 @@ class MeridianStore:
     ) -> RatificationRow:
         async with self._tx() as conn:
             await self._lock(conn, ratification.document_id)
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.proposal WHERE document_id = %s AND state = 'live'"),
+                (ratification.document_id,),
+            )
+            if await cur.fetchone() is not None:
+                raise LiveProposal(str(ratification.document_id))
             latest = await self._latest_revision(conn, ratification.document_id)
             if latest is None or latest.id != ratification.revision_id:
                 raise StaleRevision(f"{ratification.revision_id} is not the latest revision")
@@ -421,7 +429,7 @@ class MeridianStore:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_RATIFICATION} FROM {{s}}.ratification"
-                    " WHERE document_id = %s ORDER BY ratified_at, id"
+                    " WHERE document_id = %s ORDER BY seq"
                 ),
                 (document_id,),
             )

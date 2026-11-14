@@ -53,6 +53,14 @@ class ProposalNotLive(ValueError):
     """The proposal acted on is not the document's live proposal."""
 
 
+class LiveProposal(ValueError):
+    """A ratification was attempted while the document has a live proposal."""
+
+
+class DocumentNotFound(LookupError):
+    """No document with that id."""
+
+
 class ThreadNotFound(LookupError):
     """No thread with that id."""
 
@@ -159,7 +167,7 @@ class NewThread:
     severity: str | None = None
     class_: str | None = None
     raised_against: str | None = None
-    raised_in_proposal: UUID | None = None
+    raised_on_proposal: UUID | None = None
     raised_on_revision: UUID | None = None
     anchor_meta: Json = None
 
@@ -175,7 +183,7 @@ class ThreadRow:
     raised_against: str | None
     state: str
     state_reason: str | None
-    raised_in_proposal: UUID | None
+    raised_on_proposal: UUID | None
     raised_on_revision: UUID | None
     decided_on_revision: UUID | None
     anchor_meta: Json
@@ -243,7 +251,8 @@ class DocumentStore(Protocol):
     async def insert_proposal(
         self, proposal: NewProposal, withdraw_orphans: Sequence[ThreadClose]
     ) -> ProposalRow:
-        """Supersede any live proposal, withdraw `withdraw_orphans`, insert `proposal`."""
+        """Supersede any live proposal, withdraw `withdraw_orphans`, insert `proposal`.
+        Raises `DocumentNotFound`, or `ThreadNotFound` for an unknown orphan thread."""
         ...
 
     async def reject_proposal(
@@ -261,7 +270,8 @@ class DocumentStore(Protocol):
         thread_closes: Sequence[ThreadClose],
     ) -> RevisionRow:
         """Raises `StaleBase` unless `revision.base_seq` is the latest seq, and
-        `ProposalNotLive` when `saved_proposal_id` is not the live proposal."""
+        `ProposalNotLive` when `saved_proposal_id` is not the live proposal,
+        `DocumentNotFound`, and `ThreadNotFound` for an unknown thread close."""
         ...
 
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None: ...
@@ -284,7 +294,8 @@ class DocumentStore(Protocol):
         self, ratification: NewRatification, outbox_payload: Json
     ) -> RatificationRow:
         """Inserts the ratification and its `document_ratified` outbox row (occurred_at =
-        ratified_at). Raises `StaleRevision` unless the revision is still the latest."""
+        ratified_at). Raises `StaleRevision` unless the revision is still the latest,
+        `LiveProposal` while the document has a live proposal, and `DocumentNotFound`."""
         ...
 
     async def ratifications(self, document_id: UUID) -> list[RatificationRow]: ...

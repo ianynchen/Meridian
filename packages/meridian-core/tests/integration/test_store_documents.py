@@ -1,5 +1,6 @@
 """The meridian schema and its store adapter against real Postgres (document-storage §3-§6)."""
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -10,6 +11,8 @@ from psycopg import sql
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.ports import (
+    DocumentNotFound,
+    LiveProposal,
     NewDocument,
     NewProposal,
     NewRatification,
@@ -20,6 +23,7 @@ from meridian.application.ports import (
     StaleBase,
     StaleRevision,
     ThreadClose,
+    ThreadNotFound,
 )
 
 HUMAN = "human:ianynchen"
@@ -127,14 +131,14 @@ async def test_insert_proposal_withdraws_orphans_atomically(
     doc = (await meridian_store.create_document(prd())).id
     p1 = await meridian_store.insert_proposal(proposal(doc), [])
     [t] = await meridian_store.insert_threads(
-        [NewThread(uuid4(), doc, "b1", "finding", "major", raised_in_proposal=p1.id)]
+        [NewThread(uuid4(), doc, "b1", "finding", "major", raised_on_proposal=p1.id)]
     )
     p2 = await meridian_store.insert_proposal(
         proposal(doc), [ThreadClose(t.id, "withdrawn", "proposal superseded", None)]
     )
     assert await meridian_store.open_threads(doc) == []
     # an unknown thread aborts the whole composite: p2 stays live
-    with pytest.raises(LookupError):
+    with pytest.raises(ThreadNotFound):
         await meridian_store.insert_proposal(
             proposal(doc), [ThreadClose(uuid4(), "withdrawn", "x", None)]
         )
@@ -231,7 +235,10 @@ async def test_parent_reratification_makes_child_draft(meridian_store: MeridianS
     await meridian_store.record_ratification(rat(child, cr.id, parent=p_rat.id), {})
     row = await meridian_store.get_document(child)
     assert row is not None and row.state == "ratified"
-    await meridian_store.record_ratification(rat(parent, pr.id), {})
+    # the re-ratification carries an older clock: insertion order, not the clock, decides
+    await meridian_store.record_ratification(
+        rat(parent, pr.id, at=datetime(2000, 1, 1, tzinfo=UTC)), {}
+    )
     row = await meridian_store.get_document(child)
     assert row is not None and row.state == "draft"
 
@@ -245,3 +252,48 @@ async def test_outbox_row_lands_with_the_ratification(meridian_store: MeridianSt
     assert row["event_kind"] == "document_ratified" and row["revision_id"] == r.id
     assert row["occurred_at"] == at and row["payload"] == {"payload_version": 1}
     assert row["drained_at"] is None
+
+
+async def test_ratify_refused_while_a_proposal_is_live(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    r = await meridian_store.save_revision(rev(doc, None), None, [])
+    p = await meridian_store.insert_proposal(proposal(doc), [])
+    with pytest.raises(LiveProposal):
+        await meridian_store.record_ratification(rat(doc, r.id), {})
+    assert await meridian_store.ratifications(doc) == []
+    await meridian_store.reject_proposal(p.id, "no", [])
+    await meridian_store.record_ratification(rat(doc, r.id), {})
+
+
+async def test_concurrent_saves_on_one_base_yield_exactly_one(
+    meridian_store: MeridianStore,
+) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    results = await asyncio.gather(
+        *(meridian_store.save_revision(rev(doc, None), None, []) for _ in range(2)),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, StaleBase) for r in results) == 1
+    assert sum(not isinstance(r, BaseException) for r in results) == 1
+
+
+async def test_missing_document_is_not_a_missing_thread(meridian_store: MeridianStore) -> None:
+    with pytest.raises(DocumentNotFound):
+        await meridian_store.save_revision(rev(uuid4(), None), None, [])
+    with pytest.raises(ThreadNotFound):
+        await meridian_store.set_thread_state(uuid4(), "open", None, None)
+
+
+async def test_latest_ratification_is_insertion_order_not_the_clock(
+    meridian_store: MeridianStore,
+) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    r = await meridian_store.save_revision(rev(doc, None), None, [])
+    # a later insert carrying an earlier clock still counts as latest
+    await meridian_store.record_ratification(
+        rat(doc, r.id, at=datetime(2030, 1, 1, tzinfo=UTC)), {}
+    )
+    last = await meridian_store.record_ratification(
+        rat(doc, r.id, at=datetime(2020, 1, 1, tzinfo=UTC)), {}
+    )
+    assert (await meridian_store.ratifications(doc))[-1].id == last.id

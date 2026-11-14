@@ -53,7 +53,9 @@ steps = [
             ADD CONSTRAINT document_frd_feature_node
                 CHECK (doc_type <> 'frd' OR feature_node_id IS NOT NULL)
         """,
-        "DROP TABLE feature_node CASCADE",
+        "ALTER TABLE document DROP CONSTRAINT document_frd_feature_node;"
+        " ALTER TABLE document DROP CONSTRAINT document_feature_node_fk;"
+        " DROP TABLE feature_node CASCADE",
     ),
     step(
         """
@@ -107,7 +109,7 @@ steps = [
             state               text NOT NULL DEFAULT 'open' CHECK (state IN
                 ('open','accepted','rejected','edited','answered','addressed','withdrawn','deferred')),
             state_reason        text,
-            raised_in_proposal  uuid REFERENCES proposal(id),
+            raised_on_proposal  uuid REFERENCES proposal(id),
             raised_on_revision  uuid REFERENCES revision(id),
             decided_on_revision uuid,
             anchor_meta         jsonb,
@@ -130,6 +132,7 @@ steps = [
         """
         CREATE TABLE ratification (
             id                      uuid PRIMARY KEY,
+            seq                     bigserial NOT NULL UNIQUE,
             document_id             uuid NOT NULL REFERENCES document(id),
             revision_id             uuid NOT NULL REFERENCES revision(id),
             content_hash            text NOT NULL,
@@ -140,7 +143,7 @@ steps = [
             majors_acknowledged_at  timestamptz,
             parent_ratification_id  uuid REFERENCES ratification(id)
         );
-        CREATE INDEX ratification_document_idx ON ratification (document_id, ratified_at);
+        CREATE INDEX ratification_document_idx ON ratification (document_id, seq);
         CREATE TABLE outbox (
             id          bigserial PRIMARY KEY,
             event_kind  text NOT NULL,
@@ -169,13 +172,13 @@ steps = [
         ) lrev ON true
         LEFT JOIN LATERAL (
             SELECT id, revision_id, parent_ratification_id FROM ratification
-            WHERE document_id = d.id ORDER BY ratified_at DESC, id DESC LIMIT 1
+            WHERE document_id = d.id ORDER BY seq DESC LIMIT 1
         ) lrat ON true
         LEFT JOIN LATERAL (
             SELECT id FROM ratification
             WHERE document_id = (SELECT document_id FROM ratification
                                  WHERE id = lrat.parent_ratification_id)
-            ORDER BY ratified_at DESC, id DESC LIMIT 1
+            ORDER BY seq DESC LIMIT 1
         ) plat ON true
         """,
         "DROP VIEW document_state",
