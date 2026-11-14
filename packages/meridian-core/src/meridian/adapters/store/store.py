@@ -369,12 +369,17 @@ class MeridianStore:
         cur = await conn.execute(
             self._q(
                 "UPDATE {s}.thread SET state = %s, state_reason = %s, decided_on_revision = %s"
-                " WHERE id = %s"
+                " WHERE id = %s AND state = 'open'"
             ),
             (close.state, close.reason, close.decided_on, close.thread_id),
         )
         if cur.rowcount == 0:
-            raise ThreadNotFound(str(close.thread_id))
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.thread WHERE id = %s"), (close.thread_id,)
+            )
+            if await cur.fetchone() is None:
+                raise ThreadNotFound(str(close.thread_id))
+            raise ValueError(f"thread {close.thread_id} is not open")
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]:
         async with self._tx() as conn:

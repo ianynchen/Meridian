@@ -364,6 +364,8 @@ async def test_blank_line_edit_splits_and_the_first_part_keeps_id_and_open_items
     blocks = stored(row.content).narrative["business-problem"]
     assert [b.text for b in blocks] == ["Orders get lost.", "And late."]
     assert blocks[0].block_id == block
+    assert blocks[1].block_id not in (None, block)
+    assert blocks[1].authored_by == OP
     assert [t.id for t in await meridian_store.open_threads(doc_id)] == [comment.id]
 
 
@@ -395,3 +397,51 @@ async def test_a_deleted_block_withdraws_its_open_threads_into_history(
     assert got[f"question@{goal}"] == ("withdrawn", "block deleted in revision 2")
     assert got[f"comment@{goal}"] == ("withdrawn", "block deleted in revision 2")
     assert comment.state == "open"
+
+
+async def _goal_with_recommendation(service: AuthoringService) -> tuple[UUID, str]:
+    item = {"kind": "recommendation", "rating": "major", "section": "goals",
+            "item": "GOAL-ACME-001", "note": "Add a date."}  # fmt: skip
+    doc_id, content, _ = await new_prd(service, review_items=[item])
+    goal = content.structured["goals"][0]["block_id"]
+    assert isinstance(goal, str)
+    return doc_id, goal
+
+
+async def test_an_emphasis_only_edit_leaves_the_item_open(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, goal = await _goal_with_recommendation(service)
+    fields = {"outcome": "**No lost orders**", "success_metric": "0 per week"}
+    await service.save(
+        doc_id, base_seq=None, edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator()
+    )
+    assert (await states(meridian_store, doc_id))[f"recommendation@{goal}"][0] == "open"
+
+
+async def test_a_real_edit_closes_a_non_question_item_as_edited(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, goal = await _goal_with_recommendation(service)
+    fields = {"outcome": "No lost orders by Q3", "success_metric": "0 per week"}
+    await service.save(
+        doc_id, base_seq=None, edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator()
+    )
+    assert (await states(meridian_store, doc_id))[f"recommendation@{goal}"] == (
+        "edited",
+        "edited in revision 1",
+    )
+
+
+async def test_settling_a_closed_thread_fails_and_leaves_it_untouched(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, goal = await _goal_with_recommendation(service)
+    (thread,) = await meridian_store.open_threads(doc_id)
+    await service.accept_item(thread.id, operator())
+    with pytest.raises(ValueError, match="not open"):
+        await meridian_store.set_thread_state(thread.id, "rejected", "late", None)
+    assert (await states(meridian_store, doc_id))[f"recommendation@{goal}"] == (
+        "accepted",
+        f"accepted by {OP}",
+    )

@@ -326,6 +326,7 @@ class AuthoringService:
         )
 
     async def _settle(self, thread_id: UUID, state: str, reason: str, actor: Actor) -> None:
+        _require_human(actor, state)
         if not reason.strip():
             raise ValueError(f"{state} needs a typed reason")
         thread = await self._open_thread(thread_id, actor, state)
