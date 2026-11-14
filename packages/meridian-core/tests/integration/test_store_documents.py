@@ -1,0 +1,247 @@
+"""The meridian schema and its store adapter against real Postgres (document-storage §3-§6)."""
+
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from psycopg import sql
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.ports import (
+    NewDocument,
+    NewProposal,
+    NewRatification,
+    NewRevision,
+    NewThread,
+    NewThreadMessage,
+    ProposalNotLive,
+    StaleBase,
+    StaleRevision,
+    ThreadClose,
+)
+
+HUMAN = "human:ianynchen"
+AGENT = "agent:prd-assistant"
+CONTENT = {"document_type": "prd", "prefix": "ACME"}
+
+
+async def query(store: MeridianStore, template: str, *params: object) -> list[dict[str, Any]]:
+    """Run raw SQL in the store's schema (`{s}`), for what the port does not expose."""
+    async with store._pool.connection() as conn:
+        stmt = sql.SQL(template).format(s=sql.Identifier(store.schema_name))
+        cur = await conn.execute(stmt, params)
+        return await cur.fetchall() if cur.description else []
+
+
+def prd(**over: object) -> NewDocument:
+    base: dict[str, object] = {
+        "id": uuid4(),
+        "doc_type": "prd",
+        "stream": "requirements",
+        "prefix": "ACME",
+        "title": "Acme",
+        "created_by": HUMAN,
+        "brief_problem": "p",
+        "brief_proposal": "q",
+    }
+    return NewDocument(**{**base, **over})  # type: ignore[arg-type]
+
+
+def rev(doc: UUID, base: int | None, by: str = HUMAN) -> NewRevision:
+    return NewRevision(uuid4(), doc, base, CONTENT, "h", 1, by)
+
+
+def rat(
+    doc: UUID, rev_id: UUID, parent: UUID | None = None, at: datetime | None = None
+) -> NewRatification:
+    return NewRatification(
+        uuid4(), doc, rev_id, "h", HUMAN, at or datetime.now(UTC), [], parent_ratification_id=parent
+    )
+
+
+async def test_create_and_get_document(meridian_store: MeridianStore) -> None:
+    new = prd()
+    row = await meridian_store.create_document(new)
+    assert row.id == new.id and row.state == "draft" and row.brief_problem == "p"
+    assert await meridian_store.get_document(new.id) == row
+    assert await meridian_store.get_document(uuid4()) is None
+
+
+async def test_prd_requires_brief_but_frd_does_not(meridian_store: MeridianStore) -> None:
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await meridian_store.create_document(prd(brief_problem=None))
+    parent = await meridian_store.create_document(prd())
+    # an FRD needs a feature node (FR-1.14), which only piece 6 creates
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await meridian_store.create_document(
+            prd(doc_type="frd", parent_id=parent.id, brief_problem=None, brief_proposal=None)
+        )
+
+
+async def test_second_save_on_same_base_is_refused(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    first = await meridian_store.save_revision(rev(doc, None), None, [])
+    assert first.seq == 1
+    await meridian_store.save_revision(rev(doc, 1), None, [])
+    with pytest.raises(StaleBase):
+        await meridian_store.save_revision(rev(doc, 1), None, [])
+    latest = await meridian_store.latest_revision(doc)
+    assert latest is not None and latest.seq == 2
+    assert (await meridian_store.revision(doc, 1)) == first
+    assert await meridian_store.revision(doc, 9) is None
+
+
+async def test_agent_cannot_save(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await meridian_store.save_revision(rev(doc, None, by=AGENT), None, [])
+
+
+def proposal(doc: UUID) -> NewProposal:
+    return NewProposal(uuid4(), doc, None, CONTENT, AGENT)
+
+
+async def test_one_live_proposal_per_document(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    first = await meridian_store.insert_proposal(proposal(doc), [])
+    second = await meridian_store.insert_proposal(proposal(doc), [])
+    live = await meridian_store.live_proposal(doc)
+    assert live is not None and live.id == second.id
+    [only] = await query(meridian_store, "SELECT state FROM {s}.proposal WHERE id = %s", first.id)
+    assert only["state"] == "superseded"
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        await query(
+            meridian_store,
+            "INSERT INTO {s}.proposal (id, document_id, content, authored_by, state)"
+            " VALUES (%s, %s, '{{}}', 'a', 'live')",
+            uuid4(),
+            doc,
+        )
+
+
+async def test_insert_proposal_withdraws_orphans_atomically(
+    meridian_store: MeridianStore,
+) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    p1 = await meridian_store.insert_proposal(proposal(doc), [])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "finding", "major", raised_in_proposal=p1.id)]
+    )
+    p2 = await meridian_store.insert_proposal(
+        proposal(doc), [ThreadClose(t.id, "withdrawn", "proposal superseded", None)]
+    )
+    assert await meridian_store.open_threads(doc) == []
+    # an unknown thread aborts the whole composite: p2 stays live
+    with pytest.raises(LookupError):
+        await meridian_store.insert_proposal(
+            proposal(doc), [ThreadClose(uuid4(), "withdrawn", "x", None)]
+        )
+    live = await meridian_store.live_proposal(doc)
+    assert live is not None and live.id == p2.id
+
+
+async def test_reject_proposal(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    p = await meridian_store.insert_proposal(proposal(doc), [])
+    await meridian_store.reject_proposal(p.id, "no", [])
+    assert await meridian_store.live_proposal(doc) is None
+    with pytest.raises(ProposalNotLive):
+        await meridian_store.reject_proposal(p.id, "again", [])
+
+
+async def test_save_promotes_proposal_and_closes_threads(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    p = await meridian_store.insert_proposal(proposal(doc), [])
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "question", "major")])
+    r = rev(doc, None)
+    saved = await meridian_store.save_revision(
+        r, p.id, [ThreadClose(t.id, "answered", "answered in revision 1", r.id)]
+    )
+    assert saved.id == r.id
+    assert await meridian_store.live_proposal(doc) is None
+    assert await meridian_store.open_threads(doc) == []
+    with pytest.raises(ProposalNotLive):
+        await meridian_store.save_revision(rev(doc, 1), p.id, [])
+    latest = await meridian_store.latest_revision(doc)
+    assert latest is not None and latest.seq == 1  # the refused save rolled back
+
+
+async def test_thread_constraints_and_messages(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    with pytest.raises(psycopg.errors.CheckViolation):  # a finding needs a severity
+        await meridian_store.insert_threads([NewThread(uuid4(), doc, "b", "finding")])
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b", "comment")])
+    with pytest.raises(psycopg.errors.CheckViolation):  # non-open needs a reason
+        await meridian_store.set_thread_state(t.id, "rejected", None, None)
+    msg = await meridian_store.add_message(NewThreadMessage(uuid4(), t.id, "hi", HUMAN))
+    assert msg.body == "hi"
+    await meridian_store.set_thread_state(t.id, "deferred", "later", None)
+    assert await meridian_store.open_threads(doc) == []
+    await meridian_store.set_thread_state(t.id, "open", None, None)
+    assert [x.id for x in await meridian_store.open_threads(doc)] == [t.id]
+
+
+async def test_same_revision_may_be_ratified_twice(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    r = await meridian_store.save_revision(rev(doc, None), None, [])
+    a = await meridian_store.record_ratification(rat(doc, r.id), {"payload_version": 1})
+    b = await meridian_store.record_ratification(rat(doc, r.id), {"payload_version": 1})
+    assert [x.id for x in await meridian_store.ratifications(doc)] == [a.id, b.id]
+
+
+async def test_ratifying_a_stale_revision_is_refused(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    r1 = await meridian_store.save_revision(rev(doc, None), None, [])
+    await meridian_store.save_revision(rev(doc, 1), None, [])
+    with pytest.raises(StaleRevision):
+        await meridian_store.record_ratification(rat(doc, r1.id), {})
+    assert await meridian_store.ratifications(doc) == []
+
+
+async def test_document_state_follows_ratification_and_saves(
+    meridian_store: MeridianStore,
+) -> None:
+    async def state(d: UUID) -> str:
+        row = await meridian_store.get_document(d)
+        assert row is not None
+        return row.state
+
+    doc = (await meridian_store.create_document(prd())).id
+    r1 = await meridian_store.save_revision(rev(doc, None), None, [])
+    assert await state(doc) == "draft"
+    await meridian_store.record_ratification(rat(doc, r1.id), {})
+    assert await state(doc) == "ratified"
+    await meridian_store.save_revision(rev(doc, 1), None, [])
+    assert await state(doc) == "draft"
+
+
+async def test_parent_reratification_makes_child_draft(meridian_store: MeridianStore) -> None:
+    parent = (await meridian_store.create_document(prd())).id
+    pr = await meridian_store.save_revision(rev(parent, None), None, [])
+    p_rat = await meridian_store.record_ratification(rat(parent, pr.id), {})
+    # seed a child pinned to the parent ratification by hand (piece 6 creates children)
+    child = (
+        await meridian_store.create_document(
+            prd(parent_id=parent, doc_type="blueprint", stream="design")
+        )
+    ).id
+    cr = await meridian_store.save_revision(rev(child, None), None, [])
+    await meridian_store.record_ratification(rat(child, cr.id, parent=p_rat.id), {})
+    row = await meridian_store.get_document(child)
+    assert row is not None and row.state == "ratified"
+    await meridian_store.record_ratification(rat(parent, pr.id), {})
+    row = await meridian_store.get_document(child)
+    assert row is not None and row.state == "draft"
+
+
+async def test_outbox_row_lands_with_the_ratification(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    r = await meridian_store.save_revision(rev(doc, None), None, [])
+    at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    await meridian_store.record_ratification(rat(doc, r.id, at=at), {"payload_version": 1})
+    [row] = await query(meridian_store, "SELECT * FROM {s}.outbox WHERE document_id = %s", doc)
+    assert row["event_kind"] == "document_ratified" and row["revision_id"] == r.id
+    assert row["occurred_at"] == at and row["payload"] == {"payload_version": 1}
+    assert row["drained_at"] is None

@@ -1,7 +1,10 @@
 """Ports the application layer depends on; adapters implement them."""
 
-from collections.abc import Iterable
-from typing import Protocol
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Protocol
+from uuid import UUID
 
 from meridian.domain.registry import Source
 
@@ -33,3 +36,255 @@ class EmbedderError(RuntimeError):
     the model returns the wrong number of vectors or a vector of the wrong
     length. Callers catch this one type; nothing wider.
     """
+
+
+type Json = Any  # a JSON value as the driver hands it back: dict, list, str, number or None
+
+
+class StaleBase(ValueError):
+    """A save named a base revision that is no longer the document's latest."""
+
+
+class StaleRevision(ValueError):
+    """A ratification named a revision that is no longer the document's latest."""
+
+
+class ProposalNotLive(ValueError):
+    """The proposal acted on is not the document's live proposal."""
+
+
+class ThreadNotFound(LookupError):
+    """No thread with that id."""
+
+
+@dataclass(frozen=True)
+class NewDocument:
+    id: UUID
+    doc_type: str
+    stream: str
+    prefix: str
+    title: str
+    created_by: str
+    parent_id: UUID | None = None
+    feature_node_id: UUID | None = None
+    brief_problem: str | None = None
+    brief_proposal: str | None = None
+
+
+@dataclass(frozen=True)
+class DocumentRow:
+    """A document; `state` is the derived `document_state` view's reading (spec §3)."""
+
+    id: UUID
+    doc_type: str
+    stream: str
+    parent_id: UUID | None
+    prefix: str
+    feature_node_id: UUID | None
+    title: str
+    brief_problem: str | None
+    brief_proposal: str | None
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    state: str
+
+
+@dataclass(frozen=True)
+class NewRevision:
+    """A save. `base_seq` is the latest seq the saver saw (None: the first revision)."""
+
+    id: UUID
+    document_id: UUID
+    base_seq: int | None
+    content: Json
+    content_hash: str
+    declaration_version: int
+    saved_by: str
+
+
+@dataclass(frozen=True)
+class RevisionRow:
+    id: UUID
+    document_id: UUID
+    seq: int
+    content: Json
+    content_hash: str
+    declaration_version: int
+    saved_by: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class NewProposal:
+    id: UUID
+    document_id: UUID
+    base_revision_id: UUID | None
+    content: Json
+    authored_by: str
+    change_list: Json = None
+
+
+@dataclass(frozen=True)
+class ProposalRow:
+    id: UUID
+    document_id: UUID
+    base_revision_id: UUID | None
+    content: Json
+    change_list: Json
+    authored_by: str
+    state: str
+    state_reason: str | None
+    saved_revision_id: UUID | None
+    created_at: datetime
+    decided_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ThreadClose:
+    """Move a thread to `state` with `reason`; `decided_on` is the deciding revision."""
+
+    thread_id: UUID
+    state: str
+    reason: str | None
+    decided_on: UUID | None
+
+
+@dataclass(frozen=True)
+class NewThread:
+    id: UUID
+    document_id: UUID
+    block_id: str
+    kind: str
+    severity: str | None = None
+    class_: str | None = None
+    raised_against: str | None = None
+    raised_in_proposal: UUID | None = None
+    raised_on_revision: UUID | None = None
+    anchor_meta: Json = None
+
+
+@dataclass(frozen=True)
+class ThreadRow:
+    id: UUID
+    document_id: UUID
+    block_id: str
+    kind: str
+    severity: str | None
+    class_: str | None
+    raised_against: str | None
+    state: str
+    state_reason: str | None
+    raised_in_proposal: UUID | None
+    raised_on_revision: UUID | None
+    decided_on_revision: UUID | None
+    anchor_meta: Json
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class NewThreadMessage:
+    id: UUID
+    thread_id: UUID
+    body: str
+    author: str
+
+
+@dataclass(frozen=True)
+class ThreadMessageRow:
+    id: UUID
+    thread_id: UUID
+    body: str
+    author: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class NewRatification:
+    id: UUID
+    document_id: UUID
+    revision_id: UUID
+    content_hash: str
+    ratified_by: str
+    ratified_at: datetime
+    items_snapshot: Json
+    majors_acknowledged_by: str | None = None
+    majors_acknowledged_at: datetime | None = None
+    parent_ratification_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class RatificationRow:
+    id: UUID
+    document_id: UUID
+    revision_id: UUID
+    content_hash: str
+    ratified_by: str
+    ratified_at: datetime
+    items_snapshot: Json
+    majors_acknowledged_by: str | None
+    majors_acknowledged_at: datetime | None
+    parent_ratification_id: UUID | None
+
+
+class DocumentStore(Protocol):
+    """Documents, revisions, proposals, threads, ratifications. Each method is one
+    transaction; the composites carry spec §4-§6's same-transaction rules.
+
+    Constraint violations surface as the driver's integrity errors (human-only saves and
+    ratifications, one live proposal, the PRD brief rule): the services check first, the
+    schema is the backstop.
+    """
+
+    async def create_document(self, row: NewDocument) -> DocumentRow: ...
+
+    async def get_document(self, document_id: UUID) -> DocumentRow | None: ...
+
+    async def insert_proposal(
+        self, proposal: NewProposal, withdraw_orphans: Sequence[ThreadClose]
+    ) -> ProposalRow:
+        """Supersede any live proposal, withdraw `withdraw_orphans`, insert `proposal`."""
+        ...
+
+    async def reject_proposal(
+        self, proposal_id: UUID, reason: str, orphan_closes: Sequence[ThreadClose]
+    ) -> None:
+        """Raises `ProposalNotLive` when the proposal is not live."""
+        ...
+
+    async def live_proposal(self, document_id: UUID) -> ProposalRow | None: ...
+
+    async def save_revision(
+        self,
+        revision: NewRevision,
+        saved_proposal_id: UUID | None,
+        thread_closes: Sequence[ThreadClose],
+    ) -> RevisionRow:
+        """Raises `StaleBase` unless `revision.base_seq` is the latest seq, and
+        `ProposalNotLive` when `saved_proposal_id` is not the live proposal."""
+        ...
+
+    async def latest_revision(self, document_id: UUID) -> RevisionRow | None: ...
+
+    async def revision(self, document_id: UUID, seq: int) -> RevisionRow | None: ...
+
+    async def insert_threads(self, threads: Sequence[NewThread]) -> list[ThreadRow]: ...
+
+    async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow: ...
+
+    async def set_thread_state(
+        self, thread_id: UUID, state: str, reason: str | None, decided_on: UUID | None
+    ) -> None:
+        """Raises `ThreadNotFound`."""
+        ...
+
+    async def open_threads(self, document_id: UUID) -> list[ThreadRow]: ...
+
+    async def record_ratification(
+        self, ratification: NewRatification, outbox_payload: Json
+    ) -> RatificationRow:
+        """Inserts the ratification and its `document_ratified` outbox row (occurred_at =
+        ratified_at). Raises `StaleRevision` unless the revision is still the latest."""
+        ...
+
+    async def ratifications(self, document_id: UUID) -> list[RatificationRow]: ...

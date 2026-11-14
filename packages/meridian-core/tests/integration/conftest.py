@@ -14,6 +14,7 @@ import pytest
 from binnacle_core import Actor, Binnacle, BinnacleConfig
 from psycopg import sql
 
+from meridian.adapters.store import MeridianStore
 from meridian.application.identity import operator
 from meridian.application.ports import EmbedderError
 
@@ -61,3 +62,21 @@ async def store(embedder: FakeEmbedder) -> AsyncIterator[Binnacle]:
 @pytest.fixture
 def actor() -> Actor:
     return operator()
+
+
+@pytest.fixture
+async def meridian_store() -> AsyncIterator[MeridianStore]:
+    dsn = os.environ.get("MERIDIAN_TEST_DSN")
+    if not dsn:
+        pytest.skip("MERIDIAN_TEST_DSN is not set")
+    schema = f"authoring_{uuid4().hex[:12]}"
+    client = MeridianStore(dsn, schema_name=schema)
+    try:
+        await client.apply_migrations()
+        yield client
+    finally:
+        await client.aclose()
+        async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+            await conn.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )
