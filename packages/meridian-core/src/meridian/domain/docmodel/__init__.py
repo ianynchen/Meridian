@@ -5,6 +5,12 @@ and the generators live in `meridian.application.docmodel`. Nothing here reads
 a file.
 """
 
+from meridian.domain.docmodel.content import (
+    DocFinding,
+    DocumentContent,
+    NarrativeBlock,
+    ReviewItem,
+)
 from meridian.domain.docmodel.ids import PREFIX_PATTERN, id_regex, is_prefix, stem
 from meridian.domain.docmodel.model import (
     STREAM_TYPES,
@@ -35,6 +41,8 @@ __all__ = [
     "CreatedFrom",
     "CriterionShape",
     "Declaration",
+    "DocFinding",
+    "DocumentContent",
     "DocumentType",
     "Elsewhere",
     "Field",
@@ -44,10 +52,12 @@ __all__ = [
     "Item",
     "ItemKind",
     "Lane",
+    "NarrativeBlock",
     "Part",
     "PopulatedBy",
     "RatificationEffect",
     "Rating",
+    "ReviewItem",
     "Role",
     "Section",
     "UnknownDocumentType",

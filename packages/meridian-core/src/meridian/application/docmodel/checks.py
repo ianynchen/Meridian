@@ -1,0 +1,670 @@
+"""The single-document checks, generated from the declaration (FR-1.13).
+
+`check_document` is a function from content to findings: a malformed value is a
+finding, never an exception (the one exception is an undeclared document type,
+which is a caller bug, not document content). `describe_checks` walks the same
+declaration in the same order and states each check in one line, so what is
+checked is readable without reading this module.
+
+Checks read data, never prose (FR-1.3a): a text field is present-and-non-blank
+or it is not; nothing here inspects wording.
+"""
+
+import re
+from collections.abc import Mapping, Sequence
+
+from meridian.domain.docmodel import (
+    Declaration,
+    DocFinding,
+    DocumentContent,
+    DocumentType,
+    Field,
+    Section,
+    id_regex,
+    is_prefix,
+    stem,
+)
+
+_MENTION = re.compile(r"#[a-z0-9][a-z0-9-]*")
+
+
+def check_document(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
+    """Every finding the declaration implies for this one document, in order.
+
+    Order: document-level findings, then section by section in declaration
+    order (item by item, field by field), then uncovered targets, then the
+    review items.
+    """
+    doc_type = declaration.document_type(content.document_type)
+    return _Checker(declaration, doc_type, content).run()
+
+
+def _finding(
+    code: str, section: str | None, item: str | None, field: str | None, message: str
+) -> DocFinding:
+    return DocFinding(code=code, section=section, item=item, field=field, message=message)
+
+
+class _Checker:
+    """One run over one document. State is the labels, ids and coverage the
+    reference checks share; each code group is one method."""
+
+    def __init__(
+        self, declaration: Declaration, doc_type: DocumentType, content: DocumentContent
+    ) -> None:
+        self.declaration = declaration
+        self.doc_type = doc_type
+        self.content = content
+        self.prefix_ok = is_prefix(content.prefix)
+        self.labels = self._labels()
+        self.resolvable = {
+            section_id: {label for label in labels if not label.startswith("#")}
+            for section_id, labels in self.labels.items()
+        }
+        #: (target section, "referrer.field") -> every value that field carried.
+        self.referenced: dict[tuple[str, str], set[str]] = {}
+        self.seen_ids: set[str] = set()
+        self.findings: list[DocFinding] = []
+
+    def run(self) -> list[DocFinding]:
+        if not self.prefix_ok:
+            self.findings.append(
+                _finding(
+                    "prefix-malformed",
+                    None,
+                    None,
+                    None,
+                    f"prefix {self.content.prefix!r} is not [A-Z][A-Z0-9]{{1,7}}",
+                )
+            )
+        self._unknown_sections()
+        for section in self.doc_type.sections:
+            if section.part == "narrative":
+                self._check_narrative(section)
+            else:
+                self._check_structured(section)
+        if self.prefix_ok:
+            self._uncovered()
+        self._check_review_items()
+        return self.findings
+
+    # -- sections -----------------------------------------------------------
+
+    def _unknown_sections(self) -> None:
+        declared = {
+            part: [s.id for s in self.doc_type.sections if s.part == part]
+            for part in ("narrative", "structured")
+        }
+        for part, keys in (
+            ("narrative", self.content.narrative),
+            ("structured", self.content.structured),
+        ):
+            for key in keys:
+                if key not in declared[part]:
+                    self.findings.append(
+                        _finding(
+                            "section-unknown",
+                            key,
+                            None,
+                            None,
+                            f"no {part} section {key!r} is declared",
+                        )
+                    )
+
+    def _check_narrative(self, section: Section) -> None:
+        blocks = self.content.narrative.get(section.id, ())
+        if section.required and not any(block.markdown.strip() for block in blocks):
+            self.findings.append(
+                _finding("section-missing", section.id, None, None, "required section is empty")
+            )
+
+    def _check_structured(self, section: Section) -> None:
+        items = self.content.structured.get(section.id, ())
+        if section.required and not items:
+            self.findings.append(
+                _finding("section-missing", section.id, None, None, "required section has no items")
+            )
+            return
+        if section.holds == "record" and items and len(items) != 1:
+            self.findings.append(
+                _finding(
+                    "record-count",
+                    section.id,
+                    None,
+                    None,
+                    f"holds exactly one item, not {len(items)}",
+                )
+            )
+        for index, item in enumerate(items, start=1):
+            label = self.labels[section.id][index - 1]
+            if not isinstance(item, Mapping):
+                self.findings.append(
+                    _finding(
+                        "item-malformed", section.id, f"#{index}", None, "an item is a mapping"
+                    )
+                )
+                continue
+            self._check_id(section, item, index)
+            self._check_unknown_keys(section, item, label)
+            assert section.item is not None  # structured sections carry an item (model rule)
+            for field in section.item.fields:
+                self._check_field(section, item, label, field)
+
+    # -- items and fields ---------------------------------------------------
+
+    def _check_id(self, section: Section, item: Mapping[object, object], index: int) -> None:
+        assert section.item is not None
+        pattern = section.item.id_pattern
+        if pattern is None or not self.prefix_ok:
+            return
+        value = item.get("id")
+        if value is None:
+            self.findings.append(
+                _finding(
+                    "id-missing",
+                    section.id,
+                    f"#{index}",
+                    "id",
+                    f"every item carries an id like {pattern}",
+                )
+            )
+            return
+        if not isinstance(value, str) or not id_regex(pattern, self.content.prefix).fullmatch(
+            value
+        ):
+            self.findings.append(
+                _finding(
+                    "id-malformed",
+                    section.id,
+                    f"#{index}",
+                    "id",
+                    f"{value!r} does not match {pattern}",
+                )
+            )
+            return
+        if value in self.seen_ids:
+            self.findings.append(
+                _finding("id-duplicate", section.id, value, "id", f"{value} appears twice")
+            )
+        self.seen_ids.add(value)
+
+    def _check_unknown_keys(
+        self, section: Section, item: Mapping[object, object], label: str
+    ) -> None:
+        assert section.item is not None
+        allowed = {field.name for field in section.item.fields} | {"block_id"}
+        if section.item.id_pattern is not None:
+            allowed.add("id")
+        for key in item:
+            if key not in allowed:
+                self.findings.append(
+                    _finding(
+                        "field-unknown",
+                        section.id,
+                        label,
+                        str(key),
+                        f"no field {key!r} is declared",
+                    )
+                )
+
+    def _check_field(
+        self, section: Section, item: Mapping[object, object], label: str, field: Field
+    ) -> None:
+        value = item.get(field.name)
+        if value is None:
+            if field.required:
+                self.findings.append(
+                    _finding(
+                        "field-missing", section.id, label, field.name, "required field is absent"
+                    )
+                )
+            return
+        if field.type == "shape":
+            if not isinstance(value, Mapping):
+                self.findings.append(
+                    _finding(
+                        "field-type", section.id, label, field.name, "a shape field is a mapping"
+                    )
+                )
+                return
+            self._check_shape(section, label, field, value)
+            return
+        if field.many:
+            if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+                self.findings.append(
+                    _finding("field-type", section.id, label, field.name, "a list field is a list")
+                )
+                return
+            if not value:
+                if field.required:
+                    self.findings.append(
+                        _finding(
+                            "field-missing", section.id, label, field.name, "required list is empty"
+                        )
+                    )
+                return
+            if any(not isinstance(entry, str) for entry in value):
+                self.findings.append(
+                    _finding("field-type", section.id, label, field.name, "every entry is a string")
+                )
+                return
+            values = [entry for entry in value if isinstance(entry, str)]
+        else:
+            if not isinstance(value, str):
+                self.findings.append(
+                    _finding("field-type", section.id, label, field.name, "the value is a string")
+                )
+                return
+            if not value.strip():
+                if field.required:
+                    self.findings.append(
+                        _finding(
+                            "field-missing",
+                            section.id,
+                            label,
+                            field.name,
+                            "required field is blank",
+                        )
+                    )
+                return
+            values = [value]
+        if field.type == "tag":
+            for entry in values:
+                if entry not in field.values:
+                    allowed = ", ".join(field.values)
+                    self.findings.append(
+                        _finding(
+                            "tag-invalid",
+                            section.id,
+                            label,
+                            field.name,
+                            f"{entry!r} is not one of {allowed}",
+                        )
+                    )
+        elif field.type == "mention":
+            for entry in values:
+                if not _MENTION.fullmatch(entry):
+                    self.findings.append(
+                        _finding(
+                            "mention-malformed",
+                            section.id,
+                            label,
+                            field.name,
+                            f"{entry!r} is not a #mention",
+                        )
+                    )
+        elif field.type == "ref" and self.prefix_ok:
+            self._check_ref(section, item, label, field, values)
+
+    def _check_shape(
+        self, section: Section, label: str, field: Field, value: Mapping[object, object]
+    ) -> None:
+        shapes = {shape.id: shape for shape in self.declaration.criterion_shapes}
+        name = value.get("shape")
+        if not isinstance(name, str) or name not in shapes:
+            declared = ", ".join(shapes)
+            self.findings.append(
+                _finding(
+                    "shape-unknown",
+                    section.id,
+                    label,
+                    field.name,
+                    f"'shape' names one of {declared}",
+                )
+            )
+            return
+        for shape_field in shapes[name].fields:
+            entry = value.get(shape_field)
+            if not isinstance(entry, str) or not entry.strip():
+                self.findings.append(
+                    _finding(
+                        "shape-field-missing",
+                        section.id,
+                        label,
+                        shape_field,
+                        f"the {name} shape carries {shape_field}",
+                    )
+                )
+
+    # -- references ---------------------------------------------------------
+
+    def _check_ref(
+        self,
+        section: Section,
+        item: Mapping[object, object],
+        label: str,
+        field: Field,
+        values: list[str],
+    ) -> None:
+        assert field.to is not None  # the model validated refs carry a target
+        assert section.item is not None
+        own_id = item.get("id")
+        if "." in field.to:
+            parent_id, _, target_id = field.to.partition(".")
+            target_section = self.declaration.document_type(parent_id).section(target_id)
+            assert target_section.item is not None and target_section.item.id_pattern is not None
+            pattern = id_regex(target_section.item.id_pattern, None)
+            for value in values:
+                if value == own_id:
+                    self.findings.append(
+                        _finding(
+                            "ref-self",
+                            section.id,
+                            label,
+                            field.name,
+                            "an item does not reference itself",
+                        )
+                    )
+                elif not pattern.fullmatch(value):
+                    self.findings.append(
+                        _finding(
+                            "ref-malformed",
+                            section.id,
+                            label,
+                            field.name,
+                            f"{value!r} does not look like an id from the parent's {target_id}",
+                        )
+                    )
+        else:
+            target_id = field.to
+            resolvable = self.resolvable.get(target_id, set())
+            for value in values:
+                if value == own_id:
+                    self.findings.append(
+                        _finding(
+                            "ref-self",
+                            section.id,
+                            label,
+                            field.name,
+                            "an item does not reference itself",
+                        )
+                    )
+                elif value not in resolvable:
+                    self.findings.append(
+                        _finding(
+                            "ref-unresolved",
+                            section.id,
+                            label,
+                            field.name,
+                            f"{value!r} names no item in {target_id}",
+                        )
+                    )
+            self._check_stem(section, label, field, values, resolvable)
+            if field.covers:
+                key = (target_id, f"{section.id}.{field.name}")
+                self.referenced.setdefault(key, set()).update(values)
+        if field.many:
+            if len(set(values)) != len(values):
+                self.findings.append(
+                    _finding(
+                        "ref-duplicate",
+                        section.id,
+                        label,
+                        field.name,
+                        "a reference list repeats no id",
+                    )
+                )
+            for sibling in section.item.fields:
+                if (
+                    sibling is field
+                    or sibling.type != "ref"
+                    or sibling.many
+                    or sibling.to != field.to
+                ):
+                    continue
+                sibling_value = item.get(sibling.name)
+                if isinstance(sibling_value, str) and sibling_value in values:
+                    self.findings.append(
+                        _finding(
+                            "ref-overlap",
+                            section.id,
+                            label,
+                            field.name,
+                            f"{field.name} never contains {sibling.name}",
+                        )
+                    )
+
+    def _check_stem(
+        self,
+        section: Section,
+        label: str,
+        field: Field,
+        values: list[str],
+        resolvable: set[str],
+    ) -> None:
+        """R5: a dotted id is numbered under the item its single ref names."""
+        assert section.item is not None
+        dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
+        if field.many or not dotted or label.startswith("#"):
+            return
+        value = values[0]
+        if value in resolvable and stem(label) != stem(value):
+            self.findings.append(
+                _finding(
+                    "ref-stem-mismatch",
+                    section.id,
+                    label,
+                    field.name,
+                    f"{label} is numbered under {stem(label)} but references {value}",
+                )
+            )
+
+    def _uncovered(self) -> None:
+        for target in self.doc_type.sections:
+            for referrer in self.doc_type.sections:
+                if referrer.item is None:
+                    continue
+                for field in referrer.item.fields:
+                    if field.type != "ref" or not field.covers or field.to != target.id:
+                        continue
+                    key = (target.id, f"{referrer.id}.{field.name}")
+                    referenced = self.referenced.get(key, set())
+                    for item_id in self.labels.get(target.id, []):
+                        if not item_id.startswith("#") and item_id not in referenced:
+                            self.findings.append(
+                                _finding(
+                                    "ref-uncovered",
+                                    target.id,
+                                    item_id,
+                                    None,
+                                    f"no {referrer.id}.{field.name} names {item_id}",
+                                )
+                            )
+
+    # -- review items -------------------------------------------------------
+
+    def _check_review_items(self) -> None:
+        kinds = {kind.id for kind in self.declaration.item_kinds}
+        ratings = {rating.id for rating in self.declaration.ratings}
+        sections = {section.id: section for section in self.doc_type.sections}
+        for review in self.content.review_items:
+            if review.kind not in kinds:
+                declared = ", ".join(sorted(kinds))
+                self.findings.append(
+                    _finding(
+                        "review-kind-unknown",
+                        review.section,
+                        review.item,
+                        "kind",
+                        f"{review.kind!r} is not one of {declared}",
+                    )
+                )
+            rating_known = review.rating in ratings
+            if not rating_known:
+                declared = ", ".join(sorted(ratings))
+                self.findings.append(
+                    _finding(
+                        "review-rating-unknown",
+                        review.section,
+                        review.item,
+                        "rating",
+                        f"{review.rating!r} is not one of {declared}",
+                    )
+                )
+            anchored = self._anchor(sections, review.section, review.item)
+            if anchored is _UNRESOLVED:
+                self.findings.append(
+                    _finding(
+                        "review-anchor-unresolved",
+                        review.section,
+                        review.item,
+                        None,
+                        "a review item anchors to a declared section and item",
+                    )
+                )
+                continue
+            if not rating_known or not isinstance(anchored, Mapping):
+                continue
+            for rule in self.declaration.forced_ratings:
+                if (
+                    rule.document_type == self.doc_type.id
+                    and rule.kind == review.kind
+                    and rule.section == review.section
+                    and anchored.get(rule.field) == rule.equals
+                    and review.rating != rule.rating
+                ):
+                    self.findings.append(
+                        _finding(
+                            "rating-forced",
+                            review.section,
+                            review.item,
+                            "rating",
+                            f"a {rule.kind} whose {rule.field} is {rule.equals} is rated {rule.rating}",
+                        )
+                    )
+
+    def _anchor(
+        self, sections: Mapping[str, Section], section_id: str, item_ref: str | None
+    ) -> object:
+        """The anchored structured item, `None` for a section anchor, or `_UNRESOLVED`."""
+        section = sections.get(section_id)
+        if section is None:
+            return _UNRESOLVED
+        if item_ref is None:
+            return None
+        if section.part != "structured":
+            return _UNRESOLVED
+        items = self.content.structured.get(section_id, ())
+        labels = self.labels.get(section_id, [])
+        if item_ref.startswith("#"):
+            try:
+                index = int(item_ref[1:])
+            except ValueError:
+                return _UNRESOLVED
+            if 1 <= index <= len(items):
+                return items[index - 1]
+            return _UNRESOLVED
+        if item_ref in labels:
+            return items[labels.index(item_ref)]
+        return _UNRESOLVED
+
+    # -- shared state -------------------------------------------------------
+
+    def _labels(self) -> dict[str, list[str]]:
+        """Per structured section, each item's label: its well-formed id, else `#<index>`."""
+        out: dict[str, list[str]] = {}
+        for section in self.doc_type.sections:
+            if section.part != "structured":
+                continue
+            assert section.item is not None
+            pattern = section.item.id_pattern
+            regex = (
+                id_regex(pattern, self.content.prefix)
+                if pattern is not None and self.prefix_ok
+                else None
+            )
+            labels = []
+            for index, item in enumerate(self.content.structured.get(section.id, ()), start=1):
+                item_id = item.get("id") if isinstance(item, Mapping) else None
+                if regex is not None and isinstance(item_id, str) and regex.fullmatch(item_id):
+                    labels.append(item_id)
+                else:
+                    labels.append(f"#{index}")
+            out[section.id] = labels
+        return out
+
+
+#: Sentinel: an anchor that names nothing (distinct from a section-level anchor).
+_UNRESOLVED = object()
+
+
+def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
+    """One line per check `check_document` would run for this type, in order."""
+    doc_type = declaration.document_type(type_id)
+    lines: list[str] = []
+    for section in doc_type.sections:
+        if section.required:
+            lines.append(f"{section.id}: required section")
+        if section.item is None:
+            continue
+        if section.holds == "record":
+            lines.append(f"{section.id}: exactly one item")
+        if section.item.id_pattern is not None:
+            lines.append(f"{section.id}: every item has an id like {section.item.id_pattern}")
+        for field in section.item.fields:
+            lines.extend(_field_lines(declaration, doc_type, section, field))
+    for target in doc_type.sections:
+        for referrer in doc_type.sections:
+            if referrer.item is None:
+                continue
+            for field in referrer.item.fields:
+                if field.type == "ref" and field.covers and field.to == target.id:
+                    lines.append(
+                        f"{target.id}: every item is named by a {referrer.id}.{field.name}"
+                    )
+    kinds = ", ".join(kind.id for kind in declaration.item_kinds)
+    ratings = ", ".join(rating.id for rating in declaration.ratings)
+    lines.append(f"review items: kind is one of {kinds}")
+    lines.append(f"review items: rating is one of {ratings}")
+    lines.append("review items: anchor to a declared section and item")
+    for rule in declaration.forced_ratings:
+        if rule.document_type == doc_type.id:
+            lines.append(
+                f"review items: a {rule.kind} in {rule.section} whose {rule.field} is "
+                f"{rule.equals} is rated {rule.rating}"
+            )
+    return lines
+
+
+def _field_lines(
+    declaration: Declaration, doc_type: DocumentType, section: Section, field: Field
+) -> list[str]:
+    assert section.item is not None
+    lines = []
+    if field.required:
+        lines.append(f"{section.id}: {field.name} is required")
+    if field.type == "tag":
+        lines.append(f"{section.id}: {field.name} is one of {', '.join(field.values)}")
+    elif field.type == "mention":
+        lines.append(f"{section.id}: {field.name} is a #mention")
+    elif field.type == "shape":
+        shapes = ", ".join(shape.id for shape in declaration.criterion_shapes)
+        lines.append(
+            f"{section.id}: {field.name} names a shape ({shapes}) and carries that shape's fields"
+        )
+    elif field.type == "ref":
+        assert field.to is not None
+        if "." in field.to:
+            _, _, target = field.to.partition(".")
+            lines.append(f"{section.id}: {field.name} names an item in the parent's {target}")
+        else:
+            lines.append(f"{section.id}: {field.name} names an item in {field.to}")
+            dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
+            if dotted and not field.many:
+                lines.append(f"{section.id}: {field.name} shares the stem of the item's own id")
+        if field.many:
+            siblings = [
+                sibling.name
+                for sibling in section.item.fields
+                if sibling is not field
+                and sibling.type == "ref"
+                and not sibling.many
+                and sibling.to == field.to
+            ]
+            if siblings:
+                lines.append(
+                    f"{section.id}: {field.name} repeats no id and never names {', '.join(siblings)}"
+                )
+            else:
+                lines.append(f"{section.id}: {field.name} repeats no id")
+    return lines

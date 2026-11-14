@@ -10,7 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from meridian.application.docmodel import DeclarationError, available_versions, load_declaration
+from meridian.application.docmodel import (
+    DeclarationError,
+    available_versions,
+    check_document,
+    load_declaration,
+)
+from meridian.domain.docmodel import DocumentContent, ReviewItem
 
 REQUIREMENTS = Path(__file__).parents[4] / "docs" / "REQUIREMENTS.md"
 
@@ -126,3 +132,106 @@ def test_every_ac_belongs_to_a_requirement_and_every_requirement_is_covered() ->
 def test_an_absent_version_is_an_error() -> None:
     with pytest.raises(DeclarationError, match="version 9: not found; available: 1"):
         load_declaration(9)
+
+
+def _minimal_prd(**overrides: object) -> DocumentContent:
+    content: dict[str, object] = {
+        "document_type": "prd",
+        "prefix": "AB",
+        "narrative": {
+            "business-problem": ({"markdown": "Writing documents by hand drifts."},),
+            "product-description": ({"markdown": "A portal that drafts and checks them."},),
+        },
+        "structured": {
+            "personas": [{"name": "Operator", "description": "Directs the pipeline."}],
+            "goals": [
+                {
+                    "id": "GOAL-AB-001",
+                    "outcome": "Documents stay consistent.",
+                    "success_metric": "No contradiction survives a gate.",
+                }
+            ],
+        },
+    }
+    content.update(overrides)
+    return DocumentContent(**content)  # type: ignore[arg-type]
+
+
+def _minimal_frd(**overrides: object) -> DocumentContent:
+    content: dict[str, object] = {
+        "document_type": "frd",
+        "prefix": "AB",
+        "narrative": {"feature-summary": ({"markdown": "Drafting a PRD from a brief."},)},
+        "structured": {
+            "goals-claimed": [{"goal": "GOAL-XY-001"}],
+            "parent-prd-link": [{"prd": "the parent PRD", "feature_node": "node-1"}],
+            "functional-requirements": [{"id": "REQ-AB-001", "statement": "Drafts from a brief."}],
+            "acceptance-criteria": [
+                {
+                    "id": "AC-AB-001.1",
+                    "requirement": "REQ-AB-001",
+                    "criterion": {
+                        "shape": "behavioural",
+                        "given": "a brief",
+                        "when": "a draft is requested",
+                        "then": "a complete draft returns",
+                    },
+                }
+            ],
+        },
+    }
+    content.update(overrides)
+    return DocumentContent(**content)  # type: ignore[arg-type]
+
+
+def test_v1_accepts_a_minimal_prd_and_frd() -> None:
+    d = load_declaration()
+    assert check_document(d, _minimal_prd()) == []
+    assert check_document(d, _minimal_frd()) == []
+
+
+def test_v1_an_uncovered_requirement_is_a_finding() -> None:
+    d = load_declaration()
+    requirements = [
+        {"id": "REQ-AB-001", "statement": "Drafts from a brief."},
+        {"id": "REQ-AB-002", "statement": "Checks the draft."},
+    ]
+    findings = check_document(
+        d,
+        _minimal_frd(
+            structured={
+                **dict(_minimal_frd().structured),
+                "functional-requirements": requirements,
+            }
+        ),
+    )
+    assert ("ref-uncovered", "functional-requirements", "REQ-AB-002", None) in [
+        (f.code, f.section, f.item, f.field) for f in findings
+    ]
+
+
+def test_v1_forces_blocking_on_an_arch_determining_question() -> None:
+    d = load_declaration()
+    content = _minimal_prd(
+        review_items=(
+            ReviewItem(
+                kind="question",
+                rating="advisory",
+                section="open-questions",
+                item="#1",
+                note="single operator or a team?",
+            ),
+        )
+    )
+    content = content.model_copy(
+        update={
+            "structured": {
+                **dict(content.structured),
+                "open-questions": (
+                    {"question": "One operator or a team?", "class": "ARCH-DETERMINING"},
+                ),
+            }
+        }
+    )
+    codes = [f.code for f in check_document(d, content)]
+    assert codes == ["rating-forced"]
