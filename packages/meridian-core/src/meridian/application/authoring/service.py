@@ -17,6 +17,7 @@ from meridian.application.ports import (
     NewDocument,
     NewProposal,
     NewThread,
+    NewThreadMessage,
     ProposalNotLive,
     ProposalRow,
     RevisionRow,
@@ -168,7 +169,7 @@ class AuthoringService:
             ),
             orphans,
         )
-        await self._store.insert_threads(
+        threads = await self._store.insert_threads(
             [
                 NewThread(
                     id=uuid4(),
@@ -181,6 +182,12 @@ class AuthoringService:
                 for item, block_id in anchors
             ]
         )
+        for thread, (item, _) in zip(threads, anchors, strict=True):
+            await self._store.add_message(
+                NewThreadMessage(
+                    id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
+                )
+            )
         return proposal
 
     async def _orphans(

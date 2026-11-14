@@ -100,6 +100,11 @@ async def test_first_draft_is_a_live_proposal_with_threads_and_no_review_items(
     assert threads[goal_block].severity == "major"
     assert threads[goal_block].kind == "recommendation"
     assert threads[goal_block].raised_on_proposal == row.id
+    bodies = await query(
+        meridian_store, "SELECT body, author FROM {s}.thread_message WHERE thread_id = %s",
+        threads[goal_block].id,
+    )  # fmt: skip
+    assert bodies == [{"body": "Is zero realistic?", "author": "agent:prd-assistant"}]
     assert threads[content.section_headers["goals"]].kind == "assumption"
     assert (await meridian_store.live_proposal(doc_id)).id == row.id  # type: ignore[union-attr]
 
