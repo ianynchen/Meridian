@@ -393,6 +393,17 @@ class MeridianStore:
             )
             return [ThreadRow(**r) for r in await cur.fetchall()]
 
+    async def threads(self, document_id: UUID) -> list[ThreadRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_THREAD} FROM {{s}}.thread"
+                    " WHERE document_id = %s ORDER BY created_at, id"
+                ),
+                (document_id,),
+            )
+            return [ThreadRow(**r) for r in await cur.fetchall()]
+
     async def get_thread(self, thread_id: UUID) -> ThreadRow | None:
         async with self._tx() as conn:
             cur = await conn.execute(

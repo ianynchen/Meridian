@@ -5,25 +5,32 @@ it stores, so a refused submission leaves nothing behind (FR-1.15).
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
+from meridian.application.authoring.render import render_markdown
 from meridian.application.docmodel import check_document
 from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
     DocumentStore,
+    LiveProposal,
     NewDocument,
     NewProposal,
+    NewRatification,
     NewRevision,
     NewThread,
     NewThreadMessage,
     ProposalNotLive,
     ProposalRow,
+    RatificationRow,
     RevisionRow,
     StaleBase,
+    StaleRevision,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -37,6 +44,7 @@ from meridian.domain.authoring import (
     StoredContent,
     apply_changes,
     build_first_draft,
+    canonical_form,
     content_hash,
     diff,
 )
@@ -53,6 +61,25 @@ class ChecksFailed(Exception):
     def __init__(self, findings: list[DocFinding]) -> None:
         super().__init__(f"{len(findings)} finding(s): " + "; ".join(f.code for f in findings))
         self.findings = findings
+
+
+class RatificationRefused(Exception):
+    """The ratification gate refused; nothing was recorded. `reason` says why."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class DocumentView:
+    """A document and what is pending on it (spec §7): the row (with derived state), the
+    latest revision, the live proposal, and the open threads."""
+
+    document: DocumentRow
+    latest_revision: RevisionRow | None
+    live_proposal: ProposalRow | None
+    open_threads: tuple[ThreadRow, ...]
 
 
 class BlockEdit(BaseModel):
@@ -226,6 +253,129 @@ class AuthoringService:
             ),
             live.id if live is not None else None,
             closes,
+        )
+
+    async def ratify(
+        self,
+        document_id: UUID,
+        *,
+        revision_seq: int,
+        acknowledge_majors: bool,
+        actor: Actor,
+        parent_ratification_id: UUID | None = None,
+    ) -> RatificationRow:
+        """Ratify the latest revision (spec §6; human-only).
+
+        The gate, in order: no live proposal; `revision_seq` is the latest revision; no open
+        blocking item (deferred ones are out); open majors need `acknowledge_majors`, which
+        is recorded once for all of them -- they stay open (FR-1.6). The row snapshots every
+        thread (open and closed) and attests the stored hash by recomputing it. The outbox
+        payload is written in the same transaction by the store, which re-checks the
+        proposal and the revision against a race. Raises `RatificationRefused`,
+        `ValueError` (agent actor), `DocumentNotFound`.
+
+        `parent_ratification_id` is stored as given; checking it against the document's
+        parent is deferred to piece 6.
+        """
+        _require_human(actor, "ratify")
+        doc = await self._document(document_id)
+        if await self._store.live_proposal(document_id) is not None:
+            raise RatificationRefused("a proposal is live; save or reject it first")
+        latest = await self._store.latest_revision(document_id)
+        if latest is None or latest.seq != revision_seq:
+            raise RatificationRefused(
+                f"revision {revision_seq} is stale; the latest is "
+                f"{latest.seq if latest is not None else 'absent'}"
+            )
+        open_items = await self._store.open_threads(document_id)
+        blocking = [t for t in open_items if t.severity == "blocking"]
+        if blocking:
+            raise RatificationRefused(f"open blocking items: {_describe(blocking)}")
+        majors = [t for t in open_items if t.severity == "major"]
+        if majors and not acknowledge_majors:
+            raise RatificationRefused(f"open major items need acknowledgement: {_describe(majors)}")
+        rules = self._declaration.normalization
+        stored = StoredContent.model_validate(latest.content)
+        digest = content_hash(stored, rules)
+        if digest != latest.content_hash:
+            raise RatificationRefused(
+                f"revision {latest.seq} does not match its stored hash; refusing to attest it"
+            )
+        now = datetime.now(UTC)
+        snapshot = [
+            {
+                "id": str(t.id),
+                "kind": t.kind,
+                "severity": t.severity,
+                "state": t.state,
+                "block_id": t.block_id,
+            }
+            for t in await self._store.threads(document_id)
+        ]
+        outbox = {
+            "payload_version": 1,
+            "markdown": render_markdown(self._declaration, doc.title, stored, layer="normalized"),
+            "content": canonical_form(stored, rules),
+            "content_hash": digest,
+            "declaration_version": latest.declaration_version,
+        }
+        try:
+            return await self._store.record_ratification(
+                NewRatification(
+                    id=uuid4(),
+                    document_id=document_id,
+                    revision_id=latest.id,
+                    content_hash=digest,
+                    ratified_by=actor.as_str(),
+                    ratified_at=now,
+                    items_snapshot=snapshot,
+                    majors_acknowledged_by=actor.as_str() if majors else None,
+                    majors_acknowledged_at=now if majors else None,
+                    parent_ratification_id=parent_ratification_id,
+                ),
+                outbox,
+            )
+        except LiveProposal as exc:
+            raise RatificationRefused("a proposal is live; save or reject it first") from exc
+        except StaleRevision as exc:
+            raise RatificationRefused(f"revision {revision_seq} is stale: {exc}") from exc
+
+    async def document_view(self, document_id: UUID) -> DocumentView:
+        """The document with its derived state, latest revision, live proposal and open
+        threads. Raises `DocumentNotFound`."""
+        return DocumentView(
+            document=await self._document(document_id),
+            latest_revision=await self._store.latest_revision(document_id),
+            live_proposal=await self._store.live_proposal(document_id),
+            open_threads=tuple(await self._store.open_threads(document_id)),
+        )
+
+    async def diff_view(
+        self, document_id: UUID, *, against_seq: int | None = None
+    ) -> tuple[BlockChange, ...]:
+        """With `against_seq`: the latest revision against that one. Without: the live
+        proposal against the latest revision. Raises `ValueError` when neither is
+        available (no live proposal and no `against_seq`, or no such revision) and
+        `DocumentNotFound`."""
+        await self._document(document_id)
+        rules = self._declaration.normalization
+        latest = await self._store.latest_revision(document_id)
+        if against_seq is not None:
+            old = await self._store.revision(document_id, against_seq)
+            if old is None or latest is None:
+                raise ValueError(f"revision {against_seq} does not exist")
+            return diff(
+                StoredContent.model_validate(old.content),
+                StoredContent.model_validate(latest.content),
+                rules=rules,
+            )
+        live = await self._store.live_proposal(document_id)
+        if live is None:
+            raise ValueError("no live proposal to diff; name a revision with against_seq")
+        return diff(
+            StoredContent.model_validate(latest.content) if latest is not None else None,
+            StoredContent.model_validate(live.content),
+            rules=rules,
         )
 
     async def _save_closes(
@@ -425,6 +575,10 @@ class AuthoringService:
             for thread in await self._store.open_threads(document_id)
             if thread.block_id in only_live
         ]
+
+
+def _describe(threads: Sequence[ThreadRow]) -> str:
+    return ", ".join(f"{t.kind} on block {t.block_id} ({t.id})" for t in threads)
 
 
 def _require_human(actor: Actor, act: str) -> None:

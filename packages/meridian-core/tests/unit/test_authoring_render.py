@@ -1,0 +1,120 @@
+"""The one markdown assembly (document-storage §2) over the synthetic declaration."""
+
+from docmodel_fixtures import SYNTHETIC
+
+from meridian.application.authoring.render import render_markdown
+from meridian.application.docmodel import parse_declaration
+from meridian.domain.authoring import StoredContent, normalize_markdown
+from meridian.domain.docmodel.content import NarrativeBlock
+
+D = parse_declaration(SYNTHETIC)
+
+
+def block(block_id: str, markdown: str) -> NarrativeBlock:
+    return NarrativeBlock(
+        block_id=block_id,
+        markdown=markdown,
+        text=normalize_markdown(markdown, D.normalization),
+        authored_by="agent:x",
+    )
+
+
+def saga() -> StoredContent:
+    return StoredContent(
+        document_type="saga",
+        prefix="AB",
+        document_header="h-doc",
+        section_headers={
+            "preface": "h-pre",
+            "heroes": "h-her",
+            "deeds": "h-dee",
+            "fellowships": "h-fel",
+            "riddles": "h-rid",
+        },
+        narrative={"preface": (block("p1", "Why **told**."), block("p2", "Because."))},
+        structured={
+            "heroes": (
+                {
+                    "block_id": "i1",
+                    "authored_by": "agent:x",
+                    "id": "HERO-AB-001",
+                    "name": "**Ash**",
+                    "epithets": ["the Old", "the *Grey*"],
+                },
+                {"block_id": "i2", "authored_by": "agent:x", "id": "HERO-AB-002", "name": "Birch"},
+            ),
+            "deeds": (
+                {
+                    "block_id": "i3",
+                    "authored_by": "agent:x",
+                    "id": "DEED-AB-001.1",
+                    "hero": "HERO-AB-001",
+                    "proof": {"shape": "ritual", "omen": "a comet", "rite": "a **vigil**"},
+                },
+            ),
+        },
+    )
+
+
+AUTHORED = """\
+<!-- mdid:h-doc -->
+# Tale
+
+<!-- mdid:h-pre -->
+## Preface
+
+<!-- mdid:p1 -->
+Why **told**.
+
+<!-- mdid:p2 -->
+Because.
+
+<!-- mdid:h-her -->
+## Heroes
+
+<!-- mdid:i1 -->
+- id: HERO-AB-001; name: **Ash**; epithets: the Old, the *Grey*
+
+<!-- mdid:i2 -->
+- id: HERO-AB-002; name: Birch
+
+<!-- mdid:h-dee -->
+## Deeds
+
+<!-- mdid:i3 -->
+- id: DEED-AB-001.1; hero: HERO-AB-001; proof: ritual: omen=a comet, rite=a **vigil**
+
+<!-- mdid:h-fel -->
+## Fellowships
+
+<!-- mdid:h-rid -->
+## Riddles
+"""
+
+
+def test_authored_layer_is_the_full_expected_markdown() -> None:
+    assert render_markdown(D, "Tale", saga()) == AUTHORED
+
+
+def test_normalized_layer_drops_the_authored_emphasis() -> None:
+    out = render_markdown(D, "Tale", saga(), layer="normalized")
+    assert "Why told." in out
+    assert "name: Ash;" in out
+    assert "epithets: the Old, the *Grey*" in out  # only `strong` is declared strippable
+    assert "rite=a vigil" in out
+    assert "**" not in out
+    # same structure, only text differs
+    assert out.count("<!-- mdid:") == AUTHORED.count("<!-- mdid:")
+
+
+def test_every_header_and_block_carries_a_marker() -> None:
+    stored = saga()
+    out = render_markdown(D, "Tale", stored)
+    for block_id in stored.block_ids():
+        assert f"<!-- mdid:{block_id} -->" in out
+
+
+def test_ends_with_one_newline_and_is_deterministic() -> None:
+    out = render_markdown(D, "Tale", saga())
+    assert out.endswith("\n") and not out.endswith("\n\n")
+    assert out == render_markdown(D, "Tale", saga())

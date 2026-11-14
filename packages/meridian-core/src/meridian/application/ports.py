@@ -297,6 +297,10 @@ class DocumentStore(Protocol):
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]: ...
 
+    async def threads(self, document_id: UUID) -> list[ThreadRow]:
+        """Every thread of the document, open or closed, oldest first."""
+        ...
+
     async def get_thread(self, thread_id: UUID) -> ThreadRow | None: ...
 
     async def record_ratification(
