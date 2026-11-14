@@ -8,6 +8,7 @@ rule lives in the declaration or it does not exist.
 """
 
 from meridian.application.docmodel.checks import check_document, describe_checks
+from meridian.application.docmodel.instructions import format_instructions
 from meridian.application.docmodel.loader import (
     DeclarationError,
     available_versions,
