@@ -369,9 +369,9 @@ class MeridianStore:
         cur = await conn.execute(
             self._q(
                 "UPDATE {s}.thread SET state = %s, state_reason = %s, decided_on_revision = %s"
-                " WHERE id = %s AND state = 'open'"
+                " WHERE id = %s AND (state = 'open' OR %s = 'open')"
             ),
-            (close.state, close.reason, close.decided_on, close.thread_id),
+            (close.state, close.reason, close.decided_on, close.thread_id, close.state),
         )
         if cur.rowcount == 0:
             cur = await conn.execute(
@@ -379,6 +379,7 @@ class MeridianStore:
             )
             if await cur.fetchone() is None:
                 raise ThreadNotFound(str(close.thread_id))
+            # a closed thread is only ever reopened (a deferred item is reopenable, spec §5)
             raise ValueError(f"thread {close.thread_id} is not open")
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]:
