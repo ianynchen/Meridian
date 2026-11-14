@@ -1,7 +1,8 @@
 # Component: document-model declaration (DEC-0008 step 2, FR-1.16)
 
-**Status: accepted (2026-11-13).** The design for the one declaration of the
-document model, for the PRD and the FRD, and for what is generated from it.
+**Status: accepted (2026-11-13; amended 2026-11-14 after the owner's
+adversarial review).** The design for the one declaration of the document
+model, for the PRD and the FRD, and for what is generated from it.
 
 It composes rules that already exist — FR-1.3/1.3a/1.3b (the structured part,
 checks over data, criterion shapes), FR-1.9–1.13 (templates and lints), FR-1.15
@@ -27,10 +28,18 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
   by pull request, like a decision record; there is no database copy and no
   browser editing.
 - **The types** that describe a loaded declaration live in
-  `meridian.domain.docmodel`: plain validated data, no I/O.
+  `meridian.domain.docmodel`: frozen, strict pydantic models (the fleet's house
+  model choice, ARCHITECTURE §6), no I/O. Declaring the schema twice — once in
+  pydantic, once in a hand-written dictionary walker — would be the one-rule-
+  two-homes defect FR-1.16 exists to remove, so the loader validates through
+  the models and translates `ValidationError` into its own error type.
 - **The loader and the generators** live in `meridian.application.docmodel`.
   The loader uses the existing `strict_yaml` loader, so a repeated key is an
   error here as it is for decision records.
+- **The workspace**: `meridian-core` (with the store and integrations adapter
+  modules folded in) lives under `packages/`; the runnable entry points
+  (`meridian-api`, `meridian-cli`, `meridian-web`) live under `apps/`
+  (ARCHITECTURE §6, reorganised 2026-11-14).
 - **Surface**: one operational command, `meridian docmodel show`, which prints
   a generated artifact for a document type (`--template`, `--checks`,
   `--schema`, `--instructions`). It exists so the owner can read what the
@@ -61,13 +70,24 @@ Each section declares:
   structured sections;
 - `role`: `context`, `material`, `input` or `gate` (FR-1.10's Role column);
 - `required`: whether the section must be present and non-empty;
+- `populated_by`: `agent` (the default) or `system`. A `system` section is
+  rendered in the template and validated by the checks, but is never asked of
+  the drafting agent: it is excluded from the output schema and the format
+  instructions, because Meridian fills it from what it already knows (the
+  Parent PRD link duplicates the `document.parent_id` and
+  `document.feature_node_id` columns, and an agent asked to write it could
+  only invent or contradict them);
 - `guidance`: one or two sentences on what goes in it. This text has one home.
   The template and the agent instructions both print it;
 - for a structured section, `holds` (`list`, `table`, or `record` for exactly
   one item) and the **item**: its fields, which fields are required, and its id
   pattern if items carry ids. A field is `text`, an enumerated tag, a reference
   to another item (in the same document or in the parent), a `#mention`, or a
-  criterion shape.
+  criterion shape. A criterion-shape field's value is a nested record naming
+  the shape and carrying that shape's fields
+  (`{"shape": "threshold", "metric": …, …}`), never the shape's fields
+  flattened onto the item: nested, the fields cannot collide with the item's
+  own and the schema wraps only the one field in a union.
 
 ### 2.2 The sections
 
@@ -83,7 +103,7 @@ PRD, eleven sections (FR-1.10):
 | Non-Goals | structured | statement, tag (NEVER, NOT-YET), why |
 | Product-wide NFRs | structured | id `NFR-[PREFIX]-NNN`, statement, target |
 | Constraints & Assumptions | structured | kind (constraint, assumption), statement |
-| Grouping & Sequencing | structured | relation (ships-with, requires), goals (references), why |
+| Grouping & Sequencing | structured | goal (reference), relation (ships-with, requires), related_goals (references), why |
 | Terminology | structured | term, definition, not_the_same_as |
 | Open Questions | structured | question, class (ARCH-DETERMINING, DEFERRABLE) |
 
@@ -93,7 +113,7 @@ FRD, ten sections (FR-1.11):
 |---|---|---|
 | Feature Summary | narrative | |
 | Goals Claimed | structured | goal (reference to a PRD goal id) |
-| Parent PRD link | structured | prd, feature_node |
+| Parent PRD link | structured, system-populated | prd, feature_node |
 | User Stories | narrative | |
 | Functional Requirements | structured | id `REQ-[PREFIX]-NNN`, statement |
 | Acceptance Criteria | structured | id `AC-[PREFIX]-NNN.N`, requirement (reference to a Functional Requirements id), criterion (a shape) and that shape's fields |
@@ -110,6 +130,17 @@ thin"). Parent PRD link holds exactly one item.
 
 `GOAL-[PREFIX]-NNN` was added to FR-1.10 with this design (2026-11-13): an FRD
 claims PRD goals "by reference", and a reference needs an id.
+
+Two rows were corrected in the 2026-11-14 review:
+
+- **Grouping & Sequencing is directional.** A flat list of goals cannot say
+  which goal requires which, and admits a one-goal group. Each item names a
+  subject `goal`, the `relation`, and the `related_goals` it ships with or
+  requires. The checks refuse a `related_goals` list that repeats an id or
+  contains the subject goal.
+- **Parent PRD link is system-populated** (§2.1). FR-1.14 instantiates an FRD
+  from an accepted feature node; which PRD and node that was is Meridian's
+  fact, not the agent's.
 
 ### 2.3 Lanes
 
@@ -153,7 +184,39 @@ The agent chooses the rating. The effects are fixed here and the agent cannot
 change them. One rating is forced by rule: a `question` whose Open Questions
 entry is classed ARCH-DETERMINING is `blocking`.
 
+**Review items are part of the draft's validated output** (2026-11-14, Issue 1
+of the owner's review). The format instructions describe the kinds and
+ratings, so the output schema must give the agent somewhere to put them —
+instructions that demand ratings beside a schema that rejects every extra key
+would contradict each other inside one generator set. A draft therefore
+carries a `review_items` list (kind, rating, the section and item it is
+about, and a note), and the single-document checks validate it: the kind and
+rating are declared, the anchor resolves, and every rating a rule forces is
+actually carried. Storage of items as threads stays with piece 3; behaviour
+(when to raise what) stays with piece 4.
+
 The same three ratings are the severity levels of a review finding (FR-1.6).
+
+### 2.5 Blocks and identity
+
+Content is made of blocks, so that comments, review items and revisions can
+anchor to something durable (FR-1.4, FR-1.5) and so that a block editor can
+later load a stored document unchanged (OQ-1):
+
+- a narrative section is a **list of narrative blocks** (paragraphs), not one
+  string;
+- every structured item is also a block;
+- every block carries a `block_id`, **minted by Meridian when the block is
+  first stored and never changed by content edits**. The agent never writes
+  one: a first draft arrives without block ids, and the output schema does not
+  ask for them;
+- an item's domain id (`GOAL-…`, `REQ-…`) is for cross-document reference and
+  human reading; the `block_id` is for anchoring. They are different things
+  and both survive edits.
+
+In this piece the block model appears only in the content types the checks
+read (a narrative block's id is optional there). Minting, storage and the
+block-diff revision format are piece 3.
 
 ## 3. Versions
 
@@ -177,25 +240,42 @@ committed file, so none can drift from it.
 
 1. **Template** (FR-1.9): for a document type, the section headings in order,
    each with its guidance, and an empty structured part.
-2. **Checks** (FR-1.13): a function from a document's structured part to a list
-   of findings. In this piece, the checks that need one document only:
+2. **Checks** (FR-1.13): a function from a document's content to a list of
+   findings. In this piece, the checks that need one document only:
    - every required section is present, and every required field is present
      and non-empty;
    - every tag is one of its declared values;
    - every id matches its pattern and is unique in the document;
-   - every reference inside the document resolves;
+   - every reference inside the document resolves, names no item's own id,
+     and a list of references repeats no id and never contains a sibling
+     single reference to the same section (a goal cannot ship with itself);
+   - a dotted id matches the stem of the item it belongs to: `AC-AB-001.2`
+     must reference `REQ-AB-001`, so the agent cannot number a criterion
+     under one requirement and point it at another;
    - every REQ has at least one AC, and every AC belongs to a REQ;
    - every AC names a declared shape and carries all of that shape's fields;
-   - an FRD claims at least one goal and names its parent PRD and feature
-     node.
+   - an FRD claims at least one goal;
+   - every review item carries a declared kind and rating, anchors to a
+     section and item that exist, and carries the rating when a rule forces
+     one (§2.4).
 
    Checks read data, never prose (FR-1.3a). A finding names the check, the
    section, the item and the field.
-3. **Output schema** (FR-1.15): a JSON Schema for a document type's structured
-   part, for constraining an agent's structured output at the boundary.
+3. **Output schema** (FR-1.15): a JSON Schema for what the drafting agent
+   returns — the narrative blocks, the structured part and the review items —
+   for constraining structured output at the boundary. It uses only the
+   subset the LLM vendors' constrained decoding accepts (2026-11-14, Issue 2):
+   objects with `properties`/`required`/`additionalProperties: false`, arrays,
+   strings, `enum`, `const` and `anyOf`. No `oneOf`, no regex `pattern`, no
+   length or cardinality keywords — the checks (artifact 2) enforce those
+   deterministically with better error codes, inside FR-1.15's
+   validate-and-repair loop. System-populated sections (§2.1) and block ids
+   (§2.5) are not in it.
 4. **Format instructions** (FR-1.16): for a document type, plain text stating
-   its sections and their guidance, each item's fields, tags and id patterns,
-   the criterion shapes, the lane, and the item kinds and ratings.
+   its sections and their guidance (a system-populated section is stated as
+   filled in by Meridian), each item's fields, tags and id patterns, the
+   criterion shapes, the lane, and the item kinds, ratings and forced
+   ratings.
 
 The generators name no document type and no section. A test proves it: a
 declaration made up in the test, with a type and fields that exist nowhere

@@ -29,6 +29,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   declaration; new FR-1.17 keeps each drafting assistant in its own document's
   lane; FR-1.9, FR-1.11 and FR-1.13 no longer say "when/shall" where FR-1.3b
   defines criterion shapes. Design only; no code.
+- **The step-2 design amended after the owner's adversarial review**
+  (2026-11-14, five issues, each settled with the owner): document content is
+  blocks with Meridian-minted ids and carries the agent's review items,
+  validated against the declared kinds, ratings and forced ratings; the output
+  schema stays inside the LLM vendors' strict subset (`anyOf`, no regex — the
+  checks enforce the rest) with criterion shapes as nested records; the
+  declaration models are frozen strict pydantic models; a dotted id must share
+  its referenced requirement's stem and no reference may name its own item;
+  Grouping & Sequencing is directional (goal, relation, related_goals) and the
+  Parent PRD link is system-populated. ARCHITECTURE §6 reorganises the
+  workspace into `packages/` (meridian-core with store and integrations folded
+  in, meridian-ui) and `apps/` (meridian-api, meridian-cli, meridian-web);
+  wiring `output_schema` through Tradewind's claude and langchain backends is
+  recorded as a precondition of the PRD assistant. Design only; the moves and
+  code land with the step-2 implementation.
 - **REQUIREMENTS.md and ARCHITECTURE.md reconciled with Portolan `FLEET-0001`**
   (one store, 2026-11-07, which superseded DEC-0003 and amended DEC-0004):
   Binnacle is the one store, holding the knowledge graph alongside decisions —

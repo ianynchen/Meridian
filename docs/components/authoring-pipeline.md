@@ -44,6 +44,17 @@ them and does not reopen them. The surface itself is ruled by
 10. **ARCHITECTURE §4's `thread` table changes with this piece**: it needs the
     item kind and the three severities as a checked set (FR-1.6). §4 is not
     edited before then.
+11. **The block model** (2026-11-14): a narrative section is a list of
+    narrative blocks, every structured item is a block, and every block
+    carries a `block_id` minted by Meridian on first store — the agent never
+    writes one ([document-model-declaration.md](document-model-declaration.md)
+    §2.5). A revision's markdown is rendered deterministically from the
+    content plus the block ids, so the markdown and the structured part can
+    never disagree.
+12. **Two nullable seams for a later block editor** (OQ-1): `anchor_meta jsonb`
+    on `thread`, for an inline text-selection anchor inside a block, and room
+    for an editor-state column or side table on `revision` — both NULL and
+    unread in the MVP, so adopting BlockNote later needs no table rewrite.
 
 ## Decisions for piece 4 — the PRD assistant
 
@@ -79,6 +90,12 @@ them and does not reopen them. The surface itself is ruled by
    about FRD-level detail or about how the product is built. Whether it may
    pass a note forward to the FRD or the blueprint is decided in this piece's
    design.
+10. **Tradewind must support `output_schema` before this piece** (2026-11-14).
+    Today only its codex backend passes a schema through; the claude and
+    langchain backends raise `Unsupported`. Wiring those two in Tradewind is a
+    tracked precondition of the PRD assistant, and the schema Meridian
+    generates stays inside the vendors' strict subset
+    ([document-model-declaration.md](document-model-declaration.md) §4).
 
 ## Decisions for piece 5 — the browser surface
 

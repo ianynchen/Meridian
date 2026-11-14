@@ -157,7 +157,7 @@ every transition that matters.
   | Non-Goals | each tagged **NEVER** or **NOT-YET** with a one-line why | **material** | extraction: NOT-YET means leave a seam, NEVER means do not — opposite consequences |
   | Product-wide NFRs | `NFR-[PREFIX]-NNN`, measurable targets | input | every FRD inherits them by reference (FR-1.12); blueprint NFR conformance |
   | Constraints & Assumptions | facts imposed on the product, distinct from NFR targets; assumptions that would invalidate features if false | **material** | extraction (a constraint can move a boundary); blueprint |
-  | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
+  | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others — each entry names a subject goal, the relation (ships-with / requires), and the related goals, so direction is never ambiguous | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
   | Terminology | one name per concept, plus the near-synonyms that are deliberately *not* the same thing | **material** | extraction: synonyms are the main cause of overlapping proposed features |
   | Open Questions | each tagged **ARCH-DETERMINING** or **DEFERRABLE** | gate | an open ARCH-DETERMINING question blocks confident decomposition; extraction MUST flag rather than guess |
 
@@ -175,7 +175,7 @@ every transition that matters.
   |---|---|---|---|
   | Feature Summary | what this capability is, and the **FRD test** (FR-1.14a): own acceptance criteria and own blueprint | narrative | humans; model review |
   | Goals Claimed | the PRD goals this feature delivers, by reference | structured | FR-1.14c's coverage lint — the claim must be recorded, not inferred |
-  | Parent PRD link | the PRD, and the feature node this FRD was instantiated from | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
+  | Parent PRD link | the PRD, and the feature node this FRD was instantiated from — filled by Meridian from the instantiation (FR-1.14), never drafted by the agent | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
   | User Stories | few, motivational: role, outcome, and the *so that* | narrative | humans judging whether the REQs are the right ones; agents resolving ambiguity |
   | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each | structured | the blueprint REALIZES them; delta entries cite them in `driven_by` |
   | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, each in a declared shape (FR-1.3b) and belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |

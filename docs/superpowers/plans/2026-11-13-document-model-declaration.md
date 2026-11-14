@@ -8,15 +8,19 @@
 checks, an output schema and the format instructions for both are produced from it by code
 that names no document type.
 
-**Architecture:** Frozen dataclasses in `meridian.domain.docmodel` describe a loaded
-declaration and a document's content. `meridian.application.docmodel` holds a strict loader
-(unknown keys and dangling references are errors) and four pure generators, each a function
-of a `Declaration`. The declaration ships as package data, one file per version. The CLI
-gains one read-only command that prints what the generators produce.
+**Architecture:** Frozen, strict pydantic models in `meridian.domain.docmodel` describe a
+loaded declaration and a document's content. `meridian.application.docmodel` holds a strict
+loader (unknown keys and dangling references are errors, `ValidationError` is translated
+into `DeclarationError` with a dotted path) and four pure generators, each a function of a
+`Declaration`. The declaration ships as package data, one file per version. The CLI gains
+one read-only command that prints what the generators produce. Task 0 first reorganises the
+workspace into `packages/` (libraries) and `apps/` (runnable entry points), folding the
+store and integrations distributions into `meridian-core`.
 
-**Tech Stack:** Python ≥3.13, PyYAML through the existing `strict_yaml.load_unique`,
-`importlib.resources`, dataclasses, `re`, pytest. No new dependency. Packages
-`meridian-core` and `meridian-cli`.
+**Tech Stack:** Python ≥3.13, pydantic ≥2.9 (already a `meridian-core` dependency; the
+fleet's house model choice), PyYAML through the existing `strict_yaml.load_unique`,
+`importlib.resources`, `re`, pytest. No new dependency. Package `meridian-core` and app
+`meridian-cli`.
 
 **Spec:** [docs/components/document-model-declaration.md](../../components/document-model-declaration.md).
 Section numbers below (§1–§6) refer to it. Executors read both documents.
@@ -24,7 +28,9 @@ Section numbers below (§1–§6) refer to it. Executors read both documents.
 ## Global Constraints
 
 - **Layering** (import-linter, `packages/meridian-core/pyproject.toml`): `adapters →
-  application → domain`. `meridian.domain.docmodel` imports only the standard library.
+  application → domain`. `meridian.domain.docmodel` imports only the standard library and
+  pydantic (pydantic is not in the "domain is pure" forbidden list, and is the fleet's
+  model layer).
 - **No new dependency** (GUIDELINES §7). In particular no `jsonschema`: the output schema is
   a plain `dict` and its tests assert on its structure.
 - **The generators name no document type and no section** (§4). The strings `prd`, `frd`
@@ -36,11 +42,12 @@ Section numbers below (§1–§6) refer to it. Executors read both documents.
 - **A malformed document is a finding, never an exception.** `check_document` returns
   findings for every wrong value type; it raises only for an undeclared document type.
 - **Nothing here touches PostgreSQL, Tradewind or `meridian-web`** (§1).
-- **Match existing patterns** (GUIDELINES §13.5): frozen dataclasses as in
-  `meridian.domain.registry`, module docstrings that state the contract, one test per branch.
+- **Match existing patterns** (GUIDELINES §13.5): module docstrings that state the
+  contract, one test per branch. The pydantic choice for `docmodel` is a reviewed decision
+  (R3 below); `meridian.domain.decisions` keeps its dataclasses and is not refactored.
 - Every commit passes `bash scripts/check.sh python` and `pre-commit run --all-files`.
 - Branch from `main`, PR to `main`, CI green, merge. No stacked PRs. Conventional Commits.
-  Commits end with `Co-Authored-By: Claude <noreply@anthropic.com>`.
+  Commits end with `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>`.
 
 ## Decisions taken in this plan
 
@@ -51,10 +58,23 @@ The spec leaves these open. Each is a default the owner can change; D1–D3 are 
 |---|---|---|
 | D1 | What may a document's PREFIX be? | `[A-Z][A-Z0-9]{1,7}`: 2 to 8 characters, upper-case, starting with a letter. |
 | D2 | Which sections are required (present and non-empty)? | PRD: Business Problem, Product Description, Personas, Goals & Success Metrics. FRD: Feature Summary, Goals Claimed, Parent PRD link, Functional Requirements, Acceptance Criteria. Every other section may be empty (FR-1.10: "a PRD may be thin"). |
-| D3 | How does an AC say which REQ it belongs to? | A field `requirement` that references a Functional Requirements id. The spec's §2.2 table gains this field. |
-| D4 | What does the "Parent PRD link" section hold? | Exactly one item. A third `holds` value, `record`, beside `list` and `table`. The spec's §2.1 gains it. |
-| D5 | Do the output schema and the checks include item ids (`GOAL-…`, `REQ-…`)? | Yes. Who assigns them (the agent or Meridian) is decided with storage; removing them from the schema later is a one-line change. |
+| D3 | How does an AC say which REQ it belongs to? | A field `requirement` that references a Functional Requirements id, and the AC's own dotted id must share that REQ's stem (R5). |
+| D4 | What does the "Parent PRD link" section hold? | Exactly one item (`holds: record`), and it is `populated_by: system` (R6). |
+| D5 | Do the output schema and the checks include item ids (`GOAL-…`, `REQ-…`)? | Yes — the domain ids. Block ids are never in the schema (R2). |
 | D6 | Package versions | `meridian-core` and `meridian-cli` go from 0.2.0 to 0.3.0 in Task 6. **This needs the owner's approval (GUIDELINES §11); if it is not given, skip that step.** |
+
+## Decisions from the owner's adversarial review (2026-11-14)
+
+Settled with the owner, one issue at a time; not to be reopened here.
+
+| # | Decision |
+|---|---|
+| R1 | **Workspace reorganisation** (Task 0): `packages/` holds libraries (`meridian-core` — with the former `meridian-store` and `meridian-integrations` folded in as `meridian.adapters.store` and `meridian.adapters.integrations` — and `meridian-ui`); `apps/` holds runnable entry points (`meridian-api`, formerly `meridian-router`; `meridian-cli`; `meridian-web`). |
+| R2 | **Blocks and review items are first-class** (Issue 1 + the four BlockNote seams): a narrative section is a list of narrative blocks; every block and structured item can carry a `block_id` minted by Meridian, never by the agent; a draft carries `review_items` validated by `check_document` (kinds, ratings, anchors, forced ratings); the output schema includes `review_items` and never asks for block ids. |
+| R3 | **Pydantic, not a hand-rolled validator** (Issue 3): the declaration models are frozen strict pydantic models (`ConfigDict(frozen=True, extra="forbid", strict=True)`); `parse_declaration` wraps `ValidationError` into `DeclarationError` with dotted paths. |
+| R4 | **Vendor-strict output schema** (Issue 2): only `object`/`array`/`string` types, `enum`, `const`, `anyOf`, `required`, `additionalProperties: false`. No `oneOf`, no `pattern`, no `minLength`/`minItems`/`maxItems` — `check_document` enforces those. A criterion is a nested object `{"shape": …, …}`, so the union wraps one field, not the whole item. Wiring `output_schema` through Tradewind's claude and langchain backends is a tracked precondition of piece 4, not of this plan. |
+| R5 | **Stem matching and self-reference guards** (Issue 4): a dotted id (`AC-AB-001.2`) must share the `NNN` stem of its referenced target (`REQ-AB-001`); no reference may name its own item's id. |
+| R6 | **Grouping is directional; the parent link is the system's** (Issue 5): Grouping & Sequencing items carry `goal` + `relation` + `related_goals` (+ `why`), with no duplicates in `related_goals` and the subject goal never among them; `parent-prd-link` is `populated_by: system` — rendered and checked, but excluded from the output schema and the format instructions. |
 
 ## Review Focus
 
@@ -67,6 +87,9 @@ The spec leaves these open. Each is a default the owner can change; D1–D3 are 
    and never reported as unresolved because the parent is not at hand. Task 3.
 5. **A prefix carrying regex characters** (`A.B`): a `prefix-malformed` finding, and no id
    check runs against a broken pattern. Task 3.
+6. **The schema stays inside the vendor subset** (R4): no `oneOf`, `pattern`, `minLength`,
+   `minItems` or `maxItems` anywhere in `output_schema`'s output. Task 4 has a test that
+   walks the schema and asserts it.
 
 ---
 
@@ -75,9 +98,9 @@ The spec leaves these open. Each is a default the owner can change; D1–D3 are 
 | File | Responsibility |
 |---|---|
 | `packages/meridian-core/src/meridian/domain/docmodel/__init__.py` | Re-exports the names below. |
-| `…/domain/docmodel/model.py` | The declaration as frozen dataclasses. |
-| `…/domain/docmodel/content.py` | `DocumentContent` and `DocFinding`. |
-| `…/domain/docmodel/ids.py` | Id patterns to regular expressions. |
+| `…/domain/docmodel/model.py` | The declaration as frozen strict pydantic models. |
+| `…/domain/docmodel/content.py` | `DocumentContent`, `NarrativeBlock`, `ReviewItem`, `DocFinding`. |
+| `…/domain/docmodel/ids.py` | Id patterns to regular expressions (pure stdlib). |
 | `…/domain/docmodel/v1.yaml` | The declaration, version 1. |
 | `packages/meridian-core/src/meridian/application/docmodel/__init__.py` | Docstring only. |
 | `…/application/docmodel/loader.py` | Parse and validate; read a version from package data. |
@@ -86,7 +109,46 @@ The spec leaves these open. Each is a default the owner can change; D1–D3 are 
 | `…/application/docmodel/schema.py` | `output_schema`. |
 | `…/application/docmodel/instructions.py` | `format_instructions`. |
 | `packages/meridian-core/tests/unit/docmodel_fixtures.py` | `SYNTHETIC`, a made-up declaration shared by the tests. |
-| `packages/meridian-cli/src/meridian/adapters/cli/__init__.py` | `docmodel show`. |
+| `apps/meridian-cli/src/meridian/adapters/cli/__init__.py` | `docmodel show`. |
+
+---
+
+### Task 0: Workspace reorganisation (R1)
+
+Pure moves and configuration; no behaviour change. Every move is `git mv` so history
+follows.
+
+**Files:**
+- Move: `packages/meridian-store/src/meridian/adapters/store` →
+  `packages/meridian-core/src/meridian/adapters/store`; its tests into
+  `packages/meridian-core/tests/`; delete the emptied `packages/meridian-store`.
+- Move: `packages/meridian-integrations/src/meridian/adapters/integrations` →
+  `packages/meridian-core/src/meridian/adapters/integrations`; its tests likewise; delete
+  the emptied `packages/meridian-integrations`.
+- Move: `packages/meridian-router` → `apps/meridian-api`; rename the distribution to
+  `meridian-api` and the module `meridian.adapters.router` → `meridian.adapters.api`.
+- Move: `packages/meridian-cli` → `apps/meridian-cli`.
+- Move: `packages/meridian-web` → `apps/meridian-web`.
+- Modify: root `pyproject.toml` (workspace members), `pnpm-workspace.yaml` (add `apps/*`),
+  `scripts/check.sh` (three Python sections: core, api, cli; web paths), per-package
+  `pyproject.toml` files (merged dependencies and extras into `meridian-core`, including
+  the `embeddings` extra), any architecture test that walks package directories, and any
+  path reference in `.pre-commit-config.yaml`.
+- Not modified: `.github/workflows/ci.yml` (it calls `check.sh` and workspace installs,
+  which are path-agnostic; GUIDELINES §7 keeps CI config out of bounds anyway).
+
+- [ ] **Step 1:** Move the store and integrations modules and tests into `meridian-core`;
+  merge their dependencies (`psycopg[binary,pool]`-class deps from store; the optional
+  `embeddings` extra from integrations) into `packages/meridian-core/pyproject.toml`.
+- [ ] **Step 2:** Move router → `apps/meridian-api` (distribution `meridian-api`, module
+  `meridian.adapters.api`), cli → `apps/meridian-cli`, web → `apps/meridian-web`.
+- [ ] **Step 3:** Update root workspace members, `pnpm-workspace.yaml`, `scripts/check.sh`,
+  and every path reference the gate finds. `uv lock` (members changed — a lockfile refresh,
+  not a dependency change). `pnpm install` to refresh the pnpm lockfile's workspace layout.
+- [ ] **Step 4:** Run `bash scripts/check.sh` (both toolchains) and
+  `pre-commit run --all-files` — expected: green, `Contracts: 3 kept, 0 broken`, no test
+  lost (compare collected-test counts before and after the move).
+- [ ] **Step 5:** Commit — `refactor(workspace): packages for libraries, apps for entry points`.
 
 ---
 
@@ -101,24 +163,29 @@ The spec leaves these open. Each is a default the owner can change; D1–D3 are 
   "Scaffold: empty" paragraph becomes one sentence naming `meridian.domain.docmodel`)
 
 **Interfaces:**
-- Produces, in `meridian.domain.docmodel.model` (all `@dataclass(frozen=True)`):
+- Produces, in `meridian.domain.docmodel.model` — every class a pydantic `BaseModel` with
+  `model_config = ConfigDict(frozen=True, extra="forbid", strict=True)` (R3); collections
+  are tuples; YAML mappings keyed by id become tuples of models whose `id` the loader
+  injects from the key:
 
 ```python
 FieldType = Literal["text", "tag", "ref", "shape", "mention"]
 Part = Literal["narrative", "structured"]
 Role = Literal["context", "material", "input", "gate"]
 Holds = Literal["list", "table", "record"]
+PopulatedBy = Literal["agent", "system"]
 CreatedFrom = Literal["brief", "feature-node"]
 RatificationEffect = Literal["refuse", "acknowledge", "none"]
 STREAM_TYPES: Final = ("prd", "frd", "blueprint", "work-order")  # FR-1.1, closed
 
-class Field:        name: str; type: FieldType; required: bool; many: bool
-                    values: tuple[str, ...]   # tag only, else ()
-                    to: str | None            # ref only: "section" or "type.section"
-                    covers: bool              # ref only: every target item must be referenced
-class Item:         id_pattern: str | None; fields: tuple[Field, ...]
-class Section:      id: str; title: str; part: Part; role: Role | None; required: bool
-                    guidance: str; holds: Holds | None; item: Item | None
+class Field:        name: str; type: FieldType; required: bool; many: bool = False
+                    values: tuple[str, ...] = ()  # tag only
+                    to: str | None = None         # ref only: "section" or "type.section"
+                    covers: bool = False          # ref only: every target item must be referenced
+class Item:         id_pattern: str | None = None; fields: tuple[Field, ...]
+class Section:      id: str; title: str; part: Part; role: Role | None = None
+                    required: bool; populated_by: PopulatedBy = "agent"
+                    guidance: str; holds: Holds | None = None; item: Item | None = None
 class Elsewhere:    what: str; goes_to: str   # goes_to is one of STREAM_TYPES
 class Lane:         belongs: tuple[str, ...]; does_not_belong: tuple[Elsewhere, ...]
 class DocumentType: id: str; title: str; parent: str | None; created_from: CreatedFrom
@@ -132,28 +199,52 @@ class ForcedRating: kind: str; document_type: str; section: str; field: str
 class Declaration:  version: int; document_types: tuple[DocumentType, ...]
                     criterion_shapes: tuple[CriterionShape, ...]
                     item_kinds: tuple[ItemKind, ...]; ratings: tuple[Rating, ...]
-                    forced_ratings: tuple[ForcedRating, ...]
+                    forced_ratings: tuple[ForcedRating, ...] = ()
                     def document_type(self, type_id: str) -> DocumentType
                     # raises UnknownDocumentType(ValueError); message lists the declared ids
 
 class UnknownDocumentType(ValueError): ...
 ```
 
-- Produces, in `meridian.domain.docmodel.ids`:
+  The structural rules are `@field_validator`/`@model_validator(mode="after")` methods
+  raising `ValueError` with exactly the messages in the test table below (pydantic wraps
+  them; the loader unwraps): version must be a positive integer; a narrative section takes
+  no `holds`/`item`; a structured section needs `holds` and `item`; a `tag` field needs
+  `values`; a shape needs at least one field; section ids are unique per type. The
+  cross-object rules (a `ref`'s target exists and has an `id_pattern` where required, a
+  cross-document ref names the parent, `parent` names a declared type, `goes_to` is in
+  `STREAM_TYPES` or a declared type id, a forced rating's `kind`/`rating`/`document_type`/
+  `section`/`field` exist and `equals` is a declared tag value) are validators on
+  `Declaration`.
+
+- Produces, in `meridian.domain.docmodel.ids` (plain module, stdlib only):
 
 ```python
 PREFIX_PATTERN: Final = r"[A-Z][A-Z0-9]{1,7}"          # D1
 def is_prefix(value: str) -> bool
 def id_regex(pattern: str, prefix: str | None) -> re.Pattern[str]
+def stem(value: str) -> str | None
+# stem("AC-AB-001.2") == stem_target forms: the last run of digits before the dotted
+# suffix; for an undotted id ("REQ-AB-001"), the last run of digits. None when there is
+# no digit run. Used by the R5 check.
 ```
 
 - Produces, in `meridian.application.docmodel.loader`:
 
 ```python
 class DeclarationError(ValueError): ...   # message starts with the path, e.g.
-                                          # "document_types.prd.sections[1].item.fields[0]: unknown key 'requried'"
+                                          # "document_types.saga.sections[0]: unknown key 'requried'"
 def parse_declaration(text: str) -> Declaration
 ```
+
+  `parse_declaration` reads the text with `strict_yaml.load_unique` (duplicate keys stay
+  errors), injects the mapping keys as `id` fields (`document_types`, `criterion_shapes`,
+  `item_kinds`, `ratings`), calls `Declaration.model_validate`, and translates
+  `ValidationError` into one `DeclarationError` for the first error: the dotted path from
+  `loc` (integers rendered as `[n]`, the injected-id level rendered as the key), and the
+  message — `unknown key '<k>'` for `extra_forbidden`, `missing key '<k>'` for `missing`,
+  the validator's own `ValueError` text stripped of pydantic's `Value error, ` prefix
+  otherwise. `yaml.YAMLError` is re-raised as `DeclarationError`.
 
 - [ ] **Step 1: Write `docmodel_fixtures.py`.** `SYNTHETIC: str` is this YAML. It uses names
   that exist nowhere else, which is what later tasks rely on to prove the generators are
@@ -206,6 +297,16 @@ document_types:
           fields:
             - {name: hero, type: ref, to: heroes, required: true, covers: true}
             - {name: proof, type: shape, required: true}
+      - id: fellowships
+        title: Fellowships
+        part: structured
+        required: false
+        guidance: "Who leads whom."
+        holds: list
+        item:
+          fields:
+            - {name: leader, type: ref, to: heroes, required: true}
+            - {name: members, type: ref, to: heroes, required: true, many: true}
       - id: riddles
         title: Riddles
         part: structured
@@ -227,13 +328,27 @@ document_types:
         title: Origin
         part: structured
         required: true
+        populated_by: system
         guidance: "The saga it comes from."
         holds: record
         item:
           fields:
             - {name: hero, type: ref, to: saga.heroes, required: true}
             - {name: place, type: mention, required: false}
+      - id: verses
+        title: Verses
+        part: structured
+        required: true
+        guidance: "What is sung."
+        holds: list
+        item:
+          id_pattern: "VERSE-{prefix}-NNN"
+          fields:
+            - {name: line, type: text, required: true}
 ```
+
+  (`fellowships` exercises R6's duplicate/overlap checks; `origin` is the system-populated
+  record section, so `ballad` keeps `verses` as an agent-authored required section.)
 
 - [ ] **Step 2: Write the failing tests** in `test_docmodel_ids.py`:
 
@@ -253,6 +368,10 @@ def test_a_letter_n_in_the_name_is_literal():
 def test_id_regex_without_a_prefix_accepts_any_valid_prefix():
     assert id_regex("HERO-{prefix}-NNN", None).fullmatch("HERO-XY9-123")
 
+def test_stem():
+    assert stem("AC-AB-001.2") == "001" and stem("REQ-AB-001") == "001"
+    assert stem("DEED-AB-032.12") == "032" and stem("none") is None
+
 @pytest.mark.parametrize("value", ["A", "ab", "9A", "A.B", "ABCDEFGHI", ""])
 def test_is_prefix_rejects(value): assert not is_prefix(value)
 ```
@@ -262,7 +381,7 @@ def test_is_prefix_rejects(value): assert not is_prefix(value)
 
   | Test | Mutation | `match` |
   |---|---|---|
-  | `test_parses_the_synthetic_declaration` | none | asserts `version == 7`, type ids `("saga", "ballad")`, `document_type("saga").section("deeds").item.fields[0].covers is True`, `fields[1].type == "shape"`, shapes `("ritual", "tally")` in file order |
+  | `test_parses_the_synthetic_declaration` | none | asserts `version == 7`, type ids `("saga", "ballad")`, `document_type("saga").section("deeds").item.fields[0].covers is True`, `fields[1].type == "shape"`, `section("origin").populated_by == "system"`, shapes `("ritual", "tally")` in file order |
   | `test_unknown_key_is_an_error` | `required: true, guidance: "Why` → `requried: true, guidance: "Why` | `sections\[0\]: unknown key 'requried'` |
   | `test_repeated_key_is_an_error` | append a second `version: 8` line | `duplicate key` |
   | `test_missing_key_is_an_error` | drop `title: Saga` | `document_types.saga: missing key 'title'` |
@@ -270,8 +389,8 @@ def test_is_prefix_rejects(value): assert not is_prefix(value)
   | `test_narrative_section_with_an_item` | add `holds: list` to `preface` | `narrative section takes no 'holds'` |
   | `test_structured_section_without_an_item` | drop the `riddles` item | `structured section needs 'holds' and 'item'` |
   | `test_tag_without_values` | `values: [HEAVY, LIGHT], ` removed | `tag needs 'values'` |
-  | `test_ref_to_unknown_section` | `to: heroes` → `to: villains` | `unknown section 'villains'` |
-  | `test_ref_to_a_section_without_ids` | `to: heroes` → `to: riddles` | `'riddles' has no id_pattern` |
+  | `test_ref_to_unknown_section` | `to: heroes` → `to: villains` (the `deeds` one) | `unknown section 'villains'` |
+  | `test_ref_to_a_section_without_ids` | `to: heroes` → `to: riddles` (the `deeds` one) | `'riddles' has no id_pattern` |
   | `test_cross_document_ref_must_name_the_parent` | `to: saga.heroes` → `to: ballad.origin` | `'ballad' is not the parent` |
   | `test_unknown_parent` | `parent: saga` → `parent: epic` | `unknown parent 'epic'` |
   | `test_goes_to_outside_the_closed_set` | `goes_to: frd` → `goes_to: memo` | `'memo' is not a document type` |
@@ -281,6 +400,7 @@ def test_is_prefix_rejects(value): assert not is_prefix(value)
   | `test_version_must_be_a_positive_integer` | `version: 7` → `version: "7"` | `version: must be a positive integer` |
   | `test_not_a_mapping` | text `- a\n- b` | `declaration: must be a mapping` |
   | `test_unknown_document_type_lists_the_declared_ones` | call `.document_type("epic")` | `UnknownDocumentType`, message contains `saga, ballad` |
+  | `test_models_are_frozen` | assign to a parsed section's `title` | `pydantic.ValidationError` (frozen) |
 
 - [ ] **Step 3: Run them.** `uv run pytest -c packages/meridian-core/pyproject.toml packages/meridian-core/tests/unit/test_docmodel_loader.py packages/meridian-core/tests/unit/test_docmodel_ids.py -q` — expected: collection error, `No module named 'meridian.domain.docmodel'`.
 
@@ -302,12 +422,13 @@ def id_regex(pattern: str, prefix: str | None) -> re.Pattern[str]:
     return re.compile("".join(out))
 ```
 
-- [ ] **Step 5: Implement `parse_declaration`** with `load_unique`. Every mapping is read
-  through one helper that takes the allowed keys and the required keys and raises
-  `DeclarationError` with the dotted path for an unknown or missing key; `yaml.YAMLError`
-  is re-raised as `DeclarationError`. Defaults, and only these: `many: false`,
-  `covers: false`, `role: null`, `forced_ratings: []`, `parent: null`. Order of types,
-  sections, fields, shapes, kinds and ratings is file order.
+  `stem(value)`: the last `\d+` run in the id with any dotted suffix (`\.\d+$`) removed
+  first; `None` when no digit run remains.
+
+- [ ] **Step 5: Implement `parse_declaration`** as specified in Interfaces. Defaults, and
+  only these (declared on the models): `many: false`, `covers: false`, `role: null`,
+  `populated_by: agent`, `forced_ratings: []`, `parent: null`. Order of types, sections,
+  fields, shapes, kinds and ratings is file order.
 
 - [ ] **Step 6: Run the tests** — expected: all pass. Then
   `bash scripts/check.sh python` — expected: green, `Contracts: 3 kept, 0 broken`.
@@ -355,6 +476,15 @@ def test_required_sections():          # D2
     d = load_declaration()
     assert [s.id for s in d.document_type("prd").sections if s.required] == ["business-problem", "product-description", "personas", "goals"]
     assert [s.id for s in d.document_type("frd").sections if s.required] == ["feature-summary", "goals-claimed", "parent-prd-link", "functional-requirements", "acceptance-criteria"]
+
+def test_only_the_parent_link_is_system_populated():   # R6
+    d = load_declaration()
+    assert [s.id for t in d.document_types for s in t.sections if s.populated_by == "system"] == ["parent-prd-link"]
+
+def test_grouping_is_directional():                    # R6
+    fields = {f.name: f for f in load_declaration().document_type("prd").section("grouping-sequencing").item.fields}
+    assert fields["goal"].type == "ref" and not fields["goal"].many
+    assert fields["related_goals"].type == "ref" and fields["related_goals"].many
 
 def test_shapes_ratings_and_kinds():
     d = load_declaration()
@@ -484,12 +614,13 @@ document_types:
         part: structured
         role: material
         required: false
-        guidance: "Which goals must ship together, and which are meaningless before others."
+        guidance: "Which goals must ship together, and which are meaningless before others. Each entry names one subject goal, the relation, and the goals it relates to."
         holds: list
         item:
           fields:
+            - {name: goal, type: ref, to: goals, required: true}
             - {name: relation, type: tag, values: [ships-with, requires], required: true}
-            - {name: goals, type: ref, to: goals, required: true, many: true}
+            - {name: related_goals, type: ref, to: goals, required: true, many: true}
             - {name: why, type: text, required: true}
       - id: terminology
         title: Terminology
@@ -542,7 +673,8 @@ document_types:
         title: Parent PRD link
         part: structured
         required: true
-        guidance: "The PRD, and the feature node this FRD was created from."
+        populated_by: system
+        guidance: "The PRD, and the feature node this FRD was created from. Filled in by Meridian."
         holds: record
         item:
           fields:
@@ -564,7 +696,7 @@ document_types:
         title: Acceptance Criteria
         part: structured
         required: true
-        guidance: "Each belongs to one requirement and has one shape: behavioural, threshold or invariant."
+        guidance: "Each belongs to one requirement, shares its number, and has one shape: behavioural, threshold or invariant."
         holds: list
         item:
           id_pattern: "AC-{prefix}-NNN.N"
@@ -629,7 +761,7 @@ document_types:
 
 ---
 
-### Task 3: The checks
+### Task 3: The content model and the checks
 
 **Files:**
 - Create: `packages/meridian-core/src/meridian/domain/docmodel/content.py`
@@ -637,19 +769,31 @@ document_types:
 - Test: `packages/meridian-core/tests/unit/test_docmodel_checks.py`
 
 **Interfaces:**
-- Consumes: `Declaration`, `id_regex`, `is_prefix`, `parse_declaration`, `SYNTHETIC`.
-- Produces, in `meridian.domain.docmodel.content`:
+- Consumes: `Declaration`, `id_regex`, `is_prefix`, `stem`, `parse_declaration`, `SYNTHETIC`.
+- Produces, in `meridian.domain.docmodel.content` (frozen strict pydantic, as in Task 1 —
+  except `structured`'s item mappings, whose values are deliberately `object`: a malformed
+  item is the checks' business, not a parse error):
 
 ```python
-@dataclass(frozen=True)
-class DocumentContent:
+class NarrativeBlock(BaseModel):            # R2: a narrative section is blocks, not a string
+    block_id: str | None = None             # minted by Meridian when stored; never by the agent
+    markdown: str
+
+class ReviewItem(BaseModel):                # R2: part of the draft's validated output
+    kind: str
+    rating: str
+    section: str
+    item: str | None = None                 # a domain id, "#<index from 1>", or None
+    note: str
+
+class DocumentContent(BaseModel):
     document_type: str
     prefix: str
-    narrative: Mapping[str, str]                                  # section id -> text
-    structured: Mapping[str, Sequence[Mapping[str, object]]]      # section id -> items
+    narrative: Mapping[str, tuple[NarrativeBlock, ...]]       # section id -> blocks
+    structured: Mapping[str, tuple[Mapping[str, object], ...]]  # section id -> items
+    review_items: tuple[ReviewItem, ...] = ()
 
-@dataclass(frozen=True)
-class DocFinding:
+class DocFinding(BaseModel):
     code: str                 # stable, kebab-case; the table below is the full set
     section: str | None       # section id; None for a document-level finding
     item: str | None          # the item's id when it has a well-formed one, else "#<index from 1>"
@@ -665,19 +809,22 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]
 ```
 
   Findings come in declaration order: document-level, then section by section, item by item,
-  field by field, and each section's `ref-uncovered` findings last. `check_document` raises
-  `UnknownDocumentType` for an undeclared type and nothing else.
+  field by field, each section's `ref-uncovered` findings last, then the review-item
+  findings. `check_document` raises `UnknownDocumentType` for an undeclared type and
+  nothing else. A field value of `null` is treated exactly as the key being absent (the
+  schema makes optional fields nullable, R4). An item key `block_id` is always allowed and
+  never required (R2).
 
   | Code | Raised when |
   |---|---|
   | `prefix-malformed` | `content.prefix` fails `is_prefix`. Id and reference checks are then skipped. |
   | `section-unknown` | `narrative` or `structured` has a key that is not a declared section of that part |
-  | `section-missing` | a required section is absent, blank (narrative) or has no items (structured) |
+  | `section-missing` | a required section is absent, has no block with non-blank markdown (narrative) or has no items (structured) |
   | `record-count` | a `record` section that is present has a number of items other than 1 |
   | `item-malformed` | an item is not a mapping |
-  | `field-unknown` | an item has a key that is not a declared field, `id` (when the item has an `id_pattern`), or a field of its chosen shape |
-  | `field-missing` | a required field is absent, or blank after `strip()`, or (for `many`) an empty list |
-  | `field-type` | a value is not a `str` (or, for `many`, not a list of `str`) |
+  | `field-unknown` | an item has a key that is not a declared field, `id` (when the item has an `id_pattern`), or `block_id` |
+  | `field-missing` | a required field is absent, `null`, blank after `strip()`, or (for `many`) an empty list |
+  | `field-type` | a value is not a `str` (or, for `many`, not a list of `str`; for a shape field, not a mapping) |
   | `tag-invalid` | a tag's value is not one of its declared values |
   | `mention-malformed` | a mention does not match `#[a-z0-9][a-z0-9-]*` |
   | `id-missing` | an item whose section declares an `id_pattern` has no `id` |
@@ -685,27 +832,42 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]
   | `id-duplicate` | an `id` appears twice in the document; reported on the second |
   | `ref-unresolved` | a same-document reference names no item in its target section |
   | `ref-malformed` | a parent-document reference does not match the target's id pattern with any valid prefix |
+  | `ref-self` | a reference (single or `many`, same-document or parent) equals the item's own `id` (R5) |
+  | `ref-stem-mismatch` | an item with a well-formed dotted id has a same-document single `ref` to an id-bearing section whose well-formed value's `stem` differs from the item's own (R5: `AC-AB-001.2` must reference `REQ-AB-001`) |
+  | `ref-duplicate` | a `many` reference lists the same id twice (R6) |
+  | `ref-overlap` | a `many` reference contains the value of a sibling single `ref` field with the same target section (R6: a goal cannot ship with itself) |
   | `ref-uncovered` | a `covers` reference leaves a target item unreferenced; reported on the target section and item |
-  | `shape-unknown` | a shape field names no declared shape |
-  | `shape-field-missing` | a field of the chosen shape is absent or blank |
+  | `shape-unknown` | a shape field's mapping names no declared shape in its `shape` key |
+  | `shape-field-missing` | a field of the chosen shape is absent or blank in the nested mapping |
+  | `review-kind-unknown` | a review item's `kind` is not a declared item kind (R2) |
+  | `review-rating-unknown` | a review item's `rating` is not a declared rating (R2) |
+  | `review-anchor-unresolved` | a review item's `section` is not a declared section of this type, or its `item` names no item (by id or `#index`) in that structured section (R2) |
+  | `rating-forced` | a review item matches a forced-rating rule (same kind and section, and the anchored item's field equals the rule's value) but carries a different rating (R2; §2.4) |
 
-  A shape field's value is the shape's name; that shape's fields are sibling keys of the
-  item (`{"id": …, "requirement": …, "criterion": "threshold", "metric": …, "operator": …,
-  "value": …, "conditions": …}`).
+  A shape field's value is a **nested mapping** (R4): `{"criterion": {"shape":
+  "threshold", "metric": …, "operator": …, "value": …, "conditions": …}}`. The shape's
+  fields live inside it, never as siblings of the item's own fields.
 
   `describe_checks` returns one line per check the declaration implies for that type, in
   the same order, in the form `<section id>: <rule>`, for example
   `heroes: required section`, `heroes: every item has an id like HERO-{prefix}-NNN`,
   `heroes: name is required`, `deeds: hero names an item in heroes`,
+  `deeds: hero shares the stem of the deed's own id`,
   `heroes: every item is named by a deeds.hero`, `riddles: weight is one of HEAVY, LIGHT`,
-  `deeds: proof names a shape (ritual, tally) and carries that shape's fields`.
+  `deeds: proof names a shape (ritual, tally) and carries that shape's fields`,
+  `fellowships: members repeats no id and never names leader`, and document-level lines
+  `review items: kind is one of hunch`, `review items: a hunch in riddles whose weight is
+  HEAVY is rated halt`.
 
 - [ ] **Step 1: Write the failing tests.** A helper `saga(**overrides)` returns a valid
-  `DocumentContent` for the synthetic `saga` type (prefix `AB`; `preface` text; one hero
-  `HERO-AB-001`; one deed `DEED-AB-001.1` with `hero: HERO-AB-001`, `proof: ritual`,
-  `omen`, `rite`; one riddle) and `ballad()` a valid `ballad` (`origin` with
-  `hero: HERO-XY-001`). One test per row of the code table, each changing one thing and
-  asserting the exact `(code, section, item, field)` tuples returned. In addition:
+  `DocumentContent` for the synthetic `saga` type (prefix `AB`; one `preface` block; one
+  hero `HERO-AB-001`; one deed `DEED-AB-001.1` with `hero: HERO-AB-001` and
+  `proof: {shape: ritual, omen: …, rite: …}`; one fellowship `{leader: HERO-AB-001,
+  members: [HERO-AB-002]}` plus the second hero `HERO-AB-002` and a second deed
+  `DEED-AB-002.1` covering it; one riddle rated by a matching review item) and `ballad()`
+  a valid `ballad` (`origin` with `hero: HERO-XY-001`; one verse). One test per row of the
+  code table, each changing one thing and asserting the exact `(code, section, item,
+  field)` tuples returned. In addition:
 
 ```python
 def test_a_valid_document_has_no_findings():
@@ -727,6 +889,24 @@ def test_parent_reference_is_checked_for_shape_only():         # Review Focus 4
 def test_a_bad_prefix_stops_id_checks():                       # Review Focus 5
     assert [f.code for f in check_document(D, saga(prefix="A.B"))] == ["prefix-malformed"]
 
+def test_stem_mismatch():                                      # R5
+    # DEED-AB-002.1's hero changed to HERO-AB-001: stem 002 != 001
+    assert ("ref-stem-mismatch", "deeds", "DEED-AB-002.1", "hero") in tuples(check_document(D, saga(deed_two_hero="HERO-AB-001")))
+
+def test_self_and_overlap_and_duplicate_refs():                # R5, R6
+    assert ("ref-overlap", "fellowships", "#1", "members") in tuples(check_document(D, saga(members=["HERO-AB-001"])))
+    assert ("ref-duplicate", "fellowships", "#1", "members") in tuples(check_document(D, saga(members=["HERO-AB-002", "HERO-AB-002"])))
+
+def test_block_id_is_always_allowed():                         # R2
+    assert check_document(D, saga(hero_extra={"block_id": "b-1"})) == []
+
+def test_review_item_checks():                                 # R2
+    assert [f.code for f in check_document(D, saga(review=[ReviewItem(kind="guess", rating="halt", section="riddles", item="#1", note="?")]))] == ["review-kind-unknown"]
+    assert [f.code for f in check_document(D, saga(review=[ReviewItem(kind="hunch", rating="maybe", section="riddles", item="#1", note="?")]))] == ["review-rating-unknown"]
+    assert [f.code for f in check_document(D, saga(review=[ReviewItem(kind="hunch", rating="halt", section="omens", item=None, note="?")]))] == ["review-anchor-unresolved"]
+    # the riddle's weight is HEAVY, so the forced rule demands halt:
+    assert [f.code for f in check_document(D, saga(riddle_rating="note"))] == ["rating-forced"]
+
 def test_unknown_type_raises():
     with pytest.raises(UnknownDocumentType): check_document(D, saga(document_type="epic"))
 
@@ -743,11 +923,13 @@ def test_findings_are_in_declaration_order(): ...   # two errors in riddles and 
 
 - [ ] **Step 2: Run them** — expected: fail, `No module named 'meridian.application.docmodel.checks'`.
 - [ ] **Step 3: Implement `content.py` and `checks.py`.** One private function per code
-  group (sections, items and fields, ids, references, shapes), composed by
+  group (sections, items and fields, ids, references, shapes, review items), composed by
   `check_document`; `describe_checks` walks the same declaration in the same order.
 - [ ] **Step 4: Add `test_v1_accepts_a_minimal_prd_and_frd`** in `test_docmodel_v1.py`: a PRD
   with only its four required sections and an FRD with its five, each `== []`; and an FRD
-  whose one REQ has no AC gives `("ref-uncovered", "functional-requirements", "REQ-AB-001", None)`.
+  whose one REQ has no AC gives `("ref-uncovered", "functional-requirements", "REQ-AB-001", None)`;
+  and a PRD with an ARCH-DETERMINING open question whose `question` review item is rated
+  `advisory` gives `("rating-forced", …)`.
 - [ ] **Step 5: Run the tests and the gate** — expected: pass, green.
 - [ ] **Step 6: Commit** — `feat(core): single-document checks generated from the declaration`.
 
@@ -760,14 +942,14 @@ def test_findings_are_in_declaration_order(): ...   # two errors in riddles and 
 - Test: `packages/meridian-core/tests/unit/test_docmodel_template.py`, `test_docmodel_schema.py`
 
 **Interfaces:**
-- Consumes: `Declaration`, `DocumentContent`, `id_regex`, `check_document`, `SYNTHETIC`.
+- Consumes: `Declaration`, `DocumentContent`, `check_document`, `SYNTHETIC`.
 - Produces:
 
 ```python
 def empty_content(declaration: Declaration, type_id: str, prefix: str) -> DocumentContent
-# every narrative section "" and every structured section ()
+# every narrative section () and every structured section ()
 def render_template(declaration: Declaration, type_id: str) -> str
-def output_schema(declaration: Declaration, type_id: str, prefix: str | None = None) -> dict[str, object]
+def output_schema(declaration: Declaration, type_id: str) -> dict[str, object]
 ```
 
   `render_template` returns markdown, exactly this layout (shown for `saga`): a `# Saga`
@@ -775,23 +957,32 @@ def output_schema(declaration: Declaration, type_id: str, prefix: str | None = N
   structured section a further blank line and one line
   `Each item: <field>, <field> (optional), … .` with `id (HERO-{prefix}-NNN)` first when
   there is a pattern, `one of A, B` after a tag's name, and `Exactly one item.` in place of
-  `Each item:` wording for a `record` (`One item: …`). Sections are separated by one blank
-  line; the text ends with one newline.
+  `Each item:` wording for a `record` (`One item: …`). A system-populated section's
+  guidance line is followed by ` Filled in by Meridian.` when the guidance does not already
+  say so. Sections are separated by one blank line; the text ends with one newline.
 
-  `output_schema` returns JSON Schema (draft 2020-12): an object with
-  `additionalProperties: false`, required properties `narrative` and `structured`.
-  `narrative` is an object of string properties, one per narrative section, the required
-  ones under `required` with `minLength: 1`. `structured` is an object with one array
-  property per structured section: `minItems: 1` when required, `minItems: 1, maxItems: 1`
-  for a required `record`, `maxItems: 1` for an optional one. Each item is an object with
-  `additionalProperties: false`; `id` (when the item has a pattern) is a string with
-  `pattern` set to `^…$` from `id_regex(pattern, prefix)`; text is
-  `{"type": "string", "minLength": 1}`; a tag is `{"enum": [...]}`; a mention has the
-  mention `pattern`; a same-document or parent ref is a string with the target's id
-  `pattern` (parent refs always with `prefix=None`); a `many` field is an array of its
-  element with `minItems: 1` when required. An item with a shape field is a `oneOf` with
-  one branch per declared shape: the shape field as `{"const": "<shape>"}` plus that
-  shape's fields as required non-empty strings.
+  `output_schema` returns JSON Schema (draft 2020-12) **inside the vendor-strict subset**
+  (R4): every object has `additionalProperties: false` and lists **all** of its properties
+  in `required`; optionality is expressed by a `["<type>", "null"]` type, never by leaving
+  a property out of `required`; the only keywords used are `type`, `properties`,
+  `required`, `additionalProperties`, `items`, `enum`, `const` and `anyOf`. Specifically:
+
+  - the root object has properties `narrative`, `structured` and `review_items`;
+  - `narrative` is an object with one property per **agent-populated** narrative section:
+    an array of strings (the draft's paragraphs — `NarrativeBlock`s are constructed by the
+    caller; the agent never sees `block_id`, R2);
+  - `structured` is an object with one property per **agent-populated** structured
+    section, each an array of item objects. A system-populated section is absent from the
+    schema entirely (R6). An item object's properties: `id` (a string, when the item has an
+    `id_pattern` — the pattern itself is checked by `check_document`, not the schema),
+    every declared field — text `{"type": "string"}` (or `["string", "null"]` when
+    optional), a tag `{"enum": […]}` (`anyOf` with `null` when optional), a ref a string, a
+    `many` field an array of its element type (`["array", "null"]` when optional), a
+    mention a string — and a shape field an `anyOf` with one object branch per declared
+    shape: `{"shape": {"const": "<id>"}, <field>: {"type": "string"}, …}`, all required;
+  - `review_items` is an array of objects `{kind: {"enum": [declared kinds]}, rating:
+    {"enum": [declared ratings]}, section: {"enum": [this type's section ids]}, item:
+    {"type": ["string", "null"]}, note: {"type": "string"}}` (R2).
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -803,24 +994,45 @@ def test_empty_content_fails_only_its_required_sections():
     assert tuples(check_document(D, empty_content(D, "saga", "AB"))) == [("section-missing", "preface", None, None), ("section-missing", "heroes", None, None)]
 
 def test_schema_shape_for_the_synthetic_type():
-    s = output_schema(D, "saga", "AB")
-    assert s["required"] == ["narrative", "structured"] and s["additionalProperties"] is False
+    s = output_schema(D, "saga")
+    assert s["required"] == ["narrative", "structured", "review_items"] and s["additionalProperties"] is False
+    assert s["properties"]["narrative"]["properties"]["preface"] == {"type": "array", "items": {"type": "string"}}
     heroes = s["properties"]["structured"]["properties"]["heroes"]
-    assert heroes["minItems"] == 1
-    assert heroes["items"]["properties"]["id"]["pattern"] == r"^HERO\-AB\-\d{3}$"
-    assert heroes["items"]["required"] == ["id", "name"]
-    assert heroes["items"]["properties"]["epithets"] == {"type": "array", "items": {"type": "string", "minLength": 1}}
+    assert heroes["items"]["required"] == ["id", "name", "epithets"]
+    assert heroes["items"]["properties"]["id"] == {"type": "string"}
+    assert heroes["items"]["properties"]["epithets"] == {"type": ["array", "null"], "items": {"type": "string"}}
     deeds = s["properties"]["structured"]["properties"]["deeds"]["items"]
-    assert [b["properties"]["proof"] for b in deeds["oneOf"]] == [{"const": "ritual"}, {"const": "tally"}]
-    assert deeds["oneOf"][0]["required"] == ["id", "hero", "proof", "omen", "rite"]
+    proof = deeds["properties"]["proof"]
+    assert [b["properties"]["shape"] for b in proof["anyOf"]] == [{"const": "ritual"}, {"const": "tally"}]
+    assert proof["anyOf"][0]["required"] == ["shape", "omen", "rite"]
     assert s["properties"]["structured"]["properties"]["riddles"]["items"]["properties"]["weight"] == {"enum": ["HEAVY", "LIGHT"]}
 
-def test_record_section_is_exactly_one_item():
-    origin = output_schema(D, "ballad")["properties"]["structured"]["properties"]["origin"]
-    assert (origin["minItems"], origin["maxItems"]) == (1, 1)
+def test_review_items_are_in_the_schema():                     # R2
+    items = output_schema(D, "saga")["properties"]["review_items"]["items"]
+    assert items["properties"]["kind"] == {"enum": ["hunch"]}
+    assert items["properties"]["rating"] == {"enum": ["halt", "nod", "note"]}
+    assert items["required"] == ["kind", "rating", "section", "item", "note"]
+
+def test_system_sections_are_not_in_the_schema():              # R6
+    s = output_schema(D, "ballad")
+    assert "origin" not in s["properties"]["structured"]["properties"]
+    assert "verses" in s["properties"]["structured"]["properties"]
+
+def test_schema_stays_inside_the_vendor_subset():              # Review Focus 6
+    forbidden = {"oneOf", "pattern", "minLength", "minItems", "maxItems"}
+    def walk(node):
+        if isinstance(node, dict):
+            assert not (forbidden & node.keys()), node
+            for v in node.values(): walk(v)
+        elif isinstance(node, list):
+            for v in node: walk(v)
+    for t in ("saga", "ballad"): walk(output_schema(D, t))
+
+def test_every_object_requires_all_its_properties():           # R4: strict-mode invariant
+    ...  # walk: every dict with "properties" has sorted(required) == sorted(properties)
 
 def test_schema_is_json_serialisable_and_stable():
-    assert json.dumps(output_schema(D, "saga", "AB"), sort_keys=True) == json.dumps(output_schema(D, "saga", "AB"), sort_keys=True)
+    assert json.dumps(output_schema(D, "saga"), sort_keys=True) == json.dumps(output_schema(D, "saga"), sort_keys=True)
 
 def test_unknown_type_raises():   # for all three functions
 ```
@@ -853,16 +1065,19 @@ def test_unknown_type_raises():   # for all three functions
   3. `It does not cover:` then `- <what> (that belongs in the <goes_to title or id>)` per
      entry. Omitted when `does_not_belong` is empty.
   4. `Sections, in this order:` then per section
-     `- <title> (<required|optional>, <narrative|structured>): <guidance>` and, for a
-     structured section, an indented line per field:
+     `- <title> (<required|optional>, <narrative|structured>): <guidance>` and, for an
+     agent-populated structured section, an indented line per field:
      `  - <name>: <text|one of A, B|the id of an item in <title>|a #mention|one of the criterion shapes>`
      with ` (optional)` and ` (one or more)` appended as they apply, and first
-     `  - id: like <pattern>` when the item has one.
-  5. `Criterion shapes:` then `- <id>: <field>, <field>` per shape. Omitted when no section
-     of this type has a shape field.
+     `  - id: like <pattern>` when the item has one. A system-populated section's line is
+     `- <title> (filled in by Meridian; do not write it)` with no field lines (R6).
+  5. `Criterion shapes:` then `- <id>: <field>, <field>` per shape. Omitted when no
+     agent-populated section of this type has a shape field.
   6. `Kinds of review item:` then `- <id>: <meaning>` per kind.
   7. `Ratings:` then `- <id>: <meaning>` per rating, then one line per forced rating that
      applies to this type: `A <kind> whose <field> is <equals> is always <rating>.`
+  8. `Mark everything you wrote without a basis in the operator's input as a review item:
+     its kind, its rating, the section and item it is about, and a short note.` (R2)
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -870,14 +1085,15 @@ def test_unknown_type_raises():   # for all three functions
 def test_instructions_for_the_synthetic_type():
     assert format_instructions(D, "saga") == EXPECTED_SAGA_INSTRUCTIONS   # written out in full
 
-def test_child_type_names_its_parent_and_omits_empty_blocks():
+def test_child_type_names_its_parent_and_marks_system_sections():
     text = format_instructions(D, "ballad")
     assert text.startswith("You are writing a Ballad. Its parent is a Saga.")
+    assert "- Origin (filled in by Meridian; do not write it)" in text
     assert "It does not cover:" not in text and "Criterion shapes:" not in text
 
 def test_every_declared_rule_of_v1_appears():
     d = load_declaration(); text = format_instructions(d, "frd")
-    for needle in ("AC-{prefix}-NNN.N", "behavioural: given, when, then", "A question whose class is ARCH-DETERMINING is always blocking.", "that belongs in the blueprint"):
+    for needle in ("AC-{prefix}-NNN.N", "behavioural: given, when, then", "A question whose class is ARCH-DETERMINING is always blocking.", "that belongs in the blueprint", "Parent PRD link (filled in by Meridian"):
         assert needle in text
 ```
 
@@ -907,11 +1123,11 @@ def test_generators_name_no_document_type_or_section():
 ### Task 6: `meridian docmodel show`, and the documents
 
 **Files:**
-- Modify: `packages/meridian-cli/src/meridian/adapters/cli/__init__.py` (module docstring's
+- Modify: `apps/meridian-cli/src/meridian/adapters/cli/__init__.py` (module docstring's
   command list, `build_parser`, a new `_docmodel_show`, the dispatch in `main`)
-- Test: `packages/meridian-cli/tests/test_docmodel_show_cli.py`
+- Test: `apps/meridian-cli/tests/test_docmodel_show_cli.py`
 - Modify: `docs/RUNBOOK.md`, `docs/PROJECT.md`, `CHANGELOG.md`,
-  `packages/meridian-core/CHANGELOG.md`, `packages/meridian-cli/CHANGELOG.md`,
+  `packages/meridian-core/CHANGELOG.md`, `apps/meridian-cli/CHANGELOG.md`,
   `packages/meridian-core/src/meridian/application/__init__.py` (docstring's last sentence)
 
 **Interfaces:**
@@ -921,15 +1137,15 @@ def test_generators_name_no_document_type_or_section():
 
   The four flags are a required, mutually exclusive group. `--template` and
   `--instructions` print the text as is; `--checks` prints one line per check; `--schema`
-  prints `json.dumps(schema, indent=2)` with no prefix given. Exit 0 on success. Exit 2,
-  with `meridian: ` and the error's message on stderr and nothing on stdout, for an
-  undeclared type or an absent version. `<type>` is not an argparse `choices` list, because
-  the types come from the declaration.
+  prints `json.dumps(schema, indent=2)`. Exit 0 on success. Exit 2, with `meridian: ` and
+  the error's message on stderr and nothing on stdout, for an undeclared type or an absent
+  version. `<type>` is not an argparse `choices` list, because the types come from the
+  declaration.
 
 - [ ] **Step 1: Write the failing tests.**
 
 ```python
-@pytest.mark.parametrize("flag,needle", [("--template", "# Product Requirements Document"), ("--checks", "goals: success_metric is required"), ("--instructions", "You are writing a Product Requirements Document."), ("--schema", '"narrative"')])
+@pytest.mark.parametrize("flag,needle", [("--template", "# Product Requirements Document"), ("--checks", "goals: success_metric is required"), ("--instructions", "You are writing a Product Requirements Document."), ("--schema", '"review_items"')])
 def test_show_prints_each_artifact(flag, needle, capsys):
     assert main(["docmodel", "show", "prd", flag]) == 0
     assert needle in capsys.readouterr().out
@@ -963,10 +1179,12 @@ def test_one_artifact_flag_is_required():
     four flags), how to change it (edit `v1.yaml` by pull request; from the storage piece on,
     add `v2.yaml` instead), and the `DeclarationError` path format.
   - `docs/PROJECT.md`: the Step 2 row becomes `delivered (<date>)` with one sentence of what
-    exists and what is deferred (cross-document checks, version freezing).
-  - `CHANGELOG.md` and the two package changelogs: an `### Added` entry each.
+    exists and what is deferred (cross-document checks, version freezing); a row/note for
+    the workspace reorganisation (Task 0).
+  - `CHANGELOG.md` and the two package changelogs: an `### Added` entry each, plus a
+    `### Changed` entry at the root for the workspace reorganisation.
 - [ ] **Step 6: Version numbers (D6).** Only if the owner approved: set `version = "0.3.0"`
-  in `packages/meridian-core/pyproject.toml` and `packages/meridian-cli/pyproject.toml`,
+  in `packages/meridian-core/pyproject.toml` and `apps/meridian-cli/pyproject.toml`,
   run `uv lock`, and say `(0.3.0)` in the two package changelog entries.
 - [ ] **Step 7: Run the gate and pre-commit** — expected: green.
 - [ ] **Step 8: Commit** — `feat(cli): meridian docmodel show`, then
@@ -976,7 +1194,10 @@ def test_one_artifact_flag_is_required():
 
 ## After the last task
 
-- Open one PR to `main` for the whole branch. The body lists the six commits' subjects,
-  D1–D6, and the gate's result.
+- This plan executes on PR #23's branch (the owner chose one PR for the design, the
+  reorganisation and the implementation). The PR body lists the commits' subjects, D1–D6,
+  R1–R6, and the gate's result.
 - Not in this plan, by the spec's §5: cross-document checks, the assistants' behaviour,
   storage, blueprint and work-order types, and the test that freezes a merged version.
+- Tracked elsewhere (R4): wiring `output_schema` through Tradewind's claude and langchain
+  backends before piece 4 — recorded in `authoring-pipeline.md` and PROJECT.md.

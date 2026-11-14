@@ -80,7 +80,7 @@ graph TB
 ```
 
 An embedding call is not an LLM or agent call (no session, no tools, no reply text),
-so the embedder adapter in `meridian-integrations` calls its library directly and
+so the embedder adapter in `meridian.adapters.integrations` calls its library directly and
 not through Tradewind.
 
 Binnacle does not appear as an external system: it is a library inside the
@@ -95,7 +95,7 @@ graph TB
     subgraph ui["meridian-ui (TypeScript)"]
         shell["App shell · editor · gate views · decision & graph views"]
     end
-    subgraph router["meridian-router (adapters)"]
+    subgraph router["meridian-api (adapters)"]
         rest["REST API"]
         mcp["MCP surface (all three modules)"]
         bnmount["mounted binnacle-router<br/>make_router(binnacle, get_actor)"]
@@ -478,39 +478,53 @@ from Meridian's judgement.
 ## 6. Package Layout and Technology
 
 Meridian is a **polyglot monorepo**: Python services and libraries alongside
-TypeScript UI packages. The structure follows `binnacle`'s, which already solves
-this — two workspaces overlaying one `packages/` directory:
+TypeScript UI packages. Libraries live under `packages/`; runnable
+applications live under `apps/` (reorganised 2026-11-14 after the owner's
+review: Meridian is the top-level product, not a library others embed, so the
+earlier five-way Python package split — copied from `binnacle`'s
+library-shaped layout — bought boundaries that folders and import-linter
+already enforce, at the price of five `pyproject.toml` files):
 
 ```
 meridian/
   pyproject.toml · uv.lock              # uv workspace (Python members)
   package.json · pnpm-workspace.yaml    # pnpm workspace (TS members)
-  scripts/check.sh                       # one section per package, both toolchains
+  scripts/check.sh                       # one section per member, both toolchains
   packages/
-    meridian-core/          # py   domain + application; no driver, no web framework
-    meridian-store/         # py   Postgres adapter, the `meridian` schema, yoyo set
-    meridian-integrations/  # py   Tradewind, Sextant, embedder, IssueTracker port + adapters
-    meridian-router/        # py   FastAPI app, REST + MCP, mounts binnacle-router
-    meridian-cli/           # py   operational tooling (decisions lint, decisions
-                            #      ingest); as a
-                            #      pipeline surface, re-deferred (DEC-0010).
-                            #      Still an adapter, never a second implementation
+    meridian-core/          # py   the library: meridian.domain + meridian.application
+                            #      + the adapter modules meridian.adapters.store
+                            #      (Postgres `meridian` schema, yoyo set) and
+                            #      meridian.adapters.integrations (embedder,
+                            #      IssueTracker port + adapters)
     meridian-ui/            # ts   React component library (Vite lib build)
+  apps/
+    meridian-api/           # py   FastAPI app, REST + MCP, mounts binnacle-router
+    meridian-cli/           # py   operational tooling (decisions lint, decisions
+                            #      ingest, docmodel show); as a pipeline surface,
+                            #      re-deferred (DEC-0010). Still an adapter,
+                            #      never a second implementation
     meridian-web/           # ts   the application shell; a RUNNING tier in the
                             #      MVP (DEC-0009), with no application logic.
                             #      Carries the MVP surface: the FR-6.4 views
-                            #      (DEC-0010, FR-6.4)
+                            #      (DEC-0010, DEC-0011)
 ```
 
-**One importable namespace across five distributions.** The Python packages are
-separate distributions that share a single `meridian` namespace (PEP 420):
-`meridian.domain`, `meridian.application`, `meridian.adapters`. This is not
-cosmetic — §3's layering contracts are expressed over that root package, and
-five separate top-level names (`meridian_core`, `meridian_store`, …) would make
-them inexpressible. The cost is `mypy_path` plus `explicit_package_bases` in the
-mypy configuration, and the import-linter contracts living in one package's
-`pyproject.toml` rather than five, since each contract concerns the root package
-as a whole.
+Tradewind and Sextant are the fleet's own libraries and are called directly
+from the application layer — a dedicated adapter package around a library that
+is already a port would be a second abstraction over the first. The adapter
+*modules* that remain exist for real seams: the store is a driver, the
+embedder is an optional heavyweight dependency, and an issue tracker has
+interchangeable providers.
+
+**One importable namespace across three distributions.** The Python members
+(`meridian-core`, `meridian-api`, `meridian-cli`) are separate distributions
+that share a single `meridian` namespace (PEP 420): `meridian.domain`,
+`meridian.application`, `meridian.adapters`. This is not cosmetic — §3's
+layering contracts are expressed over that root package, and separate
+top-level names would make them inexpressible. The cost is `mypy_path` plus
+`explicit_package_bases` in the mypy configuration, and the import-linter
+contracts living in one package's `pyproject.toml` rather than three, since
+each contract concerns the root package as a whole.
 
 **One §3 contract cannot be an import-linter contract.** DEC-0004 rule 2 —
 nothing may import `binnacle_core.adapters` — is
@@ -540,7 +554,7 @@ rules keep the attestation invariant that NFR-7 and DEC-0004 rule 6 establish:
    caller-supplied `kind` or user id. Agents authenticate with their own
    credential and resolve to `agent:<id>`; no server-side render may carry the
    operator's credential into work the operator did not request. Deployment
-   binds `meridian-router` to local-only connections so the Node tier is the
+   binds `meridian-api` to local-only connections so the Node tier is the
    sole ingress. The threat here is custody of "a human did this", not an
    external attacker: a false audit entry is undetectable because it is
    internally consistent, and both realistic causes — a session defect, agent
@@ -601,7 +615,7 @@ revision and a stored brief per document; they land with the storage design.
 | Migrations | yoyo, per module, invoked separately | DEC-0004 rule 5 |
 | Models | pydantic ≥ 2.9 | house choice across the fleet |
 | LLM | Tradewind only, cost attributed per document and gate | NFR-3 |
-| Embeddings | `sentence-transformers` in process, model `BAAI/bge-m3` (1024 numbers, pinned revision), optional `embeddings` extra of `meridian-integrations` | decision D5 of the decision-ingestion plan (`docs/superpowers/plans/2026-11-09-decision-ingestion.md`); an embedding call is not an LLM turn |
+| Embeddings | `sentence-transformers` in process, model `BAAI/bge-m3` (1024 numbers, pinned revision), optional `embeddings` extra of `meridian-core` | decision D5 of the decision-ingestion plan (`docs/superpowers/plans/2026-11-09-decision-ingestion.md`); an embedding call is not an LLM turn |
 | UI | TypeScript · React 19 · Vite · BlockNote (MPL-2.0) + Mantine · Biome 2 | NFR-2. React 19 and Biome 2 deliberately diverge from parked `binnacle-ui` (18 / Biome 1): a React major skew against Next in `meridian-web` would be a real defect. `binnacle-ui` aligns when it is un-parked (DEC-0006). |
 | JS package manager | pnpm workspaces | matches `binnacle`'s `pnpm-workspace.yaml` |
 | Python workspace | uv | fleet standard |
@@ -631,7 +645,7 @@ checked by a test; they are binding all the same, and a change that breaks one n
 the operator's approval first (GUIDELINES §1.1).
 
 1. **One interface.** Every embedding goes through `binnacle_core.Embedder`: texts in,
-   one vector per text out. Only an adapter in `meridian-integrations` may import an
+   one vector per text out. Only an adapter in `meridian.adapters.integrations` may import an
    embedding library or call an embedding service. No other package does either.
 2. **One place chooses.** `open_store` (`meridian.adapters.cli.store`) is the only
    place that constructs an embedder. When a second implementation exists, one
@@ -648,7 +662,7 @@ the operator's approval first (GUIDELINES §1.1).
    a quantized one) is a different model. A change of model is a fleet decision and a
    re-embed of everything.
 5. **Adding an implementation.** It takes one adapter module in
-   `meridian-integrations`, one setting read in `open_store`, tests against a fake
+   `meridian.adapters.integrations`, one setting read in `open_store`, tests against a fake
    (no network, no model), and a RUNBOOK entry. The ingestion modules
    (`meridian.application.ingestion`) and Binnacle do not change; if they must, the
    design is wrong and the work stops for a ruling.
@@ -666,7 +680,7 @@ the operator's approval first (GUIDELINES §1.1).
   prefers `module`/`service` over `component`, to be adopted at resolution.
 - **Embedding convention** (FR-5.8). Decided for Meridian: one model and dimension
   across the corpus, `BAAI/bge-m3` at 1024 numbers (decision D5a of the decision-ingestion
-  plan). Meridian owns one implementation, the adapter in `meridian-integrations`,
+  plan). Meridian owns one implementation, the adapter in `meridian.adapters.integrations`,
   under §6's embedding rules. Still pending outside this repository: the fleet
   decision record in portolan, and the Binnacle text (OQ-3, OQ-4 and the `Embedder`
   docstring) that names the earlier model.
