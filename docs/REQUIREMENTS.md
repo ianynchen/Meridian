@@ -153,7 +153,7 @@ every transition that matters.
   | Current State | what exists today, cited from Sextant ACTUAL facts (and Binnacle's node store once present) | context | extraction, to tell a new capability from an extension of an existing one |
   | Product Description | what the thing *is* and how someone encounters it — three to five sentences, not prose | context | extraction, as a hint at the product's natural surfaces |
   | Personas | the named roles, few | **material** | extraction: same role and same moment is a separability signal |
-  | Goals & Success Metrics | outcome-shaped goals, each with a measurable success condition | **material** | extraction (each goal is claimed by a feature, FR-1.14c); FRD user stories |
+  | Goals & Success Metrics | `GOAL-[PREFIX]-NNN`, outcome-shaped goals, each with a measurable success condition | **material** | extraction (each goal is claimed by a feature, FR-1.14c); FRD user stories |
   | Non-Goals | each tagged **NEVER** or **NOT-YET** with a one-line why | **material** | extraction: NOT-YET means leave a seam, NEVER means do not — opposite consequences |
   | Product-wide NFRs | `NFR-[PREFIX]-NNN`, measurable targets | input | every FRD inherits them by reference (FR-1.12); blueprint NFR conformance |
   | Constraints & Assumptions | facts imposed on the product, distinct from NFR targets; assumptions that would invalidate features if false | **material** | extraction (a constraint can move a boundary); blueprint |
@@ -279,7 +279,10 @@ every transition that matters.
     every open question carries a class;
   - every `#mention` in a Dependencies & Affected Components section is
     syntactically resolvable (resolution itself needs the node store, FR-5.7);
-  - PRDs and FRDs contain no code references (FR-3.7).
+  - PRDs and FRDs contain no code references (FR-3.7). This one is **not** a
+    deterministic lint yet: a path inside a statement is prose, which FR-1.3a
+    forbids a check from parsing. Until a structured form of it exists, it is
+    judged by model review under the lane rubric (FR-1.17).
 
 - **FR-1.15 No unvalidated agent output.** An agent proposal MUST NOT be
   persisted or surfaced to a human before passing every deterministic check
@@ -381,7 +384,7 @@ every transition that matters.
   Sextant derivation confirms them.
 - **FR-3.7** Code references are level-dependent and entity-first. PRDs and
   FRDs MUST NOT reference code — a requirement naming a file is design
-  leaking upward (lint, FR-1.13). Blueprints reference architecture entities
+  leaking upward (FR-1.13). Blueprints reference architecture entities
   only, via `#mentions` resolving to graph entities; where those entities
   live in code today is answered at read time from Sextant's current model,
   never by a path stored in the document. Work orders bind to entities, delta

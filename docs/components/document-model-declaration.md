@@ -100,8 +100,8 @@ FRD, ten sections (FR-1.11):
 | Out of Scope | structured | statement, sibling |
 | Open Questions | structured | question, class |
 
-`GOAL-[PREFIX]-NNN` is new. The requirements say an FRD claims PRD goals "by
-reference" but name no id for a goal; a reference needs one.
+`GOAL-[PREFIX]-NNN` was added to FR-1.10 with this design (2026-11-13): an FRD
+claims PRD goals "by reference", and a reference needs an id.
 
 ### 2.3 Lanes
 
@@ -114,8 +114,9 @@ not and where that goes instead (FR-1.17).
 | FRD | one feature's behaviours and how each is verified | product-wide context and vocabulary (PRD); how it is built (blueprint) |
 
 A lane is an instruction to the assistant and a rubric for model review. It is
-judgement, so it is not a deterministic check. The one part that is checkable,
-no code references in a PRD or FRD (FR-3.7), is open (OQ-dm-2).
+judgement, so it is not a deterministic check. The one part the requirements once
+listed as a lint, no code references in a PRD or FRD (FR-3.7), is left to
+model review for now (§6).
 
 An ARCH-DETERMINING open question in a PRD is inside the PRD's lane. It is a
 product question whose answer shapes the architecture ("one operator or a
@@ -217,7 +218,8 @@ about what the sections are.
   acceptance criteria are in when/shall form. FR-1.3b, which is later, replaced
   that one grammar with three shapes checked by field presence. The three older
   lines now point at FR-1.3b; no behaviour changed.
-- **OQ-dm-2 — the no-code-reference lint (FR-3.7).** FR-1.13 lists it as a
-  deterministic lint, and FR-1.3a forbids checks that parse prose. A file path
-  inside a requirement's `statement` is prose. Recommended: leave it to model
-  review under the lane rubric (§2.3) until a structured form of it exists.
+- ~~OQ-dm-2~~ — **resolved 2026-11-13**: the no-code-reference rule (FR-3.7)
+  is not a deterministic lint for now. A file path inside a requirement's
+  `statement` is prose, and FR-1.3a forbids a check from parsing prose. It is
+  judged by model review under the lane rubric (§2.3) until a structured form
+  of it exists. FR-1.13 says so.
