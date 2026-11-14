@@ -23,6 +23,8 @@ Holds = Literal["list", "table", "record"]
 PopulatedBy = Literal["agent", "system"]
 CreatedFrom = Literal["brief", "feature-node"]
 RatificationEffect = Literal["refuse", "acknowledge", "none"]
+#: The closed vocabulary of markdown markers the normalizer may strip.
+NormalizationRule = Literal["emphasis", "strong", "strikethrough"]
 
 #: FR-1.1's closed set of document types a lane may point at.
 STREAM_TYPES: Final = ("prd", "frd", "blueprint", "work-order")
@@ -201,12 +203,21 @@ class ForcedRating(BaseModel):
     rating: str
 
 
+class Normalization(BaseModel):
+    """Which markdown markers authored text sheds when its identity is taken."""
+
+    model_config = _STRICT
+
+    strip: tuple[NormalizationRule, ...]
+
+
 class Declaration(BaseModel):
     """The whole declaration: one version of the document model."""
 
     model_config = _STRICT
 
     version: int
+    normalization: Normalization
     criterion_shapes: tuple[CriterionShape, ...]
     item_kinds: tuple[ItemKind, ...]
     ratings: tuple[Rating, ...]

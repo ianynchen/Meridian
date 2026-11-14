@@ -13,6 +13,8 @@ dotted id pattern and the covers reference the stem check reads (R5).
 
 SYNTHETIC = """\
 version: 7
+normalization:
+  strip: [strong]
 criterion_shapes:
   ritual: [omen, rite]
   tally: [count]
