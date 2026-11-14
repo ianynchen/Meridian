@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "meridian-core"
 version = "0.2.0"
-description = "Meridian's domain and application layers (ARCHITECTURE §6): no driver, no web framework."
+description = "Meridian's library (ARCHITECTURE §6): domain, application, and the store/integrations adapter modules."
 requires-python = ">=3.13"
 dependencies = [
   "pydantic>=2.9",
@@ -20,8 +20,9 @@ embeddings = ["sentence-transformers==6.2.0"]
 
 [tool.hatch.build.targets.wheel]
 # `meridian` is a PEP 420 namespace package: this distribution contributes
-# `meridian.domain` and `meridian.application`, the adapter distributions
-# contribute `meridian.adapters.*`. One importable root is what lets
+# `meridian.domain`, `meridian.application` and the adapter modules
+# `meridian.adapters.store`/`.integrations`; the apps contribute
+# `meridian.adapters.api` and `.cli`. One importable root is what lets
 # ARCHITECTURE §3's layers contract name `meridian.adapters` →
 # `meridian.application` → `meridian.domain` at all.
 packages = ["src/meridian"]

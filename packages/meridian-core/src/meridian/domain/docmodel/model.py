@@ -57,6 +57,10 @@ class Field(BaseModel):
             raise ValueError("ref needs 'to'")
         if self.type != "ref" and (self.to is not None or self.covers):
             raise ValueError("'to' and 'covers' are only for refs")
+        if self.covers and self.to is not None and "." in self.to:
+            # Single-document checks cannot cover a parent's items, so a covers
+            # flag there would be declared and silently enforced nowhere.
+            raise ValueError("'covers' needs a same-document ref")
         return self
 
 
@@ -67,6 +71,17 @@ class Item(BaseModel):
 
     id_pattern: str | None = None
     fields: tuple[Field, ...]
+
+    @model_validator(mode="after")
+    def _field_names(self) -> "Item":
+        seen: set[str] = set()
+        for field in self.fields:
+            if field.name in ("id", "block_id"):
+                raise ValueError(f"'{field.name}' is a reserved field name")
+            if field.name in seen:
+                raise ValueError(f"duplicate field '{field.name}'")
+            seen.add(field.name)
+        return self
 
 
 class Section(BaseModel):
@@ -206,6 +221,30 @@ class Declaration(BaseModel):
         return value
 
     @model_validator(mode="after")
+    def _unique_and_non_empty(self) -> "Declaration":
+        for collection, what in (
+            (self.document_types, "document type"),
+            (self.criterion_shapes, "criterion shape"),
+            (self.item_kinds, "item kind"),
+            (self.ratings, "rating"),
+        ):
+            seen: set[str] = set()
+            for entry in collection:
+                if entry.id in seen:
+                    raise ValueError(f"duplicate {what} '{entry.id}'")
+                seen.add(entry.id)
+        # The review-item vocabulary must exist for the generators to phrase
+        # (an empty enum also falls outside the vendor-strict schema subset).
+        if not self.item_kinds:
+            raise ValueError("item_kinds: needs at least one")
+        if not self.ratings:
+            raise ValueError("ratings: needs at least one")
+        for doc_type in self.document_types:
+            if not doc_type.sections:
+                raise ValueError(f"document_types.{doc_type.id}: needs at least one section")
+        return self
+
+    @model_validator(mode="after")
     def _cross_references(self) -> "Declaration":
         types = {t.id: t for t in self.document_types}
         for doc_type in self.document_types:
@@ -259,6 +298,10 @@ class Declaration(BaseModel):
             field = next((f for f in section.item.fields if f.name == rule.field), None)
             if field is None or field.type != "tag":
                 raise ValueError(f"{where}: '{rule.field}' is not a tag of {rule.section}")
+            if field.many:
+                raise ValueError(
+                    f"{where}: '{rule.field}' is a list; a forced rating needs a single tag"
+                )
             if rule.equals not in field.values:
                 raise ValueError(f"{where}: '{rule.equals}' is not a value of {rule.field}")
 

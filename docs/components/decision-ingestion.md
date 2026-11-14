@@ -47,7 +47,8 @@ condition wait for the M3 widening, which brings the citation tables they need.
   binnacle-core, which is correct: ingestion is a human act performed on
   already-ratified records. The record's own `deciders` are content, not the
   acting identity.
-- **Embedder**: `SentenceTransformerEmbedder` in `meridian-integrations`, an
+- **Embedder**: `SentenceTransformerEmbedder` in `meridian.adapters.integrations`
+  (in `meridian-core` since the 2026-11-14 workspace reorganisation), an
   adapter that calls the `sentence-transformers` library directly and not
   through Tradewind (an embedding call has no session, no tools and no reply
   text, so it is not an LLM or agent call). The model is `BAAI/bge-m3` at a

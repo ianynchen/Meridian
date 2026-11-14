@@ -98,6 +98,10 @@ def _inject_ids(data: dict[Any, Any]) -> tuple[dict[Any, Any], dict[str, list[st
             if scalar_field is not None:
                 entries.append({"id": entry_id, scalar_field: value})
             elif isinstance(value, dict):
+                if "id" in value:
+                    # The spread would let an explicit id silently override the
+                    # mapping key, and the error paths would then lie about it.
+                    raise DeclarationError(f"{key}.{entry_id}: 'id' is injected from the key")
                 entries.append({"id": entry_id, **value})
             else:
                 entries.append({"id": entry_id, "value": value})

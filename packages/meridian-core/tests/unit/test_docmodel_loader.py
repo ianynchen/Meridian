@@ -150,6 +150,81 @@ def test_unknown_document_type_lists_the_declared_ones() -> None:
         d.document_type("epic")
 
 
+def test_forced_rating_on_a_list_tag_is_an_error() -> None:
+    mutated = SYNTHETIC.replace(
+        "- {name: weight, type: tag, values: [HEAVY, LIGHT], required: true}",
+        "- {name: weight, type: tag, values: [HEAVY, LIGHT], required: true, many: true}",
+    )
+    with pytest.raises(DeclarationError, match="a forced rating needs a single tag"):
+        parse_declaration(mutated)
+
+
+def test_covers_on_a_cross_document_ref_is_an_error() -> None:
+    mutated = SYNTHETIC.replace(
+        "{name: hero, type: ref, to: saga.heroes, required: true}",
+        "{name: hero, type: ref, to: saga.heroes, required: true, covers: true}",
+    )
+    with pytest.raises(DeclarationError, match="'covers' needs a same-document ref"):
+        parse_declaration(mutated)
+
+
+def test_an_explicit_id_key_is_refused() -> None:
+    mutated = SYNTHETIC.replace(
+        "  saga:\n    title: Saga", "  saga:\n    id: hacked\n    title: Saga"
+    )
+    with pytest.raises(
+        DeclarationError, match="document_types.saga: 'id' is injected from the key"
+    ):
+        parse_declaration(mutated)
+
+
+def test_duplicate_ids_in_list_form_are_an_error() -> None:
+    # The keyed YAML form cannot repeat a key, but a list can repeat an id.
+    text = """\
+version: 1
+criterion_shapes: {}
+item_kinds:
+  hunch: "a hunch"
+ratings:
+  halt: {ratification: refuse, meaning: "stops"}
+document_types:
+  - id: saga
+    title: Saga
+    parent: null
+    created_from: brief
+    lane: {belongs: ["x"], does_not_belong: []}
+    sections:
+      - {id: preface, title: Preface, part: narrative, required: true, guidance: "Why."}
+  - id: saga
+    title: Saga again
+    parent: null
+    created_from: brief
+    lane: {belongs: ["x"], does_not_belong: []}
+    sections:
+      - {id: preface, title: Preface, part: narrative, required: true, guidance: "Why."}
+"""
+    with pytest.raises(DeclarationError, match="duplicate document type 'saga'"):
+        parse_declaration(text)
+
+
+def test_duplicate_field_names_are_an_error() -> None:
+    mutated = SYNTHETIC.replace(
+        "- {name: name, type: text, required: true}",
+        "- {name: name, type: text, required: true}\n            - {name: name, type: text, required: false}",
+    )
+    with pytest.raises(DeclarationError, match="duplicate field 'name'"):
+        parse_declaration(mutated)
+
+
+def test_a_reserved_field_name_is_an_error() -> None:
+    mutated = SYNTHETIC.replace(
+        "- {name: name, type: text, required: true}",
+        "- {name: id, type: text, required: true}",
+    )
+    with pytest.raises(DeclarationError, match="'id' is a reserved field name"):
+        parse_declaration(mutated)
+
+
 def test_models_are_frozen() -> None:
     section = parse_declaration(SYNTHETIC).document_type("saga").sections[0]
     with pytest.raises(pydantic.ValidationError):

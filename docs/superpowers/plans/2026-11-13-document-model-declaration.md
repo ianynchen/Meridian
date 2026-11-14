@@ -820,7 +820,7 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]
   | `prefix-malformed` | `content.prefix` fails `is_prefix`. Id and reference checks are then skipped. |
   | `section-unknown` | `narrative` or `structured` has a key that is not a declared section of that part |
   | `section-missing` | a required section is absent, has no block with non-blank markdown (narrative) or has no items (structured) |
-  | `record-count` | a `record` section that is present has a number of items other than 1 |
+  | `record-count` | a `record` section holds more than one item (zero reads as absent: the strict schema makes the agent emit every section, so an inapplicable optional record arrives as an empty array; a required empty one is `section-missing`) |
   | `item-malformed` | an item is not a mapping |
   | `field-unknown` | an item has a key that is not a declared field, `id` (when the item has an `id_pattern`), or `block_id` |
   | `field-missing` | a required field is absent, `null`, blank after `strip()`, or (for `many`) an empty list |
@@ -1191,6 +1191,26 @@ def test_one_artifact_flag_is_required():
   `docs: document-model declaration delivered`.
 
 ---
+
+## Review record (2026-11-14)
+
+Two independent reviewers (spec-compliance, adversarial) reviewed the whole
+branch after Task 6. Spec compliance: delivered, minors only. The adversarial
+review could not crash `check_document` but found seven Important
+accepts-what-it-shouldn't holes, all fixed on the branch with regression
+tests: non-ASCII digits satisfying `\d` (now `re.ASCII`); a section-level
+anchor dodging a forced rating (the rule now matches any item of the
+section); a forced rating accepted on a `many` tag (now a declaration
+error); `covers` accepted on a cross-document ref (now a declaration error);
+an explicit `id:` key overriding the YAML mapping key (now a declaration
+error); no uniqueness/reserved-name validation on list-form input (now
+validators on `Declaration` and `Item`); and the stale meridian-core
+README/description left by Task 0. Minors fixed in the same pass: strict
+`#<index>` anchor parsing, optional/`many` shape fields in the schema,
+empty `narrative`/`structured` omitted from the schema, `block_id`
+type-checked, duplicate `ref-uncovered` findings deduped, and the CLI help
+no longer names `prd, frd`. Left as a noted follow-up: the pre-existing
+duplicate `_matches` definition in `test_package_dependencies.py`.
 
 ## After the last task
 

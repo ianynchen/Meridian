@@ -54,6 +54,25 @@ def test_system_sections_are_not_in_the_schema() -> None:  # R6
     assert review["properties"]["section"] == {"enum": ["origin", "verses"]}
 
 
+def test_an_empty_part_is_omitted() -> None:  # review fix 10
+    s = output_schema(D, "ballad")  # ballad has no narrative sections
+    assert "narrative" not in s["properties"]  # type: ignore[operator]
+    assert s["required"] == ["structured", "review_items"]
+
+
+def test_an_optional_shape_field_is_nullable() -> None:  # review fix 9
+    relaxed = parse_declaration(
+        SYNTHETIC.replace(
+            "- {name: proof, type: shape, required: true}",
+            "- {name: proof, type: shape, required: false}",
+        )
+    )
+    deeds = output_schema(relaxed, "saga")["properties"]["structured"]["properties"]["deeds"]  # type: ignore[index]
+    proof = deeds["items"]["properties"]["proof"]
+    assert {"type": "null"} in proof["anyOf"]
+    assert proof["anyOf"][0]["properties"]["shape"] == {"const": "ritual"}
+
+
 def test_schema_stays_inside_the_vendor_subset() -> None:  # Review Focus 6
     forbidden = {"oneOf", "pattern", "minLength", "minItems", "maxItems"}
 

@@ -153,7 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # Not an argparse `choices` list: the declared types come from the declaration,
     # and the error must name them from there, not from this module.
-    show.add_argument("type", help="a declared document type id (for example: prd, frd)")
+    show.add_argument("type", help="a declared document type id")
     artifact = show.add_mutually_exclusive_group(required=True)
     artifact.add_argument("--template", action="store_true", help="the markdown template (FR-1.9)")
     artifact.add_argument(

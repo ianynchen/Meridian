@@ -1,13 +1,19 @@
 # meridian-core
 
-Meridian's **domain** and **application** layers (ARCHITECTURE §6): the pure
-document model and the services that gate it. No database driver, no web
-framework, no embedded module internals.
+Meridian's library (ARCHITECTURE §6): the **domain** and **application** layers
+— the pure document model, the document-model declaration (FR-1.16) and the
+services that gate it — plus the adapter *modules* with a real seam:
+`meridian.adapters.store` (PostgreSQL, the `meridian` schema) and
+`meridian.adapters.integrations` (the embedder behind the optional
+`embeddings` extra, the IssueTracker port). Layering inside the package is
+enforced by import-linter: `adapters → application → domain`, the domain pure,
+the application driver-free.
 
-This distribution contributes `meridian.domain` and `meridian.application` to
-the `meridian` namespace package; adapters live in `meridian-store`,
-`meridian-integrations`, `meridian-router` and `meridian-cli`.
+This distribution contributes `meridian.domain`, `meridian.application` and
+those adapter modules to the `meridian` namespace package; the runnable entry
+points live in `apps/` (`meridian-api`, `meridian-cli`).
 
-Scaffold only — the document model, gates and the `Actor` factory
-(`meridian.application.identity`, the single attestation site of P-5) are not
-implemented yet.
+Delivered so far: decision lint and ingestion, and the document-model
+declaration with its generators (template, checks, output schema, format
+instructions). The `Actor` factory is `meridian.application.identity`, the
+single attestation site of P-5.

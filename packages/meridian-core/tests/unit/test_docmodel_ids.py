@@ -29,6 +29,14 @@ def test_id_regex_without_a_prefix_accepts_any_valid_prefix() -> None:
     assert id_regex("HERO-{prefix}-NNN", None).fullmatch("HERO-XY9-123")
 
 
+def test_non_ascii_digits_are_not_digits() -> None:
+    # Fullwidth and Arabic-Indic digits satisfy an unflagged \d; they must not.
+    r = id_regex("HERO-{prefix}-NNN", "AB")
+    assert not r.fullmatch("HERO-AB-\uff10\uff10\uff11")  # fullwidth ００１
+    assert not r.fullmatch("HERO-AB-\u0661\u0662\u0663")  # Arabic-Indic ١٢٣
+    assert stem("AC-AB-\uff10\uff10\uff11.\uff11") is None
+
+
 def test_stem() -> None:
     assert stem("AC-AB-001.2") == "001"
     assert stem("REQ-AB-001") == "001"

@@ -15,8 +15,8 @@ from typing import Final
 PREFIX_PATTERN: Final = r"[A-Z][A-Z0-9]{1,7}"
 
 _PREFIX_RE: Final = re.compile(PREFIX_PATTERN)
-_DOTTED_SUFFIX: Final = re.compile(r"\.\d+$")
-_DIGIT_RUN: Final = re.compile(r"\d+")
+_DOTTED_SUFFIX: Final = re.compile(r"\.\d+$", re.ASCII)
+_DIGIT_RUN: Final = re.compile(r"\d+", re.ASCII)
 
 
 def is_prefix(value: str) -> bool:
@@ -37,7 +37,9 @@ def id_regex(pattern: str, prefix: str | None) -> re.Pattern[str]:
             out.append(rf"\d{{{len(part)}}}")
         else:
             out.append(re.escape(part))
-    return re.compile("".join(out))
+    # re.ASCII: \d must mean [0-9]. Without it a fullwidth or Arabic-Indic digit
+    # ("００１") satisfies \d and a malformed id passes every check clean.
+    return re.compile("".join(out), re.ASCII)
 
 
 def stem(value: str) -> str | None:

@@ -32,16 +32,18 @@ def output_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
         for section in doc_type.sections
         if section.part == "structured" and section.populated_by == "agent"
     }
-    return _object(
-        {
-            "narrative": _object(narrative),
-            "structured": _object(structured),
-            "review_items": {
-                "type": "array",
-                "items": _review_item_schema(declaration, doc_type),
-            },
-        }
-    )
+    properties: dict[str, object] = {}
+    # An object with empty `properties` falls outside some vendors' strict
+    # subset, so a type with nothing for the agent in a part omits that part.
+    if narrative:
+        properties["narrative"] = _object(narrative)
+    if structured:
+        properties["structured"] = _object(structured)
+    properties["review_items"] = {
+        "type": "array",
+        "items": _review_item_schema(declaration, doc_type),
+    }
+    return _object(properties)
 
 
 def _object(properties: dict[str, object]) -> dict[str, object]:
@@ -66,7 +68,7 @@ def _item_schema(declaration: Declaration, section: Section) -> dict[str, object
 
 def _field_schema(declaration: Declaration, field: Field) -> dict[str, object]:
     if field.type == "shape":
-        return {
+        element: dict[str, object] = {
             "anyOf": [
                 _object(
                     {
@@ -77,17 +79,18 @@ def _field_schema(declaration: Declaration, field: Field) -> dict[str, object]:
                 for shape in declaration.criterion_shapes
             ]
         }
-    if field.type == "tag":
-        element: dict[str, object] = {"enum": list(field.values)}
+    elif field.type == "tag":
+        element = {"enum": list(field.values)}
     else:
         element = dict(_STRING)
     if field.many:
         array_type = ["array", "null"] if not field.required else "array"
         return {"type": array_type, "items": element}
     if not field.required:
-        if "enum" in element:
-            return {"anyOf": [element, {"type": "null"}]}
-        return dict(_OPTIONAL_STRING)
+        if "type" in element and element["type"] == "string":
+            return dict(_OPTIONAL_STRING)
+        branches = element.get("anyOf", [element])
+        return {"anyOf": [*branches, {"type": "null"}]}  # type: ignore[misc]
     return element
 
 

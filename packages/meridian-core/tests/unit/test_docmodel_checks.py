@@ -251,6 +251,47 @@ def test_review_item_checks() -> None:  # R2
     assert tuples(findings) == [("rating-forced", "riddles", "#1", "rating")]
 
 
+def test_non_ascii_digits_are_malformed_ids() -> None:  # review fix 1
+    findings = check_document(
+        D, saga(heroes=[{"id": "HERO-AB-\uff10\uff10\uff11", "name": "Wide"}, HERO2])
+    )
+    assert ("id-malformed", "heroes", "#1", "id") in tuples(findings)
+
+
+def test_a_section_anchor_does_not_dodge_a_forced_rating() -> None:  # review fix 2
+    dodge = [ReviewItem(kind="hunch", rating="note", section="riddles", item=None, note="?")]
+    assert ("rating-forced", "riddles", None, "rating") in tuples(
+        check_document(D, saga(review=dodge))
+    )
+
+
+def test_anchor_index_form_is_strict() -> None:  # review fix 8
+    for item_ref in ("# 1", "#+1", "#1_0", "#0", "#"):
+        review = [
+            ReviewItem(kind="hunch", rating="halt", section="riddles", item=item_ref, note="?")
+        ]
+        codes = [f.code for f in check_document(D, saga(review=review))]
+        assert "review-anchor-unresolved" in codes, item_ref
+
+
+def test_block_id_must_be_a_string() -> None:  # review fix 11
+    findings = check_document(D, saga(hero_extra={"block_id": 42}))
+    assert tuples(findings) == [("field-type", "heroes", "HERO-AB-001", "block_id")]
+
+
+def test_duplicate_ids_report_uncovered_once() -> None:  # review fix 12
+    findings = check_document(
+        D,
+        saga(
+            heroes=[HERO1, {"id": "HERO-AB-001", "name": "Dup"}],
+            deeds=[],
+            fellowships=[],
+        ),
+    )
+    uncovered = [f for f in findings if f.code == "ref-uncovered"]
+    assert len(uncovered) == 1
+
+
 def test_an_added_required_field_adds_a_check_and_a_finding() -> None:  # the spec's "done" line
     d2 = parse_declaration(
         SYNTHETIC.replace(

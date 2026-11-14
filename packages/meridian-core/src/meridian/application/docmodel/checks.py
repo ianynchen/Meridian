@@ -206,6 +206,11 @@ class _Checker:
                         f"no field {key!r} is declared",
                     )
                 )
+        block_id = item.get("block_id")
+        if block_id is not None and not isinstance(block_id, str):
+            self.findings.append(
+                _finding("field-type", section.id, label, "block_id", "a block id is a string")
+            )
 
     def _check_field(
         self, section: Section, item: Mapping[object, object], label: str, field: Field
@@ -459,8 +464,12 @@ class _Checker:
                         continue
                     key = (target.id, f"{referrer.id}.{field.name}")
                     referenced = self.referenced.get(key, set())
+                    reported: set[str] = set()
                     for item_id in self.labels.get(target.id, []):
-                        if not item_id.startswith("#") and item_id not in referenced:
+                        if item_id.startswith("#") or item_id in reported:
+                            continue
+                        reported.add(item_id)
+                        if item_id not in referenced:
                             self.findings.append(
                                 _finding(
                                     "ref-uncovered",
@@ -513,14 +522,23 @@ class _Checker:
                     )
                 )
                 continue
-            if not rating_known or not isinstance(anchored, Mapping):
+            if not rating_known:
                 continue
+            if isinstance(anchored, Mapping):
+                anchor_pool: tuple[object, ...] = (anchored,)
+            else:
+                # A section-level anchor (item: null) must not dodge a forced
+                # rating: the rule applies when any item of the section matches.
+                anchor_pool = self.content.structured.get(review.section, ())
             for rule in self.declaration.forced_ratings:
                 if (
                     rule.document_type == self.doc_type.id
                     and rule.kind == review.kind
                     and rule.section == review.section
-                    and anchored.get(rule.field) == rule.equals
+                    and any(
+                        isinstance(candidate, Mapping) and candidate.get(rule.field) == rule.equals
+                        for candidate in anchor_pool
+                    )
                     and review.rating != rule.rating
                 ):
                     self.findings.append(
@@ -547,10 +565,11 @@ class _Checker:
         items = self.content.structured.get(section_id, ())
         labels = self.labels.get(section_id, [])
         if item_ref.startswith("#"):
-            try:
-                index = int(item_ref[1:])
-            except ValueError:
+            # Exactly "#<positive decimal>": bare int() would accept "# 1",
+            # "#+1" and "#1_0", which the schema and instructions never promise.
+            if not re.fullmatch(r"#[1-9][0-9]*", item_ref, re.ASCII):
                 return _UNRESOLVED
+            index = int(item_ref[1:])
             if 1 <= index <= len(items):
                 return items[index - 1]
             return _UNRESOLVED
