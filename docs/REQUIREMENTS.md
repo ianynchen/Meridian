@@ -138,7 +138,7 @@ every transition that matters.
   ids without a later migration; markers are not a live file-sync mechanism.
 - **FR-1.9** Each document type MUST have a template with a fixed outline and
   writing conventions (requirement IDs `REQ-[PREFIX]-NNN`, acceptance criteria
-  in when/shall form, and the sections its type's table in FR-1.10/FR-1.11/
+  in a declared shape (FR-1.3b), and the sections its type's table in FR-1.10/FR-1.11/
   FR-1.11a names — terminology among them for the PRD only). Convention
   conformance MUST be checked by deterministic lint, separate from and prior
   to model review.
@@ -178,7 +178,7 @@ every transition that matters.
   | Parent PRD link | the PRD, and the feature node this FRD was instantiated from | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
   | User Stories | few, motivational: role, outcome, and the *so that* | narrative | humans judging whether the REQs are the right ones; agents resolving ambiguity |
   | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each | structured | the blueprint REALIZES them; delta entries cite them in `driven_by` |
-  | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, when/shall, each belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |
+  | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, each in a declared shape (FR-1.3b) and belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |
   | Feature-specific NFRs | only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | blueprint NFR conformance |
   | Dependencies & Affected Components | `#mentions` resolving to entities | structured | cross-project conflict detection — two in-flight features touching one service |
   | Out of Scope | what this feature deliberately leaves to a sibling FRD, named | structured | stops duplicated design across siblings; FRDs are flat, so there is no parent to disambiguate them (DEC-0007) |
@@ -266,8 +266,8 @@ every transition that matters.
   (FR-1.11), so a PRD states outcomes the features must deliver and never
   requirements of its own.
 - **FR-1.13** Further deterministic lints, each over the structured part:
-  - every REQ has at least one AC, and every AC is when/shall-parseable and
-    belongs to a REQ;
+  - every REQ has at least one AC, and every AC names a declared shape,
+    carries all of that shape's fields (FR-1.3b) and belongs to a REQ;
   - every FRD satisfies FR-1.14a — at least one AC, and a blueprint realizes
     it before its work orders are planned;
   - **goal coverage, both directions**: every PRD goal is claimed by at least

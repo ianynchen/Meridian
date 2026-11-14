@@ -213,13 +213,10 @@ about what the sections are.
 
 ## 6. Open questions
 
-- **OQ-dm-1 — "when/shall" against criterion shapes.** FR-1.9, FR-1.11 and
-  FR-1.13 still say acceptance criteria are in when/shall form and
-  "when/shall-parseable". FR-1.3b, which is later, replaces one grammar with
-  three shapes and says the lint checks field presence, not meaning. This
-  design follows FR-1.3b. Recommended: reword the three older lines to point at
-  FR-1.3b. Not done here, because it is a requirements change nobody has
-  approved yet.
+- ~~OQ-dm-1~~ — **resolved 2026-11-13**: FR-1.9, FR-1.11 and FR-1.13 said
+  acceptance criteria are in when/shall form. FR-1.3b, which is later, replaced
+  that one grammar with three shapes checked by field presence. The three older
+  lines now point at FR-1.3b; no behaviour changed.
 - **OQ-dm-2 — the no-code-reference lint (FR-3.7).** FR-1.13 lists it as a
   deterministic lint, and FR-1.3a forbids checks that parse prose. A file path
   inside a requirement's `statement` is prose. Recommended: leave it to model

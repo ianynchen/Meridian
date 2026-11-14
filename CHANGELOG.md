@@ -20,7 +20,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   their effect on a transition and extends findings to the items a drafting
   agent raises; FR-1.16 adds versioning, finding kinds and lanes to the
   declaration; new FR-1.17 keeps each drafting assistant in its own document's
-  lane. Design only; no code.
+  lane; FR-1.9, FR-1.11 and FR-1.13 no longer say "when/shall" where FR-1.3b
+  defines criterion shapes. Design only; no code.
 - **REQUIREMENTS.md and ARCHITECTURE.md reconciled with Portolan `FLEET-0001`**
   (one store, 2026-11-07, which superseded DEC-0003 and amended DEC-0004):
   Binnacle is the one store, holding the knowledge graph alongside decisions —
