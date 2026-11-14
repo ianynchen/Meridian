@@ -73,18 +73,16 @@ def _declared_dependencies(package: str) -> dict[str, str]:
     is still a driver on the machine, and the rule is about what the tier is
     able to reach.
     """
+    manifest_paths = [
+        REPO_ROOT / group / package / "package.json" for group in ("packages", "apps")
+    ]
     manifest = json.loads(
-        (REPO_ROOT / "packages" / package / "package.json").read_text(encoding="utf-8")
+        next(path for path in manifest_paths if path.exists()).read_text(encoding="utf-8")
     )
     declared: dict[str, str] = {}
     for field in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
         declared.update(manifest.get(field, {}))
     return declared
-
-
-def _matches(name: str, needles: tuple[str, ...]) -> bool:
-    bare = name.split("/")[-1] if name.startswith("@") else name
-    return any(needle in name or bare == needle for needle in needles)
 
 
 def test_meridian_web_declares_no_database_driver() -> None:

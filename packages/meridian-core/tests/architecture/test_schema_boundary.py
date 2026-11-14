@@ -51,7 +51,12 @@ def _sql_text_units() -> Iterator[tuple[Path, str]]:
         if ".venv" in path.parts or "node_modules" in path.parts:
             continue
         yield path, path.read_text(encoding="utf-8")
-    for package in sorted((REPO_ROOT / "packages").iterdir()):
+    members = (
+        package
+        for group in ("packages", "apps")
+        for package in sorted((REPO_ROOT / group).iterdir())
+    )
+    for package in members:
         for path in sorted(package.glob("**/*.py")):
             if "node_modules" in path.parts or path.resolve() == SELF:
                 continue

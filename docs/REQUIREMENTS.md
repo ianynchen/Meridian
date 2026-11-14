@@ -75,7 +75,7 @@ every transition that matters.
 | **Ratification** | The human gate: recorded actor identity + content hash of the exact serialized artifact approved. |
 | **Grounding sources** | Sextant architecture docs, Binnacle decisions, Binnacle-indexed documents — each optional. |
 | **Observable claim** | A design claim Sextant can verify from code (endpoints, calls, data boundaries), vs a **review-only claim** (NFRs, runtime semantics) checked by humans. |
-| **Acceptance criterion (AC)** | `AC-[PREFIX]-NNN.N`, "When [condition], the system shall [behavior]" — requirement-level verification, referenced by work orders (FR-4.1a). |
+| **Acceptance criterion (AC)** | `AC-[PREFIX]-NNN.N`, in one of the declared shapes (FR-1.3b) — requirement-level verification, referenced by work orders (FR-4.1a). |
 | **Completes / advances** | A work order's declared relation to an AC: this work order finishes it, or moves it forward while other work orders remain. |
 | **`#mention`** | Inline reference from document text to a graph entity (`#checkout-service`), resolved by Binnacle's resolver — the graph-native form of code linking. An entity's current code coordinates are a read-time query against Sextant's model, never a stored link. |
 
@@ -118,8 +118,16 @@ every transition that matters.
   destroyed.
 - **FR-1.6** A **finding is a thread that gates**: review findings share the
   thread substrate, carry severity and lifecycle
-  (open/resolved/rejected/deferred, non-open requires a reason), and open
-  findings MUST block the stream transition they were raised against.
+  (open/resolved/rejected/deferred, non-open requires a reason), and gate the
+  stream transition they were raised against **by severity**: an open
+  **blocking** finding MUST refuse the transition; open **major** findings MUST
+  be acknowledged, once for all of them, before it proceeds; an **advisory**
+  finding has no effect. The agent that raises a finding chooses its severity;
+  a human may raise it freely, and may lower a blocking one only with a
+  recorded reason. The items a
+  drafting agent raises about its own draft — a recommendation, a question, an
+  assumption, a request to confirm an assumption — are findings and follow the
+  same rules.
 - **FR-1.7** Document lifecycle is draft → in-review → ratified. Ratification
   MUST record the ratifier's identity and the content hash of the exact
   serialized artifact approved.
@@ -130,7 +138,7 @@ every transition that matters.
   ids without a later migration; markers are not a live file-sync mechanism.
 - **FR-1.9** Each document type MUST have a template with a fixed outline and
   writing conventions (requirement IDs `REQ-[PREFIX]-NNN`, acceptance criteria
-  in when/shall form, and the sections its type's table in FR-1.10/FR-1.11/
+  in a declared shape (FR-1.3b), and the sections its type's table in FR-1.10/FR-1.11/
   FR-1.11a names — terminology among them for the PRD only). Convention
   conformance MUST be checked by deterministic lint, separate from and prior
   to model review.
@@ -145,11 +153,11 @@ every transition that matters.
   | Current State | what exists today, cited from Sextant ACTUAL facts (and Binnacle's node store once present) | context | extraction, to tell a new capability from an extension of an existing one |
   | Product Description | what the thing *is* and how someone encounters it — three to five sentences, not prose | context | extraction, as a hint at the product's natural surfaces |
   | Personas | the named roles, few | **material** | extraction: same role and same moment is a separability signal |
-  | Goals & Success Metrics | outcome-shaped goals, each with a measurable success condition | **material** | extraction (each goal is claimed by a feature, FR-1.14c); FRD user stories |
+  | Goals & Success Metrics | `GOAL-[PREFIX]-NNN`, outcome-shaped goals, each with a measurable success condition | **material** | extraction (each goal is claimed by a feature, FR-1.14c); FRD user stories |
   | Non-Goals | each tagged **NEVER** or **NOT-YET** with a one-line why | **material** | extraction: NOT-YET means leave a seam, NEVER means do not — opposite consequences |
   | Product-wide NFRs | `NFR-[PREFIX]-NNN`, measurable targets | input | every FRD inherits them by reference (FR-1.12); blueprint NFR conformance |
   | Constraints & Assumptions | facts imposed on the product, distinct from NFR targets; assumptions that would invalidate features if false | **material** | extraction (a constraint can move a boundary); blueprint |
-  | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
+  | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others — each entry names a subject goal, the relation (ships-with / requires), and the related goals, so direction is never ambiguous | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
   | Terminology | one name per concept, plus the near-synonyms that are deliberately *not* the same thing | **material** | extraction: synonyms are the main cause of overlapping proposed features |
   | Open Questions | each tagged **ARCH-DETERMINING** or **DEFERRABLE** | gate | an open ARCH-DETERMINING question blocks confident decomposition; extraction MUST flag rather than guess |
 
@@ -167,10 +175,10 @@ every transition that matters.
   |---|---|---|---|
   | Feature Summary | what this capability is, and the **FRD test** (FR-1.14a): own acceptance criteria and own blueprint | narrative | humans; model review |
   | Goals Claimed | the PRD goals this feature delivers, by reference | structured | FR-1.14c's coverage lint — the claim must be recorded, not inferred |
-  | Parent PRD link | the PRD, and the feature node this FRD was instantiated from | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
+  | Parent PRD link | the PRD, and the feature node this FRD was instantiated from — filled by Meridian from the instantiation (FR-1.14), never drafted by the agent | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
   | User Stories | few, motivational: role, outcome, and the *so that* | narrative | humans judging whether the REQs are the right ones; agents resolving ambiguity |
   | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each | structured | the blueprint REALIZES them; delta entries cite them in `driven_by` |
-  | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, when/shall, each belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |
+  | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, each in a declared shape (FR-1.3b) and belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |
   | Feature-specific NFRs | only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | blueprint NFR conformance |
   | Dependencies & Affected Components | `#mentions` resolving to entities | structured | cross-project conflict detection — two in-flight features touching one service |
   | Out of Scope | what this feature deliberately leaves to a sibling FRD, named | structured | stops duplicated design across siblings; FRDs are flat, so there is no parent to disambiguate them (DEC-0007) |
@@ -258,8 +266,8 @@ every transition that matters.
   (FR-1.11), so a PRD states outcomes the features must deliver and never
   requirements of its own.
 - **FR-1.13** Further deterministic lints, each over the structured part:
-  - every REQ has at least one AC, and every AC is when/shall-parseable and
-    belongs to a REQ;
+  - every REQ has at least one AC, and every AC names a declared shape,
+    carries all of that shape's fields (FR-1.3b) and belongs to a REQ;
   - every FRD satisfies FR-1.14a — at least one AC, and a blueprint realizes
     it before its work orders are planned;
   - **goal coverage, both directions**: every PRD goal is claimed by at least
@@ -271,7 +279,10 @@ every transition that matters.
     every open question carries a class;
   - every `#mention` in a Dependencies & Affected Components section is
     syntactically resolvable (resolution itself needs the node store, FR-5.7);
-  - PRDs and FRDs contain no code references (FR-3.7).
+  - PRDs and FRDs contain no code references (FR-3.7). This one is **not** a
+    deterministic lint yet: a path inside a statement is prose, which FR-1.3a
+    forbids a check from parsing. Until a structured form of it exists, it is
+    judged by model review under the lane rubric (FR-1.17).
 
 - **FR-1.15 No unvalidated agent output.** An agent proposal MUST NOT be
   persisted or surfaced to a human before passing every deterministic check
@@ -283,13 +294,28 @@ every transition that matters.
   suggestion violates the agent's own lint" is a harness defect, not an
   accepted cost (DEC-0008).
 - **FR-1.16 One declaration for the document model.** Document types, their
-  sections and roles, id patterns, allowed parent relationships and criterion
-  shapes MUST be declared in **one** artifact, from which the templates
+  sections and roles, id patterns, allowed parent relationships, criterion
+  shapes, the kinds and severities of findings (FR-1.6) and each type's lane
+  (FR-1.17) MUST be declared in **one** artifact, from which the templates
   (FR-1.9–1.11a), the deterministic lints (FR-1.13) and the **agent
   instructions** are generated. The linter and the agent therefore cannot
   disagree about format: they read one source. Prose restating a declared rule
   is a defect — every contradiction found in this document so far existed
-  because one rule had two homes.
+  because one rule had two homes. The declaration is **versioned**: every
+  revision records the version it was written against, a ratified document is
+  never re-checked against a later version, and a draft is checked against the
+  latest at its next revision
+  ([document-model-declaration.md](components/document-model-declaration.md)).
+- **FR-1.17 Lane discipline.** Each drafting assistant works at its own
+  document's level and MUST NOT write or ask about what belongs to another.
+  The PRD assistant states the problem, the outcomes and the limits; it MUST
+  NOT write individual requirements or acceptance criteria (the FRD's) or ask
+  how the product is built (the blueprint's). The FRD assistant states one
+  feature's behaviours and how each is verified; it MUST NOT restate
+  product-wide context (the PRD's) or ask how the feature is built. An
+  ARCH-DETERMINING open question (FR-1.10) is a product question whose answer
+  shapes the architecture, and is inside the PRD's lane. Lanes are declared
+  per document type (FR-1.16). FR-1.14e is the same rule for extraction.
 
 ### 3.2 Grounding and validation
 
@@ -358,7 +384,7 @@ every transition that matters.
   Sextant derivation confirms them.
 - **FR-3.7** Code references are level-dependent and entity-first. PRDs and
   FRDs MUST NOT reference code — a requirement naming a file is design
-  leaking upward (lint, FR-1.13). Blueprints reference architecture entities
+  leaking upward (FR-1.13). Blueprints reference architecture entities
   only, via `#mentions` resolving to graph entities; where those entities
   live in code today is answered at read time from Sextant's current model,
   never by a path stored in the document. Work orders bind to entities, delta
@@ -517,9 +543,9 @@ every transition that matters.
   construct the attesting `Actor` in exactly one place (DEC-0004 rule 6).
   Transport trust is a Tailscale-restricted network first; SSO later, and not
   Google (the operator works from China). The Node tier (DEC-0009) MAY own the
-  login flow, and `meridian-router` is bound to local-only connections so that
+  login flow, and `meridian-api` is bound to local-only connections so that
   tier is the sole ingress. Two properties are nonetheless required:
-  `meridian-router` MUST derive an actor's **kind** from its credential's
+  `meridian-api` MUST derive an actor's **kind** from its credential's
   provenance rather than from anything the caller asserts, and agent traffic
   MUST carry its own credential rather than a human's. An architecture test
   asserts that a request on the agent path cannot produce a human `Actor`.

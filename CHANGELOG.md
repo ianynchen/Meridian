@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- **The workspace splits into `packages/` and `apps/`** (owner review,
+  2026-11-14): `meridian-store` and `meridian-integrations` fold into
+  `meridian-core` as `meridian.adapters.store` and
+  `meridian.adapters.integrations`; `meridian-router` becomes
+  `apps/meridian-api` (module `meridian.adapters.api`); `meridian-cli` and
+  `meridian-web` move under `apps/`. Three Python distributions instead of
+  five; no behaviour change.
 - **The MVP web surface grows from review to authoring by direction**
   ([DEC-0011](docs/decisions/DEC-0011-authoring-by-direction-in-the-browser.md),
   partially replacing DEC-0010's four-action limit). The operator types briefs,
@@ -20,6 +27,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and adds FR-6.4 (the four-verb review surface); ARCHITECTURE §6 moves the MVP
   surface to `meridian-web`. PROJECT.md: step 1b is unblocked — binnacle
   ADR 0002's partial-replacement support shipped in binnacle-core.
+- **Finding severities are defined and the document-model declaration is
+  designed** ([docs/components/document-model-declaration.md](docs/components/document-model-declaration.md),
+  [docs/components/authoring-pipeline.md](docs/components/authoring-pipeline.md)).
+  REQUIREMENTS FR-1.6 names three severities (blocking, major, advisory) with
+  their effect on a transition and extends findings to the items a drafting
+  agent raises; FR-1.16 adds versioning, finding kinds and lanes to the
+  declaration; new FR-1.17 keeps each drafting assistant in its own document's
+  lane; FR-1.9, FR-1.11 and FR-1.13 no longer say "when/shall" where FR-1.3b
+  defines criterion shapes. Design only; no code.
+- **The step-2 design amended after the owner's adversarial review**
+  (2026-11-14, five issues, each settled with the owner): document content is
+  blocks with Meridian-minted ids and carries the agent's review items,
+  validated against the declared kinds, ratings and forced ratings; the output
+  schema stays inside the LLM vendors' strict subset (`anyOf`, no regex — the
+  checks enforce the rest) with criterion shapes as nested records; the
+  declaration models are frozen strict pydantic models; a dotted id must share
+  its referenced requirement's stem and no reference may name its own item;
+  Grouping & Sequencing is directional (goal, relation, related_goals) and the
+  Parent PRD link is system-populated. ARCHITECTURE §6 reorganises the
+  workspace into `packages/` (meridian-core with store and integrations folded
+  in, meridian-ui) and `apps/` (meridian-api, meridian-cli, meridian-web);
+  wiring `output_schema` through Tradewind's claude and langchain backends is
+  recorded as a precondition of the PRD assistant. Design only; the moves and
+  code land with the step-2 implementation.
 - **REQUIREMENTS.md and ARCHITECTURE.md reconciled with Portolan `FLEET-0001`**
   (one store, 2026-11-07, which superseded DEC-0003 and amended DEC-0004):
   Binnacle is the one store, holding the knowledge graph alongside decisions —
@@ -31,6 +62,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   FLEET-0001 already ruled.
 
 ### Added
+- **The document-model declaration, and everything generated from it**
+  (FR-1.16, DEC-0008 step 2): `v1.yaml` in `meridian-core` declares the PRD and
+  the FRD — sections, fields, id patterns, criterion shapes, review-item kinds,
+  ratings and lanes — and the template, the single-document checks, the agent
+  output schema (vendor-strict subset) and the format instructions are produced
+  from it at run time by generators that name no document type (an architecture
+  test proves it). `meridian docmodel show <type>
+  (--template|--checks|--schema|--instructions)` prints them. Deferred to the
+  storage piece: cross-document checks and the version freeze.
 - **`meridian decisions ingest`** (DEC-0008 step 1b): lints the fleet, maps each
   accepted or superseded record onto Binnacle's long-term tier, records, links the
   replacements, verifies the stored statuses, links and counts, then embeds. `--dry-run`

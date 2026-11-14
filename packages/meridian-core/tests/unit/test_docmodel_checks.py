@@ -1,0 +1,367 @@
+"""`check_document` and `describe_checks` over the synthetic declaration.
+
+`saga()` and `ballad()` build valid documents; each test changes one thing and
+asserts the exact finding tuples. A malformed value is a finding, never a
+crash (FR-1.15).
+"""
+
+from typing import Any
+
+import pytest
+from docmodel_fixtures import SYNTHETIC
+
+from meridian.application.docmodel import check_document, describe_checks, parse_declaration
+from meridian.domain.docmodel import (
+    DocFinding,
+    DocumentContent,
+    ReviewItem,
+    UnknownDocumentType,
+)
+
+D = parse_declaration(SYNTHETIC)
+
+HERO1 = {"id": "HERO-AB-001", "name": "Ash"}
+HERO2 = {"id": "HERO-AB-002", "name": "Brook"}
+DEED1 = {
+    "id": "DEED-AB-001.1",
+    "hero": "HERO-AB-001",
+    "proof": {"shape": "ritual", "omen": "a comet", "rite": "a vigil"},
+}
+DEED2 = {
+    "id": "DEED-AB-002.1",
+    "hero": "HERO-AB-002",
+    "proof": {"shape": "tally", "count": "three"},
+}
+
+
+def saga(**overrides: Any) -> DocumentContent:
+    """A valid saga; keyword overrides change one thing each."""
+    hero1 = {**HERO1, **overrides.pop("hero_extra", {})}
+    deed1 = {**DEED1, **overrides.pop("deed_one_extra", {})}
+    deed2 = dict(DEED2)
+    if "deed_two_hero" in overrides:
+        deed2["hero"] = overrides.pop("deed_two_hero")
+    fellowship = {"leader": "HERO-AB-001", "members": overrides.pop("members", ["HERO-AB-002"])}
+    riddle_rating = overrides.pop("riddle_rating", "halt")
+    review = overrides.pop(
+        "review",
+        [
+            ReviewItem(
+                kind="hunch",
+                rating=riddle_rating,
+                section="riddles",
+                item="#1",
+                note="the weight is guessed",
+            )
+        ],
+    )
+    content: dict[str, Any] = {
+        "document_type": "saga",
+        "prefix": "AB",
+        "narrative": {"preface": ({"markdown": "Why the tale is told."},)},
+        "structured": {
+            "heroes": [hero1, HERO2],
+            "deeds": [deed1, deed2],
+            "fellowships": [fellowship],
+            "riddles": [{"riddle": "Who sings?", "weight": "HEAVY"}],
+        },
+        "review_items": review,
+    }
+    for key in ("heroes", "deeds", "fellowships", "riddles"):
+        if key in overrides:
+            content["structured"][key] = overrides.pop(key)
+    content.update(overrides)
+    return DocumentContent(**content)
+
+
+def ballad(**overrides: Any) -> DocumentContent:
+    origin = {"hero": overrides.pop("hero", "HERO-XY-001"), **overrides.pop("origin_extra", {})}
+    content: dict[str, Any] = {
+        "document_type": "ballad",
+        "prefix": "AB",
+        "narrative": {},
+        "structured": {
+            "origin": [origin],
+            "verses": [{"id": "VERSE-AB-001", "line": "A line."}],
+        },
+    }
+    for key in ("origin", "verses"):
+        if key in overrides:
+            content["structured"][key] = overrides.pop(key)
+    content.update(overrides)
+    return DocumentContent(**content)
+
+
+def tuples(findings: list[DocFinding]) -> list[tuple[str, str | None, str | None, str | None]]:
+    return [(f.code, f.section, f.item, f.field) for f in findings]
+
+
+def test_a_valid_document_has_no_findings() -> None:
+    assert check_document(D, saga()) == []
+    assert check_document(D, ballad()) == []
+
+
+def test_wrong_value_types_are_findings_not_crashes() -> None:  # Review Focus 1
+    for bad in (7, None, ["x"], {"a": 1}):
+        codes = [
+            f.code for f in check_document(D, saga(heroes=[{"id": "HERO-AB-001", "name": bad}]))
+        ]
+        assert "field-type" in codes or "field-missing" in codes
+    findings = check_document(D, saga(heroes=["not a mapping"]))
+    assert tuples(findings)[0] == ("item-malformed", "heroes", "#1", None)
+
+
+def test_whitespace_only_is_missing() -> None:  # Review Focus 3
+    findings = check_document(D, saga(heroes=[{"id": "HERO-AB-001", "name": "  \n"}, HERO2]))
+    assert ("field-missing", "heroes", "HERO-AB-001", "name") in tuples(findings)
+
+
+def test_parent_reference_is_checked_for_shape_only() -> None:  # Review Focus 4
+    assert check_document(D, ballad(hero="HERO-ZZ-999")) == []
+    assert tuples(check_document(D, ballad(hero="HERO-1"))) == [
+        ("ref-malformed", "origin", "#1", "hero")
+    ]
+
+
+def test_a_bad_prefix_stops_id_checks() -> None:  # Review Focus 5
+    assert [f.code for f in check_document(D, saga(prefix="A.B"))] == ["prefix-malformed"]
+
+
+def test_unknown_type_raises() -> None:
+    with pytest.raises(UnknownDocumentType):
+        check_document(D, saga(document_type="epic"))
+
+
+def test_section_unknown() -> None:
+    content = saga().model_copy(
+        update={"narrative": {"preface": (), "foreword": ({"markdown": "x"},)}}
+    )
+    findings = check_document(D, content)
+    assert ("section-unknown", "foreword", None, None) in tuples(findings)
+    assert ("section-missing", "preface", None, None) in tuples(findings)
+
+
+def test_section_missing_structured() -> None:
+    assert ("section-missing", "heroes", None, None) in tuples(check_document(D, saga(heroes=[])))
+
+
+def test_record_count() -> None:
+    two = [{"hero": "HERO-XY-001"}, {"hero": "HERO-XY-002"}]
+    assert ("record-count", "origin", None, None) in tuples(check_document(D, ballad(origin=two)))
+
+
+def test_field_unknown() -> None:
+    findings = check_document(D, saga(hero_extra={"nickname": "x"}))
+    assert tuples(findings) == [("field-unknown", "heroes", "HERO-AB-001", "nickname")]
+
+
+def test_block_id_is_always_allowed() -> None:  # R2
+    assert check_document(D, saga(hero_extra={"block_id": "b-1"})) == []
+
+
+def test_tag_invalid() -> None:
+    findings = check_document(D, saga(riddles=[{"riddle": "?", "weight": "MEDIUM"}]))
+    assert tuples(findings) == [("tag-invalid", "riddles", "#1", "weight")]
+
+
+def test_mention_malformed() -> None:
+    findings = check_document(D, ballad(origin_extra={"place": "Not A Mention"}))
+    assert tuples(findings) == [("mention-malformed", "origin", "#1", "place")]
+
+
+def test_id_missing_and_malformed() -> None:
+    assert tuples(check_document(D, ballad(verses=[{"line": "x"}]))) == [
+        ("id-missing", "verses", "#1", "id")
+    ]
+    assert tuples(check_document(D, ballad(verses=[{"id": "VERSE-XY-001", "line": "x"}]))) == [
+        ("id-malformed", "verses", "#1", "id")
+    ]
+
+
+def test_id_duplicate() -> None:
+    findings = check_document(D, saga(heroes=[HERO1, {"id": "HERO-AB-001", "name": "Dup"}]))
+    assert ("id-duplicate", "heroes", "HERO-AB-001", "id") in tuples(findings)
+
+
+def test_ref_unresolved() -> None:
+    findings = check_document(
+        D, saga(fellowships=[{"leader": "HERO-AB-009", "members": ["HERO-AB-002"]}])
+    )
+    assert tuples(findings) == [("ref-unresolved", "fellowships", "#1", "leader")]
+
+
+def test_ref_self() -> None:  # R5
+    with_rival = SYNTHETIC.replace(
+        "- {name: epithets, type: text, required: false, many: true}",
+        "- {name: epithets, type: text, required: false, many: true}\n"
+        "            - {name: rival, type: ref, to: heroes, required: false}",
+    )
+    d2 = parse_declaration(with_rival)
+    findings = check_document(d2, saga(hero_extra={"rival": "HERO-AB-001"}))
+    assert tuples(findings) == [("ref-self", "heroes", "HERO-AB-001", "rival")]
+
+
+def test_stem_mismatch() -> None:  # R5
+    findings = check_document(D, saga(deed_two_hero="HERO-AB-001"))
+    assert ("ref-stem-mismatch", "deeds", "DEED-AB-002.1", "hero") in tuples(findings)
+    assert ("ref-uncovered", "heroes", "HERO-AB-002", None) in tuples(findings)
+
+
+def test_duplicate_and_overlapping_refs() -> None:  # R6
+    overlap = check_document(D, saga(members=["HERO-AB-001"]))
+    assert ("ref-overlap", "fellowships", "#1", "members") in tuples(overlap)
+    duplicate = check_document(D, saga(members=["HERO-AB-002", "HERO-AB-002"]))
+    assert ("ref-duplicate", "fellowships", "#1", "members") in tuples(duplicate)
+
+
+def test_ref_uncovered() -> None:
+    findings = check_document(D, saga(deeds=[DEED1]))
+    assert tuples(findings) == [("ref-uncovered", "heroes", "HERO-AB-002", None)]
+
+
+def test_shape_unknown_and_field_missing_and_type() -> None:
+    augury = check_document(D, saga(deed_one_extra={"proof": {"shape": "augury"}}))
+    assert ("shape-unknown", "deeds", "DEED-AB-001.1", "proof") in tuples(augury)
+    blank = check_document(
+        D, saga(deed_one_extra={"proof": {"shape": "ritual", "omen": "a comet", "rite": "  "}})
+    )
+    assert tuples(blank) == [("shape-field-missing", "deeds", "DEED-AB-001.1", "rite")]
+    flat = check_document(D, saga(deed_one_extra={"proof": "ritual"}))
+    assert tuples(flat) == [("field-type", "deeds", "DEED-AB-001.1", "proof")]
+
+
+def test_review_item_checks() -> None:  # R2
+    def one(
+        kind: str = "hunch", rating: str = "halt", section: str = "riddles"
+    ) -> list[ReviewItem]:
+        return [ReviewItem(kind=kind, rating=rating, section=section, item="#1", note="?")]
+
+    assert [f.code for f in check_document(D, saga(review=one(kind="guess")))] == [
+        "review-kind-unknown"
+    ]
+    assert [f.code for f in check_document(D, saga(review=one(rating="maybe")))] == [
+        "review-rating-unknown"
+    ]
+    unresolved = [ReviewItem(kind="hunch", rating="halt", section="omens", note="?")]
+    assert [f.code for f in check_document(D, saga(review=unresolved))] == [
+        "review-anchor-unresolved"
+    ]
+    # the riddle's weight is HEAVY, so the forced rule demands halt:
+    findings = check_document(D, saga(riddle_rating="note"))
+    assert tuples(findings) == [("rating-forced", "riddles", "#1", "rating")]
+
+
+def test_non_ascii_digits_are_malformed_ids() -> None:  # review fix 1
+    findings = check_document(
+        D, saga(heroes=[{"id": "HERO-AB-\uff10\uff10\uff11", "name": "Wide"}, HERO2])
+    )
+    assert ("id-malformed", "heroes", "#1", "id") in tuples(findings)
+
+
+def test_a_section_anchor_does_not_dodge_a_forced_rating() -> None:  # review fix 2
+    dodge = [ReviewItem(kind="hunch", rating="note", section="riddles", item=None, note="?")]
+    assert ("rating-forced", "riddles", None, "rating") in tuples(
+        check_document(D, saga(review=dodge))
+    )
+
+
+def test_anchor_index_form_is_strict() -> None:  # review fix 8
+    for item_ref in ("# 1", "#+1", "#1_0", "#0", "#"):
+        review = [
+            ReviewItem(kind="hunch", rating="halt", section="riddles", item=item_ref, note="?")
+        ]
+        codes = [f.code for f in check_document(D, saga(review=review))]
+        assert "review-anchor-unresolved" in codes, item_ref
+
+
+def test_block_id_must_be_a_string() -> None:  # review fix 11
+    findings = check_document(D, saga(hero_extra={"block_id": 42}))
+    assert tuples(findings) == [("field-type", "heroes", "HERO-AB-001", "block_id")]
+
+
+def test_duplicate_ids_report_uncovered_once() -> None:  # review fix 12
+    findings = check_document(
+        D,
+        saga(
+            heroes=[HERO1, {"id": "HERO-AB-001", "name": "Dup"}],
+            deeds=[],
+            fellowships=[],
+        ),
+    )
+    uncovered = [f for f in findings if f.code == "ref-uncovered"]
+    assert len(uncovered) == 1
+
+
+def test_an_added_required_field_adds_a_check_and_a_finding() -> None:  # the spec's "done" line
+    d2 = parse_declaration(
+        SYNTHETIC.replace(
+            "- {name: name, type: text, required: true}",
+            "- {name: name, type: text, required: true}\n"
+            "            - {name: origin, type: text, required: true}",
+        )
+    )
+    assert "heroes: origin is required" in describe_checks(d2, "saga")
+    assert ("field-missing", "heroes", "HERO-AB-001", "origin") in tuples(
+        check_document(d2, saga())
+    )
+
+
+def test_findings_are_in_declaration_order() -> None:
+    findings = tuples(
+        check_document(
+            D,
+            saga(
+                heroes=[{"id": "HERO-AB-001", "name": " "}, HERO2],
+                riddles=[{"riddle": "?", "weight": "MEDIUM"}],
+            ),
+        )
+    )
+    assert findings.index(("field-missing", "heroes", "HERO-AB-001", "name")) < findings.index(
+        ("tag-invalid", "riddles", "#1", "weight")
+    )
+
+
+def test_describe_checks_for_the_synthetic_type() -> None:
+    assert describe_checks(D, "saga") == [
+        "preface: required section",
+        "heroes: required section",
+        "heroes: every item has an id like HERO-{prefix}-NNN",
+        "heroes: name is required",
+        "deeds: every item has an id like DEED-{prefix}-NNN.N",
+        "deeds: hero is required",
+        "deeds: hero names an item in heroes",
+        "deeds: hero shares the stem of the item's own id",
+        "deeds: proof is required",
+        "deeds: proof names a shape (ritual, tally) and carries that shape's fields",
+        "fellowships: leader is required",
+        "fellowships: leader names an item in heroes",
+        "fellowships: members is required",
+        "fellowships: members names an item in heroes",
+        "fellowships: members repeats no id and never names leader",
+        "riddles: riddle is required",
+        "riddles: weight is required",
+        "riddles: weight is one of HEAVY, LIGHT",
+        "heroes: every item is named by a deeds.hero",
+        "review items: kind is one of hunch",
+        "review items: rating is one of halt, nod, note",
+        "review items: anchor to a declared section and item",
+        "review items: a hunch in riddles whose weight is HEAVY is rated halt",
+    ]
+    assert describe_checks(D, "ballad") == [
+        "origin: required section",
+        "origin: exactly one item",
+        "origin: hero is required",
+        "origin: hero names an item in the parent's heroes",
+        "origin: place is a #mention",
+        "verses: required section",
+        "verses: every item has an id like VERSE-{prefix}-NNN",
+        "verses: line is required",
+        "review items: kind is one of hunch",
+        "review items: rating is one of halt, nod, note",
+        "review items: anchor to a declared section and item",
+    ]
+
+
+def test_describe_checks_unknown_type_raises() -> None:
+    with pytest.raises(UnknownDocumentType):
+        describe_checks(D, "epic")

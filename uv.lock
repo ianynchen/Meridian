@@ -8,11 +8,9 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "meridian-api",
     "meridian-cli",
     "meridian-core",
-    "meridian-integrations",
-    "meridian-router",
-    "meridian-store",
     "meridian-workspace",
 ]
 
@@ -756,65 +754,9 @@ wheels = [
 ]
 
 [[package]]
-name = "meridian-cli"
-version = "0.2.0"
-source = { editable = "packages/meridian-cli" }
-dependencies = [
-    { name = "binnacle-core" },
-    { name = "meridian-core" },
-    { name = "meridian-integrations" },
-    { name = "psycopg", extra = ["binary", "pool"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
-    { name = "meridian-core", editable = "packages/meridian-core" },
-    { name = "meridian-integrations", editable = "packages/meridian-integrations" },
-    { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
-]
-
-[[package]]
-name = "meridian-core"
-version = "0.2.0"
-source = { editable = "packages/meridian-core" }
-dependencies = [
-    { name = "binnacle-core" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "pyyaml", specifier = ">=6" },
-]
-
-[[package]]
-name = "meridian-integrations"
-version = "0.2.0"
-source = { editable = "packages/meridian-integrations" }
-dependencies = [
-    { name = "meridian-core" },
-]
-
-[package.optional-dependencies]
-embeddings = [
-    { name = "sentence-transformers" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "meridian-core", editable = "packages/meridian-core" },
-    { name = "sentence-transformers", marker = "extra == 'embeddings'", specifier = "==6.2.0" },
-]
-provides-extras = ["embeddings"]
-
-[[package]]
-name = "meridian-router"
+name = "meridian-api"
 version = "0.1.0"
-source = { editable = "packages/meridian-router" }
+source = { editable = "apps/meridian-api" }
 dependencies = [
     { name = "fastapi" },
     { name = "meridian-core" },
@@ -835,21 +777,49 @@ requires-dist = [
 dev = [{ name = "httpx" }]
 
 [[package]]
-name = "meridian-store"
-version = "0.1.0"
-source = { editable = "packages/meridian-store" }
+name = "meridian-cli"
+version = "0.2.0"
+source = { editable = "apps/meridian-cli" }
 dependencies = [
+    { name = "binnacle-core" },
     { name = "meridian-core" },
     { name = "psycopg", extra = ["binary", "pool"] },
-    { name = "yoyo-migrations" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
     { name = "meridian-core", editable = "packages/meridian-core" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
+]
+
+[[package]]
+name = "meridian-core"
+version = "0.2.0"
+source = { editable = "packages/meridian-core" }
+dependencies = [
+    { name = "binnacle-core" },
+    { name = "psycopg", extra = ["binary", "pool"] },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "yoyo-migrations" },
+]
+
+[package.optional-dependencies]
+embeddings = [
+    { name = "sentence-transformers" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
+    { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "sentence-transformers", marker = "extra == 'embeddings'", specifier = "==6.2.0" },
     { name = "yoyo-migrations", specifier = "==9.0.0" },
 ]
+provides-extras = ["embeddings"]
 
 [[package]]
 name = "meridian-workspace"

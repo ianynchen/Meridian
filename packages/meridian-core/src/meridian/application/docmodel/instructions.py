@@ -1,0 +1,125 @@
+"""The format part of a drafting agent's instructions (FR-1.16).
+
+Plain text stating what a document of this type is made of: sections,
+fields, id patterns, tags, shapes, the lane, and the review-item vocabulary.
+Nothing here describes behaviour — when to recommend, ask or assume is the
+assistant's own prompt (spec §5). Like every generator, it names no document
+type and no section: the declaration speaks, this module only phrases it.
+"""
+
+from meridian.domain.docmodel import Declaration, DocumentType, Field
+
+
+def format_instructions(declaration: Declaration, type_id: str) -> str:
+    """The instruction text for one document type, blocks separated by blank lines."""
+    doc_type = declaration.document_type(type_id)
+    blocks = [
+        _opening(declaration, doc_type),
+        _covers(doc_type),
+        _does_not_cover(declaration, doc_type),
+        _sections(declaration, doc_type),
+        _shapes(declaration, doc_type),
+        _kinds(declaration),
+        _ratings(declaration, doc_type),
+        (
+            "Mark everything you wrote without a basis in the operator's input as a "
+            "review item: its kind, its rating, the section and item it is about, and "
+            "a short note."
+        ),
+    ]
+    return "\n\n".join(block for block in blocks if block) + "\n"
+
+
+def _opening(declaration: Declaration, doc_type: DocumentType) -> str:
+    text = f"You are writing a {doc_type.title}."
+    if doc_type.parent is not None:
+        parent = declaration.document_type(doc_type.parent)
+        text += f" Its parent is a {parent.title}."
+    return text
+
+
+def _covers(doc_type: DocumentType) -> str:
+    lines = [f"- {entry}" for entry in doc_type.lane.belongs]
+    return "It covers:\n" + "\n".join(lines)
+
+
+def _does_not_cover(declaration: Declaration, doc_type: DocumentType) -> str:
+    if not doc_type.lane.does_not_belong:
+        return ""
+    declared = {t.id: t.title for t in declaration.document_types}
+    lines = [
+        f"- {entry.what} (that belongs in the {declared.get(entry.goes_to, entry.goes_to)})"
+        for entry in doc_type.lane.does_not_belong
+    ]
+    return "It does not cover:\n" + "\n".join(lines)
+
+
+def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
+    lines = []
+    for section in doc_type.sections:
+        if section.populated_by == "system":
+            lines.append(f"- {section.title} (filled in by Meridian; do not write it)")
+            continue
+        need = "required" if section.required else "optional"
+        lines.append(f"- {section.title} ({need}, {section.part}): {section.guidance}")
+        if section.item is None:
+            continue
+        if section.item.id_pattern is not None:
+            lines.append(f"  - id: like {section.item.id_pattern}")
+        for field in section.item.fields:
+            lines.append(f"  - {field.name}: {_field_description(declaration, doc_type, field)}")
+    return "Sections, in this order:\n" + "\n".join(lines)
+
+
+def _field_description(declaration: Declaration, doc_type: DocumentType, field: Field) -> str:
+    if field.type == "text":
+        description = "text"
+    elif field.type == "tag":
+        description = f"one of {', '.join(field.values)}"
+    elif field.type == "mention":
+        description = "a #mention"
+    elif field.type == "shape":
+        description = "one of the criterion shapes"
+    else:
+        assert field.to is not None  # refs carry a target (model rule)
+        if "." in field.to:
+            parent_id, _, section_id = field.to.partition(".")
+            target = declaration.document_type(parent_id).section(section_id)
+            description = f"the id of an item in the parent's {target.title}"
+        else:
+            description = f"the id of an item in {doc_type.section(field.to).title}"
+    if not field.required:
+        description += " (optional)"
+    if field.many:
+        description += " (one or more)"
+    return description
+
+
+def _shapes(declaration: Declaration, doc_type: DocumentType) -> str:
+    if not any(
+        field.type == "shape"
+        for section in doc_type.sections
+        if section.populated_by == "agent" and section.item is not None
+        for field in section.item.fields
+    ):
+        return ""
+    lines = [f"- {shape.id}: {', '.join(shape.fields)}" for shape in declaration.criterion_shapes]
+    return "Criterion shapes:\n" + "\n".join(lines)
+
+
+def _kinds(declaration: Declaration) -> str:
+    lines = [f"- {kind.id}: {kind.meaning}" for kind in declaration.item_kinds]
+    return "Kinds of review item:\n" + "\n".join(lines)
+
+
+def _ratings(declaration: Declaration, doc_type: DocumentType) -> str:
+    lines = [f"- {rating.id}: {rating.meaning}" for rating in declaration.ratings]
+    for rule in declaration.forced_ratings:
+        if rule.document_type == doc_type.id:
+            lines.append(
+                f"A {rule.kind} whose {rule.field} is {rule.equals} is always {rule.rating}."
+            )
+    return "Ratings:\n" + "\n".join(lines)
+
+
+__all__ = ["format_instructions"]

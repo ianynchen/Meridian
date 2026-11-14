@@ -1,0 +1,32 @@
+"""The declaration's loader and generators (FR-1.16).
+
+One YAML file in `meridian.domain.docmodel` declares the document model; the
+functions here read it and produce everything that must agree with it — the
+template, the single-document checks, the output schema and the format part of
+the agent instructions. None of them names a document type or a section: a
+rule lives in the declaration or it does not exist.
+"""
+
+from meridian.application.docmodel.checks import check_document, describe_checks
+from meridian.application.docmodel.instructions import format_instructions
+from meridian.application.docmodel.loader import (
+    DeclarationError,
+    available_versions,
+    load_declaration,
+    parse_declaration,
+)
+from meridian.application.docmodel.schema import output_schema
+from meridian.application.docmodel.template import empty_content, render_template
+
+__all__ = [
+    "DeclarationError",
+    "available_versions",
+    "check_document",
+    "describe_checks",
+    "empty_content",
+    "format_instructions",
+    "load_declaration",
+    "output_schema",
+    "parse_declaration",
+    "render_template",
+]

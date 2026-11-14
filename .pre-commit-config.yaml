@@ -33,7 +33,7 @@ repos:
         name: biome check (meridian-web)
         entry: pnpm --filter meridian-web exec biome check --write
         language: system
-        files: ^packages/meridian-web/
+        files: ^apps/meridian-web/
         types_or: [ts, tsx, json]
         pass_filenames: false
       - id: full-check

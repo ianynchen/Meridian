@@ -5,18 +5,24 @@ build-backend = "hatchling.build"
 [project]
 name = "meridian-core"
 version = "0.2.0"
-description = "Meridian's domain and application layers (ARCHITECTURE §6): no driver, no web framework."
+description = "Meridian's library (ARCHITECTURE §6): domain, application, and the store/integrations adapter modules."
 requires-python = ">=3.13"
 dependencies = [
   "pydantic>=2.9",
   "pyyaml>=6",
   "binnacle-core",
+  "psycopg[binary,pool]==3.3.5",
+  "yoyo-migrations==9.0.0",
 ]
+
+[project.optional-dependencies]
+embeddings = ["sentence-transformers==6.2.0"]
 
 [tool.hatch.build.targets.wheel]
 # `meridian` is a PEP 420 namespace package: this distribution contributes
-# `meridian.domain` and `meridian.application`, the adapter distributions
-# contribute `meridian.adapters.*`. One importable root is what lets
+# `meridian.domain`, `meridian.application` and the adapter modules
+# `meridian.adapters.store`/`.integrations`; the apps contribute
+# `meridian.adapters.api` and `.cli`. One importable root is what lets
 # ARCHITECTURE §3's layers contract name `meridian.adapters` →
 # `meridian.application` → `meridian.domain` at all.
 packages = ["src/meridian"]
@@ -28,6 +34,20 @@ strict = true
 # the source root declared to derive `meridian.domain.…` rather than `domain.…`.
 mypy_path = "$MYPY_CONFIG_FILE_DIR/src"
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# yoyo-migrations ships no py.typed marker or stubs (house precedent from
+# binnacle-core: a narrowly scoped override for one untyped dependency, not a
+# relaxation of strict mode).
+module = "yoyo.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# sentence-transformers is the optional `embeddings` extra and CI does not
+# install it, so mypy must not fail on its absence (narrow override for one
+# dependency, not a relaxation of strict mode).
+module = "sentence_transformers.*"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

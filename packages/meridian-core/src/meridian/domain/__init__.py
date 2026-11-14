@@ -5,8 +5,8 @@ Documents, blocks, structured parts, deltas and findings live here
 embedded module — a rule enforced by the "domain is pure" import-linter
 contract rather than by convention.
 
-Scaffold: empty. The model lands with the document-model declaration
-(FR-1.16, DEC-0008 step 2).
+`meridian.domain.docmodel` holds the document-model declaration's types and
+the content model it checks (FR-1.16, DEC-0008 step 2).
 """
 
 __all__: list[str] = []

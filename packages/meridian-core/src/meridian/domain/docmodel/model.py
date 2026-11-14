@@ -1,0 +1,313 @@
+"""A loaded document-model declaration (FR-1.16), as data.
+
+Frozen, strict pydantic models (the fleet's house model choice, R3): unknown
+keys, wrong types and bad enum values are rejected by the models themselves,
+and the structural rules that span fields or objects are `model_validator`s
+raising `ValueError` with the exact message the loader surfaces. The loader
+(`meridian.application.docmodel.loader`) owns YAML, duplicate keys, id
+injection and the translation of `ValidationError` into `DeclarationError`;
+nothing here does I/O.
+
+Validator messages are contract, not decoration: the loader prefixes them with
+the dotted path, and the tests match on both.
+"""
+
+from typing import Final, Literal
+
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+FieldType = Literal["text", "tag", "ref", "shape", "mention"]
+Part = Literal["narrative", "structured"]
+Role = Literal["context", "material", "input", "gate"]
+Holds = Literal["list", "table", "record"]
+PopulatedBy = Literal["agent", "system"]
+CreatedFrom = Literal["brief", "feature-node"]
+RatificationEffect = Literal["refuse", "acknowledge", "none"]
+
+#: FR-1.1's closed set of document types a lane may point at.
+STREAM_TYPES: Final = ("prd", "frd", "blueprint", "work-order")
+
+_STRICT = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+
+class UnknownDocumentType(ValueError):
+    """`Declaration.document_type` was asked for a type the declaration lacks."""
+
+
+class Field(BaseModel):
+    """One field of a structured item."""
+
+    model_config = _STRICT
+
+    name: str
+    type: FieldType
+    required: bool
+    many: bool = False
+    values: tuple[str, ...] = ()  # tag only
+    to: str | None = None  # ref only: "section" or "parent_type.section"
+    covers: bool = False  # ref only: every target item must be referenced
+
+    @model_validator(mode="after")
+    def _structural(self) -> "Field":
+        if self.type == "tag" and not self.values:
+            raise ValueError("tag needs 'values'")
+        if self.type != "tag" and self.values:
+            raise ValueError("'values' is only for tags")
+        if self.type == "ref" and self.to is None:
+            raise ValueError("ref needs 'to'")
+        if self.type != "ref" and (self.to is not None or self.covers):
+            raise ValueError("'to' and 'covers' are only for refs")
+        if self.covers and self.to is not None and "." in self.to:
+            # Single-document checks cannot cover a parent's items, so a covers
+            # flag there would be declared and silently enforced nowhere.
+            raise ValueError("'covers' needs a same-document ref")
+        return self
+
+
+class Item(BaseModel):
+    """What one entry of a structured section is made of."""
+
+    model_config = _STRICT
+
+    id_pattern: str | None = None
+    fields: tuple[Field, ...]
+
+    @model_validator(mode="after")
+    def _field_names(self) -> "Item":
+        seen: set[str] = set()
+        for field in self.fields:
+            if field.name in ("id", "block_id"):
+                raise ValueError(f"'{field.name}' is a reserved field name")
+            if field.name in seen:
+                raise ValueError(f"duplicate field '{field.name}'")
+            seen.add(field.name)
+        return self
+
+
+class Section(BaseModel):
+    """One section of a document type (§2.1)."""
+
+    model_config = _STRICT
+
+    id: str
+    title: str
+    part: Part
+    role: Role | None = None
+    required: bool
+    populated_by: PopulatedBy = "agent"
+    guidance: str
+    holds: Holds | None = None
+    item: Item | None = None
+
+    @model_validator(mode="after")
+    def _structural(self) -> "Section":
+        if self.part == "narrative" and (self.holds is not None or self.item is not None):
+            raise ValueError("narrative section takes no 'holds' or 'item'")
+        if self.part == "structured" and (self.holds is None or self.item is None):
+            raise ValueError("structured section needs 'holds' and 'item'")
+        return self
+
+
+class Elsewhere(BaseModel):
+    """One thing a lane excludes, and where it goes instead."""
+
+    model_config = _STRICT
+
+    what: str
+    goes_to: str
+
+
+class Lane(BaseModel):
+    """What belongs in a document type, and what does not (FR-1.17)."""
+
+    model_config = _STRICT
+
+    belongs: tuple[str, ...]
+    does_not_belong: tuple[Elsewhere, ...] = ()
+
+
+class DocumentType(BaseModel):
+    """One declared document type: its provenance, lane and sections."""
+
+    model_config = _STRICT
+
+    id: str
+    title: str
+    parent: str | None
+    created_from: CreatedFrom
+    lane: Lane
+    sections: tuple[Section, ...]
+
+    @model_validator(mode="after")
+    def _unique_section_ids(self) -> "DocumentType":
+        seen: set[str] = set()
+        for section in self.sections:
+            if section.id in seen:
+                raise ValueError(f"duplicate section id '{section.id}'")
+            seen.add(section.id)
+        return self
+
+    def section(self, section_id: str) -> Section:
+        for candidate in self.sections:
+            if candidate.id == section_id:
+                return candidate
+        raise KeyError(section_id)
+
+
+class CriterionShape(BaseModel):
+    """One declared shape of an acceptance criterion (FR-1.3b)."""
+
+    model_config = _STRICT
+
+    id: str
+    fields: tuple[str, ...]
+
+    @model_validator(mode="after")
+    def _non_empty(self) -> "CriterionShape":
+        if not self.fields:
+            raise ValueError("needs at least one field")
+        return self
+
+
+class ItemKind(BaseModel):
+    """One kind of review item a drafting agent may raise (§2.4)."""
+
+    model_config = _STRICT
+
+    id: str
+    meaning: str
+
+
+class Rating(BaseModel):
+    """One rating and its fixed effect on ratification (§2.4)."""
+
+    model_config = _STRICT
+
+    id: str
+    ratification: RatificationEffect
+    meaning: str
+
+
+class ForcedRating(BaseModel):
+    """A rule that fixes a review item's rating (§2.4)."""
+
+    model_config = _STRICT
+
+    kind: str
+    document_type: str
+    section: str
+    field: str
+    equals: str
+    rating: str
+
+
+class Declaration(BaseModel):
+    """The whole declaration: one version of the document model."""
+
+    model_config = _STRICT
+
+    version: int
+    criterion_shapes: tuple[CriterionShape, ...]
+    item_kinds: tuple[ItemKind, ...]
+    ratings: tuple[Rating, ...]
+    forced_ratings: tuple[ForcedRating, ...] = ()
+    document_types: tuple[DocumentType, ...]
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def _positive_integer(cls, value: object) -> object:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError("must be a positive integer")
+        return value
+
+    @model_validator(mode="after")
+    def _unique_and_non_empty(self) -> "Declaration":
+        for collection, what in (
+            (self.document_types, "document type"),
+            (self.criterion_shapes, "criterion shape"),
+            (self.item_kinds, "item kind"),
+            (self.ratings, "rating"),
+        ):
+            seen: set[str] = set()
+            for entry in collection:
+                if entry.id in seen:
+                    raise ValueError(f"duplicate {what} '{entry.id}'")
+                seen.add(entry.id)
+        # The review-item vocabulary must exist for the generators to phrase
+        # (an empty enum also falls outside the vendor-strict schema subset).
+        if not self.item_kinds:
+            raise ValueError("item_kinds: needs at least one")
+        if not self.ratings:
+            raise ValueError("ratings: needs at least one")
+        for doc_type in self.document_types:
+            if not doc_type.sections:
+                raise ValueError(f"document_types.{doc_type.id}: needs at least one section")
+        return self
+
+    @model_validator(mode="after")
+    def _cross_references(self) -> "Declaration":
+        types = {t.id: t for t in self.document_types}
+        for doc_type in self.document_types:
+            if doc_type.parent is not None and doc_type.parent not in types:
+                raise ValueError(f"unknown parent '{doc_type.parent}'")
+            for elsewhere in doc_type.lane.does_not_belong:
+                if elsewhere.goes_to not in STREAM_TYPES and elsewhere.goes_to not in types:
+                    raise ValueError(f"'{elsewhere.goes_to}' is not a document type")
+            for section in doc_type.sections:
+                if section.item is None:
+                    continue
+                for field in section.item.fields:
+                    if field.type == "ref":
+                        self._check_ref(doc_type, types, field)
+        self._check_forced_ratings(types)
+        return self
+
+    def _check_ref(
+        self, doc_type: DocumentType, types: dict[str, DocumentType], field: Field
+    ) -> None:
+        assert field.to is not None  # the Field validator guarantees it
+        if "." in field.to:
+            parent_id, _, section_id = field.to.partition(".")
+            if parent_id != doc_type.parent:
+                raise ValueError(f"'{parent_id}' is not the parent of '{doc_type.id}'")
+            target_type = types[parent_id]
+        else:
+            section_id = field.to
+            target_type = doc_type
+        target = next((s for s in target_type.sections if s.id == section_id), None)
+        if target is None:
+            raise ValueError(f"unknown section '{section_id}'")
+        if target.item is None or target.item.id_pattern is None:
+            raise ValueError(f"'{section_id}' has no id_pattern")
+
+    def _check_forced_ratings(self, types: dict[str, DocumentType]) -> None:
+        kinds = {k.id for k in self.item_kinds}
+        ratings = {r.id for r in self.ratings}
+        for index, rule in enumerate(self.forced_ratings):
+            where = f"forced_ratings[{index}]"
+            if rule.kind not in kinds:
+                raise ValueError(f"{where}: unknown kind '{rule.kind}'")
+            if rule.rating not in ratings:
+                raise ValueError(f"{where}: unknown rating '{rule.rating}'")
+            if rule.document_type not in types:
+                raise ValueError(f"{where}: unknown document type '{rule.document_type}'")
+            doc_type = types[rule.document_type]
+            section = next((s for s in doc_type.sections if s.id == rule.section), None)
+            if section is None or section.item is None:
+                raise ValueError(f"{where}: unknown structured section '{rule.section}'")
+            field = next((f for f in section.item.fields if f.name == rule.field), None)
+            if field is None or field.type != "tag":
+                raise ValueError(f"{where}: '{rule.field}' is not a tag of {rule.section}")
+            if field.many:
+                raise ValueError(
+                    f"{where}: '{rule.field}' is a list; a forced rating needs a single tag"
+                )
+            if rule.equals not in field.values:
+                raise ValueError(f"{where}: '{rule.equals}' is not a value of {rule.field}")
+
+    def document_type(self, type_id: str) -> DocumentType:
+        for candidate in self.document_types:
+            if candidate.id == type_id:
+                return candidate
+        declared = ", ".join(t.id for t in self.document_types)
+        raise UnknownDocumentType(f"unknown document type '{type_id}'; declared: {declared}")

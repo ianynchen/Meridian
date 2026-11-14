@@ -10,10 +10,8 @@ package = false
 [tool.uv.workspace]
 members = [
   "packages/meridian-core",
-  "packages/meridian-store",
-  "packages/meridian-integrations",
-  "packages/meridian-router",
-  "packages/meridian-cli",
+  "apps/meridian-api",
+  "apps/meridian-cli",
 ]
 
 [dependency-groups]
@@ -35,7 +33,7 @@ target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint.isort]
-# The five Python distributions share one importable namespace, `meridian`
+# The three Python distributions share one importable namespace, `meridian`
 # (ARCHITECTURE §3 names `meridian.adapters`/`.application`/`.domain` as the
 # layers), so there is a single first-party name rather than one per package.
 known-first-party = ["meridian"]
