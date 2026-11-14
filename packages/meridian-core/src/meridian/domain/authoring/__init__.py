@@ -1,4 +1,4 @@
-"""Authored-text identity: the markdown normalizer and paragraph splitting.
+"""Authored-text identity and the change list: normalizer, ops, first draft, diff.
 
 `normalize_markdown` defines the content identity of authored markdown: its
 output is what gets hashed and compared, so it is deterministic and idempotent
@@ -7,6 +7,20 @@ by contract. The marker classes it strips are declared by the document model
 boundary rule. Pure functions; nothing here does I/O.
 """
 
+from meridian.domain.authoring.changes import (
+    BlockChange,
+    ChangeOp,
+    DeleteBlock,
+    IllegalOp,
+    InsertAfter,
+    MergeBlocks,
+    ReplaceBlock,
+    SplitBlock,
+    UnknownBlock,
+    apply_changes,
+    build_first_draft,
+    diff,
+)
 from meridian.domain.authoring.model import (
     StoredContent,
     canonical_form,
@@ -16,9 +30,21 @@ from meridian.domain.authoring.model import (
 from meridian.domain.authoring.normalize import normalize_markdown, split_paragraphs
 
 __all__ = [
+    "BlockChange",
+    "ChangeOp",
+    "DeleteBlock",
+    "IllegalOp",
+    "InsertAfter",
+    "MergeBlocks",
+    "ReplaceBlock",
+    "SplitBlock",
     "StoredContent",
+    "UnknownBlock",
+    "apply_changes",
+    "build_first_draft",
     "canonical_form",
     "content_hash",
+    "diff",
     "mint_block_id",
     "normalize_markdown",
     "split_paragraphs",

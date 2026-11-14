@@ -1,0 +1,384 @@
+"""The change list: ops over stored content, the first-draft build and the diff.
+
+Spec §4: a first draft arrives as full content; every later round is a list of
+ops naming block ids. Ops apply strictly in order against the evolving content,
+Meridian mints every new id, header blocks and the `id`/`block_id` keys are
+untouchable, and a markdown payload with blank lines is applied as a split.
+`addresses` carries the comment ids an op answers (spec §5). Pure functions;
+nothing here does I/O.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from meridian.domain.authoring.model import StoredContent, mint_block_id
+from meridian.domain.authoring.normalize import normalize_markdown, split_paragraphs
+from meridian.domain.docmodel import Declaration, Normalization, ReviewItem
+from meridian.domain.docmodel.content import NarrativeBlock
+
+_FROZEN = ConfigDict(frozen=True, extra="forbid")
+_IDENTITY_KEYS = ("id", "block_id")
+
+
+class UnknownBlock(ValueError):
+    """An op named a block id the evolving content does not hold."""
+
+
+class IllegalOp(ValueError):
+    """An op the change list never allows."""
+
+
+class ReplaceBlock(BaseModel):
+    """New markdown for a narrative block, or the whole new field set of an item."""
+
+    model_config = _FROZEN
+
+    op: Literal["replace"] = "replace"
+    block_id: str
+    markdown: str | None = None
+    fields: Mapping[str, object] | None = None
+    addresses: tuple[str, ...] = ()
+
+
+class InsertAfter(BaseModel):
+    """A new block after `after`, or at the section start when `after` is None."""
+
+    model_config = _FROZEN
+
+    op: Literal["insert_after"] = "insert_after"
+    section_id: str
+    after: str | None = None
+    markdown: str | None = None
+    fields: Mapping[str, object] | None = None
+    addresses: tuple[str, ...] = ()
+
+
+class DeleteBlock(BaseModel):
+    model_config = _FROZEN
+
+    op: Literal["delete"] = "delete"
+    block_id: str
+    addresses: tuple[str, ...] = ()
+
+
+class SplitBlock(BaseModel):
+    """Narrative only: the first part keeps the id."""
+
+    model_config = _FROZEN
+
+    op: Literal["split"] = "split"
+    block_id: str
+    parts: tuple[str, ...]
+    addresses: tuple[str, ...] = ()
+
+
+class MergeBlocks(BaseModel):
+    """Narrative only: the first id survives, carrying `markdown`."""
+
+    model_config = _FROZEN
+
+    op: Literal["merge"] = "merge"
+    block_ids: tuple[str, ...]
+    markdown: str
+    addresses: tuple[str, ...] = ()
+
+
+ChangeOp = Annotated[
+    ReplaceBlock | InsertAfter | DeleteBlock | SplitBlock | MergeBlocks, Field(discriminator="op")
+]
+
+
+class BlockChange(BaseModel):
+    model_config = _FROZEN
+
+    block_id: str
+    section_id: str
+    kind: Literal["added", "removed", "text_changed", "moved"]
+
+
+class _Draft:
+    """The mutable working copy the ops are applied to."""
+
+    def __init__(
+        self, base: StoredContent, author: str, rules: Normalization, mint: Callable[[], str]
+    ):
+        self.base = base
+        self.author = author
+        self.rules = rules
+        self.mint = mint
+        self.headers = {base.document_header, *base.section_headers.values()}
+        self.narrative = {s: list(blocks) for s, blocks in base.narrative.items()}
+        self.structured = {s: [dict(i) for i in items] for s, items in base.structured.items()}
+
+    def locate(
+        self, index: int, block_id: str
+    ) -> tuple[Literal["narrative", "structured"], str, int]:
+        """Where a block lives; headers are illegal targets, absent ids unknown."""
+        if block_id in self.headers:
+            raise IllegalOp(f"op {index}: header block {block_id!r} is immutable")
+        for section, blocks in self.narrative.items():
+            for position, block in enumerate(blocks):
+                if block.block_id == block_id:
+                    return "narrative", section, position
+        for section, items in self.structured.items():
+            for position, item in enumerate(items):
+                if item["block_id"] == block_id:
+                    return "structured", section, position
+        raise UnknownBlock(f"op {index}: unknown block {block_id!r}")
+
+    def blocks(self, markdown: str, first_id: str | None) -> list[NarrativeBlock]:
+        """One block per paragraph; `first_id` (if any) goes to the first."""
+        parts = split_paragraphs(markdown) or [markdown]
+        return [
+            NarrativeBlock(
+                block_id=first_id if (position == 0 and first_id is not None) else self.mint(),
+                markdown=part,
+                text=normalize_markdown(part, self.rules),
+                authored_by=self.author,
+            )
+            for position, part in enumerate(parts)
+        ]
+
+    def item(
+        self, index: int, fields: Mapping[str, object], block_id: str, keep_id: object
+    ) -> dict[str, object]:
+        for key in _IDENTITY_KEYS:
+            if key in fields:
+                raise IllegalOp(f"op {index}: fields may not carry {key!r}")
+        item: dict[str, object] = {**fields, "block_id": block_id, "authored_by": self.author}
+        if keep_id is not None:
+            item["id"] = keep_id
+        return item
+
+    def result(self) -> StoredContent:
+        return self.base.model_copy(
+            update={
+                "narrative": {s: tuple(b) for s, b in self.narrative.items()},
+                "structured": {s: tuple(i) for s, i in self.structured.items()},
+            }
+        )
+
+
+def _payload(index: int, markdown: str | None, fields: Mapping[str, object] | None) -> str:
+    """Which payload an op carries: exactly one of markdown and fields."""
+    if (markdown is None) == (fields is None):
+        raise IllegalOp(f"op {index}: needs exactly one of markdown and fields")
+    return "narrative" if markdown is not None else "structured"
+
+
+def _replace(d: _Draft, index: int, op: ReplaceBlock) -> None:
+    part, section, position = d.locate(index, op.block_id)
+    if _payload(index, op.markdown, op.fields) != part:
+        raise IllegalOp(f"op {index}: {part} block {op.block_id!r} takes the other payload")
+    if op.markdown is not None:
+        d.narrative[section][position : position + 1] = d.blocks(op.markdown, op.block_id)
+    else:
+        assert op.fields is not None
+        old = d.structured[section][position]
+        d.structured[section][position] = d.item(index, op.fields, op.block_id, old.get("id"))
+
+
+def _insert(d: _Draft, index: int, op: InsertAfter) -> None:
+    part = _payload(index, op.markdown, op.fields)
+    if op.section_id not in d.base.section_headers:
+        raise IllegalOp(f"op {index}: unknown section {op.section_id!r}")
+    other = d.structured if part == "narrative" else d.narrative
+    if op.section_id in other:
+        raise IllegalOp(f"op {index}: section {op.section_id!r} does not hold {part} blocks")
+    at = 0
+    if op.after is not None:
+        found, section, position = d.locate(index, op.after)
+        if section != op.section_id or found != part:
+            raise IllegalOp(f"op {index}: {op.after!r} is not in section {op.section_id!r}")
+        at = position + 1
+    if op.markdown is not None:
+        d.narrative.setdefault(op.section_id, [])[at:at] = d.blocks(op.markdown, None)
+    else:
+        assert op.fields is not None
+        d.structured.setdefault(op.section_id, []).insert(
+            at, d.item(index, op.fields, d.mint(), None)
+        )
+
+
+def _delete(d: _Draft, index: int, op: DeleteBlock) -> None:
+    part, section, position = d.locate(index, op.block_id)
+    del (d.narrative if part == "narrative" else d.structured)[section][position]
+
+
+def _split(d: _Draft, index: int, op: SplitBlock) -> None:
+    part, section, position = d.locate(index, op.block_id)
+    if part != "narrative":
+        raise IllegalOp(f"op {index}: split applies to narrative blocks only")
+    if not op.parts:
+        raise IllegalOp(f"op {index}: split needs at least one part")
+    d.narrative[section][position : position + 1] = d.blocks("\n\n".join(op.parts), op.block_id)
+
+
+def _merge(d: _Draft, index: int, op: MergeBlocks) -> None:
+    if not op.block_ids:
+        raise IllegalOp(f"op {index}: merge needs block ids")
+    where = [d.locate(index, block_id) for block_id in op.block_ids]
+    if any(part != "narrative" for part, _, _ in where):
+        raise IllegalOp(f"op {index}: merge applies to narrative blocks only")
+    section = where[0][1]
+    if any(s != section for _, s, _ in where):
+        raise IllegalOp(f"op {index}: merge crosses sections")
+    first = where[0][2]
+    blocks = d.narrative[section]
+    blocks[first : first + 1] = d.blocks(op.markdown, op.block_ids[0])
+    gone = set(op.block_ids[1:])
+    d.narrative[section] = [b for b in blocks if b.block_id not in gone]
+
+
+def apply_changes(
+    base: StoredContent,
+    changes: Sequence[ChangeOp],
+    author: str,
+    *,
+    rules: Normalization,
+    mint: Callable[[], str] = mint_block_id,
+) -> StoredContent:
+    """Apply `changes` in order against the evolving content; `base` is untouched.
+
+    `rules` normalizes the text of every block the ops write.
+    """
+    draft = _Draft(base, author, rules, mint)
+    for index, op in enumerate(changes, 1):
+        if isinstance(op, ReplaceBlock):
+            _replace(draft, index, op)
+        elif isinstance(op, InsertAfter):
+            _insert(draft, index, op)
+        elif isinstance(op, DeleteBlock):
+            _delete(draft, index, op)
+        elif isinstance(op, SplitBlock):
+            _split(draft, index, op)
+        else:
+            _merge(draft, index, op)
+    return draft.result()
+
+
+def build_first_draft(
+    declaration: Declaration,
+    type_id: str,
+    prefix: str,
+    agent_payload: Mapping[str, object],
+    author: str,
+    mint: Callable[[], str] = mint_block_id,
+) -> tuple[StoredContent, tuple[ReviewItem, ...]]:
+    """The piece-2 agent output as stored content, plus its review items apart.
+
+    Headers are minted for every declared section; only agent-populated
+    sections are read from the payload (system sections are not agent content).
+    """
+    doc_type = declaration.document_type(type_id)
+    rules = declaration.normalization
+    payload_narrative = _section_map(agent_payload.get("narrative"))
+    payload_structured = _section_map(agent_payload.get("structured"))
+    document_header = mint()
+    section_headers = {section.id: mint() for section in doc_type.sections}
+    narrative: dict[str, tuple[NarrativeBlock, ...]] = {}
+    structured: dict[str, tuple[Mapping[str, object], ...]] = {}
+    for section in doc_type.sections:
+        if section.populated_by != "agent":
+            continue
+        if section.part == "narrative":
+            narrative[section.id] = tuple(
+                NarrativeBlock(
+                    block_id=mint(),
+                    markdown=str(paragraph),
+                    text=normalize_markdown(str(paragraph), rules),
+                    authored_by=author,
+                )
+                for paragraph in payload_narrative.get(section.id, [])
+            )
+        else:
+            structured[section.id] = tuple(
+                {**item, "block_id": mint(), "authored_by": author}
+                for item in payload_structured.get(section.id, [])
+                if isinstance(item, Mapping)
+            )
+    raw_items = agent_payload.get("review_items")
+    review_items = tuple(
+        ReviewItem.model_validate(raw) for raw in (raw_items if isinstance(raw_items, list) else [])
+    )
+    stored = StoredContent(
+        document_type=type_id,
+        prefix=prefix,
+        document_header=document_header,
+        section_headers=section_headers,
+        narrative=narrative,
+        structured=structured,
+    )
+    return stored, review_items
+
+
+def _section_map(value: object) -> Mapping[str, list[object]]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _layer(
+    stored: StoredContent, rules: Normalization | None
+) -> dict[str, tuple[str, int, object]]:
+    """block id -> (section, position within section, normalized content)."""
+    layer: dict[str, tuple[str, int, object]] = {}
+    for section, blocks in stored.narrative.items():
+        for position, block in enumerate(blocks):
+            if block.block_id is not None:
+                layer[block.block_id] = (section, position, block.text)
+    for section, items in stored.structured.items():
+        for position, item in enumerate(items):
+            fields = {k: v for k, v in item.items() if k not in ("authored_by", "block_id")}
+            if rules is not None:
+                fields = {k: v if k == "id" else _normalized(v, rules) for k, v in fields.items()}
+            layer[str(item["block_id"])] = (section, position, fields)
+    return layer
+
+
+def _normalized(value: object, rules: Normalization) -> object:
+    if isinstance(value, str):
+        return normalize_markdown(value, rules)
+    if isinstance(value, list | tuple):
+        return [_normalized(v, rules) for v in value]
+    if isinstance(value, Mapping):
+        return {k: _normalized(v, rules) for k, v in value.items()}
+    return value
+
+
+def diff(
+    base: StoredContent | None, new: StoredContent, *, rules: Normalization | None = None
+) -> tuple[BlockChange, ...]:
+    """Per-block-id changes over the normalized layer, for the diff view.
+
+    `rules` normalizes structured fields (narrative `text` is already
+    normalized); without it fields compare as stored. A block is `moved` when
+    its section changed or its place among the blocks both versions share did.
+    """
+    old = _layer(base, rules) if base is not None else {}
+    now = _layer(new, rules)
+
+    def shared_order(layer: dict[str, tuple[str, int, object]], section: str) -> list[str]:
+        members = [
+            (pos, i) for i, (s, pos, _) in layer.items() if s == section and i in old and i in now
+        ]
+        return [i for _, i in sorted(members)]
+
+    changes: list[BlockChange] = []
+    for block_id, (section, _, content) in now.items():
+        if block_id not in old:
+            changes.append(BlockChange(block_id=block_id, section_id=section, kind="added"))
+            continue
+        old_section, _, old_content = old[block_id]
+        if content != old_content:
+            changes.append(BlockChange(block_id=block_id, section_id=section, kind="text_changed"))
+        if old_section != section or shared_order(old, section).index(block_id) != shared_order(
+            now, section
+        ).index(block_id):
+            changes.append(BlockChange(block_id=block_id, section_id=section, kind="moved"))
+    changes.extend(
+        BlockChange(block_id=block_id, section_id=section, kind="removed")
+        for block_id, (section, _, _) in old.items()
+        if block_id not in now
+    )
+    return tuple(changes)
