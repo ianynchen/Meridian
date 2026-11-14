@@ -12,7 +12,7 @@ them and does not reopen them. The surface itself is ruled by
 |---|---|---|
 | 1 | Decision record widening the browser surface | DEC-0011 |
 | 2 | Document-model declaration for PRD and FRD | [document-model-declaration.md](document-model-declaration.md) |
-| 3 | Storage: documents, revisions, briefs, review items | not yet designed |
+| 3 | Storage: documents, revisions, briefs, review items | [document-storage.md](document-storage.md) |
 | 4 | PRD assistant | not yet designed |
 | 5 | Browser surface | not yet designed |
 | 6 | Feature extraction and the FRD assistant | not yet designed |
@@ -39,7 +39,9 @@ them and does not reopen them. The surface itself is ruled by
 6. **Ratification records a snapshot** of which items were open, acknowledged
    or rejected, beside the content hash.
 7. **Every revision records the declaration version** it was written against.
-8. **A revision has a state**: proposed, accepted or rejected (DEC-0011).
+8. ~~**A revision has a state**: proposed, accepted or rejected (DEC-0011).~~
+   **Superseded by decision 14 and DEC-0012** (2026-11-15): proposals carry
+   state; a revision is an immutable save with no state of its own.
 9. **The two-part brief is stored with the document** (DEC-0011).
 10. **ARCHITECTURE §4's `thread` table changes with this piece**: it needs the
     item kind and the three severities as a checked set (FR-1.6). §4 is not
@@ -55,6 +57,32 @@ them and does not reopen them. The surface itself is ruled by
     on `thread`, for an inline text-selection anchor inside a block, and room
     for an editor-state column or side table on `revision` — both NULL and
     unread in the MVP, so adopting BlockNote later needs no table rewrite.
+13. **Two-layer blocks** (2026-11-15): each narrative block stores authored
+    markdown and a normalized text frozen at save (emphasis, bold and
+    strikethrough stripped; links and inline code are content). The content
+    hash, carry-forward comparisons, the Binnacle payload and embeddings read
+    the normalized layer; no whole-document markdown is stored (FR-1.8
+    restated). Revisit on BlockNote, or when emphasis first carries meaning.
+14. **Proposals and saves** (DEC-0012, 2026-11-15): agent output lands as a
+    stored proposal (at most one live; superseded by further direction); a
+    save — the operator's act alone — makes the immutable next revision.
+    While a proposal is live the document is locked to independent edits.
+    The operator may edit block text (plain, per block); provenance is per
+    block (`authored_by`) plus per revision (`saved_by`, always human).
+15. **Lifecycle** (2026-11-15): a document is draft or ratified; any save on a
+    ratified document flips it to draft, and re-ratifying is a new
+    ratification row and outbox event. A child's ratification pins its
+    parent's (`parent_ratification_id`); a parent re-ratification flips
+    ratified children to draft, with the agent raising items from the parent
+    diff — the mechanics land with piece 6.
+16. **Settling items** (2026-11-15): Accept / Reject (typed reason) / Edit
+    (closes the anchored item as `edited`, reason auto-recorded) / Defer
+    (typed reason; out of the gate, visible, reopenable — the banked lowering
+    of a blocking rating, given its mechanism). A `question` offers
+    answer-or-reject-or-defer — no Accept; it closes as `answered` when a
+    save changes its anchored block. Comments close as `addressed` when a
+    saved proposal cites them, or by hand. Non-rejection closes carry
+    auto-reasons, keeping FR-1.6's always-a-reason rule.
 
 ## Decisions for piece 4 — the PRD assistant
 
@@ -90,7 +118,12 @@ them and does not reopen them. The surface itself is ruled by
    about FRD-level detail or about how the product is built. Whether it may
    pass a note forward to the FRD or the blueprint is decided in this piece's
    design.
-10. **Tradewind must support `output_schema` before this piece** (2026-11-14).
+10. **Two response modes** (2026-11-15): a comment may ask for a revision or
+    for a review. Revise answers with a proposal (changed text, citing the
+    comments it addresses); review answers in the thread — replies and new
+    review items, no content change. Storage already supports both; the
+    assistant's two verbs and their scoping are this piece's design.
+11. **Tradewind must support `output_schema` before this piece** (2026-11-14).
     Today only its codex backend passes a schema through; the claude and
     langchain backends raise `Unsupported`. Wiring those two in Tradewind is a
     tracked precondition of the PRD assistant, and the schema Meridian

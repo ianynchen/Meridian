@@ -1,0 +1,349 @@
+# Component: document storage (authoring-pipeline piece 3, DEC-0010/0012)
+
+**Status: accepted (2026-11-15, after the owner's adversarial review — 1 critical and 7 major findings, all resolved with the owner).** The design for Meridian's first real
+database: documents, revisions, proposals, briefs, and review items as
+threads — plus every authoring act as an application service, so that the PRD
+assistant (piece 4) and the browser (piece 5) only *call* things that already
+work against a real PostgreSQL.
+
+It implements the decisions recorded in
+[authoring-pipeline.md](authoring-pipeline.md) (piece 3, all twelve plus the
+2026-11-15 additions) and [DEC-0012](../decisions/DEC-0012-block-editing-and-saves.md),
+and consumes piece 2's declaration and checks
+([document-model-declaration.md](document-model-declaration.md)) unchanged.
+
+Done looks like: with no UI and no agent, a test (or the CLI-less application
+layer) can create a PRD from a two-box brief, ingest an agent draft as a
+proposal, iterate proposals, save revisions (agent-authored, human-edited or
+mixed), decide review items, acknowledge majors and ratify — producing an
+outbox event with the frozen normalized rendering — all against the `meridian`
+schema, with FR-1.15 holding throughout: nothing unchecked is ever persisted
+as content.
+
+## 1. Placement
+
+- **Schema and migrations**: `meridian.adapters.store` (`meridian-core`), the
+  first yoyo migration set, PostgreSQL ≥ 18. Only the `meridian` schema; the
+  DEC-0004 schema boundary is untouched.
+- **Services**: `meridian.application.authoring` — pure orchestration over a
+  store port; no driver import (the "application is driver-free" contract
+  holds). The store port joins `meridian.application.ports`.
+- **Domain additions**: `meridian.domain.docmodel.content` gains the
+  normalized-text layer and per-block provenance; a new
+  `meridian.domain.authoring` holds the change-list and proposal/revision
+  value objects and the markdown normalizer (pure, stdlib only).
+- **No HTTP, no CLI surface, no agent.** Pieces 4/5. The existing
+  `meridian_test`-gated integration-test pattern (decision ingestion) is the
+  template for the store tests.
+
+## 2. Content: blocks with two layers
+
+A revision's content is one JSON document (the piece-2 shape, extended):
+
+- a **narrative block**: `{block_id, markdown, text, authored_by}` —
+  `markdown` as authored (presentation included), `text` the **normalized
+  text** frozen at save;
+- a **structured item**: `{block_id, authored_by, id?, <declared fields>}`;
+  its text fields are markdown-as-authored, and the canonical serialization
+  normalizes them the same way;
+- a **document header block**: `{block_id}`, minted at document creation,
+  immutable, carrying no text (the title's one home is `document.title`,
+  rendered as the `#` heading). It exists so a comment can anchor to the
+  document as a whole, and maps onto the title heading block later
+  (owner ruling, 2026-11-15);
+- a **section header block**: `{block_id, section_id}` per declared section,
+  minted when the document's content first exists and immutable thereafter
+  (the declaration fixes the section set, so a header block can never be
+  deleted). It carries **no text** — the title's one home stays the
+  declaration; the header block exists so section-level anchors are ordinary
+  block anchors, and it maps 1:1 onto a BlockNote heading block later (owner
+  ruling, 2026-11-15 review issue 2);
+- block ids are minted by Meridian **when content is first stored — at
+  proposal creation** (a proposal is stored, so piece-2 §2.5's "minted when
+  first stored" lands there), never by the agent (R2), and never change
+  (FR-1.4). Ids minted in a proposal survive unchanged into the revision a
+  save produces, so a round-2 change list may name blocks a live, unsaved
+  proposal introduced, and review items can anchor — and be settled — from
+  the moment a proposal exists, before any save. *(Builder-check resolution,
+  my call.)*
+
+**One paragraph per narrative block**, by construction: ingestion splits
+submitted narrative markdown on blank lines into blocks, and an edit that
+introduces a blank line inside an existing block is applied as a split — the
+first part keeps the block id, as the declared split rule already says.
+*(My call.)*
+
+**The normalizer** is one pure, deterministic function, markdown → text:
+inline emphasis, strong and strikethrough markers are stripped; **links and
+inline code are content** and pass through unchanged; whitespace is collapsed;
+the block boundary is the paragraph. Its output is recorded whenever content is stored — in a
+proposal at submit (checks, item anchoring and carry-forward comparisons need
+it before any save) and *frozen into the revision* at save, like the hash —
+so a later normalizer change cannot re-identify old content.
+
+**Identity reads the normalized layer.** The `content_hash` is computed over
+the canonical content serialization with each block represented by its
+normalized `text` (and the structured fields likewise normalized). The
+carry-forward rule for item decisions compares normalized text. Consequence,
+by design: an emphasis-only change produces a new revision whose content hash
+is unchanged — presentation moved, content did not.
+
+**No stored whole-document markdown.** Rendering (section headings, item
+layout, `<!-- mdid -->` markers) is deterministic assembly by
+`render_markdown(declaration, content)`, derived on demand. The only persisted
+rendering is the one frozen in an outbox payload at ratification (§6) — a
+publication record, not a second home.
+
+## 3. Schema
+
+The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
+(ARCHITECTURE §4 is rewritten to match in the same change):
+
+- `document`: as sketched **minus the `state` column** (owner ruling,
+  2026-11-15 review issue 8): "ratified" is a derived fact — the latest
+  ratification covers the latest revision and, for a child, pins the parent's
+  latest ratification — computed by a view, never stored. It cannot disagree
+  with reality, and a parent's re-ratification makes children stale by
+  definition, atomically, with no cross-document flip transaction. Plus
+  `brief_problem text`, `brief_proposal text`
+  (DEC-0011's two boxes, stored with the document; `CHECK (doc_type <> 'prd'
+  OR (brief_problem IS NOT NULL AND brief_proposal IS NOT NULL))` — an FRD is
+  instantiated from a feature node, not a brief, so the columns are nullable
+  with the requirement scoped to PRDs; the CHECK is a v1 snapshot — the
+  authoritative rule is `create_document` reading the declaration's
+  `created_from`, so a new brief-created type is a declaration change, not a
+  DDL change; `create_document` is PRD-only until piece 6) and
+  `created_by text NOT NULL`. `feature_node` is created now,
+  empty until piece 6, so the FK exists from the start. *(Brief nullability
+  is my call.)*
+- `revision`: `id, document_id, seq (UNIQUE per document), content jsonb,
+  content_hash (over the canonical normalized content — FR-1.8 as restated),
+  declaration_version int NOT NULL, saved_by text NOT NULL, created_at`,
+  with `CHECK (saved_by LIKE 'human:%')`: **only a human saves** (owner
+  ruling, 2026-11-15 review issue 3). Agents produce candidates; humans make
+  history — the same line ratify already draws. There is no agent-save act,
+  no order to record, and no injected text can talk an agent into keeping
+  anything. Revisit trigger: an autonomous flow that genuinely needs agent
+  saves adds a recorded-direction reference then, as an addition.
+  Append-only; **the `markdown` column of the paper sketch is gone.**
+- `proposal`: `id, document_id, base_revision_id (NULL for the first draft),
+  content jsonb, change_list jsonb (as submitted; NULL for a first draft),
+  authored_by, state CHECK (state IN ('live','superseded','rejected','saved')),
+  state_reason (required for 'rejected'), saved_revision_id, created_at,
+  decided_at` — with a partial unique index enforcing **at most one `live`
+  proposal per document** and `CHECK ((state = 'saved') = (saved_revision_id
+  IS NOT NULL))` so the two spellings of "saved" cannot disagree. A proposal's content has already passed
+  `check_document` (FR-1.15): the submit service refuses findings; repair
+  loops are piece 4's job.
+- there is **no `block_index` table** (the paper sketch's stored derivative):
+  every read — diffs, anchors, rendering — computes from `content`, and a
+  stored copy of content's ordering is a cache that can disagree with its
+  source. It returns only if a named query needs it.
+- `thread`: §4's table amended as banked — `kind` widens to
+  `('comment','finding','recommendation','question','assumption','confirmation')`,
+  `severity` is the checked set `('blocking','major','advisory')` (required
+  for every kind but `comment`), and nullable `anchor_meta jsonb` is added
+  (the BlockNote seam, NULL and unread in the MVP). States:
+  `open / accepted / rejected / edited / answered / addressed / withdrawn /
+  deferred`; every non-open
+  state keeps §4's required `state_reason` — typed for `rejected`,
+  auto-recorded for the others (`accepted by human:…`, `edited in revision
+  N`, `answered in revision N`), so FR-1.6's always-a-reason rule holds
+  without extra ceremony *(state set and auto-reasons are my call)*. Threads
+  record where they were raised (`raised_on_proposal` or
+  `raised_on_revision`) and decided. A thread's `block_id` is immutable —
+  the historical anchor is never erased; FR-1.5's "detached" is a *derived*
+  reading (the block is absent from the latest revision), not a NULLed
+  column.
+- `ratification`: **an event log, keyed by its own id** (owner ruling,
+  2026-11-15 review issue 1). The paper sketch's `revision_id` primary key is
+  replaced by `id uuid PRIMARY KEY`; a revision may be ratified more than
+  once over its life (same content re-affirmed against a new parent), and
+  "the document is ratified" means "the latest ratification's revision is the
+  latest revision" — the gate, not a unique constraint, decides when
+  ratifying is legal. Columns beyond §4's: `items_snapshot jsonb NOT NULL`
+  (which items were open, acknowledged, rejected or edited — banked decision
+  6), `majors_acknowledged_by/at` (one acknowledgement covering all open
+  majors) and `parent_ratification_id uuid NULL REFERENCES ratification(id)`
+  (§6: a child pins the exact parent ratification event it was built
+  against).
+- `outbox`: as §4; the payload is §6's frozen rendering.
+
+Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
+`mention`, and any editor-state column (the seam is reserved, not built).
+
+## 4. Proposals, saves, and the change list
+
+- A **first draft** arrives as full content (the one exception, banked
+  decision piece-3.1); every later agent round is a **change list** naming
+  block ids. The operations, fixed here because piece 4's output schema and
+  piece 5's diff both inherit them *(payload shapes are my call)*:
+  - `replace {block_id, markdown | fields}` — new text for a narrative
+    block, or the whole new field set for a structured item (field-level
+    patches are not an op: items are small, and whole-item replacement keeps
+    the diff readable);
+  - `insert_after {block_id | section_id start, markdown | fields}` — a new
+    block, id minted by Meridian;
+  - `delete {block_id}`;
+  - `split {block_id, parts: [markdown, …]}` and
+    `merge {block_ids, markdown}` — narrative blocks only; the first part /
+    first id survives (FR-1.4's one-survivor rule).
+  A change list applies against the base the proposal names — the current
+  revision, or the live proposal it supersedes — so iteration never needs a
+  full redraft. Meridian applies the list, keeps existing ids, mints new
+  ones, and rejects a list naming an unknown block before anything is
+  shown.
+- Applying a round produces a **proposal**. Further direction supersedes the
+  live proposal (state `superseded`, no reason needed — iterating is not
+  rejecting). An explicit rejection records its typed reason.
+- A **save** promotes the live proposal to revision `seq+1`. The operator may
+  first edit block text on top of the proposal (DEC-0012); those edits ride in
+  the same save, with the edited blocks' `authored_by` set to the operator.
+  With no proposal in flight, the operator saves pure edits against the
+  current revision. **While a proposal is live, the document is locked to
+  independent edits** (owner ruling, 2026-11-15): the proposal is the only
+  thing in motion, settled by saving it (edits on top allowed), or rejecting
+  it — an independent save is refused with that instruction. Nothing the
+  agent wrote is ever silently discarded, and no rebase machinery exists.
+  Only the operator saves (review issue 3): the agent's part ends at the
+  proposal.
+- Every save re-runs `check_document` on the final content (whoever authored
+  it) and refuses findings; it assigns block ids, freezes normalized text,
+  computes the hash, rebuilds `block_index`, and records the declaration
+  version it validated against (a draft re-checks against the latest version
+  at its next save; ratified content is never re-checked — piece-2 §3).
+- **The declaration freeze test ships here** (owed by piece-2 §3): once this
+  piece lands, a merged `v<N>.yaml` is frozen and a change means `v<N+1>.yaml`.
+
+## 5. Review items are threads
+
+- The agent's review items (kinds and ratings from the declaration) and
+  review findings and operator comments share the `thread` substrate (FR-1.5,
+  FR-1.6), anchored to one block id, carrying where they were raised.
+- **How each state is reached** (review issue 5): `accepted`/`rejected` are
+  the operator's acts; `edited` happens inside a save that changes the
+  anchored block; a `question` whose anchored block a save changes closes as
+  `answered` (the same rule, named honestly for questions); a **comment**
+  closes as `addressed` when a saved proposal's change list cites it (the
+  agent names the comments each change answers; uncited comments stay open),
+  or when the operator closes it by hand — so revise rounds read only the
+  comments still owed an answer *(the citing mechanism is my call)*;
+  `withdrawn` is below; **`deferred` is the operator's recorded lowering**
+  (owner ruling, issue 5): a `defer` act with a typed reason takes the item —
+  including a blocking one — out of the ratification gate while keeping it
+  visible and reopenable. This is the banked "may lower a blocking rating
+  only with a recorded reason," given its mechanism.
+- **Items die with their proposal** (owner ruling, 2026-11-15 review issue
+  4): when a proposal is rejected or superseded, every still-open thread
+  anchored to a block that exists *only* in that proposal auto-closes as
+  `withdrawn` (auto-reason naming the proposal and its fate), retained in
+  history. Items anchored to surviving blocks — section headers, blocks
+  carried from the current revision or into the superseding proposal — stay
+  open. The agent may re-raise a withdrawn concern against kept content;
+  withdrawal is not rejection, so no counter-response rules attach.
+- **Translation at the door** (review issue 2): the agent submits piece-2's
+  checked shape — `review_items` anchored by `(section, item)` inside the
+  content envelope. The submit service resolves each anchor to a block id
+  (an item's id or `#index` → that item's block; no item → the section's
+  header block), writes the threads, and **strips `review_items` from the
+  stored content**: blocks live in `content`, items live once, as threads.
+  Piece 2's contract is untouched.
+- Settling an item: **accept** closes it; **reject** closes it with the typed
+  reason (and rejecting a `blocking` item is the recorded lowering the owner
+  banked); an operator **edit** of the anchored block closes it as `edited`,
+  reason auto-recorded as a reference to the saving revision. A `question`
+  offers answer-or-reject only. Decisions carry forward while the block's
+  normalized text is unchanged; changed text permits a new item; a deleted
+  block closes its items into history (banked decisions piece-3.3–5).
+- Ratification refuses while a `blocking` item is open; one acknowledgement
+  covers all open `major` items and is stored on the ratification row;
+  `advisory` has no effect (FR-1.6).
+
+## 6. Lifecycle, ratification and the outbox
+
+**A document is `draft` or `ratified`, and the state is derived, never
+stored** (owner rulings, 2026-11-15, review issues 1 and 8): ratified means
+the latest ratification covers the latest revision (and, for a child, pins
+the parent's latest ratification). Saving a new revision on a ratified
+document therefore *is* the flip back to draft — no column to update, nothing
+to forget — and the old ratification stays in history, pinned to its
+revision; the document goes through the same gate again to re-ratify.
+Each ratification is its own row and its own outbox event (FR-5.5's "every
+ratification").
+
+**Children pin their parent's ratification.** A child document's ratification
+records `parent_ratification_id` (an FRD pins the PRD ratification it claims
+goals from; a blueprint its FRD's). When a parent re-ratifies, every child
+ratified against the older one **flips to `draft`**, with the agent raising
+review items on the affected blocks from the parent's diff — loud, never
+silent (the FR-1.14f pattern) — and must re-ratify against the new parent.
+Downstream gates keep their one rule, "is it ratified", so staleness blocks
+everything automatically. Deliberately blunt; revisit trigger: re-ratifying
+an unaffected child starts to grate at scale. The column lands now; the
+child mechanics land with piece 6, which creates children.
+
+The gate counts `open` items only: `deferred` is out by its recorded reason.
+
+Ratify (FR-1.7, human only, P-5): **refused while a proposal is live** —
+pending things are decided before permanent acts, the same discipline as the
+edit lock (review issue 4). The gate therefore only ever counts items
+anchored to content the document actually contains. Then: verify the gate
+(no open blocking items, majors acknowledged, and the caller names the
+revision it reviewed — the
+concurrency check is by revision id, since the content hash is deliberately
+non-unique across emphasis-only revisions; the hash is the attestation record,
+not the race token), then write the `ratification` row with
+the items snapshot and append the outbox event in the same transaction
+(no document-state write exists; the state is derived) — `document_ratified`, `occurred_at` = the ratification time
+(FR-5.6). The payload is frozen and drained years later under a contract
+defined elsewhere, so it is versioned and carries both forms *(envelope is my
+call)*:
+
+```json
+{
+  "payload_version": 1,
+  "markdown": "…normalized rendering, with <!-- mdid --> markers…",
+  "content": { "…the canonical normalized content JSON…": "…" },
+  "content_hash": "…",
+  "declaration_version": 1
+}
+```
+
+Markdown for Binnacle's text store and embeddings, the content JSON so no
+future consumer has to parse markdown back, markers so block identity
+survives into the graph. Byte-stable because the payload is immutable;
+`payload_version` is the escape hatch a frozen format needs.
+
+## 7. Services (the acts)
+
+In `meridian.application.authoring`, each taking an `Actor` from the one
+identity site; `save` and `acknowledge_and_ratify` require a human actor —
+agents propose, comment and raise items, and nothing else:
+
+| Service | Act |
+|---|---|
+| `create_document` | type + title + prefix + the two-box brief → a document, no revisions |
+| `submit_draft` / `submit_changes` | agent content/change-list → the live proposal (checks must pass; supersedes any prior live proposal) |
+| `reject_proposal` | typed reason, state `rejected` |
+| `save` | live proposal + optional operator block-edits, or pure operator edits → revision `seq+1`; names its base revision and refuses a mismatch (same shape as ratify's token); a save whose checks fail is refused with the findings shown to whoever saved — the operator sees them exactly as the agent's repair loop does |
+| `comment` / `raise_items` | threads anchored to any block — a content block, a section header, or the document header. A comment is a standalone act: it summons nothing, and the agent reads open comments only when the operator later invokes revise or review |
+| `accept_item` / `reject_item` / `defer_item` | reject and defer take the typed reason; `edited`/`answered`/`addressed` closes happen inside `save` |
+| `acknowledge_and_ratify` | the §6 gate, snapshot, outbox |
+| reads | current revision, revision by seq, diff between revisions/proposal (change list + computed), open items, `render_markdown` |
+
+## 8. Out of scope
+
+Assistant behaviour and repair loops (piece 4); every HTTP route and page
+(piece 5); feature extraction, mentions, cross-document checks (piece 6);
+delta/work-order/ticket tables; BlockNote and the editor-state column; the
+outbox drainer (lands with the FLEET-0001 Binnacle widening).
+
+## 9. Requirement restatements this design carries
+
+- **FR-1.8**: the storage format is the typed content with block ids; the
+  ratification hash is over its canonical normalized serialization; the
+  normalized markdown rendering is frozen in the FR-5.5 outbox payload at
+  ratification. (Purpose — durable block identity from day one, hash over
+  exactly what was approved — kept; the stored-markdown letter replaced.)
+- **FR-6.4 / ARCHITECTURE §6**: the operator directs *and may edit block
+  text* (DEC-0012); ARCHITECTURE §4 is rewritten to this design's schema.

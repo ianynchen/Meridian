@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- **The storage piece is designed, and the operator may edit block text**
+  ([DEC-0012](docs/decisions/DEC-0012-block-editing-and-saves.md), partially
+  replacing DEC-0011's direction-only rule;
+  [docs/components/document-storage.md](docs/components/document-storage.md)).
+  Proposals and saves replace per-round accept; saves are the operator's act
+  alone; blocks carry authored markdown plus frozen normalized text (emphasis
+  is presentation, links are content); document state is derived, never
+  stored; ratification becomes an event log pinning parent ratifications;
+  review items, findings and comments share block-anchored threads with
+  header blocks for section- and document-level anchors. REQUIREMENTS
+  FR-1.6, FR-1.7 and FR-1.8 restated. Design only; no code.
 - **The workspace splits into `packages/` and `apps/`** (owner review,
   2026-11-14): `meridian-store` and `meridian-integrations` fold into
   `meridian-core` as `meridian.adapters.store` and
