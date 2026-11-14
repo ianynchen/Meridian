@@ -1,0 +1,397 @@
+"""Save, edit, comment and settle against the real scratch store (document-storage §4, §5)."""
+
+from typing import Any
+from uuid import UUID
+
+import pytest
+from binnacle_core import Actor
+from psycopg import sql
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.authoring import AuthoringService, BlockEdit, ChecksFailed
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+from meridian.application.ports import StaleBase, ThreadNotFound
+from meridian.domain.authoring import (
+    DeleteBlock,
+    IllegalOp,
+    ReplaceBlock,
+    StoredContent,
+    content_hash,
+)
+
+AGENT = Actor("agent", "prd-assistant")
+OP = operator().as_str()
+
+
+async def query(store: MeridianStore, template: str, *params: object) -> list[dict[str, Any]]:
+    """Raw SQL in the store's schema (`{s}`), for what the port does not expose."""
+    async with store._pool.connection() as conn:
+        stmt = sql.SQL(template).format(s=sql.Identifier(store.schema_name))
+        cur = await conn.execute(stmt, params)
+        return await cur.fetchall() if cur.description else []
+
+
+@pytest.fixture
+def service(meridian_store: MeridianStore) -> AuthoringService:
+    return AuthoringService(meridian_store, load_declaration())
+
+
+def payload(**over: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "narrative": {
+            "business-problem": ["Orders get lost."],
+            "product-description": ["A tracker for orders."],
+        },
+        "structured": {
+            "personas": [{"name": "Clerk", "description": "Packs orders."}],
+            "goals": [
+                {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0 per week"}
+            ],
+        },
+        "review_items": [],
+    }
+    return {**base, **over}
+
+
+def stored(row_content: object) -> StoredContent:
+    return StoredContent.model_validate(row_content)
+
+
+async def new_prd(service: AuthoringService, **draft: Any) -> tuple[UUID, StoredContent, UUID]:
+    """A PRD with a live first-draft proposal: (document id, its content, proposal id)."""
+    doc = await service.create_document(
+        doc_type="prd",
+        title="Acme",
+        prefix="ACME",
+        brief_problem="Orders get lost.",
+        brief_proposal="Track every order.",
+        actor=operator(),
+    )
+    proposal = await service.submit_draft(doc.id, payload(**draft), AGENT)
+    return doc.id, stored(proposal.content), proposal.id
+
+
+async def revision_one(service: AuthoringService, **draft: Any) -> tuple[UUID, StoredContent]:
+    """A PRD saved as revision 1 with no proposal live."""
+    doc_id, content, _ = await new_prd(service, **draft)
+    await service.save(doc_id, base_seq=None, actor=operator())
+    return doc_id, content
+
+
+def question_on_goal() -> dict[str, Any]:
+    return {"kind": "question", "rating": "blocking", "section": "goals",
+            "item": "GOAL-ACME-001", "note": "Per week or per month?"}  # fmt: skip
+
+
+async def states(store: MeridianStore, doc_id: UUID) -> dict[str, tuple[str, str | None]]:
+    rows = await query(
+        store, "SELECT block_id, kind, state, state_reason FROM {s}.thread WHERE document_id = %s",
+        doc_id,
+    )  # fmt: skip
+    return {f"{r['kind']}@{r['block_id']}": (r["state"], r["state_reason"]) for r in rows}
+
+
+async def test_save_consumes_the_proposal_with_edits_on_top(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, content, proposal_id = await new_prd(service)
+    problem = content.narrative["business-problem"][0].block_id
+    assert problem is not None
+    row = await service.save(
+        doc_id,
+        base_seq=None,
+        edits=[BlockEdit(block_id=problem, markdown="Orders get lost in transit.")],
+        actor=operator(),
+    )
+
+    saved = stored(row.content)
+    assert row.seq == 1 and row.saved_by == OP
+    assert saved.narrative["business-problem"][0].authored_by == OP
+    assert saved.narrative["business-problem"][0].text == "Orders get lost in transit."
+    assert saved.narrative["product-description"][0].authored_by == AGENT.as_str()
+    assert row.declaration_version == load_declaration().version
+    assert row.content_hash == content_hash(saved, load_declaration().normalization)
+    proposals = await query(
+        meridian_store, "SELECT state, saved_revision_id FROM {s}.proposal WHERE id = %s",
+        proposal_id,
+    )  # fmt: skip
+    assert proposals == [{"state": "saved", "saved_revision_id": row.id}]
+    assert await meridian_store.live_proposal(doc_id) is None
+
+
+async def test_save_refuses_agents_stale_bases_and_empty_pure_saves(service: AuthoringService):
+    doc_id, content, _ = await new_prd(service)
+    with pytest.raises(ValueError, match="human"):
+        await service.save(doc_id, base_seq=None, actor=AGENT)
+    with pytest.raises(StaleBase):
+        await service.save(doc_id, base_seq=3, actor=operator())
+    await service.save(doc_id, base_seq=None, actor=operator())
+    with pytest.raises(ValueError, match="edit"):
+        await service.save(doc_id, base_seq=1, actor=operator())
+    block = content.narrative["business-problem"][0].block_id
+    assert block is not None
+    with pytest.raises(StaleBase):
+        await service.save(
+            doc_id, base_seq=None, edits=[BlockEdit(block_id=block, markdown="x")], actor=operator()
+        )
+
+
+async def test_pure_edit_save_over_the_latest_revision(service: AuthoringService):
+    doc_id, content = await revision_one(service)
+    block = content.narrative["business-problem"][0].block_id
+    assert block is not None
+    row = await service.save(
+        doc_id, base_seq=1, edits=[BlockEdit(block_id=block, markdown="Changed.")], actor=operator()
+    )
+    assert row.seq == 2
+    assert stored(row.content).narrative["business-problem"][0].text == "Changed."
+
+
+async def test_submit_draft_is_refused_once_a_revision_exists(service: AuthoringService):
+    doc_id, _ = await revision_one(service)
+    with pytest.raises(ValueError, match="change list"):
+        await service.submit_draft(doc_id, payload(), AGENT)
+
+
+async def test_submit_changes_is_based_on_the_latest_revision_when_nothing_is_live(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, content = await revision_one(service)
+    latest = await meridian_store.latest_revision(doc_id)
+    block = content.narrative["business-problem"][0].block_id
+    assert latest is not None and block is not None
+    proposal = await service.submit_changes(
+        doc_id, [ReplaceBlock(block_id=block, markdown="Better.")], [], AGENT
+    )
+    assert proposal.base_revision_id == latest.id
+    assert stored(proposal.content).narrative["business-problem"][0].text == "Better."
+
+
+async def test_edit_on_a_block_the_proposal_deleted_names_it(service: AuthoringService):
+    narrative = {"business-problem": ["Orders get lost."], "product-description": ["A.", "B."]}
+    doc_id, content, _ = await new_prd(service, narrative=narrative)
+    revision = await service.save(doc_id, base_seq=None, actor=operator())
+    assert revision.seq == 1
+    gone = content.narrative["product-description"][0].block_id
+    assert gone is not None
+    await service.submit_changes(doc_id, [DeleteBlock(block_id=gone)], [], AGENT)
+    with pytest.raises(ValueError, match=gone):
+        await service.save(
+            doc_id, base_seq=1, edits=[BlockEdit(block_id=gone, markdown="x")], actor=operator()
+        )
+
+
+async def test_edit_touching_identity_is_illegal(service: AuthoringService):
+    doc_id, content, _ = await new_prd(service)
+    goal = content.structured["goals"][0]["block_id"]
+    assert isinstance(goal, str)
+    for key in ("id", "block_id"):
+        fields = {"outcome": "o", "success_metric": "m", key: "GOAL-ACME-009"}
+        with pytest.raises(IllegalOp):
+            await service.save(
+                doc_id, base_seq=None, edits=[BlockEdit(block_id=goal, fields=fields)],
+                actor=operator(),
+            )  # fmt: skip
+
+
+async def test_a_human_edit_that_fails_the_checks_is_refused_and_stores_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, content, _ = await new_prd(service)
+    persona = content.structured["personas"][0]["block_id"]
+    assert isinstance(persona, str)
+    with pytest.raises(ChecksFailed) as caught:
+        await service.save(
+            doc_id,
+            base_seq=None,
+            edits=[BlockEdit(block_id=persona, fields={"name": "Clerk"})],
+            actor=operator(),
+        )
+    assert caught.value.findings
+    assert await meridian_store.latest_revision(doc_id) is None
+    assert await meridian_store.live_proposal(doc_id) is not None
+
+
+async def test_comment_anywhere_and_reply(service: AuthoringService, meridian_store: MeridianStore):
+    doc_id, content, _ = await new_prd(service)
+    header = content.document_header
+    thread = await service.comment(doc_id, header, "Who owns this?", operator())
+    assert (thread.kind, thread.severity, thread.state) == ("comment", None, "open")
+    assert thread.block_id == header
+    section = content.section_headers["goals"]
+    await service.comment(doc_id, section, "Too vague.", operator())
+    with pytest.raises(ValueError, match="nope"):
+        await service.comment(doc_id, "nope", "x", operator())
+    with pytest.raises(ValueError, match="human"):
+        await service.comment(doc_id, header, "x", AGENT)
+    reply = await service.reply(thread.id, "Me.", AGENT)
+    assert (reply.thread_id, reply.author) == (thread.id, AGENT.as_str())
+    with pytest.raises(ThreadNotFound):
+        await service.reply(UUID(int=1), "x", AGENT)
+    first = await query(
+        meridian_store, "SELECT body FROM {s}.thread_message WHERE thread_id = %s ORDER BY created_at",
+        thread.id,
+    )  # fmt: skip
+    assert [r["body"] for r in first] == ["Who owns this?", "Me."]
+
+
+async def test_question_cannot_be_accepted_is_answered_by_an_edit_and_can_be_deferred(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, content, _ = await new_prd(service, review_items=[question_on_goal()])
+    goal = content.structured["goals"][0]["block_id"]
+    assert isinstance(goal, str)
+    (question,) = await meridian_store.open_threads(doc_id)
+    with pytest.raises(ValueError, match="question"):
+        await service.accept_item(question.id, operator())
+    row = await service.save(
+        doc_id,
+        base_seq=None,
+        edits=[BlockEdit(block_id=goal, fields={"outcome": "No lost orders",
+                                                 "success_metric": "0 per month"})],
+        actor=operator(),
+    )  # fmt: skip
+    assert (await states(meridian_store, doc_id))[f"question@{goal}"] == (
+        "answered",
+        "answered in revision 1",
+    )
+    decided = await query(
+        meridian_store, "SELECT decided_on_revision FROM {s}.thread WHERE id = %s", question.id
+    )
+    assert decided == [{"decided_on_revision": row.id}]
+
+
+async def test_defer_takes_a_blocking_question_out_of_the_open_set(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, _, _ = await new_prd(service, review_items=[question_on_goal()])
+    (question,) = await meridian_store.open_threads(doc_id)
+    with pytest.raises(ValueError, match="reason"):
+        await service.defer_item(question.id, " ", operator())
+    await service.defer_item(question.id, "Decide after the pilot.", operator())
+    assert await meridian_store.open_threads(doc_id) == []
+    with pytest.raises(ValueError, match="open"):
+        await service.defer_item(question.id, "again", operator())
+
+
+async def test_accept_reject_and_close_comment(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    items = [
+        {"kind": "recommendation", "rating": "major", "section": "goals",
+         "item": "GOAL-ACME-001", "note": "Add a target date."},
+        {"kind": "assumption", "rating": "advisory", "section": "goals",
+         "item": None, "note": "Weekly."},
+    ]  # fmt: skip
+    doc_id, content, _ = await new_prd(service, review_items=items)
+    comment = await service.comment(doc_id, content.document_header, "Note.", operator())
+    by_kind = {t.kind: t for t in await meridian_store.open_threads(doc_id)}
+    rec, assumption = by_kind["recommendation"], by_kind["assumption"]
+
+    with pytest.raises(ValueError, match="close_comment"):
+        await service.accept_item(comment.id, operator())
+    with pytest.raises(ValueError, match="comment"):
+        await service.close_comment(rec.id, operator())
+    with pytest.raises(ValueError, match="human"):
+        await service.accept_item(rec.id, AGENT)
+    with pytest.raises(ValueError, match="reason"):
+        await service.reject_item(assumption.id, "", operator())
+
+    await service.accept_item(rec.id, operator())
+    await service.reject_item(assumption.id, "Not true.", operator())
+    await service.close_comment(comment.id, operator())
+    got = {
+        r["kind"]: (r["state"], r["state_reason"])
+        for r in await query(
+            meridian_store,
+            "SELECT kind, state, state_reason FROM {s}.thread WHERE document_id = %s",
+            doc_id,
+        )
+    }
+    assert got == {
+        "recommendation": ("accepted", f"accepted by {OP}"),
+        "assumption": ("rejected", "Not true."),
+        "comment": ("addressed", f"closed by {OP}"),
+    }
+    with pytest.raises(ValueError, match="open"):
+        await service.accept_item(rec.id, operator())
+
+
+async def test_addresses_on_a_saved_proposal_closes_the_comment_as_addressed(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, content = await revision_one(service)
+    block = content.narrative["business-problem"][0].block_id
+    assert block is not None
+    cited = await service.comment(doc_id, block, "Be specific.", operator())
+    uncited = await service.comment(doc_id, block, "Also nice.", operator())
+    await service.submit_changes(
+        doc_id,
+        [ReplaceBlock(block_id=block, markdown="Orders get lost in transit.",
+                      addresses=(str(cited.id),))],
+        [],
+        AGENT,
+    )  # fmt: skip
+    row = await service.save(doc_id, base_seq=1, actor=operator())
+    got = {
+        r["id"]: (r["state"], r["state_reason"], r["decided_on_revision"])
+        for r in await query(
+            meridian_store,
+            "SELECT id, state, state_reason, decided_on_revision FROM {s}.thread"
+            " WHERE document_id = %s",
+            doc_id,
+        )
+    }
+    assert got[cited.id] == ("addressed", "addressed in revision 2", row.id)
+    assert got[uncited.id][0] == "open"  # a comment closes only by citation or by hand
+
+
+async def test_blank_line_edit_splits_and_the_first_part_keeps_id_and_open_items(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, content = await revision_one(service)
+    block = content.narrative["business-problem"][0].block_id
+    assert block is not None
+    comment = await service.comment(doc_id, block, "Hm.", operator())
+    question = await meridian_store.open_threads(doc_id)
+    assert [t.id for t in question] == [comment.id]
+    row = await service.save(
+        doc_id, base_seq=1,
+        edits=[BlockEdit(block_id=block, markdown="Orders get lost.\n\nAnd late.")],
+        actor=operator(),
+    )  # fmt: skip
+    blocks = stored(row.content).narrative["business-problem"]
+    assert [b.text for b in blocks] == ["Orders get lost.", "And late."]
+    assert blocks[0].block_id == block
+    assert [t.id for t in await meridian_store.open_threads(doc_id)] == [comment.id]
+
+
+async def test_agent_changes_do_not_close_the_items_raised_on_that_proposal(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, _, _ = await new_prd(service, review_items=[question_on_goal()])
+    await service.save(doc_id, base_seq=None, actor=operator())
+    assert len(await meridian_store.open_threads(doc_id)) == 1
+
+
+async def test_a_deleted_block_withdraws_its_open_threads_into_history(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    goals = [
+        {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0 per week"},
+        {"id": "GOAL-ACME-002", "outcome": "Fast", "success_metric": "1 day"},
+    ]
+    structured = {"personas": [{"name": "Clerk", "description": "Packs."}], "goals": goals}
+    doc_id, content = await revision_one(
+        service, structured=structured, review_items=[question_on_goal()]
+    )
+    goal = content.structured["goals"][0]["block_id"]
+    assert isinstance(goal, str)
+    comment = await service.comment(doc_id, goal, "Drop this?", operator())
+    await service.submit_changes(doc_id, [DeleteBlock(block_id=goal)], [], AGENT)
+    await service.save(doc_id, base_seq=1, actor=operator())
+    got = await states(meridian_store, doc_id)
+    assert got[f"question@{goal}"] == ("withdrawn", "block deleted in revision 2")
+    assert got[f"comment@{goal}"] == ("withdrawn", "block deleted in revision 2")
+    assert comment.state == "open"

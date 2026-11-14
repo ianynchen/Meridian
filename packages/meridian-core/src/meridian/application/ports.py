@@ -297,6 +297,8 @@ class DocumentStore(Protocol):
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]: ...
 
+    async def get_thread(self, thread_id: UUID) -> ThreadRow | None: ...
+
     async def record_ratification(
         self, ratification: NewRatification, outbox_payload: Json
     ) -> RatificationRow:

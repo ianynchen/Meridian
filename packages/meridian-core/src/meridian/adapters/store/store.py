@@ -387,6 +387,14 @@ class MeridianStore:
             )
             return [ThreadRow(**r) for r in await cur.fetchall()]
 
+    async def get_thread(self, thread_id: UUID) -> ThreadRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_THREAD} FROM {{s}}.thread WHERE id = %s"), (thread_id,)
+            )
+            row = await cur.fetchone()
+            return ThreadRow(**row) if row is not None else None
+
     # -- ratification ------------------------------------------------------
 
     async def record_ratification(
