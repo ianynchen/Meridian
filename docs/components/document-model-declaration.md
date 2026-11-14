@@ -63,9 +63,11 @@ Each section declares:
 - `required`: whether the section must be present and non-empty;
 - `guidance`: one or two sentences on what goes in it. This text has one home.
   The template and the agent instructions both print it;
-- for a structured section, `holds` (`list` or `table`) and the **item**: its
-  fields (each `text`, an enumerated tag, or a reference to another item), which
-  fields are required, and its id pattern if items carry ids.
+- for a structured section, `holds` (`list`, `table`, or `record` for exactly
+  one item) and the **item**: its fields, which fields are required, and its id
+  pattern if items carry ids. A field is `text`, an enumerated tag, a reference
+  to another item (in the same document or in the parent), a `#mention`, or a
+  criterion shape.
 
 ### 2.2 The sections
 
@@ -94,11 +96,17 @@ FRD, ten sections (FR-1.11):
 | Parent PRD link | structured | prd, feature_node |
 | User Stories | narrative | |
 | Functional Requirements | structured | id `REQ-[PREFIX]-NNN`, statement |
-| Acceptance Criteria | structured | id `AC-[PREFIX]-NNN.N`, shape, and that shape's fields |
+| Acceptance Criteria | structured | id `AC-[PREFIX]-NNN.N`, requirement (reference to a Functional Requirements id), criterion (a shape) and that shape's fields |
 | Feature-specific NFRs | structured | id `NFR-[PREFIX]-NNN`, statement, target, tightens (optional reference to a PRD NFR) |
 | Dependencies & Affected Components | structured | mention |
 | Out of Scope | structured | statement, sibling |
 | Open Questions | structured | question, class |
+
+Required, meaning present and non-empty: for the PRD, Business Problem,
+Product Description, Personas, and Goals & Success Metrics; for the FRD,
+Feature Summary, Goals Claimed, Parent PRD link, Functional Requirements, and
+Acceptance Criteria. Every other section may be empty (FR-1.10: "a PRD may be
+thin"). Parent PRD link holds exactly one item.
 
 `GOAL-[PREFIX]-NNN` was added to FR-1.10 with this design (2026-11-13): an FRD
 claims PRD goals "by reference", and a reference needs an id.

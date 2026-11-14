@@ -75,7 +75,7 @@ every transition that matters.
 | **Ratification** | The human gate: recorded actor identity + content hash of the exact serialized artifact approved. |
 | **Grounding sources** | Sextant architecture docs, Binnacle decisions, Binnacle-indexed documents — each optional. |
 | **Observable claim** | A design claim Sextant can verify from code (endpoints, calls, data boundaries), vs a **review-only claim** (NFRs, runtime semantics) checked by humans. |
-| **Acceptance criterion (AC)** | `AC-[PREFIX]-NNN.N`, "When [condition], the system shall [behavior]" — requirement-level verification, referenced by work orders (FR-4.1a). |
+| **Acceptance criterion (AC)** | `AC-[PREFIX]-NNN.N`, in one of the declared shapes (FR-1.3b) — requirement-level verification, referenced by work orders (FR-4.1a). |
 | **Completes / advances** | A work order's declared relation to an AC: this work order finishes it, or moves it forward while other work orders remain. |
 | **`#mention`** | Inline reference from document text to a graph entity (`#checkout-service`), resolved by Binnacle's resolver — the graph-native form of code linking. An entity's current code coordinates are a read-time query against Sextant's model, never a stored link. |
 
