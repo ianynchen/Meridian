@@ -1,0 +1,106 @@
+"""The output schema for a drafting agent (FR-1.15), inside the vendor subset.
+
+The schema constrains the structural JSON shape at the boundary; the exact
+rules — id patterns, non-blank text, cardinality, references — belong to
+`check_document`, which runs on the parsed result inside the validate-and-
+repair loop. The LLM vendors' constrained decoding accepts only a strict
+subset of JSON Schema (R4), so this module uses nothing but `type`,
+`properties`, `required`, `additionalProperties`, `items`, `enum`, `const` and
+`anyOf`; every object lists all of its properties in `required`, and
+optionality is a nullable type.
+
+System-populated sections and block ids are absent on purpose: Meridian fills
+the former and mints the latter (R2, R6).
+"""
+
+from meridian.domain.docmodel import Declaration, DocumentType, Field, Section
+
+_STRING = {"type": "string"}
+_OPTIONAL_STRING = {"type": ["string", "null"]}
+
+
+def output_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
+    """JSON Schema (draft 2020-12, vendor-strict subset) for a draft of `type_id`."""
+    doc_type = declaration.document_type(type_id)
+    narrative: dict[str, object] = {
+        section.id: {"type": "array", "items": dict(_STRING)}
+        for section in doc_type.sections
+        if section.part == "narrative" and section.populated_by == "agent"
+    }
+    structured: dict[str, object] = {
+        section.id: {"type": "array", "items": _item_schema(declaration, section)}
+        for section in doc_type.sections
+        if section.part == "structured" and section.populated_by == "agent"
+    }
+    return _object(
+        {
+            "narrative": _object(narrative),
+            "structured": _object(structured),
+            "review_items": {
+                "type": "array",
+                "items": _review_item_schema(declaration, doc_type),
+            },
+        }
+    )
+
+
+def _object(properties: dict[str, object]) -> dict[str, object]:
+    """An object in strict-mode style: closed, with every property required."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": properties,
+        "required": list(properties),
+    }
+
+
+def _item_schema(declaration: Declaration, section: Section) -> dict[str, object]:
+    assert section.item is not None  # only structured sections reach here
+    properties: dict[str, object] = {}
+    if section.item.id_pattern is not None:
+        properties["id"] = dict(_STRING)
+    for field in section.item.fields:
+        properties[field.name] = _field_schema(declaration, field)
+    return _object(properties)
+
+
+def _field_schema(declaration: Declaration, field: Field) -> dict[str, object]:
+    if field.type == "shape":
+        return {
+            "anyOf": [
+                _object(
+                    {
+                        "shape": {"const": shape.id},
+                        **{name: dict(_STRING) for name in shape.fields},
+                    }
+                )
+                for shape in declaration.criterion_shapes
+            ]
+        }
+    if field.type == "tag":
+        element: dict[str, object] = {"enum": list(field.values)}
+    else:
+        element = dict(_STRING)
+    if field.many:
+        array_type = ["array", "null"] if not field.required else "array"
+        return {"type": array_type, "items": element}
+    if not field.required:
+        if "enum" in element:
+            return {"anyOf": [element, {"type": "null"}]}
+        return dict(_OPTIONAL_STRING)
+    return element
+
+
+def _review_item_schema(declaration: Declaration, doc_type: DocumentType) -> dict[str, object]:
+    return _object(
+        {
+            "kind": {"enum": [kind.id for kind in declaration.item_kinds]},
+            "rating": {"enum": [rating.id for rating in declaration.ratings]},
+            "section": {"enum": [section.id for section in doc_type.sections]},
+            "item": dict(_OPTIONAL_STRING),
+            "note": dict(_STRING),
+        }
+    )
+
+
+__all__ = ["output_schema"]

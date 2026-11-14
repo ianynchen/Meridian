@@ -14,12 +14,17 @@ from meridian.application.docmodel.loader import (
     load_declaration,
     parse_declaration,
 )
+from meridian.application.docmodel.schema import output_schema
+from meridian.application.docmodel.template import empty_content, render_template
 
 __all__ = [
     "DeclarationError",
     "available_versions",
     "check_document",
     "describe_checks",
+    "empty_content",
     "load_declaration",
+    "output_schema",
     "parse_declaration",
+    "render_template",
 ]
