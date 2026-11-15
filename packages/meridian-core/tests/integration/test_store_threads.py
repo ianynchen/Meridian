@@ -548,6 +548,21 @@ async def test_an_agent_may_comment_but_never_settles(
         await service.close_comment(thread.id, AGENT)
 
 
+async def test_a_comment_and_its_message_land_together(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    """A failure writing the message must not leave an open comment that says nothing."""
+    doc_id, content, _ = await new_prd(service)
+
+    async def boom(*_: Any) -> Any:
+        raise RuntimeError("the message write failed")
+
+    monkeypatch.setattr(meridian_store, "_insert_message", boom)
+    with pytest.raises(RuntimeError, match="message write"):
+        await service.comment(doc_id, content.document_header, "Scope?", AGENT)
+    assert await meridian_store.threads(doc_id) == []
+
+
 async def test_a_human_act_needs_a_named_human(
     service: AuthoringService, meridian_store: MeridianStore
 ):

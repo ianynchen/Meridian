@@ -485,8 +485,9 @@ class AuthoringService:
     async def comment(self, document_id: UUID, block_id: str, body: str, actor: Actor) -> ThreadRow:
         """A comment, by the operator or an agent (spec §7), on any block of the current
         revision or the live proposal, headers included. It records where it was raised:
-        the live proposal when that holds the block, else the latest revision. Raises
-        `ValueError` (blank body, unknown block) and `DocumentNotFound`."""
+        the live proposal when that holds the block, else the latest revision. The thread
+        and its message land in one transaction. Raises `ValueError` (blank body, unknown
+        block) and `DocumentNotFound`."""
         if not body.strip():
             raise ValueError("a comment needs text")
         _require_plain(body, "the comment")
@@ -503,21 +504,16 @@ class AuthoringService:
             on_revision = latest.id
         else:
             raise ValueError(f"unknown block {block_id!r}")
-        (thread,) = await self._store.insert_threads(
-            [
-                NewThread(
-                    id=uuid4(),
-                    document_id=document_id,
-                    block_id=block_id,
-                    kind="comment",
-                    raised_on_proposal=on_proposal,
-                    raised_on_revision=on_revision,
-                )
-            ]
+        new = NewThread(
+            id=uuid4(),
+            document_id=document_id,
+            block_id=block_id,
+            kind="comment",
+            raised_on_proposal=on_proposal,
+            raised_on_revision=on_revision,
         )
-        await self._store.add_message(
-            NewThreadMessage(id=uuid4(), thread_id=thread.id, body=body, author=actor.as_str())
-        )
+        message = NewThreadMessage(id=uuid4(), thread_id=new.id, body=body, author=actor.as_str())
+        (thread,) = await self._store.insert_threads([new], [message])
         return thread
 
     async def raise_items(
