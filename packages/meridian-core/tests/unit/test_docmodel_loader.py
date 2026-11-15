@@ -182,6 +182,7 @@ def test_duplicate_ids_in_list_form_are_an_error() -> None:
     # The keyed YAML form cannot repeat a key, but a list can repeat an id.
     text = """\
 version: 1
+normalization: {strip: []}
 criterion_shapes: {}
 item_kinds:
   hunch: "a hunch"

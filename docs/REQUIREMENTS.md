@@ -115,27 +115,44 @@ every transition that matters.
   merge, and round-trips; copy/paste mints new ids.
 - **FR-1.5** Discussion threads MUST anchor to block ids; multiple independent
   threads per block; threads on deleted blocks become detached, never
-  destroyed.
+  destroyed — unless a block carrying the same normalized content succeeds
+  the deleted one, which an open thread then follows (document-storage §5).
 - **FR-1.6** A **finding is a thread that gates**: review findings share the
   thread substrate, carry severity and lifecycle
-  (open/resolved/rejected/deferred, non-open requires a reason), and gate the
+  (open, then accepted / rejected / edited / answered / addressed /
+  withdrawn / deferred — restated 2026-11-15 with the storage design; every
+  non-open state carries a reason, typed for rejections and deferrals,
+  auto-recorded otherwise), and gate the
   stream transition they were raised against **by severity**: an open
-  **blocking** finding MUST refuse the transition; open **major** findings MUST
-  be acknowledged, once for all of them, before it proceeds; an **advisory**
-  finding has no effect. The agent that raises a finding chooses its severity;
+  **blocking** or **major** finding MUST refuse the transition, and leaves the
+  gate only by being closed — accepted, answered, edited, rejected, deferred or
+  withdrawn (restated 2026-11-15, owner ruling: there is no acknowledgement
+  that lets an open major finding through); an **advisory** finding has no
+  effect. Ratification also waits for the agent's review: every save, and
+  every rejection of a blocking or major finding, requests one, and the
+  transition MUST be refused while any requested review is incomplete
+  (owner ruling, 2026-11-15; document-storage §6). The agent that raises a finding chooses its severity;
   a human may raise it freely, and may lower a blocking one only with a
   recorded reason. The items a
   drafting agent raises about its own draft — a recommendation, a question, an
   assumption, a request to confirm an assumption — are findings and follow the
   same rules.
-- **FR-1.7** Document lifecycle is draft → in-review → ratified. Ratification
+- **FR-1.7** Document lifecycle is **draft → ratified**, and back: any save on
+  a ratified document returns it to draft, and re-ratification is a new
+  ratification event (restated 2026-11-15; the earlier in-review stage is a
+  derivable fact — a live proposal exists — not a stored state). Ratification
   MUST record the ratifier's identity and the content hash of the exact
-  serialized artifact approved.
-- **FR-1.8** The ratification serialization MUST be normalized markdown with
-  block-id markers (`<!-- mdid:... -->`); the recorded hash is computed over
-  it. **The same serialization is the storage format**, so block identity exists
-  from the first document and threads, findings and comments anchor to durable
-  ids without a later migration; markers are not a live file-sync mechanism.
+  serialized artifact approved; a child document's ratification also records
+  the parent ratification it was built against, and a parent's re-ratification
+  returns its ratified children to draft.
+- **FR-1.8** The storage format is the typed content — blocks and structured
+  items with durable block ids — and the ratification hash is computed over
+  its canonical **normalized** serialization (restated 2026-11-15 with the
+  storage design; presentation changes do not move the hash). The normalized
+  markdown rendering, with block-id markers (`<!-- mdid:... -->`), is frozen
+  into the FR-5.5 outbox payload at ratification. Block identity exists from
+  the first document, so threads, findings and comments anchor to durable ids
+  without a later migration; markers are not a live file-sync mechanism.
 - **FR-1.9** Each document type MUST have a template with a fixed outline and
   writing conventions (requirement IDs `REQ-[PREFIX]-NNN`, acceptance criteria
   in a declared shape (FR-1.3b), and the sections its type's table in FR-1.10/FR-1.11/

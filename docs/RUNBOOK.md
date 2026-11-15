@@ -305,8 +305,8 @@ has no such field, not because ingestion lost it.
 
 The one declaration of the document model — the PRD's and the FRD's sections,
 fields, id patterns, criterion shapes, review-item kinds and ratings, and each
-type's lane — is `packages/meridian-core/src/meridian/domain/docmodel/v1.yaml`,
-shipped as package data. Everything that must agree with it is generated from
+type's lane — is the highest `packages/meridian-core/src/meridian/domain/docmodel/v<N>.yaml`
+(now `v2.yaml`; `v1.yaml` is frozen), shipped as package data. Everything that must agree with it is generated from
 it at run time; nothing generated is committed, so nothing can drift.
 
 ### Reading what it produces
@@ -324,12 +324,21 @@ declared ones), or an absent version.
 
 ### Changing the declaration
 
-Edit `v1.yaml` by pull request, like a decision record. Until the storage piece
-ships, `v1.yaml` may change freely, because no document exists to be bound to
-it. From then on a merged version is frozen: a change means a new `v<N+1>.yaml`
-beside it, and the old files stay so a stored revision can always be read under
-the rules it was written with (spec §3). The storage piece adds the test that
-enforces the freeze.
+Edit the declaration by pull request, like a decision record. A merged version
+is frozen: a change means a new `v<N+1>.yaml` beside it, and the old files stay
+so a stored revision can always be read under the rules it was written with
+(spec §3). The freeze test (`test_declaration_freeze.py`, shipped with the
+storage piece) enforces it through `PINS`, the sha256 of each version's bytes.
+Adding a version adds its pin and never changes an existing one. For example,
+v2 (the `major` rating's effect becomes `refuse`) copied `v1.yaml`, changed
+`version:` and the one rating, and added
+`2: "<sha256 of v2.yaml>"` to `PINS`; `PINS[1]` stayed as it was. Print a pin with
+`shasum -a 256 packages/meridian-core/src/meridian/domain/docmodel/v2.yaml`.
+Every pin must equal its file, the highest version's included, so an edit to a
+merged file fails the test; a version still on an unmerged branch may change, and
+its pin is updated with it.
+Keep item kinds and ratings unchanged in a new version unless the `thread`
+CHECKs (migration 0001) change with it: they are a snapshot of that vocabulary.
 
 ### Reading its errors
 
@@ -339,3 +348,66 @@ with the dotted path of the first problem, for example
 *document* is different — `check_document` returns findings
 (`meridian docmodel show <type> --checks` lists what it checks) and raises only
 for an undeclared document type.
+
+## Document storage
+
+The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
+(`meridian` by default). The DDL is one file,
+`packages/meridian-core/src/meridian/adapters/store/migrations/0001-authoring.py`
+(ARCHITECTURE §4).
+
+### Applying migrations
+
+```python
+store = MeridianStore(dsn, schema_name="meridian")
+await store.apply_migrations()   # creates the schema if absent; yoyo; idempotent
+```
+
+Names in the migrations are unqualified: the adapter points yoyo's connection at the
+target schema, so the same file serves `meridian` and a scratch schema. Running it twice
+applies nothing the second time.
+
+### The scratch-schema test pattern
+
+Integration tests need a real database (no mocks). Point `MERIDIAN_TEST_DSN` at one:
+
+```
+MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
+  uv run pytest -c packages/meridian-core/pyproject.toml packages/meridian-core/tests/integration
+```
+
+The `meridian_store` fixture (`tests/integration/conftest.py`) gives each test its own
+`authoring_<hex>` schema, migrates it, and drops it afterwards. Without the variable the
+tests skip.
+
+### The acts
+
+`meridian.application.authoring.AuthoringService`; every act that changes a document is
+the operator's unless noted (a `RatificationRefused` or `ChecksFailed` leaves nothing
+behind).
+
+| Service method | What it does |
+|---|---|
+| `create_document` | Creates a document (a PRD with its brief) |
+| `submit_draft`, `submit_changes` | An assistant submits a whole draft or a change list as the one live proposal; checks run first |
+| `reject_proposal` | The operator rejects the live proposal, with a reason |
+| `save` | The operator saves a proposal (with optional block edits) as the next revision |
+| `comment`, `reply` | Block-anchored comment thread and its messages |
+| `accept_item`, `reject_item`, `defer_item`, `close_comment` | Settle a review item or comment thread |
+| `ratify` | The operator ratifies the latest revision: appends a ratification event and the outbox row |
+| `document_view`, `diff_view` | Read: rendered document with threads and derived state; diff between two revisions |
+
+### The outbox drains later
+
+`ratify` writes a `document_ratified` row to `outbox` in the same transaction.
+`payload_version` is 1; the payload is frozen at ratification and `occurred_at` is the
+ratification time. Nothing drains it yet: the drainer arrives with the FLEET-0001
+widening. Rows wait with `drained_at IS NULL`.
+
+### The declaration freeze
+
+Edit `v1.yaml` freely only while no `v2.yaml` exists. Once a v2 is shipped,
+`tests/unit/test_declaration_freeze.py` fails if any version below the highest differs
+from its pinned sha256 ("add v<N+1>.yaml instead"). When you add `v<N+1>.yaml`, add the
+now-frozen `v<N>` hash to `PINS` in that test. Any `v1.yaml` edit (legal while v1 is
+the highest) must update `PINS[1]` there too, or the freeze test fails.

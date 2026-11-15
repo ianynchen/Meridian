@@ -1,0 +1,1064 @@
+"""The authoring services (document-storage §4, §5, §7).
+
+Driver-free: everything here talks to the `DocumentStore` port. Each act checks before
+it stores, so a refused submission leaves nothing behind (FR-1.15).
+"""
+
+import re
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from binnacle_core import Actor
+from pydantic import BaseModel, ConfigDict
+
+from meridian.application.authoring.render import render_markdown
+from meridian.application.docmodel import check_document, load_declaration
+from meridian.application.ports import (
+    DocumentNotFound,
+    DocumentRow,
+    DocumentStore,
+    LiveProposal,
+    NewDocument,
+    NewProposal,
+    NewRatification,
+    NewReviewRequest,
+    NewRevision,
+    NewThread,
+    NewThreadMessage,
+    ProposalNotLive,
+    ProposalPending,
+    ProposalRow,
+    RatificationRow,
+    ReviewRequestRow,
+    RevisionRow,
+    StaleBase,
+    StaleRevision,
+    StaleThreads,
+    ThreadClose,
+    ThreadMessageRow,
+    ThreadNotFound,
+    ThreadReanchor,
+    ThreadRow,
+    items_snapshot,
+)
+from meridian.domain.authoring import (
+    MAX_BLOCK_LENGTH,
+    MAX_STRIP_PASSES,
+    BlockChange,
+    ChangeOp,
+    IllegalOp,
+    MarkersTooDeep,
+    ReplaceBlock,
+    StoredContent,
+    apply_changes,
+    build_first_draft,
+    canonical_form,
+    content_hash,
+    diff,
+    normalize_markdown,
+    successors,
+)
+from meridian.domain.docmodel import Declaration, Normalization, ReviewItem, is_prefix
+from meridian.domain.docmodel.content import DocFinding
+
+# The PRD is the only brief-created type until piece 6; it opens the requirements stream.
+_STREAMS = {"prd": "requirements"}
+
+# The author of the messages Meridian itself writes on a thread (a re-anchor's note).
+_ENGINE = "engine:meridian"
+
+# Door validation (spec §4). Stored text never carries a C0 control character other than
+# tab and newline (the driver refuses NUL; the rest is invisible), and text that renders
+# into the markdown -- the frozen outbox payload included -- never forges the rendering's
+# structure: a block marker anywhere; a line that opens a heading, an item line or raw
+# HTML that runs to the document's end; or a code fence, HTML comment or declaration that
+# does not close within the text (spec §4 lists exactly these).
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")
+_MARKER = re.compile(r"<!--\s*mdid:", re.IGNORECASE)
+# (what the line opens, its pattern after the line's indentation, whether it opens one on
+# the text's first line too). A narrative block starts its own line, after its marker's
+# line, so its first line can open a heading, an item line or raw HTML; a setext
+# underline needs a paragraph line above it in the same text, so a first-line `---` is a
+# thematic break. A field value and the title follow other text on their line, so only
+# their later lines count at all. Raw HTML is CommonMark's kinds 1, 3 and 5, which end
+# only at a closing tag, `?>` or `]]>` -- nothing in the rendering supplies one.
+_LINE_FORGERIES = (
+    ("a heading", r"#{1,6}(?:[ \t]|$)", True),
+    ("a setext heading", r"(?:=+|-+)[ \t]*$", False),
+    ("an item line", r"[-*+][ \t]+id:", True),
+    ("raw HTML", r"<(?:(?:pre|script|style|textarea)(?:[\s>]|$)|\?|!\[CDATA\[)", True),
+)
+# CommonMark's HTML kinds 2 and 4 end at the first line holding `-->` or `>`: the next
+# block marker's line, unless the text closes them itself.
+_HTML_UNTIL = ((r"<!--", "-->"), (r"<![A-Za-z]", ">"))
+# A narrative block's lines sit at the top level, where CommonMark allows three columns of
+# indentation and a tab reaches column four; a field's later lines sit inside its item's
+# list item (and maybe a list nested in the value), where the allowance is wider, so any
+# indentation counts there.
+_BLOCK_INDENT, _FIELD_INDENT = " {0,3}", "[ \t]*"
+_BLOCK_FORGERIES, _FIELD_FORGERIES = (
+    tuple(
+        (opens, re.compile(indent + body, re.IGNORECASE), first)
+        for opens, body, first in _LINE_FORGERIES
+    )
+    for indent in (_BLOCK_INDENT, _FIELD_INDENT)
+)
+_BLOCK_HTML_UNTIL, _FIELD_HTML_UNTIL = (
+    tuple((re.compile(indent + opener), end) for opener, end in _HTML_UNTIL)
+    for indent in (_BLOCK_INDENT, _FIELD_INDENT)
+)
+_FIELD_FENCE = re.compile(_FIELD_INDENT + r"(?:`{3,}|~{3,})")
+_FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+_FENCE_CLOSE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*$")
+# A line that opens a container (block quote, list item) or an HTML block: past one, where
+# a fence ends depends on that container, not on this text's lines alone.
+_CONTAINER = re.compile(r" {0,3}(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|<)")
+# One container prefix: a block quote's `>`, or a list marker and the blank after it. What
+# follows a run of them starts a line inside those containers, so `- # h`, `> - id:` and a
+# quoted fence open structure as if line-initial (spec §4). The first prefix of a line takes
+# the line's indentation allowance; a later one may sit at any indentation in its container.
+# group 1 is set for a quote.
+_PREFIX = r"(?:(>)|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))"
+_BLOCK_PREFIX, _FIELD_PREFIX = (
+    re.compile(indent + _PREFIX) for indent in (_BLOCK_INDENT, _FIELD_INDENT)
+)
+
+
+class ChecksFailed(Exception):
+    """A submission or save failed `check_document` or the door rules (`door-control`,
+    `door-forgery`, `door-nesting` findings); nothing was stored. The agent repairs these."""
+
+    def __init__(self, findings: list[DocFinding]) -> None:
+        super().__init__(f"{len(findings)} finding(s): " + "; ".join(f.code for f in findings))
+        self.findings = findings
+
+
+class RatificationRefused(Exception):
+    """The ratification gate refused; nothing was recorded. `reason` says why."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class DocumentView:
+    """A document and what is pending on it (spec §7): the row (with derived state), the
+    latest revision, the live proposal, and the open threads."""
+
+    document: DocumentRow
+    latest_revision: RevisionRow | None
+    live_proposal: ProposalRow | None
+    open_threads: tuple[ThreadRow, ...]
+
+
+class BlockEdit(BaseModel):
+    """The operator's new text for one block: `markdown` for a narrative block, `fields`
+    (the whole new field set) for a structured item. Never identity: `id`/`block_id` in
+    `fields` is refused at save (operator edits change text, not identity)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    block_id: str
+    markdown: str | None = None
+    fields: Mapping[str, object] | None = None
+
+
+class AuthoringService:
+    """Create documents, take the agent's proposals, comments and review items, and take
+    the operator's saves, comments and item settlements. Agents propose, comment and raise
+    items, and nothing else (a reply is commenting): every other act, creating a document
+    included, is human-only (spec §7)."""
+
+    def __init__(self, store: DocumentStore, declaration: Declaration) -> None:
+        self._store = store
+        self._declaration = declaration
+
+    async def create_document(
+        self,
+        *,
+        doc_type: str,
+        title: str,
+        prefix: str,
+        brief_problem: str,
+        brief_proposal: str,
+        actor: Actor,
+    ) -> DocumentRow:
+        """A document with no revisions. Raises `ValueError` for a type not created from a
+        brief (PRD-only until piece 6), a prefix the checks would refuse (every draft would
+        fail forever), a title that is blank, not one line or carries a block marker, a
+        blank brief box, a control character, or an agent actor (spec §7)."""
+        _require_human(actor, "create a document")
+        if self._declaration.document_type(doc_type).created_from != "brief":
+            raise ValueError(f"{doc_type!r} is not created from a brief")
+        # TODO(piece 6): other document types arrive with their own stream.
+        stream = _STREAMS.get(doc_type)
+        if stream is None:
+            raise ValueError(f"{doc_type!r} has no stream yet; only the PRD is created here")
+        if not is_prefix(prefix):
+            raise ValueError(f"prefix {prefix!r} is not [A-Z][A-Z0-9]{{1,7}}")
+        if not title.strip():
+            raise ValueError("a document needs a title")
+        if "\n" in title:
+            raise ValueError("a title is one line")
+        _require_plain(title, "the title")
+        if (forged := _forgery(title, owns_first_line=False)) is not None:
+            raise ValueError(f"the title contains {forged}")
+        if not brief_problem.strip() or not brief_proposal.strip():
+            raise ValueError("both brief boxes (problem and proposal) need text")
+        _require_plain(brief_problem, "the problem brief")
+        _require_plain(brief_proposal, "the proposal brief")
+        return await self._store.create_document(
+            NewDocument(
+                id=uuid4(),
+                doc_type=doc_type,
+                stream=stream,
+                prefix=prefix,
+                title=title,
+                created_by=actor.as_str(),
+                brief_problem=brief_problem,
+                brief_proposal=brief_proposal,
+            )
+        )
+
+    async def submit_draft(
+        self, document_id: UUID, agent_payload: Mapping[str, object], author: Actor
+    ) -> ProposalRow:
+        """The first draft as full content. Raises `ChecksFailed` (nothing stored),
+        `DocumentNotFound`, or `ValueError` once the document has a revision: every later
+        round is a change list (spec §4)."""
+        doc = await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is not None:
+            raise ValueError("the document has a revision; submit a change list, not a draft")
+        with _nesting_as_finding():
+            content, items = build_first_draft(
+                self._declaration, doc.doc_type, doc.prefix, agent_payload, author.as_str()
+            )
+        return await self._propose(doc, content, items, None, author)
+
+    async def submit_changes(
+        self,
+        document_id: UUID,
+        changes: Sequence[ChangeOp],
+        review_items: Sequence[ReviewItem],
+        author: Actor,
+    ) -> ProposalRow:
+        """A change list applied to the live proposal, else to the current revision.
+        Raises `ChecksFailed` (nothing stored), `DocumentNotFound`, `UnknownBlock`,
+        `IllegalOp`, or `ValueError` for an empty list or when there is nothing to change
+        (submit a draft)."""
+        if not changes:
+            raise ValueError("an empty change list changes nothing")
+        doc = await self._document(document_id)
+        live = await self._store.live_proposal(document_id)
+        latest = await self._store.latest_revision(document_id)
+        base_row = live if live is not None else latest
+        if base_row is None:
+            raise ValueError("the document has no content yet; submit a draft first")
+        with _nesting_as_finding():
+            content = apply_changes(
+                StoredContent.model_validate(base_row.content),
+                changes,
+                author.as_str(),
+                declaration=self._declaration,
+            )
+        return await self._propose(
+            doc, content, review_items, [op.model_dump(mode="json") for op in changes], author, live
+        )
+
+    async def reject_proposal(self, document_id: UUID, reason: str, actor: Actor) -> None:
+        """Close the live proposal as rejected with the typed reason and withdraw the
+        threads only it carried (human-only). Raises `ValueError` for an agent actor or a
+        blank reason and `ProposalNotLive` when nothing is live."""
+        _require_human(actor, "reject a proposal")
+        if not reason.strip():
+            raise ValueError("a rejection needs a reason")
+        _require_plain(reason, "the reason")
+        await self._document(document_id)
+        live = await self._store.live_proposal(document_id)
+        if live is None:
+            raise ProposalNotLive(f"document {document_id} has no live proposal")
+        latest = await self._store.latest_revision(document_id)
+        orphans, _ = await self._orphans(document_id, live, latest, None, "rejected")
+        await self._store.reject_proposal(live.id, reason, orphans)
+
+    async def save(
+        self,
+        document_id: UUID,
+        *,
+        base_seq: int | None,
+        proposal_id: UUID | None,
+        edits: Sequence[BlockEdit] = (),
+        actor: Actor,
+    ) -> RevisionRow:
+        """Save the document as the next revision (spec §4; human-only).
+
+        A save names what it saves. `proposal_id` names the live proposal, which is then
+        the thing saved, `edits` applied on top (DEC-0012); None is a pure save of `edits`
+        over the latest revision, legal only while nothing is live -- the independent-edit
+        lock, so a save never attests a proposal its caller did not name. `base_seq` must
+        be the latest seq (None before the first revision). The final content is
+        re-checked, and the same
+        transaction closes the threads the save settles: items on operator-edited blocks
+        (`edited`; a question `answered`), comments the proposal's ops cite (`addressed`),
+        threads on deleted blocks (`withdrawn`) -- and requests the agent's review of the
+        new revision (reason 'save'; ratification waits for it, spec §6).
+
+        Raises `ProposalPending` (no proposal named while one is live), `ProposalNotLive`
+        (the named proposal is not the live one), `ValueError` (agent actor, empty pure
+        save, an edit naming a block absent from the base -- `UnknownBlock` -- or
+        targeting a header), `IllegalOp` (an edit touching `id`/`block_id`, or blank),
+        `StaleBase`, `ChecksFailed` (nothing stored), `DocumentNotFound`.
+        """
+        _require_human(actor, "save")
+        doc = await self._document(document_id)
+        live = await self._store.live_proposal(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if live is not None and proposal_id is None:
+            raise ProposalPending(
+                f"proposal {live.id} is live; save it by naming it, or reject it first"
+            )
+        if proposal_id is not None and (live is None or live.id != proposal_id):
+            raise ProposalNotLive(f"proposal {proposal_id} is not live on document {doc.id}")
+        if live is not None:
+            if live.base_revision_id != (latest.id if latest is not None else None):
+                raise StaleBase(f"proposal {live.id} is not based on the latest revision")
+            base_row: ProposalRow | RevisionRow = live
+        elif latest is None:
+            raise ValueError("the document has no content yet; nothing to save")
+        elif not edits:
+            raise ValueError("nothing to save: no live proposal and no edits")
+        else:
+            base_row = latest
+        if base_seq != (latest.seq if latest is not None else None):
+            raise StaleBase(f"base_seq {base_seq} is not the latest revision")
+        rules = self._declaration.normalization
+        before = StoredContent.model_validate(base_row.content)
+        with _nesting_as_finding():
+            final = apply_changes(
+                before, [_edit_op(e) for e in edits], actor.as_str(), declaration=self._declaration
+            )
+        findings = _door_findings(final, rules) + check_document(
+            self._declaration, final.as_document_content()
+        )
+        if findings:
+            raise ChecksFailed(findings)
+        seq = (latest.seq if latest is not None else 0) + 1
+        revision_id = uuid4()
+        moved = (
+            successors(StoredContent.model_validate(latest.content), final, rules=rules)
+            if latest is not None
+            else {}
+        )
+        closes, reanchors = await self._save_closes(
+            doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved
+        )
+        return await self._store.save_revision(
+            NewRevision(
+                id=revision_id,
+                document_id=doc.id,
+                base_seq=base_seq,
+                content=final.model_dump(mode="json"),
+                content_hash=content_hash(final, rules),
+                declaration_version=self._declaration.version,
+                saved_by=actor.as_str(),
+                review_request_id=uuid4(),
+            ),
+            live.id if live is not None else None,
+            closes,
+            reanchors,
+        )
+
+    async def ratify(
+        self,
+        document_id: UUID,
+        *,
+        revision_seq: int,
+        actor: Actor,
+        parent_ratification_id: UUID | None = None,
+    ) -> RatificationRow:
+        """Ratify the latest revision (spec §6; human-only).
+
+        The gate, in order: no live proposal; `revision_seq` is the latest revision; no
+        incomplete review request (a review is in progress); no open item whose rating's
+        `ratification` effect, in the revision's declaration, is other than "none" --
+        blocking and major, which leave the gate only by being closed (deferred included);
+        advisory items have no effect (FR-1.6); the stored hash. The row snapshots every
+        thread (open and closed) and attests the stored hash by recomputing it. The outbox
+        payload is written in the same transaction by the store, which re-checks the
+        proposal, the revision, the review requests and the snapshot (the one read the
+        gate was judged on) against a race. Raises `RatificationRefused`,
+        `ValueError` (agent actor), `DocumentNotFound`.
+
+        `parent_ratification_id` is stored as given; checking it against the document's
+        parent is deferred to piece 6.
+        """
+        _require_human(actor, "ratify")
+        doc = await self._document(document_id)
+        if await self._store.live_proposal(document_id) is not None:
+            raise RatificationRefused("a proposal is live; save or reject it first")
+        latest = await self._store.latest_revision(document_id)
+        if latest is None or latest.seq != revision_seq:
+            raise RatificationRefused(
+                f"revision {revision_seq} is stale; the latest is "
+                f"{latest.seq if latest is not None else 'absent'}"
+            )
+        if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
+            raise RatificationRefused(
+                "a review is in progress; ratify once the agent's review completes"
+            )
+        # A stored revision is always read with the rules it was written under (piece 2 §3):
+        # the gate, the attestation and the payload use the revision's declaration.
+        decl = load_declaration(latest.declaration_version)
+        # Which ratings gate is the declaration's fact, not this method's. "acknowledge"
+        # (v1's `major`) gates like "refuse": the acknowledgement was removed by owner
+        # ruling (2026-11-15), so nothing could ever satisfy it.
+        gates = [r.id for r in decl.ratings if r.ratification != "none"]
+        # One read feeds the gate and the snapshot; the store verifies it in its transaction.
+        threads = await self._store.threads(document_id)
+        open_items = [t for t in threads if t.state == "open"]
+        gating = [t for t in open_items if t.severity in gates]
+        if gating:
+            counts = " and ".join(
+                f"{n} {severity} item{'s' if n > 1 else ''}"
+                for severity in gates
+                if (n := sum(t.severity == severity for t in gating))
+            )
+            raise RatificationRefused(f"{counts} open: {_describe(gating)}")
+        rules = decl.normalization
+        stored = StoredContent.model_validate(latest.content)
+        digest = content_hash(stored, rules)
+        if digest != latest.content_hash:
+            raise RatificationRefused(
+                f"revision {latest.seq} does not match its stored hash; refusing to attest it"
+            )
+        now = datetime.now(UTC)
+        outbox = {
+            "payload_version": 1,
+            "markdown": render_markdown(decl, doc.title, stored, layer="normalized"),
+            "content": canonical_form(stored, rules),
+            "content_hash": digest,
+            "declaration_version": latest.declaration_version,
+        }
+        try:
+            return await self._store.record_ratification(
+                NewRatification(
+                    id=uuid4(),
+                    document_id=document_id,
+                    revision_id=latest.id,
+                    content_hash=digest,
+                    ratified_by=actor.as_str(),
+                    ratified_at=now,
+                    items_snapshot=items_snapshot(threads),
+                    parent_ratification_id=parent_ratification_id,
+                ),
+                outbox,
+            )
+        except LiveProposal as exc:
+            raise RatificationRefused("a proposal is live; save or reject it first") from exc
+        except StaleRevision as exc:
+            raise RatificationRefused(f"revision {revision_seq} is stale: {exc}") from exc
+        except StaleThreads as exc:
+            raise RatificationRefused(
+                "the threads changed, or a review was requested, while ratifying; review"
+                " them and ratify again"
+            ) from exc
+
+    async def complete_review(
+        self, document_id: UUID, request_id: UUID, *, actor: Actor
+    ) -> ReviewRequestRow:
+        """Record a review request complete (spec §6), which ratification waits for.
+
+        `engine:` actors only: Meridian's own code records completion after the agent
+        call returns, so the agent never marks its own work done and the operator never
+        waives it (`ValueError` otherwise). Completing a request also completes every open
+        request on the same or an earlier revision requested no later than it, which the
+        review covered, so a superseded request never blocks ratification; a rejection
+        made while the review ran stays open. Raises `ReviewRequestNotFound` (no
+        such request on the document) and `ReviewAlreadyComplete` (recorded once)."""
+        if actor.kind != "engine" or not actor.id.strip():
+            raise ValueError(f"only the engine completes a review; got {actor.as_str()}")
+        return await self._store.complete_review(document_id, request_id, actor.as_str())
+
+    async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
+        """Every review request of the document, complete or not, oldest first."""
+        return await self._store.review_requests(document_id)
+
+    async def document_view(self, document_id: UUID) -> DocumentView:
+        """The document with its derived state, latest revision, live proposal and open
+        threads. Raises `DocumentNotFound`."""
+        return DocumentView(
+            document=await self._document(document_id),
+            latest_revision=await self._store.latest_revision(document_id),
+            live_proposal=await self._store.live_proposal(document_id),
+            open_threads=tuple(await self._store.open_threads(document_id)),
+        )
+
+    async def diff_view(
+        self, document_id: UUID, *, against_seq: int | None = None
+    ) -> tuple[BlockChange, ...]:
+        """With `against_seq`: the latest revision against that one. Without: the live
+        proposal against the latest revision. Raises `ValueError` when neither is
+        available (no live proposal and no `against_seq`, or no such revision) and
+        `DocumentNotFound`.
+
+        Both sides are compared under the *current* declaration's normalization rules: one
+        rule set keeps a diff internally consistent, but once a v2 declaration ships it
+        can report a change two revisions saved under the same older version never had.
+        Fix then by reading under the newer revision's pinned declaration."""
+        await self._document(document_id)
+        rules = self._declaration.normalization
+        latest = await self._store.latest_revision(document_id)
+        if against_seq is not None:
+            old = await self._store.revision(document_id, against_seq)
+            if old is None or latest is None:
+                raise ValueError(f"revision {against_seq} does not exist")
+            return diff(
+                StoredContent.model_validate(old.content),
+                StoredContent.model_validate(latest.content),
+                rules=rules,
+            )
+        live = await self._store.live_proposal(document_id)
+        if live is None:
+            raise ValueError("no live proposal to diff; name a revision with against_seq")
+        return diff(
+            StoredContent.model_validate(latest.content) if latest is not None else None,
+            StoredContent.model_validate(live.content),
+            rules=rules,
+        )
+
+    async def _save_closes(
+        self,
+        document_id: UUID,
+        revision_id: UUID,
+        seq: int,
+        final: StoredContent,
+        edited: Sequence[BlockChange],
+        live: ProposalRow | None,
+        moved: Mapping[str, str],
+    ) -> tuple[list[ThreadClose], list[ThreadReanchor]]:
+        """The thread closes and moves riding in a save. `edited` is the operator's edits
+        only (final against the content before them), so the agent's own change never
+        closes the items raised on its proposal. A comment closes by citation or by hand,
+        never by an edit. A thread on a deleted block follows its successor (`moved`: the
+        block newly minted in its section with the same normalized content), noted on the
+        thread, and is judged there; with none, it is withdrawn."""
+        cited = {
+            str(ref)
+            for op in (live.change_list or [] if live is not None else [])
+            for ref in op.get("addresses", ())
+        }
+        changed = {c.block_id for c in edited if c.kind == "text_changed"}
+        present = final.block_ids()
+        closes: dict[UUID, ThreadClose] = {}
+        reanchors: list[ThreadReanchor] = []
+        for thread in await self._store.open_threads(document_id):
+            anchor = thread.block_id if thread.block_id in present else moved.get(thread.block_id)
+            if anchor is not None and anchor != thread.block_id:
+                reanchors.append(_reanchor(thread, anchor, f"revision {seq}"))
+            if thread.kind == "comment" and str(thread.id) in cited:
+                state, reason = "addressed", f"addressed in revision {seq}"
+            elif anchor is None:
+                state, reason = "withdrawn", f"block deleted in revision {seq}"
+            elif anchor in changed and thread.kind != "comment":
+                state = "answered" if thread.kind == "question" else "edited"
+                reason = f"{state} in revision {seq}"
+            else:
+                continue
+            closes[thread.id] = ThreadClose(thread.id, state, reason, revision_id)
+        return list(closes.values()), reanchors
+
+    async def comment(self, document_id: UUID, block_id: str, body: str, actor: Actor) -> ThreadRow:
+        """A comment, by the operator or an agent (spec §7), on any block of the current
+        revision or the live proposal, headers included. It records where it was raised:
+        the live proposal when that holds the block, else the latest revision. The thread
+        and its message land in one transaction. Raises `ValueError` (blank body, unknown
+        block) and `DocumentNotFound`."""
+        if not body.strip():
+            raise ValueError("a comment needs text")
+        _require_plain(body, "the comment")
+        await self._document(document_id)
+        live = await self._store.live_proposal(document_id)
+        latest = await self._store.latest_revision(document_id)
+        on_proposal = on_revision = None
+        if live is not None and block_id in StoredContent.model_validate(live.content).block_ids():
+            on_proposal = live.id
+        elif (
+            latest is not None
+            and block_id in StoredContent.model_validate(latest.content).block_ids()
+        ):
+            on_revision = latest.id
+        else:
+            raise ValueError(f"unknown block {block_id!r}")
+        new = NewThread(
+            id=uuid4(),
+            document_id=document_id,
+            block_id=block_id,
+            kind="comment",
+            raised_on_proposal=on_proposal,
+            raised_on_revision=on_revision,
+        )
+        message = NewThreadMessage(id=uuid4(), thread_id=new.id, body=body, author=actor.as_str())
+        (thread,) = await self._store.insert_threads([new], [message])
+        return thread
+
+    async def raise_items(
+        self, document_id: UUID, review_items: Sequence[ReviewItem], author: Actor
+    ) -> list[ThreadRow]:
+        """Review items raised with no content change (spec §7; piece 4's review mode).
+
+        They are what the live proposal is reviewed for when one is live, else the latest
+        revision: anchors resolve against that content (spec §5's translation at the
+        door), the items are checked like a submission's (kinds, ratings, anchors, forced
+        ratings), and each thread records where it was raised. Threads and their first
+        messages land in one transaction. Raises `ValueError` (no items, no content yet),
+        `ChecksFailed` (nothing stored; a control character in a note is a `door-control`
+        finding), `DocumentNotFound`.
+        """
+        if not review_items:
+            raise ValueError("no review items to raise")
+        await self._document(document_id)
+        live = await self._store.live_proposal(document_id)
+        latest = await self._store.latest_revision(document_id)
+        row: ProposalRow | RevisionRow | None = live if live is not None else latest
+        if row is None:
+            raise ValueError("the document has no content yet; nothing to review")
+        content = StoredContent.model_validate(row.content)
+        view = content.as_document_content().model_copy(
+            update={"review_items": tuple(review_items)}
+        )
+        findings = _note_findings(review_items) + check_document(self._declaration, view)
+        if findings:
+            raise ChecksFailed(findings)
+        threads, messages = [], []
+        for item in review_items:
+            thread = NewThread(
+                id=uuid4(),
+                document_id=document_id,
+                block_id=_anchor(content, item),
+                kind=item.kind,
+                severity=item.rating,
+                raised_on_proposal=live.id if live is not None else None,
+                raised_on_revision=row.id if live is None else None,
+            )
+            threads.append(thread)
+            messages.append(
+                NewThreadMessage(
+                    id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
+                )
+            )
+        return await self._store.insert_threads(threads, messages)
+
+    async def reply(self, thread_id: UUID, body: str, actor: Actor) -> ThreadMessageRow:
+        """A reply on a thread, from the operator or the agent. Raises `ThreadNotFound`
+        and `ValueError` for a blank body."""
+        if not body.strip():
+            raise ValueError("a reply needs text")
+        _require_plain(body, "the reply")
+        await self._thread(thread_id)
+        return await self._store.add_message(
+            NewThreadMessage(id=uuid4(), thread_id=thread_id, body=body, author=actor.as_str())
+        )
+
+    async def accept_item(self, thread_id: UUID, actor: Actor) -> None:
+        """Accept an open review item. A question is answered, rejected or deferred
+        (spec §5) and a comment is closed, so both raise `ValueError`."""
+        thread = await self._open_thread(thread_id, actor, "accept")
+        if thread.kind == "question":
+            raise ValueError("a question is answered, rejected or deferred, not accepted")
+        if thread.kind == "comment":
+            raise ValueError("a comment is closed with close_comment, not accepted")
+        await self._store.set_thread_state(
+            thread_id, "accepted", f"accepted by {actor.as_str()}", None
+        )
+
+    async def reject_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
+        """Reject an open item with a typed reason (`ValueError` when blank).
+
+        Rejecting a blocking or major item requests the agent's review of the latest
+        revision in the same transaction (reason 'rejection', naming the thread): the
+        agent's one response comes from it (piece-4 decision 6), and ratification waits
+        for it. An advisory rejection is not re-examined and requests nothing; nor does a
+        rejection before the first save, whose review then carries the response."""
+        await self._settle(thread_id, "rejected", reason, actor)
+
+    async def defer_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
+        """Defer an open item of any kind, a blocking one included: the recorded lowering
+        that takes it out of the ratification gate (`ValueError` when the reason is blank)."""
+        await self._settle(thread_id, "deferred", reason, actor)
+
+    async def close_comment(self, thread_id: UUID, actor: Actor) -> None:
+        """Close an open operator comment as addressed (`ValueError` for any other kind)."""
+        thread = await self._open_thread(thread_id, actor, "close a comment")
+        if thread.kind != "comment":
+            raise ValueError(f"{thread.kind} items are settled, not closed; only comments close")
+        await self._store.set_thread_state(
+            thread_id, "addressed", f"closed by {actor.as_str()}", None
+        )
+
+    async def _settle(self, thread_id: UUID, state: str, reason: str, actor: Actor) -> None:
+        _require_human(actor, state)
+        if not reason.strip():
+            raise ValueError(f"{state} needs a typed reason")
+        _require_plain(reason, "the reason")
+        thread = await self._open_thread(thread_id, actor, state)
+        if thread.kind == "comment":
+            raise ValueError("a comment is closed with close_comment")
+        review = None
+        # Which rejections the agent answers once is piece-4 decision 6, a separate fact
+        # from which ratings gate (the declaration's ratification effects).
+        if state == "rejected" and thread.severity in ("blocking", "major"):
+            latest = await self._store.latest_revision(thread.document_id)
+            if latest is not None:
+                review = NewReviewRequest(
+                    uuid4(), thread.document_id, latest.id, "rejection", thread.id
+                )
+        await self._store.set_thread_state(thread_id, state, reason, None, review)
+
+    async def _open_thread(self, thread_id: UUID, actor: Actor, act: str) -> ThreadRow:
+        _require_human(actor, act)
+        thread = await self._thread(thread_id)
+        if thread.state != "open":
+            raise ValueError(f"thread {thread_id} is {thread.state}, not open")
+        return thread
+
+    async def _thread(self, thread_id: UUID) -> ThreadRow:
+        thread = await self._store.get_thread(thread_id)
+        if thread is None:
+            raise ThreadNotFound(str(thread_id))
+        return thread
+
+    async def _document(self, document_id: UUID) -> DocumentRow:
+        doc = await self._store.get_document(document_id)
+        if doc is None:
+            raise DocumentNotFound(str(document_id))
+        return doc
+
+    async def _propose(
+        self,
+        doc: DocumentRow,
+        content: StoredContent,
+        items: Sequence[ReviewItem],
+        change_list: list[dict[str, object]] | None,
+        author: Actor,
+        live: ProposalRow | None = None,
+    ) -> ProposalRow:
+        """Check, translate the items to threads, then store; refuses before storing."""
+        view = content.as_document_content().model_copy(update={"review_items": tuple(items)})
+        findings = (
+            _door_findings(content, self._declaration.normalization)
+            + _note_findings(items)
+            + check_document(self._declaration, view)
+        )
+        if findings:
+            raise ChecksFailed(findings)
+        anchors = [(item, _anchor(content, item)) for item in items]
+        latest = await self._store.latest_revision(doc.id)
+        live = live if live is not None else await self._store.live_proposal(doc.id)
+        orphans, reanchors = (
+            await self._orphans(doc.id, live, latest, content, "superseded")
+            if live is not None
+            else ([], [])
+        )
+        proposal_id = uuid4()
+        threads = []
+        for item, block_id in anchors:
+            thread = NewThread(
+                id=uuid4(),
+                document_id=doc.id,
+                block_id=block_id,
+                kind=item.kind,
+                severity=item.rating,
+                raised_on_proposal=proposal_id,
+            )
+            message = NewThreadMessage(
+                id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
+            )
+            threads.append((thread, message))
+        return await self._store.insert_proposal(
+            NewProposal(
+                id=proposal_id,
+                document_id=doc.id,
+                base_revision_id=latest.id if latest is not None else None,
+                content=content.model_dump(mode="json"),
+                authored_by=author.as_str(),
+                change_list=change_list,
+            ),
+            orphans,
+            threads,
+            reanchors,
+        )
+
+    async def _orphans(
+        self,
+        document_id: UUID,
+        live: ProposalRow,
+        latest: RevisionRow | None,
+        successor: StoredContent | None,
+        fate: str,
+    ) -> tuple[list[ThreadClose], list[ThreadReanchor]]:
+        """Open threads anchored to a block only `live` holds: not in the latest revision,
+        not in the successor proposal (when there is one). Each follows the block the
+        successor newly minted in its section with the same normalized content when there
+        is one (spec §5; the move is noted on the thread), and is withdrawn otherwise."""
+        kept: set[str] = set()
+        if latest is not None:
+            kept |= StoredContent.model_validate(latest.content).block_ids()
+        live_content = StoredContent.model_validate(live.content)
+        moved: dict[str, str] = {}
+        if successor is not None:
+            kept |= successor.block_ids()
+            moved = successors(live_content, successor, rules=self._declaration.normalization)
+        only_live = live_content.block_ids() - kept
+        reason = f"withdrawn: proposal {live.id} was {fate}"
+        closes: list[ThreadClose] = []
+        reanchors: list[ThreadReanchor] = []
+        for thread in await self._store.open_threads(document_id):
+            if thread.block_id not in only_live:
+                continue
+            if thread.block_id in moved:
+                reanchors.append(_reanchor(thread, moved[thread.block_id], "the new proposal"))
+            else:
+                closes.append(ThreadClose(thread.id, "withdrawn", reason, None))
+        return closes, reanchors
+
+
+def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
+    """The move of `thread` to `block_id`, with the engine's note recording it."""
+    body = (
+        f"Re-anchored from block {thread.block_id} to block {block_id}: the block was "
+        f"deleted and its content reinserted in {where}."
+    )
+    note = NewThreadMessage(id=uuid4(), thread_id=thread.id, body=body, author=_ENGINE)
+    return ThreadReanchor(thread.id, block_id, note)
+
+
+def _describe(threads: Sequence[ThreadRow]) -> str:
+    return ", ".join(f"{t.kind} on block {t.block_id} ({t.id})" for t in threads)
+
+
+def _require_plain(text: str, what: str) -> None:
+    if _CONTROL.search(text):
+        raise ValueError(f"{what} contains a control character (only tab and newline)")
+
+
+def _forgery(text: str, *, owns_first_line: bool) -> str | None:
+    """What `text` would forge in the rendered markdown, or None. `owns_first_line` says
+    whether its first line starts a line of the rendering (a narrative block) or follows
+    other text on it (a field value, the title).
+
+    A narrative block's lines are read at the top level until one opens a container (a
+    block quote or list item) or an HTML block; from there on, as a field's later lines
+    always are, any indentation counts and any fence line is refused, since where such a
+    fence ends is the container's business. Before that a fence may open if the block
+    closes it: a closer is the opener's character, at least as many, and nothing after; a
+    backtick line with a backtick in its info string is inline code, not a fence. Lines
+    inside a fence are still checked. (A block's first line has no indentation:
+    `split_paragraphs` strips every paragraph.)
+
+    Each line is also read after every container prefix it opens with (`_nested_forgery`):
+    what follows starts a line inside those containers."""
+    if _MARKER.search(text):
+        return "a block marker ('<!-- mdid:')"
+    fence: tuple[str, int] | None = None  # the open fence's character and length
+    contained = not owns_first_line  # a field's later lines sit inside its item
+    start = 0  # where the next line starts in `text`
+    for index, line in enumerate(text.split("\n")):
+        offset, start = start, start + len(line) + 1
+        if index == 0 and not owns_first_line:
+            continue
+        forgeries, html_until = (
+            (_FIELD_FORGERIES, _FIELD_HTML_UNTIL)
+            if contained
+            else (_BLOCK_FORGERIES, _BLOCK_HTML_UNTIL)
+        )
+        for opens, pattern, on_first_line in forgeries:
+            if (index > 0 or on_first_line) and pattern.match(line):
+                return f"a line that opens {opens}"
+        for html_open, end in html_until:
+            if html_open.match(line) and text.find(end, offset) == -1:
+                return f"an HTML comment or declaration with no '{end}' after it"
+        nested = _nested_forgery(text, line, offset, index, contained, fence is not None)
+        if nested is not None:
+            return nested
+        if fence is not None:
+            closer = _FENCE_CLOSE.match(line)
+            if closer is not None and closer[1][0] == fence[0] and len(closer[1]) >= fence[1]:
+                fence = None
+        elif contained:
+            if _FIELD_FENCE.match(line):
+                return "a line that opens a code fence"
+        elif (opener := _FENCE_OPEN.match(line)) is not None and not (
+            opener[1][0] == "`" and "`" in opener[2]
+        ):
+            fence = (opener[1][0], len(opener[1]))
+        elif _CONTAINER.match(line):
+            contained = True
+    if fence is not None:
+        return "a code fence that does not close within it"
+    return None
+
+
+def _nested_forgery(
+    text: str, line: str, offset: int, index: int, contained: bool, in_fence: bool
+) -> str | None:
+    """What `line` forges after a run of container prefixes (`- # h`, `> - id: X`, a
+    quoted fence), or None. Past a prefix the line sits inside a container, so it is read as a
+    field's later lines are: any indentation, and any fence line refused (a fence inside a
+    container ends where the container does) -- except inside a code fence, where a
+    fence-like line is the code's text. A setext underline counts only after block quotes
+    alone: after a list marker it starts the item, with no paragraph above it to underline.
+    `offset` is where `line` starts in `text`, `index` its line number."""
+    prefix, quotes_only, start = (_FIELD_PREFIX if contained else _BLOCK_PREFIX), True, 0
+    while (found := prefix.match(line, start)) is not None:
+        prefix, start = _FIELD_PREFIX, found.end()
+        quotes_only = quotes_only and found[1] is not None
+        for opens, pattern, on_first_line in _FIELD_FORGERIES:
+            if opens == "a setext heading" and not quotes_only:
+                continue
+            if (index > 0 or on_first_line) and pattern.match(line, start):
+                return f"a line that opens {opens} inside a container"
+        for html_open, end in _FIELD_HTML_UNTIL:
+            if html_open.match(line, start) and text.find(end, offset) == -1:
+                return f"an HTML comment or declaration with no '{end}' after it"
+        if not in_fence and _FIELD_FENCE.match(line, start):
+            return "a line that opens a code fence inside a container"
+    return None
+
+
+def _door_problem(texts: Iterable[str], *, owns_first_line: bool) -> tuple[str, str] | None:
+    """The first door refusal among `texts` as (finding code, what is wrong), or None."""
+    for text in texts:
+        if _CONTROL.search(text):
+            return "door-control", "a control character (only tab and newline)"
+        if (forged := _forgery(text, owns_first_line=owns_first_line)) is not None:
+            return "door-forgery", forged
+    return None
+
+
+def _note_findings(items: Iterable[ReviewItem]) -> list[DocFinding]:
+    """The door's control-character rule on each review item's note, located at the item's
+    anchor, so the agent that wrote it (a CRLF, say) has a finding to repair."""
+    return [
+        DocFinding(
+            code="door-control",
+            section=item.section,
+            item=item.item,
+            field="note",
+            message="a review item's note contains a control character (only tab and newline)",
+        )
+        for item in items
+        if _CONTROL.search(item.note)
+    ]
+
+
+def _door_findings(content: StoredContent, rules: Normalization) -> list[DocFinding]:
+    """The door rules on everything a submission or save would store, as findings: both
+    layers of each narrative block, and every string (keys included) inside each structured
+    item, raw and normalized (the payload renders the normalized layer). One finding per
+    block, and per item field. A structured string over the normalizer's size bound raises
+    `ValueError`, before it is stored; block markdown already met it when normalized."""
+    findings: list[DocFinding] = []
+    problem: tuple[str, str] | None
+    for section, blocks in content.narrative.items():
+        for position, block in enumerate(blocks, 1):
+            problem = _door_problem((block.markdown, block.text or ""), owns_first_line=True)
+            if problem is not None:
+                code, wrong = problem
+                findings.append(
+                    DocFinding(
+                        code=code, section=section, item=f"#{position}", field=None,
+                        message=f"narrative block {block.block_id} contains {wrong}",
+                    )
+                )  # fmt: skip
+    for section, items in content.structured.items():
+        for position, item in enumerate(items, 1):
+            label = item.get("id") if isinstance(item.get("id"), str) else f"#{position}"
+            for key, value in item.items():
+                texts = [*_strings(key), *_strings(value)]
+                for text in texts:
+                    if len(text) > MAX_BLOCK_LENGTH:
+                        raise ValueError(
+                            f"structured {section!r} item {label} has a value longer than "
+                            f"{MAX_BLOCK_LENGTH}"
+                        )
+                try:
+                    normalized = [normalize_markdown(text, rules) for text in texts]
+                except MarkersTooDeep as exc:
+                    problem = ("door-nesting", str(exc))
+                else:
+                    problem = _door_problem([*texts, *normalized], owns_first_line=False)
+                if problem is not None:
+                    code, wrong = problem
+                    findings.append(
+                        DocFinding(
+                            code=code, section=section, item=str(label), field=str(key),
+                            message=f"field {key!r} contains {wrong}",
+                        )
+                    )  # fmt: skip
+    return findings
+
+
+@contextmanager
+def _nesting_as_finding() -> Iterator[None]:
+    """A block nested past the normalizer's pass cap, as a finding the agent can repair:
+    at the block's section and position (`#n`, where the op or draft put it), naming its
+    id when it already had one."""
+    try:
+        yield
+    except MarkersTooDeep as exc:
+        which = f"narrative block {exc.block_id}" if exc.block_id else "a narrative block"
+        position = f"#{exc.position}" if exc.position is not None else None
+        finding = DocFinding(
+            code="door-nesting", section=exc.section, item=position, field=None,
+            message=f"{which} has {exc} (more than {MAX_STRIP_PASSES} strip passes)",
+        )  # fmt: skip
+        raise ChecksFailed([finding]) from exc
+
+
+def _strings(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for key, entry in value.items():
+            yield from _strings(key)
+            yield from _strings(entry)
+    elif isinstance(value, list | tuple):
+        for entry in value:
+            yield from _strings(entry)
+
+
+def _require_human(actor: Actor, act: str) -> None:
+    if actor.kind != "human":
+        raise ValueError(f"only a human can {act}; got {actor.as_str()}")
+    if not actor.id.strip():
+        raise ValueError(f"cannot {act}: {actor.as_str()!r} names no one")
+
+
+def _edit_op(edit: BlockEdit) -> ReplaceBlock:
+    """An operator edit as a replace op. `apply_changes` bars `block_id` in fields and
+    headers; `id` is barred here too, since only the agent may restate an item's id. A
+    blank edit is refused here, in the operator's terms: there is no delete edit to point
+    them at."""
+    if edit.fields is not None and "id" in edit.fields:
+        raise IllegalOp(f"edit of {edit.block_id!r}: operator edits may not change 'id'")
+    if edit.markdown is not None and not edit.markdown.strip():
+        raise IllegalOp(f"edit of {edit.block_id!r}: the markdown is blank; an edit needs text")
+    return ReplaceBlock(block_id=edit.block_id, markdown=edit.markdown, fields=edit.fields)
+
+
+def _anchor(content: StoredContent, item: ReviewItem) -> str:
+    """The block id a review item's `(section, item)` anchor names (spec §5)."""
+    if item.section not in content.section_headers:
+        raise ValueError(f"review item names unknown section {item.section!r}")
+    if item.item is None:
+        return content.section_headers[item.section]
+    structured = content.structured.get(item.section, ())
+    for position, entry in enumerate(structured, 1):
+        if item.item in (entry.get("id"), f"#{position}"):
+            return str(entry["block_id"])
+    raise ValueError(f"review item {item.item!r} not found in section {item.section!r}")

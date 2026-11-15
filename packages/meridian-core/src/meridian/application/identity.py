@@ -12,6 +12,9 @@ from binnacle_core import Actor
 #: The operator's id. Meridian is a single-operator system today.
 OPERATOR_ID: Final = "ianynchen"
 
+#: Meridian's own id as an actor: the code that records a completed review (spec §6).
+ENGINE_ID: Final = "meridian"
+
 
 def operator() -> Actor:
     """Return the attesting actor for the human operator: `human:ianynchen`.
@@ -19,3 +22,13 @@ def operator() -> Actor:
     Takes no input and cannot fail; each call returns an equal, immutable value.
     """
     return Actor("human", OPERATOR_ID)
+
+
+def engine() -> Actor:
+    """Return Meridian's own actor: `engine:meridian`.
+
+    The only actor `complete_review` accepts: Meridian's code records a review
+    complete after the agent call returns, so neither the agent nor the operator
+    can. Takes no input and cannot fail.
+    """
+    return Actor("engine", ENGINE_ID)

@@ -1,0 +1,620 @@
+"""`MeridianStore`: the `DocumentStore` port over psycopg (async) with yoyo migrations."""
+
+import asyncio
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import UUID
+
+import psycopg
+from psycopg import sql
+from psycopg.rows import DictRow, dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import AsyncConnectionPool
+from yoyo import get_backend, read_migrations
+
+from meridian.application.ports import (
+    DocumentNotFound,
+    DocumentRow,
+    Json,
+    LiveProposal,
+    NewDocument,
+    NewProposal,
+    NewRatification,
+    NewReviewRequest,
+    NewRevision,
+    NewThread,
+    NewThreadMessage,
+    ProposalNotLive,
+    ProposalPending,
+    ProposalRow,
+    RatificationRow,
+    ReviewAlreadyComplete,
+    ReviewRequestNotFound,
+    ReviewRequestRow,
+    RevisionRow,
+    StaleBase,
+    StaleRevision,
+    StaleThreads,
+    ThreadClose,
+    ThreadMessageRow,
+    ThreadNotFound,
+    ThreadReanchor,
+    ThreadRow,
+    items_snapshot,
+)
+
+type Conn = psycopg.AsyncConnection[DictRow]
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+
+_REVISION = "id, document_id, seq, content, content_hash, declaration_version, saved_by, created_at"
+_PROPOSAL = (
+    "id, document_id, base_revision_id, content, change_list, authored_by, state, state_reason,"
+    " saved_revision_id, created_at, decided_at"
+)
+_THREAD = (
+    "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
+    " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
+    " created_at"
+)
+_RATIFICATION = (
+    "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
+    " parent_ratification_id"
+)
+_REVIEW = (
+    "id, document_id, revision_id, reason, thread_id, requested_at, completed_at, completed_by"
+)
+
+
+async def _one(cur: psycopg.AsyncCursor[DictRow]) -> DictRow:
+    found = await cur.fetchone()
+    assert found is not None  # only called on INSERT ... RETURNING and aggregates
+    return found
+
+
+def _json(value: Json) -> Jsonb | None:
+    return None if value is None else Jsonb(value)
+
+
+def _yoyo_uri(dsn: str, schema: str) -> str:
+    """A yoyo URI whose connection has `schema` first on the search_path, so yoyo's own
+    bookkeeping tables and the unqualified migration DDL land inside it."""
+    parts = urlsplit(dsn)
+    query = dict(parse_qsl(parts.query))
+    query["schema"] = schema
+    return urlunsplit(("postgresql+psycopg", parts.netloc, parts.path, urlencode(query), ""))
+
+
+class MeridianStore:
+    """Implements `DocumentStore`. Each method is one transaction on one pooled connection."""
+
+    def __init__(self, dsn: str, schema_name: str = "meridian") -> None:
+        self._dsn = dsn
+        self.schema_name = schema_name
+        self._pool: AsyncConnectionPool[Conn] = AsyncConnectionPool(
+            dsn,
+            open=False,
+            connection_class=psycopg.AsyncConnection[DictRow],
+            kwargs={"row_factory": dict_row},
+        )
+        self._schema = sql.Identifier(schema_name)
+
+    def _q(self, template: str) -> sql.Composed:
+        """`template` with `{s}` bound to the schema identifier (no other braces allowed)."""
+        return sql.SQL(template).format(s=self._schema)
+
+    @asynccontextmanager
+    async def _tx(self) -> AsyncIterator[Conn]:
+        """One pooled connection, one transaction: commit on exit, roll back on error."""
+        await self._pool.open()  # idempotent
+        async with self._pool.connection() as conn:
+            yield conn
+
+    # -- lifecycle ---------------------------------------------------------
+
+    async def apply_migrations(self) -> None:
+        await asyncio.to_thread(self._migrate)
+
+    def _migrate(self) -> None:
+        with psycopg.connect(self._dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(self._schema))
+        backend = get_backend(_yoyo_uri(self._dsn, self.schema_name))
+        migrations = read_migrations(str(MIGRATIONS_DIR))
+        with backend.lock():
+            backend.apply_migrations(backend.to_apply(migrations))
+
+    async def aclose(self) -> None:
+        await self._pool.close()
+
+    # -- documents ---------------------------------------------------------
+
+    async def create_document(self, row: NewDocument) -> DocumentRow:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.document (id, doc_type, stream, parent_id, prefix,"
+                    " feature_node_id, title, brief_problem, brief_proposal, created_by)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                ),
+                (
+                    row.id,
+                    row.doc_type,
+                    row.stream,
+                    row.parent_id,
+                    row.prefix,
+                    row.feature_node_id,
+                    row.title,
+                    row.brief_problem,
+                    row.brief_proposal,
+                    row.created_by,
+                ),
+            )
+            doc = await self._document(conn, row.id)
+        assert doc is not None
+        return doc
+
+    async def get_document(self, document_id: UUID) -> DocumentRow | None:
+        async with self._tx() as conn:
+            return await self._document(conn, document_id)
+
+    async def _document(self, conn: Conn, document_id: UUID) -> DocumentRow | None:
+        cur = await conn.execute(
+            self._q(
+                "SELECT d.id, d.doc_type, d.stream, d.parent_id, d.prefix, d.feature_node_id,"
+                " d.title, d.brief_problem, d.brief_proposal, d.created_by, d.created_at,"
+                " d.updated_at, s.state FROM {s}.document d"
+                " JOIN {s}.document_state s ON s.document_id = d.id WHERE d.id = %s"
+            ),
+            (document_id,),
+        )
+        found = await cur.fetchone()
+        return None if found is None else DocumentRow(**found)
+
+    async def _lock(self, conn: Conn, document_id: UUID) -> None:
+        """Serialise writers of one document (saves and ratifications)."""
+        cur = await conn.execute(
+            self._q("SELECT 1 FROM {s}.document WHERE id = %s FOR UPDATE"), (document_id,)
+        )
+        if await cur.fetchone() is None:
+            raise DocumentNotFound(str(document_id))
+
+    # -- proposals ---------------------------------------------------------
+
+    async def insert_proposal(
+        self,
+        proposal: NewProposal,
+        withdraw_orphans: Sequence[ThreadClose],
+        threads: Sequence[tuple[NewThread, NewThreadMessage]] = (),
+        reanchors: Sequence[ThreadReanchor] = (),
+    ) -> ProposalRow:
+        async with self._tx() as conn:
+            await self._lock(conn, proposal.document_id)
+            await conn.execute(
+                self._q(
+                    "UPDATE {s}.proposal SET state = 'superseded', decided_at = now()"
+                    " WHERE document_id = %s AND state = 'live'"
+                ),
+                (proposal.document_id,),
+            )
+            for close in withdraw_orphans:
+                await self._close(conn, close, settled_is_done=True)
+            for move in reanchors:
+                await self._reanchor(conn, move)
+            cur = await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.proposal (id, document_id, base_revision_id, content,"
+                    " change_list, authored_by) VALUES (%s, %s, %s, %s, %s, %s)"
+                    f" RETURNING {_PROPOSAL}"
+                ),
+                (
+                    proposal.id,
+                    proposal.document_id,
+                    proposal.base_revision_id,
+                    Jsonb(proposal.content),
+                    _json(proposal.change_list),
+                    proposal.authored_by,
+                ),
+            )
+            row = ProposalRow(**await _one(cur))
+            for thread, first_message in threads:
+                await self._insert_thread(conn, thread)
+                await self._insert_message(conn, first_message)
+            return row
+
+    async def reject_proposal(
+        self, proposal_id: UUID, reason: str, orphan_closes: Sequence[ThreadClose]
+    ) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.proposal SET state = 'rejected', state_reason = %s,"
+                    " decided_at = now() WHERE id = %s AND state = 'live'"
+                ),
+                (reason, proposal_id),
+            )
+            if cur.rowcount == 0:
+                raise ProposalNotLive(str(proposal_id))
+            for close in orphan_closes:
+                await self._close(conn, close, settled_is_done=True)
+
+    async def live_proposal(self, document_id: UUID) -> ProposalRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_PROPOSAL} FROM {{s}}.proposal"
+                    " WHERE document_id = %s AND state = 'live'"
+                ),
+                (document_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else ProposalRow(**found)
+
+    # -- revisions ---------------------------------------------------------
+
+    async def save_revision(
+        self,
+        revision: NewRevision,
+        saved_proposal_id: UUID | None,
+        thread_closes: Sequence[ThreadClose],
+        thread_reanchors: Sequence[ThreadReanchor] = (),
+    ) -> RevisionRow:
+        async with self._tx() as conn:
+            await self._lock(conn, revision.document_id)
+            cur = await conn.execute(
+                self._q("SELECT max(seq) AS seq FROM {s}.revision WHERE document_id = %s"),
+                (revision.document_id,),
+            )
+            latest = (await _one(cur))["seq"]
+            if latest != revision.base_seq:
+                raise StaleBase(f"base {revision.base_seq} is not the latest seq {latest}")
+            if saved_proposal_id is None:
+                cur = await conn.execute(
+                    self._q(
+                        "SELECT id FROM {s}.proposal WHERE document_id = %s AND state = 'live'"
+                    ),
+                    (revision.document_id,),
+                )
+                if (live := await cur.fetchone()) is not None:
+                    raise ProposalPending(f"proposal {live['id']} is live; name it or reject it")
+            cur = await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.revision (id, document_id, seq, content, content_hash,"
+                    " declaration_version, saved_by) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                    f" RETURNING {_REVISION}"
+                ),
+                (
+                    revision.id,
+                    revision.document_id,
+                    (latest or 0) + 1,
+                    Jsonb(revision.content),
+                    revision.content_hash,
+                    revision.declaration_version,
+                    revision.saved_by,
+                ),
+            )
+            row = RevisionRow(**await _one(cur))
+            await self._insert_review(
+                conn,
+                NewReviewRequest(revision.review_request_id, row.document_id, row.id, "save"),
+            )
+            if saved_proposal_id is not None:
+                cur = await conn.execute(
+                    self._q(
+                        "UPDATE {s}.proposal SET state = 'saved', saved_revision_id = %s,"
+                        " decided_at = now() WHERE id = %s AND document_id = %s"
+                        " AND state = 'live'"
+                    ),
+                    (row.id, saved_proposal_id, revision.document_id),
+                )
+                if cur.rowcount == 0:
+                    raise ProposalNotLive(str(saved_proposal_id))
+            for move in thread_reanchors:
+                await self._reanchor(conn, move)
+            for close in thread_closes:
+                await self._close(conn, close, settled_is_done=True)
+            await conn.execute(
+                self._q("UPDATE {s}.document SET updated_at = now() WHERE id = %s"),
+                (revision.document_id,),
+            )
+            return row
+
+    async def latest_revision(self, document_id: UUID) -> RevisionRow | None:
+        async with self._tx() as conn:
+            return await self._latest_revision(conn, document_id)
+
+    async def _latest_revision(self, conn: Conn, document_id: UUID) -> RevisionRow | None:
+        cur = await conn.execute(
+            self._q(
+                f"SELECT {_REVISION} FROM {{s}}.revision WHERE document_id = %s"
+                " ORDER BY seq DESC LIMIT 1"
+            ),
+            (document_id,),
+        )
+        found = await cur.fetchone()
+        return None if found is None else RevisionRow(**found)
+
+    async def revision(self, document_id: UUID, seq: int) -> RevisionRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_REVISION} FROM {{s}}.revision WHERE document_id = %s AND seq = %s"
+                ),
+                (document_id, seq),
+            )
+            found = await cur.fetchone()
+            return None if found is None else RevisionRow(**found)
+
+    # -- threads -----------------------------------------------------------
+
+    async def insert_threads(
+        self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
+    ) -> list[ThreadRow]:
+        async with self._tx() as conn:
+            rows = [await self._insert_thread(conn, t) for t in threads]
+            for message in messages:
+                await self._insert_message(conn, message)
+            return rows
+
+    async def _insert_thread(self, conn: Conn, t: NewThread) -> ThreadRow:
+        cur = await conn.execute(
+            self._q(
+                "INSERT INTO {s}.thread (id, document_id, block_id, kind, severity,"
+                " class, raised_against, raised_on_proposal, raised_on_revision,"
+                " anchor_meta) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                f" RETURNING {_THREAD}"
+            ),
+            (
+                t.id,
+                t.document_id,
+                t.block_id,
+                t.kind,
+                t.severity,
+                t.class_,
+                t.raised_against,
+                t.raised_on_proposal,
+                t.raised_on_revision,
+                _json(t.anchor_meta),
+            ),
+        )
+        return ThreadRow(**await _one(cur))
+
+    async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow:
+        async with self._tx() as conn:
+            return await self._insert_message(conn, message)
+
+    async def _insert_message(self, conn: Conn, message: NewThreadMessage) -> ThreadMessageRow:
+        cur = await conn.execute(
+            self._q(
+                "INSERT INTO {s}.thread_message (id, thread_id, body, author)"
+                " VALUES (%s, %s, %s, %s) RETURNING id, thread_id, body, author, created_at"
+            ),
+            (message.id, message.thread_id, message.body, message.author),
+        )
+        return ThreadMessageRow(**await _one(cur))
+
+    async def set_thread_state(
+        self,
+        thread_id: UUID,
+        state: str,
+        reason: str | None,
+        decided_on: UUID | None,
+        review: NewReviewRequest | None = None,
+    ) -> None:
+        async with self._tx() as conn:
+            # With a review, the document lock goes first, before the thread's row lock
+            # (the order a ratification takes them in, so the two never deadlock), and
+            # the request is timed after it, so `requested_at` follows commit order with
+            # saves (spec §6).
+            if review is not None:
+                await self._lock(conn, review.document_id)
+                await self._insert_review(conn, review)
+            await self._close(conn, ThreadClose(thread_id, state, reason, decided_on))
+
+    async def _close(
+        self, conn: Conn, close: ThreadClose, *, settled_is_done: bool = False
+    ) -> None:
+        """Move one thread. `settled_is_done` is for the composites' closes, computed before
+        their transaction: a thread settled meanwhile keeps that settlement and is skipped.
+        A direct settle keeps the refusal, so two settles never overwrite each other."""
+        cur = await conn.execute(
+            self._q(
+                "UPDATE {s}.thread SET state = %s, state_reason = %s, decided_on_revision = %s"
+                " WHERE id = %s AND (state = 'open' OR %s = 'open')"
+            ),
+            (close.state, close.reason, close.decided_on, close.thread_id, close.state),
+        )
+        if cur.rowcount == 0:
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.thread WHERE id = %s"), (close.thread_id,)
+            )
+            if await cur.fetchone() is None:
+                raise ThreadNotFound(str(close.thread_id))
+            if settled_is_done and close.state != "open":
+                return
+            # a closed thread is only ever reopened (a deferred item is reopenable, spec §5)
+            raise ValueError(f"thread {close.thread_id} is not open")
+
+    async def _reanchor(self, conn: Conn, move: ThreadReanchor) -> None:
+        """Move an open thread and write its note; one settled meanwhile keeps its
+        historical anchor and gets no note."""
+        cur = await conn.execute(
+            self._q("UPDATE {s}.thread SET block_id = %s WHERE id = %s AND state = 'open'"),
+            (move.block_id, move.thread_id),
+        )
+        if cur.rowcount == 1:
+            await self._insert_message(conn, move.note)
+        else:
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.thread WHERE id = %s"), (move.thread_id,)
+            )
+            if await cur.fetchone() is None:
+                raise ThreadNotFound(str(move.thread_id))
+
+    async def open_threads(self, document_id: UUID) -> list[ThreadRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_THREAD} FROM {{s}}.thread"
+                    " WHERE document_id = %s AND state = 'open' ORDER BY created_at, id"
+                ),
+                (document_id,),
+            )
+            return [ThreadRow(**r) for r in await cur.fetchall()]
+
+    async def threads(self, document_id: UUID) -> list[ThreadRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_THREAD} FROM {{s}}.thread"
+                    " WHERE document_id = %s ORDER BY created_at, id"
+                ),
+                (document_id,),
+            )
+            return [ThreadRow(**r) for r in await cur.fetchall()]
+
+    async def get_thread(self, thread_id: UUID) -> ThreadRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_THREAD} FROM {{s}}.thread WHERE id = %s"), (thread_id,)
+            )
+            row = await cur.fetchone()
+            return ThreadRow(**row) if row is not None else None
+
+    # -- ratification ------------------------------------------------------
+
+    async def record_ratification(
+        self, ratification: NewRatification, outbox_payload: Json
+    ) -> RatificationRow:
+        async with self._tx() as conn:
+            await self._lock(conn, ratification.document_id)
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.proposal WHERE document_id = %s AND state = 'live'"),
+                (ratification.document_id,),
+            )
+            if await cur.fetchone() is not None:
+                raise LiveProposal(str(ratification.document_id))
+            latest = await self._latest_revision(conn, ratification.document_id)
+            if latest is None or latest.id != ratification.revision_id:
+                raise StaleRevision(f"{ratification.revision_id} is not the latest revision")
+            # A review request comes only with a save or a thread's rejection, and the
+            # document lock above holds both off (their foreign keys need a share lock on
+            # the document), so what this reads stays true until commit.
+            cur = await conn.execute(
+                self._q(
+                    "SELECT 1 FROM {s}.review_request"
+                    " WHERE document_id = %s AND completed_at IS NULL"
+                ),
+                (ratification.document_id,),
+            )
+            if await cur.fetchone() is not None:
+                raise StaleThreads(f"a review of {ratification.document_id} is in progress")
+            # FOR SHARE holds every settle off until commit, and the document lock above
+            # holds off new threads (their foreign key needs a share lock on the document).
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_THREAD} FROM {{s}}.thread WHERE document_id = %s"
+                    " ORDER BY created_at, id FOR SHARE"
+                ),
+                (ratification.document_id,),
+            )
+            threads = [ThreadRow(**r) for r in await cur.fetchall()]
+            if items_snapshot(threads) != ratification.items_snapshot:
+                raise StaleThreads(f"the threads of {ratification.document_id} changed")
+            cur = await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.ratification (id, document_id, revision_id, content_hash,"
+                    " ratified_by, ratified_at, items_snapshot, parent_ratification_id)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+                    f" RETURNING {_RATIFICATION}"
+                ),
+                (
+                    ratification.id,
+                    ratification.document_id,
+                    ratification.revision_id,
+                    ratification.content_hash,
+                    ratification.ratified_by,
+                    ratification.ratified_at,
+                    Jsonb(ratification.items_snapshot),
+                    ratification.parent_ratification_id,
+                ),
+            )
+            row = RatificationRow(**await _one(cur))
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.outbox (event_kind, document_id, revision_id, occurred_at,"
+                    " payload) VALUES ('document_ratified', %s, %s, %s, %s)"
+                ),
+                (row.document_id, row.revision_id, row.ratified_at, Jsonb(outbox_payload)),
+            )
+            return row
+
+    async def ratifications(self, document_id: UUID) -> list[RatificationRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_RATIFICATION} FROM {{s}}.ratification"
+                    " WHERE document_id = %s ORDER BY seq"
+                ),
+                (document_id,),
+            )
+            return [RatificationRow(**r) for r in await cur.fetchall()]
+
+    # -- review requests ---------------------------------------------------
+
+    async def _insert_review(self, conn: Conn, review: NewReviewRequest) -> None:
+        await conn.execute(
+            self._q(
+                "INSERT INTO {s}.review_request (id, document_id, revision_id, reason,"
+                " thread_id, requested_at) VALUES (%s, %s, %s, %s, %s, clock_timestamp())"
+            ),
+            (review.id, review.document_id, review.revision_id, review.reason, review.thread_id),
+        )
+
+    async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_REVIEW} FROM {{s}}.review_request"
+                    " WHERE document_id = %s ORDER BY requested_at, id"
+                ),
+                (document_id,),
+            )
+            return [ReviewRequestRow(**r) for r in await cur.fetchall()]
+
+    async def complete_review(
+        self, document_id: UUID, request_id: UUID, completed_by: str
+    ) -> ReviewRequestRow:
+        async with self._tx() as conn:
+            await self._lock(conn, document_id)
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.review_request SET completed_at = now(), completed_by = %s"
+                    " WHERE id = %s AND document_id = %s AND completed_at IS NULL"
+                    f" RETURNING {_REVIEW}"
+                ),
+                (completed_by, request_id, document_id),
+            )
+            found = await cur.fetchone()
+            if found is not None:
+                # Only requests made no later than the named one: a request written while
+                # the review ran (a rejection) was never seen by it.
+                await conn.execute(
+                    self._q(
+                        "UPDATE {s}.review_request AS q SET completed_at = now(),"
+                        " completed_by = %s FROM {s}.revision AS r, {s}.revision AS done"
+                        " WHERE q.document_id = %s AND q.completed_at IS NULL"
+                        " AND q.requested_at <= %s"
+                        " AND r.id = q.revision_id AND done.id = %s AND r.seq <= done.seq"
+                    ),
+                    (completed_by, document_id, found["requested_at"], found["revision_id"]),
+                )
+                return ReviewRequestRow(**found)
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.review_request WHERE id = %s AND document_id = %s"),
+                (request_id, document_id),
+            )
+            if await cur.fetchone() is None:
+                raise ReviewRequestNotFound(str(request_id))
+            raise ReviewAlreadyComplete(str(request_id))

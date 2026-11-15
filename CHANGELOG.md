@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- **The storage piece is designed, and the operator may edit block text**
+  ([DEC-0012](docs/decisions/DEC-0012-block-editing-and-saves.md), partially
+  replacing DEC-0011's direction-only rule;
+  [docs/components/document-storage.md](docs/components/document-storage.md)).
+  Proposals and saves replace per-round accept; saves are the operator's act
+  alone; blocks carry authored markdown plus frozen normalized text (emphasis
+  is presentation, links are content); document state is derived, never
+  stored; ratification becomes an event log pinning parent ratifications;
+  review items, findings and comments share block-anchored threads with
+  header blocks for section- and document-level anchors. REQUIREMENTS
+  FR-1.6, FR-1.7 and FR-1.8 restated. Design only; no code.
 - **The workspace splits into `packages/` and `apps/`** (owner review,
   2026-11-14): `meridian-store` and `meridian-integrations` fold into
   `meridian-core` as `meridian.adapters.store` and
@@ -62,6 +73,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   FLEET-0001 already ruled.
 
 ### Added
+- **Document storage** ([docs/components/document-storage.md](docs/components/document-storage.md)):
+  the `meridian` schema (documents, append-only revisions, proposals, block-anchored
+  threads, ratification as an event log, the outbox, derived document state) with yoyo
+  migrations, the `MeridianStore` adapter, every authoring act as a service (create,
+  submit, reject, save, comment and item settling, ratify, rendering and diffs), and the
+  declaration freeze test. Tested against real PostgreSQL. ARCHITECTURE §4 and the
+  RUNBOOK describe it; the outbox drainer, assistants, HTTP pages and extraction are
+  later pieces. Hardened by the final reviews: a save names the proposal it saves
+  (`ProposalPending`/`ProposalNotLive`, DEC-0012's lock); agents comment and raise
+  items (`raise_items`) and threads record where they were raised; the normalizer is
+  linear-time, size-bounded, idempotent and capped at 32 strip passes (a long run of
+  underscores is fast-forwarded, not refused); door validation refuses control
+  characters (review-item notes included) and forged markers and lines that open
+  CommonMark structure (ATX or setext headings, `-`/`*`/`+ id:` item lines, raw HTML
+  that runs to the end, and fences or HTML comments the text leaves open), at any
+  depth inside list items and block quotes too (`- # h`, `> - id:`), reported
+  as located `door-*` findings on submissions and saves; threads follow a
+  delete-and-reinsert of the same content to a block newly minted in their section,
+  with an engine note naming the move; the items snapshot is verified inside the
+  ratification transaction, and the independent-edit lock inside the save's; change
+  lists never write system sections; only a named human creates documents or rejects
+  proposals; a comment and its message land together. The ratification gate follows
+  the owner's rulings (2026-11-15): an open major item refuses ratification like a
+  blocking one until it is closed, and the one-acknowledgement shortcut is gone
+  (`ratify` has no `acknowledge_majors`; the ratification row has no
+  `majors_acknowledged_by/at`; FR-1.6 restated), and no ratification while a review
+  is pending: every save, and every rejection of a blocking or major item, writes a
+  `review_request` in its transaction, ratification is refused while any is
+  incomplete (re-checked under the document lock), and only an `engine:` actor
+  records one complete (`complete_review`). **Declaration v2** carries the ruling into
+  the declaration, so the agent's format instructions stop promising an
+  acknowledgement: `major` is `ratification: refuse` ("It matters. Ratification is
+  refused while the item is open."), nothing else changes, and new documents and
+  revisions record `declaration_version` 2. `v1.yaml` is frozen and pinned unchanged
+  (every pin is now checked against its file). The gate reads each open item's
+  effect from the revision's own declaration and gates on anything but `none`; v1's
+  `acknowledge` gates like `refuse`, since the acknowledgement no longer exists.
 - **The document-model declaration, and everything generated from it**
   (FR-1.16, DEC-0008 step 2): `v1.yaml` in `meridian-core` declares the PRD and
   the FRD — sections, fields, id patterns, criterion shapes, review-item kinds,

@@ -24,7 +24,8 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v1.yaml`. One file per version (§3). It is changed
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`). One file per
+  version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
 - **The types** that describe a loaded declaration live in
@@ -174,14 +175,23 @@ pieces.
 | `assumption` | the agent took this to be true; it wrote an entry in Constraints & Assumptions |
 | `confirmation` | an assumption the agent is less sure of and asks the operator to confirm |
 
-| Rating | Effect on ratification |
+| Rating | Effect on ratification (v2, the current version) |
 |---|---|
-| `blocking` | refused while the item is open |
-| `major` | allowed after one acknowledgement of all open major items |
-| `advisory` | none |
+| `blocking` | `refuse`: refused while the item is open |
+| `major` | `refuse`: refused while the item is open |
+| `advisory` | `none` |
 
 The agent chooses the rating. The effects are fixed here and the agent cannot
-change them. One rating is forced by rule: a `question` whose Open Questions
+change them. The ratification gate reads each open item's effect from the
+declaration its revision was written under; an item gates unless its effect is
+`none`.
+
+v1 (frozen) declares `major` as `acknowledge`: "allowed after one
+acknowledgement of all open major items". The owner removed that
+acknowledgement (2026-11-15), so v2 declares `major` as `refuse`, and the gate
+treats v1's `acknowledge` as `refuse` too: nothing can give the acknowledgement
+any more, and a v1 revision gets the owner's rule. `acknowledge` stays in the
+effect vocabulary only so v1 still loads. One rating is forced by rule: a `question` whose Open Questions
 entry is classed ARCH-DETERMINING is `blocking`.
 
 **Review items are part of the draft's validated output** (2026-11-14, Issue 1
@@ -231,7 +241,7 @@ block-diff revision format are piece 3.
 - `v1.yaml` may change freely until the storage piece ships, because no
   document can exist before then. From that point a merged version is frozen
   and a change means a new file. The storage piece adds the test that enforces
-  this.
+  this. v2 is the first such file (the `major` effect, §2.4); v1 is frozen.
 
 ## 4. What is generated
 
@@ -253,7 +263,8 @@ committed file, so none can drift from it.
      must reference `REQ-AB-001`, so the agent cannot number a criterion
      under one requirement and point it at another;
    - every REQ has at least one AC, and every AC belongs to a REQ;
-   - every AC names a declared shape and carries all of that shape's fields;
+   - every AC names a declared shape and carries all of that shape's fields
+     and no others (an undeclared key is a `field-unknown` finding);
    - an FRD claims at least one goal;
    - every review item carries a declared kind and rating, anchors to a
      section and item that exist, and carries the rating when a rule forces

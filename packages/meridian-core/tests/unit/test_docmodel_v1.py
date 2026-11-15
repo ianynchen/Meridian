@@ -39,9 +39,8 @@ def table_titles(marker: str) -> list[str]:
     return titles
 
 
-def test_latest_is_version_one() -> None:
-    assert available_versions() == (1,)
-    assert load_declaration().version == 1
+def test_version_one_still_loads_by_number() -> None:
+    assert 1 in available_versions()
     assert load_declaration(1).version == 1
 
 
@@ -88,7 +87,7 @@ def test_grouping_is_directional() -> None:  # R6
 
 
 def test_shapes_ratings_and_kinds() -> None:
-    d = load_declaration()
+    d = load_declaration(1)
     assert {s.id: s.fields for s in d.criterion_shapes} == {
         "behavioural": ("given", "when", "then"),
         "threshold": ("metric", "operator", "value", "conditions"),
@@ -130,7 +129,7 @@ def test_every_ac_belongs_to_a_requirement_and_every_requirement_is_covered() ->
 
 
 def test_an_absent_version_is_an_error() -> None:
-    with pytest.raises(DeclarationError, match="version 9: not found; available: 1"):
+    with pytest.raises(DeclarationError, match="version 9: not found; available: 1, 2"):
         load_declaration(9)
 
 

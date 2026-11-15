@@ -1,0 +1,518 @@
+"""Ratification, the outbox payload and the reads against the real scratch store
+(document-storage §2, §6, §7)."""
+
+import inspect
+from dataclasses import fields
+from typing import Any
+from uuid import UUID
+
+import pytest
+from binnacle_core import Actor
+from psycopg import sql
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.authoring import AuthoringService, BlockEdit
+from meridian.application.authoring.render import render_markdown
+from meridian.application.authoring.service import RatificationRefused
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+from meridian.application.ports import (
+    RatificationRow,
+    ReviewAlreadyComplete,
+    ReviewRequestNotFound,
+)
+from meridian.domain.authoring import ReplaceBlock, StoredContent, canonical_form
+from meridian.domain.docmodel import ReviewItem
+
+AGENT = Actor("agent", "prd-assistant")
+ENGINE = Actor("engine", "meridian")
+DECL = load_declaration()
+
+
+async def query(store: MeridianStore, template: str, *params: object) -> list[dict[str, Any]]:
+    async with store._pool.connection() as conn:
+        stmt = sql.SQL(template).format(s=sql.Identifier(store.schema_name))
+        cur = await conn.execute(stmt, params)
+        return await cur.fetchall() if cur.description else []
+
+
+@pytest.fixture
+def service(meridian_store: MeridianStore) -> AuthoringService:
+    return AuthoringService(meridian_store, DECL)
+
+
+def payload(items: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "narrative": {
+            "business-problem": ["Orders get **lost**."],
+            "product-description": ["A tracker for orders."],
+        },
+        "structured": {
+            "personas": [{"name": "Clerk", "description": "Packs orders."}],
+            "goals": [
+                {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0 per week"}
+            ],
+        },
+        "review_items": items,
+    }
+
+
+def blocking() -> dict[str, Any]:
+    return {"kind": "question", "rating": "blocking", "section": "goals",
+            "item": "GOAL-ACME-001", "note": "Per week or per month?"}  # fmt: skip
+
+
+def major() -> dict[str, Any]:
+    return {"kind": "recommendation", "rating": "major", "section": "goals",
+            "item": "GOAL-ACME-001", "note": "Add a target date."}  # fmt: skip
+
+
+async def revision_one(
+    service: AuthoringService, items: list[dict[str, Any]] | None = None
+) -> UUID:
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="Orders get lost.",
+        brief_proposal="Track every order.", actor=operator(),
+    )  # fmt: skip
+    proposal = await service.submit_draft(doc.id, payload(items or []), AGENT)
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+    await reviewed(service, doc.id)
+    return doc.id
+
+
+async def reviewed(service: AuthoringService, doc_id: UUID) -> None:
+    """Complete every open review request, as Meridian does when the agent's review of the
+    request returns complete (spec §6)."""
+    for request in await service.review_requests(doc_id):
+        if request.completed_at is None:
+            await service.complete_review(doc_id, request.id, actor=ENGINE)
+
+
+async def test_ratify_writes_row_and_exact_outbox_payload(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await revision_one(service)
+    rev = await meridian_store.latest_revision(doc_id)
+    assert rev is not None
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert (row.revision_id, row.content_hash) == (rev.id, rev.content_hash)
+    assert row.ratified_by == operator().as_str()
+    assert row.items_snapshot == []
+    assert (await meridian_store.get_document(doc_id)).state == "ratified"  # type: ignore[union-attr]
+
+    stored = StoredContent.model_validate(rev.content)
+    [out] = await query(meridian_store, "SELECT * FROM {s}.outbox WHERE document_id = %s", doc_id)
+    assert out["event_kind"] == "document_ratified"
+    assert out["occurred_at"] == row.ratified_at
+    assert out["payload"] == {
+        "payload_version": 1,
+        "markdown": render_markdown(DECL, "Acme", stored, layer="normalized"),
+        "content": canonical_form(stored, DECL.normalization),
+        "content_hash": rev.content_hash,
+        "declaration_version": rev.declaration_version,
+    }
+    assert "**" not in out["payload"]["markdown"]
+
+
+async def test_human_only_and_unknown_document(service: AuthoringService):
+    doc_id = await revision_one(service)
+    with pytest.raises(ValueError, match="human"):
+        await service.ratify(doc_id, revision_seq=1, actor=AGENT)
+
+
+async def test_open_blocking_item_refuses_and_deferred_one_does_not(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await revision_one(service, [blocking()])
+    with pytest.raises(RatificationRefused, match="blocking") as err:
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert "Per week" not in err.value.reason  # lists the item, not the body
+    assert await meridian_store.ratifications(doc_id) == []
+    (thread,) = await meridian_store.open_threads(doc_id)
+    await service.defer_item(thread.id, "Decide after the pilot.", operator())
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert row.items_snapshot == [
+        {"id": str(thread.id), "kind": "question", "severity": "blocking",
+         "state": "deferred", "block_id": thread.block_id}
+    ]  # fmt: skip
+
+
+async def test_open_majors_refuse_like_blocking_ones_until_closed(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """A major item gates until it is closed: there is no acknowledgement (FR-1.6)."""
+    doc_id = await revision_one(service, [major(), major(), blocking()])
+    with pytest.raises(RatificationRefused, match="1 blocking item and 2 major items open"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    threads = await meridian_store.open_threads(doc_id)
+    [question] = [t for t in threads if t.severity == "blocking"]
+    first, second = [t for t in threads if t.severity == "major"]
+    await service.defer_item(question.id, "Decide after the pilot.", operator())
+    with pytest.raises(RatificationRefused, match="2 major items open") as err:
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert "target date" not in err.value.reason  # lists the items, not their bodies
+    await service.accept_item(first.id, operator())
+    with pytest.raises(RatificationRefused, match="1 major item open"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    await service.reject_item(second.id, "Dates are set elsewhere.", operator())
+    await reviewed(service, doc_id)  # the agent's one response to the rejection
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    states = {i["id"]: i["state"] for i in row.items_snapshot}
+    assert states == {
+        str(first.id): "accepted", str(second.id): "rejected", str(question.id): "deferred"
+    }  # fmt: skip
+
+
+async def test_an_open_advisory_item_does_not_gate(service: AuthoringService):
+    advisory = {**major(), "rating": "advisory"}
+    doc_id = await revision_one(service, [advisory])
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert [i["state"] for i in row.items_snapshot] == ["open"]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+async def test_an_open_major_refuses_under_either_declaration_and_advisory_never_gates(
+    meridian_store: MeridianStore, version: int
+):
+    """The owner's ruling binds every revision: v1 still declares `major: acknowledge`, but
+    the acknowledgement is gone, so a v1 revision's open major gates like a v2 one's."""
+    service = AuthoringService(meridian_store, load_declaration(version))
+    doc_id = await revision_one(service, [major(), {**major(), "rating": "advisory"}])
+    rev = await meridian_store.latest_revision(doc_id)
+    assert rev is not None and rev.declaration_version == version
+    with pytest.raises(RatificationRefused, match="^1 major item open"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    [gating] = [t for t in await meridian_store.open_threads(doc_id) if t.severity == "major"]
+    await service.accept_item(gating.id, operator())
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert {i["severity"]: i["state"] for i in row.items_snapshot} == {
+        "major": "accepted", "advisory": "open"
+    }  # fmt: skip
+
+
+async def test_the_gate_reads_each_rating_effect_from_the_revisions_declaration(
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch
+):
+    """One home for the fact: which ratings gate is the declaration's `ratification`
+    effect, not a list in the service. A declaration giving `major` no effect lets it by."""
+    doc_id = await revision_one(service, [major()])
+    lenient = DECL.model_copy(
+        update={"ratings": tuple(
+            r.model_copy(update={"ratification": "none"}) if r.id == "major" else r
+            for r in DECL.ratings
+        )}
+    )  # fmt: skip
+    monkeypatch.setattr(
+        "meridian.application.authoring.service.load_declaration", lambda version: lenient
+    )
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert [(i["severity"], i["state"]) for i in row.items_snapshot] == [("major", "open")]
+
+
+async def test_there_is_no_majors_acknowledgement_to_give_or_record(
+    meridian_store: MeridianStore,
+):
+    assert "acknowledge_majors" not in inspect.signature(AuthoringService.ratify).parameters
+    assert not {f.name for f in fields(RatificationRow)} & {
+        "majors_acknowledged_by", "majors_acknowledged_at"
+    }  # fmt: skip
+    await meridian_store._pool.open()
+    columns = await query(
+        meridian_store,
+        "SELECT column_name FROM information_schema.columns"
+        " WHERE table_schema = %s AND table_name = 'ratification'",
+        meridian_store.schema_name,
+    )
+    assert not [c for c in columns if c["column_name"].startswith("majors_")]
+
+
+async def test_live_proposal_and_stale_seq_are_refused(service: AuthoringService):
+    doc_id = await revision_one(service)
+    proposal = await service.submit_changes(
+        doc_id, [ReplaceBlock(block_id=await first_block(service, doc_id), markdown="New.")], [],
+        AGENT,
+    )  # fmt: skip
+    with pytest.raises(RatificationRefused, match="proposal is live"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
+    with pytest.raises(RatificationRefused, match="stale"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    await reviewed(service, doc_id)
+    await service.ratify(doc_id, revision_seq=2, actor=operator())
+
+
+async def first_block(service: AuthoringService, doc_id: UUID) -> str:
+    view = await service.document_view(doc_id)
+    assert view.latest_revision is not None
+    block_id = (
+        StoredContent.model_validate(view.latest_revision.content)
+        .narrative["business-problem"][0]
+        .block_id
+    )
+    assert block_id is not None
+    return block_id
+
+
+async def test_the_store_recheck_backs_up_the_service_gate(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    """A proposal appears after the gate read: the adapter's re-check refuses it."""
+    doc_id = await revision_one(service)
+    block = await first_block(service, doc_id)
+    real = meridian_store.live_proposal
+
+    async def gate_sees_none(document_id: UUID) -> None:
+        monkeypatch.setattr(meridian_store, "live_proposal", real)
+        await service.submit_changes(
+            document_id, [ReplaceBlock(block_id=block, markdown="Raced.")], [], AGENT
+        )
+
+    monkeypatch.setattr(meridian_store, "live_proposal", gate_sees_none)
+    with pytest.raises(RatificationRefused, match="proposal"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert await meridian_store.ratifications(doc_id) == []
+
+
+async def test_ratify_save_reratify_gives_two_rows(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await revision_one(service)
+    block = await first_block(service, doc_id)
+    first = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert (await meridian_store.get_document(doc_id)).state == "ratified"  # type: ignore[union-attr]
+    await service.save(
+        doc_id, base_seq=1, proposal_id=None,
+        edits=[BlockEdit(block_id=block, markdown="Orders vanish.")], actor=operator(),
+    )  # fmt: skip
+    assert (await meridian_store.get_document(doc_id)).state != "ratified"  # type: ignore[union-attr]
+    await reviewed(service, doc_id)
+    second = await service.ratify(
+        doc_id, revision_seq=2, actor=operator(),
+        parent_ratification_id=first.id,
+    )  # fmt: skip
+    assert second.parent_ratification_id == first.id
+    assert second.revision_id != first.revision_id
+    assert [r.id for r in await meridian_store.ratifications(doc_id)] == [first.id, second.id]
+    assert len(await query(meridian_store, "SELECT 1 FROM {s}.outbox")) == 2
+
+
+async def test_ratify_the_same_content_again_pins_nothing_new(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await revision_one(service)
+    first = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    second = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert second.id != first.id
+    assert second.revision_id == first.revision_id
+    assert second.content_hash == first.content_hash
+    assert (await meridian_store.get_document(doc_id)).state == "ratified"  # type: ignore[union-attr]
+    assert len(await meridian_store.ratifications(doc_id)) == 2
+
+
+async def test_document_view_shapes(service: AuthoringService):
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    empty = await service.document_view(doc.id)
+    assert (empty.document.id, empty.latest_revision, empty.live_proposal) == (doc.id, None, None)
+    assert empty.open_threads == ()
+    proposal = await service.submit_draft(doc.id, payload([major()]), AGENT)
+    live = await service.document_view(doc.id)
+    assert live.live_proposal is not None and len(live.open_threads) == 1
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+    saved = await service.document_view(doc.id)
+    assert saved.latest_revision is not None and saved.latest_revision.seq == 1
+    assert saved.live_proposal is None and saved.document.state == "draft"
+    assert len(saved.open_threads) == 1
+
+
+async def test_diff_view_proposal_vs_latest_and_revision_vs_revision(service: AuthoringService):
+    doc_id = await revision_one(service)
+    with pytest.raises(ValueError, match="against_seq"):
+        await service.diff_view(doc_id)
+    block = await first_block(service, doc_id)
+    proposal = await service.submit_changes(
+        doc_id, [ReplaceBlock(block_id=block, markdown="Changed.")], [], AGENT
+    )  # fmt: skip
+    changes = await service.diff_view(doc_id)
+    assert [(c.block_id, c.kind) for c in changes] == [(block, "text_changed")]
+    await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
+    changes = await service.diff_view(doc_id, against_seq=1)
+    assert [(c.block_id, c.kind) for c in changes] == [(block, "text_changed")]
+    with pytest.raises(ValueError, match="against_seq"):
+        await service.diff_view(doc_id)  # nothing live and no revision named
+    with pytest.raises(ValueError, match="revision 9"):
+        await service.diff_view(doc_id, against_seq=9)
+
+
+async def test_a_tampered_revision_hash_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await revision_one(service)
+    await query(meridian_store, "UPDATE {s}.revision SET content_hash = 'x'")
+    with pytest.raises(RatificationRefused, match="stored hash"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert await meridian_store.ratifications(doc_id) == []
+
+
+async def test_ratify_reads_the_revision_under_its_own_declaration_version(
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch
+):
+    doc_id = await revision_one(service)
+    seen: list[int | None] = []
+
+    def spy(version: int | None = None):  # type: ignore[no-untyped-def]
+        seen.append(version)
+        return load_declaration(version)
+
+    monkeypatch.setattr("meridian.application.authoring.service.load_declaration", spy)
+    await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert seen == [DECL.version]
+
+
+async def test_the_items_snapshot_cannot_misstate_the_threads_at_ratification(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    """The gate and the snapshot are read before the recording transaction; a settle (or a
+    newly raised item) landing in between would leave a row attesting states the threads
+    no longer had. The store re-reads them inside the transaction and refuses."""
+    doc_id = await revision_one(service, [{**major(), "rating": "advisory"}])
+    (thread,) = await meridian_store.open_threads(doc_id)
+    real = meridian_store.record_ratification
+
+    async def settle_first(*args: Any) -> Any:
+        await service.reject_item(thread.id, "Fixed elsewhere.", operator())
+        return await real(*args)
+
+    monkeypatch.setattr(meridian_store, "record_ratification", settle_first)
+    with pytest.raises(RatificationRefused, match="threads changed"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert await meridian_store.ratifications(doc_id) == []
+    monkeypatch.setattr(meridian_store, "record_ratification", real)
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert [(i["state"], i["severity"]) for i in row.items_snapshot] == [("rejected", "advisory")]
+
+
+async def test_a_blocking_item_raised_mid_ratification_refuses_it(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    doc_id = await revision_one(service)
+    real = meridian_store.record_ratification
+
+    async def raise_first(*args: Any) -> Any:
+        await service.raise_items(doc_id, [ReviewItem.model_validate(blocking())], AGENT)
+        return await real(*args)
+
+    monkeypatch.setattr(meridian_store, "record_ratification", raise_first)
+    with pytest.raises(RatificationRefused, match="threads changed"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert await meridian_store.ratifications(doc_id) == []
+
+
+async def test_every_save_requests_a_review_and_ratify_waits_for_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """A saved proposal, edits on top of one, and pure edits each request a review of the
+    revision they make; ratification waits until the engine records it complete."""
+    doc_id = await revision_one(service)
+    block = await first_block(service, doc_id)
+    saves = [
+        ([ReplaceBlock(block_id=block, markdown="Raced.")], []),
+        ([ReplaceBlock(block_id=block, markdown="Again.")], [BlockEdit(block_id=block, markdown="Mine.")]),
+        (None, [BlockEdit(block_id=block, markdown="Only mine.")]),
+    ]  # fmt: skip
+    for seq, (ops, edits) in enumerate(saves, 2):
+        proposal = await service.submit_changes(doc_id, ops, [], AGENT) if ops else None
+        revision = await service.save(
+            doc_id, base_seq=seq - 1, proposal_id=proposal.id if proposal else None,
+            edits=edits, actor=operator(),
+        )  # fmt: skip
+        open_requests = [r for r in await service.review_requests(doc_id) if r.completed_at is None]
+        assert [(r.revision_id, r.reason) for r in open_requests] == [(revision.id, "save")]
+        with pytest.raises(RatificationRefused, match="a review is in progress"):
+            await service.ratify(doc_id, revision_seq=seq, actor=operator())
+        await reviewed(service, doc_id)
+    await service.ratify(doc_id, revision_seq=4, actor=operator())
+
+
+async def test_the_review_gate_sits_after_the_revision_check_and_before_the_items(
+    service: AuthoringService,
+):
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    proposal = await service.submit_draft(doc.id, payload([blocking()]), AGENT)
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+    with pytest.raises(RatificationRefused, match="stale"):
+        await service.ratify(doc.id, revision_seq=2, actor=operator())
+    with pytest.raises(RatificationRefused, match="a review is in progress"):
+        await service.ratify(doc.id, revision_seq=1, actor=operator())
+    await reviewed(service, doc.id)
+    with pytest.raises(RatificationRefused, match="1 blocking item open"):
+        await service.ratify(doc.id, revision_seq=1, actor=operator())
+
+
+@pytest.mark.parametrize("actor", [operator(), AGENT])
+async def test_only_the_engine_completes_a_review(service: AuthoringService, actor: Actor):
+    """Meridian's own code records completion after the agent call returns: the LLM
+    never marks its own work done, and neither does the operator."""
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    proposal = await service.submit_draft(doc.id, payload([]), AGENT)
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+    [request] = await service.review_requests(doc.id)
+    with pytest.raises(ValueError, match="engine"):
+        await service.complete_review(doc.id, request.id, actor=actor)
+    done = await service.complete_review(doc.id, request.id, actor=ENGINE)
+    assert done.completed_by == ENGINE.as_str()
+    with pytest.raises(ReviewAlreadyComplete):
+        await service.complete_review(doc.id, request.id, actor=ENGINE)
+    with pytest.raises(ReviewRequestNotFound):
+        await service.complete_review(doc.id, UUID(int=0), actor=ENGINE)
+
+
+@pytest.mark.parametrize(
+    ("rating", "requested"), [("blocking", True), ("major", True), ("advisory", False)]
+)
+async def test_rejecting_a_gating_item_requests_the_agent_s_one_response(
+    service: AuthoringService, meridian_store: MeridianStore, rating: str, requested: bool
+):
+    """Piece-4 decision 6: the agent may respond once to the rejection of a blocking or
+    major item, and that response comes from this review; a rejected advisory item is not
+    re-examined, so its rejection requests nothing."""
+    doc_id = await revision_one(service, [{**major(), "rating": rating}])
+    (thread,) = await meridian_store.open_threads(doc_id)
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None
+    await service.reject_item(thread.id, "Dates are set elsewhere.", operator())
+    pending = [r for r in await service.review_requests(doc_id) if r.completed_at is None]
+    if not requested:
+        assert pending == []
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+        return
+    assert [(r.reason, r.thread_id, r.revision_id) for r in pending] == [
+        ("rejection", thread.id, latest.id)
+    ]
+    with pytest.raises(RatificationRefused, match="a review is in progress"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    await reviewed(service, doc_id)
+    await service.ratify(doc_id, revision_seq=1, actor=operator())
+
+
+async def test_a_rejection_before_any_revision_requests_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """With no revision there is nothing to review yet; the first save requests the
+    review that carries the agent's response."""
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    await service.submit_draft(doc.id, payload([blocking()]), AGENT)
+    (thread,) = await meridian_store.open_threads(doc.id)
+    await service.reject_item(thread.id, "Weekly.", operator())
+    assert await service.review_requests(doc.id) == []

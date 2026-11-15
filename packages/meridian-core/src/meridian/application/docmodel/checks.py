@@ -192,7 +192,7 @@ class _Checker:
         self, section: Section, item: Mapping[object, object], label: str
     ) -> None:
         assert section.item is not None
-        allowed = {field.name for field in section.item.fields} | {"block_id"}
+        allowed = {field.name for field in section.item.fields} | {"block_id", "authored_by"}
         if section.item.id_pattern is not None:
             allowed.add("id")
         for key in item:
@@ -206,11 +206,14 @@ class _Checker:
                         f"no field {key!r} is declared",
                     )
                 )
-        block_id = item.get("block_id")
-        if block_id is not None and not isinstance(block_id, str):
-            self.findings.append(
-                _finding("field-type", section.id, label, "block_id", "a block id is a string")
-            )
+        meta_messages = (
+            ("block_id", "a block id is a string"),
+            ("authored_by", "an author is a string"),
+        )
+        for key, message in meta_messages:
+            value = item.get(key)
+            if value is not None and not isinstance(value, str):
+                self.findings.append(_finding("field-type", section.id, label, key, message))
 
     def _check_field(
         self, section: Section, item: Mapping[object, object], label: str, field: Field
@@ -318,6 +321,17 @@ class _Checker:
                 )
             )
             return
+        for key in value:
+            if key != "shape" and key not in shapes[name].fields:
+                self.findings.append(
+                    _finding(
+                        "field-unknown",
+                        section.id,
+                        label,
+                        str(key),
+                        f"the {name} shape declares no {key!r}",
+                    )
+                )
         for shape_field in shapes[name].fields:
             entry = value.get(shape_field)
             if not isinstance(entry, str) or not entry.strip():

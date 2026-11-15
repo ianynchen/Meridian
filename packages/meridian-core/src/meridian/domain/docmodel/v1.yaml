@@ -1,5 +1,8 @@
 version: 1
 
+normalization:
+  strip: [emphasis, strong, strikethrough]
+
 criterion_shapes:
   behavioural: [given, when, then]
   threshold: [metric, operator, value, conditions]
