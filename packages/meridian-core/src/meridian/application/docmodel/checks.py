@@ -321,6 +321,17 @@ class _Checker:
                 )
             )
             return
+        for key in value:
+            if key != "shape" and key not in shapes[name].fields:
+                self.findings.append(
+                    _finding(
+                        "field-unknown",
+                        section.id,
+                        label,
+                        str(key),
+                        f"the {name} shape declares no {key!r}",
+                    )
+                )
         for shape_field in shapes[name].fields:
             entry = value.get(shape_field)
             if not isinstance(entry, str) or not entry.strip():

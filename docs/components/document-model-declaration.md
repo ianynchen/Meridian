@@ -253,7 +253,8 @@ committed file, so none can drift from it.
      must reference `REQ-AB-001`, so the agent cannot number a criterion
      under one requirement and point it at another;
    - every REQ has at least one AC, and every AC belongs to a REQ;
-   - every AC names a declared shape and carries all of that shape's fields;
+   - every AC names a declared shape and carries all of that shape's fields
+     and no others (an undeclared key is a `field-unknown` finding);
    - an FRD claims at least one goal;
    - every review item carries a declared kind and rating, anchors to a
      section and item that exist, and carries the rating when a rule forces

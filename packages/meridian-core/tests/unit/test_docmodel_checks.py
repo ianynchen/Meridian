@@ -230,6 +230,14 @@ def test_shape_unknown_and_field_missing_and_type() -> None:
     assert tuples(flat) == [("field-type", "deeds", "DEED-AB-001.1", "proof")]
 
 
+def test_undeclared_keys_inside_a_shape_are_flagged() -> None:
+    """A shape mapping carries its shape's fields and nothing else: an extra key would be
+    stored unchecked (and a mixed-key one crashes the content hash)."""
+    proof = {"shape": "ritual", "omen": "a comet", "rite": "a vigil", "curse": {1: "a", "b": 2}}
+    findings = check_document(D, saga(deed_one_extra={"proof": proof}))
+    assert tuples(findings) == [("field-unknown", "deeds", "DEED-AB-001.1", "curse")]
+
+
 def test_review_item_checks() -> None:  # R2
     def one(
         kind: str = "hunch", rating: str = "halt", section: str = "riddles"
