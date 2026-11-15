@@ -343,6 +343,11 @@ class AuthoringService:
             final = apply_changes(
                 before, [_edit_op(e) for e in edits], actor.as_str(), declaration=self._declaration
             )
+            carried = (
+                self._current(StoredContent.model_validate(latest.content), latest)
+                if latest is not None
+                else None
+            )
         findings = _door_findings(final, rules) + check_document(
             self._declaration, final.as_document_content()
         )
@@ -350,15 +355,7 @@ class AuthoringService:
             raise ChecksFailed(findings)
         seq = (latest.seq if latest is not None else 0) + 1
         revision_id = uuid4()
-        moved = (
-            successors(
-                self._current(StoredContent.model_validate(latest.content), latest),
-                final,
-                rules=rules,
-            )
-            if latest is not None
-            else {}
-        )
+        moved = successors(carried, final, rules=rules) if carried is not None else {}
         closes, reanchors = await self._save_closes(
             doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved
         )
@@ -513,8 +510,9 @@ class AuthoringService:
 
         Two revisions are each read under their own declaration's normalization rules
         (piece-2 §3), so two revisions saved under one older version show no change that
-        version never had. A live proposal is compared under the *current* rules, the
-        ones its save will freeze."""
+        version never had. The latest revision is likewise read under its own rules
+        against a live proposal, and the proposal as its save will freeze it: re-derived
+        under the current rules (`_current`), so a declaration change shows here first."""
         await self._document(document_id)
         rules = self._declaration.normalization
         latest = await self._store.latest_revision(document_id)
@@ -533,8 +531,13 @@ class AuthoringService:
             raise ValueError("no live proposal to diff; name a revision with against_seq")
         return diff(
             StoredContent.model_validate(latest.content) if latest is not None else None,
-            StoredContent.model_validate(live.content),
+            self._current(StoredContent.model_validate(live.content), latest),
             rules=rules,
+            base_rules=(
+                load_declaration(latest.declaration_version).normalization
+                if latest is not None
+                else None
+            ),
         )
 
     def _current(self, content: StoredContent, latest: RevisionRow | None) -> StoredContent:
@@ -824,7 +827,8 @@ class AuthoringService:
         kept: set[str] = set()
         if latest is not None:
             kept |= StoredContent.model_validate(latest.content).block_ids()
-        live_content = self._current(StoredContent.model_validate(live.content), latest)
+        with _nesting_as_finding():
+            live_content = self._current(StoredContent.model_validate(live.content), latest)
         moved: dict[str, str] = {}
         if successor is not None:
             kept |= successor.block_ids()

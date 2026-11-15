@@ -98,7 +98,8 @@ its markdown under the new rules before checks, the diff, carry-forward and
 the hash, and a superseding proposal's carry-forward re-derives the live
 proposal's text the same way; block ids and markdown are kept, and structured
 fields are normalized wherever they are read. A diff between two revisions reads each
-under its own declaration's rules.
+under its own declaration's rules; a live proposal's diff reads the latest
+revision under its own rules and the proposal as its save will freeze it.
 
 **Identity reads the normalized layer.** The `content_hash` is computed over
 the canonical content serialization with each block represented by its

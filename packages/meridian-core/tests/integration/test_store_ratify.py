@@ -13,7 +13,7 @@ from psycopg import sql
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, BlockEdit
 from meridian.application.authoring.render import render_markdown
-from meridian.application.authoring.service import RatificationRefused
+from meridian.application.authoring.service import ChecksFailed, RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ports import (
@@ -24,10 +24,12 @@ from meridian.application.ports import (
 from meridian.domain.authoring import (
     DeleteBlock,
     InsertAfter,
+    MarkersTooDeep,
     ReplaceBlock,
     StoredContent,
     canonical_form,
     content_hash,
+    renormalized,
 )
 from meridian.domain.docmodel import ReviewItem
 
@@ -334,6 +336,84 @@ async def test_a_thread_follows_a_struck_v2_proposal_block_reinserted_under_v3(
     ]
     [thread] = [t for t in await meridian_store.open_threads(doc_id) if t.id == comment.id]
     assert thread.block_id == reinserted != block
+
+
+async def test_the_proposal_diff_shows_what_its_save_will_freeze(
+    meridian_store: MeridianStore,
+):
+    """A v2 revision with a struck block and a struck field; a v3 proposal edits another
+    block. The proposal's diff names the struck block and field as changed, because the
+    save re-derives them under v3; the revision diff after the save, which reads the v2
+    revision under v2's rules, says the same, and the hash moves with them."""
+    doc_id, block = await struck_v2_draft(meridian_store)
+    v2 = AuthoringService(meridian_store, load_declaration(2))
+    rev2 = await meridian_store.latest_revision(doc_id)
+    assert rev2 is not None
+    content = StoredContent.model_validate(rev2.content)
+    goal = str(content.structured["goals"][0]["block_id"])
+    fields = {"outcome": "~~No lost orders~~", "success_metric": "0 per week"}
+    await v2.save(
+        doc_id, base_seq=2, proposal_id=None,
+        edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator(),
+    )  # fmt: skip
+    other = content.narrative["product-description"][0].block_id
+    assert other is not None
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    proposal = await v3.submit_changes(
+        doc_id, [ReplaceBlock(block_id=other, markdown="A tracker for every order.")], [], AGENT
+    )
+    expected = {(block, "text_changed"), (goal, "text_changed"), (other, "text_changed")}
+    assert {(c.block_id, c.kind) for c in await v3.diff_view(doc_id)} == expected
+    await v3.save(doc_id, base_seq=3, proposal_id=proposal.id, actor=operator())
+    assert {(c.block_id, c.kind) for c in await v3.diff_view(doc_id, against_seq=3)} == expected
+    rev3, rev4 = [await meridian_store.revision(doc_id, seq) for seq in (3, 4)]
+    assert rev3 is not None and rev4 is not None
+    assert rev3.content_hash != rev4.content_hash
+
+
+def refusing_on_call(n: int) -> Any:
+    """`renormalized`, refusing on its `n`th call as the normalizer refuses too deep a
+    nesting: no real declaration change can provoke it, since v3 strips less than v2."""
+    calls = 0
+
+    def fake(content: StoredContent, rules: Any) -> StoredContent:
+        nonlocal calls
+        calls += 1
+        if calls == n:
+            raise MarkersTooDeep("37 nested marker runs")
+        return renormalized(content, rules)
+
+    return fake
+
+
+async def test_re_deriving_at_carry_forward_reports_nesting_as_a_finding(
+    meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    """Re-deriving the latest revision for carry-forward is guarded like the base is."""
+    doc_id, block = await struck_v2_draft(meridian_store)
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    monkeypatch.setattr("meridian.application.authoring.service.renormalized", refusing_on_call(2))
+    with pytest.raises(ChecksFailed, match="door-nesting"):
+        await v3.save(
+            doc_id, base_seq=2, proposal_id=None,
+            edits=[BlockEdit(block_id=block, markdown="Orders vanish.")], actor=operator(),
+        )  # fmt: skip
+
+
+async def test_re_deriving_a_superseded_proposal_reports_nesting_as_a_finding(
+    meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    v2 = AuthoringService(meridian_store, load_declaration(2))
+    doc_id = await revision_one(v2)
+    await v2.submit_changes(
+        doc_id, [InsertAfter(section_id="business-problem", markdown=STRUCK)], [], AGENT
+    )
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    monkeypatch.setattr("meridian.application.authoring.service.renormalized", refusing_on_call(1))
+    with pytest.raises(ChecksFailed, match="door-nesting"):
+        await v3.submit_changes(
+            doc_id, [InsertAfter(section_id="business-problem", markdown=PLAIN)], [], AGENT
+        )
 
 
 async def test_the_gate_reads_each_rating_effect_from_the_revisions_declaration(
