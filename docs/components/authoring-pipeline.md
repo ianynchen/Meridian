@@ -153,6 +153,10 @@ them and does not reopen them. The surface itself is ruled by
     leaves the request open; the operator is told why, and the UI offers
     **Retry review**. There is no override. Quota and rate limits are not
     Meridian's concern: they surface as a failed turn like any other.
+    **The assistant reviews the latest revision**: completing its request
+    completes every open request on that revision or an earlier one, so the
+    review also carries decision 6's one response to each rejection those
+    requests name.
 
 ## Decisions for piece 5 — the browser surface
 

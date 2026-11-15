@@ -471,6 +471,47 @@ async def test_completing_a_review_is_recorded_once(meridian_store: MeridianStor
     assert request == done
 
 
+async def test_a_review_of_a_revision_completes_the_requests_it_covers(
+    meridian_store: MeridianStore,
+) -> None:
+    """A review reads the whole revision, so it answers every open request of the
+    document on that revision or an earlier one (spec §6); a request on a later
+    revision stays open, and nothing else is touched."""
+    doc = (await meridian_store.create_document(prd())).id
+    r1 = await meridian_store.save_revision(rev(doc, None), None, [])
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    rejection = NewReviewRequest(uuid4(), doc, r1.id, "rejection", t.id)
+    await meridian_store.set_thread_state(t.id, "rejected", "no", None, rejection)
+    second = rev(doc, r1.seq)
+    await meridian_store.save_revision(second, None, [])
+    other = (await meridian_store.create_document(prd())).id
+    await meridian_store.save_revision(rev(other, None), None, [])
+
+    done = await meridian_store.complete_review(doc, second.review_request_id, ENGINE)
+    assert done.id == second.review_request_id
+    requests = await meridian_store.review_requests(doc)
+    assert len(requests) == 3
+    assert all(r.completed_by == ENGINE for r in requests)
+    [untouched] = await meridian_store.review_requests(other)
+    assert untouched.completed_at is None
+
+
+async def test_a_review_of_an_older_revision_leaves_later_requests_open(
+    meridian_store: MeridianStore,
+) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    first = rev(doc, None)
+    r1 = await meridian_store.save_revision(first, None, [])
+    second = rev(doc, r1.seq)
+    r2 = await meridian_store.save_revision(second, None, [])
+    await meridian_store.complete_review(doc, first.review_request_id, ENGINE)
+    by_id = {r.id: r for r in await meridian_store.review_requests(doc)}
+    assert by_id[first.review_request_id].completed_at is not None
+    assert by_id[second.review_request_id].completed_at is None
+    with pytest.raises(StaleThreads, match="review"):
+        await meridian_store.record_ratification(rat(doc, r2.id), {})
+
+
 @pytest.mark.parametrize(
     "statement",
     [

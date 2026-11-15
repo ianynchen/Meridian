@@ -595,6 +595,15 @@ class MeridianStore:
             )
             found = await cur.fetchone()
             if found is not None:
+                await conn.execute(
+                    self._q(
+                        "UPDATE {s}.review_request AS q SET completed_at = now(),"
+                        " completed_by = %s FROM {s}.revision AS r, {s}.revision AS done"
+                        " WHERE q.document_id = %s AND q.completed_at IS NULL"
+                        " AND r.id = q.revision_id AND done.id = %s AND r.seq <= done.seq"
+                    ),
+                    (completed_by, document_id, found["revision_id"]),
+                )
                 return ReviewRequestRow(**found)
             cur = await conn.execute(
                 self._q("SELECT 1 FROM {s}.review_request WHERE id = %s AND document_id = %s"),
