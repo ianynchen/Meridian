@@ -403,10 +403,12 @@ class MeridianStore:
         review: NewReviewRequest | None = None,
     ) -> None:
         async with self._tx() as conn:
-            # The request goes first: its foreign key takes the document's share lock
-            # before the thread's row lock, the order a ratification takes them in, so a
-            # rejection racing a ratification waits for it instead of deadlocking.
+            # With a review, the document lock goes first, before the thread's row lock
+            # (the order a ratification takes them in, so the two never deadlock), and
+            # the request is timed after it, so `requested_at` follows commit order with
+            # saves (spec §6).
             if review is not None:
+                await self._lock(conn, review.document_id)
                 await self._insert_review(conn, review)
             await self._close(conn, ThreadClose(thread_id, state, reason, decided_on))
 
@@ -565,7 +567,7 @@ class MeridianStore:
         await conn.execute(
             self._q(
                 "INSERT INTO {s}.review_request (id, document_id, revision_id, reason,"
-                " thread_id) VALUES (%s, %s, %s, %s, %s)"
+                " thread_id, requested_at) VALUES (%s, %s, %s, %s, %s, clock_timestamp())"
             ),
             (review.id, review.document_id, review.revision_id, review.reason, review.thread_id),
         )

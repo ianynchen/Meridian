@@ -442,8 +442,11 @@ than it — a rejection's request on revision 1 is answered by the review of
 revision 2, and a request superseded by a later save never leaves the
 document unratifiable (2026-11-15 review). A request on a later revision,
 or one made while the review ran (a rejection the review never saw), stays
-open and needs another review. When a review counts as complete, and the retry when
-it does not, are piece 4's (authoring-pipeline piece-4 decision 12).
+open and needs another review. A request is written under the document
+lock and timed then (`clock_timestamp()`), so `requested_at` follows the
+order the document's writes commit in. When a review counts as complete,
+and the retry when it does not, are piece 4's (authoring-pipeline piece-4
+decision 12).
 
 Ratify (FR-1.7, human only, P-5) checks, in order: **refused while a
 proposal is live** — pending things are decided before permanent acts, the

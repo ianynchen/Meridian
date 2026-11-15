@@ -516,6 +516,22 @@ async def test_a_review_never_answers_a_request_made_after_it(
         await meridian_store.record_ratification(rat(doc, r1.id), {})
 
 
+async def test_a_settle_with_a_review_takes_the_document_lock_first(
+    meridian_store: MeridianStore,
+) -> None:
+    """The rejection's request is timed after the document lock, so its `requested_at`
+    follows commit order with saves; a request for no document is refused by the lock,
+    before any insert."""
+    doc = (await meridian_store.create_document(prd())).id
+    r = await meridian_store.save_revision(rev(doc, None), None, [])
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    stray = NewReviewRequest(uuid4(), uuid4(), r.id, "rejection", t.id)
+    with pytest.raises(DocumentNotFound):
+        await meridian_store.set_thread_state(t.id, "rejected", "no", None, stray)
+    [thread] = await meridian_store.threads(doc)
+    assert thread.state == "open"
+
+
 async def test_a_review_of_an_older_revision_leaves_later_requests_open(
     meridian_store: MeridianStore,
 ) -> None:
