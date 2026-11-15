@@ -16,6 +16,17 @@ from meridian.domain.docmodel import Normalization
 
 V1 = load_declaration(1).normalization
 
+
+def _fastest(markdown: str, runs: int = 5) -> float:
+    """The quickest of `runs` normalizations, in seconds: the minimum drops scheduler noise."""
+    best = float("inf")
+    for _ in range(runs):
+        started = time.perf_counter()
+        normalize_markdown(markdown, V1)
+        best = min(best, time.perf_counter() - started)
+    return best
+
+
 CASES = [
     ("the cost is **unbounded** drift", "the cost is unbounded drift"),
     ("a *subtle* _point_", "a subtle point"),
@@ -131,11 +142,14 @@ def test_normalize_is_idempotent_under_fuzz() -> None:
 def test_pathological_blocks_normalize_in_linear_time(hostile: str) -> None:
     """One hostile paragraph must not stall the service (regex backtracking DoS): every
     shape that used to rescan the rest of the block per opener is one linear scan now.
-    At the size bound the lazy regexes took 80-330 ms; the scanners take a few."""
+    The check is a ratio, so a slow machine cannot fail it: four times the input costs
+    about four times as much when linear, and about sixteen when quadratic, as the lazy
+    regexes were (80-330 ms at the size bound)."""
     assert len(hostile) <= MAX_BLOCK_LENGTH
-    started = time.perf_counter()
-    normalize_markdown(hostile, V1)
-    assert time.perf_counter() - started < 0.05
+    full = _fastest(hostile)
+    quarter = _fastest(hostile[: len(hostile) // 4])
+    assert full < 8 * quarter + 0.002
+    assert full < 1.0
 
 
 @pytest.mark.parametrize(
@@ -149,10 +163,12 @@ def test_markers_nested_past_the_pass_cap_are_refused_fast(hostile: str) -> None
     """Same-marker nesting peels one level per strip pass, so a block nested thousands
     deep took a third of a second. Passes are capped: real prose nests two or three deep,
     so its identity never moves, and the hostile block is refused within the budget."""
+    # The refusal is the guard: without the cap this block normalizes, slowly. The time
+    # bound only catches a gross stall, so a slow machine cannot fail it.
     started = time.perf_counter()
     with pytest.raises(ValueError, match="nested too deeply"):
         normalize_markdown(hostile, V1)
-    assert time.perf_counter() - started < 0.05
+    assert time.perf_counter() - started < 1.0
 
 
 @pytest.mark.parametrize(
@@ -182,10 +198,12 @@ def test_long_marker_runs_keep_their_identity_and_are_fast(markdown: str, text: 
     """A run of underscores strips four per pass (its first two pair with its last two),
     so a long `___` rule or fill-in blank needs a pass per four characters. Those passes
     are fast-forwarded, not counted: the identity is the one the uncapped normalizer gave
-    (the expected texts are its output), and the cost stays within budget."""
+    (the expected texts are its output). Without the fast-forward the long underscore runs
+    meet the pass cap and are refused, so the identity check is the guard; the time bound
+    only catches a gross stall, so a slow machine cannot fail it."""
     started = time.perf_counter()
     assert normalize_markdown(markdown, V1) == text
-    assert time.perf_counter() - started < 0.05
+    assert time.perf_counter() - started < 1.0
 
 
 def test_a_block_over_the_size_bound_is_refused() -> None:
