@@ -411,7 +411,12 @@ class AuthoringService:
         """With `against_seq`: the latest revision against that one. Without: the live
         proposal against the latest revision. Raises `ValueError` when neither is
         available (no live proposal and no `against_seq`, or no such revision) and
-        `DocumentNotFound`."""
+        `DocumentNotFound`.
+
+        Both sides are compared under the *current* declaration's normalization rules: one
+        rule set keeps a diff internally consistent, but once a v2 declaration ships it
+        can report a change two revisions saved under the same older version never had.
+        Fix then by reading under the newer revision's pinned declaration."""
         await self._document(document_id)
         rules = self._declaration.normalization
         latest = await self._store.latest_revision(document_id)
