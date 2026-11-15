@@ -16,11 +16,16 @@ from meridian.application.authoring.render import render_markdown
 from meridian.application.authoring.service import RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
-from meridian.application.ports import RatificationRow
+from meridian.application.ports import (
+    RatificationRow,
+    ReviewAlreadyComplete,
+    ReviewRequestNotFound,
+)
 from meridian.domain.authoring import ReplaceBlock, StoredContent, canonical_form
 from meridian.domain.docmodel import ReviewItem
 
 AGENT = Actor("agent", "prd-assistant")
+ENGINE = Actor("engine", "meridian")
 DECL = load_declaration()
 
 
@@ -71,7 +76,16 @@ async def revision_one(
     )  # fmt: skip
     proposal = await service.submit_draft(doc.id, payload(items or []), AGENT)
     await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+    await reviewed(service, doc.id)
     return doc.id
+
+
+async def reviewed(service: AuthoringService, doc_id: UUID) -> None:
+    """Complete every open review request, as Meridian does when the agent's review of the
+    request returns complete (spec §6)."""
+    for request in await service.review_requests(doc_id):
+        if request.completed_at is None:
+            await service.complete_review(doc_id, request.id, actor=ENGINE)
 
 
 async def test_ratify_writes_row_and_exact_outbox_payload(
@@ -141,6 +155,7 @@ async def test_open_majors_refuse_like_blocking_ones_until_closed(
     with pytest.raises(RatificationRefused, match="1 major item open"):
         await service.ratify(doc_id, revision_seq=1, actor=operator())
     await service.reject_item(second.id, "Dates are set elsewhere.", operator())
+    await reviewed(service, doc_id)  # the agent's one response to the rejection
     row = await service.ratify(doc_id, revision_seq=1, actor=operator())
     states = {i["id"]: i["state"] for i in row.items_snapshot}
     assert states == {
@@ -183,6 +198,7 @@ async def test_live_proposal_and_stale_seq_are_refused(service: AuthoringService
     await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
     with pytest.raises(RatificationRefused, match="stale"):
         await service.ratify(doc_id, revision_seq=1, actor=operator())
+    await reviewed(service, doc_id)
     await service.ratify(doc_id, revision_seq=2, actor=operator())
 
 
@@ -230,6 +246,7 @@ async def test_ratify_save_reratify_gives_two_rows(
         edits=[BlockEdit(block_id=block, markdown="Orders vanish.")], actor=operator(),
     )  # fmt: skip
     assert (await meridian_store.get_document(doc_id)).state != "ratified"  # type: ignore[union-attr]
+    await reviewed(service, doc_id)
     second = await service.ratify(
         doc_id, revision_seq=2, actor=operator(),
         parent_ratification_id=first.id,
@@ -352,3 +369,111 @@ async def test_a_blocking_item_raised_mid_ratification_refuses_it(
     with pytest.raises(RatificationRefused, match="threads changed"):
         await service.ratify(doc_id, revision_seq=1, actor=operator())
     assert await meridian_store.ratifications(doc_id) == []
+
+
+async def test_every_save_requests_a_review_and_ratify_waits_for_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """A saved proposal, edits on top of one, and pure edits each request a review of the
+    revision they make; ratification waits until the engine records it complete."""
+    doc_id = await revision_one(service)
+    block = await first_block(service, doc_id)
+    saves = [
+        ([ReplaceBlock(block_id=block, markdown="Raced.")], []),
+        ([ReplaceBlock(block_id=block, markdown="Again.")], [BlockEdit(block_id=block, markdown="Mine.")]),
+        (None, [BlockEdit(block_id=block, markdown="Only mine.")]),
+    ]  # fmt: skip
+    for seq, (ops, edits) in enumerate(saves, 2):
+        proposal = await service.submit_changes(doc_id, ops, [], AGENT) if ops else None
+        revision = await service.save(
+            doc_id, base_seq=seq - 1, proposal_id=proposal.id if proposal else None,
+            edits=edits, actor=operator(),
+        )  # fmt: skip
+        open_requests = [r for r in await service.review_requests(doc_id) if r.completed_at is None]
+        assert [(r.revision_id, r.reason) for r in open_requests] == [(revision.id, "save")]
+        with pytest.raises(RatificationRefused, match="a review is in progress"):
+            await service.ratify(doc_id, revision_seq=seq, actor=operator())
+        await reviewed(service, doc_id)
+    await service.ratify(doc_id, revision_seq=4, actor=operator())
+
+
+async def test_the_review_gate_sits_after_the_revision_check_and_before_the_items(
+    service: AuthoringService,
+):
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    proposal = await service.submit_draft(doc.id, payload([blocking()]), AGENT)
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+    with pytest.raises(RatificationRefused, match="stale"):
+        await service.ratify(doc.id, revision_seq=2, actor=operator())
+    with pytest.raises(RatificationRefused, match="a review is in progress"):
+        await service.ratify(doc.id, revision_seq=1, actor=operator())
+    await reviewed(service, doc.id)
+    with pytest.raises(RatificationRefused, match="1 blocking item open"):
+        await service.ratify(doc.id, revision_seq=1, actor=operator())
+
+
+@pytest.mark.parametrize("actor", [operator(), AGENT])
+async def test_only_the_engine_completes_a_review(service: AuthoringService, actor: Actor):
+    """Meridian's own code records completion after the agent call returns: the LLM
+    never marks its own work done, and neither does the operator."""
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    proposal = await service.submit_draft(doc.id, payload([]), AGENT)
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+    [request] = await service.review_requests(doc.id)
+    with pytest.raises(ValueError, match="engine"):
+        await service.complete_review(doc.id, request.id, actor=actor)
+    done = await service.complete_review(doc.id, request.id, actor=ENGINE)
+    assert done.completed_by == ENGINE.as_str()
+    with pytest.raises(ReviewAlreadyComplete):
+        await service.complete_review(doc.id, request.id, actor=ENGINE)
+    with pytest.raises(ReviewRequestNotFound):
+        await service.complete_review(doc.id, UUID(int=0), actor=ENGINE)
+
+
+@pytest.mark.parametrize(
+    ("rating", "requested"), [("blocking", True), ("major", True), ("advisory", False)]
+)
+async def test_rejecting_a_gating_item_requests_the_agent_s_one_response(
+    service: AuthoringService, meridian_store: MeridianStore, rating: str, requested: bool
+):
+    """Piece-4 decision 6: the agent may respond once to the rejection of a blocking or
+    major item, and that response comes from this review; a rejected advisory item is not
+    re-examined, so its rejection requests nothing."""
+    doc_id = await revision_one(service, [{**major(), "rating": rating}])
+    (thread,) = await meridian_store.open_threads(doc_id)
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None
+    await service.reject_item(thread.id, "Dates are set elsewhere.", operator())
+    pending = [r for r in await service.review_requests(doc_id) if r.completed_at is None]
+    if not requested:
+        assert pending == []
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+        return
+    assert [(r.reason, r.thread_id, r.revision_id) for r in pending] == [
+        ("rejection", thread.id, latest.id)
+    ]
+    with pytest.raises(RatificationRefused, match="a review is in progress"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    await reviewed(service, doc_id)
+    await service.ratify(doc_id, revision_seq=1, actor=operator())
+
+
+async def test_a_rejection_before_any_revision_requests_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """With no revision there is nothing to review yet; the first save requests the
+    review that carries the agent's response."""
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    await service.submit_draft(doc.id, payload([blocking()]), AGENT)
+    (thread,) = await meridian_store.open_threads(doc.id)
+    await service.reject_item(thread.id, "Weekly.", operator())
+    assert await service.review_requests(doc.id) == []

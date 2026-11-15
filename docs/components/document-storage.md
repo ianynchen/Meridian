@@ -180,6 +180,8 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   decision 6) and `parent_ratification_id uuid NULL REFERENCES ratification(id)`
   (§6: a child pins the exact parent ratification event it was built
   against).
+- `review_request`: a review the agent owes, which ratification waits for
+  (owner ruling, 2026-11-15; §6 has the columns and the rule).
 - `outbox`: as §4; the payload is §6's frozen rendering.
 
 Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
@@ -363,7 +365,8 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   (the operator revised its block), `answered` or `accepted`, `rejected`,
   `deferred` (issue 5's recorded lowering) or `withdrawn` (its block is gone,
   above). There is no acknowledgement that lets an open major through.
-  `advisory` has no effect (FR-1.6).
+  `advisory` has no effect (FR-1.6). Ratification also waits for a pending
+  review (§6).
 
 ## 6. Lifecycle, ratification and the outbox
 
@@ -390,18 +393,48 @@ child mechanics land with piece 6, which creates children.
 
 The gate counts `open` items only: `deferred` is out by its recorded reason.
 
-Ratify (FR-1.7, human only, P-5): **refused while a proposal is live** —
-pending things are decided before permanent acts, the same discipline as the
-edit lock (review issue 4). The gate therefore only ever counts items
-anchored to content the document actually contains. Then: verify the gate
-(no open blocking or major items, and the caller names the
-revision it reviewed — the
-concurrency check is by revision id, since the content hash is deliberately
-non-unique across emphasis-only revisions; the hash is the attestation record,
-not the race token), then write the `ratification` row with
-the items snapshot — which the store re-reads, share-locked, inside that
-transaction and refuses if the threads no longer match what the gate was
-judged on, so the snapshot cannot misstate them — and append the outbox event
+**No ratification while a review is pending** (owner ruling, 2026-11-15).
+The agent's review is a step the gate waits for, recorded in
+`review_request`: `id uuid PRIMARY KEY`, `document_id`, `revision_id` (the
+revision to review), `reason CHECK (reason IN ('save','rejection'))`,
+`thread_id uuid NULL` (set exactly when the reason is `rejection`),
+`requested_at`, and `completed_at`/`completed_by` — both NULL or both set,
+`completed_by LIKE 'engine:_%'`. Rows are written:
+
+- by **every save** — a saved proposal, edits on top of one, or pure edits —
+  in the save's transaction, reason `save`, for the new revision. An
+  operator-revised block therefore gets the same review as agent text, and a
+  new blocking or major item the review raises gates (the old item's
+  `edited` closure stands);
+- by `reject_item` on a **blocking or major** item, in the same transaction,
+  reason `rejection`, naming the thread, for the latest revision: the agent's
+  one response to the rejection (piece-4 decision 6) comes from this review.
+  Rejecting an `advisory` item writes no row (decision 6: no
+  re-examination), and nor does a rejection before the document's first
+  save — there is no revision to review yet, and the first save's review
+  carries the response.
+
+`complete_review` records completion, once, and only for an `engine:` actor:
+Meridian's own code records it after the agent call returns, so the agent
+never marks its own work done and the operator never waives it. When a
+review counts as complete, and the retry when it does not, are piece 4's
+(authoring-pipeline piece-4 decision 12).
+
+Ratify (FR-1.7, human only, P-5) checks, in order: **refused while a
+proposal is live** — pending things are decided before permanent acts, the
+same discipline as the edit lock (review issue 4), so the gate only ever
+counts items anchored to content the document actually contains; the caller
+names the revision it reviewed, and it is the latest — the concurrency check
+is by revision id, since the content hash is deliberately non-unique across
+emphasis-only revisions; the hash is the attestation record, not the race
+token; **no review request of the document is incomplete** ("a review is in
+progress"); no open blocking or major item (the refusal names the counts,
+"2 major items open", and lists the items); and the stored hash recomputes.
+Then it writes the `ratification` row with
+the items snapshot — the store re-reads the threads, share-locked, inside
+that transaction and refuses if they no longer match what the gate was
+judged on, so the snapshot cannot misstate them, and re-checks the review
+requests under the document lock the same way — and appends the outbox event
 in the same transaction
 (no document-state write exists; the state is derived) — `document_ratified`, `occurred_at` = the ratification time
 (FR-5.6). The payload is frozen and drained years later under a contract
@@ -434,11 +467,12 @@ agents propose, comment and raise items, and nothing else:
 | `create_document` | type + title + prefix + the two-box brief → a document, no revisions |
 | `submit_draft` / `submit_changes` | agent content/change-list → the live proposal (checks must pass; supersedes any prior live proposal) |
 | `reject_proposal` | typed reason, state `rejected` |
-| `save` | the named live proposal + optional operator block-edits, or pure operator edits (no proposal live) → revision `seq+1`; names its base revision and refuses a mismatch (same shape as ratify's token); a save whose checks fail is refused with the findings shown to whoever saved — the operator sees them exactly as the agent's repair loop does |
+| `save` | the named live proposal + optional operator block-edits, or pure operator edits (no proposal live) → revision `seq+1`, and a §6 review request for it; names its base revision and refuses a mismatch (same shape as ratify's token); a save whose checks fail is refused with the findings shown to whoever saved — the operator sees them exactly as the agent's repair loop does |
 | `comment` / `raise_items` | threads anchored to any block — a content block, a section header, or the document header. A comment is a standalone act: it summons nothing, and the agent reads open comments only when the operator later invokes revise or review |
-| `accept_item` / `reject_item` / `defer_item` | reject and defer take the typed reason; `edited`/`answered`/`addressed` closes happen inside `save` |
+| `accept_item` / `reject_item` / `defer_item` | reject and defer take the typed reason; `edited`/`answered`/`addressed` closes happen inside `save`; rejecting a blocking or major item also requests a review (§6) |
 | `ratify(document_id, *, revision_seq, actor, parent_ratification_id=None)` | the §6 gate, snapshot, outbox |
-| reads | current revision, revision by seq, diff between revisions/proposal (change list + computed), open items, `render_markdown` |
+| `complete_review(document_id, request_id, *, actor)` | `engine:` actors only (`ValueError` for a human or an agent); records the §6 review request complete, once (`ReviewAlreadyComplete`; `ReviewRequestNotFound` for no such request on the document) |
+| reads | current revision, revision by seq, diff between revisions/proposal (change list + computed), open items, review requests, `render_markdown` |
 
 ## 8. Out of scope
 

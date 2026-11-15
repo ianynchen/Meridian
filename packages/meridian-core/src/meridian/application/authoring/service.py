@@ -24,6 +24,7 @@ from meridian.application.ports import (
     NewDocument,
     NewProposal,
     NewRatification,
+    NewReviewRequest,
     NewRevision,
     NewThread,
     NewThreadMessage,
@@ -31,6 +32,7 @@ from meridian.application.ports import (
     ProposalPending,
     ProposalRow,
     RatificationRow,
+    ReviewRequestRow,
     RevisionRow,
     StaleBase,
     StaleRevision,
@@ -294,7 +296,8 @@ class AuthoringService:
         re-checked, and the same
         transaction closes the threads the save settles: items on operator-edited blocks
         (`edited`; a question `answered`), comments the proposal's ops cite (`addressed`),
-        threads on deleted blocks (`withdrawn`).
+        threads on deleted blocks (`withdrawn`) -- and requests the agent's review of the
+        new revision (reason 'save'; ratification waits for it, spec §6).
 
         Raises `ProposalPending` (no proposal named while one is live), `ProposalNotLive`
         (the named proposal is not the live one), `ValueError` (agent actor, empty pure
@@ -354,6 +357,7 @@ class AuthoringService:
                 content_hash=content_hash(final, rules),
                 declaration_version=self._declaration.version,
                 saved_by=actor.as_str(),
+                review_request_id=uuid4(),
             ),
             live.id if live is not None else None,
             closes,
@@ -370,13 +374,14 @@ class AuthoringService:
     ) -> RatificationRow:
         """Ratify the latest revision (spec §6; human-only).
 
-        The gate, in order: no live proposal; `revision_seq` is the latest revision; no open
-        blocking or major item -- either leaves the gate only by being closed (deferred
-        included); advisory items have no effect (FR-1.6). The row snapshots every
+        The gate, in order: no live proposal; `revision_seq` is the latest revision; no
+        incomplete review request (a review is in progress); no open blocking or major
+        item -- either leaves the gate only by being closed (deferred included); advisory
+        items have no effect (FR-1.6); the stored hash. The row snapshots every
         thread (open and closed) and attests the stored hash by recomputing it. The outbox
         payload is written in the same transaction by the store, which re-checks the
-        proposal, the revision and the snapshot (the one read the gate was judged on)
-        against a race. Raises `RatificationRefused`,
+        proposal, the revision, the review requests and the snapshot (the one read the
+        gate was judged on) against a race. Raises `RatificationRefused`,
         `ValueError` (agent actor), `DocumentNotFound`.
 
         `parent_ratification_id` is stored as given; checking it against the document's
@@ -391,6 +396,10 @@ class AuthoringService:
             raise RatificationRefused(
                 f"revision {revision_seq} is stale; the latest is "
                 f"{latest.seq if latest is not None else 'absent'}"
+            )
+        if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
+            raise RatificationRefused(
+                "a review is in progress; ratify once the agent's review completes"
             )
         # One read feeds the gate and the snapshot; the store verifies it in its transaction.
         threads = await self._store.threads(document_id)
@@ -441,8 +450,26 @@ class AuthoringService:
             raise RatificationRefused(f"revision {revision_seq} is stale: {exc}") from exc
         except StaleThreads as exc:
             raise RatificationRefused(
-                "the threads changed while ratifying; review them and ratify again"
+                "the threads changed, or a review was requested, while ratifying; review"
+                " them and ratify again"
             ) from exc
+
+    async def complete_review(
+        self, document_id: UUID, request_id: UUID, *, actor: Actor
+    ) -> ReviewRequestRow:
+        """Record a review request complete (spec §6), which ratification waits for.
+
+        `engine:` actors only: Meridian's own code records completion after the agent
+        call returns, so the agent never marks its own work done and the operator never
+        waives it (`ValueError` otherwise). Raises `ReviewRequestNotFound` (no such
+        request on the document) and `ReviewAlreadyComplete` (recorded once)."""
+        if actor.kind != "engine" or not actor.id.strip():
+            raise ValueError(f"only the engine completes a review; got {actor.as_str()}")
+        return await self._store.complete_review(document_id, request_id, actor.as_str())
+
+    async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
+        """Every review request of the document, complete or not, oldest first."""
+        return await self._store.review_requests(document_id)
 
     async def document_view(self, document_id: UUID) -> DocumentView:
         """The document with its derived state, latest revision, live proposal and open
@@ -633,7 +660,13 @@ class AuthoringService:
         )
 
     async def reject_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
-        """Reject an open item with a typed reason (`ValueError` when blank)."""
+        """Reject an open item with a typed reason (`ValueError` when blank).
+
+        Rejecting a blocking or major item requests the agent's review of the latest
+        revision in the same transaction (reason 'rejection', naming the thread): the
+        agent's one response comes from it (piece-4 decision 6), and ratification waits
+        for it. An advisory rejection is not re-examined and requests nothing; nor does a
+        rejection before the first save, whose review then carries the response."""
         await self._settle(thread_id, "rejected", reason, actor)
 
     async def defer_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
@@ -658,7 +691,14 @@ class AuthoringService:
         thread = await self._open_thread(thread_id, actor, state)
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment")
-        await self._store.set_thread_state(thread_id, state, reason, None)
+        review = None
+        if state == "rejected" and thread.severity in ("blocking", "major"):
+            latest = await self._store.latest_revision(thread.document_id)
+            if latest is not None:
+                review = NewReviewRequest(
+                    uuid4(), thread.document_id, latest.id, "rejection", thread.id
+                )
+        await self._store.set_thread_state(thread_id, state, reason, None, review)
 
     async def _open_thread(self, thread_id: UUID, actor: Actor, act: str) -> ThreadRow:
         _require_human(actor, act)

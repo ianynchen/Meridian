@@ -272,6 +272,21 @@ CREATE TABLE thread_message (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- FR-1.6: a review the agent owes (every save; a blocking or major rejection).
+-- Ratification waits while any is incomplete; only the engine records completion.
+CREATE TABLE review_request (
+    id           uuid PRIMARY KEY,
+    document_id  uuid NOT NULL REFERENCES document(id),
+    revision_id  uuid NOT NULL REFERENCES revision(id),  -- the revision to review
+    reason       text NOT NULL CHECK (reason IN ('save','rejection')),
+    thread_id    uuid REFERENCES thread(id),             -- the rejected item
+    requested_at timestamptz NOT NULL DEFAULT now(),
+    completed_at timestamptz,
+    completed_by text CHECK (completed_by LIKE 'engine:_%'),
+    CHECK ((completed_at IS NULL) = (completed_by IS NULL)),
+    CHECK ((reason = 'rejection') = (thread_id IS NOT NULL))
+);
+
 -- FR-1.7/1.8: an event log, not a single row. Each ratification pins the hash of
 -- exactly what was approved and, for a child document, the parent ratification it
 -- was ratified under.

@@ -97,7 +97,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   the owner's rulings (2026-11-15): an open major item refuses ratification like a
   blocking one until it is closed, and the one-acknowledgement shortcut is gone
   (`ratify` has no `acknowledge_majors`; the ratification row no
-  `majors_acknowledged_by/at`; FR-1.6 restated).
+  `majors_acknowledged_by/at`; FR-1.6 restated), and no ratification while a review
+  is pending: every save, and every rejection of a blocking or major item, writes a
+  `review_request` in its transaction, ratification is refused while any is
+  incomplete (re-checked under the document lock), and only an `engine:` actor
+  records one complete (`complete_review`).
 - **The document-model declaration, and everything generated from it**
   (FR-1.16, DEC-0008 step 2): `v1.yaml` in `meridian-core` declares the PRD and
   the FRD — sections, fields, id patterns, criterion shapes, review-item kinds,

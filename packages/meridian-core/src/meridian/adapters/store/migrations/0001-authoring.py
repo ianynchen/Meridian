@@ -132,6 +132,27 @@ steps = [
         "DROP TABLE thread_message; DROP TABLE thread CASCADE",
     ),
     step(
+        # spec §6: a review the agent owes; ratification waits while any is incomplete.
+        # Only Meridian's engine records completion, never the agent or the operator.
+        """
+        CREATE TABLE review_request (
+            id           uuid PRIMARY KEY,
+            document_id  uuid NOT NULL REFERENCES document(id),
+            revision_id  uuid NOT NULL REFERENCES revision(id),
+            reason       text NOT NULL CHECK (reason IN ('save','rejection')),
+            thread_id    uuid REFERENCES thread(id),
+            requested_at timestamptz NOT NULL DEFAULT now(),
+            completed_at timestamptz,
+            completed_by text CHECK (completed_by LIKE 'engine:_%'),
+            CHECK ((completed_at IS NULL) = (completed_by IS NULL)),
+            CHECK ((reason = 'rejection') = (thread_id IS NOT NULL))
+        );
+        CREATE INDEX review_request_open_idx ON review_request (document_id)
+            WHERE completed_at IS NULL
+        """,
+        "DROP TABLE review_request",
+    ),
+    step(
         """
         CREATE TABLE ratification (
             id                      uuid PRIMARY KEY,

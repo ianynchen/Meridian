@@ -128,7 +128,10 @@ every transition that matters.
   gate only by being closed — accepted, answered, edited, rejected, deferred or
   withdrawn (restated 2026-11-15, owner ruling: there is no acknowledgement
   that lets an open major finding through); an **advisory** finding has no
-  effect. The agent that raises a finding chooses its severity;
+  effect. Ratification also waits for the agent's review: every save, and
+  every rejection of a blocking or major finding, requests one, and the
+  transition MUST be refused while any requested review is incomplete
+  (owner ruling, 2026-11-15; document-storage §6). The agent that raises a finding chooses its severity;
   a human may raise it freely, and may lower a blocking one only with a
   recorded reason. The items a
   drafting agent raises about its own draft — a recommendation, a question, an

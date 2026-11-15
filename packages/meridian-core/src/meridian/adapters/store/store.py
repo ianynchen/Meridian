@@ -22,6 +22,7 @@ from meridian.application.ports import (
     NewDocument,
     NewProposal,
     NewRatification,
+    NewReviewRequest,
     NewRevision,
     NewThread,
     NewThreadMessage,
@@ -29,6 +30,9 @@ from meridian.application.ports import (
     ProposalPending,
     ProposalRow,
     RatificationRow,
+    ReviewAlreadyComplete,
+    ReviewRequestNotFound,
+    ReviewRequestRow,
     RevisionRow,
     StaleBase,
     StaleRevision,
@@ -58,6 +62,9 @@ _THREAD = (
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
     " parent_ratification_id"
+)
+_REVIEW = (
+    "id, document_id, revision_id, reason, thread_id, requested_at, completed_at, completed_by"
 )
 
 
@@ -288,6 +295,10 @@ class MeridianStore:
                 ),
             )
             row = RevisionRow(**await _one(cur))
+            await self._insert_review(
+                conn,
+                NewReviewRequest(revision.review_request_id, row.document_id, row.id, "save"),
+            )
             if saved_proposal_id is not None:
                 cur = await conn.execute(
                     self._q(
@@ -384,9 +395,19 @@ class MeridianStore:
         return ThreadMessageRow(**await _one(cur))
 
     async def set_thread_state(
-        self, thread_id: UUID, state: str, reason: str | None, decided_on: UUID | None
+        self,
+        thread_id: UUID,
+        state: str,
+        reason: str | None,
+        decided_on: UUID | None,
+        review: NewReviewRequest | None = None,
     ) -> None:
         async with self._tx() as conn:
+            # The request goes first: its foreign key takes the document's share lock
+            # before the thread's row lock, the order a ratification takes them in, so a
+            # rejection racing a ratification waits for it instead of deadlocking.
+            if review is not None:
+                await self._insert_review(conn, review)
             await self._close(conn, ThreadClose(thread_id, state, reason, decided_on))
 
     async def _close(
@@ -475,6 +496,18 @@ class MeridianStore:
             latest = await self._latest_revision(conn, ratification.document_id)
             if latest is None or latest.id != ratification.revision_id:
                 raise StaleRevision(f"{ratification.revision_id} is not the latest revision")
+            # A review request comes only with a save or a thread's rejection, and the
+            # document lock above holds both off (their foreign keys need a share lock on
+            # the document), so what this reads stays true until commit.
+            cur = await conn.execute(
+                self._q(
+                    "SELECT 1 FROM {s}.review_request"
+                    " WHERE document_id = %s AND completed_at IS NULL"
+                ),
+                (ratification.document_id,),
+            )
+            if await cur.fetchone() is not None:
+                raise StaleThreads(f"a review of {ratification.document_id} is in progress")
             # FOR SHARE holds every settle off until commit, and the document lock above
             # holds off new threads (their foreign key needs a share lock on the document).
             cur = await conn.execute(
@@ -525,3 +558,48 @@ class MeridianStore:
                 (document_id,),
             )
             return [RatificationRow(**r) for r in await cur.fetchall()]
+
+    # -- review requests ---------------------------------------------------
+
+    async def _insert_review(self, conn: Conn, review: NewReviewRequest) -> None:
+        await conn.execute(
+            self._q(
+                "INSERT INTO {s}.review_request (id, document_id, revision_id, reason,"
+                " thread_id) VALUES (%s, %s, %s, %s, %s)"
+            ),
+            (review.id, review.document_id, review.revision_id, review.reason, review.thread_id),
+        )
+
+    async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_REVIEW} FROM {{s}}.review_request"
+                    " WHERE document_id = %s ORDER BY requested_at, id"
+                ),
+                (document_id,),
+            )
+            return [ReviewRequestRow(**r) for r in await cur.fetchall()]
+
+    async def complete_review(
+        self, document_id: UUID, request_id: UUID, completed_by: str
+    ) -> ReviewRequestRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.review_request SET completed_at = now(), completed_by = %s"
+                    " WHERE id = %s AND document_id = %s AND completed_at IS NULL"
+                    f" RETURNING {_REVIEW}"
+                ),
+                (completed_by, request_id, document_id),
+            )
+            found = await cur.fetchone()
+            if found is not None:
+                return ReviewRequestRow(**found)
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.review_request WHERE id = %s AND document_id = %s"),
+                (request_id, document_id),
+            )
+            if await cur.fetchone() is None:
+                raise ReviewRequestNotFound(str(request_id))
+            raise ReviewAlreadyComplete(str(request_id))

@@ -744,6 +744,9 @@ async def test_a_blocking_item_survives_delete_and_reinsert_of_the_same_content(
     await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
     (question,) = await meridian_store.open_threads(doc_id)
     assert (question.kind, question.block_id) == ("question", successor)
+    for request in await service.review_requests(doc_id):
+        if request.completed_at is None:
+            await service.complete_review(doc_id, request.id, actor=Actor("engine", "meridian"))
     with pytest.raises(RatificationRefused, match="blocking"):
         await service.ratify(doc_id, revision_seq=2, actor=operator())
 

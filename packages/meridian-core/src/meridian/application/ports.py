@@ -70,6 +70,14 @@ class DocumentNotFound(LookupError):
     """No document with that id."""
 
 
+class ReviewRequestNotFound(LookupError):
+    """No review request with that id on that document."""
+
+
+class ReviewAlreadyComplete(ValueError):
+    """The review request was already recorded complete; completion is recorded once."""
+
+
 class ThreadNotFound(LookupError):
     """No thread with that id."""
 
@@ -109,7 +117,9 @@ class DocumentRow:
 
 @dataclass(frozen=True)
 class NewRevision:
-    """A save. `base_seq` is the latest seq the saver saw (None: the first revision)."""
+    """A save. `base_seq` is the latest seq the saver saw (None: the first revision).
+    `review_request_id` is the id of the review request every save opens for the revision
+    it makes (spec §6), written in the save's transaction."""
 
     id: UUID
     document_id: UUID
@@ -118,6 +128,7 @@ class NewRevision:
     content_hash: str
     declaration_version: int
     saved_by: str
+    review_request_id: UUID
 
 
 @dataclass(frozen=True)
@@ -228,6 +239,34 @@ class ThreadMessageRow:
 
 
 @dataclass(frozen=True)
+class NewReviewRequest:
+    """A review the agent owes on `revision_id` (spec §6): `reason` is 'save' (every save
+    requests one) or 'rejection' (the rejection of a blocking or major item, `thread_id`,
+    whose one response comes from this review)."""
+
+    id: UUID
+    document_id: UUID
+    revision_id: UUID
+    reason: str
+    thread_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class ReviewRequestRow:
+    """A review request; `completed_at`/`completed_by` (an `engine:` actor) are both None
+    while it is open."""
+
+    id: UUID
+    document_id: UUID
+    revision_id: UUID
+    reason: str
+    thread_id: UUID | None
+    requested_at: datetime
+    completed_at: datetime | None
+    completed_by: str | None
+
+
+@dataclass(frozen=True)
 class NewRatification:
     id: UUID
     document_id: UUID
@@ -314,7 +353,8 @@ class DocumentStore(Protocol):
         thread_reanchors: Sequence[ThreadReanchor] = (),
     ) -> RevisionRow:
         """Moves `thread_reanchors` (each with its note), then applies `thread_closes`,
-        with the revision. A thread settled meanwhile is not moved and gets no note. Raises `StaleBase` unless `revision.base_seq`
+        with the revision and the 'save' review request `revision.review_request_id`
+        names. A thread settled meanwhile is not moved and gets no note. Raises `StaleBase` unless `revision.base_seq`
         is the latest seq, `ProposalNotLive` when `saved_proposal_id` is not the live
         proposal, `ProposalPending` when it is None and a proposal is live (the DEC-0012
         lock, checked under the document lock so it is never raced),
@@ -336,9 +376,16 @@ class DocumentStore(Protocol):
     async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow: ...
 
     async def set_thread_state(
-        self, thread_id: UUID, state: str, reason: str | None, decided_on: UUID | None
+        self,
+        thread_id: UUID,
+        state: str,
+        reason: str | None,
+        decided_on: UUID | None,
+        review: NewReviewRequest | None = None,
     ) -> None:
-        """Raises `ThreadNotFound`."""
+        """Move one thread, and open `review` (a rejection's) in the same transaction.
+        Raises `ThreadNotFound`, and `ValueError` when a closed thread is closed again
+        (nothing is written then, `review` included)."""
         ...
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]: ...
@@ -357,7 +404,19 @@ class DocumentStore(Protocol):
         `LiveProposal` while the document has a live proposal, `StaleThreads` unless
         `items_snapshot` is `items_snapshot(threads)` as read inside the transaction --
         the rows are share-locked until commit, so the snapshot is exactly the threads
-        the ratification stands on -- and `DocumentNotFound`."""
+        the ratification stands on -- or while a review request of the document is
+        incomplete (re-checked under the document lock), and `DocumentNotFound`."""
         ...
 
     async def ratifications(self, document_id: UUID) -> list[RatificationRow]: ...
+
+    async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
+        """Every review request of the document, complete or not, oldest first."""
+        ...
+
+    async def complete_review(
+        self, document_id: UUID, request_id: UUID, completed_by: str
+    ) -> ReviewRequestRow:
+        """Record the request complete, once. Raises `ReviewRequestNotFound` (no such
+        request on that document) and `ReviewAlreadyComplete`."""
+        ...
