@@ -83,10 +83,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   later pieces. Hardened by the final reviews: a save names the proposal it saves
   (`ProposalPending`/`ProposalNotLive`, DEC-0012's lock); agents comment and raise
   items (`raise_items`) and threads record where they were raised; the normalizer is
-  linear-time, size-bounded and idempotent; door validation refuses control
-  characters and forged markers or headings; threads follow a delete-and-reinsert of
-  the same content; the items snapshot is verified inside the ratification
-  transaction; change lists never write system sections.
+  linear-time, size-bounded, idempotent and capped at 32 strip passes; door
+  validation refuses control characters, forged markers and lines that open
+  CommonMark structure (ATX or setext headings, fences, `- id:` item lines), reported
+  as `door-*` findings on submissions and saves; threads follow a delete-and-reinsert
+  of the same content to a block newly minted in their section, with an engine note
+  naming the move; the items snapshot is verified inside the ratification transaction,
+  and the independent-edit lock inside the save's; change lists never write system
+  sections; only a named human creates documents or rejects proposals; a comment and
+  its message land together.
 - **The document-model declaration, and everything generated from it**
   (FR-1.16, DEC-0008 step 2): `v1.yaml` in `meridian-core` declares the PRD and
   the FRD — sections, fields, id patterns, criterion shapes, review-item kinds,
