@@ -176,7 +176,7 @@ pieces.
 | `assumption` | the agent took this to be true; it wrote an entry in Constraints & Assumptions |
 | `confirmation` | an assumption the agent is less sure of and asks the operator to confirm |
 
-| Rating | Effect on ratification (v2, the current version) |
+| Rating | Effect on ratification (v2 and v3; v3 is current) |
 |---|---|
 | `blocking` | `refuse`: refused while the item is open |
 | `major` | `refuse`: refused while the item is open |

@@ -40,6 +40,14 @@ def test_instructions_of_the_latest_version_do_not_offer_a_majors_acknowledgemen
     assert "acknowledgement" in capsys.readouterr().out
 
 
+def test_every_shipped_declaration_version_resolves(capsys: pytest.CaptureFixture[str]) -> None:
+    for version in ("1", "2", "3"):
+        assert (
+            main(["docmodel", "show", "prd", "--template", "--declaration-version", version]) == 0
+        )
+        assert "# Product Requirements Document" in capsys.readouterr().out
+
+
 def test_unknown_type_is_exit_two(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["docmodel", "show", "memo", "--template"]) == 2
     out, err = capsys.readouterr()
