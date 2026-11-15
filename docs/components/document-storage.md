@@ -241,8 +241,10 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   loop and the operator see them like any other finding; elsewhere they are
   `ValueError`s:
   - a C0 control character other than tab and newline in any text it keeps —
-    content (`door-control`), title, briefs, comments, replies, reasons,
-    review-item notes (NUL otherwise surfaces as a raw driver error);
+    content and the notes of the review items a submission or `raise_items`
+    carries (`door-control`, at the item's section and anchor, field
+    `note`), title, briefs, comments, replies, reasons (NUL otherwise
+    surfaces as a raw driver error);
   - in text that renders into the markdown, the frozen outbox payload
     included (`door-forgery`): `<!-- mdid:` anywhere, or a line that opens
     CommonMark structure — an ATX heading (`#` to `######` then a space, a

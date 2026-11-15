@@ -657,6 +657,15 @@ async def test_raise_items_refuses_what_a_submission_would(
         await service.raise_items(doc_id, [review_item(kind="hunch")], AGENT)
     with pytest.raises(ChecksFailed):
         await service.raise_items(doc_id, [review_item(item="GOAL-ACME-404")], AGENT)
+    with pytest.raises(ChecksFailed) as caught:  # an agent's CRLF: something to repair
+        await service.raise_items(doc_id, [review_item(note="Which\r\nweek?")], AGENT)
+    [finding] = caught.value.findings
+    assert (finding.code, finding.section, finding.item, finding.field) == (
+        "door-control",
+        "goals",
+        "GOAL-ACME-001",
+        "note",
+    )
     assert await meridian_store.open_threads(doc_id) == []
 
 

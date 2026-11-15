@@ -572,14 +572,12 @@ class AuthoringService:
         revision: anchors resolve against that content (spec §5's translation at the
         door), the items are checked like a submission's (kinds, ratings, anchors, forced
         ratings), and each thread records where it was raised. Threads and their first
-        messages land in one transaction. Raises `ValueError` (no items, no content yet, a
-        control character in a note),
-        `ChecksFailed` (nothing stored), `DocumentNotFound`.
+        messages land in one transaction. Raises `ValueError` (no items, no content yet),
+        `ChecksFailed` (nothing stored; a control character in a note is a `door-control`
+        finding), `DocumentNotFound`.
         """
         if not review_items:
             raise ValueError("no review items to raise")
-        for item in review_items:
-            _require_plain(item.note, "a review item's note")
         await self._document(document_id)
         live = await self._store.live_proposal(document_id)
         latest = await self._store.latest_revision(document_id)
@@ -590,7 +588,7 @@ class AuthoringService:
         view = content.as_document_content().model_copy(
             update={"review_items": tuple(review_items)}
         )
-        findings = check_document(self._declaration, view)
+        findings = _note_findings(review_items) + check_document(self._declaration, view)
         if findings:
             raise ChecksFailed(findings)
         threads, messages = [], []
@@ -692,11 +690,11 @@ class AuthoringService:
         live: ProposalRow | None = None,
     ) -> ProposalRow:
         """Check, translate the items to threads, then store; refuses before storing."""
-        for item in items:
-            _require_plain(item.note, "a review item's note")
         view = content.as_document_content().model_copy(update={"review_items": tuple(items)})
-        findings = _door_findings(content, self._declaration.normalization) + check_document(
-            self._declaration, view
+        findings = (
+            _door_findings(content, self._declaration.normalization)
+            + _note_findings(items)
+            + check_document(self._declaration, view)
         )
         if findings:
             raise ChecksFailed(findings)
@@ -849,6 +847,22 @@ def _door_problem(texts: Iterable[str], *, owns_first_line: bool) -> tuple[str, 
         if (forged := _forgery(text, owns_first_line=owns_first_line)) is not None:
             return "door-forgery", forged
     return None
+
+
+def _note_findings(items: Iterable[ReviewItem]) -> list[DocFinding]:
+    """The door's control-character rule on each review item's note, located at the item's
+    anchor, so the agent that wrote it (a CRLF, say) has a finding to repair."""
+    return [
+        DocFinding(
+            code="door-control",
+            section=item.section,
+            item=item.item,
+            field="note",
+            message="a review item's note contains a control character (only tab and newline)",
+        )
+        for item in items
+        if _CONTROL.search(item.note)
+    ]
 
 
 def _door_findings(content: StoredContent, rules: Normalization) -> list[DocFinding]:

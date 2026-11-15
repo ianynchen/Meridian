@@ -20,6 +20,7 @@ from meridian.application.ports import (
     ThreadNotFound,
 )
 from meridian.domain.authoring import DeleteBlock, InsertAfter, ReplaceBlock, StoredContent
+from meridian.domain.docmodel import ReviewItem
 
 AGENT = Actor("agent", "prd-assistant")
 
@@ -503,6 +504,36 @@ async def test_structure_on_a_field_value_s_first_line_is_not_a_forgery(
     await service.submit_changes(doc_id, [ReplaceBlock(block_id=goal, fields=fields)], [], AGENT)
 
 
+@pytest.mark.parametrize("note", ["Weekly\x1b.", "Which\r\nweek?"])
+async def test_a_control_character_in_a_review_item_note_is_a_finding(
+    service: AuthoringService, meridian_store: MeridianStore, note: str
+):
+    """The agent wrote the note, so its repair loop gets a located finding, not a bare
+    `ValueError`; on a draft and on a change list alike."""
+    doc_id = await new_prd(service)
+    item = {"kind": "assumption", "rating": "advisory", "section": "goals", "item": None,
+            "note": note}  # fmt: skip
+    with pytest.raises(ChecksFailed) as caught:
+        await service.submit_draft(doc_id, payload(review_items=[item]), AGENT)
+    assert [(f.code, f.section, f.item, f.field) for f in caught.value.findings] == [
+        ("door-control", "goals", None, "note")
+    ]
+    first = await service.submit_draft(doc_id, payload(), AGENT)
+    goal = stored(first.content).structured["goals"][0]["block_id"]
+    assert isinstance(goal, str)
+    fields = {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0"}
+    with pytest.raises(ChecksFailed) as caught:
+        await service.submit_changes(
+            doc_id, [ReplaceBlock(block_id=goal, fields=fields)],
+            [ReviewItem.model_validate({**item, "item": "GOAL-ACME-001"})], AGENT,
+        )  # fmt: skip
+    assert [(f.code, f.section, f.item, f.field) for f in caught.value.findings] == [
+        ("door-control", "goals", "GOAL-ACME-001", "note")
+    ]
+    live = await meridian_store.live_proposal(doc_id)
+    assert live is not None and live.id == first.id
+
+
 async def test_typed_text_with_a_control_character_is_refused_at_the_door(
     service: AuthoringService, meridian_store: MeridianStore
 ):
@@ -517,9 +548,5 @@ async def test_typed_text_with_a_control_character_is_refused_at_the_door(
         await service.reply(thread.id, "Me\x00.", AGENT)
     with pytest.raises(ValueError, match="control"):
         await service.reject_proposal(doc_id, "No\x00.", operator())
-    note = {"kind": "assumption", "rating": "advisory", "section": "goals", "item": None,
-            "note": "Weekly\x1b."}  # fmt: skip
-    with pytest.raises(ValueError, match="control"):
-        await service.submit_draft(doc_id, payload(review_items=[note]), AGENT)
     live = await meridian_store.live_proposal(doc_id)
     assert live is not None and live.id == first.id
