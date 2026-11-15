@@ -21,8 +21,8 @@ build/
 # JS
 node_modules/
 packages/meridian-ui/dist/
-packages/meridian-web/.next/
-packages/meridian-web/next-env.d.ts
+apps/meridian-web/.next/
+apps/meridian-web/next-env.d.ts
 *.tsbuildinfo
 coverage/
 .vite/
