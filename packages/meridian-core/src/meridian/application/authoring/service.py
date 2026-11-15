@@ -824,7 +824,7 @@ class AuthoringService:
         kept: set[str] = set()
         if latest is not None:
             kept |= StoredContent.model_validate(latest.content).block_ids()
-        live_content = StoredContent.model_validate(live.content)
+        live_content = self._current(StoredContent.model_validate(live.content), latest)
         moved: dict[str, str] = {}
         if successor is not None:
             kept |= successor.block_ids()

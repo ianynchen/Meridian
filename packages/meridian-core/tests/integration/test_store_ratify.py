@@ -299,6 +299,43 @@ async def test_a_comment_follows_a_struck_v2_block_reinserted_under_v3(
     assert thread.block_id == reinserted.block_id != block
 
 
+async def test_a_thread_follows_a_struck_v2_proposal_block_reinserted_under_v3(
+    meridian_store: MeridianStore,
+):
+    """A live proposal from before v3 holds a struck block no revision has; the v3
+    proposal that supersedes it deletes and reinserts that block unchanged. Its thread
+    moves to the reinserted block, not withdrawn: both sides compare under v3's rules."""
+    v2 = AuthoringService(meridian_store, load_declaration(2))
+    doc_id = await revision_one(v2)
+    live = await v2.submit_changes(
+        doc_id, [InsertAfter(section_id="business-problem", markdown=STRUCK)], [], AGENT
+    )
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None
+    kept = StoredContent.model_validate(latest.content).block_ids()
+    [block] = [
+        b.block_id
+        for b in StoredContent.model_validate(live.content).narrative["business-problem"]
+        if b.block_id not in kept
+    ]
+    assert block is not None
+    comment = await v2.comment(doc_id, block, "Still needed?", operator())
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    successor = await v3.submit_changes(
+        doc_id,
+        [DeleteBlock(block_id=block), InsertAfter(section_id="business-problem", markdown=STRUCK)],
+        [],
+        AGENT,
+    )
+    [reinserted] = [
+        b.block_id
+        for b in StoredContent.model_validate(successor.content).narrative["business-problem"]
+        if b.block_id not in kept
+    ]
+    [thread] = [t for t in await meridian_store.open_threads(doc_id) if t.id == comment.id]
+    assert thread.block_id == reinserted != block
+
+
 async def test_the_gate_reads_each_rating_effect_from_the_revisions_declaration(
     service: AuthoringService, monkeypatch: pytest.MonkeyPatch
 ):

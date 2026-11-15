@@ -95,8 +95,9 @@ revision is never re-normalized. A draft moves to the latest declaration at
 its next save, so when the latest revision was saved under another version
 (or there is none yet), the save re-derives every narrative block's text from
 its markdown under the new rules before checks, the diff, carry-forward and
-the hash; block ids and markdown are kept, and structured fields are
-normalized wherever they are read. A diff between two revisions reads each
+the hash, and a superseding proposal's carry-forward re-derives the live
+proposal's text the same way; block ids and markdown are kept, and structured
+fields are normalized wherever they are read. A diff between two revisions reads each
 under its own declaration's rules.
 
 **Identity reads the normalized layer.** The `content_hash` is computed over
