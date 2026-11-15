@@ -365,15 +365,14 @@ class AuthoringService:
         document_id: UUID,
         *,
         revision_seq: int,
-        acknowledge_majors: bool,
         actor: Actor,
         parent_ratification_id: UUID | None = None,
     ) -> RatificationRow:
         """Ratify the latest revision (spec §6; human-only).
 
         The gate, in order: no live proposal; `revision_seq` is the latest revision; no open
-        blocking item (deferred ones are out); open majors need `acknowledge_majors`, which
-        is recorded once for all of them -- they stay open (FR-1.6). The row snapshots every
+        blocking or major item -- either leaves the gate only by being closed (deferred
+        included); advisory items have no effect (FR-1.6). The row snapshots every
         thread (open and closed) and attests the stored hash by recomputing it. The outbox
         payload is written in the same transaction by the store, which re-checks the
         proposal, the revision and the snapshot (the one read the gate was judged on)
@@ -396,12 +395,14 @@ class AuthoringService:
         # One read feeds the gate and the snapshot; the store verifies it in its transaction.
         threads = await self._store.threads(document_id)
         open_items = [t for t in threads if t.state == "open"]
-        blocking = [t for t in open_items if t.severity == "blocking"]
-        if blocking:
-            raise RatificationRefused(f"open blocking items: {_describe(blocking)}")
-        majors = [t for t in open_items if t.severity == "major"]
-        if majors and not acknowledge_majors:
-            raise RatificationRefused(f"open major items need acknowledgement: {_describe(majors)}")
+        gating = [t for t in open_items if t.severity in ("blocking", "major")]
+        if gating:
+            counts = " and ".join(
+                f"{n} {severity} item{'s' if n > 1 else ''}"
+                for severity in ("blocking", "major")
+                if (n := sum(t.severity == severity for t in gating))
+            )
+            raise RatificationRefused(f"{counts} open: {_describe(gating)}")
         # A stored revision is always read with the rules it was written under (piece 2 §3):
         # the attestation and the payload use the revision's declaration, not the current one.
         decl = load_declaration(latest.declaration_version)
@@ -430,8 +431,6 @@ class AuthoringService:
                     ratified_by=actor.as_str(),
                     ratified_at=now,
                     items_snapshot=items_snapshot(threads),
-                    majors_acknowledged_by=actor.as_str() if majors else None,
-                    majors_acknowledged_at=now if majors else None,
                     parent_ratification_id=parent_ratification_id,
                 ),
                 outbox,

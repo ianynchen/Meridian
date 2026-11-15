@@ -146,8 +146,10 @@ them and does not reopen them. The surface itself is ruled by
 1. **A new PRD starts from a title and two boxes**: the problem users face
    today, then what we want to do to solve it.
 2. **Plain text inputs only**: brief, comment, reason. No editor (DEC-0011).
-3. **Ratifying with open major items** shows the list and asks for one
-   acknowledgement of all of them.
+3. ~~**Ratifying with open major items** shows the list and asks for one
+   acknowledgement of all of them.~~ **Superseded** (owner ruling,
+   2026-11-15): an open major item gates like a blocking one and leaves the
+   gate only by being closed ([document-storage.md](document-storage.md) §5).
 
 ## Decisions for piece 6 — the FRD assistant
 

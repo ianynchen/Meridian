@@ -57,7 +57,7 @@ _THREAD = (
 )
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
-    " majors_acknowledged_by, majors_acknowledged_at, parent_ratification_id"
+    " parent_ratification_id"
 )
 
 
@@ -490,9 +490,8 @@ class MeridianStore:
             cur = await conn.execute(
                 self._q(
                     "INSERT INTO {s}.ratification (id, document_id, revision_id, content_hash,"
-                    " ratified_by, ratified_at, items_snapshot, majors_acknowledged_by,"
-                    " majors_acknowledged_at, parent_ratification_id)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                    " ratified_by, ratified_at, items_snapshot, parent_ratification_id)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
                     f" RETURNING {_RATIFICATION}"
                 ),
                 (
@@ -503,8 +502,6 @@ class MeridianStore:
                     ratification.ratified_by,
                     ratification.ratified_at,
                     Jsonb(ratification.items_snapshot),
-                    ratification.majors_acknowledged_by,
-                    ratification.majors_acknowledged_at,
                     ratification.parent_ratification_id,
                 ),
             )

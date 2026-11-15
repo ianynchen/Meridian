@@ -284,8 +284,6 @@ CREATE TABLE ratification (
     ratified_by             text NOT NULL CHECK (ratified_by LIKE 'human:_%'),  -- P-5
     ratified_at             timestamptz NOT NULL DEFAULT now(),
     items_snapshot          jsonb NOT NULL,  -- the review items as they stood
-    majors_acknowledged_by  text CHECK (majors_acknowledged_by LIKE 'human:_%'),  -- when majors were acknowledged
-    majors_acknowledged_at  timestamptz,
     parent_ratification_id  uuid REFERENCES ratification(id)
 );
 

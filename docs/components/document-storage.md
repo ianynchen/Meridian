@@ -15,7 +15,7 @@ and consumes piece 2's declaration and checks
 Done looks like: with no UI and no agent, a test (or the CLI-less application
 layer) can create a PRD from a two-box brief, ingest an agent draft as a
 proposal, iterate proposals, save revisions (agent-authored, human-edited or
-mixed), decide review items, acknowledge majors and ratify — producing an
+mixed), decide review items and ratify — producing an
 outbox event with the frozen normalized rendering — all against the `meridian`
 schema, with FR-1.15 holding throughout: nothing unchecked is ever persisted
 as content.
@@ -176,9 +176,8 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   "the document is ratified" means "the latest ratification's revision is the
   latest revision" — the gate, not a unique constraint, decides when
   ratifying is legal. Columns beyond §4's: `items_snapshot jsonb NOT NULL`
-  (which items were open, acknowledged, rejected or edited — banked decision
-  6), `majors_acknowledged_by/at` (one acknowledgement covering all open
-  majors) and `parent_ratification_id uuid NULL REFERENCES ratification(id)`
+  (every thread and its state — open, rejected, edited and the rest — banked
+  decision 6) and `parent_ratification_id uuid NULL REFERENCES ratification(id)`
   (§6: a child pins the exact parent ratification event it was built
   against).
 - `outbox`: as §4; the payload is §6's frozen rendering.
@@ -359,8 +358,11 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   and the agent reviews it as new text: it raises an item on a block unless
   that block already carries an item it would repeat, settled or open
   (piece-4 decision 12 owns that review).
-- Ratification refuses while a `blocking` item is open; one acknowledgement
-  covers all open `major` items and is stored on the ratification row;
+- Ratification refuses while a `blocking` **or `major`** item is open (owner
+  ruling, 2026-11-15): either leaves the gate only by being closed — `edited`
+  (the operator revised its block), `answered` or `accepted`, `rejected`,
+  `deferred` (issue 5's recorded lowering) or `withdrawn` (its block is gone,
+  above). There is no acknowledgement that lets an open major through.
   `advisory` has no effect (FR-1.6).
 
 ## 6. Lifecycle, ratification and the outbox
@@ -392,7 +394,7 @@ Ratify (FR-1.7, human only, P-5): **refused while a proposal is live** —
 pending things are decided before permanent acts, the same discipline as the
 edit lock (review issue 4). The gate therefore only ever counts items
 anchored to content the document actually contains. Then: verify the gate
-(no open blocking items, majors acknowledged, and the caller names the
+(no open blocking or major items, and the caller names the
 revision it reviewed — the
 concurrency check is by revision id, since the content hash is deliberately
 non-unique across emphasis-only revisions; the hash is the attestation record,
@@ -424,7 +426,7 @@ survives into the graph. Byte-stable because the payload is immutable;
 ## 7. Services (the acts)
 
 In `meridian.application.authoring`, each taking an `Actor` from the one
-identity site; `save` and `acknowledge_and_ratify` require a human actor —
+identity site; `save` and `ratify` require a human actor —
 agents propose, comment and raise items, and nothing else:
 
 | Service | Act |
@@ -435,7 +437,7 @@ agents propose, comment and raise items, and nothing else:
 | `save` | the named live proposal + optional operator block-edits, or pure operator edits (no proposal live) → revision `seq+1`; names its base revision and refuses a mismatch (same shape as ratify's token); a save whose checks fail is refused with the findings shown to whoever saved — the operator sees them exactly as the agent's repair loop does |
 | `comment` / `raise_items` | threads anchored to any block — a content block, a section header, or the document header. A comment is a standalone act: it summons nothing, and the agent reads open comments only when the operator later invokes revise or review |
 | `accept_item` / `reject_item` / `defer_item` | reject and defer take the typed reason; `edited`/`answered`/`addressed` closes happen inside `save` |
-| `acknowledge_and_ratify` | the §6 gate, snapshot, outbox |
+| `ratify(document_id, *, revision_seq, actor, parent_ratification_id=None)` | the §6 gate, snapshot, outbox |
 | reads | current revision, revision by seq, diff between revisions/proposal (change list + computed), open items, `render_markdown` |
 
 ## 8. Out of scope

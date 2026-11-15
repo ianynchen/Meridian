@@ -236,8 +236,6 @@ class NewRatification:
     ratified_by: str
     ratified_at: datetime
     items_snapshot: Json
-    majors_acknowledged_by: str | None = None
-    majors_acknowledged_at: datetime | None = None
     parent_ratification_id: UUID | None = None
 
 
@@ -250,8 +248,6 @@ class RatificationRow:
     ratified_by: str
     ratified_at: datetime
     items_snapshot: Json
-    majors_acknowledged_by: str | None
-    majors_acknowledged_at: datetime | None
     parent_ratification_id: UUID | None
 
 

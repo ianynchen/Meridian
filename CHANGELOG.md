@@ -93,7 +93,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   with an engine note naming the move; the items snapshot is verified inside the
   ratification transaction, and the independent-edit lock inside the save's; change
   lists never write system sections; only a named human creates documents or rejects
-  proposals; a comment and its message land together.
+  proposals; a comment and its message land together. The ratification gate follows
+  the owner's rulings (2026-11-15): an open major item refuses ratification like a
+  blocking one until it is closed, and the one-acknowledgement shortcut is gone
+  (`ratify` has no `acknowledge_majors`; the ratification row no
+  `majors_acknowledged_by/at`; FR-1.6 restated).
 - **The document-model declaration, and everything generated from it**
   (FR-1.16, DEC-0008 step 2): `v1.yaml` in `meridian-core` declares the PRD and
   the FRD — sections, fields, id patterns, criterion shapes, review-item kinds,

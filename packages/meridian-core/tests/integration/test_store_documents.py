@@ -328,18 +328,12 @@ async def test_identity_columns_need_a_kind_and_a_non_empty_id(
         await write(meridian_store, doc)
 
 
-async def test_an_empty_human_identity_cannot_ratify_or_acknowledge(
-    meridian_store: MeridianStore,
-) -> None:
+async def test_an_empty_human_identity_cannot_ratify(meridian_store: MeridianStore) -> None:
     doc = (await meridian_store.create_document(prd())).id
     r = await meridian_store.save_revision(rev(doc, None), None, [])
-    now = datetime.now(UTC)
-    for ratification in (
-        NewRatification(uuid4(), doc, r.id, "h", "human:", now, []),
-        NewRatification(uuid4(), doc, r.id, "h", HUMAN, now, [], "agent:x", now),
-    ):
-        with pytest.raises(psycopg.errors.CheckViolation):
-            await meridian_store.record_ratification(ratification, {})
+    ratification = NewRatification(uuid4(), doc, r.id, "h", "human:", datetime.now(UTC), [])
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await meridian_store.record_ratification(ratification, {})
 
 
 async def test_a_message_author_needs_an_identity(meridian_store: MeridianStore) -> None:

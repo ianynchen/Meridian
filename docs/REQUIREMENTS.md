@@ -124,9 +124,11 @@ every transition that matters.
   non-open state carries a reason, typed for rejections and deferrals,
   auto-recorded otherwise), and gate the
   stream transition they were raised against **by severity**: an open
-  **blocking** finding MUST refuse the transition; open **major** findings MUST
-  be acknowledged, once for all of them, before it proceeds; an **advisory**
-  finding has no effect. The agent that raises a finding chooses its severity;
+  **blocking** or **major** finding MUST refuse the transition, and leaves the
+  gate only by being closed — accepted, answered, edited, rejected, deferred or
+  withdrawn (restated 2026-11-15, owner ruling: there is no acknowledgement
+  that lets an open major finding through); an **advisory** finding has no
+  effect. The agent that raises a finding chooses its severity;
   a human may raise it freely, and may lower a blocking one only with a
   recorded reason. The items a
   drafting agent raises about its own draft — a recommendation, a question, an

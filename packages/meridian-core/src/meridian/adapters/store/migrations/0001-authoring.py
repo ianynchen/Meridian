@@ -5,7 +5,7 @@ schema (search_path), so one file serves 'meridian' in production and a scratch 
 tests. There is no `document.state` and no `block_index`: both are derived.
 
 Identity columns hold an `Actor.as_str()` with a non-empty id: `human:_%` where only a
-human may act (saves, ratifications, acknowledgements), any actor kind elsewhere.
+human may act (saves, ratifications), any actor kind elsewhere.
 """
 
 from yoyo import step
@@ -142,8 +142,6 @@ steps = [
             ratified_by             text NOT NULL CHECK (ratified_by LIKE 'human:_%'),
             ratified_at             timestamptz NOT NULL DEFAULT now(),
             items_snapshot          jsonb NOT NULL,
-            majors_acknowledged_by  text CHECK (majors_acknowledged_by LIKE 'human:_%'),
-            majors_acknowledged_at  timestamptz,
             parent_ratification_id  uuid REFERENCES ratification(id)
         );
         CREATE INDEX ratification_document_idx ON ratification (document_id, seq);
