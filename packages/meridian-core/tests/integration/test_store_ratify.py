@@ -13,7 +13,7 @@ from psycopg import sql
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, BlockEdit
 from meridian.application.authoring.render import render_markdown
-from meridian.application.authoring.service import RatificationRefused
+from meridian.application.authoring.service import ChecksFailed, RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ports import (
@@ -21,7 +21,16 @@ from meridian.application.ports import (
     ReviewAlreadyComplete,
     ReviewRequestNotFound,
 )
-from meridian.domain.authoring import ReplaceBlock, StoredContent, canonical_form
+from meridian.domain.authoring import (
+    DeleteBlock,
+    InsertAfter,
+    MarkersTooDeep,
+    ReplaceBlock,
+    StoredContent,
+    canonical_form,
+    content_hash,
+    renormalized,
+)
 from meridian.domain.docmodel import ReviewItem
 
 AGENT = Actor("agent", "prd-assistant")
@@ -190,6 +199,223 @@ async def test_an_open_major_refuses_under_either_declaration_and_advisory_never
     }  # fmt: skip
 
 
+@pytest.mark.parametrize(("version", "struck_is_a_change"), [(2, False), (3, True)])
+async def test_striking_a_block_out_changes_the_hash_only_under_v3(
+    meridian_store: MeridianStore, version: int, struck_is_a_change: bool
+):
+    """Owner ruling (2026-11-15): from v3 a struck-out requirement is a change. A v2
+    revision keeps v2's rules, and its ratification attests the hash under them."""
+    service = AuthoringService(meridian_store, load_declaration(version))
+    doc_id = await revision_one(service)
+    block = await first_block(service, doc_id)
+    for seq, markdown in ((1, "MUST encrypt at rest."), (2, "~~MUST encrypt at rest.~~")):
+        await service.save(
+            doc_id, base_seq=seq, proposal_id=None,
+            edits=[BlockEdit(block_id=block, markdown=markdown)], actor=operator(),
+        )  # fmt: skip
+    plain, struck = [await meridian_store.revision(doc_id, seq) for seq in (2, 3)]
+    assert plain is not None and struck is not None
+    assert (plain.declaration_version, struck.declaration_version) == (version, version)
+    assert (plain.content_hash != struck.content_hash) is struck_is_a_change
+    await reviewed(service, doc_id)
+    row = await service.ratify(doc_id, revision_seq=3, actor=operator())
+    assert row.content_hash == struck.content_hash
+
+
+STRUCK, PLAIN = "~~MUST encrypt at rest.~~", "MUST encrypt at rest."
+
+
+async def struck_v2_draft(meridian_store: MeridianStore) -> tuple[UUID, str]:
+    """A draft saved under v2 whose business-problem block is struck out (revision 2)."""
+    v2 = AuthoringService(meridian_store, load_declaration(2))
+    doc_id = await revision_one(v2)
+    block = await first_block(v2, doc_id)
+    await v2.save(
+        doc_id, base_seq=1, proposal_id=None,
+        edits=[BlockEdit(block_id=block, markdown=STRUCK)], actor=operator(),
+    )  # fmt: skip
+    await reviewed(v2, doc_id)
+    return doc_id, block
+
+
+@pytest.mark.parametrize("via_proposal", [False, True])
+async def test_a_save_under_v3_re_derives_a_v2_drafts_text(
+    meridian_store: MeridianStore, via_proposal: bool
+):
+    """A draft moves to the latest declaration at its next save (piece-2 §3): an untouched
+    block's frozen v2 text is re-derived from its markdown, so the struck block is struck
+    in the v3 revision and its hash is not the plain text's."""
+    doc_id, block = await struck_v2_draft(meridian_store)
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None
+    other = StoredContent.model_validate(latest.content).narrative["product-description"][0]
+    assert other.block_id is not None
+    edit = "A tracker for every order."
+    if via_proposal:
+        proposal = await v3.submit_changes(
+            doc_id, [ReplaceBlock(block_id=other.block_id, markdown=edit)], [], AGENT
+        )
+        await v3.save(doc_id, base_seq=2, proposal_id=proposal.id, actor=operator())
+    else:
+        await v3.save(
+            doc_id, base_seq=2, proposal_id=None,
+            edits=[BlockEdit(block_id=other.block_id, markdown=edit)], actor=operator(),
+        )  # fmt: skip
+    rev = await meridian_store.revision(doc_id, 3)
+    assert rev is not None and rev.declaration_version == 3
+    saved = StoredContent.model_validate(rev.content)
+    [struck] = saved.narrative["business-problem"]
+    assert (struck.block_id, struck.markdown, struck.text) == (block, STRUCK, STRUCK)
+    unstruck = struck.model_copy(update={"markdown": PLAIN, "text": PLAIN})
+    plain = saved.model_copy(
+        update={"narrative": {**saved.narrative, "business-problem": (unstruck,)}}
+    )
+    rules = load_declaration(3).normalization
+    assert rev.content_hash == content_hash(saved, rules) != content_hash(plain, rules)
+    await reviewed(v3, doc_id)
+    assert (await v3.ratify(doc_id, revision_seq=3, actor=operator())).content_hash == (
+        rev.content_hash
+    )
+
+
+async def test_a_comment_follows_a_struck_v2_block_reinserted_under_v3(
+    meridian_store: MeridianStore,
+):
+    """Carry-forward compares the v2 revision's blocks under v3's rules too: a struck
+    block deleted and reinserted unchanged is a move, not a deletion."""
+    doc_id, block = await struck_v2_draft(meridian_store)
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    comment = await v3.comment(doc_id, block, "Still needed?", operator())
+    proposal = await v3.submit_changes(
+        doc_id,
+        [DeleteBlock(block_id=block), InsertAfter(section_id="business-problem", markdown=STRUCK)],
+        [],
+        AGENT,
+    )
+    await v3.save(doc_id, base_seq=2, proposal_id=proposal.id, actor=operator())
+    [thread] = [t for t in await meridian_store.open_threads(doc_id) if t.id == comment.id]
+    rev = await meridian_store.revision(doc_id, 3)
+    assert rev is not None
+    [reinserted] = StoredContent.model_validate(rev.content).narrative["business-problem"]
+    assert thread.block_id == reinserted.block_id != block
+
+
+async def test_a_thread_follows_a_struck_v2_proposal_block_reinserted_under_v3(
+    meridian_store: MeridianStore,
+):
+    """A live proposal from before v3 holds a struck block no revision has; the v3
+    proposal that supersedes it deletes and reinserts that block unchanged. Its thread
+    moves to the reinserted block, not withdrawn: both sides compare under v3's rules."""
+    v2 = AuthoringService(meridian_store, load_declaration(2))
+    doc_id = await revision_one(v2)
+    live = await v2.submit_changes(
+        doc_id, [InsertAfter(section_id="business-problem", markdown=STRUCK)], [], AGENT
+    )
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None
+    kept = StoredContent.model_validate(latest.content).block_ids()
+    [block] = [
+        b.block_id
+        for b in StoredContent.model_validate(live.content).narrative["business-problem"]
+        if b.block_id not in kept
+    ]
+    assert block is not None
+    comment = await v2.comment(doc_id, block, "Still needed?", operator())
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    successor = await v3.submit_changes(
+        doc_id,
+        [DeleteBlock(block_id=block), InsertAfter(section_id="business-problem", markdown=STRUCK)],
+        [],
+        AGENT,
+    )
+    [reinserted] = [
+        b.block_id
+        for b in StoredContent.model_validate(successor.content).narrative["business-problem"]
+        if b.block_id not in kept
+    ]
+    [thread] = [t for t in await meridian_store.open_threads(doc_id) if t.id == comment.id]
+    assert thread.block_id == reinserted != block
+
+
+async def test_the_proposal_diff_shows_what_its_save_will_freeze(
+    meridian_store: MeridianStore,
+):
+    """A v2 revision with a struck block and a struck field; a v3 proposal edits another
+    block. The proposal's diff names the struck block and field as changed, because the
+    save re-derives them under v3; the revision diff after the save, which reads the v2
+    revision under v2's rules, says the same, and the hash moves with them."""
+    doc_id, block = await struck_v2_draft(meridian_store)
+    v2 = AuthoringService(meridian_store, load_declaration(2))
+    rev2 = await meridian_store.latest_revision(doc_id)
+    assert rev2 is not None
+    content = StoredContent.model_validate(rev2.content)
+    goal = str(content.structured["goals"][0]["block_id"])
+    fields = {"outcome": "~~No lost orders~~", "success_metric": "0 per week"}
+    await v2.save(
+        doc_id, base_seq=2, proposal_id=None,
+        edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator(),
+    )  # fmt: skip
+    other = content.narrative["product-description"][0].block_id
+    assert other is not None
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    proposal = await v3.submit_changes(
+        doc_id, [ReplaceBlock(block_id=other, markdown="A tracker for every order.")], [], AGENT
+    )
+    expected = {(block, "text_changed"), (goal, "text_changed"), (other, "text_changed")}
+    assert {(c.block_id, c.kind) for c in await v3.diff_view(doc_id)} == expected
+    await v3.save(doc_id, base_seq=3, proposal_id=proposal.id, actor=operator())
+    assert {(c.block_id, c.kind) for c in await v3.diff_view(doc_id, against_seq=3)} == expected
+    rev3, rev4 = [await meridian_store.revision(doc_id, seq) for seq in (3, 4)]
+    assert rev3 is not None and rev4 is not None
+    assert rev3.content_hash != rev4.content_hash
+
+
+def refusing_on_call(n: int) -> Any:
+    """`renormalized`, refusing on its `n`th call as the normalizer refuses too deep a
+    nesting: no real declaration change can provoke it, since v3 strips less than v2."""
+    calls = 0
+
+    def fake(content: StoredContent, rules: Any) -> StoredContent:
+        nonlocal calls
+        calls += 1
+        if calls == n:
+            raise MarkersTooDeep("37 nested marker runs")
+        return renormalized(content, rules)
+
+    return fake
+
+
+async def test_re_deriving_at_carry_forward_reports_nesting_as_a_finding(
+    meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    """Re-deriving the latest revision for carry-forward is guarded like the base is."""
+    doc_id, block = await struck_v2_draft(meridian_store)
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    monkeypatch.setattr("meridian.application.authoring.service.renormalized", refusing_on_call(2))
+    with pytest.raises(ChecksFailed, match="door-nesting"):
+        await v3.save(
+            doc_id, base_seq=2, proposal_id=None,
+            edits=[BlockEdit(block_id=block, markdown="Orders vanish.")], actor=operator(),
+        )  # fmt: skip
+
+
+async def test_re_deriving_a_superseded_proposal_reports_nesting_as_a_finding(
+    meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    v2 = AuthoringService(meridian_store, load_declaration(2))
+    doc_id = await revision_one(v2)
+    await v2.submit_changes(
+        doc_id, [InsertAfter(section_id="business-problem", markdown=STRUCK)], [], AGENT
+    )
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    monkeypatch.setattr("meridian.application.authoring.service.renormalized", refusing_on_call(1))
+    with pytest.raises(ChecksFailed, match="door-nesting"):
+        await v3.submit_changes(
+            doc_id, [InsertAfter(section_id="business-problem", markdown=PLAIN)], [], AGENT
+        )
+
+
 async def test_the_gate_reads_each_rating_effect_from_the_revisions_declaration(
     service: AuthoringService, monkeypatch: pytest.MonkeyPatch
 ):
@@ -344,6 +570,26 @@ async def test_diff_view_proposal_vs_latest_and_revision_vs_revision(service: Au
         await service.diff_view(doc_id)  # nothing live and no revision named
     with pytest.raises(ValueError, match="revision 9"):
         await service.diff_view(doc_id, against_seq=9)
+
+
+async def test_diff_view_reads_each_revision_under_its_own_declaration(
+    meridian_store: MeridianStore,
+):
+    """Two v2 revisions differing only by strikethrough in a field have no change under
+    v2, and a v3 service must not report one."""
+    v2 = AuthoringService(meridian_store, load_declaration(2))
+    doc_id = await revision_one(v2)
+    rev = await meridian_store.latest_revision(doc_id)
+    assert rev is not None
+    goal = StoredContent.model_validate(rev.content).structured["goals"][0]
+    fields = {"outcome": "~~No lost orders~~", "success_metric": "0 per week"}
+    await v2.save(
+        doc_id, base_seq=1, proposal_id=None,
+        edits=[BlockEdit(block_id=str(goal["block_id"]), fields=fields)], actor=operator(),
+    )  # fmt: skip
+    v3 = AuthoringService(meridian_store, load_declaration(3))
+    assert await v2.diff_view(doc_id, against_seq=1) == ()
+    assert await v3.diff_view(doc_id, against_seq=1) == ()
 
 
 async def test_a_tampered_revision_hash_is_refused(

@@ -59,8 +59,10 @@ them and does not reopen them. The surface itself is ruled by
     for an editor-state column or side table on `revision` — both NULL and
     unread in the MVP, so adopting BlockNote later needs no table rewrite.
 13. **Two-layer blocks** (2026-11-15): each narrative block stores authored
-    markdown and a normalized text frozen at save (emphasis, bold and
-    strikethrough stripped; links and inline code are content). The content
+    markdown and a normalized text frozen at save (emphasis and bold
+    stripped; links, inline code and, from declaration v3, strikethrough are
+    content — to remove text, delete the block; do not strike it out
+    (2026-11-15)). The content
     hash, carry-forward comparisons, the Binnacle payload and embeddings read
     the normalized layer; no whole-document markdown is stored (FR-1.8
     restated). The rule set is declared, not coded: the declaration's

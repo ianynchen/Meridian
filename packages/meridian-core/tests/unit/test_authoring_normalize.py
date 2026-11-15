@@ -60,7 +60,7 @@ def test_no_rules_only_collapses_whitespace() -> None:
 
 
 def test_v1_declares_the_rules() -> None:
-    assert load_declaration().normalization.strip == ("emphasis", "strong", "strikethrough")
+    assert load_declaration(1).normalization.strip == ("emphasis", "strong", "strikethrough")
 
 
 def test_unknown_rule_is_a_declaration_error() -> None:

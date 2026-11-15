@@ -76,9 +76,11 @@ first part keeps the block id, as the declared split rule already says.
 **The normalizer** is one pure, deterministic function, markdown → text,
 whose rules are **declared, not coded** (owner ruling, 2026-11-15): the
 declaration gains a `normalization:` section selecting, from a closed
-vocabulary the code implements, which marker classes are presentation. In v1:
-`strip: [emphasis, strong, strikethrough]` — so **links and inline code are
-content** and pass through unchanged. A config naming an unimplemented rule is
+vocabulary the code implements, which marker classes are presentation. In v1
+and v2: `strip: [emphasis, strong, strikethrough]`; in v3, the current version,
+`strip: [emphasis, strong]` (owner ruling, 2026-11-15: striking a requirement
+out is a change; to remove it, delete the block) — so **links and inline code
+are content** and pass through unchanged, and from v3 strikethrough is too. A config naming an unimplemented rule is
 a `DeclarationError`; moving the presentation/content line is a new
 declaration version, inheriting the existing versioning semantics (ratified
 documents are never re-judged; drafts move at their next save). Whitespace is
@@ -88,7 +90,16 @@ refused, and normalization iterates to a fixed point, so re-normalizing the
 normalized layer never moves it (2026-11-15 adversarial review). Its output is recorded whenever content is stored — in a
 proposal at submit (checks, item anchoring and carry-forward comparisons need
 it before any save) and *frozen into the revision* at save, like the hash —
-so a later normalizer change cannot re-identify old content.
+so a later normalizer change cannot re-identify old content. A stored
+revision is never re-normalized. A draft moves to the latest declaration at
+its next save, so when the latest revision was saved under another version
+(or there is none yet), the save re-derives every narrative block's text from
+its markdown under the new rules before checks, the diff, carry-forward and
+the hash, and a superseding proposal's carry-forward re-derives the live
+proposal's text the same way; block ids and markdown are kept, and structured
+fields are normalized wherever they are read. A diff between two revisions reads each
+under its own declaration's rules; a live proposal's diff reads the latest
+revision under its own rules and the proposal as its save will freeze it.
 
 **Identity reads the normalized layer.** The `content_hash` is computed over
 the canonical content serialization with each block represented by its
@@ -231,7 +242,8 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   Only the operator saves (review issue 3): the agent's part ends at the
   proposal.
 - Every save re-runs `check_document` on the final content (whoever authored
-  it) and refuses findings; it assigns block ids, freezes normalized text,
+  it) and refuses findings; it assigns block ids, freezes normalized text
+  (re-derived for untouched blocks when the declaration version changes, §2),
   computes the hash, rebuilds `block_index`, and records the declaration
   version it validated against (a draft re-checks against the latest version
   at its next save; ratified content is never re-checked — piece-2 §3).
@@ -381,7 +393,7 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   above). There is no acknowledgement that lets an open major through.
   `advisory` has no effect (FR-1.6). The gate reads this from the declaration
   the revision was written under, not from a list of its own: an item gates
-  unless its rating's `ratification` effect is `none` (declaration v2 declares
+  unless its rating's `ratification` effect is `none` (declaration v2 and v3 declare
   `major: refuse`; v1's `major: acknowledge` gates like `refuse`, since the
   acknowledgement no longer exists — piece-2 §2.4). Ratification also waits for a pending
   review (§6).
@@ -478,7 +490,7 @@ call)*:
   "markdown": "…normalized rendering, with <!-- mdid --> markers…",
   "content": { "…the canonical normalized content JSON…": "…" },
   "content_hash": "…",
-  "declaration_version": 2
+  "declaration_version": 3
 }
 ```
 

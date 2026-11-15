@@ -8,9 +8,8 @@ the only change: what the agent is told about `major` must match what the gate d
 from meridian.application.docmodel import available_versions, format_instructions, load_declaration
 
 
-def test_latest_is_version_two() -> None:
-    assert available_versions() == (1, 2)
-    assert load_declaration().version == 2
+def test_version_two_still_loads_by_number() -> None:
+    assert 2 in available_versions()
     assert load_declaration(2).version == 2
 
 

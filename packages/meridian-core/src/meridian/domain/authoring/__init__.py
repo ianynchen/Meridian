@@ -27,6 +27,7 @@ from meridian.domain.authoring.model import (
     canonical_form,
     content_hash,
     mint_block_id,
+    renormalized,
 )
 from meridian.domain.authoring.normalize import (
     MAX_BLOCK_LENGTH,
@@ -57,6 +58,7 @@ __all__ = [
     "diff",
     "mint_block_id",
     "normalize_markdown",
+    "renormalized",
     "split_paragraphs",
     "successors",
 ]

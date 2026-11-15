@@ -306,7 +306,7 @@ has no such field, not because ingestion lost it.
 The one declaration of the document model — the PRD's and the FRD's sections,
 fields, id patterns, criterion shapes, review-item kinds and ratings, and each
 type's lane — is the highest `packages/meridian-core/src/meridian/domain/docmodel/v<N>.yaml`
-(now `v2.yaml`; `v1.yaml` is frozen), shipped as package data. Everything that must agree with it is generated from
+(now `v3.yaml`; `v1.yaml` and `v2.yaml` are frozen), shipped as package data. Everything that must agree with it is generated from
 it at run time; nothing generated is committed, so nothing can drift.
 
 ### Reading what it produces
@@ -334,6 +334,8 @@ v2 (the `major` rating's effect becomes `refuse`) copied `v1.yaml`, changed
 `version:` and the one rating, and added
 `2: "<sha256 of v2.yaml>"` to `PINS`; `PINS[1]` stayed as it was. Print a pin with
 `shasum -a 256 packages/meridian-core/src/meridian/domain/docmodel/v2.yaml`.
+v3 (strikethrough becomes content: `normalization: strip: [emphasis, strong]`)
+was added the same way, with `3: "<sha256 of v3.yaml>"`.
 Every pin must equal its file, the highest version's included, so an edit to a
 merged file fails the test; a version still on an unmerged branch may change, and
 its pin is updated with it.
@@ -395,7 +397,7 @@ behind).
 | `comment`, `reply` | Block-anchored comment thread and its messages |
 | `accept_item`, `reject_item`, `defer_item`, `close_comment` | Settle a review item or comment thread |
 | `ratify` | The operator ratifies the latest revision: appends a ratification event and the outbox row |
-| `document_view`, `diff_view` | Read: rendered document with threads and derived state; diff between two revisions |
+| `document_view`, `diff_view` | Read: rendered document with threads and derived state; diff between two revisions, or between the latest revision and the live proposal |
 
 ### The outbox drains later
 

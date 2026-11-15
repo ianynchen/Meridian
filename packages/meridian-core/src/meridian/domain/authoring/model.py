@@ -130,6 +130,21 @@ def canonical_form(stored: StoredContent, rules: Normalization) -> dict[str, Any
     }
 
 
+def renormalized(stored: StoredContent, rules: Normalization) -> StoredContent:
+    """`stored` with each narrative block's `text` re-derived from its `markdown` under
+    `rules`: content frozen under an older declaration, moving to a newer one at its next
+    save (piece-2 §3). Block ids and markdown are kept. Structured fields need nothing:
+    they are normalized wherever they are read."""
+    narrative = {
+        section: tuple(
+            block.model_copy(update={"text": normalize_markdown(block.markdown, rules)})
+            for block in blocks
+        )
+        for section, blocks in stored.narrative.items()
+    }
+    return stored.model_copy(update={"narrative": narrative})
+
+
 def content_hash(stored: StoredContent, rules: Normalization) -> str:
     """sha256 hex of the canonical form's compact, key-sorted JSON."""
     blob = json.dumps(canonical_form(stored, rules), sort_keys=True, separators=(",", ":"))

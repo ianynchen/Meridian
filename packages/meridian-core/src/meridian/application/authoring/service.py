@@ -59,6 +59,7 @@ from meridian.domain.authoring import (
     content_hash,
     diff,
     normalize_markdown,
+    renormalized,
     successors,
 )
 from meridian.domain.docmodel import Declaration, Normalization, ReviewItem, is_prefix
@@ -337,10 +338,15 @@ class AuthoringService:
         if base_seq != (latest.seq if latest is not None else None):
             raise StaleBase(f"base_seq {base_seq} is not the latest revision")
         rules = self._declaration.normalization
-        before = StoredContent.model_validate(base_row.content)
         with _nesting_as_finding():
+            before = self._current(StoredContent.model_validate(base_row.content), latest)
             final = apply_changes(
                 before, [_edit_op(e) for e in edits], actor.as_str(), declaration=self._declaration
+            )
+            carried = (
+                self._current(StoredContent.model_validate(latest.content), latest)
+                if latest is not None
+                else None
             )
         findings = _door_findings(final, rules) + check_document(
             self._declaration, final.as_document_content()
@@ -349,11 +355,7 @@ class AuthoringService:
             raise ChecksFailed(findings)
         seq = (latest.seq if latest is not None else 0) + 1
         revision_id = uuid4()
-        moved = (
-            successors(StoredContent.model_validate(latest.content), final, rules=rules)
-            if latest is not None
-            else {}
-        )
+        moved = successors(carried, final, rules=rules) if carried is not None else {}
         closes, reanchors = await self._save_closes(
             doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved
         )
@@ -506,10 +508,11 @@ class AuthoringService:
         available (no live proposal and no `against_seq`, or no such revision) and
         `DocumentNotFound`.
 
-        Both sides are compared under the *current* declaration's normalization rules: one
-        rule set keeps a diff internally consistent, but once a v2 declaration ships it
-        can report a change two revisions saved under the same older version never had.
-        Fix then by reading under the newer revision's pinned declaration."""
+        Two revisions are each read under their own declaration's normalization rules
+        (piece-2 §3), so two revisions saved under one older version show no change that
+        version never had. The latest revision is likewise read under its own rules
+        against a live proposal, and the proposal as its save will freeze it: re-derived
+        under the current rules (`_current`), so a declaration change shows here first."""
         await self._document(document_id)
         rules = self._declaration.normalization
         latest = await self._store.latest_revision(document_id)
@@ -520,16 +523,32 @@ class AuthoringService:
             return diff(
                 StoredContent.model_validate(old.content),
                 StoredContent.model_validate(latest.content),
-                rules=rules,
+                rules=load_declaration(latest.declaration_version).normalization,
+                base_rules=load_declaration(old.declaration_version).normalization,
             )
         live = await self._store.live_proposal(document_id)
         if live is None:
             raise ValueError("no live proposal to diff; name a revision with against_seq")
         return diff(
             StoredContent.model_validate(latest.content) if latest is not None else None,
-            StoredContent.model_validate(live.content),
+            self._current(StoredContent.model_validate(live.content), latest),
             rules=rules,
+            base_rules=(
+                load_declaration(latest.declaration_version).normalization
+                if latest is not None
+                else None
+            ),
         )
+
+    def _current(self, content: StoredContent, latest: RevisionRow | None) -> StoredContent:
+        """`content` with its narrative text re-derived under this declaration's rules
+        when the latest revision was saved under another version: a draft moves to the
+        latest version at its next save (piece-2 §3), so its untouched blocks must not keep
+        the old rules' text. A proposal records no version; one with no revision under it
+        is re-derived too, a no-op when it was written under these rules."""
+        if latest is not None and latest.declaration_version == self._declaration.version:
+            return content
+        return renormalized(content, self._declaration.normalization)
 
     async def _save_closes(
         self,
@@ -808,7 +827,8 @@ class AuthoringService:
         kept: set[str] = set()
         if latest is not None:
             kept |= StoredContent.model_validate(latest.content).block_ids()
-        live_content = StoredContent.model_validate(live.content)
+        with _nesting_as_finding():
+            live_content = self._current(StoredContent.model_validate(live.content), latest)
         moved: dict[str, str] = {}
         if successor is not None:
             kept |= successor.block_ids()
