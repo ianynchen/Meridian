@@ -532,6 +532,36 @@ async def test_a_settle_with_a_review_takes_the_document_lock_first(
     assert thread.state == "open"
 
 
+async def test_a_request_is_timed_when_it_holds_the_lock_not_when_its_transaction_began(
+    meridian_store: MeridianStore,
+) -> None:
+    """A rejection whose transaction begins before a save's request but commits after it
+    is timed after that request (spec §6), so a review of the save never answers it."""
+    doc = (await meridian_store.create_document(prd())).id
+    r = await meridian_store.save_revision(rev(doc, None), None, [])
+    await reviewed(meridian_store, doc)
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    save_like = uuid4()
+    rejection = NewReviewRequest(uuid4(), doc, r.id, "rejection", t.id)
+    async with meridian_store._pool.connection() as conn, conn.transaction():
+        lock = sql.SQL("SELECT 1 FROM {s}.document WHERE id = %s FOR UPDATE").format(
+            s=sql.Identifier(meridian_store.schema_name)
+        )
+        await conn.execute(lock, (doc,))
+        settle = asyncio.create_task(
+            meridian_store.set_thread_state(t.id, "rejected", "no", None, rejection)
+        )
+        await asyncio.sleep(0.2)  # the rejection's transaction has begun and waits
+        insert = sql.SQL(
+            "INSERT INTO {s}.review_request (id, document_id, revision_id, reason,"
+            " requested_at) VALUES (%s, %s, %s, 'save', clock_timestamp())"
+        ).format(s=sql.Identifier(meridian_store.schema_name))
+        await conn.execute(insert, (save_like, doc, r.id))
+    await settle
+    by_id = {q.id: q for q in await meridian_store.review_requests(doc)}
+    assert by_id[rejection.id].requested_at > by_id[save_like].requested_at
+
+
 async def test_a_review_of_an_older_revision_leaves_later_requests_open(
     meridian_store: MeridianStore,
 ) -> None:

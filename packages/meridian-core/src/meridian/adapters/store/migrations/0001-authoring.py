@@ -141,7 +141,7 @@ steps = [
             revision_id  uuid NOT NULL REFERENCES revision(id),
             reason       text NOT NULL CHECK (reason IN ('save','rejection')),
             thread_id    uuid REFERENCES thread(id),
-            requested_at timestamptz NOT NULL DEFAULT now(),
+            requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
             completed_at timestamptz,
             completed_by text CHECK (completed_by LIKE 'engine:_%'),
             CHECK ((completed_at IS NULL) = (completed_by IS NULL)),

@@ -416,7 +416,8 @@ The agent's review is a step the gate waits for, recorded in
 `review_request`: `id uuid PRIMARY KEY`, `document_id`, `revision_id` (the
 revision to review), `reason CHECK (reason IN ('save','rejection'))`,
 `thread_id uuid NULL` (set exactly when the reason is `rejection`),
-`requested_at`, and `completed_at`/`completed_by` — both NULL or both set,
+`requested_at` (default `clock_timestamp()`, the time the row is written,
+not the transaction's start), and `completed_at`/`completed_by` — both NULL or both set,
 `completed_by LIKE 'engine:_%'`. Rows are written:
 
 - by **every save** — a saved proposal, edits on top of one, or pure edits —
