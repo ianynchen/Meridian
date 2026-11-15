@@ -20,6 +20,17 @@ from meridian.domain.docmodel import Normalization, NormalizationRule
 #: iteration (deeply nested markers peel one level per pass) small.
 MAX_BLOCK_LENGTH: Final = 10_000
 
+#: The most strip passes one normalization may take, counted across both fixed-point
+#: loops. Same-marker nesting peels one level per pass, so without a cap a block nested
+#: thousands deep costs thousands of passes; real prose nests two or three deep and
+#: finishes in a handful, so the cap never moves its identity.
+MAX_STRIP_PASSES: Final = 32
+
+
+class MarkersTooDeep(ValueError):
+    """The markdown nests markers deeper than `MAX_STRIP_PASSES` strip passes can peel."""
+
+
 _OPEN: Final = "\ue000"
 _CLOSE: Final = "\ue001"
 _PLACEHOLDER: Final = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
@@ -164,19 +175,24 @@ def _protect(markdown: str, kept: list[str]) -> str:
     return "".join(out)
 
 
-def _normalize_once(markdown: str, rules: Normalization) -> str:
+def _normalize_once(markdown: str, rules: Normalization, passes: int) -> tuple[str, int]:
+    """One protect-strip-restore, given the strip passes already spent; returns the text
+    and the passes spent so far. Raises `MarkersTooDeep` past `MAX_STRIP_PASSES`."""
     kept: list[str] = []
     text = _protect(markdown, kept)
     selected = set(rules.strip)
     previous = None
     while previous != text:
+        if passes == MAX_STRIP_PASSES:
+            raise MarkersTooDeep("markers nested too deeply")
+        passes += 1
         previous = text
         for rule, strips in _RULES:
             if rule in selected:
                 for strip in strips:
                     text = strip(text)
     text = _WHITESPACE.sub(" ", text).strip()
-    return _PLACEHOLDER.sub(lambda m: kept[int(m.group(1))], text)
+    return _PLACEHOLDER.sub(lambda m: kept[int(m.group(1))], text), passes
 
 
 def normalize_markdown(markdown: str, rules: Normalization) -> str:
@@ -190,14 +206,17 @@ def normalize_markdown(markdown: str, rules: Normalization) -> str:
     text is a fixed point (each pass that changes anything shortens the text or
     turns a non-space whitespace character into a space, so it terminates).
 
-    Raises `ValueError` for input longer than `MAX_BLOCK_LENGTH`.
+    Raises `ValueError` for input longer than `MAX_BLOCK_LENGTH`, and `MarkersTooDeep` (a
+    `ValueError`) when reaching the fixed point takes more than `MAX_STRIP_PASSES`.
     """
     if len(markdown) > MAX_BLOCK_LENGTH:
         raise ValueError(f"a block of {len(markdown)} characters is longer than {MAX_BLOCK_LENGTH}")
-    text = _normalize_once(markdown, rules)
-    while (again := _normalize_once(text, rules)) != text:
+    text, passes = _normalize_once(markdown, rules, 0)
+    while True:
+        again, passes = _normalize_once(text, rules, passes)
+        if again == text:
+            return text
         text = again
-    return text
 
 
 def split_paragraphs(markdown: str) -> list[str]:

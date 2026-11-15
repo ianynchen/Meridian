@@ -30,6 +30,7 @@ from meridian.domain.authoring.model import (
 )
 from meridian.domain.authoring.normalize import (
     MAX_BLOCK_LENGTH,
+    MarkersTooDeep,
     normalize_markdown,
     split_paragraphs,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "DeleteBlock",
     "IllegalOp",
     "InsertAfter",
+    "MarkersTooDeep",
     "MergeBlocks",
     "ReplaceBlock",
     "SplitBlock",

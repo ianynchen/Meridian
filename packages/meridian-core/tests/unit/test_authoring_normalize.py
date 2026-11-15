@@ -138,6 +138,35 @@ def test_pathological_blocks_normalize_in_linear_time(hostile: str) -> None:
     assert time.perf_counter() - started < 0.05
 
 
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        (" __x" * (MAX_BLOCK_LENGTH // 8) + "x__ " * (MAX_BLOCK_LENGTH // 8))[:MAX_BLOCK_LENGTH],
+        (" _x" * (MAX_BLOCK_LENGTH // 6) + "x_ " * (MAX_BLOCK_LENGTH // 6))[:MAX_BLOCK_LENGTH],
+    ],
+)
+def test_markers_nested_past_the_pass_cap_are_refused_fast(hostile: str) -> None:
+    """Same-marker nesting peels one level per strip pass, so a block nested thousands
+    deep took a third of a second. Passes are capped: real prose nests two or three deep,
+    so its identity never moves, and the hostile block is refused within the budget."""
+    started = time.perf_counter()
+    with pytest.raises(ValueError, match="nested too deeply"):
+        normalize_markdown(hostile, V1)
+    assert time.perf_counter() - started < 0.05
+
+
+@pytest.mark.parametrize(
+    ("markdown", "text"),
+    [
+        ("**a __b *c _d ~~e~~ d_ c* b__ a**", "a b c d e d c b a"),
+        (" __x" * 10 + "x__ " * 10, " ".join(["x"] * 9 + ["xx"] + ["x"] * 9)),
+        (" _x" * 10 + "x_ " * 10, " ".join(["x"] * 9 + ["xx"] + ["x"] * 9)),
+    ],
+)
+def test_nesting_far_past_real_prose_is_within_the_pass_cap(markdown: str, text: str) -> None:
+    assert normalize_markdown(markdown, V1) == text
+
+
 def test_a_block_over_the_size_bound_is_refused() -> None:
     normalize_markdown("a" * MAX_BLOCK_LENGTH, V1)
     with pytest.raises(ValueError, match="longer than"):
