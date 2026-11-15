@@ -5,7 +5,8 @@ it stores, so a refused submission leaves nothing behind (FR-1.15).
 """
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -43,9 +44,11 @@ from meridian.application.ports import (
 )
 from meridian.domain.authoring import (
     MAX_BLOCK_LENGTH,
+    MAX_STRIP_PASSES,
     BlockChange,
     ChangeOp,
     IllegalOp,
+    MarkersTooDeep,
     ReplaceBlock,
     StoredContent,
     apply_changes,
@@ -53,9 +56,10 @@ from meridian.domain.authoring import (
     canonical_form,
     content_hash,
     diff,
+    normalize_markdown,
     successors,
 )
-from meridian.domain.docmodel import Declaration, ReviewItem, is_prefix
+from meridian.domain.docmodel import Declaration, Normalization, ReviewItem, is_prefix
 from meridian.domain.docmodel.content import DocFinding
 
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream.
@@ -66,17 +70,26 @@ _ENGINE = "engine:meridian"
 
 # Door validation (spec §4). Stored text never carries a C0 control character other than
 # tab and newline (the driver refuses NUL; the rest is invisible), and text that renders
-# into the markdown -- the frozen outbox payload included -- never forges a block marker
-# or a heading line. A narrative block starts its own line; a field value and the title
-# follow other text on theirs, so only their later lines can start a heading.
+# into the markdown -- the frozen outbox payload included -- never forges its structure:
+# a block marker anywhere, or a line that opens a CommonMark heading, fence or item line.
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")
 _MARKER = re.compile(r"<!--\s*mdid:", re.IGNORECASE)
-_ANY_LINE_HEADING = re.compile(r"^[ \t]*#", re.MULTILINE)
-_LATER_LINE_HEADING = re.compile(r"\n[ \t]*#")
+# (what the line opens, its pattern, whether it opens one on the text's first line too).
+# A narrative block starts its own line, after its marker's line, so its first line can
+# open a heading or a fence; a setext underline or an item line needs a line above it in
+# the same paragraph, so a first-line `---` is a thematic break. A field value and the
+# title follow other text on their line, so only their later lines count at all.
+_LINE_FORGERIES = (
+    ("a heading", re.compile(r"[ \t]{0,3}#{1,6}(?:[ \t]|$)"), True),
+    ("a code fence", re.compile(r"[ \t]{0,3}(?:`{3,}|~{3,})"), True),
+    ("a setext heading", re.compile(r"[ \t]{0,3}(?:=+|-+)[ \t]*$"), False),
+    ("an item line", re.compile(r"[ \t]*- id:"), False),
+)
 
 
 class ChecksFailed(Exception):
-    """A submission failed `check_document`; nothing was stored. The agent repairs these."""
+    """A submission or save failed `check_document` or the door rules (`door-control`,
+    `door-forgery`, `door-nesting` findings); nothing was stored. The agent repairs these."""
 
     def __init__(self, findings: list[DocFinding]) -> None:
         super().__init__(f"{len(findings)} finding(s): " + "; ".join(f.code for f in findings))
@@ -151,7 +164,9 @@ class AuthoringService:
             raise ValueError("a document needs a title")
         if "\n" in title:
             raise ValueError("a title is one line")
-        _require_unforged(title, "the title", _LATER_LINE_HEADING)
+        _require_plain(title, "the title")
+        if (forged := _forgery(title, owns_first_line=False)) is not None:
+            raise ValueError(f"the title contains {forged}")
         if not brief_problem.strip() or not brief_proposal.strip():
             raise ValueError("both brief boxes (problem and proposal) need text")
         _require_plain(brief_problem, "the problem brief")
@@ -179,9 +194,10 @@ class AuthoringService:
         latest = await self._store.latest_revision(document_id)
         if latest is not None:
             raise ValueError("the document has a revision; submit a change list, not a draft")
-        content, items = build_first_draft(
-            self._declaration, doc.doc_type, doc.prefix, agent_payload, author.as_str()
-        )
+        with _nesting_as_finding():
+            content, items = build_first_draft(
+                self._declaration, doc.doc_type, doc.prefix, agent_payload, author.as_str()
+            )
         return await self._propose(doc, content, items, None, author)
 
     async def submit_changes(
@@ -203,12 +219,13 @@ class AuthoringService:
         base_row = live if live is not None else latest
         if base_row is None:
             raise ValueError("the document has no content yet; submit a draft first")
-        content = apply_changes(
-            StoredContent.model_validate(base_row.content),
-            changes,
-            author.as_str(),
-            declaration=self._declaration,
-        )
+        with _nesting_as_finding():
+            content = apply_changes(
+                StoredContent.model_validate(base_row.content),
+                changes,
+                author.as_str(),
+                declaration=self._declaration,
+            )
         return await self._propose(
             doc, content, review_items, [op.model_dump(mode="json") for op in changes], author, live
         )
@@ -280,11 +297,13 @@ class AuthoringService:
             raise StaleBase(f"base_seq {base_seq} is not the latest revision")
         rules = self._declaration.normalization
         before = StoredContent.model_validate(base_row.content)
-        final = apply_changes(
-            before, [_edit_op(e) for e in edits], actor.as_str(), declaration=self._declaration
+        with _nesting_as_finding():
+            final = apply_changes(
+                before, [_edit_op(e) for e in edits], actor.as_str(), declaration=self._declaration
+            )
+        findings = _door_findings(final, rules) + check_document(
+            self._declaration, final.as_document_content()
         )
-        _require_safe_content(final)
-        findings = check_document(self._declaration, final.as_document_content())
         if findings:
             raise ChecksFailed(findings)
         seq = (latest.seq if latest is not None else 0) + 1
@@ -644,11 +663,12 @@ class AuthoringService:
         live: ProposalRow | None = None,
     ) -> ProposalRow:
         """Check, translate the items to threads, then store; refuses before storing."""
-        _require_safe_content(content)
         for item in items:
             _require_plain(item.note, "a review item's note")
         view = content.as_document_content().model_copy(update={"review_items": tuple(items)})
-        findings = check_document(self._declaration, view)
+        findings = _door_findings(content, self._declaration.normalization) + check_document(
+            self._declaration, view
+        )
         if findings:
             raise ChecksFailed(findings)
         anchors = [(item, _anchor(content, item)) for item in items]
@@ -741,31 +761,87 @@ def _require_plain(text: str, what: str) -> None:
         raise ValueError(f"{what} contains a control character (only tab and newline)")
 
 
-def _require_unforged(text: str, what: str, heading: re.Pattern[str]) -> None:
-    _require_plain(text, what)
+def _forgery(text: str, *, owns_first_line: bool) -> str | None:
+    """What `text` would forge in the rendered markdown, or None. `owns_first_line` says
+    whether its first line starts a line of the rendering (a narrative block) or follows
+    other text on it (a field value, the title)."""
     if _MARKER.search(text):
-        raise ValueError(f"{what} contains a block marker ('<!-- mdid:')")
-    if heading.search(text):
-        raise ValueError(f"{what} has a line starting with '#' (a heading)")
+        return "a block marker ('<!-- mdid:')"
+    for index, line in enumerate(text.split("\n")):
+        for opens, pattern, on_first_line in _LINE_FORGERIES:
+            if (index > 0 or (owns_first_line and on_first_line)) and pattern.match(line):
+                return f"a line that opens {opens}"
+    return None
 
 
-def _require_safe_content(content: StoredContent) -> None:
-    """The door rules on everything a submission or save would store: both layers of each
-    narrative block, and every string (keys included) inside each structured item. A
-    structured string obeys the normalizer's size bound here, before it is stored; block
-    markdown already met it when it was normalized."""
+def _door_problem(texts: Iterable[str], *, owns_first_line: bool) -> tuple[str, str] | None:
+    """The first door refusal among `texts` as (finding code, what is wrong), or None."""
+    for text in texts:
+        if _CONTROL.search(text):
+            return "door-control", "a control character (only tab and newline)"
+        if (forged := _forgery(text, owns_first_line=owns_first_line)) is not None:
+            return "door-forgery", forged
+    return None
+
+
+def _door_findings(content: StoredContent, rules: Normalization) -> list[DocFinding]:
+    """The door rules on everything a submission or save would store, as findings: both
+    layers of each narrative block, and every string (keys included) inside each structured
+    item, raw and normalized (the payload renders the normalized layer). One finding per
+    block, and per item field. A structured string over the normalizer's size bound raises
+    `ValueError`, before it is stored; block markdown already met it when normalized."""
+    findings: list[DocFinding] = []
+    problem: tuple[str, str] | None
     for section, blocks in content.narrative.items():
-        for block in blocks:
-            what = f"narrative {section!r} block {block.block_id}"
-            _require_unforged(block.markdown, what, _ANY_LINE_HEADING)
-            _require_unforged(block.text or "", what, _ANY_LINE_HEADING)
+        for position, block in enumerate(blocks, 1):
+            problem = _door_problem((block.markdown, block.text or ""), owns_first_line=True)
+            if problem is not None:
+                code, wrong = problem
+                findings.append(
+                    DocFinding(
+                        code=code, section=section, item=f"#{position}", field=None,
+                        message=f"narrative block {block.block_id} contains {wrong}",
+                    )
+                )  # fmt: skip
     for section, items in content.structured.items():
         for position, item in enumerate(items, 1):
-            what = f"structured {section!r} item #{position}"
-            for text in _strings(item):
-                if len(text) > MAX_BLOCK_LENGTH:
-                    raise ValueError(f"{what} has a value longer than {MAX_BLOCK_LENGTH}")
-                _require_unforged(text, what, _LATER_LINE_HEADING)
+            label = item.get("id") if isinstance(item.get("id"), str) else f"#{position}"
+            for key, value in item.items():
+                texts = [*_strings(key), *_strings(value)]
+                for text in texts:
+                    if len(text) > MAX_BLOCK_LENGTH:
+                        raise ValueError(
+                            f"structured {section!r} item {label} has a value longer than "
+                            f"{MAX_BLOCK_LENGTH}"
+                        )
+                try:
+                    normalized = [normalize_markdown(text, rules) for text in texts]
+                except MarkersTooDeep as exc:
+                    problem = ("door-nesting", str(exc))
+                else:
+                    problem = _door_problem([*texts, *normalized], owns_first_line=False)
+                if problem is not None:
+                    code, wrong = problem
+                    findings.append(
+                        DocFinding(
+                            code=code, section=section, item=str(label), field=str(key),
+                            message=f"field {key!r} contains {wrong}",
+                        )
+                    )  # fmt: skip
+    return findings
+
+
+@contextmanager
+def _nesting_as_finding() -> Iterator[None]:
+    """A block nested past the normalizer's pass cap, as a finding the agent can repair."""
+    try:
+        yield
+    except MarkersTooDeep as exc:
+        finding = DocFinding(
+            code="door-nesting", section=None, item=None, field=None,
+            message=f"a narrative block's {exc} (more than {MAX_STRIP_PASSES} strip passes)",
+        )  # fmt: skip
+        raise ChecksFailed([finding]) from exc
 
 
 def _strings(value: object) -> Iterator[str]:

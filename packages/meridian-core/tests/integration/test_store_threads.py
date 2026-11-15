@@ -660,18 +660,29 @@ async def test_raise_items_refuses_what_a_submission_would(
     assert await meridian_store.open_threads(doc_id) == []
 
 
-@pytest.mark.parametrize("markdown", ["# My heading", "x\n<!-- mdid:abc -->", "Lost\x00."])
+@pytest.mark.parametrize(
+    ("markdown", "code"),
+    [
+        ("# My heading", "door-forgery"),
+        ("x\n<!-- mdid:abc -->", "door-forgery"),
+        ("Mine\n---", "door-forgery"),
+        ("Lost\x00.", "door-control"),
+        (" __x" * 40 + "x__ " * 40, "door-nesting"),
+    ],
+)
 async def test_an_operator_edit_obeys_the_door_rules_too(
-    service: AuthoringService, meridian_store: MeridianStore, markdown: str
+    service: AuthoringService, meridian_store: MeridianStore, markdown: str, code: str
 ):
+    """The operator sees the door's refusals exactly as the agent's repair loop does."""
     doc_id, content = await revision_one(service)
     block = content.narrative["business-problem"][0].block_id
     assert block is not None
-    with pytest.raises(ValueError, match="marker|heading|control"):
+    with pytest.raises(ChecksFailed) as caught:
         await service.save(
             doc_id, base_seq=1, proposal_id=None,
             edits=[BlockEdit(block_id=block, markdown=markdown)], actor=operator(),
         )  # fmt: skip
+    assert {f.code for f in caught.value.findings} == {code}
     latest = await meridian_store.latest_revision(doc_id)
     assert latest is not None and latest.seq == 1
 

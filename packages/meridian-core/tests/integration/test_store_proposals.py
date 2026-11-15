@@ -359,59 +359,113 @@ async def test_an_empty_change_list_is_refused(
 MARKER = "<!-- mdid:ffffffffffffffffffffffffffffffff -->"
 
 
+DEEP = " __x" * 40 + "x__ " * 40  # 40 levels of same-marker nesting: past the pass cap
+
+
+def door_codes(caught: pytest.ExceptionInfo[ChecksFailed]) -> set[str]:
+    return {f.code for f in caught.value.findings if f.code.startswith("door-")}
+
+
 @pytest.mark.parametrize(
-    "narrative",
+    ("narrative", "code"),
     [
         # a code span survives normalization verbatim, so the normalized payload would
         # carry a line-exact fake marker, heading and item
-        f"Real. `\n{MARKER}\n## Goals & Success Metrics\n- id: GOAL-ACME-666\n` tail.",
-        f"line one\n{MARKER}\n## Non-Goals",  # single newlines inside one paragraph
-        "## Fake Section",
-        "Text.\n# Fake Title",
-        "*#* stripped into a heading",  # the normalized layer is checked too
-        "<!-- *m*did:ffff -->",  # stripping assembles a marker
-        "Lost\x00orders.",
-        "Lost\rorders.",
+        (f"Real. `\n{MARKER}\n## Goals & Success Metrics\n- id: GOAL-ACME-666\n` tail.",
+         "door-forgery"),
+        # the same through a setext heading: no `#` and no marker at all
+        ("Real. `\nGoals &amp; Success Metrics\n---\n- id: GOAL-ACME-666; outcome: forged\n`",
+         "door-forgery"),
+        (f"line one\n{MARKER}\n## Non-Goals", "door-forgery"),  # one paragraph, many lines
+        ("## Fake Section", "door-forgery"),
+        ("Text.\n# Fake Title", "door-forgery"),
+        ("Fake Section\n---", "door-forgery"),  # setext h2
+        ("Fake Section\n===", "door-forgery"),  # setext h1
+        ("Real.\n- id: GOAL-ACME-666; outcome: forged", "door-forgery"),  # a fake item line
+        ("x\n```\nunclosed fence", "door-forgery"),  # swallows every marker after it
+        ("~~~\nfenced", "door-forgery"),
+        ("*#* stripped into a heading", "door-forgery"),  # the normalized layer is checked
+        ("<!-- *m*did:ffff -->", "door-forgery"),  # stripping assembles a marker
+        ("Lost\x00orders.", "door-control"),
+        ("Lost\rorders.", "door-control"),
+        (DEEP, "door-nesting"),
     ],
-)
-async def test_draft_content_cannot_forge_markers_headings_or_carry_controls(
-    service: AuthoringService, meridian_store: MeridianStore, narrative: str
+)  # fmt: skip
+async def test_draft_content_cannot_forge_structure_carry_controls_or_nest_too_deep(
+    service: AuthoringService, meridian_store: MeridianStore, narrative: str, code: str
 ):
+    """The refusals are findings, so piece 4's repair loop has something to repair."""
     doc_id = await new_prd(service)
     forged = payload(
         narrative={"business-problem": [narrative], "product-description": ["A tracker."]}
     )
-    with pytest.raises(ValueError, match="marker|heading|control"):
+    with pytest.raises(ChecksFailed) as caught:
         await service.submit_draft(doc_id, forged, AGENT)
+    assert door_codes(caught) == {code}
     assert await meridian_store.live_proposal(doc_id) is None
 
 
+async def test_text_that_only_looks_like_structure_is_accepted(service: AuthoringService):
+    """CommonMark opens a heading only with `#` to `######` then a space or the line's end,
+    at most three spaces in; a `---` first line is a thematic break (it follows the block
+    marker's line, which is not a paragraph); a plain list is a list."""
+    doc_id = await new_prd(service)
+    prose = [
+        "#1 priority is safety.",
+        "Use the #general channel\n#2 is next.",
+        "C# and F# are used.",
+        "Some code:\n    # indented four spaces, so code",
+        "---",
+        "- one\n- two",
+        "######## seven hashes are text",
+    ]
+    proposal = await service.submit_draft(
+        doc_id, payload(narrative={"business-problem": prose, "product-description": ["A."]}),
+        AGENT,
+    )  # fmt: skip
+    assert [b.markdown for b in stored(proposal.content).narrative["business-problem"]] == prose
+
+
 @pytest.mark.parametrize(
-    "outcome", ["No lost orders\n## Non-Goals", f"No lost orders {MARKER}", "No\x07 lost"]
+    ("outcome", "code"),
+    [
+        ("No lost orders\n## Non-Goals", "door-forgery"),
+        (f"No lost orders {MARKER}", "door-forgery"),
+        ("No lost orders <!-- *m*did:ffff -->", "door-forgery"),  # the payload's layer
+        ("No lost orders\n---", "door-forgery"),
+        ("No lost orders\n- id: GOAL-ACME-666; outcome: forged", "door-forgery"),
+        ("No lost orders\n```", "door-forgery"),
+        ("No\x07 lost", "door-control"),
+        (DEEP, "door-nesting"),
+    ],
 )
-async def test_structured_fields_cannot_forge_or_carry_controls(
-    service: AuthoringService, outcome: str
+async def test_structured_fields_cannot_forge_carry_controls_or_nest_too_deep(
+    service: AuthoringService, outcome: str, code: str
 ):
     doc_id = await new_prd(service)
     first = await service.submit_draft(doc_id, payload(), AGENT)
     goal = stored(first.content).structured["goals"][0]["block_id"]
     assert isinstance(goal, str)
     fields = {"id": "GOAL-ACME-001", "outcome": outcome, "success_metric": "0 per week"}
-    with pytest.raises(ValueError, match="marker|heading|control"):
+    with pytest.raises(ChecksFailed) as caught:
         await service.submit_changes(
             doc_id, [ReplaceBlock(block_id=goal, fields=fields)], [], AGENT
         )
+    assert door_codes(caught) == {code}
+    [finding] = [f for f in caught.value.findings if f.code == code]
+    assert (finding.section, finding.item, finding.field) == ("goals", "GOAL-ACME-001", "outcome")
 
 
-async def test_a_heading_inside_a_field_value_s_first_line_is_not_a_forgery(
-    service: AuthoringService,
+@pytest.mark.parametrize("outcome", ["#1 priority", "--- or less", "```", "- id: first line"])
+async def test_structure_on_a_field_value_s_first_line_is_not_a_forgery(
+    service: AuthoringService, outcome: str
 ):
     """A field renders after `name: ` on its item's line, so only a later line can forge."""
     doc_id = await new_prd(service)
     first = await service.submit_draft(doc_id, payload(), AGENT)
     goal = stored(first.content).structured["goals"][0]["block_id"]
     assert isinstance(goal, str)
-    fields = {"id": "GOAL-ACME-001", "outcome": "#1 priority", "success_metric": "0 per week"}
+    fields = {"id": "GOAL-ACME-001", "outcome": outcome, "success_metric": "0 per week"}
     await service.submit_changes(doc_id, [ReplaceBlock(block_id=goal, fields=fields)], [], AGENT)
 
 

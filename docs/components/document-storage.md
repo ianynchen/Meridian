@@ -234,18 +234,35 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   computes the hash, rebuilds `block_index`, and records the declaration
   version it validated against (a draft re-checks against the latest version
   at its next save; ratified content is never re-checked — piece-2 §3).
-- **Door validation** (2026-11-15 adversarial review). Before anything is
-  stored, every service refuses (`ValueError`):
+- **Door validation** (2026-11-15 adversarial review; narrowed by the
+  re-review). Before anything is stored, the services refuse exactly these.
+  On the content of a submission or a save they are `ChecksFailed` findings
+  (`door-control`, `door-forgery`, `door-nesting`), so the agent's repair
+  loop and the operator see them like any other finding; elsewhere they are
+  `ValueError`s:
   - a C0 control character other than tab and newline in any text it keeps —
-    content, title, briefs, comments, replies, reasons, review-item notes (NUL
-    otherwise surfaces as a raw driver error);
-  - in rendered text, anything that would forge the rendering's structure,
-    the frozen outbox payload included: `<!-- mdid:` anywhere, or a line
-    starting with `#` (a heading). A narrative block starts its own line, so
-    its first line counts; a structured field value and the title follow
-    other text on their line, so only their later lines do. Both layers of a
-    block are checked (stripping can assemble a marker or a heading), and
-    every string inside an item, keys included;
+    content (`door-control`), title, briefs, comments, replies, reasons,
+    review-item notes (NUL otherwise surfaces as a raw driver error);
+  - in text that renders into the markdown, the frozen outbox payload
+    included (`door-forgery`): `<!-- mdid:` anywhere, or a line that opens
+    CommonMark structure — an ATX heading (`^[ \t]{0,3}#{1,6}` then a space,
+    a tab or the line's end, so `#1 priority`, `#general` and a four-space
+    indented `# code` line pass), a code fence (three or more backticks or
+    tildes, at most three spaces in), a setext underline (a line of only `=`
+    or only `-`), or an item line (`- id:`). A narrative block's first line
+    starts a line of the rendering, after its marker's line, so it may not
+    open a heading or a fence; a setext underline or an item line needs a
+    line above it in the same paragraph, so on a block's first line `---` is
+    a thematic break and is kept. A structured field value and the title
+    follow other text on their line, so only their later lines count. Both
+    layers of a block are checked (stripping can assemble a marker or a
+    heading), and every string inside an item, keys included, raw and
+    normalized (the payload renders the normalized layer). This is the
+    rendering's own structure only: other markdown (lists, emphasis, links,
+    an item line without an `id`) passes, and `payload["content"]` stays the
+    layer a consumer parses for structure;
+  - markdown nested past the normalizer's 32 strip passes (`door-nesting`,
+    "markers nested too deeply"; real prose nests two or three deep);
   - a structured value longer than the normalizer's 10,000-character bound;
   - at `create_document`, a prefix the checks would refuse (every draft would
     fail forever) and a title that is blank or more than one line.
