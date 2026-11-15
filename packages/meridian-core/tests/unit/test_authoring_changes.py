@@ -477,3 +477,43 @@ def test_a_changed_reinsert_has_no_successor() -> None:
         DeleteBlock(block_id="p2"), InsertAfter(section_id="preface", after="p1", markdown="2.")
     )
     assert successors(base(), new, rules=RULES) == {}
+
+
+def test_a_block_that_already_held_the_content_is_never_a_successor() -> None:
+    """Placeholder paragraphs ("TBD.") repeat: a thread on a deleted one must not jump to
+    a block that already said the same thing -- it was never deleted and reinserted."""
+    preface = base().narrative["preface"]
+    old = base().model_copy(update={"narrative": {"preface": (*preface, block("p4", "Two."))}})
+    new = apply_changes(old, [DeleteBlock(block_id="p2")], "human:y", declaration=D, mint=minter())
+    assert successors(old, new, rules=RULES) == {}
+    reinserted = apply_changes(
+        old,
+        [DeleteBlock(block_id="p2"), InsertAfter(section_id="preface", after="p1", markdown="Two.")],
+        "human:y", declaration=D, mint=minter(),
+    )  # fmt: skip
+    assert successors(old, reinserted, rules=RULES) == {"p2": "n1"}
+
+
+def test_a_successor_in_another_section_is_not_followed() -> None:
+    """Moving a thread across sections would gate it through an unrelated part of the
+    document, so only the dropped block's own section is searched."""
+    old = base()
+    new = old.model_copy(
+        update={
+            "narrative": {
+                "preface": (old.narrative["preface"][0], old.narrative["preface"][2]),
+                "coda": (block("n1", "Two."),),
+            }
+        }
+    )
+    assert successors(old, new, rules=RULES) == {}
+
+
+def test_of_several_reinserts_the_first_in_document_order_is_the_successor() -> None:
+    new = apply(
+        DeleteBlock(block_id="p2"),
+        InsertAfter(section_id="preface", after="p3", markdown="Two."),
+        InsertAfter(section_id="preface", after="p1", markdown="Two."),
+    )
+    assert ids(new) == ["p1", "n2", "p3", "n1"]
+    assert successors(base(), new, rules=RULES) == {"p2": "n2"}

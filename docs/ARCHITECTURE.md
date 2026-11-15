@@ -242,8 +242,8 @@ CREATE TABLE proposal (
 
 -- FR-1.5/1.6: one substrate for comments, findings and review items. A thread's
 -- block_id is immutable but for one move -- an open thread follows a deleted block's
--- same-content successor; "detached" is derived (its block is absent from the latest
--- revision), never stored.
+-- same-content successor newly minted in its section, noted by an engine message;
+-- "detached" is derived (its block is absent from the latest revision), never stored.
 CREATE TABLE thread (
     id                  uuid PRIMARY KEY,
     document_id         uuid NOT NULL REFERENCES document(id),

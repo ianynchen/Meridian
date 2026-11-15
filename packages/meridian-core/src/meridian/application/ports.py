@@ -170,10 +170,12 @@ class ThreadClose:
 @dataclass(frozen=True)
 class ThreadReanchor:
     """Move an open thread to `block_id`: the successor carrying its deleted block's
-    normalized content (document-storage §5)."""
+    normalized content (document-storage §5). `note` is the engine's message naming the
+    old and new block ids, written with the move so the original anchor is never lost."""
 
     thread_id: UUID
     block_id: str
+    note: "NewThreadMessage"
 
 
 @dataclass(frozen=True)
@@ -315,8 +317,8 @@ class DocumentStore(Protocol):
         thread_closes: Sequence[ThreadClose],
         thread_reanchors: Sequence[ThreadReanchor] = (),
     ) -> RevisionRow:
-        """Moves `thread_reanchors`, then applies `thread_closes`, with the revision. A
-        thread settled meanwhile is not moved. Raises `StaleBase` unless `revision.base_seq`
+        """Moves `thread_reanchors` (each with its note), then applies `thread_closes`,
+        with the revision. A thread settled meanwhile is not moved and gets no note. Raises `StaleBase` unless `revision.base_seq`
         is the latest seq, `ProposalNotLive` when `saved_proposal_id` is not the live
         proposal, `ProposalPending` when it is None and a proposal is live (the DEC-0012
         lock, checked under the document lock so it is never raced),

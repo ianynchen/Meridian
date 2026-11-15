@@ -395,9 +395,15 @@ async def test_a_reanchor_moves_an_open_thread_and_names_an_unknown_one(
 ) -> None:
     doc = (await meridian_store.create_document(prd())).id
     [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "question", "major")])
-    await meridian_store.save_revision(rev(doc, None), None, [], [ThreadReanchor(t.id, "b2")])
+    note = NewThreadMessage(uuid4(), t.id, "moved from b1 to b2", "engine:meridian")
+    await meridian_store.save_revision(rev(doc, None), None, [], [ThreadReanchor(t.id, "b2", note)])
     assert [x.block_id for x in await meridian_store.open_threads(doc)] == ["b2"]
+    [row] = await query(meridian_store, "SELECT body, author FROM {s}.thread_message")
+    assert row == {"body": "moved from b1 to b2", "author": "engine:meridian"}
+    stray = NewThreadMessage(uuid4(), uuid4(), "x", "engine:meridian")
     with pytest.raises(ThreadNotFound):
-        await meridian_store.save_revision(rev(doc, 1), None, [], [ThreadReanchor(uuid4(), "b")])
+        await meridian_store.save_revision(
+            rev(doc, 1), None, [], [ThreadReanchor(stray.thread_id, "b", stray)]
+        )
     latest = await meridian_store.latest_revision(doc)
     assert latest is not None and latest.seq == 1

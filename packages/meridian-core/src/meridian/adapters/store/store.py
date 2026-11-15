@@ -414,12 +414,15 @@ class MeridianStore:
             raise ValueError(f"thread {close.thread_id} is not open")
 
     async def _reanchor(self, conn: Conn, move: ThreadReanchor) -> None:
-        """Move an open thread; one settled meanwhile keeps its historical anchor."""
+        """Move an open thread and write its note; one settled meanwhile keeps its
+        historical anchor and gets no note."""
         cur = await conn.execute(
             self._q("UPDATE {s}.thread SET block_id = %s WHERE id = %s AND state = 'open'"),
             (move.block_id, move.thread_id),
         )
-        if cur.rowcount == 0:
+        if cur.rowcount == 1:
+            await self._insert_message(conn, move.note)
+        else:
             cur = await conn.execute(
                 self._q("SELECT 1 FROM {s}.thread WHERE id = %s"), (move.thread_id,)
             )

@@ -411,20 +411,26 @@ def _normalized(value: object, rules: Normalization) -> object:
 
 
 def successors(old: StoredContent, new: StoredContent, *, rules: Normalization) -> dict[str, str]:
-    """For each block of `old` that `new` no longer holds, the first block of `new` (in
-    content order) whose normalized content equals it -- a delete-and-reinsert of the same
-    content. Its threads follow it there (spec §5): the equality is the one carry-forward
-    uses, so re-minting an id around unchanged content cannot shed them. Blocks with no
-    such successor are absent from the result."""
+    """For each block of `old` that `new` no longer holds, the block `new` minted for the
+    same content: a delete-and-reinsert. Its threads follow it there (spec §5): the
+    equality is the one carry-forward uses, so re-minting an id around unchanged content
+    cannot shed them.
+
+    Only a block absent from `old` (newly minted) in the dropped block's own section
+    qualifies: a block that already held the same text ("TBD.") was never deleted, and
+    one elsewhere would gate the thread through an unrelated section. When several
+    qualify, the first in document order wins, so the choice is deterministic. Blocks with
+    no successor are absent from the result."""
     before = _layer(old, rules)
     after = _layer(new, rules)
-    first_holder: dict[str, str] = {}
-    for block_id, (_, _, content) in after.items():
-        first_holder.setdefault(_identity(content), block_id)
+    first_minted: dict[tuple[str, str], str] = {}
+    for block_id, (section, _, content) in after.items():  # in order within each section
+        if block_id not in before:
+            first_minted.setdefault((section, _identity(content)), block_id)
     return {
-        block_id: first_holder[_identity(content)]
-        for block_id, (_, _, content) in before.items()
-        if block_id not in after and _identity(content) in first_holder
+        block_id: first_minted[(section, _identity(content))]
+        for block_id, (section, _, content) in before.items()
+        if block_id not in after and (section, _identity(content)) in first_minted
     }
 
 

@@ -737,3 +737,53 @@ async def test_a_redraft_of_the_same_content_keeps_the_items_on_it(
     goal = stored(second.content).structured["goals"][0]["block_id"]
     (question,) = await meridian_store.open_threads(doc_id)
     assert question.block_id == goal
+
+
+async def test_a_thread_never_jumps_to_a_block_that_already_said_the_same(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Two sections both read "TBD.": replacing one by deleting it must withdraw its
+    comment, not move it onto the other section's untouched placeholder."""
+    narrative = {"business-problem": ["TBD."], "product-description": ["TBD."]}
+    doc_id, content = await revision_one(service, narrative=narrative)
+    problem = content.narrative["business-problem"][0].block_id
+    product = content.narrative["product-description"][0].block_id
+    assert problem is not None and product is not None
+    thread = await service.comment(doc_id, product, "Who owns this?", operator())
+    proposal = await service.submit_changes(
+        doc_id,
+        [InsertAfter(section_id="product-description", after=product,
+                     markdown="A real description."),
+         DeleteBlock(block_id=product)],
+        [], AGENT,
+    )  # fmt: skip
+    await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
+    moved = await meridian_store.get_thread(thread.id)
+    assert moved is not None
+    assert (moved.block_id, moved.state) == (product, "withdrawn")
+
+
+async def test_a_reanchored_thread_records_where_it_came_from(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The move rewrites the thread's anchor, so the engine notes the old and new block
+    ids on the thread: the original anchor is never lost."""
+    doc_id, content = await revision_one(service, review_items=[question_on_goal()])
+    goal = content.structured["goals"][0]
+    same = {k: v for k, v in goal.items() if k not in ("block_id", "authored_by")}
+    proposal = await service.submit_changes(
+        doc_id,
+        [DeleteBlock(block_id=str(goal["block_id"])),
+         InsertAfter(section_id="goals", fields=same)],
+        [], AGENT,
+    )  # fmt: skip
+    successor = stored(proposal.content).structured["goals"][0]["block_id"]
+    await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
+    (question,) = await meridian_store.open_threads(doc_id)
+    rows = await query(
+        meridian_store,
+        "SELECT body, author FROM {s}.thread_message WHERE thread_id = %s ORDER BY created_at",
+        question.id,
+    )
+    assert [r["author"] for r in rows] == [AGENT.as_str(), "engine:meridian"]
+    assert str(goal["block_id"]) in rows[1]["body"] and str(successor) in rows[1]["body"]

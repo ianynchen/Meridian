@@ -166,7 +166,9 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   the historical anchor is never erased; FR-1.5's "detached" is a *derived*
   reading (the block is absent from the latest revision), not a NULLed
   column. The one move is §5's re-anchor: an open thread follows its deleted
-  block's successor (the block carrying the same normalized content).
+  block's successor (the block newly minted in its section with the same
+  normalized content), and an `engine:meridian` message on the thread names
+  the old and new block ids, so the historical anchor is still recorded.
 - `ratification`: **an event log, keyed by its own id** (owner ruling,
   2026-11-15 review issue 1). The paper sketch's `revision_id` primary key is
   replaced by `id uuid PRIMARY KEY`; a revision may be ratified more than
@@ -296,11 +298,17 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   adversarial review). Deleting a block and reinserting the same content
   re-mints its id, and withdrawing its items then cleared the ratification
   gate with no human settling them. So when a save or a superseding proposal
-  drops a block, each open thread on it moves to the first block of the new
-  content whose normalized content equals the dropped one — the equality
-  carry-forward already uses — and is judged there (an operator edit of the
-  successor closes it as `edited`). Only a block with no such successor
-  withdraws its threads. A thread settled meanwhile keeps its anchor.
+  drops a block, each open thread on it moves to the first block, in document
+  order, that the new content newly minted (its id is absent from the old
+  content) in the dropped block's own section and whose normalized content
+  equals the dropped one — the equality carry-forward already uses — and is
+  judged there (an operator edit of the successor closes it as `edited`). A
+  block that already held the same text ("TBD.") was never deleted and
+  reinserted, and one in another section would gate the thread through an
+  unrelated part of the document, so neither qualifies (2026-11-15
+  re-review). Only a block with no such successor withdraws its threads. The
+  move appends an `engine:meridian` message naming the old and new block ids.
+  A thread settled meanwhile keeps its anchor and gets no message.
 - Ratification refuses while a `blocking` item is open; one acknowledgement
   covers all open `major` items and is stored on the ratification row;
   `advisory` has no effect (FR-1.6).

@@ -61,6 +61,9 @@ from meridian.domain.docmodel.content import DocFinding
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream.
 _STREAMS = {"prd": "requirements"}
 
+# The author of the messages Meridian itself writes on a thread (a re-anchor's note).
+_ENGINE = "engine:meridian"
+
 # Door validation (spec §4). Stored text never carries a C0 control character other than
 # tab and newline (the driver refuses NUL; the rest is invisible), and text that renders
 # into the markdown -- the frozen outbox payload included -- never forges a block marker
@@ -451,8 +454,8 @@ class AuthoringService:
         only (final against the content before them), so the agent's own change never
         closes the items raised on its proposal. A comment closes by citation or by hand,
         never by an edit. A thread on a deleted block follows its successor (`moved`: the
-        block carrying the same normalized content) and is judged there; with none, it is
-        withdrawn."""
+        block newly minted in its section with the same normalized content), noted on the
+        thread, and is judged there; with none, it is withdrawn."""
         cited = {
             str(ref)
             for op in (live.change_list or [] if live is not None else [])
@@ -465,7 +468,7 @@ class AuthoringService:
         for thread in await self._store.open_threads(document_id):
             anchor = thread.block_id if thread.block_id in present else moved.get(thread.block_id)
             if anchor is not None and anchor != thread.block_id:
-                reanchors.append(ThreadReanchor(thread.id, anchor))
+                reanchors.append(_reanchor(thread, anchor, f"revision {seq}"))
             if thread.kind == "comment" and str(thread.id) in cited:
                 state, reason = "addressed", f"addressed in revision {seq}"
             elif anchor is None:
@@ -694,9 +697,9 @@ class AuthoringService:
         fate: str,
     ) -> tuple[list[ThreadClose], list[ThreadReanchor]]:
         """Open threads anchored to a block only `live` holds: not in the latest revision,
-        not in the successor proposal (when there is one). Each follows the successor's
-        block carrying the same normalized content when there is one (spec §5), and is
-        withdrawn otherwise."""
+        not in the successor proposal (when there is one). Each follows the block the
+        successor newly minted in its section with the same normalized content when there
+        is one (spec §5; the move is noted on the thread), and is withdrawn otherwise."""
         kept: set[str] = set()
         if latest is not None:
             kept |= StoredContent.model_validate(latest.content).block_ids()
@@ -713,10 +716,20 @@ class AuthoringService:
             if thread.block_id not in only_live:
                 continue
             if thread.block_id in moved:
-                reanchors.append(ThreadReanchor(thread.id, moved[thread.block_id]))
+                reanchors.append(_reanchor(thread, moved[thread.block_id], "the new proposal"))
             else:
                 closes.append(ThreadClose(thread.id, "withdrawn", reason, None))
         return closes, reanchors
+
+
+def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
+    """The move of `thread` to `block_id`, with the engine's note recording it."""
+    body = (
+        f"Re-anchored from block {thread.block_id} to block {block_id}: the block was "
+        f"deleted and its content reinserted in {where}."
+    )
+    note = NewThreadMessage(id=uuid4(), thread_id=thread.id, body=body, author=_ENGINE)
+    return ThreadReanchor(thread.id, block_id, note)
 
 
 def _describe(threads: Sequence[ThreadRow]) -> str:
