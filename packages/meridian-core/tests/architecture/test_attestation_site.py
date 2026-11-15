@@ -27,6 +27,11 @@ ALLOWED = (
 
 CONSTRUCTED_TYPE = "Actor"
 
+#: Modules that may parse an `Actor` from a string, and why. The decision-record
+#: parser reads a record's `deciders:` into `meridian.domain.decisions.Actor`, a
+#: recorded fact, not the `binnacle_core.Actor` the authoring service attests with.
+PARSE_ALLOWED = (REPO_ROOT / "packages/meridian-core/src/meridian/domain/decisions.py",)
+
 
 def _python_sources() -> list[Path]:
     return sorted(
@@ -40,7 +45,7 @@ def _is_allowed(path: Path) -> bool:
     return any(path == allowed or allowed in path.parents for allowed in ALLOWED)
 
 
-def _constructs_actor(source: str) -> bool:
+def _constructs_actor(source: str, *, parse_allowed: bool = False) -> bool:
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call):
             continue
@@ -54,6 +59,17 @@ def _constructs_actor(source: str) -> bool:
         )
         if name == CONSTRUCTED_TYPE:
             return True
+        if name == "from_str" and not parse_allowed and isinstance(func, ast.Attribute):
+            owner = func.value
+            owner_name = (
+                owner.id
+                if isinstance(owner, ast.Name)
+                else owner.attr
+                if isinstance(owner, ast.Attribute)
+                else None
+            )
+            if owner_name == CONSTRUCTED_TYPE:
+                return True
     return False
 
 
@@ -61,7 +77,8 @@ def test_only_application_identity_constructs_an_actor() -> None:
     offenders = [
         path.relative_to(REPO_ROOT)
         for path in _python_sources()
-        if not _is_allowed(path) and _constructs_actor(path.read_text(encoding="utf-8"))
+        if not _is_allowed(path)
+        and _constructs_actor(path.read_text(encoding="utf-8"), parse_allowed=path in PARSE_ALLOWED)
     ]
     assert not offenders, (
         f"{CONSTRUCTED_TYPE} may only be constructed in meridian.application.identity "
@@ -74,6 +91,13 @@ def test_the_detector_catches_both_call_forms() -> None:
     rather than because nothing constructs an Actor."""
     assert _constructs_actor("a = Actor(kind='human', id='yining')")
     assert _constructs_actor("a = domain.Actor(kind='human', id='yining')")
+
+
+def test_the_detector_catches_parsing_an_actor_from_a_string() -> None:
+    """`Actor.from_str("engine:x")` builds an Actor as surely as the constructor,
+    and would forge the engine-only `complete_review` (spec §6)."""
+    assert _constructs_actor('a = Actor.from_str("engine:x")')
+    assert _constructs_actor('a = binnacle_core.Actor.from_str("engine:x")')
 
 
 def test_the_detector_ignores_the_name_outside_a_call() -> None:
