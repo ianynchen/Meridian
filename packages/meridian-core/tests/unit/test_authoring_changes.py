@@ -20,6 +20,7 @@ from meridian.domain.authoring.changes import (
     apply_changes,
     build_first_draft,
     diff,
+    successors,
 )
 from meridian.domain.docmodel import ReviewItem
 from meridian.domain.docmodel.content import NarrativeBlock
@@ -456,3 +457,23 @@ def test_an_op_whose_markdown_is_blank_is_illegal(op: object) -> None:
     block is what `delete` is for."""
     with pytest.raises(IllegalOp, match="blank"):
         apply(op)
+
+
+def test_a_deleted_block_s_successor_is_the_block_carrying_its_normalized_content() -> None:
+    """Delete-and-reinsert of the same content must not shed the block's threads: the
+    successor is found by the same normalized equality carry-forward uses."""
+    new = apply(
+        DeleteBlock(block_id="p2"),
+        InsertAfter(section_id="preface", after="p3", markdown="**Two.**"),
+        DeleteBlock(block_id="i1"),
+        InsertAfter(section_id="heroes", after=None, fields={"id": "HERO-AB-001", "name": "Ash"}),
+        DeleteBlock(block_id="p3"),  # gone for good: no block carries "Three."
+    )
+    assert successors(base(), new, rules=RULES) == {"p2": "n1", "i1": "n2"}
+
+
+def test_a_changed_reinsert_has_no_successor() -> None:
+    new = apply(
+        DeleteBlock(block_id="p2"), InsertAfter(section_id="preface", after="p1", markdown="2.")
+    )
+    assert successors(base(), new, rules=RULES) == {}

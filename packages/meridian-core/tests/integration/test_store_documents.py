@@ -24,6 +24,7 @@ from meridian.application.ports import (
     StaleRevision,
     ThreadClose,
     ThreadNotFound,
+    ThreadReanchor,
 )
 
 HUMAN = "human:ianynchen"
@@ -387,3 +388,16 @@ async def test_composite_closes_skip_a_thread_settled_since_they_were_computed(
     await meridian_store.reject_proposal(live.id, "no", [ThreadClose(t.id, "withdrawn", "y", None)])
     [row] = await query(meridian_store, "SELECT state, state_reason FROM {s}.thread")
     assert row == {"state": "rejected", "state_reason": "settled concurrently"}
+
+
+async def test_a_reanchor_moves_an_open_thread_and_names_an_unknown_one(
+    meridian_store: MeridianStore,
+) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "question", "major")])
+    await meridian_store.save_revision(rev(doc, None), None, [], [ThreadReanchor(t.id, "b2")])
+    assert [x.block_id for x in await meridian_store.open_threads(doc)] == ["b2"]
+    with pytest.raises(ThreadNotFound):
+        await meridian_store.save_revision(rev(doc, 1), None, [], [ThreadReanchor(uuid4(), "b")])
+    latest = await meridian_store.latest_revision(doc)
+    assert latest is not None and latest.seq == 1

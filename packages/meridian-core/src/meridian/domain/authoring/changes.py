@@ -9,6 +9,7 @@ as a split, and a blank one is refused (deleting is what `delete` is for).
 nothing here does I/O.
 """
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Literal
 
@@ -407,6 +408,29 @@ def _normalized(value: object, rules: Normalization) -> object:
     if isinstance(value, Mapping):
         return {k: _normalized(v, rules) for k, v in value.items()}
     return value
+
+
+def successors(old: StoredContent, new: StoredContent, *, rules: Normalization) -> dict[str, str]:
+    """For each block of `old` that `new` no longer holds, the first block of `new` (in
+    content order) whose normalized content equals it -- a delete-and-reinsert of the same
+    content. Its threads follow it there (spec §5): the equality is the one carry-forward
+    uses, so re-minting an id around unchanged content cannot shed them. Blocks with no
+    such successor are absent from the result."""
+    before = _layer(old, rules)
+    after = _layer(new, rules)
+    first_holder: dict[str, str] = {}
+    for block_id, (_, _, content) in after.items():
+        first_holder.setdefault(_identity(content), block_id)
+    return {
+        block_id: first_holder[_identity(content)]
+        for block_id, (_, _, content) in before.items()
+        if block_id not in after and _identity(content) in first_holder
+    }
+
+
+def _identity(content: object) -> str:
+    """A hashable stand-in for a layer's normalized content (text or field mapping)."""
+    return json.dumps(content, sort_keys=True, default=str)
 
 
 def diff(

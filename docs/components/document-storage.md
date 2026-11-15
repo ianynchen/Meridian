@@ -165,7 +165,8 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   only a human acts). A thread's `block_id` is immutable —
   the historical anchor is never erased; FR-1.5's "detached" is a *derived*
   reading (the block is absent from the latest revision), not a NULLed
-  column.
+  column. The one move is §5's re-anchor: an open thread follows its deleted
+  block's successor (the block carrying the same normalized content).
 - `ratification`: **an event log, keyed by its own id** (owner ruling,
   2026-11-15 review issue 1). The paper sketch's `revision_id` primary key is
   replaced by `id uuid PRIMARY KEY`; a revision may be ratified more than
@@ -271,7 +272,9 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   4): when a proposal is rejected or superseded, every still-open thread
   anchored to a block that exists *only* in that proposal auto-closes as
   `withdrawn` (auto-reason naming the proposal and its fate), retained in
-  history. Items anchored to surviving blocks — section headers, blocks
+  history — unless the superseding proposal holds a block with the same
+  normalized content, which the thread then follows (the re-anchor rule
+  below). Items anchored to surviving blocks — section headers, blocks
   carried from the current revision or into the superseding proposal — stay
   open. The agent may re-raise a withdrawn concern against kept content;
   withdrawal is not rejection, so no counter-response rules attach.
@@ -289,6 +292,15 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   offers answer-or-reject only. Decisions carry forward while the block's
   normalized text is unchanged; changed text permits a new item; a deleted
   block closes its items into history (banked decisions piece-3.3–5).
+- **Re-anchor, not withdraw, when the content survives** (2026-11-15
+  adversarial review). Deleting a block and reinserting the same content
+  re-mints its id, and withdrawing its items then cleared the ratification
+  gate with no human settling them. So when a save or a superseding proposal
+  drops a block, each open thread on it moves to the first block of the new
+  content whose normalized content equals the dropped one — the equality
+  carry-forward already uses — and is judged there (an operator edit of the
+  successor closes it as `edited`). Only a block with no such successor
+  withdraws its threads. A thread settled meanwhile keeps its anchor.
 - Ratification refuses while a `blocking` item is open; one acknowledgement
   covers all open `major` items and is stored on the ratification row;
   `advisory` has no effect (FR-1.6).

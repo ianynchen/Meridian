@@ -20,6 +20,7 @@ from meridian.domain.authoring.changes import (
     apply_changes,
     build_first_draft,
     diff,
+    successors,
 )
 from meridian.domain.authoring.model import (
     StoredContent,
@@ -53,4 +54,5 @@ __all__ = [
     "mint_block_id",
     "normalize_markdown",
     "split_paragraphs",
+    "successors",
 ]

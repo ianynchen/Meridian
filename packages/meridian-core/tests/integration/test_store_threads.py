@@ -13,6 +13,7 @@ from meridian.application.authoring import (
     BlockEdit,
     ChecksFailed,
     ProposalPending,
+    RatificationRefused,
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -628,3 +629,39 @@ async def test_a_settle_racing_a_save_does_not_fail_the_save(
         "rejected",
         "Settled concurrently.",
     )
+
+
+async def test_a_blocking_item_survives_delete_and_reinsert_of_the_same_content(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The gate bypass: deleting a block and reinserting identical content used to
+    withdraw its items, so ratification passed with no human settling them. The thread
+    follows the content to its successor block instead, and still blocks."""
+    doc_id, content = await revision_one(service, review_items=[question_on_goal()])
+    goal = content.structured["goals"][0]
+    same = {k: v for k, v in goal.items() if k not in ("block_id", "authored_by")}
+    proposal = await service.submit_changes(
+        doc_id,
+        [DeleteBlock(block_id=str(goal["block_id"])),
+         InsertAfter(section_id="goals", fields=same)],
+        [], AGENT,
+    )  # fmt: skip
+    successor = stored(proposal.content).structured["goals"][0]["block_id"]
+    assert successor != goal["block_id"]
+    await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
+    (question,) = await meridian_store.open_threads(doc_id)
+    assert (question.kind, question.block_id) == ("question", successor)
+    with pytest.raises(RatificationRefused, match="blocking"):
+        await service.ratify(doc_id, revision_seq=2, acknowledge_majors=True, actor=operator())
+
+
+async def test_a_redraft_of_the_same_content_keeps_the_items_on_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Superseding with a full redraft mints fresh ids for everything: items on content
+    the redraft carries unchanged follow it rather than being withdrawn."""
+    doc_id, _, _ = await new_prd(service, review_items=[question_on_goal()])
+    second = await service.submit_draft(doc_id, payload(), AGENT)
+    goal = stored(second.content).structured["goals"][0]["block_id"]
+    (question,) = await meridian_store.open_threads(doc_id)
+    assert question.block_id == goal

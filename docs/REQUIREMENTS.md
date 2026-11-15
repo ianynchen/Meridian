@@ -115,7 +115,8 @@ every transition that matters.
   merge, and round-trips; copy/paste mints new ids.
 - **FR-1.5** Discussion threads MUST anchor to block ids; multiple independent
   threads per block; threads on deleted blocks become detached, never
-  destroyed.
+  destroyed — unless a block carrying the same normalized content succeeds
+  the deleted one, which an open thread then follows (document-storage §5).
 - **FR-1.6** A **finding is a thread that gates**: review findings share the
   thread substrate, carry severity and lifecycle
   (open, then accepted / rejected / edited / answered / addressed /

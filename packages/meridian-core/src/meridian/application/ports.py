@@ -159,6 +159,15 @@ class ThreadClose:
 
 
 @dataclass(frozen=True)
+class ThreadReanchor:
+    """Move an open thread to `block_id`: the successor carrying its deleted block's
+    normalized content (document-storage §5)."""
+
+    thread_id: UUID
+    block_id: str
+
+
+@dataclass(frozen=True)
 class NewThread:
     id: UUID
     document_id: UUID
@@ -253,9 +262,11 @@ class DocumentStore(Protocol):
         proposal: NewProposal,
         withdraw_orphans: Sequence[ThreadClose],
         threads: Sequence[tuple[NewThread, NewThreadMessage]] = (),
+        reanchors: Sequence[ThreadReanchor] = (),
     ) -> ProposalRow:
-        """Supersede any live proposal, withdraw `withdraw_orphans`, insert `proposal`, and
-        insert `threads` (each with its first message) -- all in one transaction, so a crash
+        """Supersede any live proposal, withdraw `withdraw_orphans`, move `reanchors`, insert
+        `proposal`, and insert `threads` (each with its first message) -- all in one
+        transaction, so a crash
         never leaves a proposal without the review items that came with it. The pairs are
         passed alongside rather than as a `NewThread` field because a message needs its own
         id and author; `insert_threads`/`add_message` stay for standalone comments.
@@ -277,8 +288,10 @@ class DocumentStore(Protocol):
         revision: NewRevision,
         saved_proposal_id: UUID | None,
         thread_closes: Sequence[ThreadClose],
+        thread_reanchors: Sequence[ThreadReanchor] = (),
     ) -> RevisionRow:
-        """Raises `StaleBase` unless `revision.base_seq` is the latest seq, and
+        """Moves `thread_reanchors`, then applies `thread_closes`, with the revision. A
+        thread settled meanwhile is not moved. Raises `StaleBase` unless `revision.base_seq` is the latest seq, and
         `ProposalNotLive` when `saved_proposal_id` is not the live proposal,
         `DocumentNotFound`, and `ThreadNotFound` for an unknown thread close. A thread
         settled since the closes were computed keeps its settlement (it is skipped)."""

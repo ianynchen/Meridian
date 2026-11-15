@@ -35,6 +35,7 @@ from meridian.application.ports import (
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
+    ThreadReanchor,
     ThreadRow,
 )
 from meridian.domain.authoring import (
@@ -49,6 +50,7 @@ from meridian.domain.authoring import (
     canonical_form,
     content_hash,
     diff,
+    successors,
 )
 from meridian.domain.docmodel import Declaration, ReviewItem, is_prefix
 from meridian.domain.docmodel.content import DocFinding
@@ -220,7 +222,7 @@ class AuthoringService:
         if live is None:
             raise ProposalNotLive(f"document {document_id} has no live proposal")
         latest = await self._store.latest_revision(document_id)
-        orphans = await self._orphans(document_id, live, latest, None, "rejected")
+        orphans, _ = await self._orphans(document_id, live, latest, None, "rejected")
         await self._store.reject_proposal(live.id, reason, orphans)
 
     async def save(
@@ -283,10 +285,14 @@ class AuthoringService:
             raise ChecksFailed(findings)
         seq = (latest.seq if latest is not None else 0) + 1
         revision_id = uuid4()
-        closes = await self._save_closes(
-            doc.id, revision_id, seq, final, diff(before, final, rules=rules),
-            live,
-        )  # fmt: skip
+        moved = (
+            successors(StoredContent.model_validate(latest.content), final, rules=rules)
+            if latest is not None
+            else {}
+        )
+        closes, reanchors = await self._save_closes(
+            doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved
+        )
         return await self._store.save_revision(
             NewRevision(
                 id=revision_id,
@@ -299,6 +305,7 @@ class AuthoringService:
             ),
             live.id if live is not None else None,
             closes,
+            reanchors,
         )
 
     async def ratify(
@@ -435,10 +442,14 @@ class AuthoringService:
         final: StoredContent,
         edited: Sequence[BlockChange],
         live: ProposalRow | None,
-    ) -> list[ThreadClose]:
-        """The thread closes riding in a save. `edited` is the operator's edits only (final
-        against the content before them), so the agent's own change never closes the items
-        raised on its proposal. A comment closes by citation or by hand, never by an edit."""
+        moved: Mapping[str, str],
+    ) -> tuple[list[ThreadClose], list[ThreadReanchor]]:
+        """The thread closes and moves riding in a save. `edited` is the operator's edits
+        only (final against the content before them), so the agent's own change never
+        closes the items raised on its proposal. A comment closes by citation or by hand,
+        never by an edit. A thread on a deleted block follows its successor (`moved`: the
+        block carrying the same normalized content) and is judged there; with none, it is
+        withdrawn."""
         cited = {
             str(ref)
             for op in (live.change_list or [] if live is not None else [])
@@ -447,18 +458,22 @@ class AuthoringService:
         changed = {c.block_id for c in edited if c.kind == "text_changed"}
         present = final.block_ids()
         closes: dict[UUID, ThreadClose] = {}
+        reanchors: list[ThreadReanchor] = []
         for thread in await self._store.open_threads(document_id):
+            anchor = thread.block_id if thread.block_id in present else moved.get(thread.block_id)
+            if anchor is not None and anchor != thread.block_id:
+                reanchors.append(ThreadReanchor(thread.id, anchor))
             if thread.kind == "comment" and str(thread.id) in cited:
                 state, reason = "addressed", f"addressed in revision {seq}"
-            elif thread.block_id not in present:
+            elif anchor is None:
                 state, reason = "withdrawn", f"block deleted in revision {seq}"
-            elif thread.block_id in changed and thread.kind != "comment":
+            elif anchor in changed and thread.kind != "comment":
                 state = "answered" if thread.kind == "question" else "edited"
                 reason = f"{state} in revision {seq}"
             else:
                 continue
             closes[thread.id] = ThreadClose(thread.id, state, reason, revision_id)
-        return list(closes.values())
+        return list(closes.values()), reanchors
 
     async def comment(self, document_id: UUID, block_id: str, body: str, actor: Actor) -> ThreadRow:
         """A comment, by the operator or an agent (spec §7), on any block of the current
@@ -637,10 +652,10 @@ class AuthoringService:
         anchors = [(item, _anchor(content, item)) for item in items]
         latest = await self._store.latest_revision(doc.id)
         live = live if live is not None else await self._store.live_proposal(doc.id)
-        orphans = (
+        orphans, reanchors = (
             await self._orphans(doc.id, live, latest, content, "superseded")
             if live is not None
-            else []
+            else ([], [])
         )
         proposal_id = uuid4()
         threads = []
@@ -668,6 +683,7 @@ class AuthoringService:
             ),
             orphans,
             threads,
+            reanchors,
         )
 
     async def _orphans(
@@ -677,21 +693,31 @@ class AuthoringService:
         latest: RevisionRow | None,
         successor: StoredContent | None,
         fate: str,
-    ) -> list[ThreadClose]:
+    ) -> tuple[list[ThreadClose], list[ThreadReanchor]]:
         """Open threads anchored to a block only `live` holds: not in the latest revision,
-        not in the successor proposal (when there is one)."""
+        not in the successor proposal (when there is one). Each follows the successor's
+        block carrying the same normalized content when there is one (spec §5), and is
+        withdrawn otherwise."""
         kept: set[str] = set()
         if latest is not None:
             kept |= StoredContent.model_validate(latest.content).block_ids()
+        live_content = StoredContent.model_validate(live.content)
+        moved: dict[str, str] = {}
         if successor is not None:
             kept |= successor.block_ids()
-        only_live = StoredContent.model_validate(live.content).block_ids() - kept
+            moved = successors(live_content, successor, rules=self._declaration.normalization)
+        only_live = live_content.block_ids() - kept
         reason = f"withdrawn: proposal {live.id} was {fate}"
-        return [
-            ThreadClose(thread.id, "withdrawn", reason, None)
-            for thread in await self._store.open_threads(document_id)
-            if thread.block_id in only_live
-        ]
+        closes: list[ThreadClose] = []
+        reanchors: list[ThreadReanchor] = []
+        for thread in await self._store.open_threads(document_id):
+            if thread.block_id not in only_live:
+                continue
+            if thread.block_id in moved:
+                reanchors.append(ThreadReanchor(thread.id, moved[thread.block_id]))
+            else:
+                closes.append(ThreadClose(thread.id, "withdrawn", reason, None))
+        return closes, reanchors
 
 
 def _describe(threads: Sequence[ThreadRow]) -> str:

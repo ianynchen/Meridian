@@ -34,6 +34,7 @@ from meridian.application.ports import (
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
+    ThreadReanchor,
     ThreadRow,
 )
 
@@ -176,6 +177,7 @@ class MeridianStore:
         proposal: NewProposal,
         withdraw_orphans: Sequence[ThreadClose],
         threads: Sequence[tuple[NewThread, NewThreadMessage]] = (),
+        reanchors: Sequence[ThreadReanchor] = (),
     ) -> ProposalRow:
         async with self._tx() as conn:
             await self._lock(conn, proposal.document_id)
@@ -188,6 +190,8 @@ class MeridianStore:
             )
             for close in withdraw_orphans:
                 await self._close(conn, close, settled_is_done=True)
+            for move in reanchors:
+                await self._reanchor(conn, move)
             cur = await conn.execute(
                 self._q(
                     "INSERT INTO {s}.proposal (id, document_id, base_revision_id, content,"
@@ -244,6 +248,7 @@ class MeridianStore:
         revision: NewRevision,
         saved_proposal_id: UUID | None,
         thread_closes: Sequence[ThreadClose],
+        thread_reanchors: Sequence[ThreadReanchor] = (),
     ) -> RevisionRow:
         async with self._tx() as conn:
             await self._lock(conn, revision.document_id)
@@ -282,6 +287,8 @@ class MeridianStore:
                 )
                 if cur.rowcount == 0:
                     raise ProposalNotLive(str(saved_proposal_id))
+            for move in thread_reanchors:
+                await self._reanchor(conn, move)
             for close in thread_closes:
                 await self._close(conn, close, settled_is_done=True)
             await conn.execute(
@@ -393,6 +400,19 @@ class MeridianStore:
                 return
             # a closed thread is only ever reopened (a deferred item is reopenable, spec §5)
             raise ValueError(f"thread {close.thread_id} is not open")
+
+    async def _reanchor(self, conn: Conn, move: ThreadReanchor) -> None:
+        """Move an open thread; one settled meanwhile keeps its historical anchor."""
+        cur = await conn.execute(
+            self._q("UPDATE {s}.thread SET block_id = %s WHERE id = %s AND state = 'open'"),
+            (move.block_id, move.thread_id),
+        )
+        if cur.rowcount == 0:
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.thread WHERE id = %s"), (move.thread_id,)
+            )
+            if await cur.fetchone() is None:
+                raise ThreadNotFound(str(move.thread_id))
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]:
         async with self._tx() as conn:

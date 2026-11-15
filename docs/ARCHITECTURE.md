@@ -241,7 +241,8 @@ CREATE TABLE proposal (
 -- plus: UNIQUE INDEX on (document_id) WHERE state = 'live'
 
 -- FR-1.5/1.6: one substrate for comments, findings and review items. A thread's
--- block_id is immutable; "detached" is derived (its block is absent from the latest
+-- block_id is immutable but for one move -- an open thread follows a deleted block's
+-- same-content successor; "detached" is derived (its block is absent from the latest
 -- revision), never stored.
 CREATE TABLE thread (
     id                  uuid PRIMARY KEY,

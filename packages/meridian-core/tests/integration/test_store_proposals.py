@@ -199,8 +199,12 @@ async def test_orphans_withdrawn_with_state_and_reason(
     items = [{"kind": "assumption", "rating": "advisory", "section": "goals",
               "item": "GOAL-ACME-001", "note": "n"}]  # fmt: skip
     first = await service.submit_draft(doc_id, payload(review_items=items), AGENT)
-    # a full redraft mints fresh ids for everything: the old goal thread is an orphan
-    second = await service.submit_draft(doc_id, payload(), AGENT)
+    # a full redraft mints fresh ids for everything, and this one changes the goal, so
+    # nothing carries the old goal's content: its thread is an orphan
+    changed = payload()["structured"] | {
+        "goals": [{"id": "GOAL-ACME-001", "outcome": "Fewer lost orders", "success_metric": "1"}]
+    }
+    second = await service.submit_draft(doc_id, payload(structured=changed), AGENT)
     rows = await query(
         meridian_store, "SELECT state, state_reason FROM {s}.thread WHERE document_id = %s", doc_id
     )
