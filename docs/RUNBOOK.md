@@ -324,12 +324,13 @@ declared ones), or an absent version.
 
 ### Changing the declaration
 
-Edit `v1.yaml` by pull request, like a decision record. Until the storage piece
-ships, `v1.yaml` may change freely, because no document exists to be bound to
-it. From then on a merged version is frozen: a change means a new `v<N+1>.yaml`
+Edit `v1.yaml` by pull request, like a decision record. While v1 is the highest
+version it may still change, but any edit must update `PINS[1]` in
+`tests/unit/test_declaration_freeze.py` or the freeze test fails. Once a newer
+version exists a merged version is frozen: a change means a new `v<N+1>.yaml`
 beside it, and the old files stay so a stored revision can always be read under
-the rules it was written with (spec §3). The storage piece adds the test that
-enforces the freeze.
+the rules it was written with (spec §3). The freeze test
+(`test_declaration_freeze.py`, shipped with the storage piece) enforces it.
 
 ### Reading its errors
 
@@ -400,4 +401,5 @@ widening. Rows wait with `drained_at IS NULL`.
 Edit `v1.yaml` freely only while no `v2.yaml` exists. Once a v2 is shipped,
 `tests/unit/test_declaration_freeze.py` fails if any version below the highest differs
 from its pinned sha256 ("add v<N+1>.yaml instead"). When you add `v<N+1>.yaml`, add the
-now-frozen `v<N>` hash to `PINS` in that test.
+now-frozen `v<N>` hash to `PINS` in that test. Any `v1.yaml` edit (legal while v1 is
+the highest) must update `PINS[1]` there too, or the freeze test fails.

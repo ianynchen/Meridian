@@ -43,5 +43,9 @@ def test_frozen_versions_are_unchanged() -> None:
 
 
 def test_the_pin_for_v1_is_its_current_hash() -> None:
-    # Holds while v1 is the only version; after v2 exists, the loop above enforces it.
-    assert PINS[1] == _hash(1), f"update the v1 pin to {_hash(1)} (valid only until v2 exists)"
+    # Permanent: PINS[1] must always equal the file on disk.
+    assert PINS[1] == _hash(1), (
+        f"v1.yaml no longer matches its pin. If a v2 or later exists, v1 is frozen: add a "
+        f"new version instead of updating the pin. While v1 is the highest, an edit to "
+        f"v1.yaml requires updating PINS[1] to {_hash(1)}."
+    )

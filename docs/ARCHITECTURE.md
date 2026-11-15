@@ -26,12 +26,14 @@ the decision record and (from the fast follow) the knowledge graph.
   model's opinion is never the deciding input, and a pass in one layer is never
   reported as a pass in another (FR-3.6).
 - **P-2 — The structured part is the contract.** Prose is for humans; gates,
-  diffs and coverage lints read only the schema-validated structured part
+  diffs and coverage lints read only the schema-validated structured items
   (FR-1.3). No gate parses narrative.
-- **P-3 — Markdown with block ids is the storage format.** Normalised markdown
-  carrying `<!-- mdid:… -->` markers is both what is stored and what is hashed
-  at ratification (FR-1.8). Block identity therefore exists from the first
-  document, and the collaborative-editing decision (OQ-1) stays deferrable.
+- **P-3 — Typed content with durable block ids is the storage format.** The
+  typed content (blocks carrying authored markdown and frozen normalized text)
+  is what is stored, and its canonical normalized serialization is what is
+  hashed at ratification (FR-1.8). Markdown is rendered from it; the normalized
+  rendering, with `<!-- mdid:… -->` markers, is frozen into the outbox payload
+  at ratification. Block identity therefore exists from the first document, and the collaborative-editing decision (OQ-1) stays deferrable.
 - **P-4 — Custody is not topology.** Binnacle owns the store — decisions,
   business rules, and document and entity relationships in one vocabulary
   (Portolan `FLEET-0001`, superseding
@@ -338,7 +340,7 @@ Validate the candidate content against the declaration → append a `revision`
 1. **lint** — convention and completeness rules (FR-1.9, FR-1.13): every REQ
    has an AC, every AC parses as when/shall, every non-goal is tagged, every
    NFR states a measurable target, every open question is classed, no code
-   references. Recorded as a `gate_run` with `layer='lint'`.
+   references. Recorded as a `gate_run` (designed, not yet created) with `layer='lint'`.
 2. **model review** through Tradewind, classified ambiguous / conflict /
    missing, each landing as a `finding` thread anchored to a block.
 3. **human ratification** — refused while any open finding was raised against
@@ -385,9 +387,9 @@ the MVP:
   plus `precedent()` for near-miss history.
 - **Sextant** — ACTUAL facts for the composition section's `#mentions`.
 - **Binnacle's node store** — absent in the MVP (its widening is the
-  `FLEET-0001` fast follow). The gate records a `gate_run` with
+  `FLEET-0001` fast follow). The gate records a `gate_run` (designed) with
   `outcome='gap'` naming what could not be checked (P-6), and `#mentions`
-  remain unresolved `mention` rows (FR-5.7).
+  remain unresolved `mention` rows (designed, FR-5.7).
 
 Ratification additionally sweeps decisions recorded during the session and
 prompts for promotion (FR-2.7), so nothing rots in the short-term tier.
@@ -416,7 +418,7 @@ class IssueTracker(Protocol):
     async def comment(self, handle: TicketHandle, text: str) -> None: ...
 ```
 
-`ticket_link` is written **before** the call with its `dedupe_key`, and
+`ticket_link` (designed) is written **before** the call with its `dedupe_key`, and
 reconciled after, so a timeout cannot double-create (FR-4.1d). Status
 flow-back is a poller per adapter — MCP offers no subscriptions — updating
 `work_order_delta.outcome` as slices are realised (FR-4.3).
@@ -426,7 +428,7 @@ flow-back is a poller per adapter — MCP offers no subscriptions — updating
 With no drainer mounted the outbox accumulates. The `FLEET-0001` Binnacle
 widening adds a drainer that reads pending rows oldest-first, calls the batch
 ingestion contract with `occurred_at` as the assertion time, resolves
-`mention` rows to native node ids (`FLEET-0001` deleted the `binnacle_ref_map`
+`mention` rows (designed) to native node ids (`FLEET-0001` deleted the `binnacle_ref_map`
 correspondence table), and stamps `drained_at`.
 Draining is idempotent: re-running over a drained revision is a no-op keyed by
 `content_hash`.
