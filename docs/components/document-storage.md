@@ -326,6 +326,13 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   re-review). Only a block with no such successor withdraws its threads. The
   move appends an `engine:meridian` message naming the old and new block ids.
   A thread settled meanwhile keeps its anchor and gets no message.
+- **A withdrawn item is history, not a document-level issue** (owner ruling,
+  2026-11-15). When a block is deleted, or reinserted with changed text, its
+  items withdraw and stop gating ratification; the agent does not read them.
+  Items belong to blocks, never to the document. The new block is new text,
+  and the agent reviews it as new text: it raises an item on a block unless
+  that block already carries an item it would repeat, settled or open
+  (piece-4 decision 12 owns that review).
 - Ratification refuses while a `blocking` item is open; one acknowledgement
   covers all open `major` items and is stored on the ratification row;
   `advisory` has no effect (FR-1.6).

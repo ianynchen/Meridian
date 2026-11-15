@@ -132,6 +132,14 @@ them and does not reopen them. The surface itself is ruled by
     tracked precondition of the PRD assistant, and the schema Meridian
     generates stays inside the vendors' strict subset
     ([document-model-declaration.md](document-model-declaration.md) §4).
+12. **New text gets a fresh review** (2026-11-15, owner ruling on the
+    deleted-block question). A withdrawn item never gates and the assistant
+    never reads it ([document-storage.md](document-storage.md) §5). The
+    assistant reviews every block that has no settled or open item of its own
+    and raises what it finds, so a block deleted and reinserted with a small
+    change is reviewed again. The gate relies on that review running on new
+    blocks before the operator ratifies; how this piece makes sure it runs is
+    this piece's design.
 
 ## Decisions for piece 5 — the browser surface
 
