@@ -505,6 +505,35 @@ async def test_a_save_while_a_proposal_is_live_must_name_it(
         )
 
 
+async def test_a_proposal_landing_mid_save_still_locks_a_pure_save(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    """The lock is never raced: a proposal arriving between the pure save's reads and its
+    transaction is caught under the document lock, so the save cannot commit over it and
+    leave a live proposal based on a stale revision."""
+    doc_id, content = await revision_one(service)
+    block = content.narrative["business-problem"][0].block_id
+    assert block is not None
+    real = meridian_store.save_revision
+
+    async def propose_first(*args: Any) -> Any:
+        await service.submit_changes(
+            doc_id, [ReplaceBlock(block_id=block, markdown="Sneaky.")], [], AGENT
+        )
+        return await real(*args)
+
+    monkeypatch.setattr(meridian_store, "save_revision", propose_first)
+    with pytest.raises(ProposalPending):
+        await service.save(
+            doc_id, base_seq=1, proposal_id=None,
+            edits=[BlockEdit(block_id=block, markdown="Mine.")], actor=operator(),
+        )  # fmt: skip
+    latest = await meridian_store.latest_revision(doc_id)
+    live = await meridian_store.live_proposal(doc_id)
+    assert latest is not None and latest.seq == 1
+    assert live is not None and live.base_revision_id == latest.id
+
+
 async def test_a_comment_records_where_it_was_raised(
     service: AuthoringService, meridian_store: MeridianStore
 ):

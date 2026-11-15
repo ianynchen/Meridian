@@ -26,6 +26,7 @@ from meridian.application.ports import (
     NewThread,
     NewThreadMessage,
     ProposalNotLive,
+    ProposalPending,
     ProposalRow,
     RatificationRow,
     RevisionRow,
@@ -261,6 +262,15 @@ class MeridianStore:
             latest = (await _one(cur))["seq"]
             if latest != revision.base_seq:
                 raise StaleBase(f"base {revision.base_seq} is not the latest seq {latest}")
+            if saved_proposal_id is None:
+                cur = await conn.execute(
+                    self._q(
+                        "SELECT id FROM {s}.proposal WHERE document_id = %s AND state = 'live'"
+                    ),
+                    (revision.document_id,),
+                )
+                if (live := await cur.fetchone()) is not None:
+                    raise ProposalPending(f"proposal {live['id']} is live; name it or reject it")
             cur = await conn.execute(
                 self._q(
                     "INSERT INTO {s}.revision (id, document_id, seq, content, content_hash,"

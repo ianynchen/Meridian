@@ -27,6 +27,7 @@ from meridian.application.ports import (
     NewThread,
     NewThreadMessage,
     ProposalNotLive,
+    ProposalPending,
     ProposalRow,
     RatificationRow,
     RevisionRow,
@@ -77,11 +78,6 @@ class ChecksFailed(Exception):
     def __init__(self, findings: list[DocFinding]) -> None:
         super().__init__(f"{len(findings)} finding(s): " + "; ".join(f.code for f in findings))
         self.findings = findings
-
-
-class ProposalPending(Exception):
-    """A save named no proposal while one is live (the DEC-0012 lock): save the live
-    proposal by naming it -- edits may ride on top -- or reject it first."""
 
 
 class RatificationRefused(Exception):

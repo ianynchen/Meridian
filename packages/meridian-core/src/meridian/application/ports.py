@@ -53,6 +53,11 @@ class ProposalNotLive(ValueError):
     """The proposal acted on is not the document's live proposal."""
 
 
+class ProposalPending(Exception):
+    """A save named no proposal while one is live (the DEC-0012 lock): save the live
+    proposal by naming it -- edits may ride on top -- or reject it first."""
+
+
 class StaleThreads(ValueError):
     """A ratification's items snapshot no longer matches the document's threads."""
 
@@ -311,8 +316,10 @@ class DocumentStore(Protocol):
         thread_reanchors: Sequence[ThreadReanchor] = (),
     ) -> RevisionRow:
         """Moves `thread_reanchors`, then applies `thread_closes`, with the revision. A
-        thread settled meanwhile is not moved. Raises `StaleBase` unless `revision.base_seq` is the latest seq, and
-        `ProposalNotLive` when `saved_proposal_id` is not the live proposal,
+        thread settled meanwhile is not moved. Raises `StaleBase` unless `revision.base_seq`
+        is the latest seq, `ProposalNotLive` when `saved_proposal_id` is not the live
+        proposal, `ProposalPending` when it is None and a proposal is live (the DEC-0012
+        lock, checked under the document lock so it is never raced),
         `DocumentNotFound`, and `ThreadNotFound` for an unknown thread close. A thread
         settled since the closes were computed keeps its settlement (it is skipped)."""
         ...

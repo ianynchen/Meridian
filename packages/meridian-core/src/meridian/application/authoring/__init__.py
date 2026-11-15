@@ -7,9 +7,9 @@ from meridian.application.authoring.service import (
     BlockEdit,
     ChecksFailed,
     DocumentView,
-    ProposalPending,
     RatificationRefused,
 )
+from meridian.application.ports import ProposalPending
 
 __all__ = [
     "AuthoringService",
