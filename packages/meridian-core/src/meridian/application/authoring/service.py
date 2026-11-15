@@ -914,13 +914,17 @@ def _door_findings(content: StoredContent, rules: Normalization) -> list[DocFind
 
 @contextmanager
 def _nesting_as_finding() -> Iterator[None]:
-    """A block nested past the normalizer's pass cap, as a finding the agent can repair."""
+    """A block nested past the normalizer's pass cap, as a finding the agent can repair:
+    at the block's section and position (`#n`, where the op or draft put it), naming its
+    id when it already had one."""
     try:
         yield
     except MarkersTooDeep as exc:
+        which = f"narrative block {exc.block_id}" if exc.block_id else "a narrative block"
+        position = f"#{exc.position}" if exc.position is not None else None
         finding = DocFinding(
-            code="door-nesting", section=None, item=None, field=None,
-            message=f"a narrative block's {exc} (more than {MAX_STRIP_PASSES} strip passes)",
+            code="door-nesting", section=exc.section, item=position, field=None,
+            message=f"{which} has {exc} (more than {MAX_STRIP_PASSES} strip passes)",
         )  # fmt: skip
         raise ChecksFailed([finding]) from exc
 

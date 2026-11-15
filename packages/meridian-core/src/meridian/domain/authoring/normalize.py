@@ -31,7 +31,24 @@ MAX_STRIP_PASSES: Final = 32
 
 
 class MarkersTooDeep(ValueError):
-    """The markdown nests markers deeper than `MAX_STRIP_PASSES` strip passes can peel."""
+    """The markdown nests markers deeper than `MAX_STRIP_PASSES` strip passes can peel.
+
+    When a narrative block raised it, `section` and `position` (from 1) say which block,
+    and `block_id` its id if it already had one; the normalizer itself sets none of them.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        section: str | None = None,
+        position: int | None = None,
+        block_id: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.section = section
+        self.position = position
+        self.block_id = block_id
 
 
 _OPEN: Final = "\ue000"

@@ -16,7 +16,11 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from meridian.domain.authoring.model import StoredContent, mint_block_id
-from meridian.domain.authoring.normalize import normalize_markdown, split_paragraphs
+from meridian.domain.authoring.normalize import (
+    MarkersTooDeep,
+    normalize_markdown,
+    split_paragraphs,
+)
 from meridian.domain.docmodel import Declaration, DocumentType, Normalization, ReviewItem
 from meridian.domain.docmodel.content import NarrativeBlock
 
@@ -145,19 +149,24 @@ class _Draft:
             raise IllegalOp(f"op {index}: section {section!r} is system-populated")
         return section
 
-    def blocks(self, index: int, markdown: str, first_id: str | None) -> list[NarrativeBlock]:
-        """One block per paragraph; `first_id` (if any) goes to the first."""
+    def blocks(
+        self, index: int, markdown: str, first_id: str | None, section: str, at: int
+    ) -> list[NarrativeBlock]:
+        """One block per paragraph, the first landing at index `at` of `section`;
+        `first_id` (if any) goes to the first."""
         parts = split_paragraphs(markdown)
         if not parts:
             raise IllegalOp(f"op {index}: the markdown is blank; delete the block instead")
         return [
             NarrativeBlock(
-                block_id=first_id if (position == 0 and first_id is not None) else self.mint(),
+                block_id=first_id if (offset == 0 and first_id is not None) else self.mint(),
                 markdown=part,
-                text=normalize_markdown(part, self.rules),
+                text=_block_text(
+                    part, self.rules, section, at + offset + 1, first_id if offset == 0 else None
+                ),
                 authored_by=self.author,
             )
-            for position, part in enumerate(parts)
+            for offset, part in enumerate(parts)
         ]
 
     def item(
@@ -191,7 +200,9 @@ def _replace(d: _Draft, index: int, op: ReplaceBlock) -> None:
     if _payload(index, op.markdown, op.fields) != part:
         raise IllegalOp(f"op {index}: {part} block {op.block_id!r} takes the other payload")
     if op.markdown is not None:
-        d.narrative[section][position : position + 1] = d.blocks(index, op.markdown, op.block_id)
+        d.narrative[section][position : position + 1] = d.blocks(
+            index, op.markdown, op.block_id, section, position
+        )
     else:
         assert op.fields is not None
         old = d.structured[section][position]
@@ -213,7 +224,9 @@ def _insert(d: _Draft, index: int, op: InsertAfter) -> None:
             raise IllegalOp(f"op {index}: {op.after!r} is not in section {op.section_id!r}")
         at = position + 1
     if op.markdown is not None:
-        d.narrative.setdefault(op.section_id, [])[at:at] = d.blocks(index, op.markdown, None)
+        d.narrative.setdefault(op.section_id, [])[at:at] = d.blocks(
+            index, op.markdown, None, op.section_id, at
+        )
     else:
         assert op.fields is not None
         d.structured.setdefault(op.section_id, []).insert(
@@ -236,7 +249,7 @@ def _split(d: _Draft, index: int, op: SplitBlock) -> None:
         if len(split_paragraphs(part_text)) != 1:
             raise IllegalOp(f"op {index}: each split part must be exactly one paragraph")
     d.narrative[section][position : position + 1] = d.blocks(
-        index, "\n\n".join(op.parts), op.block_id
+        index, "\n\n".join(op.parts), op.block_id, section, position
     )
 
 
@@ -253,7 +266,7 @@ def _merge(d: _Draft, index: int, op: MergeBlocks) -> None:
         raise IllegalOp(f"op {index}: merge crosses sections")
     first = where[0][2]
     blocks = d.narrative[section]
-    blocks[first : first + 1] = d.blocks(index, op.markdown, op.block_ids[0])
+    blocks[first : first + 1] = d.blocks(index, op.markdown, op.block_ids[0], section, first)
     gone = set(op.block_ids[1:])
     d.narrative[section] = [b for b in blocks if b.block_id not in gone]
 
@@ -329,10 +342,10 @@ def build_first_draft(
                 NarrativeBlock(
                     block_id=mint(),
                     markdown=paragraph,
-                    text=normalize_markdown(paragraph, rules),
+                    text=_block_text(paragraph, rules, section.id, position, None),
                     authored_by=author,
                 )
-                for paragraph in paragraphs
+                for position, paragraph in enumerate(paragraphs, 1)
             )
         else:
             built: list[Mapping[str, object]] = []
@@ -356,6 +369,18 @@ def build_first_draft(
         structured=structured,
     )
     return stored, review_items
+
+
+def _block_text(
+    paragraph: str, rules: Normalization, section: str, position: int, block_id: str | None
+) -> str:
+    """A narrative block's normalized text; a `MarkersTooDeep` says which block it was."""
+    try:
+        return normalize_markdown(paragraph, rules)
+    except MarkersTooDeep as exc:
+        raise MarkersTooDeep(
+            str(exc), section=section, position=position, block_id=block_id
+        ) from exc
 
 
 def _reject_unplaceable(

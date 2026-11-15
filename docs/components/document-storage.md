@@ -284,9 +284,11 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
     emphasis, links, an item line without an `id`) passes, and
     `payload["content"]` stays the layer a consumer parses for structure;
   - markdown nested past the normalizer's 32 strip passes (`door-nesting`,
-    "markers nested too deeply"; real prose nests two or three deep, and a
-    long run of underscores, which loses a layer per pass, is fast-forwarded
-    to the same text instead of costing a pass per four characters);
+    "markers nested too deeply", at the block's section and position `#n`,
+    naming its block id when it already had one; real prose nests two or
+    three deep, and a long run of underscores, which loses a layer per pass,
+    is fast-forwarded to the same text instead of costing a pass per four
+    characters);
   - a structured value longer than the normalizer's 10,000-character bound;
   - at `create_document`, a prefix the checks would refuse (every draft would
     fail forever) and a title that is blank or more than one line.

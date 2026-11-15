@@ -424,6 +424,41 @@ async def test_draft_content_cannot_forge_structure_carry_controls_or_nest_too_d
     assert await meridian_store.live_proposal(doc_id) is None
 
 
+async def test_a_block_nested_too_deep_is_located(service: AuthoringService):
+    """The repair loop needs to know which block to fix: the section and the block's
+    position, and its id when the block already has one."""
+    doc_id = await new_prd(service)
+    deep = payload(narrative={"business-problem": ["Fine.", DEEP], "product-description": ["A."]})
+    with pytest.raises(ChecksFailed) as caught:
+        await service.submit_draft(doc_id, deep, AGENT)
+    [finding] = caught.value.findings
+    assert (finding.code, finding.section, finding.item) == (
+        "door-nesting",
+        "business-problem",
+        "#2",
+    )
+    first = await service.submit_draft(doc_id, payload(), AGENT)
+    block = stored(first.content).narrative["product-description"][0].block_id
+    assert block is not None
+    with pytest.raises(ChecksFailed) as caught:
+        await service.submit_changes(
+            doc_id, [ReplaceBlock(block_id=block, markdown=f"Fine.\n\n{DEEP}")], [], AGENT
+        )
+    [finding] = caught.value.findings
+    assert (finding.code, finding.section, finding.item) == (
+        "door-nesting",
+        "product-description",
+        "#2",
+    )
+    with pytest.raises(ChecksFailed) as caught:
+        await service.submit_changes(
+            doc_id, [ReplaceBlock(block_id=block, markdown=DEEP)], [], AGENT
+        )
+    [finding] = caught.value.findings
+    assert (finding.section, finding.item) == ("product-description", "#1")
+    assert block in finding.message
+
+
 async def test_text_that_only_looks_like_structure_is_accepted(service: AuthoringService):
     """CommonMark opens a heading only with `#` to `######` then a space or the line's end,
     at most three columns in (a tab reaches four); a `---` first line is a thematic break
