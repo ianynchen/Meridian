@@ -13,8 +13,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   instructions are unchanged. New documents and revisions record
   `declaration_version` 3. `v1.yaml` and `v2.yaml` are frozen and keep their pins;
   v3's pin is added. A stored revision keeps its own declaration's rules: a v2
-  revision's hash still treats strikethrough as presentation. To remove a
-  requirement or section, delete its block; do not strike it out.
+  revision's hash still treats strikethrough as presentation. A draft's next
+  save under v3 re-derives its untouched blocks' normalized text from their
+  markdown, so a block struck under v2 is struck in the v3 revision, and
+  carry-forward compares both sides under v3. The revision-to-revision diff
+  reads each revision under its own declaration. To remove a requirement or
+  section, delete its block; do not strike it out.
 - **The storage piece is designed, and the operator may edit block text**
   ([DEC-0012](docs/decisions/DEC-0012-block-editing-and-saves.md), partially
   replacing DEC-0011's direction-only rule;

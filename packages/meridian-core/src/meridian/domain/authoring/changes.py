@@ -465,15 +465,21 @@ def _identity(content: object) -> str:
 
 
 def diff(
-    base: StoredContent | None, new: StoredContent, *, rules: Normalization
+    base: StoredContent | None,
+    new: StoredContent,
+    *,
+    rules: Normalization,
+    base_rules: Normalization | None = None,
 ) -> tuple[BlockChange, ...]:
     """Per-block-id changes over the normalized layer, for the diff view.
 
     `rules` normalizes structured fields (narrative `text` is already
-    normalized), so fields always compare normalized. A block is `moved` when
-    its section changed or its place among the blocks both versions share did.
+    normalized), so fields always compare normalized; `base_rules`, when given,
+    normalizes `base`'s instead (a revision stored under another declaration). A
+    block is `moved` when its section changed or its place among the blocks both
+    versions share did.
     """
-    old = _layer(base, rules) if base is not None else {}
+    old = _layer(base, base_rules or rules) if base is not None else {}
     now = _layer(new, rules)
 
     def shared_order(layer: dict[str, tuple[str, int, object]], section: str) -> list[str]:

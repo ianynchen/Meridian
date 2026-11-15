@@ -90,7 +90,14 @@ refused, and normalization iterates to a fixed point, so re-normalizing the
 normalized layer never moves it (2026-11-15 adversarial review). Its output is recorded whenever content is stored — in a
 proposal at submit (checks, item anchoring and carry-forward comparisons need
 it before any save) and *frozen into the revision* at save, like the hash —
-so a later normalizer change cannot re-identify old content.
+so a later normalizer change cannot re-identify old content. A stored
+revision is never re-normalized. A draft moves to the latest declaration at
+its next save, so when the latest revision was saved under another version
+(or there is none yet), the save re-derives every narrative block's text from
+its markdown under the new rules before checks, the diff, carry-forward and
+the hash; block ids and markdown are kept, and structured fields are
+normalized wherever they are read. A diff between two revisions reads each
+under its own declaration's rules.
 
 **Identity reads the normalized layer.** The `content_hash` is computed over
 the canonical content serialization with each block represented by its
@@ -233,7 +240,8 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   Only the operator saves (review issue 3): the agent's part ends at the
   proposal.
 - Every save re-runs `check_document` on the final content (whoever authored
-  it) and refuses findings; it assigns block ids, freezes normalized text,
+  it) and refuses findings; it assigns block ids, freezes normalized text
+  (re-derived for untouched blocks when the declaration version changes, §2),
   computes the hash, rebuilds `block_index`, and records the declaration
   version it validated against (a draft re-checks against the latest version
   at its next save; ratified content is never re-checked — piece-2 §3).

@@ -59,6 +59,7 @@ from meridian.domain.authoring import (
     content_hash,
     diff,
     normalize_markdown,
+    renormalized,
     successors,
 )
 from meridian.domain.docmodel import Declaration, Normalization, ReviewItem, is_prefix
@@ -337,8 +338,8 @@ class AuthoringService:
         if base_seq != (latest.seq if latest is not None else None):
             raise StaleBase(f"base_seq {base_seq} is not the latest revision")
         rules = self._declaration.normalization
-        before = StoredContent.model_validate(base_row.content)
         with _nesting_as_finding():
+            before = self._current(StoredContent.model_validate(base_row.content), latest)
             final = apply_changes(
                 before, [_edit_op(e) for e in edits], actor.as_str(), declaration=self._declaration
             )
@@ -350,7 +351,11 @@ class AuthoringService:
         seq = (latest.seq if latest is not None else 0) + 1
         revision_id = uuid4()
         moved = (
-            successors(StoredContent.model_validate(latest.content), final, rules=rules)
+            successors(
+                self._current(StoredContent.model_validate(latest.content), latest),
+                final,
+                rules=rules,
+            )
             if latest is not None
             else {}
         )
@@ -506,10 +511,10 @@ class AuthoringService:
         available (no live proposal and no `against_seq`, or no such revision) and
         `DocumentNotFound`.
 
-        Both sides are compared under the *current* declaration's normalization rules: one
-        rule set keeps a diff internally consistent, but once a v2 declaration ships it
-        can report a change two revisions saved under the same older version never had.
-        Fix then by reading under the newer revision's pinned declaration."""
+        Two revisions are each read under their own declaration's normalization rules
+        (piece-2 §3), so two revisions saved under one older version show no change that
+        version never had. A live proposal is compared under the *current* rules, the
+        ones its save will freeze."""
         await self._document(document_id)
         rules = self._declaration.normalization
         latest = await self._store.latest_revision(document_id)
@@ -520,7 +525,8 @@ class AuthoringService:
             return diff(
                 StoredContent.model_validate(old.content),
                 StoredContent.model_validate(latest.content),
-                rules=rules,
+                rules=load_declaration(latest.declaration_version).normalization,
+                base_rules=load_declaration(old.declaration_version).normalization,
             )
         live = await self._store.live_proposal(document_id)
         if live is None:
@@ -530,6 +536,16 @@ class AuthoringService:
             StoredContent.model_validate(live.content),
             rules=rules,
         )
+
+    def _current(self, content: StoredContent, latest: RevisionRow | None) -> StoredContent:
+        """`content` with its narrative text re-derived under this declaration's rules
+        when the latest revision was saved under another version: a draft moves to the
+        latest version at its next save (piece-2 §3), so its untouched blocks must not keep
+        the old rules' text. A proposal records no version; one with no revision under it
+        is re-derived too, a no-op when it was written under these rules."""
+        if latest is not None and latest.declaration_version == self._declaration.version:
+            return content
+        return renormalized(content, self._declaration.normalization)
 
     async def _save_closes(
         self,
