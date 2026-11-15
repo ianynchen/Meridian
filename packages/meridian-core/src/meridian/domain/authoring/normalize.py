@@ -20,13 +20,13 @@ from meridian.domain.docmodel import Normalization, NormalizationRule
 #: iteration (deeply nested markers peel one level per pass) small.
 MAX_BLOCK_LENGTH: Final = 10_000
 
-_OPEN: Final = ""
-_CLOSE: Final = ""
+_OPEN: Final = "\ue000"
+_CLOSE: Final = "\ue001"
 _PLACEHOLDER: Final = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
 # Where a verbatim span can start: a code span, a link's `](url)` part, a bare url, and
 # any sentinel already in the input (stashed like the rest, so it can never be mistaken
 # for a placeholder on restore).
-_CANDIDATE: Final = re.compile(r"`|\]\(|https?://|[]")
+_CANDIDATE: Final = re.compile(r"`|\]\(|https?://|[\ue000\ue001]")
 _BACKTICKS: Final = re.compile(r"`+")
 _LINK_STOP: Final = re.compile(r"[)\s]")
 _SPACE: Final = re.compile(r"\s")
