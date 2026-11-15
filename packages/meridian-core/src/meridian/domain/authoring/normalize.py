@@ -23,7 +23,10 @@ MAX_BLOCK_LENGTH: Final = 10_000
 #: The most strip passes one normalization may take, counted across both fixed-point
 #: loops. Same-marker nesting peels one level per pass, so without a cap a block nested
 #: thousands deep costs thousands of passes; real prose nests two or three deep and
-#: finishes in a handful, so the cap never moves its identity.
+#: finishes in a handful. A run of underscores also strips one layer per pass (its first
+#: two pair with its last two, or with another run's); those repeats are fast-forwarded
+#: instead of run (`_fast_forward`), so a long `___` rule or fill-in blank costs a few
+#: passes, not one per four characters.
 MAX_STRIP_PASSES: Final = 32
 
 
@@ -113,6 +116,36 @@ _RULES: Final[tuple[tuple[NormalizationRule, tuple[Callable[[str], str], ...]], 
 )
 _WHITESPACE: Final = re.compile(r"\s+")
 _BLANK_LINES: Final = re.compile(r"\n\s*\n")
+_UNDERSCORE_RUNS: Final = re.compile(r"(_+)")
+
+
+def _fast_forward(before: str, after: str) -> str:
+    """`after` advanced past the passes that would only repeat the pass `before` -> `after`.
+
+    The repeat is a pass whose only change is runs of underscores, each two or four
+    shorter. Only `__` can do that: inside a run nothing opens or closes (an underscore is
+    a word character), so it pairs a run's start (non-word before it) with the first run end
+    (non-word after it) at least three on -- its own end when the run is five or longer,
+    another run's when its own end cannot close. While every such run is still six or
+    longer, the next pass sees the same text but for those lengths: every opener and closer
+    keeps its validity and its class (five or longer), so the same markers pair; the `*`
+    and `~` rules see the same neighbours; and what is left of each run (two or more) stays
+    out of `_` emphasis, which needs a lone underscore. So `k` more passes take `k` times
+    as much off each run, exactly as running them would -- content identity does not move.
+    """
+    old = _UNDERSCORE_RUNS.split(before)
+    new = _UNDERSCORE_RUNS.split(after)
+    if len(old) != len(new) or old[::2] != new[::2]:
+        return after
+    shrunk = {i: len(old[i]) - len(new[i]) for i in range(1, len(new), 2) if old[i] != new[i]}
+    if not shrunk or any(cut not in (2, 4) for cut in shrunk.values()):
+        return after
+    repeats = min(
+        (len(new[i]) - 6) // cut + 1 if len(new[i]) >= 6 else 0 for i, cut in shrunk.items()
+    )
+    for i, cut in shrunk.items():
+        new[i] = new[i][: len(new[i]) - cut * repeats]
+    return "".join(new)
 
 
 def _protect(markdown: str, kept: list[str]) -> str:
@@ -177,7 +210,8 @@ def _protect(markdown: str, kept: list[str]) -> str:
 
 def _normalize_once(markdown: str, rules: Normalization, passes: int) -> tuple[str, int]:
     """One protect-strip-restore, given the strip passes already spent; returns the text
-    and the passes spent so far. Raises `MarkersTooDeep` past `MAX_STRIP_PASSES`."""
+    and the passes spent so far. Raises `MarkersTooDeep` past `MAX_STRIP_PASSES`; the
+    passes `_fast_forward` skips are never run, so they are not counted."""
     kept: list[str] = []
     text = _protect(markdown, kept)
     selected = set(rules.strip)
@@ -191,6 +225,7 @@ def _normalize_once(markdown: str, rules: Normalization, passes: int) -> tuple[s
             if rule in selected:
                 for strip in strips:
                     text = strip(text)
+        text = _fast_forward(previous, text)
     text = _WHITESPACE.sub(" ", text).strip()
     return _PLACEHOLDER.sub(lambda m: kept[int(m.group(1))], text), passes
 

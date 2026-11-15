@@ -167,6 +167,27 @@ def test_nesting_far_past_real_prose_is_within_the_pass_cap(markdown: str, text:
     assert normalize_markdown(markdown, V1) == text
 
 
+@pytest.mark.parametrize(
+    ("markdown", "text"),
+    [
+        ("_" * (MAX_BLOCK_LENGTH - 1), "___"),  # a thematic break at the size bound
+        ("see " + "_" * 200, "see ____"),
+        ("Name: " + "_" * 125 + " Date: " + "_" * 70 + ".", "Name: _ Date: __."),
+        ("a " + "_" * 3001 + " *b* " + "_" * 402, "a _ b __"),
+        ("*" * MAX_BLOCK_LENGTH, "****"),
+        ("~" * MAX_BLOCK_LENGTH, "~~~~"),
+    ],
+)
+def test_long_marker_runs_keep_their_identity_and_are_fast(markdown: str, text: str) -> None:
+    """A run of underscores strips four per pass (its first two pair with its last two),
+    so a long `___` rule or fill-in blank needs a pass per four characters. Those passes
+    are fast-forwarded, not counted: the identity is the one the uncapped normalizer gave
+    (the expected texts are its output), and the cost stays within budget."""
+    started = time.perf_counter()
+    assert normalize_markdown(markdown, V1) == text
+    assert time.perf_counter() - started < 0.05
+
+
 def test_a_block_over_the_size_bound_is_refused() -> None:
     normalize_markdown("a" * MAX_BLOCK_LENGTH, V1)
     with pytest.raises(ValueError, match="longer than"):
