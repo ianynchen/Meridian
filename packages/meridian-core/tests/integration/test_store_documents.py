@@ -552,6 +552,7 @@ async def test_a_request_is_timed_when_it_holds_the_lock_not_when_its_transactio
             meridian_store.set_thread_state(t.id, "rejected", "no", None, rejection)
         )
         await asyncio.sleep(0.2)  # the rejection's transaction has begun and waits
+        assert not settle.done()
         insert = sql.SQL(
             "INSERT INTO {s}.review_request (id, document_id, revision_id, reason,"
             " requested_at) VALUES (%s, %s, %s, 'save', clock_timestamp())"
