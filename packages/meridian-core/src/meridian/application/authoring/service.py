@@ -63,6 +63,11 @@ class ChecksFailed(Exception):
         self.findings = findings
 
 
+class ProposalPending(Exception):
+    """A save named no proposal while one is live (the DEC-0012 lock): save the live
+    proposal by naming it -- edits may ride on top -- or reject it first."""
+
+
 class RatificationRefused(Exception):
     """The ratification gate refused; nothing was recorded. `reason` says why."""
 
@@ -195,28 +200,38 @@ class AuthoringService:
         document_id: UUID,
         *,
         base_seq: int | None,
+        proposal_id: UUID | None,
         edits: Sequence[BlockEdit] = (),
         actor: Actor,
     ) -> RevisionRow:
         """Save the document as the next revision (spec §4; human-only).
 
-        A live proposal is always the thing saved, `edits` applied on top (DEC-0012): there
-        is no way to save around it, which is the independent-edit lock. With none live, a
-        pure save of `edits` over the latest revision. `base_seq` must be the latest seq
-        (None before the first revision). The final content is re-checked, and the same
+        A save names what it saves. `proposal_id` names the live proposal, which is then
+        the thing saved, `edits` applied on top (DEC-0012); None is a pure save of `edits`
+        over the latest revision, legal only while nothing is live -- the independent-edit
+        lock, so a save never attests a proposal its caller did not name. `base_seq` must
+        be the latest seq (None before the first revision). The final content is
+        re-checked, and the same
         transaction closes the threads the save settles: items on operator-edited blocks
         (`edited`; a question `answered`), comments the proposal's ops cite (`addressed`),
         threads on deleted blocks (`withdrawn`).
 
-        Raises `ValueError` (agent actor, empty pure save, an edit naming a block absent
-        from the base -- `UnknownBlock` -- or targeting a header), `IllegalOp` (an edit
-        touching `id`/`block_id`), `StaleBase`, `ChecksFailed` (nothing stored),
-        `DocumentNotFound`.
+        Raises `ProposalPending` (no proposal named while one is live), `ProposalNotLive`
+        (the named proposal is not the live one), `ValueError` (agent actor, empty pure
+        save, an edit naming a block absent from the base -- `UnknownBlock` -- or
+        targeting a header), `IllegalOp` (an edit touching `id`/`block_id`, or blank),
+        `StaleBase`, `ChecksFailed` (nothing stored), `DocumentNotFound`.
         """
         _require_human(actor, "save")
         doc = await self._document(document_id)
         live = await self._store.live_proposal(document_id)
         latest = await self._store.latest_revision(document_id)
+        if live is not None and proposal_id is None:
+            raise ProposalPending(
+                f"proposal {live.id} is live; save it by naming it, or reject it first"
+            )
+        if proposal_id is not None and (live is None or live.id != proposal_id):
+            raise ProposalNotLive(f"proposal {proposal_id} is not live on document {doc.id}")
         if live is not None:
             if live.base_revision_id != (latest.id if latest is not None else None):
                 raise StaleBase(f"proposal {live.id} is not based on the latest revision")

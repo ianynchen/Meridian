@@ -65,8 +65,8 @@ async def revision_one(
         doc_type="prd", title="Acme", prefix="ACME", brief_problem="Orders get lost.",
         brief_proposal="Track every order.", actor=operator(),
     )  # fmt: skip
-    await service.submit_draft(doc.id, payload(items or []), AGENT)
-    await service.save(doc.id, base_seq=None, actor=operator())
+    proposal = await service.submit_draft(doc.id, payload(items or []), AGENT)
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
     return doc.id
 
 
@@ -141,13 +141,13 @@ async def test_acknowledgement_is_recorded_only_when_there_were_majors(service: 
 
 async def test_live_proposal_and_stale_seq_are_refused(service: AuthoringService):
     doc_id = await revision_one(service)
-    await service.submit_changes(
+    proposal = await service.submit_changes(
         doc_id, [ReplaceBlock(block_id=await first_block(service, doc_id), markdown="New.")], [],
         AGENT,
     )  # fmt: skip
     with pytest.raises(RatificationRefused, match="proposal is live"):
         await service.ratify(doc_id, revision_seq=1, acknowledge_majors=False, actor=operator())
-    await service.save(doc_id, base_seq=1, actor=operator())
+    await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
     with pytest.raises(RatificationRefused, match="stale"):
         await service.ratify(doc_id, revision_seq=1, acknowledge_majors=False, actor=operator())
     await service.ratify(doc_id, revision_seq=2, acknowledge_majors=False, actor=operator())
@@ -193,8 +193,8 @@ async def test_ratify_save_reratify_gives_two_rows(
     first = await service.ratify(doc_id, revision_seq=1, acknowledge_majors=False, actor=operator())
     assert (await meridian_store.get_document(doc_id)).state == "ratified"  # type: ignore[union-attr]
     await service.save(
-        doc_id, base_seq=1, edits=[BlockEdit(block_id=block, markdown="Orders vanish.")],
-        actor=operator(),
+        doc_id, base_seq=1, proposal_id=None,
+        edits=[BlockEdit(block_id=block, markdown="Orders vanish.")], actor=operator(),
     )  # fmt: skip
     assert (await meridian_store.get_document(doc_id)).state != "ratified"  # type: ignore[union-attr]
     second = await service.ratify(
@@ -230,10 +230,10 @@ async def test_document_view_shapes(service: AuthoringService):
     empty = await service.document_view(doc.id)
     assert (empty.document.id, empty.latest_revision, empty.live_proposal) == (doc.id, None, None)
     assert empty.open_threads == ()
-    await service.submit_draft(doc.id, payload([major()]), AGENT)
+    proposal = await service.submit_draft(doc.id, payload([major()]), AGENT)
     live = await service.document_view(doc.id)
     assert live.live_proposal is not None and len(live.open_threads) == 1
-    await service.save(doc.id, base_seq=None, actor=operator())
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
     saved = await service.document_view(doc.id)
     assert saved.latest_revision is not None and saved.latest_revision.seq == 1
     assert saved.live_proposal is None and saved.document.state == "draft"
@@ -245,12 +245,12 @@ async def test_diff_view_proposal_vs_latest_and_revision_vs_revision(service: Au
     with pytest.raises(ValueError, match="against_seq"):
         await service.diff_view(doc_id)
     block = await first_block(service, doc_id)
-    await service.submit_changes(
+    proposal = await service.submit_changes(
         doc_id, [ReplaceBlock(block_id=block, markdown="Changed.")], [], AGENT
     )  # fmt: skip
     changes = await service.diff_view(doc_id)
     assert [(c.block_id, c.kind) for c in changes] == [(block, "text_changed")]
-    await service.save(doc_id, base_seq=1, actor=operator())
+    await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
     changes = await service.diff_view(doc_id, against_seq=1)
     assert [(c.block_id, c.kind) for c in changes] == [(block, "text_changed")]
     with pytest.raises(ValueError, match="against_seq"):

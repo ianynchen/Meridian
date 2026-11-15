@@ -7,6 +7,7 @@ from meridian.application.authoring.service import (
     BlockEdit,
     ChecksFailed,
     DocumentView,
+    ProposalPending,
     RatificationRefused,
 )
 
@@ -15,6 +16,7 @@ __all__ = [
     "BlockEdit",
     "ChecksFailed",
     "DocumentView",
+    "ProposalPending",
     "RatificationRefused",
     "render_markdown",
 ]

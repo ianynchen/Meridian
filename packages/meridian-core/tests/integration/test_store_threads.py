@@ -1,17 +1,22 @@
 """Save, edit, comment and settle against the real scratch store (document-storage §4, §5)."""
 
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from binnacle_core import Actor
 from psycopg import sql
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService, BlockEdit, ChecksFailed
+from meridian.application.authoring import (
+    AuthoringService,
+    BlockEdit,
+    ChecksFailed,
+    ProposalPending,
+)
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
-from meridian.application.ports import StaleBase, ThreadNotFound
+from meridian.application.ports import ProposalNotLive, StaleBase, ThreadNotFound
 from meridian.domain.authoring import (
     DeleteBlock,
     IllegalOp,
@@ -74,8 +79,8 @@ async def new_prd(service: AuthoringService, **draft: Any) -> tuple[UUID, Stored
 
 async def revision_one(service: AuthoringService, **draft: Any) -> tuple[UUID, StoredContent]:
     """A PRD saved as revision 1 with no proposal live."""
-    doc_id, content, _ = await new_prd(service, **draft)
-    await service.save(doc_id, base_seq=None, actor=operator())
+    doc_id, content, proposal_id = await new_prd(service, **draft)
+    await service.save(doc_id, base_seq=None, proposal_id=proposal_id, actor=operator())
     return doc_id, content
 
 
@@ -101,6 +106,7 @@ async def test_save_consumes_the_proposal_with_edits_on_top(
     row = await service.save(
         doc_id,
         base_seq=None,
+        proposal_id=proposal_id,
         edits=[BlockEdit(block_id=problem, markdown="Orders get lost in transit.")],
         actor=operator(),
     )
@@ -121,20 +127,21 @@ async def test_save_consumes_the_proposal_with_edits_on_top(
 
 
 async def test_save_refuses_agents_stale_bases_and_empty_pure_saves(service: AuthoringService):
-    doc_id, content, _ = await new_prd(service)
+    doc_id, content, proposal_id = await new_prd(service)
     with pytest.raises(ValueError, match="human"):
-        await service.save(doc_id, base_seq=None, actor=AGENT)
+        await service.save(doc_id, base_seq=None, proposal_id=proposal_id, actor=AGENT)
     with pytest.raises(StaleBase):
-        await service.save(doc_id, base_seq=3, actor=operator())
-    await service.save(doc_id, base_seq=None, actor=operator())
+        await service.save(doc_id, base_seq=3, proposal_id=proposal_id, actor=operator())
+    await service.save(doc_id, base_seq=None, proposal_id=proposal_id, actor=operator())
     with pytest.raises(ValueError, match="edit"):
-        await service.save(doc_id, base_seq=1, actor=operator())
+        await service.save(doc_id, base_seq=1, proposal_id=None, actor=operator())
     block = content.narrative["business-problem"][0].block_id
     assert block is not None
     with pytest.raises(StaleBase):
         await service.save(
-            doc_id, base_seq=None, edits=[BlockEdit(block_id=block, markdown="x")], actor=operator()
-        )
+            doc_id, base_seq=None, proposal_id=None,
+            edits=[BlockEdit(block_id=block, markdown="x")], actor=operator(),
+        )  # fmt: skip
 
 
 async def test_pure_edit_save_over_the_latest_revision(service: AuthoringService):
@@ -142,8 +149,9 @@ async def test_pure_edit_save_over_the_latest_revision(service: AuthoringService
     block = content.narrative["business-problem"][0].block_id
     assert block is not None
     row = await service.save(
-        doc_id, base_seq=1, edits=[BlockEdit(block_id=block, markdown="Changed.")], actor=operator()
-    )
+        doc_id, base_seq=1, proposal_id=None,
+        edits=[BlockEdit(block_id=block, markdown="Changed.")], actor=operator(),
+    )  # fmt: skip
     assert row.seq == 2
     assert stored(row.content).narrative["business-problem"][0].text == "Changed."
 
@@ -170,41 +178,43 @@ async def test_submit_changes_is_based_on_the_latest_revision_when_nothing_is_li
 
 async def test_edit_on_a_block_the_proposal_deleted_names_it(service: AuthoringService):
     narrative = {"business-problem": ["Orders get lost."], "product-description": ["A.", "B."]}
-    doc_id, content, _ = await new_prd(service, narrative=narrative)
-    revision = await service.save(doc_id, base_seq=None, actor=operator())
+    doc_id, content, proposal_id = await new_prd(service, narrative=narrative)
+    revision = await service.save(doc_id, base_seq=None, proposal_id=proposal_id, actor=operator())
     assert revision.seq == 1
     gone = content.narrative["product-description"][0].block_id
     assert gone is not None
-    await service.submit_changes(doc_id, [DeleteBlock(block_id=gone)], [], AGENT)
+    proposal = await service.submit_changes(doc_id, [DeleteBlock(block_id=gone)], [], AGENT)
     with pytest.raises(ValueError, match=gone):
         await service.save(
-            doc_id, base_seq=1, edits=[BlockEdit(block_id=gone, markdown="x")], actor=operator()
-        )
+            doc_id, base_seq=1, proposal_id=proposal.id,
+            edits=[BlockEdit(block_id=gone, markdown="x")], actor=operator(),
+        )  # fmt: skip
 
 
 async def test_edit_touching_identity_is_illegal(service: AuthoringService):
-    doc_id, content, _ = await new_prd(service)
+    doc_id, content, proposal_id = await new_prd(service)
     goal = content.structured["goals"][0]["block_id"]
     assert isinstance(goal, str)
     for key in ("id", "block_id"):
         fields = {"outcome": "o", "success_metric": "m", key: "GOAL-ACME-009"}
         with pytest.raises(IllegalOp):
             await service.save(
-                doc_id, base_seq=None, edits=[BlockEdit(block_id=goal, fields=fields)],
-                actor=operator(),
+                doc_id, base_seq=None, proposal_id=proposal_id,
+                edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator(),
             )  # fmt: skip
 
 
 async def test_a_human_edit_that_fails_the_checks_is_refused_and_stores_nothing(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    doc_id, content, _ = await new_prd(service)
+    doc_id, content, proposal_id = await new_prd(service)
     persona = content.structured["personas"][0]["block_id"]
     assert isinstance(persona, str)
     with pytest.raises(ChecksFailed) as caught:
         await service.save(
             doc_id,
             base_seq=None,
+            proposal_id=proposal_id,
             edits=[BlockEdit(block_id=persona, fields={"name": "Clerk"})],
             actor=operator(),
         )
@@ -239,7 +249,7 @@ async def test_comment_anywhere_and_reply(service: AuthoringService, meridian_st
 async def test_question_cannot_be_accepted_is_answered_by_an_edit_and_can_be_deferred(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    doc_id, content, _ = await new_prd(service, review_items=[question_on_goal()])
+    doc_id, content, proposal_id = await new_prd(service, review_items=[question_on_goal()])
     goal = content.structured["goals"][0]["block_id"]
     assert isinstance(goal, str)
     (question,) = await meridian_store.open_threads(doc_id)
@@ -248,6 +258,7 @@ async def test_question_cannot_be_accepted_is_answered_by_an_edit_and_can_be_def
     row = await service.save(
         doc_id,
         base_seq=None,
+        proposal_id=proposal_id,
         edits=[BlockEdit(block_id=goal, fields={"outcome": "No lost orders",
                                                  "success_metric": "0 per month"})],
         actor=operator(),
@@ -326,14 +337,14 @@ async def test_addresses_on_a_saved_proposal_closes_the_comment_as_addressed(
     assert block is not None
     cited = await service.comment(doc_id, block, "Be specific.", operator())
     uncited = await service.comment(doc_id, block, "Also nice.", operator())
-    await service.submit_changes(
+    proposal = await service.submit_changes(
         doc_id,
         [ReplaceBlock(block_id=block, markdown="Orders get lost in transit.",
                       addresses=(str(cited.id),))],
         [],
         AGENT,
     )  # fmt: skip
-    row = await service.save(doc_id, base_seq=1, actor=operator())
+    row = await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
     got = {
         r["id"]: (r["state"], r["state_reason"], r["decided_on_revision"])
         for r in await query(
@@ -357,7 +368,7 @@ async def test_blank_line_edit_splits_and_the_first_part_keeps_id_and_open_items
     question = await meridian_store.open_threads(doc_id)
     assert [t.id for t in question] == [comment.id]
     row = await service.save(
-        doc_id, base_seq=1,
+        doc_id, base_seq=1, proposal_id=None,
         edits=[BlockEdit(block_id=block, markdown="Orders get lost.\n\nAnd late.")],
         actor=operator(),
     )  # fmt: skip
@@ -372,8 +383,8 @@ async def test_blank_line_edit_splits_and_the_first_part_keeps_id_and_open_items
 async def test_agent_changes_do_not_close_the_items_raised_on_that_proposal(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    doc_id, _, _ = await new_prd(service, review_items=[question_on_goal()])
-    await service.save(doc_id, base_seq=None, actor=operator())
+    doc_id, _, proposal_id = await new_prd(service, review_items=[question_on_goal()])
+    await service.save(doc_id, base_seq=None, proposal_id=proposal_id, actor=operator())
     assert len(await meridian_store.open_threads(doc_id)) == 1
 
 
@@ -391,42 +402,44 @@ async def test_a_deleted_block_withdraws_its_open_threads_into_history(
     goal = content.structured["goals"][0]["block_id"]
     assert isinstance(goal, str)
     comment = await service.comment(doc_id, goal, "Drop this?", operator())
-    await service.submit_changes(doc_id, [DeleteBlock(block_id=goal)], [], AGENT)
-    await service.save(doc_id, base_seq=1, actor=operator())
+    proposal = await service.submit_changes(doc_id, [DeleteBlock(block_id=goal)], [], AGENT)
+    await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
     got = await states(meridian_store, doc_id)
     assert got[f"question@{goal}"] == ("withdrawn", "block deleted in revision 2")
     assert got[f"comment@{goal}"] == ("withdrawn", "block deleted in revision 2")
     assert comment.state == "open"
 
 
-async def _goal_with_recommendation(service: AuthoringService) -> tuple[UUID, str]:
+async def _goal_with_recommendation(service: AuthoringService) -> tuple[UUID, str, UUID]:
     item = {"kind": "recommendation", "rating": "major", "section": "goals",
             "item": "GOAL-ACME-001", "note": "Add a date."}  # fmt: skip
-    doc_id, content, _ = await new_prd(service, review_items=[item])
+    doc_id, content, proposal_id = await new_prd(service, review_items=[item])
     goal = content.structured["goals"][0]["block_id"]
     assert isinstance(goal, str)
-    return doc_id, goal
+    return doc_id, goal, proposal_id
 
 
 async def test_an_emphasis_only_edit_leaves_the_item_open(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    doc_id, goal = await _goal_with_recommendation(service)
+    doc_id, goal, proposal_id = await _goal_with_recommendation(service)
     fields = {"outcome": "**No lost orders**", "success_metric": "0 per week"}
     await service.save(
-        doc_id, base_seq=None, edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator()
-    )
+        doc_id, base_seq=None, proposal_id=proposal_id,
+        edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator(),
+    )  # fmt: skip
     assert (await states(meridian_store, doc_id))[f"recommendation@{goal}"][0] == "open"
 
 
 async def test_a_real_edit_closes_a_non_question_item_as_edited(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    doc_id, goal = await _goal_with_recommendation(service)
+    doc_id, goal, proposal_id = await _goal_with_recommendation(service)
     fields = {"outcome": "No lost orders by Q3", "success_metric": "0 per week"}
     await service.save(
-        doc_id, base_seq=None, edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator()
-    )
+        doc_id, base_seq=None, proposal_id=proposal_id,
+        edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator(),
+    )  # fmt: skip
     assert (await states(meridian_store, doc_id))[f"recommendation@{goal}"] == (
         "edited",
         "edited in revision 1",
@@ -436,7 +449,7 @@ async def test_a_real_edit_closes_a_non_question_item_as_edited(
 async def test_settling_a_closed_thread_fails_and_leaves_it_untouched(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    doc_id, goal = await _goal_with_recommendation(service)
+    doc_id, goal, _ = await _goal_with_recommendation(service)
     (thread,) = await meridian_store.open_threads(doc_id)
     await service.accept_item(thread.id, operator())
     with pytest.raises(ValueError, match="not open"):
@@ -445,3 +458,34 @@ async def test_settling_a_closed_thread_fails_and_leaves_it_untouched(
         "accepted",
         f"accepted by {OP}",
     )
+
+
+async def test_a_save_while_a_proposal_is_live_must_name_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """DEC-0012's lock: while a proposal is live the document is locked to independent
+    edits. A save names what it saves, so an operator saving their own edit can never
+    attest agent content that arrived after they last looked."""
+    doc_id, content = await revision_one(service)
+    block = content.narrative["business-problem"][0].block_id
+    assert block is not None
+    proposal = await service.submit_changes(
+        doc_id, [ReplaceBlock(block_id=block, markdown="Agent text.")], [], AGENT
+    )
+    mine = BlockEdit(block_id=block, markdown="My own text.")
+    with pytest.raises(ProposalPending):
+        await service.save(doc_id, base_seq=1, proposal_id=None, actor=operator())
+    with pytest.raises(ProposalPending):
+        await service.save(doc_id, base_seq=1, proposal_id=None, edits=[mine], actor=operator())
+    with pytest.raises(ProposalNotLive):
+        await service.save(doc_id, base_seq=1, proposal_id=uuid4(), actor=operator())
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None and latest.seq == 1
+    assert await meridian_store.live_proposal(doc_id) is not None
+
+    row = await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
+    assert stored(row.content).narrative["business-problem"][0].text == "Agent text."
+    with pytest.raises(ProposalNotLive):  # consumed: naming it again names nothing live
+        await service.save(
+            doc_id, base_seq=2, proposal_id=proposal.id, edits=[mine], actor=operator()
+        )

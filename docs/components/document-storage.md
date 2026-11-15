@@ -217,7 +217,11 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   current revision. **While a proposal is live, the document is locked to
   independent edits** (owner ruling, 2026-11-15): the proposal is the only
   thing in motion, settled by saving it (edits on top allowed), or rejecting
-  it — an independent save is refused with that instruction. Nothing the
+  it — an independent save is refused with that instruction
+  (`ProposalPending`). A save therefore names what it saves: the live
+  proposal's id, or none for a pure edit; naming a proposal that is not live
+  is refused (`ProposalNotLive`), so a save can never attest agent content
+  that arrived after its caller last looked. Nothing the
   agent wrote is ever silently discarded, and no rebase machinery exists.
   Only the operator saves (review issue 3): the agent's part ends at the
   proposal.
@@ -339,7 +343,7 @@ agents propose, comment and raise items, and nothing else:
 | `create_document` | type + title + prefix + the two-box brief → a document, no revisions |
 | `submit_draft` / `submit_changes` | agent content/change-list → the live proposal (checks must pass; supersedes any prior live proposal) |
 | `reject_proposal` | typed reason, state `rejected` |
-| `save` | live proposal + optional operator block-edits, or pure operator edits → revision `seq+1`; names its base revision and refuses a mismatch (same shape as ratify's token); a save whose checks fail is refused with the findings shown to whoever saved — the operator sees them exactly as the agent's repair loop does |
+| `save` | the named live proposal + optional operator block-edits, or pure operator edits (no proposal live) → revision `seq+1`; names its base revision and refuses a mismatch (same shape as ratify's token); a save whose checks fail is refused with the findings shown to whoever saved — the operator sees them exactly as the agent's repair loop does |
 | `comment` / `raise_items` | threads anchored to any block — a content block, a section header, or the document header. A comment is a standalone act: it summons nothing, and the agent reads open comments only when the operator later invokes revise or review |
 | `accept_item` / `reject_item` / `defer_item` | reject and defer take the typed reason; `edited`/`answered`/`addressed` closes happen inside `save` |
 | `acknowledge_and_ratify` | the §6 gate, snapshot, outbox |
