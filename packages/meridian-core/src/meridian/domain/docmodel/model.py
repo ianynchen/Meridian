@@ -22,6 +22,9 @@ Role = Literal["context", "material", "input", "gate"]
 Holds = Literal["list", "table", "record"]
 PopulatedBy = Literal["agent", "system"]
 CreatedFrom = Literal["brief", "feature-node"]
+#: A rating's effect on ratification. "acknowledge" is retained only so v1 (frozen) still
+#: parses; the acknowledgement was removed by owner ruling (2026-11-15) and the gate
+#: treats it as "refuse".
 RatificationEffect = Literal["refuse", "acknowledge", "none"]
 #: The closed vocabulary of markdown markers the normalizer may strip.
 NormalizationRule = Literal["emphasis", "strong", "strikethrough"]

@@ -384,9 +384,10 @@ class AuthoringService:
         """Ratify the latest revision (spec §6; human-only).
 
         The gate, in order: no live proposal; `revision_seq` is the latest revision; no
-        incomplete review request (a review is in progress); no open blocking or major
-        item -- either leaves the gate only by being closed (deferred included); advisory
-        items have no effect (FR-1.6); the stored hash. The row snapshots every
+        incomplete review request (a review is in progress); no open item whose rating's
+        `ratification` effect, in the revision's declaration, is other than "none" --
+        blocking and major, which leave the gate only by being closed (deferred included);
+        advisory items have no effect (FR-1.6); the stored hash. The row snapshots every
         thread (open and closed) and attests the stored hash by recomputing it. The outbox
         payload is written in the same transaction by the store, which re-checks the
         proposal, the revision, the review requests and the snapshot (the one read the
@@ -410,20 +411,24 @@ class AuthoringService:
             raise RatificationRefused(
                 "a review is in progress; ratify once the agent's review completes"
             )
+        # A stored revision is always read with the rules it was written under (piece 2 §3):
+        # the gate, the attestation and the payload use the revision's declaration.
+        decl = load_declaration(latest.declaration_version)
+        # Which ratings gate is the declaration's fact, not this method's. "acknowledge"
+        # (v1's `major`) gates like "refuse": the acknowledgement was removed by owner
+        # ruling (2026-11-15), so nothing could ever satisfy it.
+        gates = [r.id for r in decl.ratings if r.ratification != "none"]
         # One read feeds the gate and the snapshot; the store verifies it in its transaction.
         threads = await self._store.threads(document_id)
         open_items = [t for t in threads if t.state == "open"]
-        gating = [t for t in open_items if t.severity in ("blocking", "major")]
+        gating = [t for t in open_items if t.severity in gates]
         if gating:
             counts = " and ".join(
                 f"{n} {severity} item{'s' if n > 1 else ''}"
-                for severity in ("blocking", "major")
+                for severity in gates
                 if (n := sum(t.severity == severity for t in gating))
             )
             raise RatificationRefused(f"{counts} open: {_describe(gating)}")
-        # A stored revision is always read with the rules it was written under (piece 2 §3):
-        # the attestation and the payload use the revision's declaration, not the current one.
-        decl = load_declaration(latest.declaration_version)
         rules = decl.normalization
         stored = StoredContent.model_validate(latest.content)
         digest = content_hash(stored, rules)

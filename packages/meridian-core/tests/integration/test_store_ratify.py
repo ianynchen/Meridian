@@ -170,6 +170,25 @@ async def test_an_open_advisory_item_does_not_gate(service: AuthoringService):
     assert [i["state"] for i in row.items_snapshot] == ["open"]
 
 
+async def test_the_gate_reads_each_rating_effect_from_the_revisions_declaration(
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch
+):
+    """One home for the fact: which ratings gate is the declaration's `ratification`
+    effect, not a list in the service. A declaration giving `major` no effect lets it by."""
+    doc_id = await revision_one(service, [major()])
+    lenient = DECL.model_copy(
+        update={"ratings": tuple(
+            r.model_copy(update={"ratification": "none"}) if r.id == "major" else r
+            for r in DECL.ratings
+        )}
+    )  # fmt: skip
+    monkeypatch.setattr(
+        "meridian.application.authoring.service.load_declaration", lambda version: lenient
+    )
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert [(i["severity"], i["state"]) for i in row.items_snapshot] == [("major", "open")]
+
+
 async def test_there_is_no_majors_acknowledgement_to_give_or_record(
     meridian_store: MeridianStore,
 ):
