@@ -585,6 +585,7 @@ class MeridianStore:
         self, document_id: UUID, request_id: UUID, completed_by: str
     ) -> ReviewRequestRow:
         async with self._tx() as conn:
+            await self._lock(conn, document_id)
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.review_request SET completed_at = now(), completed_by = %s"
@@ -595,14 +596,17 @@ class MeridianStore:
             )
             found = await cur.fetchone()
             if found is not None:
+                # Only requests made no later than the named one: a request written while
+                # the review ran (a rejection) was never seen by it.
                 await conn.execute(
                     self._q(
                         "UPDATE {s}.review_request AS q SET completed_at = now(),"
                         " completed_by = %s FROM {s}.revision AS r, {s}.revision AS done"
                         " WHERE q.document_id = %s AND q.completed_at IS NULL"
+                        " AND q.requested_at <= %s"
                         " AND r.id = q.revision_id AND done.id = %s AND r.seq <= done.seq"
                     ),
-                    (completed_by, document_id, found["revision_id"]),
+                    (completed_by, document_id, found["requested_at"], found["revision_id"]),
                 )
                 return ReviewRequestRow(**found)
             cur = await conn.execute(

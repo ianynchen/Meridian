@@ -476,8 +476,9 @@ class AuthoringService:
         `engine:` actors only: Meridian's own code records completion after the agent
         call returns, so the agent never marks its own work done and the operator never
         waives it (`ValueError` otherwise). Completing a request also completes every open
-        request on the same or an earlier revision, which the review covered, so a
-        superseded request never blocks ratification. Raises `ReviewRequestNotFound` (no
+        request on the same or an earlier revision requested no later than it, which the
+        review covered, so a superseded request never blocks ratification; a rejection
+        made while the review ran stays open. Raises `ReviewRequestNotFound` (no
         such request on the document) and `ReviewAlreadyComplete` (recorded once)."""
         if actor.kind != "engine" or not actor.id.strip():
             raise ValueError(f"only the engine completes a review; got {actor.as_str()}")

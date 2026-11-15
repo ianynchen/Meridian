@@ -436,11 +436,13 @@ revision to review), `reason CHECK (reason IN ('save','rejection'))`,
 Meridian's own code records it after the agent call returns, so the agent
 never marks its own work done and the operator never waives it. A review
 reads the whole revision, so completing a request also completes, in the
-same transaction, every open request of the document on the same or an
-earlier revision — a rejection's request on revision 1 is answered by the
-review of revision 2, and a request superseded by a later save never leaves
-the document unratifiable (2026-11-15 review). A request on a later
-revision stays open. When a review counts as complete, and the retry when
+same transaction and under the document lock, every open request of the
+document on the same or an earlier revision that was requested no later
+than it — a rejection's request on revision 1 is answered by the review of
+revision 2, and a request superseded by a later save never leaves the
+document unratifiable (2026-11-15 review). A request on a later revision,
+or one made while the review ran (a rejection the review never saw), stays
+open and needs another review. When a review counts as complete, and the retry when
 it does not, are piece 4's (authoring-pipeline piece-4 decision 12).
 
 Ratify (FR-1.7, human only, P-5) checks, in order: **refused while a
@@ -496,7 +498,7 @@ agents propose, comment and raise items, and nothing else:
 | `comment` / `raise_items` | threads anchored to any block — a content block, a section header, or the document header. A comment is a standalone act: it summons nothing, and the agent reads open comments only when the operator later invokes revise or review |
 | `accept_item` / `reject_item` / `defer_item` | reject and defer take the typed reason; `edited`/`answered`/`addressed` closes happen inside `save`; rejecting a blocking or major item also requests a review (§6) |
 | `ratify(document_id, *, revision_seq, actor, parent_ratification_id=None)` | the §6 gate, snapshot, outbox |
-| `complete_review(document_id, request_id, *, actor)` | `engine:` actors only (`ValueError` for a human or an agent); records the §6 review request complete, once, with every open request on the same or an earlier revision (`ReviewAlreadyComplete`; `ReviewRequestNotFound` for no such request on the document) |
+| `complete_review(document_id, request_id, *, actor)` | `engine:` actors only (`ValueError` for a human or an agent); records the §6 review request complete, once, with every open request on the same or an earlier revision requested no later than it (`ReviewAlreadyComplete`; `ReviewRequestNotFound` for no such request on the document) |
 | reads | current revision, revision by seq, diff between revisions/proposal (change list + computed), open items, review requests, `render_markdown` |
 
 ## 8. Out of scope

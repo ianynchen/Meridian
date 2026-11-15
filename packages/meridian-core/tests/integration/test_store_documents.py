@@ -496,6 +496,26 @@ async def test_a_review_of_a_revision_completes_the_requests_it_covers(
     assert untouched.completed_at is None
 
 
+async def test_a_review_never_answers_a_request_made_after_it(
+    meridian_store: MeridianStore,
+) -> None:
+    """A rejection made while the review of the same revision runs was never seen by
+    that review, so completing the review leaves the rejection's request open
+    (piece-4 decision 6's one response is still owed)."""
+    doc = (await meridian_store.create_document(prd())).id
+    first = rev(doc, None)
+    r1 = await meridian_store.save_revision(first, None, [])
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    rejection = NewReviewRequest(uuid4(), doc, r1.id, "rejection", t.id)
+    await meridian_store.set_thread_state(t.id, "rejected", "no", None, rejection)
+    await meridian_store.complete_review(doc, first.review_request_id, ENGINE)
+    by_id = {r.id: r for r in await meridian_store.review_requests(doc)}
+    assert by_id[first.review_request_id].completed_at is not None
+    assert by_id[rejection.id].completed_at is None
+    with pytest.raises(StaleThreads, match="review"):
+        await meridian_store.record_ratification(rat(doc, r1.id), {})
+
+
 async def test_a_review_of_an_older_revision_leaves_later_requests_open(
     meridian_store: MeridianStore,
 ) -> None:

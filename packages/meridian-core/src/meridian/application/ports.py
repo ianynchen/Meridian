@@ -418,8 +418,9 @@ class DocumentStore(Protocol):
         self, document_id: UUID, request_id: UUID, completed_by: str
     ) -> ReviewRequestRow:
         """Record the request complete, once, and in the same transaction every other open
-        request of the document on the same or an earlier revision: a review reads the
-        whole revision, so it answers them too (spec §6). Returns the named request.
+        request of the document on the same or an earlier revision requested no later
+        than it: a review reads the whole revision, so it answers them too, but not a
+        request made while it ran (spec §6). Returns the named request.
         Raises `ReviewRequestNotFound` (no such request on that document) and
         `ReviewAlreadyComplete`."""
         ...
