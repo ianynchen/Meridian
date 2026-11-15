@@ -4,7 +4,8 @@ Driver-free: everything here talks to the `DocumentStore` port. Each act checks 
 it stores, so a refused submission leaves nothing behind (FR-1.15).
 """
 
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -37,6 +38,7 @@ from meridian.application.ports import (
     ThreadRow,
 )
 from meridian.domain.authoring import (
+    MAX_BLOCK_LENGTH,
     BlockChange,
     ChangeOp,
     IllegalOp,
@@ -48,11 +50,21 @@ from meridian.domain.authoring import (
     content_hash,
     diff,
 )
-from meridian.domain.docmodel import Declaration, ReviewItem
+from meridian.domain.docmodel import Declaration, ReviewItem, is_prefix
 from meridian.domain.docmodel.content import DocFinding
 
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream.
 _STREAMS = {"prd": "requirements"}
+
+# Door validation (spec §4). Stored text never carries a C0 control character other than
+# tab and newline (the driver refuses NUL; the rest is invisible), and text that renders
+# into the markdown -- the frozen outbox payload included -- never forges a block marker
+# or a heading line. A narrative block starts its own line; a field value and the title
+# follow other text on theirs, so only their later lines can start a heading.
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")
+_MARKER = re.compile(r"<!--\s*mdid:", re.IGNORECASE)
+_ANY_LINE_HEADING = re.compile(r"^[ \t]*#", re.MULTILINE)
+_LATER_LINE_HEADING = re.compile(r"\n[ \t]*#")
 
 
 class ChecksFailed(Exception):
@@ -119,15 +131,26 @@ class AuthoringService:
         actor: Actor,
     ) -> DocumentRow:
         """A document with no revisions. Raises `ValueError` for a type not created from a
-        brief (PRD-only until piece 6) or a blank brief box."""
+        brief (PRD-only until piece 6), a prefix the checks would refuse (every draft would
+        fail forever), a title that is blank, not one line or carries a block marker, a
+        blank brief box, or a control character."""
         if self._declaration.document_type(doc_type).created_from != "brief":
             raise ValueError(f"{doc_type!r} is not created from a brief")
         # TODO(piece 6): other document types arrive with their own stream.
         stream = _STREAMS.get(doc_type)
         if stream is None:
             raise ValueError(f"{doc_type!r} has no stream yet; only the PRD is created here")
+        if not is_prefix(prefix):
+            raise ValueError(f"prefix {prefix!r} is not [A-Z][A-Z0-9]{{1,7}}")
+        if not title.strip():
+            raise ValueError("a document needs a title")
+        if "\n" in title:
+            raise ValueError("a title is one line")
+        _require_unforged(title, "the title", _LATER_LINE_HEADING)
         if not brief_problem.strip() or not brief_proposal.strip():
             raise ValueError("both brief boxes (problem and proposal) need text")
+        _require_plain(brief_problem, "the problem brief")
+        _require_plain(brief_proposal, "the proposal brief")
         return await self._store.create_document(
             NewDocument(
                 id=uuid4(),
@@ -165,7 +188,10 @@ class AuthoringService:
     ) -> ProposalRow:
         """A change list applied to the live proposal, else to the current revision.
         Raises `ChecksFailed` (nothing stored), `DocumentNotFound`, `UnknownBlock`,
-        `IllegalOp`, or `ValueError` when there is nothing to change (submit a draft)."""
+        `IllegalOp`, or `ValueError` for an empty list or when there is nothing to change
+        (submit a draft)."""
+        if not changes:
+            raise ValueError("an empty change list changes nothing")
         doc = await self._document(document_id)
         live = await self._store.live_proposal(document_id)
         latest = await self._store.latest_revision(document_id)
@@ -188,6 +214,7 @@ class AuthoringService:
         `ProposalNotLive` when nothing is live."""
         if not reason.strip():
             raise ValueError("a rejection needs a reason")
+        _require_plain(reason, "the reason")
         await self._document(document_id)
         live = await self._store.live_proposal(document_id)
         if live is None:
@@ -250,6 +277,7 @@ class AuthoringService:
         final = apply_changes(
             before, [_edit_op(e) for e in edits], actor.as_str(), declaration=self._declaration
         )
+        _require_safe_content(final)
         findings = check_document(self._declaration, final.as_document_content())
         if findings:
             raise ChecksFailed(findings)
@@ -439,6 +467,7 @@ class AuthoringService:
         `ValueError` (blank body, unknown block) and `DocumentNotFound`."""
         if not body.strip():
             raise ValueError("a comment needs text")
+        _require_plain(body, "the comment")
         await self._document(document_id)
         live = await self._store.live_proposal(document_id)
         latest = await self._store.latest_revision(document_id)
@@ -478,11 +507,14 @@ class AuthoringService:
         revision: anchors resolve against that content (spec §5's translation at the
         door), the items are checked like a submission's (kinds, ratings, anchors, forced
         ratings), and each thread records where it was raised. Threads and their first
-        messages land in one transaction. Raises `ValueError` (no items, no content yet),
+        messages land in one transaction. Raises `ValueError` (no items, no content yet, a
+        control character in a note),
         `ChecksFailed` (nothing stored), `DocumentNotFound`.
         """
         if not review_items:
             raise ValueError("no review items to raise")
+        for item in review_items:
+            _require_plain(item.note, "a review item's note")
         await self._document(document_id)
         live = await self._store.live_proposal(document_id)
         latest = await self._store.latest_revision(document_id)
@@ -520,6 +552,7 @@ class AuthoringService:
         and `ValueError` for a blank body."""
         if not body.strip():
             raise ValueError("a reply needs text")
+        _require_plain(body, "the reply")
         await self._thread(thread_id)
         return await self._store.add_message(
             NewThreadMessage(id=uuid4(), thread_id=thread_id, body=body, author=actor.as_str())
@@ -559,6 +592,7 @@ class AuthoringService:
         _require_human(actor, state)
         if not reason.strip():
             raise ValueError(f"{state} needs a typed reason")
+        _require_plain(reason, "the reason")
         thread = await self._open_thread(thread_id, actor, state)
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment")
@@ -593,6 +627,9 @@ class AuthoringService:
         live: ProposalRow | None = None,
     ) -> ProposalRow:
         """Check, translate the items to threads, then store; refuses before storing."""
+        _require_safe_content(content)
+        for item in items:
+            _require_plain(item.note, "a review item's note")
         view = content.as_document_content().model_copy(update={"review_items": tuple(items)})
         findings = check_document(self._declaration, view)
         if findings:
@@ -659,6 +696,50 @@ class AuthoringService:
 
 def _describe(threads: Sequence[ThreadRow]) -> str:
     return ", ".join(f"{t.kind} on block {t.block_id} ({t.id})" for t in threads)
+
+
+def _require_plain(text: str, what: str) -> None:
+    if _CONTROL.search(text):
+        raise ValueError(f"{what} contains a control character (only tab and newline)")
+
+
+def _require_unforged(text: str, what: str, heading: re.Pattern[str]) -> None:
+    _require_plain(text, what)
+    if _MARKER.search(text):
+        raise ValueError(f"{what} contains a block marker ('<!-- mdid:')")
+    if heading.search(text):
+        raise ValueError(f"{what} has a line starting with '#' (a heading)")
+
+
+def _require_safe_content(content: StoredContent) -> None:
+    """The door rules on everything a submission or save would store: both layers of each
+    narrative block, and every string (keys included) inside each structured item. A
+    structured string obeys the normalizer's size bound here, before it is stored; block
+    markdown already met it when it was normalized."""
+    for section, blocks in content.narrative.items():
+        for block in blocks:
+            what = f"narrative {section!r} block {block.block_id}"
+            _require_unforged(block.markdown, what, _ANY_LINE_HEADING)
+            _require_unforged(block.text or "", what, _ANY_LINE_HEADING)
+    for section, items in content.structured.items():
+        for position, item in enumerate(items, 1):
+            what = f"structured {section!r} item #{position}"
+            for text in _strings(item):
+                if len(text) > MAX_BLOCK_LENGTH:
+                    raise ValueError(f"{what} has a value longer than {MAX_BLOCK_LENGTH}")
+                _require_unforged(text, what, _LATER_LINE_HEADING)
+
+
+def _strings(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for key, entry in value.items():
+            yield from _strings(key)
+            yield from _strings(entry)
+    elif isinstance(value, list | tuple):
+        for entry in value:
+            yield from _strings(entry)
 
 
 def _require_human(actor: Actor, act: str) -> None:

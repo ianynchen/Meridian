@@ -585,3 +585,19 @@ async def test_raise_items_refuses_what_a_submission_would(
     with pytest.raises(ChecksFailed):
         await service.raise_items(doc_id, [review_item(item="GOAL-ACME-404")], AGENT)
     assert await meridian_store.open_threads(doc_id) == []
+
+
+@pytest.mark.parametrize("markdown", ["# My heading", "x\n<!-- mdid:abc -->", "Lost\x00."])
+async def test_an_operator_edit_obeys_the_door_rules_too(
+    service: AuthoringService, meridian_store: MeridianStore, markdown: str
+):
+    doc_id, content = await revision_one(service)
+    block = content.narrative["business-problem"][0].block_id
+    assert block is not None
+    with pytest.raises(ValueError, match="marker|heading|control"):
+        await service.save(
+            doc_id, base_seq=1, proposal_id=None,
+            edits=[BlockEdit(block_id=block, markdown=markdown)], actor=operator(),
+        )  # fmt: skip
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None and latest.seq == 1

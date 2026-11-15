@@ -205,8 +205,9 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   ones, and rejects a list naming an unknown block before anything is
   shown. It also refuses an op that writes a system-populated section (the
   declaration's `populated_by`; an FRD's parent link is Meridian's record, not
-  agent content), and an op whose markdown is blank (removing a block is
-  `delete`).
+  agent content), an op whose markdown is blank (removing a block is
+  `delete`), and an empty list (a no-op proposal would hold ratification
+  hostage).
 - Applying a round produces a **proposal**. Further direction supersedes the
   live proposal (state `superseded`, no reason needed — iterating is not
   rejecting). An explicit rejection records its typed reason.
@@ -230,6 +231,21 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   computes the hash, rebuilds `block_index`, and records the declaration
   version it validated against (a draft re-checks against the latest version
   at its next save; ratified content is never re-checked — piece-2 §3).
+- **Door validation** (2026-11-15 adversarial review). Before anything is
+  stored, every service refuses (`ValueError`):
+  - a C0 control character other than tab and newline in any text it keeps —
+    content, title, briefs, comments, replies, reasons, review-item notes (NUL
+    otherwise surfaces as a raw driver error);
+  - in rendered text, anything that would forge the rendering's structure,
+    the frozen outbox payload included: `<!-- mdid:` anywhere, or a line
+    starting with `#` (a heading). A narrative block starts its own line, so
+    its first line counts; a structured field value and the title follow
+    other text on their line, so only their later lines do. Both layers of a
+    block are checked (stripping can assemble a marker or a heading), and
+    every string inside an item, keys included;
+  - a structured value longer than the normalizer's 10,000-character bound;
+  - at `create_document`, a prefix the checks would refuse (every draft would
+    fail forever) and a title that is blank or more than one line.
 - **The declaration freeze test ships here** (owed by piece-2 §3): once this
   piece lands, a merged `v<N>.yaml` is frozen and a change means `v<N+1>.yaml`.
 

@@ -73,12 +73,12 @@ def stored(row_content: object) -> StoredContent:
 async def test_create_prd_rejects_blank_brief_and_non_brief_types(service: AuthoringService):
     with pytest.raises(ValueError, match="brief"):
         await service.create_document(
-            doc_type="prd", title="A", prefix="A", brief_problem=" ", brief_proposal="x",
+            doc_type="prd", title="A", prefix="AB", brief_problem=" ", brief_proposal="x",
             actor=operator(),
         )  # fmt: skip
     with pytest.raises(ValueError, match="brief"):
         await service.create_document(
-            doc_type="frd", title="A", prefix="A", brief_problem="x", brief_proposal="y",
+            doc_type="frd", title="A", prefix="AB", brief_problem="x", brief_proposal="y",
             actor=operator(),
         )  # fmt: skip
 
@@ -300,3 +300,117 @@ async def test_unresolvable_anchor_raises_and_stores_nothing(
         await service.submit_draft(doc_id, payload(review_items=[item]), AGENT)
     assert await meridian_store.live_proposal(doc_id) is None
     assert await query(meridian_store, "SELECT 1 FROM {s}.thread") == []
+
+
+@pytest.mark.parametrize(
+    ("over", "match"),
+    [
+        ({"prefix": "bad prefix"}, "prefix"),
+        ({"prefix": "acme"}, "prefix"),
+        ({"title": "  "}, "title"),
+        ({"title": "Acme\n\n## Fake Section"}, "one line"),
+        ({"title": "Acme <!-- mdid:cafebabe -->"}, "marker"),
+        ({"brief_problem": "Orders\x00 get lost."}, "control"),
+    ],
+)
+async def test_create_document_refuses_what_could_never_be_drafted_or_rendered(
+    service: AuthoringService, over: dict[str, str], match: str
+):
+    """A prefix the checks refuse would make every draft fail forever (there is no delete),
+    and the title renders as the payload's `#` heading: both are checked at the door."""
+    fields = {"title": "Acme", "prefix": "ACME", "brief_problem": "p", "brief_proposal": "q"}
+    with pytest.raises(ValueError, match=match):
+        await service.create_document(doc_type="prd", actor=operator(), **{**fields, **over})
+
+
+async def test_an_empty_change_list_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """A no-op proposal would hold ratification hostage at zero cost."""
+    doc_id = await new_prd(service)
+    first = await service.submit_draft(doc_id, payload(), AGENT)
+    with pytest.raises(ValueError, match="empty"):
+        await service.submit_changes(doc_id, [], [], AGENT)
+    live = await meridian_store.live_proposal(doc_id)
+    assert live is not None and live.id == first.id
+
+
+MARKER = "<!-- mdid:ffffffffffffffffffffffffffffffff -->"
+
+
+@pytest.mark.parametrize(
+    "narrative",
+    [
+        # a code span survives normalization verbatim, so the normalized payload would
+        # carry a line-exact fake marker, heading and item
+        f"Real. `\n{MARKER}\n## Goals & Success Metrics\n- id: GOAL-ACME-666\n` tail.",
+        f"line one\n{MARKER}\n## Non-Goals",  # single newlines inside one paragraph
+        "## Fake Section",
+        "Text.\n# Fake Title",
+        "*#* stripped into a heading",  # the normalized layer is checked too
+        "<!-- *m*did:ffff -->",  # stripping assembles a marker
+        "Lost\x00orders.",
+        "Lost\rorders.",
+    ],
+)
+async def test_draft_content_cannot_forge_markers_headings_or_carry_controls(
+    service: AuthoringService, meridian_store: MeridianStore, narrative: str
+):
+    doc_id = await new_prd(service)
+    forged = payload(
+        narrative={"business-problem": [narrative], "product-description": ["A tracker."]}
+    )
+    with pytest.raises(ValueError, match="marker|heading|control"):
+        await service.submit_draft(doc_id, forged, AGENT)
+    assert await meridian_store.live_proposal(doc_id) is None
+
+
+@pytest.mark.parametrize(
+    "outcome", ["No lost orders\n## Non-Goals", f"No lost orders {MARKER}", "No\x07 lost"]
+)
+async def test_structured_fields_cannot_forge_or_carry_controls(
+    service: AuthoringService, outcome: str
+):
+    doc_id = await new_prd(service)
+    first = await service.submit_draft(doc_id, payload(), AGENT)
+    goal = stored(first.content).structured["goals"][0]["block_id"]
+    assert isinstance(goal, str)
+    fields = {"id": "GOAL-ACME-001", "outcome": outcome, "success_metric": "0 per week"}
+    with pytest.raises(ValueError, match="marker|heading|control"):
+        await service.submit_changes(
+            doc_id, [ReplaceBlock(block_id=goal, fields=fields)], [], AGENT
+        )
+
+
+async def test_a_heading_inside_a_field_value_s_first_line_is_not_a_forgery(
+    service: AuthoringService,
+):
+    """A field renders after `name: ` on its item's line, so only a later line can forge."""
+    doc_id = await new_prd(service)
+    first = await service.submit_draft(doc_id, payload(), AGENT)
+    goal = stored(first.content).structured["goals"][0]["block_id"]
+    assert isinstance(goal, str)
+    fields = {"id": "GOAL-ACME-001", "outcome": "#1 priority", "success_metric": "0 per week"}
+    await service.submit_changes(doc_id, [ReplaceBlock(block_id=goal, fields=fields)], [], AGENT)
+
+
+async def test_typed_text_with_a_control_character_is_refused_at_the_door(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """NUL reached psycopg as a raw driver error after the checks passed."""
+    doc_id = await new_prd(service)
+    first = await service.submit_draft(doc_id, payload(), AGENT)
+    header = stored(first.content).document_header
+    with pytest.raises(ValueError, match="control"):
+        await service.comment(doc_id, header, "Who\x00?", operator())
+    thread = await service.comment(doc_id, header, "Who?", operator())
+    with pytest.raises(ValueError, match="control"):
+        await service.reply(thread.id, "Me\x00.", AGENT)
+    with pytest.raises(ValueError, match="control"):
+        await service.reject_proposal(doc_id, "No\x00.", operator())
+    note = {"kind": "assumption", "rating": "advisory", "section": "goals", "item": None,
+            "note": "Weekly\x1b."}  # fmt: skip
+    with pytest.raises(ValueError, match="control"):
+        await service.submit_draft(doc_id, payload(review_items=[note]), AGENT)
+    live = await meridian_store.live_proposal(doc_id)
+    assert live is not None and live.id == first.id
