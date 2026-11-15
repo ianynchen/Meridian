@@ -535,6 +535,21 @@ async def test_an_agent_may_comment_but_never_settles(
         await service.close_comment(thread.id, AGENT)
 
 
+async def test_a_human_act_needs_a_named_human(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """`human:` with no name is no one; the service says so instead of leaving it to the
+    schema's CHECK as a raw driver error."""
+    nobody = Actor("human", "")
+    doc_id, _, proposal_id = await new_prd(service)
+    with pytest.raises(ValueError, match="names no one"):
+        await service.save(doc_id, base_seq=None, proposal_id=proposal_id, actor=nobody)
+    with pytest.raises(ValueError, match="names no one"):
+        await service.reject_proposal(doc_id, "No.", nobody)
+    assert await meridian_store.latest_revision(doc_id) is None
+    assert await meridian_store.live_proposal(doc_id) is not None
+
+
 def review_item(**over: Any) -> ReviewItem:
     base: dict[str, Any] = {"kind": "question", "rating": "blocking", "section": "goals",
                             "item": "GOAL-ACME-001", "note": "Which week?"}  # fmt: skip

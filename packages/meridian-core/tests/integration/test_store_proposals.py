@@ -242,6 +242,23 @@ async def test_reject_records_reason_and_withdraws_orphans(
         await service.reject_proposal(doc_id, "again", operator())
 
 
+async def test_an_agent_cannot_create_a_document_or_reject_a_proposal(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Spec §7: agents propose, comment and raise items, and nothing else."""
+    with pytest.raises(ValueError, match="human"):
+        await service.create_document(
+            doc_type="prd", title="Acme", prefix="ACME", brief_problem="p",
+            brief_proposal="q", actor=AGENT,
+        )  # fmt: skip
+    doc_id = await new_prd(service)
+    first = await service.submit_draft(doc_id, payload(), AGENT)
+    with pytest.raises(ValueError, match="human"):
+        await service.reject_proposal(doc_id, "Not mine to reject.", AGENT)
+    live = await meridian_store.live_proposal(doc_id)
+    assert live is not None and live.id == first.id
+
+
 async def test_proposal_threads_and_first_messages_land_together(
     service: AuthoringService, meridian_store: MeridianStore
 ):

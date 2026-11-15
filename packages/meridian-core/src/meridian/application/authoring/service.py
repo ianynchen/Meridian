@@ -118,7 +118,8 @@ class BlockEdit(BaseModel):
 class AuthoringService:
     """Create documents, take the agent's proposals, comments and review items, and take
     the operator's saves, comments and item settlements. Agents propose, comment and raise
-    items, and nothing else: every other act is human-only (spec §7)."""
+    items, and nothing else (a reply is commenting): every other act, creating a document
+    included, is human-only (spec §7)."""
 
     def __init__(self, store: DocumentStore, declaration: Declaration) -> None:
         self._store = store
@@ -137,7 +138,8 @@ class AuthoringService:
         """A document with no revisions. Raises `ValueError` for a type not created from a
         brief (PRD-only until piece 6), a prefix the checks would refuse (every draft would
         fail forever), a title that is blank, not one line or carries a block marker, a
-        blank brief box, or a control character."""
+        blank brief box, a control character, or an agent actor (spec §7)."""
+        _require_human(actor, "create a document")
         if self._declaration.document_type(doc_type).created_from != "brief":
             raise ValueError(f"{doc_type!r} is not created from a brief")
         # TODO(piece 6): other document types arrive with their own stream.
@@ -214,8 +216,9 @@ class AuthoringService:
 
     async def reject_proposal(self, document_id: UUID, reason: str, actor: Actor) -> None:
         """Close the live proposal as rejected with the typed reason and withdraw the
-        threads only it carried. Raises `ValueError` for a blank reason and
-        `ProposalNotLive` when nothing is live."""
+        threads only it carried (human-only). Raises `ValueError` for an agent actor or a
+        blank reason and `ProposalNotLive` when nothing is live."""
+        _require_human(actor, "reject a proposal")
         if not reason.strip():
             raise ValueError("a rejection needs a reason")
         _require_plain(reason, "the reason")
@@ -775,6 +778,8 @@ def _strings(value: object) -> Iterator[str]:
 def _require_human(actor: Actor, act: str) -> None:
     if actor.kind != "human":
         raise ValueError(f"only a human can {act}; got {actor.as_str()}")
+    if not actor.id.strip():
+        raise ValueError(f"cannot {act}: {actor.as_str()!r} names no one")
 
 
 def _edit_op(edit: BlockEdit) -> ReplaceBlock:
