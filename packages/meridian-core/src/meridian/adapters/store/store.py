@@ -318,9 +318,14 @@ class MeridianStore:
 
     # -- threads -----------------------------------------------------------
 
-    async def insert_threads(self, threads: Sequence[NewThread]) -> list[ThreadRow]:
+    async def insert_threads(
+        self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
+    ) -> list[ThreadRow]:
         async with self._tx() as conn:
-            return [await self._insert_thread(conn, t) for t in threads]
+            rows = [await self._insert_thread(conn, t) for t in threads]
+            for message in messages:
+                await self._insert_message(conn, message)
+            return rows
 
     async def _insert_thread(self, conn: Conn, t: NewThread) -> ThreadRow:
         cur = await conn.execute(

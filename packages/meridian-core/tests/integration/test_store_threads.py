@@ -20,10 +20,12 @@ from meridian.application.ports import ProposalNotLive, StaleBase, ThreadNotFoun
 from meridian.domain.authoring import (
     DeleteBlock,
     IllegalOp,
+    InsertAfter,
     ReplaceBlock,
     StoredContent,
     content_hash,
 )
+from meridian.domain.docmodel import ReviewItem
 
 AGENT = Actor("agent", "prd-assistant")
 OP = operator().as_str()
@@ -233,8 +235,6 @@ async def test_comment_anywhere_and_reply(service: AuthoringService, meridian_st
     await service.comment(doc_id, section, "Too vague.", operator())
     with pytest.raises(ValueError, match="nope"):
         await service.comment(doc_id, "nope", "x", operator())
-    with pytest.raises(ValueError, match="human"):
-        await service.comment(doc_id, header, "x", AGENT)
     reply = await service.reply(thread.id, "Me.", AGENT)
     assert (reply.thread_id, reply.author) == (thread.id, AGENT.as_str())
     with pytest.raises(ThreadNotFound):
@@ -489,3 +489,99 @@ async def test_a_save_while_a_proposal_is_live_must_name_it(
         await service.save(
             doc_id, base_seq=2, proposal_id=proposal.id, edits=[mine], actor=operator()
         )
+
+
+async def test_a_comment_records_where_it_was_raised(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Threads record where they were raised (spec §3), and that is only knowable when
+    the thread is written: a block the live proposal holds was commented on the
+    proposal, a block only the latest revision holds on that revision."""
+    doc_id, content = await revision_one(service)
+    latest = await meridian_store.latest_revision(doc_id)
+    problem = content.narrative["business-problem"][0].block_id
+    product = content.narrative["product-description"][0].block_id
+    assert latest is not None and problem is not None and product is not None
+    on_revision = await service.comment(doc_id, problem, "Before any proposal.", operator())
+    assert (on_revision.raised_on_proposal, on_revision.raised_on_revision) == (None, latest.id)
+
+    proposal = await service.submit_changes(
+        doc_id,
+        [DeleteBlock(block_id=product),
+         InsertAfter(section_id="product-description", markdown="A new tracker.")],
+        [], AGENT,
+    )  # fmt: skip
+    added = stored(proposal.content).narrative["product-description"][0].block_id
+    assert added is not None
+    for block in (added, problem):  # new in the proposal, and carried into it
+        thread = await service.comment(doc_id, block, "On the proposal.", operator())
+        assert (thread.raised_on_proposal, thread.raised_on_revision) == (proposal.id, None)
+    gone = await service.comment(doc_id, product, "Only the revision has this.", operator())
+    assert (gone.raised_on_proposal, gone.raised_on_revision) == (None, latest.id)
+
+
+async def test_an_agent_may_comment_but_never_settles(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Spec §7: agents propose, comment and raise items, and nothing else."""
+    doc_id, content, _ = await new_prd(service)
+    thread = await service.comment(doc_id, content.document_header, "Scope?", AGENT)
+    [message] = await query(
+        meridian_store, "SELECT author FROM {s}.thread_message WHERE thread_id = %s", thread.id
+    )
+    assert message["author"] == AGENT.as_str()
+    with pytest.raises(ValueError, match="human"):
+        await service.close_comment(thread.id, AGENT)
+
+
+def review_item(**over: Any) -> ReviewItem:
+    base: dict[str, Any] = {"kind": "question", "rating": "blocking", "section": "goals",
+                            "item": "GOAL-ACME-001", "note": "Which week?"}  # fmt: skip
+    return ReviewItem.model_validate({**base, **over})
+
+
+async def test_raise_items_on_the_live_proposal_and_on_the_latest_revision(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Review mode (piece 4): items raised without a content change, anchored and
+    checked like a submission's, recording where they were raised."""
+    doc_id, content, proposal_id = await new_prd(service)
+    goal = content.structured["goals"][0]["block_id"]
+    [on_proposal] = await service.raise_items(doc_id, [review_item()], AGENT)
+    assert (on_proposal.block_id, on_proposal.kind, on_proposal.severity) == (
+        goal, "question", "blocking",
+    )  # fmt: skip
+    assert (on_proposal.raised_on_proposal, on_proposal.raised_on_revision) == (proposal_id, None)
+    [body] = await query(
+        meridian_store, "SELECT body, author FROM {s}.thread_message WHERE thread_id = %s",
+        on_proposal.id,
+    )  # fmt: skip
+    assert body == {"body": "Which week?", "author": AGENT.as_str()}
+
+    await service.save(doc_id, base_seq=None, proposal_id=proposal_id, actor=operator())
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None
+    [on_revision] = await service.raise_items(
+        doc_id, [review_item(kind="assumption", rating="advisory", item=None)], AGENT
+    )
+    assert on_revision.block_id == content.section_headers["goals"]
+    assert (on_revision.raised_on_proposal, on_revision.raised_on_revision) == (None, latest.id)
+
+
+async def test_raise_items_refuses_what_a_submission_would(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    with pytest.raises(ValueError, match="no content"):
+        await service.raise_items(doc.id, [review_item()], AGENT)
+    doc_id, _, _ = await new_prd(service)
+    with pytest.raises(ValueError, match="no review items"):
+        await service.raise_items(doc_id, [], AGENT)
+    with pytest.raises(ChecksFailed):
+        await service.raise_items(doc_id, [review_item(kind="hunch")], AGENT)
+    with pytest.raises(ChecksFailed):
+        await service.raise_items(doc_id, [review_item(item="GOAL-ACME-404")], AGENT)
+    assert await meridian_store.open_threads(doc_id) == []

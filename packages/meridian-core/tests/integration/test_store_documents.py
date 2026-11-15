@@ -353,3 +353,17 @@ async def test_a_thread_decision_names_a_real_revision(meridian_store: MeridianS
     [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b", "comment")])
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
         await meridian_store.set_thread_state(t.id, "addressed", "x", uuid4())
+
+
+async def test_threads_and_their_first_messages_land_together(
+    meridian_store: MeridianStore,
+) -> None:
+    """Raised items carry their note: a failing message write leaves no bare thread."""
+    doc = (await meridian_store.create_document(prd())).id
+    t = NewThread(uuid4(), doc, "b", "question", "major")
+    orphan = NewThreadMessage(uuid4(), uuid4(), "lost", AGENT)
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        await meridian_store.insert_threads(
+            [t], [NewThreadMessage(uuid4(), t.id, "n", AGENT), orphan]
+        )
+    assert await query(meridian_store, "SELECT 1 FROM {s}.thread") == []

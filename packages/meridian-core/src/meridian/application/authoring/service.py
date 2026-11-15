@@ -100,8 +100,9 @@ class BlockEdit(BaseModel):
 
 
 class AuthoringService:
-    """Create documents, take the agent's proposals, and take the operator's saves,
-    comments and item settlements. Every act of the operator's is human-only."""
+    """Create documents, take the agent's proposals, comments and review items, and take
+    the operator's saves, comments and item settlements. Agents propose, comment and raise
+    items, and nothing else: every other act is human-only (spec §7)."""
 
     def __init__(self, store: DocumentStore, declaration: Declaration) -> None:
         self._store = store
@@ -432,28 +433,87 @@ class AuthoringService:
         return list(closes.values())
 
     async def comment(self, document_id: UUID, block_id: str, body: str, actor: Actor) -> ThreadRow:
-        """An operator comment on any block of the current revision or the live proposal,
-        headers included. Raises `ValueError` (agent actor, blank body, unknown block) and
-        `DocumentNotFound`."""
-        _require_human(actor, "comment")
+        """A comment, by the operator or an agent (spec §7), on any block of the current
+        revision or the live proposal, headers included. It records where it was raised:
+        the live proposal when that holds the block, else the latest revision. Raises
+        `ValueError` (blank body, unknown block) and `DocumentNotFound`."""
         if not body.strip():
             raise ValueError("a comment needs text")
         await self._document(document_id)
         live = await self._store.live_proposal(document_id)
         latest = await self._store.latest_revision(document_id)
-        known: set[str] = set()
-        for row in (live, latest):
-            if row is not None:
-                known |= StoredContent.model_validate(row.content).block_ids()
-        if block_id not in known:
+        on_proposal = on_revision = None
+        if live is not None and block_id in StoredContent.model_validate(live.content).block_ids():
+            on_proposal = live.id
+        elif (
+            latest is not None
+            and block_id in StoredContent.model_validate(latest.content).block_ids()
+        ):
+            on_revision = latest.id
+        else:
             raise ValueError(f"unknown block {block_id!r}")
         (thread,) = await self._store.insert_threads(
-            [NewThread(id=uuid4(), document_id=document_id, block_id=block_id, kind="comment")]
+            [
+                NewThread(
+                    id=uuid4(),
+                    document_id=document_id,
+                    block_id=block_id,
+                    kind="comment",
+                    raised_on_proposal=on_proposal,
+                    raised_on_revision=on_revision,
+                )
+            ]
         )
         await self._store.add_message(
             NewThreadMessage(id=uuid4(), thread_id=thread.id, body=body, author=actor.as_str())
         )
         return thread
+
+    async def raise_items(
+        self, document_id: UUID, review_items: Sequence[ReviewItem], author: Actor
+    ) -> list[ThreadRow]:
+        """Review items raised with no content change (spec §7; piece 4's review mode).
+
+        They are what the live proposal is reviewed for when one is live, else the latest
+        revision: anchors resolve against that content (spec §5's translation at the
+        door), the items are checked like a submission's (kinds, ratings, anchors, forced
+        ratings), and each thread records where it was raised. Threads and their first
+        messages land in one transaction. Raises `ValueError` (no items, no content yet),
+        `ChecksFailed` (nothing stored), `DocumentNotFound`.
+        """
+        if not review_items:
+            raise ValueError("no review items to raise")
+        await self._document(document_id)
+        live = await self._store.live_proposal(document_id)
+        latest = await self._store.latest_revision(document_id)
+        row: ProposalRow | RevisionRow | None = live if live is not None else latest
+        if row is None:
+            raise ValueError("the document has no content yet; nothing to review")
+        content = StoredContent.model_validate(row.content)
+        view = content.as_document_content().model_copy(
+            update={"review_items": tuple(review_items)}
+        )
+        findings = check_document(self._declaration, view)
+        if findings:
+            raise ChecksFailed(findings)
+        threads, messages = [], []
+        for item in review_items:
+            thread = NewThread(
+                id=uuid4(),
+                document_id=document_id,
+                block_id=_anchor(content, item),
+                kind=item.kind,
+                severity=item.rating,
+                raised_on_proposal=live.id if live is not None else None,
+                raised_on_revision=row.id if live is None else None,
+            )
+            threads.append(thread)
+            messages.append(
+                NewThreadMessage(
+                    id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
+                )
+            )
+        return await self._store.insert_threads(threads, messages)
 
     async def reply(self, thread_id: UUID, body: str, actor: Actor) -> ThreadMessageRow:
         """A reply on a thread, from the operator or the agent. Raises `ThreadNotFound`

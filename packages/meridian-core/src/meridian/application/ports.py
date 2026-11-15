@@ -285,7 +285,12 @@ class DocumentStore(Protocol):
 
     async def revision(self, document_id: UUID, seq: int) -> RevisionRow | None: ...
 
-    async def insert_threads(self, threads: Sequence[NewThread]) -> list[ThreadRow]: ...
+    async def insert_threads(
+        self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
+    ) -> list[ThreadRow]:
+        """Insert `threads`, then `messages` (their first messages, if any), in one
+        transaction."""
+        ...
 
     async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow: ...
 
