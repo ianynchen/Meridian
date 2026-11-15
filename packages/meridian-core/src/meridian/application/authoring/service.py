@@ -170,7 +170,7 @@ class AuthoringService:
             StoredContent.model_validate(base_row.content),
             changes,
             author.as_str(),
-            rules=self._declaration.normalization,
+            declaration=self._declaration,
         )
         return await self._propose(
             doc, content, review_items, [op.model_dump(mode="json") for op in changes], author, live
@@ -231,7 +231,9 @@ class AuthoringService:
             raise StaleBase(f"base_seq {base_seq} is not the latest revision")
         rules = self._declaration.normalization
         before = StoredContent.model_validate(base_row.content)
-        final = apply_changes(before, [_edit_op(e) for e in edits], actor.as_str(), rules=rules)
+        final = apply_changes(
+            before, [_edit_op(e) for e in edits], actor.as_str(), declaration=self._declaration
+        )
         findings = check_document(self._declaration, final.as_document_content())
         if findings:
             raise ChecksFailed(findings)

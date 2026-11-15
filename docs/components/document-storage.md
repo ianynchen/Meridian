@@ -201,7 +201,10 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   revision, or the live proposal it supersedes — so iteration never needs a
   full redraft. Meridian applies the list, keeps existing ids, mints new
   ones, and rejects a list naming an unknown block before anything is
-  shown.
+  shown. It also refuses an op that writes a system-populated section (the
+  declaration's `populated_by`; an FRD's parent link is Meridian's record, not
+  agent content), and an op whose markdown is blank (removing a block is
+  `delete`).
 - Applying a round produces a **proposal**. Further direction supersedes the
   live proposal (state `superseded`, no reason needed — iterating is not
   rejecting). An explicit rejection records its typed reason.

@@ -2,8 +2,9 @@
 
 Spec §4: a first draft arrives as full content; every later round is a list of
 ops naming block ids. Ops apply strictly in order against the evolving content,
-Meridian mints every new id, header blocks and the `id`/`block_id` keys are
-untouchable, and a markdown payload with blank lines is applied as a split.
+Meridian mints every new id, header blocks, system-populated sections and the
+`block_id` key are untouchable, a markdown payload with blank lines is applied
+as a split, and a blank one is refused (deleting is what `delete` is for).
 `addresses` carries the comment ids an op answers (spec §5). Pure functions;
 nothing here does I/O.
 """
@@ -101,35 +102,53 @@ class _Draft:
     """The mutable working copy the ops are applied to."""
 
     def __init__(
-        self, base: StoredContent, author: str, rules: Normalization, mint: Callable[[], str]
+        self,
+        base: StoredContent,
+        author: str,
+        declaration: Declaration,
+        mint: Callable[[], str],
     ):
         self.base = base
         self.author = author
-        self.rules = rules
+        self.rules = declaration.normalization
         self.mint = mint
         self.headers = {base.document_header, *base.section_headers.values()}
+        self.system_sections = {
+            section.id
+            for section in declaration.document_type(base.document_type).sections
+            if section.populated_by != "agent"
+        }
         self.narrative = {s: list(blocks) for s, blocks in base.narrative.items()}
         self.structured = {s: [dict(i) for i in items] for s, items in base.structured.items()}
 
     def locate(
         self, index: int, block_id: str
     ) -> tuple[Literal["narrative", "structured"], str, int]:
-        """Where a block lives; headers are illegal targets, absent ids unknown."""
+        """Where a block lives; headers and system-section blocks are illegal targets,
+        absent ids unknown."""
         if block_id in self.headers:
             raise IllegalOp(f"op {index}: header block {block_id!r} is immutable")
         for section, blocks in self.narrative.items():
             for position, block in enumerate(blocks):
                 if block.block_id == block_id:
-                    return "narrative", section, position
+                    return "narrative", self.writable(index, section), position
         for section, items in self.structured.items():
             for position, item in enumerate(items):
                 if item["block_id"] == block_id:
-                    return "structured", section, position
+                    return "structured", self.writable(index, section), position
         raise UnknownBlock(f"op {index}: unknown block {block_id!r}")
 
-    def blocks(self, markdown: str, first_id: str | None) -> list[NarrativeBlock]:
+    def writable(self, index: int, section: str) -> str:
+        """`section`, unless the system populates it: no change list writes there."""
+        if section in self.system_sections:
+            raise IllegalOp(f"op {index}: section {section!r} is system-populated")
+        return section
+
+    def blocks(self, index: int, markdown: str, first_id: str | None) -> list[NarrativeBlock]:
         """One block per paragraph; `first_id` (if any) goes to the first."""
-        parts = split_paragraphs(markdown) or [markdown]
+        parts = split_paragraphs(markdown)
+        if not parts:
+            raise IllegalOp(f"op {index}: the markdown is blank; delete the block instead")
         return [
             NarrativeBlock(
                 block_id=first_id if (position == 0 and first_id is not None) else self.mint(),
@@ -171,7 +190,7 @@ def _replace(d: _Draft, index: int, op: ReplaceBlock) -> None:
     if _payload(index, op.markdown, op.fields) != part:
         raise IllegalOp(f"op {index}: {part} block {op.block_id!r} takes the other payload")
     if op.markdown is not None:
-        d.narrative[section][position : position + 1] = d.blocks(op.markdown, op.block_id)
+        d.narrative[section][position : position + 1] = d.blocks(index, op.markdown, op.block_id)
     else:
         assert op.fields is not None
         old = d.structured[section][position]
@@ -182,6 +201,7 @@ def _insert(d: _Draft, index: int, op: InsertAfter) -> None:
     part = _payload(index, op.markdown, op.fields)
     if op.section_id not in d.base.section_headers:
         raise IllegalOp(f"op {index}: unknown section {op.section_id!r}")
+    d.writable(index, op.section_id)
     other = d.structured if part == "narrative" else d.narrative
     if op.section_id in other:
         raise IllegalOp(f"op {index}: section {op.section_id!r} does not hold {part} blocks")
@@ -192,7 +212,7 @@ def _insert(d: _Draft, index: int, op: InsertAfter) -> None:
             raise IllegalOp(f"op {index}: {op.after!r} is not in section {op.section_id!r}")
         at = position + 1
     if op.markdown is not None:
-        d.narrative.setdefault(op.section_id, [])[at:at] = d.blocks(op.markdown, None)
+        d.narrative.setdefault(op.section_id, [])[at:at] = d.blocks(index, op.markdown, None)
     else:
         assert op.fields is not None
         d.structured.setdefault(op.section_id, []).insert(
@@ -214,7 +234,9 @@ def _split(d: _Draft, index: int, op: SplitBlock) -> None:
     for part_text in op.parts:
         if len(split_paragraphs(part_text)) != 1:
             raise IllegalOp(f"op {index}: each split part must be exactly one paragraph")
-    d.narrative[section][position : position + 1] = d.blocks("\n\n".join(op.parts), op.block_id)
+    d.narrative[section][position : position + 1] = d.blocks(
+        index, "\n\n".join(op.parts), op.block_id
+    )
 
 
 def _merge(d: _Draft, index: int, op: MergeBlocks) -> None:
@@ -230,7 +252,7 @@ def _merge(d: _Draft, index: int, op: MergeBlocks) -> None:
         raise IllegalOp(f"op {index}: merge crosses sections")
     first = where[0][2]
     blocks = d.narrative[section]
-    blocks[first : first + 1] = d.blocks(op.markdown, op.block_ids[0])
+    blocks[first : first + 1] = d.blocks(index, op.markdown, op.block_ids[0])
     gone = set(op.block_ids[1:])
     d.narrative[section] = [b for b in blocks if b.block_id not in gone]
 
@@ -240,14 +262,16 @@ def apply_changes(
     changes: Sequence[ChangeOp],
     author: str,
     *,
-    rules: Normalization,
+    declaration: Declaration,
     mint: Callable[[], str] = mint_block_id,
 ) -> StoredContent:
     """Apply `changes` in order against the evolving content; `base` is untouched.
 
-    `rules` normalizes the text of every block the ops write.
+    `declaration` is the one the content is checked under: its normalization rules
+    normalize the text of every block the ops write, and its section table says which
+    sections the system populates -- an op writing one is an `IllegalOp`.
     """
-    draft = _Draft(base, author, rules, mint)
+    draft = _Draft(base, author, declaration, mint)
     for index, op in enumerate(changes, 1):
         if isinstance(op, ReplaceBlock):
             _replace(draft, index, op)
@@ -289,7 +313,12 @@ def build_first_draft(
             continue
         if section.part == "narrative":
             paragraphs: list[str] = []
-            for paragraph in payload_narrative.get(section.id, []):
+            given = payload_narrative.get(section.id, [])
+            if not isinstance(given, list):
+                raise ValueError(
+                    f"narrative {section.id!r}: a list of paragraphs, not {type(given).__name__}"
+                )
+            for paragraph in given:
                 if not isinstance(paragraph, str):
                     raise ValueError(  # noqa: TRY004 - contract is ValueError
                         f"narrative {section.id!r}: paragraph is not a string"
@@ -352,9 +381,7 @@ def _section_map(value: object) -> Mapping[str, list[object]]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _layer(
-    stored: StoredContent, rules: Normalization | None
-) -> dict[str, tuple[str, int, object]]:
+def _layer(stored: StoredContent, rules: Normalization) -> dict[str, tuple[str, int, object]]:
     """block id -> (section, position within section, normalized content)."""
     layer: dict[str, tuple[str, int, object]] = {}
     for section, blocks in stored.narrative.items():
@@ -363,9 +390,11 @@ def _layer(
                 layer[block.block_id] = (section, position, block.text)
     for section, items in stored.structured.items():
         for position, item in enumerate(items):
-            fields = {k: v for k, v in item.items() if k not in ("authored_by", "block_id")}
-            if rules is not None:
-                fields = {k: v if k == "id" else _normalized(v, rules) for k, v in fields.items()}
+            fields = {
+                k: v if k == "id" else _normalized(v, rules)
+                for k, v in item.items()
+                if k not in ("authored_by", "block_id")
+            }
             layer[str(item["block_id"])] = (section, position, fields)
     return layer
 
@@ -381,12 +410,12 @@ def _normalized(value: object, rules: Normalization) -> object:
 
 
 def diff(
-    base: StoredContent | None, new: StoredContent, *, rules: Normalization | None = None
+    base: StoredContent | None, new: StoredContent, *, rules: Normalization
 ) -> tuple[BlockChange, ...]:
     """Per-block-id changes over the normalized layer, for the diff view.
 
     `rules` normalizes structured fields (narrative `text` is already
-    normalized); without it fields compare as stored. A block is `moved` when
+    normalized), so fields always compare normalized. A block is `moved` when
     its section changed or its place among the blocks both versions share did.
     """
     old = _layer(base, rules) if base is not None else {}
