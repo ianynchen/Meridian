@@ -207,6 +207,19 @@ async def test_edit_touching_identity_is_illegal(service: AuthoringService):
             )  # fmt: skip
 
 
+async def test_a_blank_edit_is_illegal_and_never_suggests_a_delete(service: AuthoringService):
+    """The operator has no delete edit, so the refusal must not point them at one."""
+    doc_id, content, proposal_id = await new_prd(service)
+    block = content.narrative["business-problem"][0].block_id
+    assert block is not None
+    with pytest.raises(IllegalOp, match="blank") as caught:
+        await service.save(
+            doc_id, base_seq=None, proposal_id=proposal_id,
+            edits=[BlockEdit(block_id=block, markdown=" \n\n ")], actor=operator(),
+        )  # fmt: skip
+    assert "delete" not in str(caught.value)
+
+
 async def test_a_human_edit_that_fails_the_checks_is_refused_and_stores_nothing(
     service: AuthoringService, meridian_store: MeridianStore
 ):

@@ -784,9 +784,13 @@ def _require_human(actor: Actor, act: str) -> None:
 
 def _edit_op(edit: BlockEdit) -> ReplaceBlock:
     """An operator edit as a replace op. `apply_changes` bars `block_id` in fields and
-    headers; `id` is barred here too, since only the agent may restate an item's id."""
+    headers; `id` is barred here too, since only the agent may restate an item's id. A
+    blank edit is refused here, in the operator's terms: there is no delete edit to point
+    them at."""
     if edit.fields is not None and "id" in edit.fields:
         raise IllegalOp(f"edit of {edit.block_id!r}: operator edits may not change 'id'")
+    if edit.markdown is not None and not edit.markdown.strip():
+        raise IllegalOp(f"edit of {edit.block_id!r}: the markdown is blank; an edit needs text")
     return ReplaceBlock(block_id=edit.block_id, markdown=edit.markdown, fields=edit.fields)
 
 
