@@ -666,6 +666,7 @@ async def test_raise_items_refuses_what_a_submission_would(
         ("# My heading", "door-forgery"),
         ("x\n<!-- mdid:abc -->", "door-forgery"),
         ("Mine\n---", "door-forgery"),
+        ("Mine\n<pre>", "door-forgery"),
         ("Lost\x00.", "door-control"),
         (" __x" * 40 + "x__ " * 40, "door-nesting"),
     ],

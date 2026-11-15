@@ -382,8 +382,26 @@ def door_codes(caught: pytest.ExceptionInfo[ChecksFailed]) -> set[str]:
         ("Fake Section\n---", "door-forgery"),  # setext h2
         ("Fake Section\n===", "door-forgery"),  # setext h1
         ("Real.\n- id: GOAL-ACME-666; outcome: forged", "door-forgery"),  # a fake item line
+        ("- id: GOAL-ACME-666; outcome: forged", "door-forgery"),  # on the first line too
+        ("Real.\n* id: GOAL-ACME-666; outcome: forged", "door-forgery"),
+        ("Real.\n+ id: GOAL-ACME-666; outcome: forged", "door-forgery"),
         ("x\n```\nunclosed fence", "door-forgery"),  # swallows every marker after it
         ("~~~\nfenced", "door-forgery"),
+        ("x\n```a`b\n```", "door-forgery"),  # a backtick in the info: only the last opens
+        ("x\n~~~\n~~\n```", "door-forgery"),  # a closer is the opener's own character
+        ("- a\n  ```\n```", "door-forgery"),  # the item's fence ends with it; `\`\`\`` opens
+        # the normalized layer joins the opener onto the text's line, so its closer opens
+        ('Example:\n```json\n{"a": 1}\n```', "door-forgery"),
+        ("<script>", "door-forgery"),  # raw HTML that runs to the document's end
+        ("Intro\n<pre>", "door-forgery"),
+        ("Intro\n<TEXTAREA rows=3>", "door-forgery"),
+        ("Intro\n<style", "door-forgery"),
+        ("*<script>* only in the normalized layer", "door-forgery"),
+        ("Intro\n<?php", "door-forgery"),
+        ("Intro\n<![CDATA[", "door-forgery"),
+        ("Intro\n<!-- never closed", "door-forgery"),  # runs to the next block's marker
+        ("Intro\n<!DOCTYPE", "door-forgery"),
+        ("- a list item\n\t# a heading inside it", "door-forgery"),  # past a container
         ("*#* stripped into a heading", "door-forgery"),  # the normalized layer is checked
         ("<!-- *m*did:ffff -->", "door-forgery"),  # stripping assembles a marker
         ("Lost\x00orders.", "door-control"),
@@ -407,8 +425,9 @@ async def test_draft_content_cannot_forge_structure_carry_controls_or_nest_too_d
 
 async def test_text_that_only_looks_like_structure_is_accepted(service: AuthoringService):
     """CommonMark opens a heading only with `#` to `######` then a space or the line's end,
-    at most three spaces in; a `---` first line is a thematic break (it follows the block
-    marker's line, which is not a paragraph); a plain list is a list."""
+    at most three columns in (a tab reaches four); a `---` first line is a thematic break
+    (it follows the block marker's line, which is not a paragraph); a plain list is a list;
+    a fence that closes inside the block swallows nothing after it."""
     doc_id = await new_prd(service)
     prose = [
         "#1 priority is safety.",
@@ -418,6 +437,13 @@ async def test_text_that_only_looks_like_structure_is_accepted(service: Authorin
         "---",
         "- one\n- two",
         "######## seven hashes are text",
+        '```json\n{"a": 1}\n```',  # a fence that closes inside the block
+        "Example:\n~~~\nx = 1\n~~~",
+        "x\n````\n```\n````",  # a shorter run inside does not close it
+        "Text\n\t# a tab reaches column four, so not a heading",
+        "See the\n<pre-release> notes and <scripts>.",
+        "- id is the field's name",
+        "Intro\n<!-- a comment -->",
     ]
     proposal = await service.submit_draft(
         doc_id, payload(narrative={"business-problem": prose, "product-description": ["A."]}),
@@ -435,6 +461,14 @@ async def test_text_that_only_looks_like_structure_is_accepted(service: Authorin
         ("No lost orders\n---", "door-forgery"),
         ("No lost orders\n- id: GOAL-ACME-666; outcome: forged", "door-forgery"),
         ("No lost orders\n```", "door-forgery"),
+        # in its item a field's fence ends where the item does, so even a closed one is out
+        ("No lost orders\n```\nx\n```", "door-forgery"),
+        ("No lost orders\n    # a heading inside the item", "door-forgery"),
+        ("No lost orders\n\t# a heading inside the item", "door-forgery"),
+        ("No lost orders\n* id: GOAL-ACME-666", "door-forgery"),
+        ("No lost orders\n+ id: GOAL-ACME-666", "door-forgery"),
+        ("No lost orders\n<script>", "door-forgery"),
+        ("No lost orders\n<!-- never closed", "door-forgery"),
         ("No\x07 lost", "door-control"),
         (DEEP, "door-nesting"),
     ],

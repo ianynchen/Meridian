@@ -70,21 +70,50 @@ _ENGINE = "engine:meridian"
 
 # Door validation (spec §4). Stored text never carries a C0 control character other than
 # tab and newline (the driver refuses NUL; the rest is invisible), and text that renders
-# into the markdown -- the frozen outbox payload included -- never forges its structure:
-# a block marker anywhere, or a line that opens a CommonMark heading, fence or item line.
+# into the markdown -- the frozen outbox payload included -- never forges the rendering's
+# structure: a block marker anywhere; a line that opens a heading, an item line or raw
+# HTML that runs to the document's end; or a code fence, HTML comment or declaration that
+# does not close within the text (spec §4 lists exactly these).
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")
 _MARKER = re.compile(r"<!--\s*mdid:", re.IGNORECASE)
-# (what the line opens, its pattern, whether it opens one on the text's first line too).
-# A narrative block starts its own line, after its marker's line, so its first line can
-# open a heading or a fence; a setext underline or an item line needs a line above it in
-# the same paragraph, so a first-line `---` is a thematic break. A field value and the
-# title follow other text on their line, so only their later lines count at all.
+# (what the line opens, its pattern after the line's indentation, whether it opens one on
+# the text's first line too). A narrative block starts its own line, after its marker's
+# line, so its first line can open a heading, an item line or raw HTML; a setext
+# underline needs a paragraph line above it in the same text, so a first-line `---` is a
+# thematic break. A field value and the title follow other text on their line, so only
+# their later lines count at all. Raw HTML is CommonMark's kinds 1, 3 and 5, which end
+# only at a closing tag, `?>` or `]]>` -- nothing in the rendering supplies one.
 _LINE_FORGERIES = (
-    ("a heading", re.compile(r"[ \t]{0,3}#{1,6}(?:[ \t]|$)"), True),
-    ("a code fence", re.compile(r"[ \t]{0,3}(?:`{3,}|~{3,})"), True),
-    ("a setext heading", re.compile(r"[ \t]{0,3}(?:=+|-+)[ \t]*$"), False),
-    ("an item line", re.compile(r"[ \t]*- id:"), False),
+    ("a heading", r"#{1,6}(?:[ \t]|$)", True),
+    ("a setext heading", r"(?:=+|-+)[ \t]*$", False),
+    ("an item line", r"[-*+][ \t]+id:", True),
+    ("raw HTML", r"<(?:(?:pre|script|style|textarea)(?:[\s>]|$)|\?|!\[CDATA\[)", True),
 )
+# CommonMark's HTML kinds 2 and 4 end at the first line holding `-->` or `>`: the next
+# block marker's line, unless the text closes them itself.
+_HTML_UNTIL = ((r"<!--", "-->"), (r"<![A-Za-z]", ">"))
+# A narrative block's lines sit at the top level, where CommonMark allows three columns of
+# indentation and a tab reaches column four; a field's later lines sit inside its item's
+# list item (and maybe a list nested in the value), where the allowance is wider, so any
+# indentation counts there.
+_BLOCK_INDENT, _FIELD_INDENT = " {0,3}", "[ \t]*"
+_BLOCK_FORGERIES, _FIELD_FORGERIES = (
+    tuple(
+        (opens, re.compile(indent + body, re.IGNORECASE), first)
+        for opens, body, first in _LINE_FORGERIES
+    )
+    for indent in (_BLOCK_INDENT, _FIELD_INDENT)
+)
+_BLOCK_HTML_UNTIL, _FIELD_HTML_UNTIL = (
+    tuple((re.compile(indent + opener), end) for opener, end in _HTML_UNTIL)
+    for indent in (_BLOCK_INDENT, _FIELD_INDENT)
+)
+_FIELD_FENCE = re.compile(_FIELD_INDENT + r"(?:`{3,}|~{3,})")
+_FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+_FENCE_CLOSE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*$")
+# A line that opens a container (block quote, list item) or an HTML block: past one, where
+# a fence ends depends on that container, not on this text's lines alone.
+_CONTAINER = re.compile(r" {0,3}(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|<)")
 
 
 class ChecksFailed(Exception):
@@ -764,13 +793,51 @@ def _require_plain(text: str, what: str) -> None:
 def _forgery(text: str, *, owns_first_line: bool) -> str | None:
     """What `text` would forge in the rendered markdown, or None. `owns_first_line` says
     whether its first line starts a line of the rendering (a narrative block) or follows
-    other text on it (a field value, the title)."""
+    other text on it (a field value, the title).
+
+    A narrative block's lines are read at the top level until one opens a container (a
+    block quote or list item) or an HTML block; from there on, as a field's later lines
+    always are, any indentation counts and any fence line is refused, since where such a
+    fence ends is the container's business. Before that a fence may open if the block
+    closes it: a closer is the opener's character, at least as many, and nothing after; a
+    backtick line with a backtick in its info string is inline code, not a fence. Lines
+    inside a fence are still checked. (A block's first line has no indentation:
+    `split_paragraphs` strips every paragraph.)"""
     if _MARKER.search(text):
         return "a block marker ('<!-- mdid:')"
+    fence: tuple[str, int] | None = None  # the open fence's character and length
+    contained = not owns_first_line  # a field's later lines sit inside its item
+    start = 0  # where the next line starts in `text`
     for index, line in enumerate(text.split("\n")):
-        for opens, pattern, on_first_line in _LINE_FORGERIES:
-            if (index > 0 or (owns_first_line and on_first_line)) and pattern.match(line):
+        offset, start = start, start + len(line) + 1
+        if index == 0 and not owns_first_line:
+            continue
+        forgeries, html_until = (
+            (_FIELD_FORGERIES, _FIELD_HTML_UNTIL)
+            if contained
+            else (_BLOCK_FORGERIES, _BLOCK_HTML_UNTIL)
+        )
+        for opens, pattern, on_first_line in forgeries:
+            if (index > 0 or on_first_line) and pattern.match(line):
                 return f"a line that opens {opens}"
+        for html_open, end in html_until:
+            if html_open.match(line) and text.find(end, offset) == -1:
+                return f"an HTML comment or declaration with no '{end}' after it"
+        if fence is not None:
+            closer = _FENCE_CLOSE.match(line)
+            if closer is not None and closer[1][0] == fence[0] and len(closer[1]) >= fence[1]:
+                fence = None
+        elif contained:
+            if _FIELD_FENCE.match(line):
+                return "a line that opens a code fence"
+        elif (opener := _FENCE_OPEN.match(line)) is not None and not (
+            opener[1][0] == "`" and "`" in opener[2]
+        ):
+            fence = (opener[1][0], len(opener[1]))
+        elif _CONTAINER.match(line):
+            contained = True
+    if fence is not None:
+        return "a code fence that does not close within it"
     return None
 
 

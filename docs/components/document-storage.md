@@ -245,22 +245,42 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
     review-item notes (NUL otherwise surfaces as a raw driver error);
   - in text that renders into the markdown, the frozen outbox payload
     included (`door-forgery`): `<!-- mdid:` anywhere, or a line that opens
-    CommonMark structure — an ATX heading (`^[ \t]{0,3}#{1,6}` then a space,
-    a tab or the line's end, so `#1 priority`, `#general` and a four-space
-    indented `# code` line pass), a code fence (three or more backticks or
-    tildes, at most three spaces in), a setext underline (a line of only `=`
-    or only `-`), or an item line (`- id:`). A narrative block's first line
-    starts a line of the rendering, after its marker's line, so it may not
-    open a heading or a fence; a setext underline or an item line needs a
-    line above it in the same paragraph, so on a block's first line `---` is
-    a thematic break and is kept. A structured field value and the title
-    follow other text on their line, so only their later lines count. Both
-    layers of a block are checked (stripping can assemble a marker or a
-    heading), and every string inside an item, keys included, raw and
-    normalized (the payload renders the normalized layer). This is the
-    rendering's own structure only: other markdown (lists, emphasis, links,
-    an item line without an `id`) passes, and `payload["content"]` stays the
-    layer a consumer parses for structure;
+    CommonMark structure — an ATX heading (`#` to `######` then a space, a
+    tab or the line's end, so `#1 priority`, `#general` and `C#` pass), a
+    setext underline (a line of only `=` or only `-`), an item line (`-`,
+    `*` or `+`, then spaces or tabs, then `id:`), raw HTML that only a
+    closing tag ends (`<pre`, `<script`, `<style` or `<textarea`, any case,
+    then whitespace, `>` or the line's end; `<?`; `<![CDATA[`: nothing in
+    the rendering closes them, so they would swallow the rest of it), an
+    HTML comment or declaration (`<!--`, `<!` and a letter) with no `-->` or
+    `>` after it in the same text (it would run on through the next block's
+    marker), or a code fence (three or more backticks or tildes) that the
+    same block does not close. A closer is the opener's character, at least
+    as many, and nothing after it, so a fenced example that closes inside its
+    block is kept; a backtick line with a backtick after the run is inline
+    code, not a fence. A block's lines are read at CommonMark's top level: at
+    most three spaces in, and a tab reaches column four, so `\t# x` and a
+    four-space indented `# code` line pass on a later line (a block's first
+    line never has indentation: `split_paragraphs` strips each paragraph).
+    Once a line of the block opens a list item, a block quote or an HTML
+    block, a fence's end depends on that container, so from there on any
+    fence line is refused and any indentation counts, as it does on a
+    field's later lines, which sit inside the item's list item. A narrative
+    block's first line starts a line of the rendering, after its marker's
+    line, so it may open any of these but a setext underline, which needs a
+    paragraph line above it in the same text: on a block's first line `---`
+    is a thematic break and is kept. A structured field value and the title
+    follow other text on their line, so only their later lines count, and
+    there a fence line is refused even when a later line closes it. Lines
+    inside a closed fence are still checked. Both layers of a block are
+    checked (stripping can assemble a marker or a heading, and the
+    normalized layer joins a fence's opener onto the line before it, so
+    `Example:` then a fenced block is refused there: its closer would open a
+    fence that runs to the end), and every string inside an item, keys
+    included, raw and normalized (the payload renders the normalized layer).
+    This is the rendering's own structure only: other markdown (lists,
+    emphasis, links, an item line without an `id`) passes, and
+    `payload["content"]` stays the layer a consumer parses for structure;
   - markdown nested past the normalizer's 32 strip passes (`door-nesting`,
     "markers nested too deeply"; real prose nests two or three deep);
   - a structured value longer than the normalizer's 10,000-character bound;
