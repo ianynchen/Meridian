@@ -139,7 +139,20 @@ them and does not reopen them. The surface itself is ruled by
     and raises what it finds, so a block deleted and reinserted with a small
     change is reviewed again. The gate relies on that review running on new
     blocks before the operator ratifies; how this piece makes sure it runs is
-    this piece's design.
+    this piece's design. **Storage enforces the wait** (owner rulings,
+    2026-11-15; [document-storage.md](document-storage.md) §6): every save —
+    an operator-revised block included — and every rejection of a blocking
+    or major item requests a review, and ratification is refused until
+    Meridian records each one complete; a new blocking or major item the
+    review raises gates like any other. **When a review counts as
+    complete**: Meridian calls `complete_review` only when the Tradewind turn
+    has status `completed` *and* `end_reason == "end_turn"` *and* its output
+    passes `check_document`. Any other outcome — `TurnExecutionFailed` (its
+    message, Tradewind's backend message verbatim, is what the operator is
+    shown), `max_tokens`, `max_tool_rounds`, `timeout`, `interrupted` —
+    leaves the request open; the operator is told why, and the UI offers
+    **Retry review**. There is no override. Quota and rate limits are not
+    Meridian's concern: they surface as a failed turn like any other.
 
 ## Decisions for piece 5 — the browser surface
 
@@ -150,6 +163,10 @@ them and does not reopen them. The surface itself is ruled by
    acknowledgement of all of them.~~ **Superseded** (owner ruling,
    2026-11-15): an open major item gates like a blocking one and leaves the
    gate only by being closed ([document-storage.md](document-storage.md) §5).
+4. **The Ratify button is disabled while the gate would refuse**, with the
+   gate's reason shown (a review in progress, the open blocking and major
+   items) (owner ruling, 2026-11-15). The server's gate is the enforcement;
+   the UI only reflects it.
 
 ## Decisions for piece 6 — the FRD assistant
 
