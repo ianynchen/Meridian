@@ -397,7 +397,7 @@ behind).
 | `comment`, `reply` | Block-anchored comment thread and its messages |
 | `accept_item`, `reject_item`, `defer_item`, `close_comment` | Settle a review item or comment thread |
 | `ratify` | The operator ratifies the latest revision: appends a ratification event and the outbox row |
-| `document_view`, `diff_view` | Read: rendered document with threads and derived state; diff between two revisions |
+| `document_view`, `diff_view` | Read: rendered document with threads and derived state; diff between two revisions, or between the latest revision and the live proposal |
 
 ### The outbox drains later
 
