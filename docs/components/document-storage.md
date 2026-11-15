@@ -82,7 +82,10 @@ content** and pass through unchanged. A config naming an unimplemented rule is
 a `DeclarationError`; moving the presentation/content line is a new
 declaration version, inheriting the existing versioning semantics (ratified
 documents are never re-judged; drafts move at their next save). Whitespace is
-collapsed; the block boundary is the paragraph. Its output is recorded whenever content is stored — in a
+collapsed; the block boundary is the paragraph. Every scan is linear in the
+block, a block (or structured field value) longer than 10,000 characters is
+refused, and normalization iterates to a fixed point, so re-normalizing the
+normalized layer never moves it (2026-11-15 adversarial review). Its output is recorded whenever content is stored — in a
 proposal at submit (checks, item anchoring and carry-forward comparisons need
 it before any save) and *frozen into the revision* at save, like the hash —
 so a later normalizer change cannot re-identify old content.

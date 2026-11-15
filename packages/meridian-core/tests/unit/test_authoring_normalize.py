@@ -4,11 +4,14 @@ The rule set comes from the declaration, so the table runs against v1's rules
 and the selectable-rules test against a made-up one.
 """
 
+import random
+import time
+
 import pytest
 from docmodel_fixtures import SYNTHETIC
 
 from meridian.application.docmodel import DeclarationError, load_declaration, parse_declaration
-from meridian.domain.authoring import normalize_markdown, split_paragraphs
+from meridian.domain.authoring import MAX_BLOCK_LENGTH, normalize_markdown, split_paragraphs
 from meridian.domain.docmodel import Normalization
 
 V1 = load_declaration(1).normalization
@@ -94,3 +97,48 @@ def test_bare_url_excludes_trailing_markers() -> None:
 def test_input_sentinels_do_not_corrupt_restoration() -> None:
     hostile = "0 and `code` **b**"
     assert normalize_markdown(hostile, V1) == "0 and `code` b"
+
+
+def test_stripping_that_re_pairs_code_spans_still_reaches_a_fixed_point() -> None:
+    """Stripping an emphasis marker can change which backticks pair into a code span, so
+    one protect-and-strip pass is not a fixed point; the identity must be one anyway."""
+    once = normalize_markdown("__`__`_`_", V1)
+    assert normalize_markdown(once, V1) == once
+
+
+def test_normalize_is_idempotent_under_fuzz() -> None:
+    """Content identity is a fixed point: re-normalizing the normalized layer (as a
+    downstream consumer recomputing identity would) never moves it."""
+    rng = random.Random(42)
+    alphabet = [*"*_~`ab c\n()[]:/.h1", "**", "~~", "__", "](x)", "http://a"]
+    for _ in range(5000):
+        markdown = "".join(rng.choice(alphabet) for _ in range(rng.randrange(1, 30)))
+        once = normalize_markdown(markdown, V1)
+        assert normalize_markdown(once, V1) == once, markdown
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "".join("`" * i + "x" for i in range(1, 140)),  # backtick runs: no span ever closes
+        "**a " * 2500,  # unclosed strong openers
+        "~~a " * 2500,  # unclosed strikethrough openers
+        "__a " * 2500,  # unclosed underscore-strong openers
+        "](" * 5000,  # link targets that never close
+        "http://" + "." * 9990,  # a bare url with no valid last character
+    ],
+)
+def test_pathological_blocks_normalize_in_linear_time(hostile: str) -> None:
+    """One hostile paragraph must not stall the service (regex backtracking DoS): every
+    shape that used to rescan the rest of the block per opener is one linear scan now.
+    At the size bound the lazy regexes took 80-330 ms; the scanners take a few."""
+    assert len(hostile) <= MAX_BLOCK_LENGTH
+    started = time.perf_counter()
+    normalize_markdown(hostile, V1)
+    assert time.perf_counter() - started < 0.05
+
+
+def test_a_block_over_the_size_bound_is_refused() -> None:
+    normalize_markdown("a" * MAX_BLOCK_LENGTH, V1)
+    with pytest.raises(ValueError, match="longer than"):
+        normalize_markdown("a" * (MAX_BLOCK_LENGTH + 1), V1)

@@ -27,9 +27,14 @@ from meridian.domain.authoring.model import (
     content_hash,
     mint_block_id,
 )
-from meridian.domain.authoring.normalize import normalize_markdown, split_paragraphs
+from meridian.domain.authoring.normalize import (
+    MAX_BLOCK_LENGTH,
+    normalize_markdown,
+    split_paragraphs,
+)
 
 __all__ = [
+    "MAX_BLOCK_LENGTH",
     "BlockChange",
     "ChangeOp",
     "DeleteBlock",
