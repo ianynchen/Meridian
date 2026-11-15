@@ -53,6 +53,10 @@ class ProposalNotLive(ValueError):
     """The proposal acted on is not the document's live proposal."""
 
 
+class StaleThreads(ValueError):
+    """A ratification's items snapshot no longer matches the document's threads."""
+
+
 class LiveProposal(ValueError):
     """A ratification was attempted while the document has a live proposal."""
 
@@ -244,6 +248,22 @@ class RatificationRow:
     parent_ratification_id: UUID | None
 
 
+def items_snapshot(threads: Sequence[ThreadRow]) -> list[dict[str, object]]:
+    """A ratification's record of `threads` (every thread, open or closed, oldest first):
+    id, kind, severity, state and block id each. One home for the shape, because the
+    service builds it and the store verifies it inside the recording transaction."""
+    return [
+        {
+            "id": str(t.id),
+            "kind": t.kind,
+            "severity": t.severity,
+            "state": t.state,
+            "block_id": t.block_id,
+        }
+        for t in threads
+    ]
+
+
 class DocumentStore(Protocol):
     """Documents, revisions, proposals, threads, ratifications. Each method is one
     transaction; the composites carry spec §4-§6's same-transaction rules.
@@ -329,7 +349,10 @@ class DocumentStore(Protocol):
     ) -> RatificationRow:
         """Inserts the ratification and its `document_ratified` outbox row (occurred_at =
         ratified_at). Raises `StaleRevision` unless the revision is still the latest,
-        `LiveProposal` while the document has a live proposal, and `DocumentNotFound`."""
+        `LiveProposal` while the document has a live proposal, `StaleThreads` unless
+        `items_snapshot` is `items_snapshot(threads)` as read inside the transaction --
+        the rows are share-locked until commit, so the snapshot is exactly the threads
+        the ratification stands on -- and `DocumentNotFound`."""
         ...
 
     async def ratifications(self, document_id: UUID) -> list[RatificationRow]: ...

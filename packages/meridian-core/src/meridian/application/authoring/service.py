@@ -32,11 +32,13 @@ from meridian.application.ports import (
     RevisionRow,
     StaleBase,
     StaleRevision,
+    StaleThreads,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
     ThreadReanchor,
     ThreadRow,
+    items_snapshot,
 )
 from meridian.domain.authoring import (
     MAX_BLOCK_LENGTH,
@@ -324,7 +326,8 @@ class AuthoringService:
         is recorded once for all of them -- they stay open (FR-1.6). The row snapshots every
         thread (open and closed) and attests the stored hash by recomputing it. The outbox
         payload is written in the same transaction by the store, which re-checks the
-        proposal and the revision against a race. Raises `RatificationRefused`,
+        proposal, the revision and the snapshot (the one read the gate was judged on)
+        against a race. Raises `RatificationRefused`,
         `ValueError` (agent actor), `DocumentNotFound`.
 
         `parent_ratification_id` is stored as given; checking it against the document's
@@ -340,7 +343,9 @@ class AuthoringService:
                 f"revision {revision_seq} is stale; the latest is "
                 f"{latest.seq if latest is not None else 'absent'}"
             )
-        open_items = await self._store.open_threads(document_id)
+        # One read feeds the gate and the snapshot; the store verifies it in its transaction.
+        threads = await self._store.threads(document_id)
+        open_items = [t for t in threads if t.state == "open"]
         blocking = [t for t in open_items if t.severity == "blocking"]
         if blocking:
             raise RatificationRefused(f"open blocking items: {_describe(blocking)}")
@@ -358,16 +363,6 @@ class AuthoringService:
                 f"revision {latest.seq} does not match its stored hash; refusing to attest it"
             )
         now = datetime.now(UTC)
-        snapshot = [
-            {
-                "id": str(t.id),
-                "kind": t.kind,
-                "severity": t.severity,
-                "state": t.state,
-                "block_id": t.block_id,
-            }
-            for t in await self._store.threads(document_id)
-        ]
         outbox = {
             "payload_version": 1,
             "markdown": render_markdown(decl, doc.title, stored, layer="normalized"),
@@ -384,7 +379,7 @@ class AuthoringService:
                     content_hash=digest,
                     ratified_by=actor.as_str(),
                     ratified_at=now,
-                    items_snapshot=snapshot,
+                    items_snapshot=items_snapshot(threads),
                     majors_acknowledged_by=actor.as_str() if majors else None,
                     majors_acknowledged_at=now if majors else None,
                     parent_ratification_id=parent_ratification_id,
@@ -395,6 +390,10 @@ class AuthoringService:
             raise RatificationRefused("a proposal is live; save or reject it first") from exc
         except StaleRevision as exc:
             raise RatificationRefused(f"revision {revision_seq} is stale: {exc}") from exc
+        except StaleThreads as exc:
+            raise RatificationRefused(
+                "the threads changed while ratifying; review them and ratify again"
+            ) from exc
 
     async def document_view(self, document_id: UUID) -> DocumentView:
         """The document with its derived state, latest revision, live proposal and open

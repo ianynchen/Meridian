@@ -339,7 +339,10 @@ revision it reviewed — the
 concurrency check is by revision id, since the content hash is deliberately
 non-unique across emphasis-only revisions; the hash is the attestation record,
 not the race token), then write the `ratification` row with
-the items snapshot and append the outbox event in the same transaction
+the items snapshot — which the store re-reads, share-locked, inside that
+transaction and refuses if the threads no longer match what the gate was
+judged on, so the snapshot cannot misstate them — and append the outbox event
+in the same transaction
 (no document-state write exists; the state is derived) — `document_ratified`, `occurred_at` = the ratification time
 (FR-5.6). The payload is frozen and drained years later under a contract
 defined elsewhere, so it is versioned and carries both forms *(envelope is my

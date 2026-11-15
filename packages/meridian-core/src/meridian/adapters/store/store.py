@@ -31,11 +31,13 @@ from meridian.application.ports import (
     RevisionRow,
     StaleBase,
     StaleRevision,
+    StaleThreads,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
     ThreadReanchor,
     ThreadRow,
+    items_snapshot,
 )
 
 type Conn = psycopg.AsyncConnection[DictRow]
@@ -460,6 +462,18 @@ class MeridianStore:
             latest = await self._latest_revision(conn, ratification.document_id)
             if latest is None or latest.id != ratification.revision_id:
                 raise StaleRevision(f"{ratification.revision_id} is not the latest revision")
+            # FOR SHARE holds every settle off until commit, and the document lock above
+            # holds off new threads (their foreign key needs a share lock on the document).
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_THREAD} FROM {{s}}.thread WHERE document_id = %s"
+                    " ORDER BY created_at, id FOR SHARE"
+                ),
+                (ratification.document_id,),
+            )
+            threads = [ThreadRow(**r) for r in await cur.fetchall()]
+            if items_snapshot(threads) != ratification.items_snapshot:
+                raise StaleThreads(f"the threads of {ratification.document_id} changed")
             cur = await conn.execute(
                 self._q(
                     "INSERT INTO {s}.ratification (id, document_id, revision_id, content_hash,"

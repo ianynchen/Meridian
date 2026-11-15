@@ -15,6 +15,7 @@ from meridian.application.authoring.service import RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.domain.authoring import ReplaceBlock, StoredContent, canonical_form
+from meridian.domain.docmodel import ReviewItem
 
 AGENT = Actor("agent", "prd-assistant")
 DECL = load_declaration()
@@ -282,3 +283,42 @@ async def test_ratify_reads_the_revision_under_its_own_declaration_version(
     monkeypatch.setattr("meridian.application.authoring.service.load_declaration", spy)
     await service.ratify(doc_id, revision_seq=1, acknowledge_majors=False, actor=operator())
     assert seen == [DECL.version]
+
+
+async def test_the_items_snapshot_cannot_misstate_the_threads_at_ratification(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    """The gate and the snapshot are read before the recording transaction; a settle (or a
+    newly raised item) landing in between would leave a row attesting states the threads
+    no longer had. The store re-reads them inside the transaction and refuses."""
+    doc_id = await revision_one(service, [major()])
+    (thread,) = await meridian_store.open_threads(doc_id)
+    real = meridian_store.record_ratification
+
+    async def settle_first(*args: Any) -> Any:
+        await service.reject_item(thread.id, "Fixed elsewhere.", operator())
+        return await real(*args)
+
+    monkeypatch.setattr(meridian_store, "record_ratification", settle_first)
+    with pytest.raises(RatificationRefused, match="threads changed"):
+        await service.ratify(doc_id, revision_seq=1, acknowledge_majors=True, actor=operator())
+    assert await meridian_store.ratifications(doc_id) == []
+    monkeypatch.setattr(meridian_store, "record_ratification", real)
+    row = await service.ratify(doc_id, revision_seq=1, acknowledge_majors=False, actor=operator())
+    assert [(i["state"], i["severity"]) for i in row.items_snapshot] == [("rejected", "major")]
+
+
+async def test_a_blocking_item_raised_mid_ratification_refuses_it(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    doc_id = await revision_one(service)
+    real = meridian_store.record_ratification
+
+    async def raise_first(*args: Any) -> Any:
+        await service.raise_items(doc_id, [ReviewItem.model_validate(blocking())], AGENT)
+        return await real(*args)
+
+    monkeypatch.setattr(meridian_store, "record_ratification", raise_first)
+    with pytest.raises(RatificationRefused, match="threads changed"):
+        await service.ratify(doc_id, revision_seq=1, acknowledge_majors=False, actor=operator())
+    assert await meridian_store.ratifications(doc_id) == []
