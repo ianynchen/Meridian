@@ -95,8 +95,8 @@ def test_bare_url_excludes_trailing_markers() -> None:
 
 
 def test_input_sentinels_do_not_corrupt_restoration() -> None:
-    hostile = "0 and `code` **b**"
-    assert normalize_markdown(hostile, V1) == "0 and `code` b"
+    hostile = "\ue0000\ue001 and `code` **b**"
+    assert normalize_markdown(hostile, V1) == "\ue0000\ue001 and `code` b"
 
 
 def test_stripping_that_re_pairs_code_spans_still_reaches_a_fixed_point() -> None:
