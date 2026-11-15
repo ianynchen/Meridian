@@ -102,7 +102,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   is pending: every save, and every rejection of a blocking or major item, writes a
   `review_request` in its transaction, ratification is refused while any is
   incomplete (re-checked under the document lock), and only an `engine:` actor
-  records one complete (`complete_review`).
+  records one complete (`complete_review`). **Declaration v2** carries the ruling into
+  the declaration, so the agent's format instructions stop promising an
+  acknowledgement: `major` is `ratification: refuse` ("It matters. Ratification is
+  refused while the item is open."), nothing else changes, and new documents and
+  revisions record `declaration_version` 2. `v1.yaml` is frozen and pinned unchanged
+  (every pin is now checked against its file). The gate reads each open item's
+  effect from the revision's own declaration and gates on anything but `none`; v1's
+  `acknowledge` gates like `refuse`, since the acknowledgement no longer exists.
 - **The document-model declaration, and everything generated from it**
   (FR-1.16, DEC-0008 step 2): `v1.yaml` in `meridian-core` declares the PRD and
   the FRD — sections, fields, id patterns, criterion shapes, review-item kinds,

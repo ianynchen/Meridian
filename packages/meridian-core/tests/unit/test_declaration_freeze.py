@@ -15,6 +15,7 @@ from meridian.application.docmodel import available_versions
 # missing here is itself a failure.
 PINS: dict[int, str] = {
     1: "62e26affd38e791e6f2948360d1a5c624d64715f5514656014de68ea1b4375aa",
+    2: "d3abc65d373e0be4e36d50b4f23c727b5768430f9c810ccc955d49fa5befe3ef",
 }
 
 
@@ -49,3 +50,13 @@ def test_the_pin_for_v1_is_its_current_hash() -> None:
         f"new version instead of updating the pin. While v1 is the highest, an edit to "
         f"v1.yaml requires updating PINS[1] to {_hash(1)}."
     )
+
+
+def test_every_pin_is_its_versions_current_hash() -> None:
+    # A pinned version is guarded from the moment it is pinned, the highest included, so
+    # an edit to a merged v2.yaml fails here before a v3 exists to freeze it.
+    for version, pin in PINS.items():
+        assert pin == _hash(version), (
+            f"v{version}.yaml no longer matches its pin; a merged version is never edited: "
+            f"add v{max(PINS) + 1}.yaml instead"
+        )

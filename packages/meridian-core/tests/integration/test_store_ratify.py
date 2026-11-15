@@ -170,6 +170,26 @@ async def test_an_open_advisory_item_does_not_gate(service: AuthoringService):
     assert [i["state"] for i in row.items_snapshot] == ["open"]
 
 
+@pytest.mark.parametrize("version", [1, 2])
+async def test_an_open_major_refuses_under_either_declaration_and_advisory_never_gates(
+    meridian_store: MeridianStore, version: int
+):
+    """The owner's ruling binds every revision: v1 still declares `major: acknowledge`, but
+    the acknowledgement is gone, so a v1 revision's open major gates like a v2 one's."""
+    service = AuthoringService(meridian_store, load_declaration(version))
+    doc_id = await revision_one(service, [major(), {**major(), "rating": "advisory"}])
+    rev = await meridian_store.latest_revision(doc_id)
+    assert rev is not None and rev.declaration_version == version
+    with pytest.raises(RatificationRefused, match="^1 major item open"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    [gating] = [t for t in await meridian_store.open_threads(doc_id) if t.severity == "major"]
+    await service.accept_item(gating.id, operator())
+    row = await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert {i["severity"]: i["state"] for i in row.items_snapshot} == {
+        "major": "accepted", "advisory": "open"
+    }  # fmt: skip
+
+
 async def test_the_gate_reads_each_rating_effect_from_the_revisions_declaration(
     service: AuthoringService, monkeypatch: pytest.MonkeyPatch
 ):

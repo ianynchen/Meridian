@@ -379,7 +379,11 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   (the operator revised its block), `answered` or `accepted`, `rejected`,
   `deferred` (issue 5's recorded lowering) or `withdrawn` (its block is gone,
   above). There is no acknowledgement that lets an open major through.
-  `advisory` has no effect (FR-1.6). Ratification also waits for a pending
+  `advisory` has no effect (FR-1.6). The gate reads this from the declaration
+  the revision was written under, not from a list of its own: an item gates
+  unless its rating's `ratification` effect is `none` (declaration v2 declares
+  `major: refuse`; v1's `major: acknowledge` gates like `refuse`, since the
+  acknowledgement no longer exists — piece-2 §2.4). Ratification also waits for a pending
   review (§6).
 
 ## 6. Lifecycle, ratification and the outbox
@@ -442,8 +446,10 @@ names the revision it reviewed, and it is the latest — the concurrency check
 is by revision id, since the content hash is deliberately non-unique across
 emphasis-only revisions; the hash is the attestation record, not the race
 token; **no review request of the document is incomplete** ("a review is in
-progress"); no open blocking or major item (the refusal names the counts,
-"2 major items open", and lists the items); and the stored hash recomputes.
+progress"); no open item whose rating, in the revision's declaration, has a
+`ratification` effect other than `none` — blocking and major (§5; the refusal
+names the counts, "2 major items open", and lists the items); and the stored
+hash recomputes.
 Then it writes the `ratification` row with
 the items snapshot — the store re-reads the threads, share-locked, inside
 that transaction and refuses if they no longer match what the gate was

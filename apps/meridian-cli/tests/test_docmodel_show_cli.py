@@ -28,6 +28,18 @@ def test_schema_output_is_json(capsys: pytest.CaptureFixture[str]) -> None:
     json.loads(capsys.readouterr().out)
 
 
+def test_instructions_of_the_latest_version_do_not_offer_a_majors_acknowledgement(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Owner ruling (2026-11-15): an open major item refuses ratification; v2 says so.
+    assert main(["docmodel", "show", "prd", "--instructions"]) == 0
+    out = capsys.readouterr().out
+    assert "acknowledg" not in out.lower()
+    assert "- major: It matters. Ratification is refused while the item is open." in out
+    assert main(["docmodel", "show", "prd", "--instructions", "--declaration-version", "1"]) == 0
+    assert "acknowledgement" in capsys.readouterr().out
+
+
 def test_unknown_type_is_exit_two(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["docmodel", "show", "memo", "--template"]) == 2
     out, err = capsys.readouterr()

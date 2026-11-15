@@ -305,8 +305,8 @@ has no such field, not because ingestion lost it.
 
 The one declaration of the document model — the PRD's and the FRD's sections,
 fields, id patterns, criterion shapes, review-item kinds and ratings, and each
-type's lane — is `packages/meridian-core/src/meridian/domain/docmodel/v1.yaml`,
-shipped as package data. Everything that must agree with it is generated from
+type's lane — is the highest `packages/meridian-core/src/meridian/domain/docmodel/v<N>.yaml`
+(now `v2.yaml`; `v1.yaml` is frozen), shipped as package data. Everything that must agree with it is generated from
 it at run time; nothing generated is committed, so nothing can drift.
 
 ### Reading what it produces
@@ -324,13 +324,21 @@ declared ones), or an absent version.
 
 ### Changing the declaration
 
-Edit `v1.yaml` by pull request, like a decision record. While v1 is the highest
-version it may still change, but any edit must update `PINS[1]` in
-`tests/unit/test_declaration_freeze.py` or the freeze test fails. Once a newer
-version exists a merged version is frozen: a change means a new `v<N+1>.yaml`
-beside it, and the old files stay so a stored revision can always be read under
-the rules it was written with (spec §3). The freeze test
-(`test_declaration_freeze.py`, shipped with the storage piece) enforces it.
+Edit the declaration by pull request, like a decision record. A merged version
+is frozen: a change means a new `v<N+1>.yaml` beside it, and the old files stay
+so a stored revision can always be read under the rules it was written with
+(spec §3). The freeze test (`test_declaration_freeze.py`, shipped with the
+storage piece) enforces it through `PINS`, the sha256 of each version's bytes.
+Adding a version adds its pin and never changes an existing one. For example,
+v2 (the `major` rating's effect becomes `refuse`) copied `v1.yaml`, changed
+`version:` and the one rating, and added
+`2: "<sha256 of v2.yaml>"` to `PINS`; `PINS[1]` stayed as it was. Print a pin with
+`shasum -a 256 packages/meridian-core/src/meridian/domain/docmodel/v2.yaml`.
+Every pin must equal its file, the highest version's included, so an edit to a
+merged file fails the test; a version still on an unmerged branch may change, and
+its pin is updated with it.
+Keep item kinds and ratings unchanged in a new version unless the `thread`
+CHECKs (migration 0001) change with it: they are a snapshot of that vocabulary.
 
 ### Reading its errors
 
