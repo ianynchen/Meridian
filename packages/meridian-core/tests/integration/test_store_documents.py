@@ -367,3 +367,23 @@ async def test_threads_and_their_first_messages_land_together(
             [t], [NewThreadMessage(uuid4(), t.id, "n", AGENT), orphan]
         )
     assert await query(meridian_store, "SELECT 1 FROM {s}.thread") == []
+
+
+async def test_composite_closes_skip_a_thread_settled_since_they_were_computed(
+    meridian_store: MeridianStore,
+) -> None:
+    """Closes are computed before the write's transaction; a settle landing in between is
+    the operator's later word, so the save (or supersede, or reject) keeps it and goes
+    on, instead of failing whole."""
+    doc = (await meridian_store.create_document(prd())).id
+    p = await meridian_store.insert_proposal(proposal(doc), [])
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "question", "major")])
+    await meridian_store.set_thread_state(t.id, "rejected", "settled concurrently", None)
+    r = rev(doc, None)
+    await meridian_store.save_revision(r, p.id, [ThreadClose(t.id, "answered", "late", r.id)])
+    await meridian_store.insert_proposal(proposal(doc), [ThreadClose(t.id, "withdrawn", "x", None)])
+    live = await meridian_store.live_proposal(doc)
+    assert live is not None
+    await meridian_store.reject_proposal(live.id, "no", [ThreadClose(t.id, "withdrawn", "y", None)])
+    [row] = await query(meridian_store, "SELECT state, state_reason FROM {s}.thread")
+    assert row == {"state": "rejected", "state_reason": "settled concurrently"}

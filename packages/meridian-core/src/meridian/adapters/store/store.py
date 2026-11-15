@@ -187,7 +187,7 @@ class MeridianStore:
                 (proposal.document_id,),
             )
             for close in withdraw_orphans:
-                await self._close(conn, close)
+                await self._close(conn, close, settled_is_done=True)
             cur = await conn.execute(
                 self._q(
                     "INSERT INTO {s}.proposal (id, document_id, base_revision_id, content,"
@@ -223,7 +223,7 @@ class MeridianStore:
             if cur.rowcount == 0:
                 raise ProposalNotLive(str(proposal_id))
             for close in orphan_closes:
-                await self._close(conn, close)
+                await self._close(conn, close, settled_is_done=True)
 
     async def live_proposal(self, document_id: UUID) -> ProposalRow | None:
         async with self._tx() as conn:
@@ -283,7 +283,7 @@ class MeridianStore:
                 if cur.rowcount == 0:
                     raise ProposalNotLive(str(saved_proposal_id))
             for close in thread_closes:
-                await self._close(conn, close)
+                await self._close(conn, close, settled_is_done=True)
             await conn.execute(
                 self._q("UPDATE {s}.document SET updated_at = now() WHERE id = %s"),
                 (revision.document_id,),
@@ -370,7 +370,12 @@ class MeridianStore:
         async with self._tx() as conn:
             await self._close(conn, ThreadClose(thread_id, state, reason, decided_on))
 
-    async def _close(self, conn: Conn, close: ThreadClose) -> None:
+    async def _close(
+        self, conn: Conn, close: ThreadClose, *, settled_is_done: bool = False
+    ) -> None:
+        """Move one thread. `settled_is_done` is for the composites' closes, computed before
+        their transaction: a thread settled meanwhile keeps that settlement and is skipped.
+        A direct settle keeps the refusal, so two settles never overwrite each other."""
         cur = await conn.execute(
             self._q(
                 "UPDATE {s}.thread SET state = %s, state_reason = %s, decided_on_revision = %s"
@@ -384,6 +389,8 @@ class MeridianStore:
             )
             if await cur.fetchone() is None:
                 raise ThreadNotFound(str(close.thread_id))
+            if settled_is_done and close.state != "open":
+                return
             # a closed thread is only ever reopened (a deferred item is reopenable, spec §5)
             raise ValueError(f"thread {close.thread_id} is not open")
 

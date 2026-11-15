@@ -601,3 +601,30 @@ async def test_an_operator_edit_obeys_the_door_rules_too(
         )  # fmt: skip
     latest = await meridian_store.latest_revision(doc_id)
     assert latest is not None and latest.seq == 1
+
+
+async def test_a_settle_racing_a_save_does_not_fail_the_save(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    """The edit would close the item as `edited`, but the operator rejects it between the
+    save's close computation and its transaction: the save lands and the rejection
+    stands."""
+    doc_id, goal, proposal_id = await _goal_with_recommendation(service)
+    (thread,) = await meridian_store.open_threads(doc_id)
+    real = meridian_store.save_revision
+
+    async def settle_first(*args: Any) -> Any:
+        await service.reject_item(thread.id, "Settled concurrently.", operator())
+        return await real(*args)
+
+    monkeypatch.setattr(meridian_store, "save_revision", settle_first)
+    fields = {"outcome": "No lost orders by Q3", "success_metric": "0 per week"}
+    row = await service.save(
+        doc_id, base_seq=None, proposal_id=proposal_id,
+        edits=[BlockEdit(block_id=goal, fields=fields)], actor=operator(),
+    )  # fmt: skip
+    assert row.seq == 1
+    assert (await states(meridian_store, doc_id))[f"recommendation@{goal}"] == (
+        "rejected",
+        "Settled concurrently.",
+    )

@@ -259,13 +259,15 @@ class DocumentStore(Protocol):
         never leaves a proposal without the review items that came with it. The pairs are
         passed alongside rather than as a `NewThread` field because a message needs its own
         id and author; `insert_threads`/`add_message` stay for standalone comments.
+        An orphan already settled since the closes were computed keeps its settlement.
         Raises `DocumentNotFound`, or `ThreadNotFound` for an unknown orphan thread."""
         ...
 
     async def reject_proposal(
         self, proposal_id: UUID, reason: str, orphan_closes: Sequence[ThreadClose]
     ) -> None:
-        """Raises `ProposalNotLive` when the proposal is not live."""
+        """Raises `ProposalNotLive` when the proposal is not live. An orphan already settled
+        since the closes were computed keeps its settlement."""
         ...
 
     async def live_proposal(self, document_id: UUID) -> ProposalRow | None: ...
@@ -278,7 +280,8 @@ class DocumentStore(Protocol):
     ) -> RevisionRow:
         """Raises `StaleBase` unless `revision.base_seq` is the latest seq, and
         `ProposalNotLive` when `saved_proposal_id` is not the live proposal,
-        `DocumentNotFound`, and `ThreadNotFound` for an unknown thread close."""
+        `DocumentNotFound`, and `ThreadNotFound` for an unknown thread close. A thread
+        settled since the closes were computed keeps its settlement (it is skipped)."""
         ...
 
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None: ...
