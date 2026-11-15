@@ -24,7 +24,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`). One file per
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`). One file per
   version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
@@ -58,6 +58,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 | `criterion_shapes` | `behavioural` (given, when, then), `threshold` (metric, operator, value, conditions), `invariant` (always), each with its required fields (FR-1.3b) |
 | `item_kinds` | the kinds of review item a drafting agent may raise (§2.4) |
 | `ratings` | `blocking`, `major`, `advisory`, each with its effect on ratification, and the rules that force a rating (§2.4) |
+| `normalization` | `strip`: the markdown marker classes that are presentation, not content, chosen from a closed vocabulary (`emphasis`, `strong`, `strikethrough`); the normalizer is specified in [document-storage.md](document-storage.md) §2. v3 (current): `[emphasis, strong]`; v1 and v2: `[emphasis, strong, strikethrough]` |
 
 Blueprint and work order are not declared in this piece. The format admits
 them; they are added when their assistants are designed.
@@ -235,13 +236,19 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
   document can exist before then. From that point a merged version is frozen
   and a change means a new file. The storage piece adds the test that enforces
   this. v2 is the first such file (the `major` effect, §2.4); v1 is frozen.
+- v3 (owner ruling, 2026-11-15) makes strikethrough content: its
+  `normalization` strips only `emphasis` and `strong`, so striking text out
+  changes the normalized text and the content hash. Nothing else changes; v1
+  and v2 are frozen, and a revision stored under them keeps their rules. To
+  remove a requirement or section, the author deletes its block; a struck-out
+  block is still content.
 
 ## 4. What is generated
 

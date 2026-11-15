@@ -190,6 +190,29 @@ async def test_an_open_major_refuses_under_either_declaration_and_advisory_never
     }  # fmt: skip
 
 
+@pytest.mark.parametrize(("version", "struck_is_a_change"), [(2, False), (3, True)])
+async def test_striking_a_block_out_changes_the_hash_only_under_v3(
+    meridian_store: MeridianStore, version: int, struck_is_a_change: bool
+):
+    """Owner ruling (2026-11-15): from v3 a struck-out requirement is a change. A v2
+    revision keeps v2's rules, and its ratification attests the hash under them."""
+    service = AuthoringService(meridian_store, load_declaration(version))
+    doc_id = await revision_one(service)
+    block = await first_block(service, doc_id)
+    for seq, markdown in ((1, "MUST encrypt at rest."), (2, "~~MUST encrypt at rest.~~")):
+        await service.save(
+            doc_id, base_seq=seq, proposal_id=None,
+            edits=[BlockEdit(block_id=block, markdown=markdown)], actor=operator(),
+        )  # fmt: skip
+    plain, struck = [await meridian_store.revision(doc_id, seq) for seq in (2, 3)]
+    assert plain is not None and struck is not None
+    assert (plain.declaration_version, struck.declaration_version) == (version, version)
+    assert (plain.content_hash != struck.content_hash) is struck_is_a_change
+    await reviewed(service, doc_id)
+    row = await service.ratify(doc_id, revision_seq=3, actor=operator())
+    assert row.content_hash == struck.content_hash
+
+
 async def test_the_gate_reads_each_rating_effect_from_the_revisions_declaration(
     service: AuthoringService, monkeypatch: pytest.MonkeyPatch
 ):

@@ -76,9 +76,11 @@ first part keeps the block id, as the declared split rule already says.
 **The normalizer** is one pure, deterministic function, markdown → text,
 whose rules are **declared, not coded** (owner ruling, 2026-11-15): the
 declaration gains a `normalization:` section selecting, from a closed
-vocabulary the code implements, which marker classes are presentation. In v1:
-`strip: [emphasis, strong, strikethrough]` — so **links and inline code are
-content** and pass through unchanged. A config naming an unimplemented rule is
+vocabulary the code implements, which marker classes are presentation. In v1
+and v2: `strip: [emphasis, strong, strikethrough]`; in v3, the current version,
+`strip: [emphasis, strong]` (owner ruling, 2026-11-15: striking a requirement
+out is a change; to remove it, delete the block) — so **links and inline code
+are content** and pass through unchanged, and from v3 strikethrough is too. A config naming an unimplemented rule is
 a `DeclarationError`; moving the presentation/content line is a new
 declaration version, inheriting the existing versioning semantics (ratified
 documents are never re-judged; drafts move at their next save). Whitespace is
@@ -381,7 +383,7 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   above). There is no acknowledgement that lets an open major through.
   `advisory` has no effect (FR-1.6). The gate reads this from the declaration
   the revision was written under, not from a list of its own: an item gates
-  unless its rating's `ratification` effect is `none` (declaration v2 declares
+  unless its rating's `ratification` effect is `none` (declaration v2 and v3 declare
   `major: refuse`; v1's `major: acknowledge` gates like `refuse`, since the
   acknowledgement no longer exists — piece-2 §2.4). Ratification also waits for a pending
   review (§6).
@@ -478,7 +480,7 @@ call)*:
   "markdown": "…normalized rendering, with <!-- mdid --> markers…",
   "content": { "…the canonical normalized content JSON…": "…" },
   "content_hash": "…",
-  "declaration_version": 2
+  "declaration_version": 3
 }
 ```
 

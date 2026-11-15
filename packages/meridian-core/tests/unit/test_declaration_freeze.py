@@ -15,6 +15,7 @@ from meridian.application.docmodel import available_versions
 PINS: dict[int, str] = {
     1: "62e26affd38e791e6f2948360d1a5c624d64715f5514656014de68ea1b4375aa",
     2: "d3abc65d373e0be4e36d50b4f23c727b5768430f9c810ccc955d49fa5befe3ef",
+    3: "95464557f19a661407185477a693a023be5d41d83dfe3562031a11bb0cd19ede",
 }
 
 
