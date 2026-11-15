@@ -97,7 +97,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   proposals; a comment and its message land together. The ratification gate follows
   the owner's rulings (2026-11-15): an open major item refuses ratification like a
   blocking one until it is closed, and the one-acknowledgement shortcut is gone
-  (`ratify` has no `acknowledge_majors`; the ratification row no
+  (`ratify` has no `acknowledge_majors`; the ratification row has no
   `majors_acknowledged_by/at`; FR-1.6 restated), and no ratification while a review
   is pending: every save, and every rejection of a blocking or major item, writes a
   `review_request` in its transaction, ratification is refused while any is

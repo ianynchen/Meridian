@@ -36,8 +36,9 @@ them and does not reopen them. The surface itself is ruled by
    new item about the new text is allowed. The earlier decision and its reason
    are shown with it. If the block is deleted, the item closes and stays in
    the history.
-6. **Ratification records a snapshot** of which items were open, acknowledged
-   or rejected, beside the content hash.
+6. **Ratification records a snapshot** of every item and its state — open,
+   rejected, deferred, edited and the rest — beside the content hash (the
+   majors acknowledgement it once recorded is gone, owner ruling 2026-11-15).
 7. **Every revision records the declaration version** it was written against.
 8. ~~**A revision has a state**: proposed, accepted or rejected (DEC-0011).~~
    **Superseded by decision 14 and DEC-0012** (2026-11-15): proposals carry

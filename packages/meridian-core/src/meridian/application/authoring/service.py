@@ -708,6 +708,8 @@ class AuthoringService:
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment")
         review = None
+        # Which rejections the agent answers once is piece-4 decision 6, a separate fact
+        # from which ratings gate (the declaration's ratification effects).
         if state == "rejected" and thread.severity in ("blocking", "major"):
             latest = await self._store.latest_revision(thread.document_id)
             if latest is not None:

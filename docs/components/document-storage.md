@@ -472,7 +472,7 @@ call)*:
   "markdown": "…normalized rendering, with <!-- mdid --> markers…",
   "content": { "…the canonical normalized content JSON…": "…" },
   "content_hash": "…",
-  "declaration_version": 1
+  "declaration_version": 2
 }
 ```
 
