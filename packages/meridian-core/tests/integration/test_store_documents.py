@@ -119,7 +119,7 @@ async def test_one_live_proposal_per_document(meridian_store: MeridianStore) -> 
         await query(
             meridian_store,
             "INSERT INTO {s}.proposal (id, document_id, content, authored_by, state)"
-            " VALUES (%s, %s, '{{}}', 'a', 'live')",
+            " VALUES (%s, %s, '{{}}', 'agent:a', 'live')",
             uuid4(),
             doc,
         )
@@ -297,3 +297,59 @@ async def test_latest_ratification_is_insertion_order_not_the_clock(
         rat(doc, r.id, at=datetime(2020, 1, 1, tzinfo=UTC)), {}
     )
     assert (await meridian_store.ratifications(doc))[-1].id == last.id
+
+
+async def test_a_comment_carries_no_severity(meridian_store: MeridianStore) -> None:
+    """The gate filters by severity alone, so a comment row rated blocking would block
+    ratification: the schema keeps severity to the item kinds."""
+    doc = (await meridian_store.create_document(prd())).id
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await meridian_store.insert_threads([NewThread(uuid4(), doc, "b", "comment", "blocking")])
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda store, doc: store.save_revision(rev(doc, None, by="human:"), None, []),
+        lambda store, doc: store.insert_proposal(NewProposal(uuid4(), doc, None, CONTENT, ""), []),
+        lambda store, doc: store.insert_proposal(
+            NewProposal(uuid4(), doc, None, CONTENT, "agent:"), []
+        ),
+        lambda store, doc: store.create_document(prd(created_by="nobody")),
+    ],
+)
+async def test_identity_columns_need_a_kind_and_a_non_empty_id(
+    meridian_store: MeridianStore, write: Any
+) -> None:
+    """`Actor("human", "").as_str()` is `human:`: an empty identity must not attest."""
+    doc = (await meridian_store.create_document(prd())).id
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await write(meridian_store, doc)
+
+
+async def test_an_empty_human_identity_cannot_ratify_or_acknowledge(
+    meridian_store: MeridianStore,
+) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    r = await meridian_store.save_revision(rev(doc, None), None, [])
+    now = datetime.now(UTC)
+    for ratification in (
+        NewRatification(uuid4(), doc, r.id, "h", "human:", now, []),
+        NewRatification(uuid4(), doc, r.id, "h", HUMAN, now, [], "agent:x", now),
+    ):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            await meridian_store.record_ratification(ratification, {})
+
+
+async def test_a_message_author_needs_an_identity(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b", "comment")])
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await meridian_store.add_message(NewThreadMessage(uuid4(), t.id, "hi", "human:"))
+
+
+async def test_a_thread_decision_names_a_real_revision(meridian_store: MeridianStore) -> None:
+    doc = (await meridian_store.create_document(prd())).id
+    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b", "comment")])
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        await meridian_store.set_thread_state(t.id, "addressed", "x", uuid4())

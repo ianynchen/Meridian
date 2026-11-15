@@ -3,6 +3,9 @@
 Names are unqualified on purpose: the adapter points yoyo's connection at the target
 schema (search_path), so one file serves 'meridian' in production and a scratch schema in
 tests. There is no `document.state` and no `block_index`: both are derived.
+
+Identity columns hold an `Actor.as_str()` with a non-empty id: `human:_%` where only a
+human may act (saves, ratifications, acknowledgements), any actor kind elsewhere.
 """
 
 from yoyo import step
@@ -22,7 +25,7 @@ steps = [
             title           text NOT NULL,
             brief_problem   text,
             brief_proposal  text,
-            created_by      text NOT NULL,
+            created_by      text NOT NULL CHECK (created_by ~ '^(human|agent|engine):.'),
             created_at      timestamptz NOT NULL DEFAULT now(),
             updated_at      timestamptz NOT NULL DEFAULT now(),
             CHECK (doc_type <> 'prd' OR (brief_problem IS NOT NULL AND brief_proposal IS NOT NULL))
@@ -66,7 +69,7 @@ steps = [
             content             jsonb NOT NULL,
             content_hash        text NOT NULL,
             declaration_version int  NOT NULL,
-            saved_by            text NOT NULL CHECK (saved_by LIKE 'human:%'),
+            saved_by            text NOT NULL CHECK (saved_by LIKE 'human:_%'),
             created_at          timestamptz NOT NULL DEFAULT now(),
             UNIQUE (document_id, seq)
         )
@@ -81,7 +84,7 @@ steps = [
             base_revision_id uuid REFERENCES revision(id),
             content          jsonb NOT NULL,
             change_list      jsonb,
-            authored_by      text NOT NULL,
+            authored_by      text NOT NULL CHECK (authored_by ~ '^(human|agent|engine):.'),
             state            text NOT NULL DEFAULT 'live'
                              CHECK (state IN ('live','superseded','rejected','saved')),
             state_reason     text,
@@ -111,17 +114,17 @@ steps = [
             state_reason        text,
             raised_on_proposal  uuid REFERENCES proposal(id),
             raised_on_revision  uuid REFERENCES revision(id),
-            decided_on_revision uuid,
+            decided_on_revision uuid REFERENCES revision(id),
             anchor_meta         jsonb,
             created_at          timestamptz NOT NULL DEFAULT now(),
             CHECK (state = 'open' OR state_reason IS NOT NULL),
-            CHECK (kind = 'comment' OR severity IS NOT NULL)
+            CHECK ((kind = 'comment') = (severity IS NULL))
         );
         CREATE TABLE thread_message (
             id         uuid PRIMARY KEY,
             thread_id  uuid NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
             body       text NOT NULL,
-            author     text NOT NULL,
+            author     text NOT NULL CHECK (author ~ '^(human|agent|engine):.'),
             created_at timestamptz NOT NULL DEFAULT now()
         );
         CREATE INDEX thread_open_idx ON thread (document_id) WHERE state = 'open'
@@ -136,10 +139,10 @@ steps = [
             document_id             uuid NOT NULL REFERENCES document(id),
             revision_id             uuid NOT NULL REFERENCES revision(id),
             content_hash            text NOT NULL,
-            ratified_by             text NOT NULL CHECK (ratified_by LIKE 'human:%'),
+            ratified_by             text NOT NULL CHECK (ratified_by LIKE 'human:_%'),
             ratified_at             timestamptz NOT NULL DEFAULT now(),
             items_snapshot          jsonb NOT NULL,
-            majors_acknowledged_by  text,
+            majors_acknowledged_by  text CHECK (majors_acknowledged_by LIKE 'human:_%'),
             majors_acknowledged_at  timestamptz,
             parent_ratification_id  uuid REFERENCES ratification(id)
         );

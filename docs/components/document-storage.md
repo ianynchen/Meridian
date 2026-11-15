@@ -128,7 +128,7 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
 - `revision`: `id, document_id, seq (UNIQUE per document), content jsonb,
   content_hash (over the canonical normalized content — FR-1.8 as restated),
   declaration_version int NOT NULL, saved_by text NOT NULL, created_at`,
-  with `CHECK (saved_by LIKE 'human:%')`: **only a human saves** (owner
+  with `CHECK (saved_by LIKE 'human:_%')`: **only a human saves** (owner
   ruling, 2026-11-15 review issue 3). Agents produce candidates; humans make
   history — the same line ratify already draws. There is no agent-save act,
   no order to record, and no injected text can talk an agent into keeping
@@ -151,7 +151,7 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
 - `thread`: §4's table amended as banked — `kind` widens to
   `('comment','finding','recommendation','question','assumption','confirmation')`,
   `severity` is the checked set `('blocking','major','advisory')` (required
-  for every kind but `comment`), and nullable `anchor_meta jsonb` is added
+  for every kind but `comment`, which never carries one), and nullable `anchor_meta jsonb` is added
   (the BlockNote seam, NULL and unread in the MVP). States:
   `open / accepted / rejected / edited / answered / addressed / withdrawn /
   deferred`; every non-open
@@ -160,7 +160,9 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   N`, `answered in revision N`), so FR-1.6's always-a-reason rule holds
   without extra ceremony *(state set and auto-reasons are my call)*. Threads
   record where they were raised (`raised_on_proposal` or
-  `raised_on_revision`) and decided. A thread's `block_id` is immutable —
+  `raised_on_revision`) and decided (`decided_on_revision`, a foreign key).
+  Every identity column holds an actor with a non-empty id (`human:_%` where
+  only a human acts). A thread's `block_id` is immutable —
   the historical anchor is never erased; FR-1.5's "detached" is a *derived*
   reading (the block is absent from the latest revision), not a NULLed
   column.
