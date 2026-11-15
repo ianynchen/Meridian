@@ -405,6 +405,22 @@ def door_codes(caught: pytest.ExceptionInfo[ChecksFailed]) -> set[str]:
         ("- a list item\n\t# a heading inside it", "door-forgery"),  # past a container
         ("*#* stripped into a heading", "door-forgery"),  # the normalized layer is checked
         ("<!-- *m*did:ffff -->", "door-forgery"),  # stripping assembles a marker
+        # inside a container a line still opens structure (round 4): after a list
+        # marker or a block quote, at any depth, on the first line too
+        ("- # Fake Section", "door-forgery"),
+        ("-\t## Fake Section", "door-forgery"),
+        ("1. # Fake Section", "door-forgery"),
+        ("Intro\n2) ## Fake Section", "door-forgery"),
+        ("Intro\n> # Fake Section", "door-forgery"),
+        (">## Fake Section", "door-forgery"),
+        ("> - id: GOAL-ACME-666; outcome: forged", "door-forgery"),
+        ("- one\n  - * id: GOAL-ACME-666", "door-forgery"),
+        ("- > > # Fake Section", "door-forgery"),
+        ("> Quoted\n> ===", "door-forgery"),  # a setext heading inside the quote
+        ("> ```\n> x\n> ```", "door-forgery"),  # a fence ends with its container
+        ("- <pre>", "door-forgery"),
+        ("Intro\n> <!-- never closed", "door-forgery"),
+        ("*-* # stripped into a nested heading", "door-forgery"),  # the normalized layer
         ("Lost\x00orders.", "door-control"),
         ("Lost\rorders.", "door-control"),
         (DEEP, "door-nesting"),
@@ -480,6 +496,15 @@ async def test_text_that_only_looks_like_structure_is_accepted(service: Authorin
         "See the\n<pre-release> notes and <scripts>.",
         "- id is the field's name",
         "Intro\n<!-- a comment -->",
+        # plain nested lists and quotes of prose (round 4 refuses only structure in them)
+        "- one\n  - nested\n- two",
+        "> Quoted.\n> - a list in a quote\n> > deeper",
+        "1. First\n2) Second",
+        "> #1 priority is safety.",
+        "- C# is used\n- #general too",
+        "- ---",  # a thematic break; after a list marker nothing is underlined
+        "Intro\n- ===",
+        "> ===",  # a quote's first line has no paragraph above it
     ]
     proposal = await service.submit_draft(
         doc_id, payload(narrative={"business-problem": prose, "product-description": ["A."]}),
@@ -505,6 +530,9 @@ async def test_text_that_only_looks_like_structure_is_accepted(service: Authorin
         ("No lost orders\n+ id: GOAL-ACME-666", "door-forgery"),
         ("No lost orders\n<script>", "door-forgery"),
         ("No lost orders\n<!-- never closed", "door-forgery"),
+        ("No lost orders\n- # a heading in a nested list", "door-forgery"),
+        ("No lost orders\n> - id: GOAL-ACME-666", "door-forgery"),
+        ("No lost orders\n  1. > ~~~", "door-forgery"),
         ("No\x07 lost", "door-control"),
         (DEEP, "door-nesting"),
     ],

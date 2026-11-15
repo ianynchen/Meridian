@@ -87,7 +87,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   underscores is fast-forwarded, not refused); door validation refuses control
   characters (review-item notes included) and forged markers and lines that open
   CommonMark structure (ATX or setext headings, `-`/`*`/`+ id:` item lines, raw HTML
-  that runs to the end, and fences or HTML comments the text leaves open), reported
+  that runs to the end, and fences or HTML comments the text leaves open), at any
+  depth inside list items and block quotes too (`- # h`, `> - id:`), reported
   as located `door-*` findings on submissions and saves; threads follow a
   delete-and-reinsert of the same content to a block newly minted in their section,
   with an engine note naming the move; the items snapshot is verified inside the

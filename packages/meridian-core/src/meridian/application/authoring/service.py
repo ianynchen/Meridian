@@ -116,6 +116,15 @@ _FENCE_CLOSE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*$")
 # A line that opens a container (block quote, list item) or an HTML block: past one, where
 # a fence ends depends on that container, not on this text's lines alone.
 _CONTAINER = re.compile(r" {0,3}(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|<)")
+# One container prefix: a block quote's `>`, or a list marker and the blank after it. What
+# follows a run of them starts a line inside those containers, so `- # h`, `> - id:` and a
+# quoted fence open structure as if line-initial (spec §4). The first prefix of a line takes
+# the line's indentation allowance; a later one may sit at any indentation in its container.
+# group 1 is set for a quote.
+_PREFIX = r"(?:(>)|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))"
+_BLOCK_PREFIX, _FIELD_PREFIX = (
+    re.compile(indent + _PREFIX) for indent in (_BLOCK_INDENT, _FIELD_INDENT)
+)
 
 
 class ChecksFailed(Exception):
@@ -839,7 +848,10 @@ def _forgery(text: str, *, owns_first_line: bool) -> str | None:
     closes it: a closer is the opener's character, at least as many, and nothing after; a
     backtick line with a backtick in its info string is inline code, not a fence. Lines
     inside a fence are still checked. (A block's first line has no indentation:
-    `split_paragraphs` strips every paragraph.)"""
+    `split_paragraphs` strips every paragraph.)
+
+    Each line is also read after every container prefix it opens with (`_nested_forgery`):
+    what follows starts a line inside those containers."""
     if _MARKER.search(text):
         return "a block marker ('<!-- mdid:')"
     fence: tuple[str, int] | None = None  # the open fence's character and length
@@ -860,6 +872,9 @@ def _forgery(text: str, *, owns_first_line: bool) -> str | None:
         for html_open, end in html_until:
             if html_open.match(line) and text.find(end, offset) == -1:
                 return f"an HTML comment or declaration with no '{end}' after it"
+        nested = _nested_forgery(text, line, offset, index, contained, fence is not None)
+        if nested is not None:
+            return nested
         if fence is not None:
             closer = _FENCE_CLOSE.match(line)
             if closer is not None and closer[1][0] == fence[0] and len(closer[1]) >= fence[1]:
@@ -875,6 +890,33 @@ def _forgery(text: str, *, owns_first_line: bool) -> str | None:
             contained = True
     if fence is not None:
         return "a code fence that does not close within it"
+    return None
+
+
+def _nested_forgery(
+    text: str, line: str, offset: int, index: int, contained: bool, in_fence: bool
+) -> str | None:
+    """What `line` forges after a run of container prefixes (`- # h`, `> - id: X`, a
+    quoted fence), or None. Past a prefix the line sits inside a container, so it is read as a
+    field's later lines are: any indentation, and any fence line refused (a fence inside a
+    container ends where the container does) -- except inside a code fence, where a
+    fence-like line is the code's text. A setext underline counts only after block quotes
+    alone: after a list marker it starts the item, with no paragraph above it to underline.
+    `offset` is where `line` starts in `text`, `index` its line number."""
+    prefix, quotes_only, start = (_FIELD_PREFIX if contained else _BLOCK_PREFIX), True, 0
+    while (found := prefix.match(line, start)) is not None:
+        prefix, start = _FIELD_PREFIX, found.end()
+        quotes_only = quotes_only and found[1] is not None
+        for opens, pattern, on_first_line in _FIELD_FORGERIES:
+            if opens == "a setext heading" and not quotes_only:
+                continue
+            if (index > 0 or on_first_line) and pattern.match(line, start):
+                return f"a line that opens {opens} inside a container"
+        for html_open, end in _FIELD_HTML_UNTIL:
+            if html_open.match(line, start) and text.find(end, offset) == -1:
+                return f"an HTML comment or declaration with no '{end}' after it"
+        if not in_fence and _FIELD_FENCE.match(line, start):
+            return "a line that opens a code fence inside a container"
     return None
 
 

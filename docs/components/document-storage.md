@@ -275,15 +275,29 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
     is a thematic break and is kept. A structured field value and the title
     follow other text on their line, so only their later lines count, and
     there a fence line is refused even when a later line closes it. Lines
-    inside a closed fence are still checked. Both layers of a block are
+    inside a closed fence are still checked. **Inside a container a line
+    still opens structure** (round 4, 2026-11-15): what follows any run of
+    container prefixes — `>`, or a list marker (`-`, `*`, `+`, `1.`, `1)`)
+    with the blank after it, at any spacing — starts a line inside those
+    containers, so a heading, an item line, raw HTML, an unclosed HTML
+    comment or declaration, or a fence there (`- # h`, `> # h`, `> - id:`,
+    `` > ``` ``) counts as line-initial and is refused, at any depth, on a
+    block's first line too (a field's first line still follows other text,
+    so it stays exempt). The first prefix takes the line's own
+    indentation allowance; past it any indentation counts, and any fence line
+    is refused (a fence ends with its container), except inside a code fence,
+    where it is the code's text. A setext underline counts only after block
+    quotes alone (`> ===` under a quoted paragraph): after a list marker it
+    starts the item, with nothing above it to underline. Plain nested lists
+    and quotes of prose pass. Both layers of a block are
     checked (stripping can assemble a marker or a heading, and the
     normalized layer joins a fence's opener onto the line before it, so
     `Example:` then a fenced block is refused there: its closer would open a
     fence that runs to the end), and every string inside an item, keys
     included, raw and normalized (the payload renders the normalized layer).
-    This is the rendering's own structure only: other markdown (lists,
-    emphasis, links, an item line without an `id`) passes, and
-    `payload["content"]` stays the layer a consumer parses for structure;
+    This is the rendering's own structure only: other markdown (lists and
+    quotes of prose, emphasis, links, an item line without an `id`) passes,
+    and `payload["content"]` stays the layer a consumer parses for structure;
   - markdown nested past the normalizer's 32 strip passes (`door-nesting`,
     "markers nested too deeply", at the block's section and position `#n`,
     naming its block id when it already had one; real prose nests two or
