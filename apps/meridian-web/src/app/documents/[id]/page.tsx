@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
+import { readable } from "@/lib/readable";
 import { runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
@@ -87,14 +88,18 @@ export default function DocumentPage() {
       {detail.revision && (
         <section>
           <h2>Saved revision {detail.revision.seq}</h2>
-          <pre>{detail.revision.markdown}</pre>
+          <pre style={{ whiteSpace: "pre-wrap" }}>
+            {readable(detail.revision.markdown)}
+          </pre>
         </section>
       )}
 
       {detail.suggestion && (
         <section>
           <h2>Suggestion</h2>
-          <pre>{detail.suggestion.markdown}</pre>
+          <pre style={{ whiteSpace: "pre-wrap" }}>
+            {readable(detail.suggestion.markdown)}
+          </pre>
           <button
             type="button"
             disabled={running || busy}
