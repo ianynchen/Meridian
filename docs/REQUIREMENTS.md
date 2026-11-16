@@ -201,7 +201,10 @@ every transition that matters.
   (DEC-0021, 2026-11-16; prd-frd-journey.md §6): one FRD for each PRD, so
   Feature Summary and Goals Claimed become fields of each `FEAT-[PREFIX]-NN`
   item in a Features section, the Parent PRD link names the PRD only, and
-  each requirement and feature NFR names its feature. The table below is the
+  each requirement and feature NFR names its feature. A feature NFR's id
+  inherits from the PRD: `NFR-[PREFIX]-xxx.yyy`, where `xxx` is the PRD NFR it
+  tightens (or `000` for a new one), so a PRD id and an FRD id never collide.
+  Meridian assigns every item id. The table below is the
   current declaration (v4), which a test keeps in step; it changes when v5
   lands. The core is indeed Functional
   Requirements with their Acceptance Criteria — those are what a TDD

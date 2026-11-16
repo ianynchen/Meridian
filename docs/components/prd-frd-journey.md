@@ -16,8 +16,9 @@ cites.
 - **Operator:** the human who uses Meridian. In milestone 1, the owner.
 - **Agent run:** one Tradewind session that Meridian starts for one document
   and one verb (§3), with its repair attempts.
-- **Suggestion:** one change that an agent run offers for a document, for
-  example "replace the text of B7". It sits beside the document and is not
+- **Suggestion:** one item, with the items that belong to it, that an agent
+  run offers for a document, for example "replace the text of B7", or "a new
+  requirement with its two acceptance criteria" (DEC-0020 rule 2). It sits beside the document and is not
   part of it until the operator accepts it (DEC-0020).
 - **Save:** the act that makes the next revision. Accepting a suggestion
   saves at once; the operator's own block edit saves when the operator
@@ -138,6 +139,19 @@ A row that a later decision replaced says so.
 | M1 | Two detail runs could suggest the same item ids | **"A": Meridian assigns every item id, not the agent.** Suggestions use temporary labels ("R1", "R1.1"); on accept, Meridian gives the next free id (`REQ-SRCH-001`, `AC-SRCH-001.1`) and rewrites the references inside the suggestion. Same rule as block ids (pipeline decision 1) (§2). |
 | M2 | A PRD NFR and an FRD NFR could get the same id | **An FRD NFR's id inherits from the PRD** (the owner's `PREFIX-xxx.yyy` rule, agreed 2026-11-16): `NFR-SRCH-001.1` tightens `NFR-SRCH-001`; a new feature NFR that tightens nothing uses `000`: `NFR-SRCH-000.1`. A PRD id has one number part and an FRD NFR id two, so they never collide. Only NFRs exist in both documents; `FEAT`, `REQ` and `AC` exist only in the FRD (§6). |
 
+### From the review of the fixes (2026-11-16)
+
+| # | Finding | Decision |
+|---|---|---|
+| M-A | Raising review items still ran every document check, so a review of an FRD being built failed | **"A": raising items runs only the item checks** (kind, rating, anchor, forced ratings). Raising an item changes no text, so the document checks do not run (§2, §7). |
+| M-B | An NFR id could disagree with its `tightens` field | **"A": `tightens` cannot change after the NFR is saved**; to change it, the operator removes the NFR and adds a new one, which gets a correct new id. A save-level check: the `xxx` of an FRD NFR id equals the number of its `tightens` (or `000` when empty), and a change of `tightens` is refused (§6). |
+| M-C | A feature split could not be accepted: a separate suggestion pointed to a new item's label | **"A": a split or merge is one suggestion** that carries every change to existing items that it needs (DEC-0020 rule 2 extended to restructures). The operator accepts or rejects the whole split (§6). |
+
+**Design reviews stop here** (owner, 2026-11-16): "stop reviewing. There will
+always be issues. It's better to create the product so we can get a feeling
+of how it works then move from there." Remaining questions are settled while
+building.
+
 ## Design
 
 ### 1. Running Meridian (slice 1)
@@ -201,7 +215,10 @@ adapter package (ARCHITECTURE §6).
   temporary labels in its suggestions ("R1", with "R1.1" and "R1.2" for its
   criteria; "F1" for a feature) and refers to them inside the suggestion.
   On accept, Meridian gives each new item the next free id of its pattern
-  and rewrites the references. The agent never writes an item id, as it
+  — the highest number ever used for that pattern in the document plus one,
+  so a deleted id is never reused — and rewrites the references. This also
+  holds for the first draft: the first-draft schema stops asking for `id`
+  (`schema.py`), and `build_first_draft` assigns the ids. The agent never writes an item id, as it
   never writes a block id (pipeline decision 1); it may cite ids of saved
   items and of the parent PRD.
 - **Accepting a suggestion** (DEC-0020):
@@ -215,20 +232,28 @@ adapter package (ARCHITECTURE §6).
     the hash of each block it reads, so the test is exact;
   - **Ratify is refused while suggestions wait**: decide them first, as the
     gate refused a live proposal before (storage §6).
+- **Raising items runs only the item checks** (M-A): kind, rating, anchor
+  block and forced ratings. It changes no text, so the document checks do not
+  run; this holds for the review run, the extract gap report and the
+  program-check findings of §7.
 - **Two levels of checks** (DEC-0020 rule 8). The **save level** runs at every
   save and on agent output: each item's shape and fields, id format and
   uniqueness, references into the parent PRD, and references to saved items.
   The **completeness level** runs at Ratify and on the page: required sections
   filled, every requirement with an acceptance criterion, every goal claimed,
   every feature with a requirement. A gap at the completeness level never
-  refuses a save.
+  refuses a save. In finding codes: `section-missing`, `ref-uncovered` and the
+  new goal and feature coverage codes are completeness level; every other
+  code is save level.
 - **Repair loop** (M2, FR-1.15): before anything is stored, the run's whole
   output, applied to its base revision, goes through the save-level checks
   (only a failure that the base does not already have counts), and through
-  the legality of every close and reopen it asks for (§4). If any fails, or if
-  the turn completed with no structured output, Meridian sends the reasons
-  back in the same session ("REQ-SRCH-001 has no acceptance criterion. Fix
-  it."). At most 3 attempts; then the run fails with the reasons. The cap is
+  the legality of every close and reopen it asks for (§4), and through the
+  run-level checks of its verb: extract — every PRD goal is claimed by at
+  least one suggested feature; detail — every requirement suggestion carries
+  at least one acceptance criterion. If any fails, or if the turn completed
+  with no structured output, Meridian sends the reasons back in the same
+  session ("R1.1 points to R3, which is not in your output. Fix it."). At most 3 attempts; then the run fails with the reasons. The cap is
   FR-1.15's, to be checked again with real runs.
 - **All or nothing:** a run's whole result (suggestions, items, closes,
   reopens, and the review completion) is stored in one transaction. A
@@ -273,7 +298,7 @@ adapter package (ARCHITECTURE §6).
 | Verb | Input | Output |
 |---|---|---|
 | **draft** (PRD) | title and brief | one suggestion, the full PRD, plus items |
-| **revise** (PRD or FRD) | the full saved document, the operator's note, all items with state, reason and replies, and the suggestions still waiting; for the FRD, the parent PRD | suggestions, one per change, that cite the note (DEC-0020) |
+| **revise** (PRD or FRD) | the full saved document, the operator's note, all items with state, reason and replies, and the suggestions still waiting; for the FRD, the parent PRD | suggestions, one item with its dependants each, that cite the note (DEC-0020) |
 | **review** (PRD or FRD) | the full latest revision; all items with state, reason and replies; the open review requests; for the FRD, the parent PRD and, for a `parent_changed` request, the PRD diff | new items, replies, items now answered, and judgements on rejection and deferral reasons (§4) |
 | **extract** (creates the FRD) | the PRD's latest ratified revision, with its overrules | one suggestion for each feature item, plus a gap report (§6) |
 | **detail** (one feature) | the FRD, the feature item, the parent PRD | suggestions for that feature's requirements, acceptance criteria and NFRs (§6) |
@@ -387,7 +412,11 @@ One FRD for each PRD, with one feature item for each feature (DEC-0021).
     exist only in the FRD. A feature NFR's id inherits from the PRD (M2):
     `NFR-{prefix}-xxx.yyy`, where `xxx` is the PRD NFR it tightens, or `000`
     for a new one, and `yyy` counts within it. Example: `NFR-SRCH-001.1`
-    tightens `NFR-SRCH-001`; `NFR-SRCH-000.1` is new;
+    tightens `NFR-SRCH-001`; `NFR-SRCH-000.1` is new. The v5 pattern is
+    `NFR-{prefix}-NNN.N`. A save-level check replaces the stem rule for these
+    NFRs: the `xxx` part equals the number of `tightens`, or `000` when it is
+    empty; and `tightens` cannot change after the NFR is saved (M-B) — to
+    change it, remove the NFR and add a new one;
   - other text that changes in v5: `created_from` (the FRD is created by
     extraction, not from a feature node); the lane text (the features of
     one product, not one feature); Out of Scope names other features, not
@@ -406,7 +435,9 @@ One FRD for each PRD, with one feature item for each feature (DEC-0021).
     model and no Binnacle decision, and FR-1.14d says extraction "MUST
     report that it decomposed without knowledge of the current system".
 - **The operator settles the features** as suggestions: Accept or Reject
-  each one (DEC-0020). The operator can add a feature by hand, or ask for
+  each one (DEC-0020). A split or merge is **one** suggestion with every change
+  it needs — the changed feature, the new feature and the moved requirements
+  (M-C) — accepted or rejected as a whole. The operator can add a feature by hand, or ask for
   one with Revise. A split, merge, rename or removal is a Revise suggestion
   or an edit; a split keeps the id on one part, and a merge names the
   surviving id (FR-1.14b).

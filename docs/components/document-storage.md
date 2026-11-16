@@ -248,7 +248,9 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   Only the operator saves (review issue 3): the agent's part ends at the
   proposal.
 - Every save re-runs `check_document` on the final content (whoever authored
-  it) and refuses findings; it assigns block ids, freezes normalized text
+  it) and refuses findings (**amended by DEC-0020 rule 8, 2026-11-16:** a save
+  runs only the save-level checks; the completeness checks run at Ratify —
+  prd-frd-journey.md §2); it assigns block ids, freezes normalized text
   (re-derived for untouched blocks when the declaration version changes, §2),
   computes the hash, rebuilds `block_index`, and records the declaration
   version it validated against (a draft re-checks against the latest version
@@ -477,7 +479,9 @@ order the document's writes commit in. When a review counts as complete,
 and the retry when it does not, are piece 4's (authoring-pipeline piece-4
 decision 12).
 
-Ratify (FR-1.7, human only, P-5) checks, in order: **refused while a
+Ratify (FR-1.7, human only, P-5) checks, in order (**amended 2026-11-16:**
+"a live proposal" reads "a waiting suggestion" under DEC-0020, and the
+completeness checks of DEC-0020 rule 8 join the gate): **refused while a
 proposal is live** — pending things are decided before permanent acts, the
 same discipline as the edit lock (review issue 4), so the gate only ever
 counts items anchored to content the document actually contains; the caller

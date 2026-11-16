@@ -210,6 +210,9 @@ CREATE TABLE revision (
 );
 
 -- An agent's (or the operator's) candidate content; at most one is live per document.
+-- Amended by DEC-0020 (2026-11-16): an agent run's output is stored as separate
+-- suggestions, each accepted (and saved at once) or rejected on its own; the
+-- states and the one-live rule below are replaced in migration 0003.
 CREATE TABLE proposal (
     id               uuid PRIMARY KEY,
     document_id      uuid NOT NULL REFERENCES document(id),
@@ -350,7 +353,9 @@ Notes on shape:
 ### 5.1 Save
 
 Validate the candidate content against the declaration → append a `revision`
-(the operator's save) → settle the proposal it came from. Threads keep their
+(the operator's save) → settle the proposal it came from. (Amended by DEC-0020:
+the candidate is one accepted suggestion or the operator's own edit, and a
+save runs the save-level checks only; completeness is checked at Ratify.) Threads keep their
 `block_id` for good; a thread whose block is absent from the latest revision is
 *detached*, which is derived at read time, never stored.
 
