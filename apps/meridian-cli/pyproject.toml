@@ -10,6 +10,8 @@ requires-python = ">=3.13"
 dependencies = [
   "meridian-core",
   "binnacle-core",
+  "meridian-api",
+  "uvicorn>=0.32",
   "psycopg[binary,pool]==3.3.5",
 ]
 
@@ -18,6 +20,7 @@ meridian = "meridian.adapters.cli:main"
 
 [tool.uv.sources]
 meridian-core = { workspace = true }
+meridian-api = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/meridian"]
@@ -25,7 +28,7 @@ packages = ["src/meridian"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-mypy_path = "$MYPY_CONFIG_FILE_DIR/src:$MYPY_CONFIG_FILE_DIR/../../packages/meridian-core/src"
+mypy_path = "$MYPY_CONFIG_FILE_DIR/src:$MYPY_CONFIG_FILE_DIR/../../packages/meridian-core/src:$MYPY_CONFIG_FILE_DIR/../meridian-api/src"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]

@@ -364,13 +364,29 @@ createdb meridian
 psql meridian -c 'CREATE EXTENSION vector'
 ```
 
-Then set the database in the configuration file `meridian.toml` (its fields are
-documented when `meridian serve` lands), and start the API and the web app:
+Then write the configuration file, `~/.config/meridian/meridian.toml`:
+
+```toml
+dsn = "postgresql://localhost/meridian"   # the `meridian` database, never a `_test` one
+operator = "human:you"                    # who acts in the portal; must start `human:`
+scratch_dir = "~/meridian-scratch"        # agent work folders; outside every Git repository
+portal_origin = "http://localhost:3000"   # optional; the web app's origin (CORS)
+
+[models]
+standard = "claude-sonnet-5-5"            # required; the tier the draft runner uses
+```
+
+`meridian serve` refuses to start when a key is missing, when `operator` is not
+`human:<id>`, or when `scratch_dir` is inside a Git repository. Start the API and
+the web app:
 
 ```bash
-meridian serve
+meridian serve [--config PATH] [--host 127.0.0.1] [--port 8000]
 pnpm --filter meridian-web dev
 ```
+
+At start, `meridian serve` applies the migrations and marks every run left `running`
+as `failed` ("Meridian restarted"); it logs how many.
 
 Tests never use this database (DEC-0015). They use a database whose name ends in
 `_test`: the fixtures refuse any other name. `bash scripts/check.sh python` starts a

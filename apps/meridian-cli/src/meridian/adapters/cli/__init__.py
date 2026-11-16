@@ -5,7 +5,7 @@ holds no gate logic, no lint logic and no data access of its own beyond reading
 and writing the counts file and opening the Binnacle store (`store.py`);
 everything it does, the API can do too.
 
-Commands: `--version`, `decisions lint`, `decisions ingest` and `docmodel show`.
+Commands: `--version`, `decisions lint`, `decisions ingest`, `docmodel show` and `serve`.
 
 Exit codes of `decisions lint` are a contract callers branch on:
 
@@ -171,6 +171,20 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="a declaration version (default: the latest)",
     )
+
+    serve_command = subcommands.add_parser(
+        "serve",
+        help="Run the Meridian API.",
+        description="Run the Meridian API under uvicorn, configured by meridian.toml.",
+    )
+    serve_command.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="configuration file (default: ~/.config/meridian/meridian.toml)",
+    )
+    serve_command.add_argument("--host", default="127.0.0.1")
+    serve_command.add_argument("--port", type=int, default=8000)
     return parser
 
 
@@ -465,6 +479,22 @@ def _docmodel_show(args: argparse.Namespace) -> int:
     return EXIT_CLEAN
 
 
+def _serve(args: argparse.Namespace) -> int:
+    # Imported here: the server stack is not needed by the other commands.
+    from meridian.adapters.cli.config import DEFAULT_CONFIG_PATH, ConfigError, load_config
+    from meridian.adapters.cli.serve import serve
+
+    try:
+        config = load_config(args.config or DEFAULT_CONFIG_PATH)
+    except ConfigError as error:
+        return _could_not_run(str(error))
+    try:
+        serve(config, args.host, args.port)
+    except (psycopg.Error, OSError) as error:
+        return _could_not_run(f"cannot serve ({type(error).__name__}): {error}")
+    return EXIT_CLEAN
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command. Returns the process exit code.
 
@@ -481,4 +511,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _decisions_ingest(args)
     if args.command == "docmodel" and args.docmodel_command == "show":
         return _docmodel_show(args)
+    if args.command == "serve":
+        return _serve(args)
     raise AssertionError(f"unreachable: argparse accepted an unhandled command {args.command!r}")
