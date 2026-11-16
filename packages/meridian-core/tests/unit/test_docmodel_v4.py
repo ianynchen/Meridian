@@ -34,3 +34,8 @@ def test_no_lane_of_v4_sends_anything_to_a_blueprint() -> None:
     for doc_type in load_declaration(4).document_types:
         assert "blueprint" not in {e.goes_to for e in doc_type.lane.does_not_belong}
     assert "blueprint" not in format_instructions(load_declaration(4), "frd").lower()
+
+
+def test_the_frd_agent_is_told_the_tdd_is_a_technical_design_document() -> None:
+    text = format_instructions(load_declaration(4), "frd")
+    assert "that belongs in the TDD (technical design document)" in text

@@ -7,8 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Changed
 - **The blueprint is renamed TDD (technical design document)** (owner ruling,
   2026-11-15; [DEC-0013](docs/decisions/DEC-0013-blueprint-is-renamed-tdd.md),
-  which partially replaces earlier records only by wording: their "blueprint"
-  reads TDD). The document type value is `tdd`: `STREAM_TYPES`, and the
+  which supersedes no record; their "blueprint" reads TDD). The document type value is `tdd`: `STREAM_TYPES`, and the
   `document.doc_type` CHECK in migration `0002-tdd-rename.py` (existing
   `blueprint` rows become `tdd`). Declaration v4 is v3 with `goes_to: tdd` and the
   TDD wording; v3 is frozen and keeps `blueprint`, which the loader accepts only

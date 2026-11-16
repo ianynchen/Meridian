@@ -176,7 +176,7 @@ The rules behind them are in `docs/components/document-storage.md`.
 -- the PRD itself.
 CREATE TABLE document (
     id          uuid PRIMARY KEY,
-    doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','TDD','work_order')),
+    doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','tdd','work_order')),
     stream      text NOT NULL CHECK (stream IN ('requirements','design')),
     parent_id   uuid REFERENCES document(id),   -- FR-1.2, type-constrained in the engine
     prefix      text NOT NULL,                  -- the PREFIX in REQ-[PREFIX]-NNN

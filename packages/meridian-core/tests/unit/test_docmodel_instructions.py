@@ -68,7 +68,7 @@ def test_every_declared_rule_of_v1_appears() -> None:
         "AC-{prefix}-NNN.N",
         "behavioural: given, when, then",
         "A question whose class is ARCH-DETERMINING is always blocking.",
-        "that belongs in the tdd",
+        "that belongs in the TDD (technical design document)",
         "- Parent PRD link (filled in by Meridian; do not write it)",
         "the id of an item in the parent's Goals & Success Metrics",
     ):
