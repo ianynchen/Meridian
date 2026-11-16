@@ -28,6 +28,15 @@ def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str
     )
 
 
+def retry_prompt(reason: str) -> str:
+    """A repair turn's prompt after a turn with no usable output: the engine's `reason`,
+    then the request for the whole document again."""
+    return (
+        f"Your last turn produced no usable document: {reason}\n\n"
+        "Return the whole document in the required format."
+    )
+
+
 def repair_prompt(findings: list[DocFinding]) -> str:
     """A repair turn's prompt: one line per finding, `code — section/item/field — message`
     (an absent part is `-`), then the request for the whole document again."""

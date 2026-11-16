@@ -2,6 +2,7 @@
 (journey §2: the repair loop, the outcome rules and the run lock)."""
 
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -172,6 +173,7 @@ async def test_no_structured_output_counts_as_an_attempt(service: AuthoringServi
     assert done.attempts == 2
     ((_, _, _, session),) = engine.sessions
     assert "no structured output" in session.prompts[1]
+    assert "Return the whole document" in session.prompts[1]
 
 
 async def test_three_failures_fail_the_run_and_store_nothing(service: AuthoringService):
@@ -219,9 +221,10 @@ async def test_an_engine_error_fails_the_run_and_closes_the_session(service: Aut
 
 
 async def test_a_run_failed_at_restart_stores_nothing_and_keeps_its_reason(
-    service: AuthoringService,
+    service: AuthoringService, caplog: pytest.LogCaptureFixture
 ):
-    """`serve` failed the run while the agent worked: the late result is not stored."""
+    """`serve` failed the run while the agent worked: the late result is not stored. The
+    race is expected, so it is a warning, not an error."""
     doc_id = await new_prd(service)
     gate = asyncio.Event()
     engine = FakeEngine([good()], gate)
@@ -231,11 +234,13 @@ async def test_a_run_failed_at_restart_stores_nothing_and_keeps_its_reason(
     await service.fail_running_runs("Meridian restarted")
 
     gate.set()
-    await drafts.wait_idle()
+    with caplog.at_level(logging.INFO, logger="meridian.application.assistants.runner"):
+        await drafts.wait_idle()
 
     done = await service.get_run(run.id)
     assert done.state == "failed"
     assert done.reason == "Meridian restarted"
+    assert [r.levelno for r in caplog.records] == [logging.WARNING]
     assert (await service.document_view(doc_id)).live_proposal is None
 
 

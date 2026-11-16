@@ -15,6 +15,7 @@ from meridian.application.assistants.prompts import (
     PRD_DRAFT_SYSTEM,
     prd_draft_prompt,
     repair_prompt,
+    retry_prompt,
 )
 from meridian.application.authoring import AuthoringService, ChecksFailed
 from meridian.application.docmodel import format_instructions, output_schema
@@ -90,7 +91,7 @@ class DraftRunner:
                     _add_usage(usage, turn.usage)
                     if not turn.ok or turn.structured_output is None:
                         reason = turn.reason or "no structured output"
-                        prompt = reason
+                        prompt = retry_prompt(reason)
                         continue
                     try:
                         await self._service.submit_draft(
@@ -112,12 +113,8 @@ class DraftRunner:
                     return done
             finally:
                 await session.close()
-        except Exception as exc:
-            logger.exception(
-                "draft run error",
-                extra={"document_id": str(run.document_id), "run_id": str(run.id)},
-            )
-            return await self._fail(run, f"{type(exc).__name__}: {exc}", attempt, usage)
+        except Exception as exc:  # noqa: BLE001 - any error fails the run; _fail logs it
+            return await self._fail(run, f"{type(exc).__name__}: {exc}", attempt, usage, exc)
         return await self._fail(run, reason, attempt, usage)
 
     async def wait_idle(self) -> None:
@@ -126,17 +123,25 @@ class DraftRunner:
             await asyncio.gather(*self._tasks, return_exceptions=True)
 
     async def _fail(
-        self, run: RunRow, reason: str, attempts: int, usage: dict[str, object]
+        self,
+        run: RunRow,
+        reason: str,
+        attempts: int,
+        usage: dict[str, object],
+        error: Exception | None = None,
     ) -> RunRow:
+        """Record the failure. `error` is the unexpected exception, if any; it is logged
+        only when this run was still running, because a run that already ended elsewhere
+        (failed at restart) makes `submit_draft` raise as expected."""
+        ids = {"document_id": str(run.document_id), "run_id": str(run.id)}
         try:
             done = await self._service.fail_run(run.id, reason, attempts, usage)
         except ValueError:
             # Already ended elsewhere (failed at restart): that record stands.
-            logger.warning(
-                "draft run already ended",
-                extra={"document_id": str(run.document_id), "run_id": str(run.id)},
-            )
+            logger.warning("draft run already ended", extra=ids)
             return await self._service.get_run(run.id)
+        if error is not None:
+            logger.error("draft run error", exc_info=error, extra=ids)
         _log_outcome(done)
         return done
 
