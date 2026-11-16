@@ -9,7 +9,9 @@
             "type": "string"
           }
         },
-        "required": ["suggestion_id"],
+        "required": [
+          "suggestion_id"
+        ],
         "title": "AcceptIn",
         "type": "object"
       },
@@ -20,7 +22,9 @@
             "type": "integer"
           }
         },
-        "required": ["revision_seq"],
+        "required": [
+          "revision_seq"
+        ],
         "title": "Accepted",
         "type": "object"
       },
@@ -35,7 +39,10 @@
             "$ref": "#/components/schemas/RunOut"
           }
         },
-        "required": ["document_id", "run"],
+        "required": [
+          "document_id",
+          "run"
+        ],
         "title": "Created",
         "type": "object"
       },
@@ -192,7 +199,13 @@
             "type": "string"
           }
         },
-        "required": ["id", "doc_type", "title", "state", "running_run"],
+        "required": [
+          "id",
+          "doc_type",
+          "title",
+          "state",
+          "running_run"
+        ],
         "title": "DocumentSummary",
         "type": "object"
       },
@@ -218,7 +231,9 @@
             "title": "Findings"
           }
         },
-        "required": ["detail"],
+        "required": [
+          "detail"
+        ],
         "title": "ErrorOut",
         "type": "object"
       },
@@ -266,7 +281,13 @@
             "title": "Section"
           }
         },
-        "required": ["code", "section", "item", "field", "message"],
+        "required": [
+          "code",
+          "section",
+          "item",
+          "field",
+          "message"
+        ],
         "title": "FindingOut",
         "type": "object"
       },
@@ -292,7 +313,9 @@
             "type": "string"
           }
         },
-        "required": ["status"],
+        "required": [
+          "status"
+        ],
         "title": "Health",
         "type": "object"
       },
@@ -327,7 +350,13 @@
             "type": "string"
           }
         },
-        "required": ["id", "kind", "severity", "block_id", "text"],
+        "required": [
+          "id",
+          "kind",
+          "severity",
+          "block_id",
+          "text"
+        ],
         "title": "ItemOut",
         "type": "object"
       },
@@ -350,7 +379,12 @@
             "type": "string"
           }
         },
-        "required": ["title", "prefix", "brief_problem", "brief_proposal"],
+        "required": [
+          "title",
+          "prefix",
+          "brief_problem",
+          "brief_proposal"
+        ],
         "title": "NewDocumentIn",
         "type": "object"
       },
@@ -361,7 +395,9 @@
             "type": "string"
           }
         },
-        "required": ["reason"],
+        "required": [
+          "reason"
+        ],
         "title": "RejectIn",
         "type": "object"
       },
@@ -376,7 +412,10 @@
             "type": "integer"
           }
         },
-        "required": ["seq", "markdown"],
+        "required": [
+          "seq",
+          "markdown"
+        ],
         "title": "RevisionOut",
         "type": "object"
       },
@@ -446,7 +485,9 @@
             "$ref": "#/components/schemas/RunOut"
           }
         },
-        "required": ["run"],
+        "required": [
+          "run"
+        ],
         "title": "Started",
         "type": "object"
       },
@@ -462,7 +503,10 @@
             "type": "string"
           }
         },
-        "required": ["id", "markdown"],
+        "required": [
+          "id",
+          "markdown"
+        ],
         "title": "SuggestionOut",
         "type": "object"
       },
@@ -498,7 +542,11 @@
             "type": "string"
           }
         },
-        "required": ["loc", "msg", "type"],
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
         "title": "ValidationError",
         "type": "object"
       }
