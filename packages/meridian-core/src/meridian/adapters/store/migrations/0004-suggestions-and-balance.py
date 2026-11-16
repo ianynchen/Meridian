@@ -1,0 +1,58 @@
+"""The balance between human and agent on items (DEC-0019; journey §4).
+
+`thread` gains `reopened_at` (a review reopens an item once) and the `overruled` state;
+`review_request.reason` gains `deferral` (tied to its thread, like `rejection`) and
+`requested` (the operator's Review). 0001's CHECKs are unnamed, so, as in 0002, they are
+found in `pg_constraint` by what they check and replaced by named ones.
+"""
+
+from yoyo import step
+
+__depends__ = {"0003-agent-run"}
+
+
+def _drop_check(table: str, pattern: str) -> str:
+    return f"""
+    DO $$
+    DECLARE c record;
+    BEGIN
+        FOR c IN
+            SELECT conname FROM pg_constraint
+            WHERE conrelid = '{table}'::regclass
+              AND contype = 'c'
+              AND pg_get_constraintdef(oid) LIKE '{pattern}'
+        LOOP
+            EXECUTE format('ALTER TABLE {table} DROP CONSTRAINT %I', c.conname);
+        END LOOP;
+    END $$
+"""
+
+
+_THREAD_STATES = (
+    "'open','accepted','rejected','edited','answered','addressed','withdrawn','deferred'"
+)
+
+steps = [
+    step(
+        "ALTER TABLE thread ADD COLUMN reopened_at timestamptz; "
+        + _drop_check("thread", "%state = ANY%")
+        + "; ALTER TABLE thread ADD CONSTRAINT thread_state_check"
+        + f" CHECK (state IN ({_THREAD_STATES},'overruled'))",
+        "ALTER TABLE thread DROP CONSTRAINT thread_state_check"
+        + f"; ALTER TABLE thread ADD CHECK (state IN ({_THREAD_STATES}))"
+        + "; ALTER TABLE thread DROP COLUMN reopened_at",
+    ),
+    step(
+        _drop_check("review_request", "%reason = ANY%")
+        + ";"
+        + _drop_check("review_request", "%thread_id IS NOT NULL%")
+        + "; ALTER TABLE review_request ADD CONSTRAINT review_request_reason_check"
+        + " CHECK (reason IN ('save','rejection','deferral','requested'))"
+        + "; ALTER TABLE review_request ADD CONSTRAINT review_request_thread_check"
+        + " CHECK ((reason IN ('rejection','deferral')) = (thread_id IS NOT NULL))",
+        "ALTER TABLE review_request DROP CONSTRAINT review_request_reason_check,"
+        + " DROP CONSTRAINT review_request_thread_check"
+        + "; ALTER TABLE review_request ADD CHECK (reason IN ('save','rejection')),"
+        + " ADD CHECK ((reason = 'rejection') = (thread_id IS NOT NULL))",
+    ),
+]

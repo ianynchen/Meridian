@@ -503,7 +503,9 @@ class AuthoringService:
                     content_hash=digest,
                     ratified_by=actor.as_str(),
                     ratified_at=now,
-                    items_snapshot=items_snapshot(threads),
+                    items_snapshot=items_snapshot(
+                        threads, await self._store.thread_messages(document_id)
+                    ),
                     parent_ratification_id=parent_ratification_id,
                 ),
                 outbox,
@@ -537,6 +539,20 @@ class AuthoringService:
     async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
         """Every review request of the document, complete or not, oldest first."""
         return await self._store.review_requests(document_id)
+
+    async def request_review(self, document_id: UUID, actor: Actor) -> ReviewRequestRow:
+        """The operator's Review: request the agent's review of the latest revision
+        (reason 'requested') when no request is open, else return the oldest open one,
+        which the next review answers anyway. Human only. Raises `ValueError` (no revision
+        yet), `DocumentNotFound`, `RunInProgress`."""
+        _require_human(actor, "request a review")
+        await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no saved revision yet; nothing to review")
+        return await self._store.request_review(
+            NewReviewRequest(uuid4(), document_id, latest.id, "requested")
+        )
 
     async def start_run(
         self, document_id: UUID, verb: str, base_revision_id: UUID | None
@@ -772,9 +788,10 @@ class AuthoringService:
 
     async def accept_item(self, thread_id: UUID, actor: Actor) -> None:
         """Accept an open review item. A question is answered, rejected or deferred
-        (spec §5) and a comment is closed, so both raise `ValueError`."""
+        (spec §5) and a comment is closed, so both raise `ValueError`; a reopened item of
+        any kind is accepted ("Accept the point", DEC-0019)."""
         thread = await self._open_thread(thread_id, actor, "accept")
-        if thread.kind == "question":
+        if thread.kind == "question" and thread.reopened_at is None:
             raise ValueError("a question is answered, rejected or deferred, not accepted")
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment, not accepted")
@@ -789,13 +806,50 @@ class AuthoringService:
         revision in the same transaction (reason 'rejection', naming the thread): the
         agent's one response comes from it (piece-4 decision 6), and ratification waits
         for it. An advisory rejection is not re-examined and requests nothing; nor does a
-        rejection before the first save, whose review then carries the response."""
+        rejection before the first save, whose review then carries the response. A
+        reopened item cannot be rejected again (`ValueError`; DEC-0019)."""
         await self._settle(thread_id, "rejected", reason, actor)
 
     async def defer_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
         """Defer an open item of any kind, a blocking one included: the recorded lowering
-        that takes it out of the ratification gate (`ValueError` when the reason is blank)."""
+        that takes it out of the ratification gate (`ValueError` when the reason is blank).
+        A blocking or major deferral requests a review like a rejection (reason
+        'deferral'; DEC-0019), and a reopened item cannot be deferred again."""
         await self._settle(thread_id, "deferred", reason, actor)
+
+    async def reopen_item(
+        self, thread_id: UUID, evidence: str, actor: Actor, *, run_id: UUID | None = None
+    ) -> ThreadRow:
+        """The review's challenge of a reason (DEC-0019): reopen a rejected or deferred
+        blocking or major item, once, with `evidence` as a reply; it gates again. Engine
+        or agent only; `run_id` is the run making the write, exempt from its own lock.
+        Raises `ValueError` (a human actor, blank evidence, any other item, a second
+        reopen), `ThreadNotFound`, `RunInProgress`."""
+        if actor.kind not in ("engine", "agent") or not actor.id.strip():
+            raise ValueError(f"only the review reopens an item, not a human; got {actor.as_str()}")
+        if not evidence.strip():
+            raise ValueError("a reopen needs evidence")
+        _require_plain(evidence, "the evidence")
+        thread = await self._thread(thread_id)
+        if thread.severity not in ("blocking", "major"):
+            raise ValueError("only a blocking or major item is reopened")
+        return await self._store.reopen_thread(
+            NewThreadMessage(id=uuid4(), thread_id=thread_id, body=evidence, author=actor.as_str()),
+            run_id,
+        )
+
+    async def overrule_item(self, thread_id: UUID, reason: str, actor: Actor) -> ThreadRow:
+        """Overrule a reopened item with a typed reason: it closes `overruled`, final, with
+        no second round (DEC-0019). Human only. Raises `ValueError` (blank reason, an item
+        that is not open and reopened), `ThreadNotFound`, `RunInProgress`."""
+        if not reason.strip():
+            raise ValueError("an overrule needs a typed reason")
+        _require_plain(reason, "the reason")
+        thread = await self._open_thread(thread_id, actor, "overrule")
+        if thread.reopened_at is None:
+            raise ValueError("only a reopened item is overruled")
+        await self._store.set_thread_state(thread_id, "overruled", reason, None)
+        return await self._thread(thread_id)
 
     async def close_comment(self, thread_id: UUID, actor: Actor) -> None:
         """Close an open operator comment as addressed (`ValueError` for any other kind)."""
@@ -814,14 +868,17 @@ class AuthoringService:
         thread = await self._open_thread(thread_id, actor, state)
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment")
+        if thread.reopened_at is not None:
+            raise ValueError("A reopened item can only be accepted or overruled")
         review = None
-        # Which rejections the agent answers once is piece-4 decision 6, a separate fact
+        # Which rejections and deferrals the review judges is DEC-0019, a separate fact
         # from which ratings gate (the declaration's ratification effects).
-        if state == "rejected" and thread.severity in ("blocking", "major"):
+        if thread.severity in ("blocking", "major"):
             latest = await self._store.latest_revision(thread.document_id)
             if latest is not None:
+                reason_ = "rejection" if state == "rejected" else "deferral"
                 review = NewReviewRequest(
-                    uuid4(), thread.document_id, latest.id, "rejection", thread.id
+                    uuid4(), thread.document_id, latest.id, reason_, thread.id
                 )
         await self._store.set_thread_state(thread_id, state, reason, None, review)
 

@@ -224,6 +224,7 @@ class ThreadRow:
     decided_on_revision: UUID | None
     anchor_meta: Json
     created_at: datetime
+    reopened_at: datetime | None  # set when a review reopened the item (once, DEC-0019)
 
 
 @dataclass(frozen=True)
@@ -246,8 +247,9 @@ class ThreadMessageRow:
 @dataclass(frozen=True)
 class NewReviewRequest:
     """A review the agent owes on `revision_id` (spec §6): `reason` is 'save' (every save
-    requests one) or 'rejection' (the rejection of a blocking or major item, `thread_id`,
-    whose one response comes from this review)."""
+    requests one), 'rejection' or 'deferral' (the rejection or deferral of a blocking or
+    major item, `thread_id`, whose reason this review judges; DEC-0019) or 'requested'
+    (the operator's Review)."""
 
     id: UUID
     document_id: UUID
@@ -313,9 +315,12 @@ class RunRow:
     ended_at: datetime | None
 
 
-def items_snapshot(threads: Sequence[ThreadRow]) -> list[dict[str, object]]:
+def items_snapshot(
+    threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow]
+) -> list[dict[str, object]]:
     """A ratification's record of `threads` (every thread, open or closed, oldest first):
-    id, kind, severity, state and block id each. One home for the shape, because the
+    id, kind, severity, state, block id, state reason and the bodies of its `messages` in
+    order, so an overrule keeps both sides (DEC-0019). One home for the shape, because the
     service builds it and the store verifies it inside the recording transaction."""
     return [
         {
@@ -324,6 +329,8 @@ def items_snapshot(threads: Sequence[ThreadRow]) -> list[dict[str, object]]:
             "severity": t.severity,
             "state": t.state,
             "block_id": t.block_id,
+            "state_reason": t.state_reason,
+            "replies": [m.body for m in messages if m.thread_id == t.id],
         }
         for t in threads
     ]
@@ -422,10 +429,20 @@ class DocumentStore(Protocol):
         decided_on: UUID | None,
         review: NewReviewRequest | None = None,
     ) -> None:
-        """Move one thread, and open `review` (a rejection's) in the same transaction.
+        """Move one thread, and open `review` (a rejection's or deferral's) in the same
+        transaction.
         Raises `ThreadNotFound`, `RunInProgress` while a run works on the thread's
         document, and `ValueError` when a closed thread is closed again (nothing is
         written then, `review` included)."""
+        ...
+
+    async def reopen_thread(
+        self, evidence: NewThreadMessage, run_id: UUID | None = None
+    ) -> ThreadRow:
+        """Reopen `evidence.thread_id` once (DEC-0019): only a `rejected` or `deferred`
+        thread never reopened before; set `reopened_at` and add `evidence` in the same
+        transaction. Raises `ThreadNotFound`, `ValueError` (nothing is written), and
+        `RunInProgress` while a run other than `run_id` works on the document."""
         ...
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]: ...
@@ -446,7 +463,8 @@ class DocumentStore(Protocol):
         """Inserts the ratification and its `document_ratified` outbox row (occurred_at =
         ratified_at). Raises `StaleRevision` unless the revision is still the latest,
         `LiveProposal` while the document has a live proposal, `StaleThreads` unless
-        `items_snapshot` is `items_snapshot(threads)` as read inside the transaction --
+        `items_snapshot` is `items_snapshot(threads, messages)` as read inside the
+        transaction --
         the rows are share-locked until commit, so the snapshot is exactly the threads
         the ratification stands on -- or while a review request of the document is
         incomplete (re-checked under the document lock), `RunInProgress` while a run
@@ -457,6 +475,12 @@ class DocumentStore(Protocol):
 
     async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
         """Every review request of the document, complete or not, oldest first."""
+        ...
+
+    async def request_review(self, review: NewReviewRequest) -> ReviewRequestRow:
+        """Open `review` unless a request of its document is open already; then return
+        the oldest open one and write nothing. Raises `RunInProgress` while a run works
+        on the document."""
         ...
 
     async def complete_review(

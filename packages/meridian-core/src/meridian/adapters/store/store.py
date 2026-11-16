@@ -59,7 +59,7 @@ _PROPOSAL = (
 _THREAD = (
     "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
     " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
-    " created_at"
+    " created_at, reopened_at"
 )
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
@@ -511,6 +511,39 @@ class MeridianStore:
             # a closed thread is only ever reopened (a deferred item is reopenable, spec §5)
             raise ValueError(f"thread {close.thread_id} is not open")
 
+    async def reopen_thread(
+        self, evidence: NewThreadMessage, run_id: UUID | None = None
+    ) -> ThreadRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT document_id FROM {s}.thread WHERE id = %s"),
+                (evidence.thread_id,),
+            )
+            if (found := await cur.fetchone()) is None:
+                raise ThreadNotFound(str(evidence.thread_id))
+            await self._lock(conn, found["document_id"])
+            await self._refuse_foreign_run(conn, found["document_id"], run_id)
+            return await self._reopen(conn, evidence)
+
+    async def _reopen(self, conn: Conn, evidence: NewThreadMessage) -> ThreadRow:
+        """Reopen one thread once, with `evidence` as a reply; the review run's composite
+        write calls this too, under its own lock."""
+        cur = await conn.execute(
+            self._q(
+                "UPDATE {s}.thread SET state = 'open', reopened_at = now()"
+                " WHERE id = %s AND state IN ('rejected', 'deferred') AND reopened_at IS NULL"
+                f" RETURNING {_THREAD}"
+            ),
+            (evidence.thread_id,),
+        )
+        if (found := await cur.fetchone()) is None:
+            raise ValueError(
+                f"thread {evidence.thread_id} is not a rejected or deferred item"
+                " that was never reopened"
+            )
+        await self._insert_message(conn, evidence)
+        return ThreadRow(**found)
+
     async def _reanchor(self, conn: Conn, move: ThreadReanchor) -> None:
         """Move an open thread and write its note; one settled meanwhile keeps its
         historical anchor and gets no note."""
@@ -540,15 +573,18 @@ class MeridianStore:
 
     async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
         async with self._tx() as conn:
-            cur = await conn.execute(
-                self._q(
-                    "SELECT m.id, m.thread_id, m.body, m.author, m.created_at"
-                    " FROM {s}.thread_message m JOIN {s}.thread t ON t.id = m.thread_id"
-                    " WHERE t.document_id = %s ORDER BY m.created_at, m.id"
-                ),
-                (document_id,),
-            )
-            return [ThreadMessageRow(**r) for r in await cur.fetchall()]
+            return await self._thread_messages(conn, document_id)
+
+    async def _thread_messages(self, conn: Conn, document_id: UUID) -> list[ThreadMessageRow]:
+        cur = await conn.execute(
+            self._q(
+                "SELECT m.id, m.thread_id, m.body, m.author, m.created_at"
+                " FROM {s}.thread_message m JOIN {s}.thread t ON t.id = m.thread_id"
+                " WHERE t.document_id = %s ORDER BY m.created_at, m.id"
+            ),
+            (document_id,),
+        )
+        return [ThreadMessageRow(**r) for r in await cur.fetchall()]
 
     async def threads(self, document_id: UUID) -> list[ThreadRow]:
         async with self._tx() as conn:
@@ -586,7 +622,8 @@ class MeridianStore:
             latest = await self._latest_revision(conn, ratification.document_id)
             if latest is None or latest.id != ratification.revision_id:
                 raise StaleRevision(f"{ratification.revision_id} is not the latest revision")
-            # A review request comes only with a save or a thread's rejection, and the
+            # A review request comes only with a save, a thread's rejection or deferral, or
+            # the operator's Review, and the
             # document lock above holds both off (their foreign keys need a share lock on
             # the document), so what this reads stays true until commit.
             cur = await conn.execute(
@@ -608,7 +645,9 @@ class MeridianStore:
                 (ratification.document_id,),
             )
             threads = [ThreadRow(**r) for r in await cur.fetchall()]
-            if items_snapshot(threads) != ratification.items_snapshot:
+            # A reply takes the document lock above too, so the messages stay as read.
+            messages = await self._thread_messages(conn, ratification.document_id)
+            if items_snapshot(threads, messages) != ratification.items_snapshot:
                 raise StaleThreads(f"the threads of {ratification.document_id} changed")
             cur = await conn.execute(
                 self._q(
@@ -651,14 +690,32 @@ class MeridianStore:
 
     # -- review requests ---------------------------------------------------
 
-    async def _insert_review(self, conn: Conn, review: NewReviewRequest) -> None:
-        await conn.execute(
+    async def _insert_review(self, conn: Conn, review: NewReviewRequest) -> ReviewRequestRow:
+        cur = await conn.execute(
             self._q(
                 "INSERT INTO {s}.review_request (id, document_id, revision_id, reason,"
                 " thread_id, requested_at) VALUES (%s, %s, %s, %s, %s, clock_timestamp())"
+                f" RETURNING {_REVIEW}"
             ),
             (review.id, review.document_id, review.revision_id, review.reason, review.thread_id),
         )
+        return ReviewRequestRow(**await _one(cur))
+
+    async def request_review(self, review: NewReviewRequest) -> ReviewRequestRow:
+        async with self._tx() as conn:
+            await self._lock(conn, review.document_id)
+            await self._refuse_foreign_run(conn, review.document_id, None)
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_REVIEW} FROM {{s}}.review_request"
+                    " WHERE document_id = %s AND completed_at IS NULL"
+                    " ORDER BY requested_at, id LIMIT 1"
+                ),
+                (review.document_id,),
+            )
+            if (found := await cur.fetchone()) is not None:
+                return ReviewRequestRow(**found)
+            return await self._insert_review(conn, review)
 
     async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
         async with self._tx() as conn:

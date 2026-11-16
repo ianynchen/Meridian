@@ -137,10 +137,12 @@ async def test_open_blocking_item_refuses_and_deferred_one_does_not(
     assert await meridian_store.ratifications(doc_id) == []
     (thread,) = await meridian_store.open_threads(doc_id)
     await service.defer_item(thread.id, "Decide after the pilot.", operator())
+    await reviewed(service, doc_id)  # the review the deferral requested (DEC-0019)
     row = await service.ratify(doc_id, revision_seq=1, actor=operator())
     assert row.items_snapshot == [
         {"id": str(thread.id), "kind": "question", "severity": "blocking",
-         "state": "deferred", "block_id": thread.block_id}
+         "state": "deferred", "block_id": thread.block_id,
+         "state_reason": "Decide after the pilot.", "replies": ["Per week or per month?"]}
     ]  # fmt: skip
 
 
@@ -155,6 +157,7 @@ async def test_open_majors_refuse_like_blocking_ones_until_closed(
     [question] = [t for t in threads if t.severity == "blocking"]
     first, second = [t for t in threads if t.severity == "major"]
     await service.defer_item(question.id, "Decide after the pilot.", operator())
+    await reviewed(service, doc_id)  # the review the deferral requested (DEC-0019)
     with pytest.raises(RatificationRefused, match="2 blocking or major items open") as err:
         await service.ratify(doc_id, revision_seq=1, actor=operator())
     assert "target date" not in err.value.reason
