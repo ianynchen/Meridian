@@ -4,6 +4,7 @@ from meridian.application.assistants.prompts import (
     PRD_DRAFT_SYSTEM,
     REVISE_SYSTEM,
     prd_draft_prompt,
+    revise_prompt,
 )
 
 
@@ -23,3 +24,11 @@ def test_brief_text_with_dollars_and_braces_reaches_the_prompt_verbatim() -> Non
     assert "Plan $5 {tier}" in prompt
     assert "Costs $title a month" in prompt
     assert "Use ${x} pricing" in prompt
+
+
+def test_the_revise_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> None:
+    prompt = revise_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", "[]", "Say $note ${y}")
+    assert "<!-- mdid:b1 -->\nCost $5 {x}" in prompt
+    assert prompt.endswith("Say $note ${y}")
+    assert "an empty list `[]` means there are none" in prompt
+    assert "`reopened_reason`" in prompt and "`messages`" in prompt

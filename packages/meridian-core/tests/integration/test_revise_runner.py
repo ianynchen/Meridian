@@ -1,17 +1,19 @@
 """The revise run against the real scratch store, with the scripted fake engine (journey
 §2: the repair loop, the run records and the lock; §3: the revise row and full context)."""
 
+import json
 from typing import Any
 from uuid import UUID
 
 import pytest
+from psycopg.types.json import Jsonb
 from test_draft_runner import FakeEngine, payload
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
-from meridian.application.docmodel import load_declaration
+from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.identity import agent, engine, operator
 from meridian.domain.authoring import StoredContent
 
@@ -132,7 +134,14 @@ async def test_a_good_revise_stores_the_suggestions_and_the_item(service: Author
     (prompt,) = session.prompts
     assert NOTE in prompt
     assert f"<!-- mdid:{block} -->" in prompt
-    assert "Is zero the right target?" in prompt and "Yes, zero." in prompt
+    items_json = prompt.split("Do not raise again an item that is already settled.\n\n")[1]
+    (item,) = json.loads(items_json.split("\n\n# ")[0])
+    assert {k: item[k] for k in ("kind", "rating", "class", "state", "state_reason")} == {
+        "kind": "question", "rating": "major", "class": None, "state": "open",
+        "state_reason": None,
+    }  # fmt: skip
+    assert [m["body"] for m in item["messages"]] == ["Is zero the right target?", "Yes, zero."]
+    assert "Do not suggest these again.\n\n[]\n" in prompt
     assert session.closed
 
 
@@ -148,8 +157,11 @@ async def test_the_waiting_suggestions_reach_the_prompt(service: AuthoringServic
     await revises.wait_idle()
 
     prompt = fake.sessions[-1][3].prompts[0]
-    assert "The note asks who loses orders." in prompt
-    assert "The note asks for the cost." in prompt
+    waiting = prompt.split("Do not suggest these again.\n\n")[1].split("\n\n# ")[0]
+    assert json.loads(waiting) == [
+        {"reason": "The note asks who loses orders."},
+        {"reason": "The note asks for the cost."},
+    ]
 
 
 async def test_an_unknown_block_goes_back_and_the_second_attempt_succeeds(
@@ -181,6 +193,63 @@ async def test_an_unresolved_item_anchor_goes_back_as_a_finding(service: Authori
 
     assert (done.state, done.attempts) == ("succeeded", 2)
     assert "review-anchor-unresolved" in fake.sessions[0][3].prompts[1]
+
+
+async def test_a_failure_the_base_already_has_does_not_count(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    latest = await meridian_store.latest_revision(doc_id)
+    assert latest is not None
+    broken = StoredContent.model_validate(latest.content).model_dump(mode="json")
+    del broken["structured"]["goals"][0]["success_metric"]
+    base_findings = check_document(
+        load_declaration(), StoredContent.model_validate(broken).as_document_content()
+    )
+    assert "field-missing" in {f.code for f in base_findings}  # a save-level failure
+    async with meridian_store._tx() as conn:
+        await conn.execute(
+            meridian_store._q("UPDATE {s}.revision SET content = %s WHERE id = %s"),
+            (Jsonb(broken), latest.id),
+        )
+    fake = FakeEngine([turn(output(block, suggestions=output(block)["suggestions"][:1]))])
+    run = await service.start_run(doc_id, "revise", latest.id)
+
+    done = await runner(service, fake).run_revise(run, NOTE)
+
+    assert (done.state, done.attempts) == ("succeeded", 1)
+    assert len(await service.suggestions(doc_id)) == 1
+
+
+async def test_a_suggestion_with_no_changes_goes_back(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    empty = output(block)
+    empty["suggestions"][1]["changes"] = []
+    fake = FakeEngine([turn(empty), turn(output(block))])
+    run = await service.start_run(doc_id, "revise", None)
+
+    done = await runner(service, fake).run_revise(run, NOTE)
+
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert "change-illegal" in fake.sessions[0][3].prompts[1]
+    assert "suggestion 2: it has no changes" in fake.sessions[0][3].prompts[1]
+
+
+async def test_labels_that_do_not_resolve_go_back_as_findings(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    twice = output(block)
+    twice["suggestions"][1]["changes"] *= 2  # two inserts with the label G2
+    fake = FakeEngine([turn(twice), turn(output(block))])
+    run = await service.start_run(doc_id, "revise", None)
+
+    done = await runner(service, fake).run_revise(run, NOTE)
+
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    repair = fake.sessions[0][3].prompts[1]
+    assert "id-duplicate" in repair and "suggestion 2: " in repair
 
 
 async def test_three_failures_fail_the_run_and_store_nothing(service: AuthoringService):

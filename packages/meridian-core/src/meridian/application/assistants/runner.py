@@ -8,6 +8,7 @@ stored (`fail_run`). Either way releases the lock.
 """
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
@@ -150,17 +151,19 @@ class DraftRunner:
             assert view.latest_revision is not None
             stored = StoredContent.model_validate(view.latest_revision.content)
             waiting = [
-                f"- {s.row.reason}"
+                {"reason": s.row.reason}
                 for s in await self._service.suggestions(run.document_id)
                 if s.row.state == "waiting"
             ]
             return revise_prompt(
                 render_markdown(self._declaration, view.document.title, stored),
-                _items_text(
-                    await self._service.threads(run.document_id),
-                    await self._service.thread_messages(run.document_id),
+                _json(
+                    _items(
+                        await self._service.threads(run.document_id),
+                        await self._service.thread_messages(run.document_id),
+                    )
                 ),
-                "\n".join(waiting) or "(none)",
+                _json(waiting),
                 note,
             )
 
@@ -288,19 +291,30 @@ def _findings(exc: ChecksFailed | UnknownBlock | IllegalOp) -> list[DocFinding]:
     return [DocFinding(code=code, section=None, item=None, field=None, message=str(exc))]
 
 
-def _items_text(threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow]) -> str:
-    """Every item for the revise prompt: its id, kind, rating, class, block, state and
-    reason, the reason a reopen challenged, then each message (the first is the note)."""
-    lines = []
-    for t in threads:
-        reason = f" ({t.state_reason})" if t.state_reason else ""
-        reopened = f"; reopened, challenging: {t.reopened_reason or '-'}" if t.reopened_at else ""
-        lines.append(
-            f"- item {t.id}: {t.kind}, {t.severity or '-'}, class {t.class_ or '-'},"
-            f" on block {t.block_id}; {t.state}{reason}{reopened}"
-        )
-        lines += [f"  - {m.author}: {m.body}" for m in messages if m.thread_id == t.id]
-    return "\n".join(lines) or "(none)"
+def _items(
+    threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow]
+) -> list[dict[str, object]]:
+    """Every item as data for the revise prompt (`revise.md` explains the fields)."""
+    return [
+        {
+            "id": str(t.id),
+            "kind": t.kind,
+            "rating": t.severity,
+            "class": t.class_,
+            "block": t.block_id,
+            "state": t.state,
+            "state_reason": t.state_reason,
+            "reopened_reason": t.reopened_reason,
+            "messages": [
+                {"author": m.author, "body": m.body} for m in messages if m.thread_id == t.id
+            ],
+        }
+        for t in threads
+    ]
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2)
 
 
 def _log_outcome(run: RunRow) -> None:
