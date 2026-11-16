@@ -14,6 +14,7 @@ import pytest
 from meridian.application.docmodel import check_document, load_declaration, revise_schema
 from meridian.domain.authoring import (
     DeleteBlock,
+    IllegalOp,
     InsertAfter,
     ReplaceBlock,
     UnknownBlock,
@@ -158,11 +159,30 @@ def test_a_replaced_item_keeps_its_id_and_its_label_resolves_to_it() -> None:
     assert revised.structured["goals"][0]["id"] == "GOAL-SRCH-001"
 
 
-def test_a_delete_maps_to_delete_block() -> None:
-    ops = to_change_ops(
-        V, "prd", [change("goals", "delete", block_id=GOAL_2, item=goal("x", "x"))], BASE
-    )
-    assert ops == (DeleteBlock(block_id=GOAL_2),)
+def test_a_delete_carries_no_payload() -> None:
+    deletes = [
+        change("goals", "delete", block_id=GOAL_2, item=None),
+        change("business-problem", "delete", block_id=PROBLEM, markdown=None),
+    ]
+    output = {"suggestions": [{"reason": "Less", "changes": deletes}], "review_items": []}
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.Draft202012Validator(revise_schema(V, "prd")).validate(output)
+    ops = to_change_ops(V, "prd", deletes, BASE)
+    assert ops == (DeleteBlock(block_id=GOAL_2), DeleteBlock(block_id=PROBLEM))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        change("goals", "replace", block_id=GOAL_1, item=None),
+        change("goals", "insert", item=None),
+        change("business-problem", "replace", block_id=PROBLEM, markdown=None),
+        change("business-problem", "insert", markdown=None),
+    ],
+)
+def test_a_replace_or_insert_without_a_payload_is_refused(bad: dict[str, object]) -> None:
+    with pytest.raises(IllegalOp):
+        to_change_ops(V, "prd", [bad], BASE)
 
 
 @pytest.mark.parametrize(

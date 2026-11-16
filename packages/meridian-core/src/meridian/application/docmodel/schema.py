@@ -62,10 +62,11 @@ def revise_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
                 "action": {"enum": ["replace", "delete", "insert"]},
                 "block_id": dict(_OPTIONAL_STRING),
                 "after": dict(_OPTIONAL_STRING),
+                # The payload is null on a delete; a replace or insert without one is refused.
                 **(
-                    {"markdown": dict(_STRING)}
+                    {"markdown": dict(_OPTIONAL_STRING)}
                     if section.part == "narrative"
-                    else {"item": _item_schema(declaration, section)}
+                    else {"item": {"anyOf": [_item_schema(declaration, section), {"type": "null"}]}}
                 ),
             }
         )
