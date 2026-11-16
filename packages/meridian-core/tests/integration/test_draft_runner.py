@@ -186,7 +186,7 @@ async def test_three_failures_fail_the_run_and_store_nothing(service: AuthoringS
     assert done.state == "failed"
     assert done.attempts == 3
     assert done.reason is not None
-    assert done.reason.startswith("The draft failed the checks 3 times: ")
+    assert done.reason.startswith("The draft failed after 3 attempts. Last problem: ")
     assert (await service.document_view(doc_id)).live_proposal is None
     ((_, _, _, session),) = engine.sessions
     assert len(session.prompts) == 3
@@ -241,6 +241,7 @@ async def test_a_run_failed_at_restart_stores_nothing_and_keeps_its_reason(
     assert done.state == "failed"
     assert done.reason == "Meridian restarted"
     assert [r.levelno for r in caplog.records] == [logging.WARNING]
+    assert str(run.id) in caplog.records[0].getMessage()
     assert (await service.document_view(doc_id)).live_proposal is None
 
 
@@ -300,3 +301,19 @@ async def test_wait_idle_returns_when_a_finished_task_has_not_yet_left_the_set(
     await drafts.wait_idle()
 
     assert not drafts._tasks
+
+
+async def test_the_end_of_a_run_is_logged_with_its_ids_in_the_message(
+    service: AuthoringService, caplog: pytest.LogCaptureFixture
+):
+    doc_id = await new_prd(service)
+    run = await service.start_run(doc_id, "draft", None)
+
+    with caplog.at_level(logging.INFO, logger="meridian.application.assistants.runner"):
+        await runner(service, FakeEngine([good()])).run_prd_draft(run)
+
+    (record,) = caplog.records
+    message = record.getMessage()
+    assert str(run.id) in message
+    assert str(doc_id) in message
+    assert "state=succeeded" in message

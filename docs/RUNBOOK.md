@@ -388,6 +388,9 @@ pnpm --filter meridian-web dev
 At start, `meridian serve` applies the migrations and marks every run left `running`
 as `failed` ("Meridian restarted"); it logs how many.
 
+Run only one `meridian serve` at a time. A second start marks the first server's
+running drafts failed ("Meridian restarted") before it finds the port taken.
+
 Tests never use this database (DEC-0015). They use a database whose name ends in
 `_test`: the fixtures refuse any other name. `bash scripts/check.sh python` starts a
 throwaway Postgres in Docker (`meridian-check-pg`) when `MERIDIAN_TEST_DSN` is unset and

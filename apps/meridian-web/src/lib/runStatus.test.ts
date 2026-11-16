@@ -20,10 +20,8 @@ describe("runStatusText", () => {
     expect(runStatusText(null)).toBe("");
   });
 
-  it("says which attempt of 3 the agent is on while running", () => {
-    expect(runStatusText(run("running", { attempts: 2 }))).toBe(
-      "The agent is drafting… (attempt 2 of 3)",
-    );
+  it("says the agent is drafting while running, with no attempt count", () => {
+    expect(runStatusText(run("running"))).toBe("The agent is drafting…");
   });
 
   it("gives the reason when the run failed", () => {

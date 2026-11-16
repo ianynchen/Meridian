@@ -20,16 +20,24 @@ export default function DocumentPage() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const { data, error: apiError } = await getDocument(id);
-      if (data) setDetail(data);
-      else setError(errorDetail(apiError));
-    } catch (e) {
-      setError(String(e));
-    }
-  }, [id]);
+  // A poll that succeeds clears the error; an action reloads with
+  // `clearError` false so its own error stays until the next action or poll.
+  const load = useCallback(
+    async (clearError = true) => {
+      try {
+        const { data, error: apiError } = await getDocument(id);
+        if (data) {
+          setDetail(data);
+          if (clearError) setError("");
+        } else setError(errorDetail(apiError));
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [id],
+  );
 
   const running = detail?.run?.state === "running";
 
@@ -47,6 +55,8 @@ export default function DocumentPage() {
     call: () => Promise<{ error?: unknown }>,
     after?: () => void,
   ) {
+    if (busy) return;
+    setBusy(true);
     setError("");
     try {
       const result = await call();
@@ -55,7 +65,8 @@ export default function DocumentPage() {
     } catch (e) {
       setError(String(e));
     }
-    await load();
+    await load(false);
+    setBusy(false);
   }
 
   if (!detail)
@@ -63,8 +74,7 @@ export default function DocumentPage() {
 
   const api = createApi();
   const status = runStatusText(detail.run);
-  const canRetry =
-    detail.run?.state === "failed" && !detail.revision && !detail.suggestion;
+  const canDraft = !running && !detail.revision && !detail.suggestion;
 
   return (
     <main>
@@ -87,7 +97,7 @@ export default function DocumentPage() {
           <pre>{detail.suggestion.markdown}</pre>
           <button
             type="button"
-            disabled={running}
+            disabled={running || busy}
             onClick={() =>
               detail.suggestion &&
               void act(() =>
@@ -114,7 +124,7 @@ export default function DocumentPage() {
           </p>
           <button
             type="button"
-            disabled={running || reason.trim() === ""}
+            disabled={running || busy || reason.trim() === ""}
             onClick={() =>
               void act(
                 () =>
@@ -145,10 +155,10 @@ export default function DocumentPage() {
         </section>
       )}
 
-      {canRetry && (
+      {canDraft && (
         <button
           type="button"
-          disabled={running}
+          disabled={busy}
           onClick={() =>
             void act(() =>
               api.POST("/documents/{document_id}/draft", {
@@ -157,7 +167,7 @@ export default function DocumentPage() {
             )
           }
         >
-          Retry
+          {detail.run?.state === "failed" ? "Retry" : "Draft again"}
         </button>
       )}
     </main>

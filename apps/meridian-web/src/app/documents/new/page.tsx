@@ -44,8 +44,8 @@ export default function NewDocumentPage() {
         </p>
         <p>
           <label>
-            Prefix (2–8 capital letters){" "}
-            <input name="prefix" required pattern="[A-Z]{2,8}" />
+            Prefix (2–8 capitals or digits, first a capital){" "}
+            <input name="prefix" required pattern="[A-Z][A-Z0-9]{1,7}" />
           </label>
         </p>
         <p>

@@ -30,5 +30,6 @@ async def test_an_isolated_turn_cannot_read_a_file(tmp_path: Path, engine: Trade
         finally:
             await session.close()
 
+        assert turn.ok, turn.reason
         assert token not in str(turn.structured_output)
         assert token not in (turn.reason or "")

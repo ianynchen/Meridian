@@ -103,8 +103,9 @@ class DraftRunner:
                             usage=usage,
                         )
                     except ChecksFailed as exc:
-                        reason = f"The draft failed the checks {MAX_ATTEMPTS} times: " + "; ".join(
-                            f.message for f in exc.findings[:3]
+                        reason = (
+                            f"The draft failed after {MAX_ATTEMPTS} attempts. Last problem: "
+                            + ("; ".join(f.message for f in exc.findings[:3]))
                         )
                         prompt = repair_prompt(exc.findings)
                         continue
@@ -137,15 +138,16 @@ class DraftRunner:
         """Record the failure. `error` is the unexpected exception, if any; it is logged
         only when this run was still running, because a run that already ended elsewhere
         (failed at restart) makes `submit_draft` raise as expected."""
-        ids = {"document_id": str(run.document_id), "run_id": str(run.id)}
         try:
             done = await self._service.fail_run(run.id, reason, attempts, usage)
         except ValueError:
             # Already ended elsewhere (failed at restart): that record stands.
-            logger.warning("draft run already ended", extra=ids)
+            logger.warning("draft run %s of document %s already ended", run.id, run.document_id)
             return await self._service.get_run(run.id)
         if error is not None:
-            logger.error("draft run error", exc_info=error, extra=ids)
+            logger.error(
+                "draft run %s of document %s error", run.id, run.document_id, exc_info=error
+            )
         _log_outcome(done)
         return done
 
@@ -161,15 +163,13 @@ def _add_usage(total: dict[str, object], usage: dict[str, object]) -> None:
 
 def _log_outcome(run: RunRow) -> None:
     logger.info(
-        "draft run ended",
-        extra={
-            "document_id": str(run.document_id),
-            "run_id": str(run.id),
-            "state": run.state,
-            "attempts": run.attempts,
-            "usage": run.usage,
-            "reason": run.reason,
-        },
+        "draft run %s of document %s ended: state=%s attempts=%s usage=%s reason=%s",
+        run.id,
+        run.document_id,
+        run.state,
+        run.attempts,
+        run.usage,
+        run.reason,
     )
 
 
