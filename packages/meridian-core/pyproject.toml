@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 embeddings = ["sentence-transformers==6.2.0"]
+agents = ["tradewind"]
 
 [tool.hatch.build.targets.wheel]
 # `meridian` is a PEP 420 namespace package: this distribution contributes
@@ -40,6 +41,12 @@ explicit_package_bases = true
 # binnacle-core: a narrowly scoped override for one untyped dependency, not a
 # relaxation of strict mode).
 module = "yoyo.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# tradewind (the `agents` extra) ships no py.typed marker (narrow override for
+# one untyped dependency, not a relaxation of strict mode).
+module = "tradewind.*"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
