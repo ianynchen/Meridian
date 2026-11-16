@@ -124,7 +124,8 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   ratification covers the latest revision and, for a child, pins the parent's
   latest ratification — computed by a view, never stored. It cannot disagree
   with reality, and a parent's re-ratification makes children stale by
-  definition, atomically, with no cross-document flip transaction. Plus
+  definition, atomically, with no cross-document flip transaction. (Amended
+  by DEC-0016, 2026-11-16: a parent's **save** makes children draft — §6.) Plus
   `brief_problem text`, `brief_proposal text`
   (DEC-0011's two boxes, stored with the document; `CHECK (doc_type <> 'prd'
   OR (brief_problem IS NOT NULL AND brief_proposal IS NOT NULL))` — an FRD is
@@ -134,7 +135,9 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   `created_from`, so a new brief-created type is a declaration change, not a
   DDL change; `create_document` is PRD-only until piece 6) and
   `created_by text NOT NULL`. `feature_node` is created now,
-  empty until piece 6, so the FK exists from the start. *(Brief nullability
+  empty until piece 6, so the FK exists from the start. (DEC-0021,
+  2026-11-16: features are items in the PRD's one FRD; migration 0003
+  removes `feature_node` and `feature_node_id`.) *(Brief nullability
   is my call.)*
 - `revision`: `id, document_id, seq (UNIQUE per document), content jsonb,
   content_hash (over the canonical normalized content — FR-1.8 as restated),
@@ -412,10 +415,18 @@ ratification").
 
 **Children pin their parent's ratification.** A child document's ratification
 records `parent_ratification_id` (an FRD pins the PRD ratification it claims
-goals from; a TDD (technical design document) its FRD's). When a parent re-ratifies, every child
-ratified against the older one **flips to `draft`**, with the agent raising
+goals from; a TDD (technical design document) its FRD's). ~~When a parent re-ratifies, every child
+ratified against the older one **flips to `draft`**~~ **Amended by
+[DEC-0016](../decisions/DEC-0016-a-parent-save-makes-its-children-draft.md)
+(2026-11-16): when a parent saves a new revision**, every child becomes
+`draft` at once: a child is ratified only while its ratification covers its
+own latest revision, pins the parent's latest ratification, *and* that
+parent ratification covers the parent's latest revision. At the parent's
+next ratification, each child gets the program checks and a
+`parent_changed` review request, and the agent raises
 review items on the affected blocks from the parent's diff — loud, never
-silent (the FR-1.14f pattern) — and must re-ratify against the new parent.
+silent (the FR-1.14f pattern) — and the child must re-ratify against the new parent
+([prd-frd-journey.md](prd-frd-journey.md) §7).
 Downstream gates keep their one rule, "is it ratified", so staleness blocks
 everything automatically. Deliberately blunt; revisit trigger: re-ratifying
 an unaffected child starts to grate at scale. The column lands now; the
@@ -426,7 +437,8 @@ The gate counts `open` items only: `deferred` is out by its recorded reason.
 **No ratification while a review is pending** (owner ruling, 2026-11-15).
 The agent's review is a step the gate waits for, recorded in
 `review_request`: `id uuid PRIMARY KEY`, `document_id`, `revision_id` (the
-revision to review), `reason CHECK (reason IN ('save','rejection'))`,
+revision to review), `reason CHECK (reason IN ('save','rejection'))` (migration
+0003 adds `deferral` and `parent_changed`: DEC-0019, DEC-0016),
 `thread_id uuid NULL` (set exactly when the reason is `rejection`),
 `requested_at` (default `clock_timestamp()`: the time the row is
 written, not the transaction's start), and `completed_at`/`completed_by` —

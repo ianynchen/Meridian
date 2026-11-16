@@ -109,6 +109,7 @@ graph TB
         planning["Work orders · coverage lints"]
         outbox["Outbox writer"]
         identity["Identity → the one Actor factory"]
+        assistants["Assistants (Tradewind, called directly)"]
     end
     subgraph domain["meridian-domain (pure)"]
         model["Documents · blocks · structured parts · delta · findings"]
@@ -116,7 +117,6 @@ graph TB
     end
     subgraph adapters["adapters"]
         store["Postgres store (meridian schema)"]
-        llm["Tradewind adapter"]
         trackers["IssueTracker port<br/>GitHub adapter · MCP adapter"]
         sxt["Sextant adapter"]
     end
@@ -127,7 +127,7 @@ graph TB
     shell --> rest
     rest --> gates & authoring & planning
     mcp --> app
-    gates --> lints & llm & store
+    gates --> lints & assistants & store
     gates --> bn
     authoring --> store
     planning --> trackers & store
@@ -180,7 +180,6 @@ CREATE TABLE document (
     stream      text NOT NULL CHECK (stream IN ('requirements','design')),
     parent_id   uuid REFERENCES document(id),   -- FR-1.2, type-constrained in the engine
     prefix      text NOT NULL,                  -- the PREFIX in REQ-[PREFIX]-NNN
-    feature_node_id uuid,                       -- FK to feature_node, added after it exists
     title       text NOT NULL,
     brief_problem  text,                        -- the operator's brief (PRD only)
     brief_proposal text,
@@ -189,25 +188,12 @@ CREATE TABLE document (
     updated_at  timestamptz NOT NULL DEFAULT now(),
     CHECK (doc_type <> 'prd' OR (brief_problem IS NOT NULL AND brief_proposal IS NOT NULL))
 );
--- plus: CHECK (doc_type <> 'frd' OR feature_node_id IS NOT NULL)   (FR-1.14)
-
--- FR-1.14: an FRD cannot exist without a human-confirmed feature node. Flat by
--- construction (DEC-0007): a node has no parent node column. Unchanged by the
--- storage piece; extraction (piece 6) fills it.
-CREATE TABLE feature_node (
-    id            uuid PRIMARY KEY,
-    prd_id        uuid NOT NULL REFERENCES document(id),
-    name          text NOT NULL,
-    ordinal       int  NOT NULL,
-    state         text NOT NULL CHECK (state IN ('proposed','accepted','rejected')),
-    proposed_by   text NOT NULL,
-    confirmed_by  text,                     -- 'human:…'; NULL while proposed
-    confirmed_at  timestamptz,
-    derived_from  jsonb NOT NULL,           -- FR-1.14c
-    origin        text NOT NULL CHECK (origin IN ('extracted','split','merged','manual')),
-    predecessor   uuid[] NOT NULL DEFAULT '{}',
-    CHECK (state <> 'accepted' OR confirmed_by IS NOT NULL)
-);
+-- plus (migration 0003, DEC-0021): at most one FRD for each PRD —
+--   CREATE UNIQUE INDEX ... ON document (parent_id) WHERE doc_type = 'frd'
+-- and an FRD has a parent: CHECK (doc_type <> 'frd' OR parent_id IS NOT NULL).
+-- Features are items inside the FRD (FEAT-[PREFIX]-NN), not rows: the
+-- feature_node table and document.feature_node_id of migration 0001 are
+-- removed by 0003 (DEC-0021; no FRD existed).
 
 -- Append-only. The content is structured (blocks with authored markdown plus frozen
 -- normalized text); there is NO markdown column: markdown is rendered from `content`.
@@ -272,20 +258,39 @@ CREATE TABLE thread_message (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- FR-1.6: a review the agent owes (every save; a blocking or major rejection).
+-- FR-1.6: a review the agent owes (every save; a blocking or major rejection or
+-- deferral; a parent's ratification; the operator's request — DEC-0019, DEC-0016).
 -- Ratification waits while any is incomplete; only the engine records completion.
 CREATE TABLE review_request (
     id           uuid PRIMARY KEY,
     document_id  uuid NOT NULL REFERENCES document(id),
     revision_id  uuid NOT NULL REFERENCES revision(id),  -- the revision to review
-    reason       text NOT NULL CHECK (reason IN ('save','rejection')),
-    thread_id    uuid REFERENCES thread(id),             -- the rejected item
+    reason       text NOT NULL CHECK (reason IN
+        ('save','rejection','deferral','parent_changed','requested')),
+    thread_id    uuid REFERENCES thread(id),             -- the rejected or deferred item
     requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     completed_at timestamptz,
     completed_by text CHECK (completed_by LIKE 'engine:_%'),
     CHECK ((completed_at IS NULL) = (completed_by IS NULL)),
-    CHECK ((reason = 'rejection') = (thread_id IS NOT NULL))
+    CHECK ((reason IN ('rejection','deferral')) = (thread_id IS NOT NULL))
 );
+
+-- One agent run (prd-frd-journey.md §2). The partial unique index is the lock:
+-- one running run per document; every write act refuses while it exists.
+CREATE TABLE agent_run (
+    id                 uuid PRIMARY KEY,
+    document_id        uuid NOT NULL REFERENCES document(id),
+    verb               text NOT NULL CHECK (verb IN ('draft','revise','review','extract','detail')),
+    base_revision_id   uuid REFERENCES revision(id),
+    parent_revision_id uuid REFERENCES revision(id),
+    state              text NOT NULL CHECK (state IN ('running','succeeded','failed')),
+    reason             text,
+    attempts           int  NOT NULL DEFAULT 0,
+    usage              jsonb,
+    started_at         timestamptz NOT NULL DEFAULT now(),
+    ended_at           timestamptz
+);
+-- CREATE UNIQUE INDEX agent_run_lock ON agent_run (document_id) WHERE state = 'running'
 
 -- FR-1.7/1.8: an event log, not a single row. Each ratification pins the hash of
 -- exactly what was approved and, for a child document, the parent ratification it
@@ -371,24 +376,23 @@ from, and later Binnacle's node store for cross-project collision. Extraction ne
 raw code or file paths; its view of the system is Sextant's model, because the
 input's altitude determines the output's (FR-1.14e).
 
-The agent proposes `feature_node` rows in state `proposed` through Tradewind,
-each carrying `derived_from` — the block ids and spans of the **ratified**
-revision that justify it (FR-1.14f; extracting from a draft would anchor
-durable ids to moving text). The operator
-accepts, rejects, splits, merges or renames; every structural act is recorded
-with `origin` and `predecessor`, so a split names which child keeps the
-original id and a merge names the survivor (FR-1.14b). Accepting a node
-instantiates its FRD, pre-populated with that provenance.
+**One FRD for each PRD (DEC-0021).** Extraction creates the PRD's FRD and
+suggests its features as items (`FEAT-[PREFIX]-NN`) through Tradewind, each
+carrying `derived_from` — the blocks of the **ratified** revision that
+justify it (FR-1.14f; extracting from a draft would anchor durable ids to
+moving text) — and the PRD goals it claims. The operator accepts or rejects
+each suggestion (DEC-0020), adds features, and splits, merges or renames
+them as changes inside the FRD; block identity keeps one id across a split
+and names the survivor of a merge (FR-1.14b). Each feature's requirements and
+acceptance criteria come after, from the agent's "detail" run.
 
-A later PRD amendment raises advisory review items on the affected nodes
-rather than invalidating their provenance — FR-5.3's stale-fact pattern one
-layer up.
+A later PRD amendment raises advisory review items on the affected features
+(the `parent_changed` review) rather than invalidating their provenance —
+FR-5.3's stale-fact pattern one layer up.
 
-The decomposition lint runs here, not later: every PRD requirement must be
-claimed by at least one accepted node (FR-1.14c), and an unclaimed requirement
-fails extraction as a decomposition gap. There is no path that creates an FRD
-without a node — `document.feature_node_id` is required for `doc_type='frd'` —
-so a mixed FRD is impossible rather than detectable.
+The decomposition lint: every PRD goal must be claimed by at least one
+feature (FR-1.14c); extraction's output must satisfy it, and Ratify refuses
+an FRD with a gap. Details: [prd-frd-journey.md](components/prd-frd-journey.md) §6.
 
 ### 5.3 TDD gate (FR-2.3)
 
