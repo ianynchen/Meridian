@@ -45,8 +45,9 @@ Ratings:
 - note: no effect
 A hunch whose weight is HEAVY is always halt.
 
-Mark everything you wrote without a basis in the operator's input as a review \
-item: its kind, its rating, the section and item it is about, and a short note.
+Raise a review item for each choice you made that the operator's input does not \
+support and that the operator should decide: its kind, its rating, the section and item it \
+is about, and a short note.
 """
 
 
