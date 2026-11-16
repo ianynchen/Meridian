@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from meridian.application.authoring.render import render_markdown
 from meridian.application.docmodel import check_document, load_declaration
+from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
 from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
@@ -145,6 +146,15 @@ class RatificationRefused(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+@dataclass(frozen=True)
+class GateStatus:
+    """Whether the latest revision can be ratified, and if not, why (journey §2)."""
+
+    can_ratify: bool
+    reasons: tuple[str, ...]
+    revision_seq: int | None
 
 
 @dataclass(frozen=True)
@@ -366,8 +376,8 @@ class AuthoringService:
                 if latest is not None
                 else None
             )
-        findings = _door_findings(final, rules) + check_document(
-            self._declaration, final.as_document_content()
+        findings = _door_findings(final, rules) + _save_findings(
+            check_document(self._declaration, final.as_document_content())
         )
         if findings:
             raise ChecksFailed(findings)
@@ -393,6 +403,45 @@ class AuthoringService:
             reanchors,
         )
 
+    async def gate(self, document_id: UUID) -> GateStatus:
+        """Read-only: why the latest revision cannot be ratified yet, in the order `ratify`
+        checks. `ratify` refuses with the first reason. Raises `DocumentNotFound`."""
+        await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        decl = load_declaration(latest.declaration_version) if latest is not None else None
+        status, _ = await self._gate(document_id, latest, decl)
+        return status
+
+    async def _gate(
+        self, document_id: UUID, latest: RevisionRow | None, decl: Declaration | None
+    ) -> tuple[GateStatus, list[ThreadRow]]:
+        """The gate and the one thread read it was judged on (the store re-checks that read)."""
+        reasons: list[str] = []
+        threads: list[ThreadRow] = []
+        if latest is None:
+            reasons.append("No saved revision yet")
+        if await self._store.live_proposal(document_id) is not None:
+            reasons.append("A suggestion is waiting")
+        if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
+            reasons.append("Review needed")
+        if latest is not None and decl is not None:
+            # `decl` is the rules the revision was written under (piece 2 §3). Which ratings gate is the declaration's fact. "acknowledge" gates like "refuse":
+            # the acknowledgement was removed by owner ruling (2026-11-15).
+            gates = [r.id for r in decl.ratings if r.ratification != "none"]
+            threads = await self._store.threads(document_id)
+            n = sum(t.state == "open" and t.severity in gates for t in threads)
+            if n:
+                reasons.append(f"{n} blocking or major item{'s' if n > 1 else ''} open")
+            stored = StoredContent.model_validate(latest.content)
+            titles = {s.id: s.title for s in decl.document_type(stored.document_type).sections}
+            reasons += [
+                f"{titles.get(f.section or '', f.section)}: {f.message}"
+                for f in check_document(decl, stored.as_document_content())
+                if f.code in COMPLETENESS_CODES
+            ]
+        status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
+        return status, threads
+
     async def ratify(
         self,
         document_id: UUID,
@@ -407,7 +456,8 @@ class AuthoringService:
         incomplete review request (a review is in progress); no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
         blocking and major, which leave the gate only by being closed (deferred included);
-        advisory items have no effect (FR-1.6); the stored hash. The row snapshots every
+        advisory items have no effect (FR-1.6); no required section empty and no target
+        uncovered (`gate` reads these, as `ratify` does); the stored hash. The row snapshots every
         thread (open and closed) and attests the stored hash by recomputing it. The outbox
         payload is written in the same transaction by the store, which re-checks the
         proposal, the revision, the review requests and the snapshot (the one read the
@@ -419,36 +469,16 @@ class AuthoringService:
         """
         _require_human(actor, "ratify")
         doc = await self._document(document_id)
-        if await self._store.live_proposal(document_id) is not None:
-            raise RatificationRefused("a proposal is live; save or reject it first")
         latest = await self._store.latest_revision(document_id)
-        if latest is None or latest.seq != revision_seq:
+        if latest is not None and latest.seq != revision_seq:
             raise RatificationRefused(
-                f"revision {revision_seq} is stale; the latest is "
-                f"{latest.seq if latest is not None else 'absent'}"
+                f"revision {revision_seq} is stale; the latest is {latest.seq}"
             )
-        if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
-            raise RatificationRefused(
-                "a review is in progress; ratify once the agent's review completes"
-            )
-        # A stored revision is always read with the rules it was written under (piece 2 §3):
-        # the gate, the attestation and the payload use the revision's declaration.
-        decl = load_declaration(latest.declaration_version)
-        # Which ratings gate is the declaration's fact, not this method's. "acknowledge"
-        # (v1's `major`) gates like "refuse": the acknowledgement was removed by owner
-        # ruling (2026-11-15), so nothing could ever satisfy it.
-        gates = [r.id for r in decl.ratings if r.ratification != "none"]
-        # One read feeds the gate and the snapshot; the store verifies it in its transaction.
-        threads = await self._store.threads(document_id)
-        open_items = [t for t in threads if t.state == "open"]
-        gating = [t for t in open_items if t.severity in gates]
-        if gating:
-            counts = " and ".join(
-                f"{n} {severity} item{'s' if n > 1 else ''}"
-                for severity in gates
-                if (n := sum(t.severity == severity for t in gating))
-            )
-            raise RatificationRefused(f"{counts} open: {_describe(gating)}")
+        decl = load_declaration(latest.declaration_version) if latest is not None else None
+        status, threads = await self._gate(document_id, latest, decl)
+        if not status.can_ratify:
+            raise RatificationRefused(status.reasons[0])
+        assert latest is not None and decl is not None  # no reasons means a revision exists
         rules = decl.normalization
         stored = StoredContent.model_validate(latest.content)
         digest = content_hash(stored, rules)
@@ -704,7 +734,9 @@ class AuthoringService:
         view = content.as_document_content().model_copy(
             update={"review_items": tuple(review_items)}
         )
-        findings = _note_findings(review_items) + check_document(self._declaration, view)
+        findings = _note_findings(review_items) + [
+            f for f in check_document(self._declaration, view) if f.code in ITEM_CODES
+        ]
         if findings:
             raise ChecksFailed(findings)
         threads, messages = [], []
@@ -829,7 +861,7 @@ class AuthoringService:
         findings = (
             _door_findings(content, self._declaration.normalization)
             + _note_findings(items)
-            + check_document(self._declaration, view)
+            + _save_findings(check_document(self._declaration, view))
         )
         if findings:
             raise ChecksFailed(findings)
@@ -918,8 +950,9 @@ def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
     return ThreadReanchor(thread.id, block_id, note)
 
 
-def _describe(threads: Sequence[ThreadRow]) -> str:
-    return ", ".join(f"{t.kind} on block {t.block_id} ({t.id})" for t in threads)
+def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:
+    """What refuses a save: everything but completeness, which only the gate reads."""
+    return [f for f in findings if f.code not in COMPLETENESS_CODES]
 
 
 def _require_plain(text: str, what: str) -> None:

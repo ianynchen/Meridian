@@ -187,7 +187,12 @@ async def test_a_failed_draft_stores_nothing(
 ):
     doc_id = await new_prd(service)
     run = await service.start_run(doc_id, "draft", None)
-    bad = payload(structured={"personas": [{"name": "Clerk", "description": "x"}]})
+    bad = payload(
+        structured={
+            "personas": [{"name": "Clerk", "description": "Packs orders."}],
+            "goals": [{"label": "G1", "outcome": "a", "success_metric": "b"}] * 2,
+        }
+    )
     with pytest.raises(ChecksFailed):
         await service.submit_draft(doc_id, bad, AGENT, run_id=run.id)
     assert (await service.get_run(run.id)).state == "running"

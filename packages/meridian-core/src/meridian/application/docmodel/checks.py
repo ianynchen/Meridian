@@ -27,6 +27,13 @@ from meridian.domain.docmodel import (
 
 _MENTION = re.compile(r"#[a-z0-9][a-z0-9-]*")
 
+#: Findings read at the ratification gate, not at a save (journey §2: a draft may be incomplete).
+COMPLETENESS_CODES: frozenset[str] = frozenset({"section-missing", "ref-uncovered"})
+#: The only findings a review item raise cares about; the content was checked when it was saved.
+ITEM_CODES: frozenset[str] = frozenset(
+    {"review-kind-unknown", "review-rating-unknown", "review-anchor-unresolved", "rating-forced"}
+)
+
 
 def check_document(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
     """Every finding the declaration implies for this one document, in order.
