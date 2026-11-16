@@ -18,8 +18,9 @@ Each item has:
 - `reopened_at`: when a review reopened the item, or null.
 - `reopened_reason`: when a review reopened the item, the owner's reason it challenged;
   null otherwise.
-- `block_changed`: true when the item's block changed since the item was settled;
-  false for an open item, or when it is not known.
+- `block_changed`: true when its block, or its whole section for an item on a section
+  heading, changed since the item was settled; false for an open item, or when it is
+  not known.
 - `messages`: the item's messages in order, each with its `author` and `body`. The
   first message is the item's note; the others are replies.
 

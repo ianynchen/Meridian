@@ -956,7 +956,7 @@ class AuthoringService:
 
     async def changed_blocks(self, document_id: UUID) -> set[UUID]:
         """The settled items whose block changed since they were decided: the block's
-        normalized content in the latest revision differs from (or is gone since) that in
+        (for an item on a section heading, its whole section's) normalized content in the latest revision differs from (or is gone since) that in
         `decided_on_revision`, each revision read under its own declaration. An open item,
         or one with no deciding revision or no such block in it, is never in the set.
         Raises `DocumentNotFound`."""
@@ -1431,13 +1431,23 @@ def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:
 
 def _block_contents(revision: RevisionRow) -> dict[str, object]:
     """block id -> its normalized content (a narrative block's text, an item's fields)
-    under the revision's own declaration."""
+    under the revision's own declaration. A section header's content is its whole
+    section's (the blocks' texts, the items' fields, without block ids): an item on a
+    section heading is about the section."""
     rules = load_declaration(revision.declaration_version).normalization
     form = canonical_form(StoredContent.model_validate(revision.content), rules)
     found: dict[str, object] = {
         b["block_id"]: b["text"] for blocks in form["narrative"].values() for b in blocks
     }
     found |= {i["block_id"]: i for items in form["structured"].values() for i in items}
+    for section, header in form["section_headers"].items():
+        found[header] = (
+            [b["text"] for b in form["narrative"].get(section, ())],
+            [
+                {k: v for k, v in i.items() if k != "block_id"}
+                for i in form["structured"].get(section, ())
+            ],
+        )
     return found
 
 

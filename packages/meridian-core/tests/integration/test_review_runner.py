@@ -249,6 +249,11 @@ async def test_block_changed_says_whether_a_settled_items_block_changed_since(
                        item="GOAL-ACME-001", note="Zero is reachable."),
             ReviewItem(kind="assumption", rating="advisory", section="personas", item="#1",
                        note="Clerks pack."),
+            # On section headings: the item is about the whole section.
+            ReviewItem(kind="assumption", rating="major", section="business-problem",
+                       note="Orders are lost in transit."),
+            ReviewItem(kind="assumption", rating="major", section="product-description",
+                       note="It is a web page."),
         ],
         agent(),
     )  # fmt: skip
@@ -256,11 +261,18 @@ async def test_block_changed_says_whether_a_settled_items_block_changed_since(
         await service.reject_item(thread.id, "Fine as it is.", operator())
     latest = (await service.document_view(doc_id)).latest_revision
     assert latest is not None
-    goal = StoredContent.model_validate(latest.content).structured["goals"][0]
+    stored = StoredContent.model_validate(latest.content)
+    goal = stored.structured["goals"][0]
+    paragraph = stored.narrative["business-problem"][0].block_id
+    assert {raised[2].block_id, raised[3].block_id} == {
+        stored.section_headers["business-problem"],
+        stored.section_headers["product-description"],
+    }
     await service.save(
         doc_id, base_seq=latest.seq, proposal_id=None, actor=operator(),
         edits=[BlockEdit(block_id=str(goal["block_id"]),
-                         fields={"outcome": "No lost orders", "success_metric": "1 per week"})],
+                         fields={"outcome": "No lost orders", "success_metric": "1 per week"}),
+               BlockEdit(block_id=str(paragraph), markdown="Orders get lost in transit.")],
     )  # fmt: skip
     fake = FakeEngine([turn(review())])
     reviews = runner(service, fake)
@@ -273,6 +285,8 @@ async def test_block_changed_says_whether_a_settled_items_block_changed_since(
     changed = {i["id"]: i["block_changed"] for i in items.values()}
     assert changed[str(raised[0].id)] is True  # its goal was edited after the rejection
     assert changed[str(raised[1].id)] is False  # its persona is as it was
+    assert changed[str(raised[2].id)] is True  # a paragraph of its section was edited
+    assert changed[str(raised[3].id)] is False  # its section is as it was
     # The question closed with the edit, so it was decided on the latest revision.
     assert [i["block_changed"] for i in items.values() if i["kind"] == "question"] == [False]
 
