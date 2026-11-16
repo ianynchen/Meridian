@@ -364,8 +364,8 @@ createdb meridian
 psql meridian -c 'CREATE EXTENSION vector'
 ```
 
-Then set the database in `meridian.toml` (fields: Task 7 of the journey slice 1 plan),
-start the API and the web app:
+Then set the database in the configuration file `meridian.toml` (its fields are
+documented when `meridian serve` lands), and start the API and the web app:
 
 ```bash
 meridian serve

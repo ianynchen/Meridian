@@ -32,7 +32,15 @@ ensure_test_db() {
   trap 'docker stop meridian-check-pg > /dev/null 2>&1 || true' EXIT
   local port
   port="$(docker port meridian-check-pg 5432/tcp | head -n 1 | sed 's/.*://')"
-  until docker exec meridian-check-pg pg_isready -U postgres -d meridian_test > /dev/null 2>&1; do
+  # Probe over TCP: the image's temporary init server listens on the unix socket only.
+  local tries=0
+  until docker exec meridian-check-pg pg_isready -h 127.0.0.1 -U postgres -d meridian_test > /dev/null 2>&1; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 60 ]; then
+      echo "meridian-check-pg did not become ready in 60 s" >&2
+      docker logs meridian-check-pg >&2 || true
+      exit 1
+    fi
     sleep 1
   done
   docker exec meridian-check-pg psql -U postgres -d meridian_test \
