@@ -1,32 +1,46 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { getHealth } from "@/lib/generated/client";
+import type { components } from "@/lib/generated/api";
+import { createApi, errorDetail } from "@/lib/generated/client";
+
+type Summary = components["schemas"]["DocumentSummary"];
 
 /**
- * The scaffold's one page: it asks `meridian-api` whether it is up and
- * shows the answer.
- *
- * A client component on purpose, against the framework's grain. DEC-0009 names
- * this tension explicitly: server components fetching data directly are the
- * idiomatic pattern and are precisely what rule 2 forbids, and a server-side
- * fetch would also carry the operator's credential into work the operator did
- * not request (rule 1). Fetching from the browser keeps both rules intact and
- * keeps the build free of network access.
+ * The documents list. A client component on purpose (DEC-0009): the browser
+ * calls the API, the Node tier holds no data access.
  */
-export default function HomePage() {
-  const [status, setStatus] = useState("checking…");
+export default function DocumentsPage() {
+  const [documents, setDocuments] = useState<Summary[] | null>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    getHealth()
-      .then((health) => setStatus(health.status))
-      .catch((error: unknown) => setStatus(`unreachable (${String(error)})`));
+    createApi()
+      .GET("/documents")
+      .then(({ data, error: apiError }) => {
+        if (data) setDocuments(data);
+        else setError(errorDetail(apiError));
+      })
+      .catch((e: unknown) => setError(String(e)));
   }, []);
 
   return (
     <main>
       <h1>Meridian</h1>
-      <p data-testid="api-health">meridian-api: {status}</p>
+      <p>
+        <Link href="/documents/new">New PRD</Link>
+      </p>
+      {error && <p role="alert">{error}</p>}
+      {documents === null && !error && <p>Loading…</p>}
+      <ul>
+        {documents?.map((d) => (
+          <li key={d.id}>
+            <Link href={`/documents/${d.id}`}>{d.title}</Link> — {d.state}
+            {d.running_run && " — agent working"}
+          </li>
+        ))}
+      </ul>
     </main>
   );
 }

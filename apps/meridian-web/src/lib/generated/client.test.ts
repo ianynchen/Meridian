@@ -1,23 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { apiBaseUrl, getHealth } from "./client";
+import { apiBaseUrl, getDocument } from "./client";
 
-function stubFetch(status: number, body: unknown): typeof fetch {
-  return (async () =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { "content-type": "application/json" },
-    })) as unknown as typeof fetch;
-}
+describe("getDocument", () => {
+  it("calls GET /documents/{id} on the API base URL and returns what the API said", async () => {
+    const seen: Request[] = [];
+    const fetchImpl = (async (request: Request) => {
+      seen.push(request);
+      return new Response(JSON.stringify({ state: "drafting" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
 
-describe("getHealth", () => {
-  it("returns what the API said, so the page renders the API's answer and not its own", async () => {
-    await expect(getHealth(stubFetch(200, { status: "ok" }))).resolves.toEqual({
-      status: "ok",
-    });
-  });
+    const result = await getDocument("abc", fetchImpl);
 
-  it("throws on a non-2xx answer rather than degrading silently (P-6)", async () => {
-    await expect(getHealth(stubFetch(503, {}))).rejects.toThrow("status 503");
+    expect(seen[0]?.method).toBe("GET");
+    expect(seen[0]?.url).toBe(`${apiBaseUrl()}/documents/abc`);
+    expect(result.data).toEqual({ state: "drafting" });
   });
 });
 
