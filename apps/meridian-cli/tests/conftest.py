@@ -13,6 +13,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 
 from meridian.adapters.integrations.embedding import EMBEDDING_DIM
 from meridian.application.ports import EmbedderError
@@ -32,6 +33,20 @@ class FakeEmbedder:
         return [[float(i + 1) for i in range(EMBEDDING_DIM)] for _ in texts]
 
 
+def require_test_dsn(dsn: str) -> str:
+    """Return `dsn`, or raise `RuntimeError` when its database name does not end in `_test`.
+
+    A copy of `packages/meridian-core/tests/dsn_guard.py` (DEC-0015): this package's tests
+    do not import from another package's tests.
+    """
+    name = conninfo_to_dict(dsn).get("dbname") or ""
+    if not name.endswith("_test"):
+        raise RuntimeError(
+            f"refusing to run tests on database {name!r}: its name must end in _test"
+        )
+    return dsn
+
+
 @pytest.fixture
 def embedder() -> FakeEmbedder:
     return FakeEmbedder()
@@ -42,7 +57,7 @@ def test_dsn() -> str:
     dsn = os.environ.get("MERIDIAN_TEST_DSN")
     if not dsn:
         pytest.skip("MERIDIAN_TEST_DSN is not set")
-    return dsn
+    return require_test_dsn(dsn)
 
 
 @pytest.fixture

@@ -354,6 +354,29 @@ with the dotted path of the first problem, for example
 (`meridian docmodel show <type> --checks` lists what it checks) and raises only
 for an undeclared document type.
 
+## Running Meridian locally
+
+Meridian runs against its own PostgreSQL database, `meridian`, with the `vector`
+extension:
+
+```bash
+createdb meridian
+psql meridian -c 'CREATE EXTENSION vector'
+```
+
+Then set the database in `meridian.toml` (fields: Task 7 of the journey slice 1 plan),
+start the API and the web app:
+
+```bash
+meridian serve
+pnpm --filter meridian-web dev
+```
+
+Tests never use this database (DEC-0015). They use a database whose name ends in
+`_test`: the fixtures refuse any other name. `bash scripts/check.sh python` starts a
+throwaway Postgres in Docker (`meridian-check-pg`) when `MERIDIAN_TEST_DSN` is unset and
+stops it on exit.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
