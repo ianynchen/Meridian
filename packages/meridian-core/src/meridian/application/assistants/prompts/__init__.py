@@ -1,0 +1,39 @@
+"""The agents' prompts. The text lives in the Markdown files beside this module, so the
+owner can read and edit it without reading Python; this module only loads and fills it
+(`$name` placeholders, `string.Template`)."""
+
+from importlib.resources import files
+from string import Template
+
+from meridian.domain.docmodel import DocFinding
+
+
+def _text(name: str) -> str:
+    return files(__package__).joinpath(name).read_text(encoding="utf-8").rstrip("\n")
+
+
+#: The draft verb's block of the system prompt, after `format_instructions(declaration,
+#: "prd")` (authoring-pipeline piece 4, decisions 1 and 2).
+PRD_DRAFT_SYSTEM = _text("prd-draft-system.md")
+
+
+def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:
+    """The first turn's prompt: the owner's title and brief, verbatim under their headings."""
+    return Template(_text("prd-draft.md")).substitute(
+        title=title, brief_problem=brief_problem, brief_proposal=brief_proposal
+    )
+
+
+def retry_prompt(reason: str) -> str:
+    """A repair turn's prompt after a turn with no usable output."""
+    return Template(_text("retry.md")).substitute(reason=reason)
+
+
+def repair_prompt(findings: list[DocFinding]) -> str:
+    """A repair turn's prompt: one line per finding, `code — section/item/field — message`
+    (an absent part is `-`)."""
+    lines = "\n".join(
+        f"- {f.code} — {f.section or '-'}/{f.item or '-'}/{f.field or '-'} — {f.message}"
+        for f in findings
+    )
+    return Template(_text("repair.md")).substitute(findings=lines)
