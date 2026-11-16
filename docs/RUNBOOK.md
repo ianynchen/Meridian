@@ -400,8 +400,9 @@ stops it on exit.
 
 Open a document page. Each block has its own actions.
 
-- **Draft.** A new document has no revision. Start the draft; the agent writes one
-  suggestion. Save it to make revision 1.
+- **Draft.** The draft starts when you submit the New PRD form. The first draft arrives as
+  one suggestion. **Accept** saves it as revision 1; or write a reason and reject it. After
+  a reject or a failed run, the button is **Draft again** (or **Retry** after a failure).
 - **Edit.** Change the text of one block and save. Each save makes a new revision and
   asks for a review.
 - **Revise.** Write a note and start a revise run. The agent answers with suggestions,
@@ -410,14 +411,19 @@ Open a document page. Each block has its own actions.
   date" when a block it read has changed since; reject it or run revise again.
 - **Review.** Review asks for a review of the latest revision, then starts the run. The
   agent raises findings (items) and may answer, close or reopen items.
-- **Items.** On an item, **Accept**, **Reject** and **Defer** need no agent. A deferral
-  asks for a review. The agent may reopen a rejected or deferred item once, with a reason.
-  If the agent reopens it, **Overrule** ends the argument: the item stays closed and the
-  agent cannot reopen it again (DEC-0019).
+- **Items.** An open item has **Accept** (not shown for questions), **Reject** and
+  **Defer** (both need a Reason), and **Reply** (then **Send reply**). A deferral asks for
+  a review. The agent may reopen a rejected or deferred item once, with a reason. A
+  reopened item has only **Accept the point** and **Overrule** (Overrule needs a Reason):
+  Overrule ends the argument, and the agent cannot reopen the item again (DEC-0019).
 - **Ratify.** Ratify is open when the gate has no reason. The gate shows the reasons:
   "No saved revision yet", "A suggestion is waiting", "Review needed",
   "N blocking or major items open", and the completeness messages of the sections
   (for example a missing section or an uncovered reference). Fix each reason, then Ratify.
+
+While a block's Edit box is open, Revise, Review, Ratify and the Accept of a suggestion
+are disabled ("Save or cancel your edit first."). The Accept of an out-of-date suggestion
+is disabled too.
 
 While a run works on a document, the other acts on it wait: one run at a time.
 
