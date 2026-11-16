@@ -22,6 +22,7 @@ from meridian.domain.authoring.changes import (
     build_first_draft,
     diff,
     successors,
+    to_change_ops,
 )
 from meridian.domain.authoring.model import (
     StoredContent,
@@ -63,4 +64,5 @@ __all__ = [
     "renormalized",
     "split_paragraphs",
     "successors",
+    "to_change_ops",
 ]

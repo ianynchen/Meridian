@@ -13,6 +13,9 @@ System-populated sections and block ids are absent on purpose: Meridian fills
 the former and mints the latter (R2, R6). Item ids are absent too: an item whose
 section has an id pattern carries a `label` of the agent's own, and Meridian
 assigns the id (journey §2).
+
+`revise_schema` is the later rounds' shape: suggestions of changes that name
+existing blocks by block id and label the items they add (DEC-0020 rule 2).
 """
 
 from meridian.domain.docmodel import Declaration, DocumentType, Field, Section
@@ -46,6 +49,38 @@ def output_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
         "items": _review_item_schema(declaration, doc_type),
     }
     return _object(properties)
+
+
+def revise_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for a revise run's output on `type_id`: each
+    suggestion a reason and its changes, one `anyOf` variant per agent-populated section."""
+    doc_type = declaration.document_type(type_id)
+    variants = [
+        _object(
+            {
+                "section": {"const": section.id},
+                "action": {"enum": ["replace", "delete", "insert"]},
+                "block_id": dict(_OPTIONAL_STRING),
+                "after": dict(_OPTIONAL_STRING),
+                **(
+                    {"markdown": dict(_STRING)}
+                    if section.part == "narrative"
+                    else {"item": _item_schema(declaration, section)}
+                ),
+            }
+        )
+        for section in doc_type.sections
+        if section.populated_by == "agent"
+    ]
+    suggestion = _object(
+        {"reason": dict(_STRING), "changes": {"type": "array", "items": {"anyOf": variants}}}
+    )
+    return _object(
+        {
+            "suggestions": {"type": "array", "items": suggestion},
+            "review_items": {"type": "array", "items": _review_item_schema(declaration, doc_type)},
+        }
+    )
 
 
 def _object(properties: dict[str, object]) -> dict[str, object]:
@@ -112,4 +147,4 @@ def _review_item_schema(declaration: Declaration, doc_type: DocumentType) -> dic
     return _object(properties)
 
 
-__all__ = ["output_schema"]
+__all__ = ["output_schema", "revise_schema"]

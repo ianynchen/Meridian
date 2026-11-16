@@ -16,6 +16,10 @@ def _text(name: str) -> str:
 #: "prd")` (authoring-pipeline piece 4, decisions 1 and 2).
 PRD_DRAFT_SYSTEM = _text("prd-draft-system.md")
 
+#: The revise verb's block of the system prompt, after `format_instructions(declaration,
+#: type_id)` (DEC-0020 rule 2; journey §2).
+REVISE_SYSTEM = _text("revise-system.md")
+
 
 def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:
     """The first turn's prompt: the owner's title and brief, verbatim under their headings."""

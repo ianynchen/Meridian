@@ -1,0 +1,201 @@
+"""The revise output: suggestions of changes, and their mapping to change ops (journey §2).
+
+A revise run names existing blocks by block id and gives new items a label;
+`to_change_ops` turns one suggestion's changes into ops over the base, gives each
+inserted item the next id of its pattern and rewrites the labels the suggestion
+refers to.
+"""
+
+from collections.abc import Callable
+from itertools import count
+
+import pytest
+
+from meridian.application.docmodel import check_document, load_declaration, revise_schema
+from meridian.domain.authoring import (
+    DeleteBlock,
+    InsertAfter,
+    ReplaceBlock,
+    UnknownBlock,
+    apply_changes,
+    build_first_draft,
+    to_change_ops,
+)
+
+V = load_declaration()
+
+DRAFT: dict[str, object] = {
+    "narrative": {
+        "business-problem": ["Search is slow."],
+        "product-description": ["A faster search."],
+    },
+    "structured": {
+        "personas": [{"name": "Reader", "description": "Looks things up."}],
+        "goals": [
+            {"label": "G1", "outcome": "Answers come fast", "success_metric": "p95 under 1 s"},
+            {"label": "G2", "outcome": "Answers are right", "success_metric": "95% precision"},
+        ],
+    },
+    "review_items": [],
+}
+
+
+def minter() -> Callable[[], str]:
+    numbers = count(1)
+    return lambda: f"n{next(numbers)}"
+
+
+BASE, _ = build_first_draft(V, "prd", "SRCH", DRAFT, "agent:x", mint=minter())
+PROBLEM = BASE.narrative["business-problem"][0].block_id
+GOAL_1, GOAL_2 = (str(g["block_id"]) for g in BASE.structured["goals"])
+
+
+def goal(label: str, outcome: str) -> dict[str, object]:
+    return {"label": label, "outcome": outcome, "success_metric": "yes or no"}
+
+
+def change(section: str, action: str, **rest: object) -> dict[str, object]:
+    return {"section": section, "action": action, "block_id": None, "after": None, **rest}
+
+
+SUGGESTION = [
+    change("business-problem", "replace", block_id=PROBLEM, markdown="Search takes 9 s."),
+    change("goals", "insert", item=goal("G3", "Answers stay fresh")),
+    change(
+        "grouping-sequencing",
+        "insert",
+        item={"goal": "G3", "relation": "requires", "related_goals": ["GOAL-SRCH-001"], "why": "x"},
+    ),
+]
+
+
+def test_the_revise_schema_accepts_a_suggestion() -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    output = {
+        "suggestions": [{"reason": "Sharper problem", "changes": SUGGESTION}],
+        "review_items": [],
+    }
+    jsonschema.Draft202012Validator(revise_schema(V, "prd")).validate(output)
+
+
+def test_the_revise_schema_requires_every_property() -> None:  # R4: strict-mode invariant
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if "properties" in node:
+                assert sorted(node["required"]) == sorted(node["properties"]), node
+                assert node["additionalProperties"] is False
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for type_id in ("prd", "frd"):
+        walk(revise_schema(V, type_id))
+
+
+def test_changes_become_ops_with_new_ids_and_resolved_labels() -> None:
+    ops = to_change_ops(V, "prd", SUGGESTION, BASE)
+    assert ops[0] == ReplaceBlock(block_id=PROBLEM, markdown="Search takes 9 s.")
+    assert ops[1] == InsertAfter(
+        section_id="goals",
+        after=GOAL_2,  # no anchor: the end of the section
+        fields={
+            "id": "GOAL-SRCH-003",
+            "outcome": "Answers stay fresh",
+            "success_metric": "yes or no",
+        },
+    )
+    assert ops[2] == InsertAfter(
+        section_id="grouping-sequencing",
+        fields={"goal": "GOAL-SRCH-003", "relation": "requires",
+                "related_goals": ["GOAL-SRCH-001"], "why": "x"},
+    )  # fmt: skip
+    revised = apply_changes(BASE, ops, "agent:x", declaration=V, mint=minter())
+    assert check_document(V, revised.as_document_content()) == []
+
+
+def test_new_ids_continue_from_the_highest_in_the_base() -> None:
+    gone = apply_changes(BASE, [DeleteBlock(block_id=GOAL_1)], "agent:x", declaration=V)
+    ops = to_change_ops(V, "prd", [change("goals", "insert", item=goal("G9", "More"))], gone)
+    assert isinstance(ops[0], InsertAfter)
+    assert ops[0].fields is not None
+    assert ops[0].fields["id"] == "GOAL-SRCH-003"
+
+
+def test_two_inserts_at_the_end_keep_their_order() -> None:
+    changes = [change("goals", "insert", item=goal(f"N{n}", f"Goal {n}")) for n in (1, 2)]
+    revised = apply_changes(
+        BASE, to_change_ops(V, "prd", changes, BASE), "agent:x", declaration=V, mint=minter()
+    )
+    assert [g["id"] for g in revised.structured["goals"]] == [
+        "GOAL-SRCH-001", "GOAL-SRCH-002", "GOAL-SRCH-003", "GOAL-SRCH-004",
+    ]  # fmt: skip
+
+
+def test_a_replaced_item_keeps_its_id_and_its_label_resolves_to_it() -> None:
+    changes = [
+        change("goals", "replace", block_id=GOAL_1, item=goal("G1", "Answers come faster")),
+        change(
+            "grouping-sequencing",
+            "insert",
+            item={
+                "goal": "G1",
+                "relation": "ships-with",
+                "related_goals": ["GOAL-SRCH-002"],
+                "why": "x",
+            },
+        ),
+    ]
+    ops = to_change_ops(V, "prd", changes, BASE)
+    assert ops[0] == ReplaceBlock(
+        block_id=GOAL_1, fields={"outcome": "Answers come faster", "success_metric": "yes or no"}
+    )
+    assert isinstance(ops[1], InsertAfter)
+    assert ops[1].fields is not None
+    assert ops[1].fields["goal"] == "GOAL-SRCH-001"
+    revised = apply_changes(BASE, ops, "agent:x", declaration=V, mint=minter())
+    assert revised.structured["goals"][0]["id"] == "GOAL-SRCH-001"
+
+
+def test_a_delete_maps_to_delete_block() -> None:
+    ops = to_change_ops(
+        V, "prd", [change("goals", "delete", block_id=GOAL_2, item=goal("x", "x"))], BASE
+    )
+    assert ops == (DeleteBlock(block_id=GOAL_2),)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        change("goals", "replace", block_id="nope", item=goal("G1", "x")),
+        change("business-problem", "delete", block_id="nope", markdown=""),
+        change("goals", "insert", after="nope", item=goal("G3", "x")),
+    ],
+)
+def test_an_unknown_block_id_raises(bad: dict[str, object]) -> None:
+    with pytest.raises(UnknownBlock):
+        to_change_ops(V, "prd", [bad], BASE)
+
+
+def test_a_criterion_counts_on_under_its_requirement() -> None:
+    frd, _ = build_first_draft(V, "frd", "SRCH", {
+        "narrative": {"feature-summary": ["Query the index."]},
+        "structured": {
+            "functional-requirements": [{"label": "R1", "statement": "Returns matches."}],
+            "acceptance-criteria": [{"label": "C1", "requirement": "R1",
+                                     "criterion": {"shape": "invariant", "always": "a match"}}],
+        },
+        "review_items": [],
+    }, "agent:x")  # fmt: skip
+    criterion = {"shape": "invariant", "always": "sorted"}
+    changes = [
+        change("acceptance-criteria", "insert",
+               item={"label": "C2", "requirement": "REQ-SRCH-001", "criterion": criterion}),
+        change("functional-requirements", "insert", item={"label": "R2", "statement": "Pages."}),
+        change("acceptance-criteria", "insert",
+               item={"label": "C3", "requirement": "R2", "criterion": criterion}),
+    ]  # fmt: skip
+    ops = to_change_ops(V, "frd", changes, frd)
+    ids = [op.fields["id"] for op in ops if isinstance(op, InsertAfter) and op.fields]
+    assert sorted(ids) == ["AC-SRCH-001.2", "AC-SRCH-002.1", "REQ-SRCH-002"]

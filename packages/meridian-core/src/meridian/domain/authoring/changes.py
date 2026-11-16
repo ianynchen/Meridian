@@ -28,6 +28,7 @@ from meridian.domain.docmodel import (
     Normalization,
     ReviewItem,
     format_id,
+    id_regex,
     stem,
 )
 from meridian.domain.docmodel.content import NarrativeBlock
@@ -424,11 +425,14 @@ def _number_items(
     prefix: str,
     structured: dict[str, list[dict[str, object]]],
     findings: list[DocFinding],
+    *,
+    counters: dict[tuple[str, int | None], int] | None = None,
+    labels: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, dict[str, str]]:
-    """Assign the ids; returns section -> label -> id.
+    """Assign the ids; returns section -> label -> id, `labels` extended in place.
 
-    Each pattern counts from 001 in document order: nothing is earlier than a first
-    draft, so no number was ever used. A dotted pattern (`NNN.N`) takes the number of the
+    Each pattern counts on from `counters` ((pattern, major) -> highest number used) in
+    document order; a first draft passes none, so each counts from 001. A dotted pattern (`NNN.N`) takes the number of the
     item its single covers ref names and counts `.1`, `.2` within it, so the undotted
     patterns are numbered first. An item whose covers ref names no label gets no id; the
     unresolved ref is reported by `_rewrite_refs`.
@@ -440,9 +444,9 @@ def _number_items(
     ]
     # sorted is stable: undotted patterns first, document order within each group.
     numbered.sort(key=lambda pair: pair[1].endswith(".N"))
-    labels: dict[str, dict[str, str]] = {}
+    labels = {} if labels is None else labels
+    counters = {} if counters is None else counters
     used: set[str] = set()
-    counters: dict[tuple[str, int | None], int] = {}
     for section, pattern in numbered:
         assert section.item is not None
         cover = next(
@@ -547,6 +551,139 @@ def _resolve(
     if section is None or not isinstance(label, str):
         return None
     return labels.get(section, {}).get(label)
+
+
+def to_change_ops(
+    declaration: Declaration,
+    type_id: str,
+    changes: Sequence[Mapping[str, object]],
+    base: StoredContent,
+) -> tuple[ChangeOp, ...]:
+    """One suggestion's changes, in the shape `revise_schema` gives them, as ops on `base`.
+
+    `replace` and `delete` name a block of `base` by `block_id`; `insert` goes after
+    `after`, or at the end of its section when `after` is None (DEC-0020). Meridian
+    assigns the ids of inserted items as in a first draft (journey §2), counting on from
+    the highest number `base` uses, and every same-document ref that names a label of
+    the suggestion becomes that label's id; a replaced item keeps its id, and its label
+    names it. Raises `UnknownBlock` for a block id `base` does not hold, `IllegalOp` for
+    a change with no place, and `LabelsInvalid` for a ref naming no label and no item.
+    """
+    doc_type = declaration.document_type(type_id)
+    where: dict[str, str] = {}  # block id -> section, in document order
+    for section_id, blocks in base.narrative.items():
+        where |= {str(b.block_id): section_id for b in blocks}
+    for section_id, items in base.structured.items():
+        where |= {str(i["block_id"]): section_id for i in items}
+    # Every saved id names itself, so a ref may cite a saved item as well as a label.
+    labels: dict[str, dict[str, str]] = {
+        section_id: {str(i["id"]): str(i["id"]) for i in items if isinstance(i.get("id"), str)}
+        for section_id, items in base.structured.items()
+    }
+    inserted: dict[str, list[dict[str, object]]] = {}
+    replaced: dict[str, list[dict[str, object]]] = {}
+    # action, section, block, markdown, fields, slot of an inserted item
+    steps: list[tuple[str, str, str | None, str | None, dict[str, object] | None, int]] = []
+    for index, change in enumerate(changes, 1):
+        section_id, action = str(change.get("section")), change.get("action")
+        try:
+            section = doc_type.section(section_id)
+        except KeyError:
+            raise IllegalOp(f"change {index}: unknown section {section_id!r}") from None
+        if action not in ("replace", "delete", "insert"):
+            raise IllegalOp(f"change {index}: unknown action {action!r}")
+        block = change.get("after" if action == "insert" else "block_id")
+        if block is None and action == "insert":
+            in_section = [b for b, s in where.items() if s == section_id]
+            block = in_section[-1] if in_section else None
+        elif not isinstance(block, str):
+            raise IllegalOp(f"change {index}: {action} needs a block id")
+        if block is not None and block not in where:
+            raise UnknownBlock(f"change {index}: unknown block {block!r}")
+        if block is not None and where[block] != section_id:
+            raise IllegalOp(f"change {index}: block {block!r} is not in section {section_id!r}")
+        markdown: str | None = None
+        fields: dict[str, object] | None = None
+        slot = -1
+        if action == "delete":
+            pass
+        elif section.part == "narrative":
+            given = change.get("markdown")
+            if not isinstance(given, str):
+                raise IllegalOp(f"change {index}: needs markdown")
+            markdown = given
+        else:
+            item = change.get("item")
+            if not isinstance(item, Mapping):
+                raise IllegalOp(f"change {index}: needs an item")
+            fields = dict(item)
+            if action == "insert":
+                inserted.setdefault(section_id, []).append(fields)
+                slot = len(inserted[section_id]) - 1
+            else:
+                label = fields.pop("label", None)
+                fields.pop("id", None)  # the agent never writes an item id
+                old = next(i for i in base.structured[section_id] if i["block_id"] == block)
+                if isinstance(label, str) and isinstance(old.get("id"), str):
+                    labels.setdefault(section_id, {})[label] = str(old["id"])
+                replaced.setdefault(section_id, []).append(fields)
+        steps.append((str(action), section_id, block, markdown, fields, slot))
+    findings: list[DocFinding] = []
+    _number_items(
+        doc_type, base.prefix, inserted, findings, counters=_highest(doc_type, base), labels=labels
+    )
+    written = {s: [*inserted.get(s, []), *replaced.get(s, [])] for s in {*inserted, *replaced}}
+    _rewrite_refs(doc_type, written, labels, findings)
+    if findings:
+        raise LabelsInvalid(tuple(findings))
+    ops: list[ChangeOp] = []
+    for action, section_id, block, markdown, fields, slot in steps:
+        if slot >= 0:
+            fields = inserted[section_id][slot]  # numbering replaced the dict
+        if action == "delete":
+            assert block is not None
+            ops.append(DeleteBlock(block_id=block))
+        elif action == "replace":
+            assert block is not None
+            ops.append(ReplaceBlock(block_id=block, markdown=markdown, fields=fields))
+        else:
+            insert = InsertAfter(
+                section_id=section_id, after=block, markdown=markdown, fields=fields
+            )
+            # Each insert lands right after its anchor, so a later insert at the same
+            # anchor is applied first: the agent's order is kept.
+            at = next(
+                (n for n, op in enumerate(ops) if isinstance(op, InsertAfter)
+                 and (op.section_id, op.after) == (section_id, block)),
+                len(ops),
+            )  # fmt: skip
+            ops.insert(at, insert)
+    return tuple(ops)
+
+
+def _highest(doc_type: DocumentType, base: StoredContent) -> dict[tuple[str, int | None], int]:
+    """(pattern, major) -> the highest number `base` uses: a dotted id counts its minor
+    under its major, any other id its number.
+
+    shortcut: the highest number in the base, not the highest ever used, so an id deleted
+    from the end can be given again once; scan every revision before TDDs cite ids."""
+    highest: dict[tuple[str, int | None], int] = {}
+    for section in doc_type.sections:
+        if section.item is None or section.item.id_pattern is None:
+            continue
+        pattern = section.item.id_pattern
+        regex = id_regex(pattern, base.prefix)
+        for item in base.structured.get(section.id, ()):
+            item_id = item.get("id")
+            if not isinstance(item_id, str) or not regex.fullmatch(item_id):
+                continue
+            number = int(stem(item_id) or 0)  # a matching id always has digits
+            key: tuple[str, int | None] = (pattern, None)
+            value = number
+            if pattern.endswith(".N"):
+                key, value = (pattern, number), int(item_id.rsplit(".", 1)[1])
+            highest[key] = max(highest.get(key, 0), value)
+    return highest
 
 
 def _block_text(
