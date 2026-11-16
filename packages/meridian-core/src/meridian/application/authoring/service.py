@@ -28,6 +28,7 @@ from meridian.application.ports import (
     NewRatification,
     NewReviewRequest,
     NewRevision,
+    NewSuggestion,
     NewThread,
     NewThreadMessage,
     ProposalNotLive,
@@ -60,6 +61,7 @@ from meridian.domain.authoring import (
     MarkersTooDeep,
     ReplaceBlock,
     StoredContent,
+    UnknownBlock,
     apply_changes,
     build_first_draft,
     canonical_form,
@@ -67,6 +69,7 @@ from meridian.domain.authoring import (
     diff,
     is_out_of_date,
     normalize_markdown,
+    read_hashes,
     renormalized,
     successors,
     to_change_ops,
@@ -504,6 +507,76 @@ class AuthoringService:
         _require_plain(reason, "the reason")
         await self._store.reject_suggestion(suggestion_id, reason)
 
+    async def submit_suggestions(
+        self,
+        document_id: UUID,
+        suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
+        review_items: Sequence[ReviewItem],
+        author: Actor,
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> list[SuggestionRow]:
+        """A revise run's result (DEC-0020; journey §2): each suggestion, a reason and the
+        agent's changes as written, is checked alone against the latest revision (its
+        changes as ops, then the save-level failures the base does not already have) and
+        stored as written with the hashes of the blocks it reads; the review items are
+        checked at the item level and anchored to that revision. The store keeps them all,
+        raises the items and marks run `run_id` succeeded in one transaction.
+
+        A problem names its suggestion ("suggestion 2: ..."). Raises `ChecksFailed`,
+        `UnknownBlock`, `IllegalOp` (a suggestion with no changes, too) -- nothing stored,
+        the run stays running -- and `ValueError` (no revision yet), `DocumentNotFound`,
+        `StaleBase`, `RunInProgress`."""
+        doc = await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no revision; nothing to revise")
+        stored = StoredContent.model_validate(latest.content)
+        rules = self._declaration.normalization
+        with _nesting_as_finding():
+            before = self._current(stored, latest)
+        rows = []
+        for ordinal, (reason, changes) in enumerate(suggestions):
+            which = f"suggestion {ordinal + 1}"
+            try:
+                if not changes:
+                    raise IllegalOp("it has no changes")
+                with _nesting_as_finding():
+                    try:
+                        ops = to_change_ops(self._declaration, doc.doc_type, changes, before)
+                    except LabelsInvalid as exc:
+                        raise ChecksFailed(list(exc.findings)) from exc
+                    final = apply_changes(
+                        before, ops, author.as_str(), declaration=self._declaration
+                    )
+                findings = _door_findings(final, rules) + self._new_failures(final, before)
+                if findings:
+                    raise ChecksFailed(findings)
+            except ChecksFailed as exc:
+                raise ChecksFailed(
+                    [
+                        f.model_copy(update={"message": f"{which}: {f.message}"})
+                        for f in exc.findings
+                    ]
+                ) from exc
+            except (UnknownBlock, IllegalOp) as exc:
+                raise type(exc)(f"{which}: {exc}") from exc
+            rows.append(
+                NewSuggestion(
+                    id=uuid4(),
+                    ordinal=ordinal,
+                    reason=reason,
+                    changes=[dict(change) for change in changes],
+                    read_hashes=read_hashes(stored, changes),
+                )
+            )
+        threads = self._item_threads(document_id, stored, review_items, author, revision=latest)
+        return await self._store.insert_suggestions(
+            document_id, latest.id, rows, threads, run_id=run_id, attempts=attempts, usage=usage
+        )
+
     def _new_failures(self, final: StoredContent, base: StoredContent) -> list[DocFinding]:
         """The save-level findings of `final` that `base` does not already have."""
         had = set(_save_findings(check_document(self._declaration, base.as_document_content())))
@@ -696,6 +769,12 @@ class AuthoringService:
         await self._document(document_id)
         return await self._store.thread_messages(document_id)
 
+    async def threads(self, document_id: UUID) -> list[ThreadRow]:
+        """Every thread of the document, open or closed, oldest first. Raises
+        `DocumentNotFound`."""
+        await self._document(document_id)
+        return await self._store.threads(document_id)
+
     async def get_run(self, run_id: UUID) -> RunRow:
         """Raises `LookupError` for an unknown run."""
         return await self._store.get_run(run_id)
@@ -861,6 +940,24 @@ class AuthoringService:
         if row is None:
             raise ValueError("the document has no content yet; nothing to review")
         content = StoredContent.model_validate(row.content)
+        pairs = self._item_threads(
+            document_id, content, review_items, author, proposal=live, revision=latest
+        )
+        return await self._store.insert_threads([t for t, _ in pairs], [m for _, m in pairs])
+
+    def _item_threads(
+        self,
+        document_id: UUID,
+        content: StoredContent,
+        review_items: Sequence[ReviewItem],
+        author: Actor,
+        *,
+        proposal: ProposalRow | None = None,
+        revision: RevisionRow | None = None,
+    ) -> list[tuple[NewThread, NewThreadMessage]]:
+        """The items checked at the item level (kinds, ratings, anchors, forced ratings)
+        against `content`, as threads with their first messages, raised on `proposal` when
+        given, else on `revision`. Raises `ChecksFailed`."""
         view = content.as_document_content().model_copy(
             update={"review_items": tuple(review_items)}
         )
@@ -869,7 +966,7 @@ class AuthoringService:
         ]
         if findings:
             raise ChecksFailed(findings)
-        threads, messages = [], []
+        pairs = []
         for item in review_items:
             thread = NewThread(
                 id=uuid4(),
@@ -878,16 +975,16 @@ class AuthoringService:
                 kind=item.kind,
                 severity=item.rating,
                 class_=item.class_,
-                raised_on_proposal=live.id if live is not None else None,
-                raised_on_revision=row.id if live is None else None,
+                raised_on_proposal=proposal.id if proposal is not None else None,
+                raised_on_revision=(
+                    revision.id if proposal is None and revision is not None else None
+                ),
             )
-            threads.append(thread)
-            messages.append(
-                NewThreadMessage(
-                    id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
-                )
+            message = NewThreadMessage(
+                id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
             )
-        return await self._store.insert_threads(threads, messages)
+            pairs.append((thread, message))
+        return pairs
 
     async def reply(self, thread_id: UUID, body: str, actor: Actor) -> ThreadMessageRow:
         """A reply on a thread, from the operator or the agent. Raises `ThreadNotFound`

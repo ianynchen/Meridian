@@ -36,8 +36,29 @@ def retry_prompt(reason: str) -> str:
 def repair_prompt(findings: list[DocFinding]) -> str:
     """A repair turn's prompt: one line per finding, `code — section/item/field — message`
     (an absent part is `-`)."""
-    lines = "\n".join(
+    return Template(_text("repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def revise_prompt(markdown_with_markers: str, items: str, waiting: str, note: str) -> str:
+    """The revise run's first prompt: the saved document with its block markers, every
+    item, the waiting suggestions' reasons and the owner's note, each verbatim."""
+    return Template(_text("revise.md")).substitute(
+        document=markdown_with_markers, items=items, waiting=waiting, note=note
+    )
+
+
+def revise_retry_prompt(reason: str) -> str:
+    """A revise repair turn's prompt after a turn with no usable output."""
+    return Template(_text("revise-retry.md")).substitute(reason=reason)
+
+
+def revise_repair_prompt(findings: list[DocFinding]) -> str:
+    """A revise repair turn's prompt, its findings as in `repair_prompt`."""
+    return Template(_text("revise-repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def _finding_lines(findings: list[DocFinding]) -> str:
+    return "\n".join(
         f"- {f.code} — {f.section or '-'}/{f.item or '-'}/{f.field or '-'} — {f.message}"
         for f in findings
     )
-    return Template(_text("repair.md")).substitute(findings=lines)

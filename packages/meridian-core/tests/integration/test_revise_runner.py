@@ -1,0 +1,215 @@
+"""The revise run against the real scratch store, with the scripted fake engine (journey
+§2: the repair loop, the run records and the lock; §3: the revise row and full context)."""
+
+from typing import Any
+from uuid import UUID
+
+import pytest
+from test_draft_runner import FakeEngine, payload
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import agent, engine, operator
+from meridian.domain.authoring import StoredContent
+
+NOTE = "Say who loses orders — and cost: $5 {per} order."
+
+
+@pytest.fixture
+def service(meridian_store: MeridianStore) -> AuthoringService:
+    return AuthoringService(meridian_store, load_declaration())
+
+
+def runner(service: AuthoringService, fake: FakeEngine) -> DraftRunner:
+    return DraftRunner(service, load_declaration(), fake)
+
+
+async def saved_prd(service: AuthoringService) -> UUID:
+    """A PRD with one saved revision, one answered item and the save's review complete."""
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="Orders get lost.",
+        brief_proposal="Track every order.", actor=operator(),
+    )  # fmt: skip
+    item = {"kind": "question", "rating": "major", "section": "goals", "item": "G1",
+            "note": "Is zero the right target?", "class": None}  # fmt: skip
+    proposal = await service.submit_draft(doc.id, payload(review_items=[item]), agent())
+    await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+    for request in await service.review_requests(doc.id):
+        await service.complete_review(doc.id, request.id, actor=engine())
+    (thread,) = (await service.document_view(doc.id)).open_threads
+    await service.reply(thread.id, "Yes, zero.", operator())
+    return doc.id
+
+
+async def problem_block(service: AuthoringService, doc_id: UUID) -> str:
+    latest = (await service.document_view(doc_id)).latest_revision
+    assert latest is not None
+    return str(
+        StoredContent.model_validate(latest.content).narrative["business-problem"][0].block_id
+    )
+
+
+def change(section: str, action: str, **rest: object) -> dict[str, object]:
+    return {"section": section, "action": action, "block_id": None, "after": None, **rest}
+
+
+def output(block: str, **over: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "suggestions": [
+            {
+                "reason": "The note asks who loses orders.",
+                "changes": [
+                    change("business-problem", "replace", block_id=block, markdown="Clerks lose orders.")
+                ],
+            },
+            {
+                "reason": "The note asks for the cost.",
+                "changes": [
+                    change(
+                        "goals", "insert",
+                        item={"label": "G2", "outcome": "Cheap orders", "success_metric": "$5"},
+                    )
+                ],
+            },
+        ],
+        "review_items": [
+            {"kind": "question", "rating": "advisory", "section": "business-problem",
+             "item": None, "note": "Which clerks?", "class": None}
+        ],
+    }  # fmt: skip
+    return {**base, **over}
+
+
+def turn(structured: dict[str, Any] | None, usage: dict[str, object] | None = None) -> EngineTurn:
+    return EngineTurn(
+        ok=structured is not None,
+        structured_output=structured,
+        reason=None if structured is not None else "no structured output",
+        usage=usage or {},
+    )
+
+
+def unknown_block(block: str) -> dict[str, Any]:
+    wrong = output(block)
+    wrong["suggestions"][0]["changes"][0]["block_id"] = "no-such-block"
+    return wrong
+
+
+async def test_a_good_revise_stores_the_suggestions_and_the_item(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    fake = FakeEngine([turn(output(block), {"input_tokens": 9})])
+    revises = runner(service, fake)
+
+    run = await revises.start_revise(doc_id, NOTE)
+    await revises.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.verb, done.state, done.attempts, done.usage) == (
+        "revise", "succeeded", 1, {"input_tokens": 9}
+    )  # fmt: skip
+    latest = (await service.document_view(doc_id)).latest_revision
+    assert latest is not None and done.base_revision_id == latest.id
+    rows = [view.row for view in await service.suggestions(doc_id)]
+    assert [(r.reason, r.state, r.run_id, r.ordinal) for r in rows] == [
+        ("The note asks who loses orders.", "waiting", run.id, 0),
+        ("The note asks for the cost.", "waiting", run.id, 1),
+    ]
+    assert rows[0].read_hashes.keys() == {block}
+    assert rows[1].changes[0]["item"]["label"] == "G2"  # stored as written
+    header = StoredContent.model_validate(latest.content).section_headers["business-problem"]
+    raised = [t for t in (await service.document_view(doc_id)).open_threads if t.block_id == header]
+    assert [(t.kind, t.severity, t.raised_on_revision) for t in raised] == [
+        ("question", "advisory", latest.id)
+    ]
+    ((session_id, system, schema, session),) = fake.sessions
+    assert session_id == str(run.id)
+    assert "a split or merge is one suggestion" in system
+    assert "suggestions" in schema["properties"]
+    (prompt,) = session.prompts
+    assert NOTE in prompt
+    assert f"<!-- mdid:{block} -->" in prompt
+    assert "Is zero the right target?" in prompt and "Yes, zero." in prompt
+    assert session.closed
+
+
+async def test_the_waiting_suggestions_reach_the_prompt(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    fake = FakeEngine([turn(output(block)), turn(output(block, suggestions=[]))])
+    revises = runner(service, fake)
+    await revises.start_revise(doc_id, "first")
+    await revises.wait_idle()
+
+    await revises.start_revise(doc_id, "second")
+    await revises.wait_idle()
+
+    prompt = fake.sessions[-1][3].prompts[0]
+    assert "The note asks who loses orders." in prompt
+    assert "The note asks for the cost." in prompt
+
+
+async def test_an_unknown_block_goes_back_and_the_second_attempt_succeeds(
+    service: AuthoringService,
+):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    fake = FakeEngine([turn(unknown_block(block)), turn(output(block))])
+    run = await service.start_run(doc_id, "revise", None)
+
+    done = await runner(service, fake).run_revise(run, NOTE)
+
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    ((_, _, _, session),) = fake.sessions
+    assert "suggestion 1" in session.prompts[1]
+    assert "no-such-block" in session.prompts[1]
+    assert len(await service.suggestions(doc_id)) == 2
+
+
+async def test_an_unresolved_item_anchor_goes_back_as_a_finding(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    wrong = output(block)
+    wrong["review_items"][0] |= {"section": "goals", "item": "GOAL-ACME-009"}
+    fake = FakeEngine([turn(wrong), turn(output(block))])
+    run = await service.start_run(doc_id, "revise", None)
+
+    done = await runner(service, fake).run_revise(run, NOTE)
+
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert "review-anchor-unresolved" in fake.sessions[0][3].prompts[1]
+
+
+async def test_three_failures_fail_the_run_and_store_nothing(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    threads_before = (await service.document_view(doc_id)).open_threads
+    fake = FakeEngine([turn(unknown_block(block)), turn(None), turn(unknown_block(block))])
+    run = await service.start_run(doc_id, "revise", None)
+
+    done = await runner(service, fake).run_revise(run, NOTE)
+
+    assert (done.state, done.attempts) == ("failed", 3)
+    assert done.reason is not None
+    assert done.reason.startswith("The revise failed after 3 attempts. Last problem: ")
+    assert await service.suggestions(doc_id) == []
+    assert (await service.document_view(doc_id)).open_threads == threads_before
+    assert fake.sessions[0][3].closed
+    assert (await service.start_run(doc_id, "revise", None)).state == "running"
+
+
+async def test_revise_needs_a_revision_and_a_note(service: AuthoringService):
+    doc = await service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="Orders get lost.",
+        brief_proposal="Track every order.", actor=operator(),
+    )  # fmt: skip
+    revises = runner(service, FakeEngine([]))
+    with pytest.raises(ValueError, match="revision"):
+        await revises.start_revise(doc.id, NOTE)
+    doc_id = await saved_prd(service)
+    with pytest.raises(ValueError, match="note"):
+        await revises.start_revise(doc_id, "  \n")
+    assert await service.runs_for(doc.id) == await service.runs_for(doc_id) == []

@@ -24,6 +24,7 @@ from meridian.application.ports import (
     NewRatification,
     NewReviewRequest,
     NewRevision,
+    NewSuggestion,
     NewThread,
     NewThreadMessage,
     ProposalNotLive,
@@ -261,18 +262,7 @@ class MeridianStore:
                 await self._insert_thread(conn, thread)
                 await self._insert_message(conn, first_message)
             if run_id is not None:
-                cur = await conn.execute(
-                    self._q(
-                        "UPDATE {s}.agent_run SET state = 'succeeded', attempts = %s,"
-                        " usage = %s, ended_at = now()"
-                        " WHERE id = %s AND document_id = %s AND state = 'running'"
-                    ),
-                    (attempts, _json(usage), run_id, proposal.document_id),
-                )
-                if cur.rowcount == 0:
-                    raise ValueError(
-                        f"run {run_id} is not running on document {proposal.document_id}"
-                    )
+                await self._succeed_run(conn, run_id, proposal.document_id, attempts, usage)
             return row
 
     async def reject_proposal(
@@ -852,6 +842,26 @@ class MeridianStore:
             )
             return cur.rowcount
 
+    async def _succeed_run(
+        self,
+        conn: Conn,
+        run_id: UUID,
+        document_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> None:
+        """Mark the run `succeeded`; `ValueError` when it is not running on the document."""
+        cur = await conn.execute(
+            self._q(
+                "UPDATE {s}.agent_run SET state = 'succeeded', attempts = %s,"
+                " usage = %s, ended_at = now()"
+                " WHERE id = %s AND document_id = %s AND state = 'running'"
+            ),
+            (attempts, _json(usage), run_id, document_id),
+        )
+        if cur.rowcount == 0:
+            raise ValueError(f"run {run_id} is not running on document {document_id}")
+
     async def get_run(self, run_id: UUID) -> RunRow:
         async with self._tx() as conn:
             return await self._run(conn, run_id)
@@ -896,6 +906,49 @@ class MeridianStore:
             )
             found = await cur.fetchone()
             return None if found is None else SuggestionRow(**found)
+
+    async def insert_suggestions(
+        self,
+        document_id: UUID,
+        base_revision_id: UUID,
+        suggestions: Sequence[NewSuggestion],
+        threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> list[SuggestionRow]:
+        async with self._tx() as conn:
+            await self._lock(conn, document_id)
+            await self._refuse_foreign_run(conn, document_id, run_id)
+            latest = await self._latest_revision(conn, document_id)
+            if latest is None or latest.id != base_revision_id:
+                raise StaleBase(f"revision {base_revision_id} is not the latest revision")
+            rows = []
+            for suggestion in suggestions:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.suggestion (id, document_id, run_id, base_revision_id,"
+                        " ordinal, reason, changes, read_hashes)"
+                        f" VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING {_SUGGESTION}"
+                    ),
+                    (
+                        suggestion.id,
+                        document_id,
+                        run_id,
+                        base_revision_id,
+                        suggestion.ordinal,
+                        suggestion.reason,
+                        Jsonb(suggestion.changes),
+                        Jsonb(suggestion.read_hashes),
+                    ),
+                )
+                rows.append(SuggestionRow(**await _one(cur)))
+            for thread, first_message in threads:
+                await self._insert_thread(conn, thread)
+                await self._insert_message(conn, first_message)
+            await self._succeed_run(conn, run_id, document_id, attempts, usage)
+            return rows
 
     async def accept_suggestion(
         self,

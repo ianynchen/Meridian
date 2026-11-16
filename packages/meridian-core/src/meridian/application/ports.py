@@ -326,6 +326,17 @@ class RunRow:
 
 
 @dataclass(frozen=True)
+class NewSuggestion:
+    """One suggestion of a run, as `insert_suggestions` stores it (DEC-0020)."""
+
+    id: UUID
+    ordinal: int
+    reason: str
+    changes: list[dict[str, object]]
+    read_hashes: dict[str, str]
+
+
+@dataclass(frozen=True)
 class SuggestionRow:
     """One suggestion of an agent run, beside the document (DEC-0020). `changes` are the
     agent's changes as written (labels, not ids), applied together; `read_hashes` is
@@ -563,6 +574,26 @@ class DocumentStore(Protocol):
         ...
 
     async def get_suggestion(self, suggestion_id: UUID) -> SuggestionRow | None: ...
+
+    async def insert_suggestions(
+        self,
+        document_id: UUID,
+        base_revision_id: UUID,
+        suggestions: Sequence[NewSuggestion],
+        threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> list[SuggestionRow]:
+        """A revise run's result, in one transaction under the document lock and the run
+        lock (`run_id` passes it): insert `suggestions` on `base_revision_id`, insert
+        `threads` (each with its first message), and mark the run `succeeded` with
+        `attempts` and `usage` (journey §2). Returns the suggestions by ordinal. Raises
+        `DocumentNotFound`, `RunInProgress` while another run works on the document,
+        `StaleBase` unless `base_revision_id` is the latest revision, and `ValueError`
+        when `run_id` is not running on it."""
+        ...
 
     async def accept_suggestion(
         self,
