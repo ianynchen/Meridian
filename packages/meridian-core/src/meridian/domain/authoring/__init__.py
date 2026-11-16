@@ -38,6 +38,7 @@ from meridian.domain.authoring.normalize import (
     normalize_markdown,
     split_paragraphs,
 )
+from meridian.domain.authoring.suggestions import is_out_of_date, read_hashes
 
 __all__ = [
     "MAX_BLOCK_LENGTH",
@@ -59,8 +60,10 @@ __all__ = [
     "canonical_form",
     "content_hash",
     "diff",
+    "is_out_of_date",
     "mint_block_id",
     "normalize_markdown",
+    "read_hashes",
     "renormalized",
     "split_paragraphs",
     "successors",

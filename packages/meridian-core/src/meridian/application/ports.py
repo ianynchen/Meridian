@@ -82,6 +82,11 @@ class ThreadNotFound(LookupError):
     """No thread with that id."""
 
 
+class SuggestionOutOfDate(ValueError):
+    """A block the suggestion reads changed or was deleted after the run made it (DEC-0020
+    rule 7): it cannot be accepted; ask again with Revise."""
+
+
 class RunInProgress(ValueError):
     """A run is already working on this document: the store refuses a second run and every
     other write on the document until that run succeeds or fails (journey §2, the lock)."""
@@ -316,6 +321,29 @@ class RunRow:
     ended_at: datetime | None
 
 
+@dataclass(frozen=True)
+class SuggestionRow:
+    """One suggestion of an agent run, beside the document (DEC-0020). `changes` are the
+    agent's changes as written (labels, not ids), applied together; `read_hashes` is
+    {block id: hash} of every block they read. `state` is 'waiting', 'accepted' (then
+    `accepted_revision_id` is the revision it made) or 'rejected' (with `state_reason`).
+    "Out of date" is derived from `read_hashes`, not stored."""
+
+    id: UUID
+    document_id: UUID
+    run_id: UUID
+    base_revision_id: UUID
+    ordinal: int
+    reason: str
+    changes: list[dict[str, object]]
+    read_hashes: dict[str, str]
+    state: Literal["waiting", "accepted", "rejected"]
+    state_reason: str | None
+    accepted_revision_id: UUID | None
+    created_at: datetime
+    decided_at: datetime | None
+
+
 def items_snapshot(
     threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow]
 ) -> list[dict[str, object]]:
@@ -522,4 +550,32 @@ class DocumentStore(Protocol):
 
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
         """Every run of the document, newest first."""
+        ...
+
+    async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:
+        """Every suggestion of the document: waiting ones first, then oldest first and by
+        ordinal."""
+        ...
+
+    async def get_suggestion(self, suggestion_id: UUID) -> SuggestionRow | None: ...
+
+    async def accept_suggestion(
+        self,
+        suggestion_id: UUID,
+        revision: NewRevision,
+        thread_closes: Sequence[ThreadClose],
+        thread_reanchors: Sequence[ThreadReanchor] = (),
+    ) -> RevisionRow:
+        """Save `revision` as `save_revision` does (the 'save' review request, the moves and
+        the closes) and mark the suggestion accepted with it, in one transaction under the
+        document lock and the run lock: nothing can happen between the accept and the save
+        (DEC-0020). Raises `LookupError` for an unknown suggestion, `ValueError` when it is
+        not waiting, `StaleBase` unless `revision.base_seq` is the latest seq, and
+        `RunInProgress` while a run works on the document."""
+        ...
+
+    async def reject_suggestion(self, suggestion_id: UUID, reason: str) -> None:
+        """Mark a waiting suggestion rejected with `reason`. Raises `LookupError` for an
+        unknown suggestion, `ValueError` when it is not waiting, and `RunInProgress` while a
+        run works on the document."""
         ...

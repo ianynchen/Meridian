@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict
 from meridian.application.authoring.render import render_markdown
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
+from meridian.application.identity import agent
 from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
@@ -39,6 +40,8 @@ from meridian.application.ports import (
     StaleBase,
     StaleRevision,
     StaleThreads,
+    SuggestionOutOfDate,
+    SuggestionRow,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -61,9 +64,11 @@ from meridian.domain.authoring import (
     canonical_form,
     content_hash,
     diff,
+    is_out_of_date,
     normalize_markdown,
     renormalized,
     successors,
+    to_change_ops,
 )
 from meridian.domain.docmodel import Declaration, Normalization, ReviewItem, is_prefix
 from meridian.domain.docmodel.content import DocFinding
@@ -166,6 +171,15 @@ class DocumentView:
     latest_revision: RevisionRow | None
     live_proposal: ProposalRow | None
     open_threads: tuple[ThreadRow, ...]
+
+
+@dataclass(frozen=True)
+class SuggestionView:
+    """A suggestion and whether it is out of date: a waiting suggestion one of whose read
+    blocks changed or is gone in the latest revision (DEC-0020 rule 7)."""
+
+    row: SuggestionRow
+    out_of_date: bool
 
 
 class BlockEdit(BaseModel):
@@ -403,6 +417,101 @@ class AuthoringService:
             reanchors,
         )
 
+    async def suggestions(self, document_id: UUID) -> list[SuggestionView]:
+        """Every suggestion of the document, waiting ones first by ordinal, each with whether
+        it is out of date against the latest revision. Raises `DocumentNotFound`."""
+        await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            return []  # a suggestion's base is a revision, so there is none yet
+        stored = StoredContent.model_validate(latest.content)
+        return [
+            SuggestionView(row, row.state == "waiting" and is_out_of_date(row.read_hashes, stored))
+            for row in await self._store.suggestions(document_id)
+        ]
+
+    async def accept_suggestion(self, suggestion_id: UUID, actor: Actor) -> RevisionRow:
+        """Accept a waiting suggestion: apply it to the latest revision and save, in one
+        transaction (DEC-0020; human only).
+
+        The stored changes become ops against the latest revision now, so new item ids are
+        the next free ids of that revision and two suggestions never take the same one. The
+        save-level checks refuse only failures the latest revision does not already have.
+        The new revision is saved by `actor`, its changed blocks authored by the agent, and
+        opens a 'save' review request. No item closes as `edited` or `answered` (only the
+        operator's own edit does that); an item on a deleted block follows its successor or
+        is withdrawn, as in `save`.
+
+        Raises `SuggestionOutOfDate` (nothing saved), `LookupError` (no such suggestion),
+        `ValueError` (agent actor, not waiting), `UnknownBlock`, `IllegalOp`, `ChecksFailed`,
+        `StaleBase` (a save landed meanwhile), `RunInProgress`."""
+        _require_human(actor, "accept a suggestion")
+        suggestion = await self._store.get_suggestion(suggestion_id)
+        if suggestion is None:
+            raise LookupError(f"no suggestion {suggestion_id}")
+        if suggestion.state != "waiting":
+            raise ValueError(f"suggestion {suggestion_id} is {suggestion.state}, not waiting")
+        doc = await self._document(suggestion.document_id)
+        latest = await self._store.latest_revision(doc.id)
+        assert latest is not None  # a suggestion's base is a revision of the document
+        stored = StoredContent.model_validate(latest.content)
+        if is_out_of_date(suggestion.read_hashes, stored):
+            raise SuggestionOutOfDate(
+                f"suggestion {suggestion_id} is out of date: a block it reads changed after"
+                " the run made it; ask again with Revise"
+            )
+        rules = self._declaration.normalization
+        with _nesting_as_finding():
+            before = self._current(stored, latest)
+            try:
+                ops = to_change_ops(self._declaration, doc.doc_type, suggestion.changes, before)
+            except LabelsInvalid as exc:
+                raise ChecksFailed(list(exc.findings)) from exc
+            final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
+        findings = _door_findings(final, rules) + self._new_failures(final, before)
+        if findings:
+            raise ChecksFailed(findings)
+        seq = latest.seq + 1
+        revision_id = uuid4()
+        moved = successors(before, final, rules=rules)
+        closes, reanchors = await self._save_closes(
+            doc.id, revision_id, seq, final, (), None, moved
+        )
+        return await self._store.accept_suggestion(
+            suggestion_id,
+            NewRevision(
+                id=revision_id,
+                document_id=doc.id,
+                base_seq=latest.seq,
+                content=final.model_dump(mode="json"),
+                content_hash=content_hash(final, rules),
+                declaration_version=self._declaration.version,
+                saved_by=actor.as_str(),
+                review_request_id=uuid4(),
+            ),
+            closes,
+            reanchors,
+        )
+
+    async def reject_suggestion(self, suggestion_id: UUID, reason: str, actor: Actor) -> None:
+        """Reject a waiting suggestion with a typed reason; the others stay (DEC-0020; human
+        only). Raises `ValueError` (agent actor, blank reason, not waiting), `LookupError`
+        (no such suggestion), `RunInProgress`."""
+        _require_human(actor, "reject a suggestion")
+        if not reason.strip():
+            raise ValueError("a rejection needs a reason")
+        _require_plain(reason, "the reason")
+        await self._store.reject_suggestion(suggestion_id, reason)
+
+    def _new_failures(self, final: StoredContent, base: StoredContent) -> list[DocFinding]:
+        """The save-level findings of `final` that `base` does not already have."""
+        had = set(_save_findings(check_document(self._declaration, base.as_document_content())))
+        return [
+            f
+            for f in _save_findings(check_document(self._declaration, final.as_document_content()))
+            if f not in had
+        ]
+
     async def gate(self, document_id: UUID) -> GateStatus:
         """Read-only: why the latest revision cannot be ratified yet, in the order `ratify`
         checks. `ratify` refuses with the first reason. Raises `DocumentNotFound`."""
@@ -420,7 +529,9 @@ class AuthoringService:
         threads: list[ThreadRow] = []
         if latest is None:
             reasons.append("No saved revision yet")
-        if await self._store.live_proposal(document_id) is not None:
+        if await self._store.live_proposal(document_id) is not None or any(
+            s.state == "waiting" for s in await self._store.suggestions(document_id)
+        ):
             reasons.append("A suggestion is waiting")
         if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
             reasons.append("Review needed")

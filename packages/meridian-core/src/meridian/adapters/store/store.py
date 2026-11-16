@@ -39,6 +39,7 @@ from meridian.application.ports import (
     StaleBase,
     StaleRevision,
     StaleThreads,
+    SuggestionRow,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -74,6 +75,10 @@ _DOCUMENT = (
     " d.updated_at, s.state"
 )
 _DOCUMENT_FROM = "FROM {s}.document d JOIN {s}.document_state s ON s.document_id = d.id"
+_SUGGESTION = (
+    "id, document_id, run_id, base_revision_id, ordinal, reason, changes, read_hashes, state,"
+    " state_reason, accepted_revision_id, created_at, decided_at"
+)
 _RUN = (
     "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at"
 )
@@ -317,13 +322,7 @@ class MeridianStore:
         async with self._tx() as conn:
             await self._lock(conn, revision.document_id)
             await self._refuse_foreign_run(conn, revision.document_id, None)
-            cur = await conn.execute(
-                self._q("SELECT max(seq) AS seq FROM {s}.revision WHERE document_id = %s"),
-                (revision.document_id,),
-            )
-            latest = (await _one(cur))["seq"]
-            if latest != revision.base_seq:
-                raise StaleBase(f"base {revision.base_seq} is not the latest seq {latest}")
+            latest = await self._latest_seq_is_base(conn, revision)
             if saved_proposal_id is None:
                 cur = await conn.execute(
                     self._q(
@@ -333,26 +332,8 @@ class MeridianStore:
                 )
                 if (live := await cur.fetchone()) is not None:
                     raise ProposalPending(f"proposal {live['id']} is live; name it or reject it")
-            cur = await conn.execute(
-                self._q(
-                    "INSERT INTO {s}.revision (id, document_id, seq, content, content_hash,"
-                    " declaration_version, saved_by) VALUES (%s, %s, %s, %s, %s, %s, %s)"
-                    f" RETURNING {_REVISION}"
-                ),
-                (
-                    revision.id,
-                    revision.document_id,
-                    (latest or 0) + 1,
-                    Jsonb(revision.content),
-                    revision.content_hash,
-                    revision.declaration_version,
-                    revision.saved_by,
-                ),
-            )
-            row = RevisionRow(**await _one(cur))
-            await self._insert_review(
-                conn,
-                NewReviewRequest(revision.review_request_id, row.document_id, row.id, "save"),
+            row = await self._write_revision(
+                conn, revision, latest, thread_closes, thread_reanchors
             )
             if saved_proposal_id is not None:
                 cur = await conn.execute(
@@ -365,15 +346,59 @@ class MeridianStore:
                 )
                 if cur.rowcount == 0:
                     raise ProposalNotLive(str(saved_proposal_id))
-            for move in thread_reanchors:
-                await self._reanchor(conn, move)
-            for close in thread_closes:
-                await self._close(conn, close, settled_is_done=True)
-            await conn.execute(
-                self._q("UPDATE {s}.document SET updated_at = now() WHERE id = %s"),
-                (revision.document_id,),
-            )
             return row
+
+    async def _latest_seq_is_base(self, conn: Conn, revision: NewRevision) -> int | None:
+        """The latest seq, which must be `revision.base_seq` (`StaleBase` otherwise)."""
+        cur = await conn.execute(
+            self._q("SELECT max(seq) AS seq FROM {s}.revision WHERE document_id = %s"),
+            (revision.document_id,),
+        )
+        latest: int | None = (await _one(cur))["seq"]
+        if latest != revision.base_seq:
+            raise StaleBase(f"base {revision.base_seq} is not the latest seq {latest}")
+        return latest
+
+    async def _write_revision(
+        self,
+        conn: Conn,
+        revision: NewRevision,
+        latest: int | None,
+        thread_closes: Sequence[ThreadClose],
+        thread_reanchors: Sequence[ThreadReanchor],
+    ) -> RevisionRow:
+        """The revision after seq `latest`, its 'save' review request, the moves and the
+        closes; the caller holds the document lock and checked the base."""
+        cur = await conn.execute(
+            self._q(
+                "INSERT INTO {s}.revision (id, document_id, seq, content, content_hash,"
+                " declaration_version, saved_by) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                f" RETURNING {_REVISION}"
+            ),
+            (
+                revision.id,
+                revision.document_id,
+                (latest or 0) + 1,
+                Jsonb(revision.content),
+                revision.content_hash,
+                revision.declaration_version,
+                revision.saved_by,
+            ),
+        )
+        row = RevisionRow(**await _one(cur))
+        await self._insert_review(
+            conn,
+            NewReviewRequest(revision.review_request_id, row.document_id, row.id, "save"),
+        )
+        for move in thread_reanchors:
+            await self._reanchor(conn, move)
+        for close in thread_closes:
+            await self._close(conn, close, settled_is_done=True)
+        await conn.execute(
+            self._q("UPDATE {s}.document SET updated_at = now() WHERE id = %s"),
+            (revision.document_id,),
+        )
+        return row
 
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None:
         async with self._tx() as conn:
@@ -839,3 +864,70 @@ class MeridianStore:
                 (document_id,),
             )
             return [RunRow(**r) for r in await cur.fetchall()]
+
+    # -- suggestions -------------------------------------------------------
+
+    async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_SUGGESTION} FROM {{s}}.suggestion WHERE document_id = %s"
+                    " ORDER BY state <> 'waiting', created_at, ordinal, id"
+                ),
+                (document_id,),
+            )
+            return [SuggestionRow(**r) for r in await cur.fetchall()]
+
+    async def get_suggestion(self, suggestion_id: UUID) -> SuggestionRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_SUGGESTION} FROM {{s}}.suggestion WHERE id = %s"),
+                (suggestion_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else SuggestionRow(**found)
+
+    async def accept_suggestion(
+        self,
+        suggestion_id: UUID,
+        revision: NewRevision,
+        thread_closes: Sequence[ThreadClose],
+        thread_reanchors: Sequence[ThreadReanchor] = (),
+    ) -> RevisionRow:
+        async with self._tx() as conn:
+            await self._lock_suggestion_document(conn, suggestion_id)
+            latest = await self._latest_seq_is_base(conn, revision)
+            row = await self._write_revision(
+                conn, revision, latest, thread_closes, thread_reanchors
+            )
+            await self._decide(
+                conn, suggestion_id, "state = 'accepted', accepted_revision_id = %s", row.id
+            )
+            return row
+
+    async def reject_suggestion(self, suggestion_id: UUID, reason: str) -> None:
+        async with self._tx() as conn:
+            await self._lock_suggestion_document(conn, suggestion_id)
+            await self._decide(conn, suggestion_id, "state = 'rejected', state_reason = %s", reason)
+
+    async def _lock_suggestion_document(self, conn: Conn, suggestion_id: UUID) -> None:
+        """The document lock and the run lock for the suggestion's document."""
+        cur = await conn.execute(
+            self._q("SELECT document_id FROM {s}.suggestion WHERE id = %s"), (suggestion_id,)
+        )
+        if (found := await cur.fetchone()) is None:
+            raise LookupError(f"no suggestion {suggestion_id}")
+        await self._lock(conn, found["document_id"])
+        await self._refuse_foreign_run(conn, found["document_id"], None)
+
+    async def _decide(self, conn: Conn, suggestion_id: UUID, assign: str, value: object) -> None:
+        """Set `assign` (one `%s`) on a waiting suggestion; `ValueError` when it is not."""
+        cur = await conn.execute(
+            self._q(
+                f"UPDATE {{s}}.suggestion SET {assign}, decided_at = now()"
+                " WHERE id = %s AND state = 'waiting'"
+            ),
+            (value, suggestion_id),
+        )
+        if cur.rowcount == 0:
+            raise ValueError(f"suggestion {suggestion_id} is not waiting")
