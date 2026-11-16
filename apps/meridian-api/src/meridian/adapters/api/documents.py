@@ -30,7 +30,7 @@ from meridian.adapters.api.schemas import (
 )
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, ChecksFailed, render_markdown
-from meridian.application.ports import DocumentRow, RunInProgress, RunRow
+from meridian.application.ports import DocumentRow, ProposalPending, RunInProgress, RunRow
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
@@ -47,6 +47,10 @@ class AppDeps:
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
+
+
+#: A save re-checks the content it stores, so accept can answer 422 with the findings.
+_SAVE_ERRORS: dict[int | str, dict[str, Any]] = {**_ERRORS, 422: {"model": ErrorOut}}
 
 
 def _run_out(run: RunRow) -> RunOut:
@@ -88,6 +92,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RunInProgress)
     async def _in_progress(_: Request, exc: RunInProgress) -> Response:
         return reply(409, "A run is already working on this document")
+
+    @app.exception_handler(ProposalPending)
+    async def _pending(_: Request, exc: ProposalPending) -> Response:
+        return reply(409, "A suggestion is waiting; accept or reject it first.")
 
     @app.exception_handler(ChecksFailed)
     async def _checks(_: Request, exc: ChecksFailed) -> Response:
@@ -186,7 +194,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
 
     @router.post(
         "/documents/{document_id}/suggestion/accept",
-        responses=_ERRORS,
+        responses=_SAVE_ERRORS,
         summary="Accept the suggestion as the next revision",
     )
     async def accept(document_id: UUID, body: AcceptIn) -> Accepted:

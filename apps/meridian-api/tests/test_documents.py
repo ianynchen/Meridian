@@ -9,6 +9,7 @@ from conftest import PORTAL, FakeEngine, good, nothing
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.api.openapi_dump import dump
+from meridian.application.ports import ProposalPending
 
 NEW = {
     "title": "Order Tracker",
@@ -203,3 +204,31 @@ def test_the_openapi_file_is_fresh(deps: AppDeps) -> None:
     on_disk = OPENAPI_FILE.read_text() if OPENAPI_FILE.exists() else ""
     assert on_disk == dump(), "apps/meridian-web/openapi.json is stale: run openapi_dump"
     json.loads(on_disk)
+
+
+async def test_non_ascii_text_round_trips_exactly(client: httpx.AsyncClient) -> None:
+    text = "“Café” users can't find 検索 results"
+    body = {"title": text, "prefix": "ACME", "brief_problem": text, "brief_proposal": text}
+    created = await client.post("/documents", json=body)
+    assert created.status_code == 201, created.text
+    shown = (await client.get(f"/documents/{created.json()['document_id']}")).json()["document"]
+    assert (shown["title"], shown["brief_problem"], shown["brief_proposal"]) == (text, text, text)
+
+
+async def test_proposal_pending_is_409() -> None:
+    """No route can reach `ProposalPending` (accept always names the proposal), so the
+    mapping is tested with a service that raises it."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    service = MagicMock()
+    service.runs_for = AsyncMock(return_value=[])
+    service.save = AsyncMock(side_effect=ProposalPending())
+    deps = AppDeps(service, MagicMock(), MagicMock(), MagicMock(), PORTAL)
+    transport = httpx.ASGITransport(app=make_app(deps))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        response = await http.post(
+            "/documents/00000000-0000-0000-0000-000000000000/suggestion/accept",
+            json={"suggestion_id": "00000000-0000-0000-0000-000000000000"},
+        )
+    assert response.status_code == 409
+    assert response.json() == {"detail": "A suggestion is waiting; accept or reject it first."}
