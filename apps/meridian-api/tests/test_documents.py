@@ -188,7 +188,7 @@ async def test_cors_allows_only_the_portal(client: httpx.AsyncClient) -> None:
     assert "access-control-allow-origin" not in other.headers
 
 
-def test_the_slice_1_paths(deps: AppDeps) -> None:
+def test_the_paths(deps: AppDeps) -> None:
     assert set(make_app(deps).openapi()["paths"]) == {
         "/health",
         "/documents",
@@ -196,6 +196,17 @@ def test_the_slice_1_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/suggestion/accept",
         "/documents/{document_id}/suggestion/reject",
         "/documents/{document_id}/draft",
+        "/documents/{document_id}/blocks/{block_id}",
+        "/documents/{document_id}/revise",
+        "/documents/{document_id}/review",
+        "/documents/{document_id}/ratify",
+        "/suggestions/{suggestion_id}/accept",
+        "/suggestions/{suggestion_id}/reject",
+        "/items/{item_id}/accept",
+        "/items/{item_id}/reject",
+        "/items/{item_id}/defer",
+        "/items/{item_id}/overrule",
+        "/items/{item_id}/reply",
         "/runs/{run_id}",
     }
 
@@ -222,6 +233,7 @@ async def test_proposal_pending_is_409() -> None:
 
     service = MagicMock()
     service.runs_for = AsyncMock(return_value=[])
+    service.document_view = AsyncMock(return_value=MagicMock(latest_revision=None))
     service.save = AsyncMock(side_effect=ProposalPending())
     deps = AppDeps(service, MagicMock(), MagicMock(), MagicMock(), PORTAL)
     transport = httpx.ASGITransport(app=make_app(deps))

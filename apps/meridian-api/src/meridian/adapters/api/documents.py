@@ -1,4 +1,4 @@
-"""The slice-1 routes: documents, the suggestion decision, runs (journey §1, §5).
+"""The routes: documents, blocks, suggestions, items, review, ratify, runs (journey §1, §5).
 
 Transport only: every rule lives in `AuthoringService` and `DraftRunner`; a refusal they
 raise is mapped to a status by `install_error_handlers`.
@@ -15,22 +15,45 @@ from fastapi.responses import JSONResponse
 from meridian.adapters.api.schemas import (
     Accepted,
     AcceptIn,
+    BlockEditIn,
+    BlockOut,
     Created,
     DocumentDetail,
     DocumentOut,
     DocumentSummary,
     ErrorOut,
+    GateOut,
     ItemOut,
     NewDocumentIn,
+    Ratified,
+    RatifyIn,
+    ReasonIn,
     RejectIn,
+    ReplyIn,
+    ReviseIn,
     RevisionOut,
     RunOut,
+    SectionOut,
     Started,
     SuggestionOut,
+    SuggestionViewOut,
 )
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.authoring import AuthoringService, ChecksFailed, render_markdown
-from meridian.application.ports import DocumentRow, ProposalPending, RunInProgress, RunRow
+from meridian.application.authoring import (
+    AuthoringService,
+    BlockEdit,
+    ChecksFailed,
+    RatificationRefused,
+    render_markdown,
+)
+from meridian.application.ports import (
+    DocumentRow,
+    ProposalPending,
+    RunInProgress,
+    RunRow,
+    StaleBase,
+    SuggestionOutOfDate,
+)
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
@@ -78,6 +101,49 @@ def _document_out(doc: DocumentRow) -> DocumentOut:
     )
 
 
+_META = frozenset({"id", "block_id", "authored_by"})
+
+
+def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
+    """The latest revision as sections of blocks, for the page's block editor."""
+    stored = StoredContent.model_validate(content)
+    out = []
+    for section in declaration.document_type(stored.document_type).sections:
+        if section.part == "narrative":
+            blocks = [
+                BlockOut(block_id=str(b.block_id), markdown=b.markdown, fields=None, label="")
+                for b in stored.narrative.get(section.id, ())
+            ]
+        else:
+            blocks = [
+                BlockOut(
+                    block_id=str(i["block_id"]),
+                    markdown=None,
+                    fields={k: v for k, v in i.items() if k not in _META},
+                    label=str(i.get("id", "")),
+                )
+                for i in stored.structured.get(section.id, ())
+            ]
+        out.append(SectionOut(id=section.id, title=section.title, part=section.part, blocks=blocks))
+    return out
+
+
+def _changes_markdown(
+    declaration: Declaration, doc_type: str, changes: list[dict[str, object]]
+) -> str:
+    """One line per change: the action, the section title, the new text or fields."""
+    sections = declaration.document_type(doc_type)
+    lines = []
+    for change in changes:
+        try:
+            title = sections.section(str(change.get("section"))).title
+        except KeyError:
+            title = str(change.get("section"))
+        new = change.get("markdown") or change.get("item") or ""
+        lines.append(f"- {change.get('action')} in {title}: {new}".rstrip(": "))
+    return "\n".join(lines)
+
+
 def install_error_handlers(app: FastAPI) -> None:
     """Map the core's refusals to statuses (most specific class wins)."""
 
@@ -100,6 +166,20 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ChecksFailed)
     async def _checks(_: Request, exc: ChecksFailed) -> Response:
         return reply(422, str(exc), [f.model_dump() for f in exc.findings])
+
+    @app.exception_handler(SuggestionOutOfDate)
+    async def _out_of_date(_: Request, exc: SuggestionOutOfDate) -> Response:
+        return reply(
+            409, "This suggestion is out of date: its block changed. Ask again with Revise."
+        )
+
+    @app.exception_handler(StaleBase)
+    async def _stale(_: Request, exc: StaleBase) -> Response:
+        return reply(409, "The document changed since you opened it; reload and try again.")
+
+    @app.exception_handler(RatificationRefused)
+    async def _ratification(_: Request, exc: RatificationRefused) -> Response:
+        return reply(409, exc.reason)
 
     @app.exception_handler(LookupError)
     async def _missing(_: Request, exc: LookupError) -> Response:
@@ -165,9 +245,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 deps.declaration, doc.title, StoredContent.model_validate(content)
             )
 
-        texts: dict[UUID, str] = {}
+        replies: dict[UUID, list[str]] = {}
         for message in await service.thread_messages(document_id):
-            texts.setdefault(message.thread_id, message.body)
+            replies.setdefault(message.thread_id, []).append(message.body)
+        gate = await service.gate(document_id)
         runs = await service.runs_for(document_id)
         rev, live = view.latest_revision, view.live_proposal
         return DocumentDetail(
@@ -179,16 +260,35 @@ def documents_router(deps: AppDeps) -> APIRouter:
             suggestion=None
             if live is None
             else SuggestionOut(id=live.id, markdown=markdown(live.content)),
+            sections=[] if rev is None else _sections(deps.declaration, rev.content),
+            suggestions=[
+                SuggestionViewOut(
+                    id=s.row.id,
+                    reason=s.row.reason,
+                    out_of_date=s.out_of_date,
+                    changes_markdown=_changes_markdown(
+                        deps.declaration, doc.doc_type, s.row.changes
+                    ),
+                )
+                for s in await service.suggestions(document_id)
+                if s.row.state == "waiting"
+            ],
             items=[
                 ItemOut(
                     id=t.id,
                     kind=t.kind,
+                    item_class=t.class_,
                     severity=t.severity,
                     block_id=t.block_id,
-                    text=texts.get(t.id, ""),
+                    text=replies.get(t.id, [""])[0],
+                    state=t.state,
+                    reason=t.state_reason,
+                    reopened=t.reopened_at is not None,
+                    replies=replies.get(t.id, []),
                 )
                 for t in view.open_threads
             ],
+            gate=GateOut(can_ratify=gate.can_ratify, reasons=list(gate.reasons)),
             run=_run_out(runs[0]) if runs else None,
         )
 
@@ -199,8 +299,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def accept(document_id: UUID, body: AcceptIn) -> Accepted:
         await refuse_while_running(document_id)
+        latest = (await service.document_view(document_id)).latest_revision
         revision = await service.save(
-            document_id, base_seq=None, proposal_id=body.suggestion_id, actor=deps.operator
+            document_id,
+            base_seq=None if latest is None else latest.seq,
+            proposal_id=body.suggestion_id,
+            actor=deps.operator,
         )
         return Accepted(revision_seq=revision.seq)
 
@@ -223,6 +327,114 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def draft(document_id: UUID) -> Started:
         return Started(run=_run_out(await deps.runner.start_prd_draft(document_id)))
+
+    @router.put(
+        "/documents/{document_id}/blocks/{block_id}",
+        responses=_SAVE_ERRORS,
+        summary="Save the operator's edit of one block as the next revision",
+    )
+    async def edit_block(document_id: UUID, block_id: str, body: BlockEditIn) -> Accepted:
+        await refuse_while_running(document_id)
+        revision = await service.save(
+            document_id,
+            base_seq=body.base_seq,
+            proposal_id=None,
+            edits=[BlockEdit(block_id=block_id, markdown=body.markdown, fields=body.fields)],
+            actor=deps.operator,
+        )
+        return Accepted(revision_seq=revision.seq)
+
+    @router.post(
+        "/suggestions/{suggestion_id}/accept",
+        responses=_SAVE_ERRORS,
+        summary="Accept a suggestion as the next revision",
+    )
+    async def accept_suggestion(suggestion_id: UUID) -> Accepted:
+        revision = await service.accept_suggestion(suggestion_id, deps.operator)
+        return Accepted(revision_seq=revision.seq)
+
+    @router.post(
+        "/suggestions/{suggestion_id}/reject",
+        status_code=204,
+        responses=_ERRORS,
+        summary="Reject a suggestion with a reason",
+    )
+    async def reject_suggestion(suggestion_id: UUID, body: ReasonIn) -> Response:
+        await service.reject_suggestion(suggestion_id, body.reason, deps.operator)
+        return Response(status_code=204)
+
+    @router.post(
+        "/documents/{document_id}/revise",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a revise run with the operator's note",
+    )
+    async def revise(document_id: UUID, body: ReviseIn) -> Started:
+        return Started(run=_run_out(await deps.runner.start_revise(document_id, body.note)))
+
+    @router.post(
+        "/documents/{document_id}/review",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Request the agent's review and start it",
+    )
+    async def review(document_id: UUID) -> Started:
+        await refuse_while_running(document_id)
+        await service.request_review(document_id, deps.operator)
+        return Started(run=_run_out(await deps.runner.start_review(document_id)))
+
+    @router.post(
+        "/items/{item_id}/accept", status_code=204, responses=_ERRORS, summary="Accept an item"
+    )
+    async def accept_item(item_id: UUID) -> Response:
+        await service.accept_item(item_id, deps.operator)
+        return Response(status_code=204)
+
+    @router.post(
+        "/items/{item_id}/reject",
+        status_code=204,
+        responses=_ERRORS,
+        summary="Reject an item with a reason",
+    )
+    async def reject_item(item_id: UUID, body: ReasonIn) -> Response:
+        await service.reject_item(item_id, body.reason, deps.operator)
+        return Response(status_code=204)
+
+    @router.post(
+        "/items/{item_id}/defer",
+        status_code=204,
+        responses=_ERRORS,
+        summary="Defer an item with a reason",
+    )
+    async def defer_item(item_id: UUID, body: ReasonIn) -> Response:
+        await service.defer_item(item_id, body.reason, deps.operator)
+        return Response(status_code=204)
+
+    @router.post(
+        "/items/{item_id}/overrule",
+        status_code=204,
+        responses=_ERRORS,
+        summary="Overrule a reopened item with a reason",
+    )
+    async def overrule_item(item_id: UUID, body: ReasonIn) -> Response:
+        await service.overrule_item(item_id, body.reason, deps.operator)
+        return Response(status_code=204)
+
+    @router.post(
+        "/items/{item_id}/reply", status_code=204, responses=_ERRORS, summary="Reply on an item"
+    )
+    async def reply_item(item_id: UUID, body: ReplyIn) -> Response:
+        await service.reply(item_id, body.body, deps.operator)
+        return Response(status_code=204)
+
+    @router.post(
+        "/documents/{document_id}/ratify",
+        responses=_ERRORS,
+        summary="Ratify the latest revision",
+    )
+    async def ratify(document_id: UUID, body: RatifyIn) -> Ratified:
+        row = await service.ratify(document_id, revision_seq=body.revision_seq, actor=deps.operator)
+        return Ratified(ratification_id=row.id)
 
     @router.get("/runs/{run_id}", responses=_ERRORS, summary="One agent run")
     async def get_run(run_id: UUID) -> RunOut:
