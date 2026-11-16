@@ -124,7 +124,8 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   ratification covers the latest revision and, for a child, pins the parent's
   latest ratification — computed by a view, never stored. It cannot disagree
   with reality, and a parent's re-ratification makes children stale by
-  definition, atomically, with no cross-document flip transaction. Plus
+  definition, atomically, with no cross-document flip transaction. (Amended
+  by DEC-0016, 2026-11-16: a parent's **save** makes children draft — §6.) Plus
   `brief_problem text`, `brief_proposal text`
   (DEC-0011's two boxes, stored with the document; `CHECK (doc_type <> 'prd'
   OR (brief_problem IS NOT NULL AND brief_proposal IS NOT NULL))` — an FRD is
@@ -134,7 +135,9 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   `created_from`, so a new brief-created type is a declaration change, not a
   DDL change; `create_document` is PRD-only until piece 6) and
   `created_by text NOT NULL`. `feature_node` is created now,
-  empty until piece 6, so the FK exists from the start. *(Brief nullability
+  empty until piece 6, so the FK exists from the start. (DEC-0021,
+  2026-11-16: features are items in the PRD's one FRD; migration 0003
+  removes `feature_node` and `feature_node_id`.) *(Brief nullability
   is my call.)*
 - `revision`: `id, document_id, seq (UNIQUE per document), content jsonb,
   content_hash (over the canonical normalized content — FR-1.8 as restated),
@@ -146,7 +149,10 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   anything. Revisit trigger: an autonomous flow that genuinely needs agent
   saves adds a recorded-direction reference then, as an addition.
   Append-only; **the `markdown` column of the paper sketch is gone.**
-- `proposal`: `id, document_id, base_revision_id (NULL for the first draft),
+- `proposal` (**amended by DEC-0020, 2026-11-16:** an agent run's output is
+  stored as separate suggestions, each accepted — and saved at once — or
+  rejected on its own; the whole-proposal states and the one-live index below
+  are replaced in migration 0003; prd-frd-journey.md §2): `id, document_id, base_revision_id (NULL for the first draft),
   content jsonb, change_list jsonb (as submitted; NULL for a first draft),
   authored_by, state CHECK (state IN ('live','superseded','rejected','saved')),
   state_reason (required for 'rejected'), saved_revision_id, created_at,
@@ -242,7 +248,9 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   Only the operator saves (review issue 3): the agent's part ends at the
   proposal.
 - Every save re-runs `check_document` on the final content (whoever authored
-  it) and refuses findings; it assigns block ids, freezes normalized text
+  it) and refuses findings (**amended by DEC-0020 rule 8, 2026-11-16:** a save
+  runs only the save-level checks; the completeness checks run at Ratify —
+  prd-frd-journey.md §2); it assigns block ids, freezes normalized text
   (re-derived for untouched blocks when the declaration version changes, §2),
   computes the hash, rebuilds `block_index`, and records the declaration
   version it validated against (a draft re-checks against the latest version
@@ -412,10 +420,18 @@ ratification").
 
 **Children pin their parent's ratification.** A child document's ratification
 records `parent_ratification_id` (an FRD pins the PRD ratification it claims
-goals from; a TDD (technical design document) its FRD's). When a parent re-ratifies, every child
-ratified against the older one **flips to `draft`**, with the agent raising
+goals from; a TDD (technical design document) its FRD's). ~~When a parent re-ratifies, every child
+ratified against the older one **flips to `draft`**~~ **Amended by
+[DEC-0016](../decisions/DEC-0016-a-parent-save-makes-its-children-draft.md)
+(2026-11-16): when a parent saves a new revision**, every child becomes
+`draft` at once: a child is ratified only while its ratification covers its
+own latest revision, pins the parent's latest ratification, *and* that
+parent ratification covers the parent's latest revision. At the parent's
+next ratification, each child gets the program checks and a
+`parent_changed` review request, and the agent raises
 review items on the affected blocks from the parent's diff — loud, never
-silent (the FR-1.14f pattern) — and must re-ratify against the new parent.
+silent (the FR-1.14f pattern) — and the child must re-ratify against the new parent
+([prd-frd-journey.md](prd-frd-journey.md) §7).
 Downstream gates keep their one rule, "is it ratified", so staleness blocks
 everything automatically. Deliberately blunt; revisit trigger: re-ratifying
 an unaffected child starts to grate at scale. The column lands now; the
@@ -426,7 +442,9 @@ The gate counts `open` items only: `deferred` is out by its recorded reason.
 **No ratification while a review is pending** (owner ruling, 2026-11-15).
 The agent's review is a step the gate waits for, recorded in
 `review_request`: `id uuid PRIMARY KEY`, `document_id`, `revision_id` (the
-revision to review), `reason CHECK (reason IN ('save','rejection'))`,
+revision to review), `reason CHECK (reason IN ('save','rejection'))` (migration
+0003 adds `deferral`, `parent_changed` and `requested`: DEC-0019, DEC-0016,
+prd-frd-journey.md §3),
 `thread_id uuid NULL` (set exactly when the reason is `rejection`),
 `requested_at` (default `clock_timestamp()`: the time the row is
 written, not the transaction's start), and `completed_at`/`completed_by` —
@@ -461,7 +479,9 @@ order the document's writes commit in. When a review counts as complete,
 and the retry when it does not, are piece 4's (authoring-pipeline piece-4
 decision 12).
 
-Ratify (FR-1.7, human only, P-5) checks, in order: **refused while a
+Ratify (FR-1.7, human only, P-5) checks, in order (**amended 2026-11-16:**
+"a live proposal" reads "a waiting suggestion" under DEC-0020, and the
+completeness checks of DEC-0020 rule 8 join the gate): **refused while a
 proposal is live** — pending things are decided before permanent acts, the
 same discipline as the edit lock (review issue 4), so the gate only ever
 counts items anchored to content the document actually contains; the caller

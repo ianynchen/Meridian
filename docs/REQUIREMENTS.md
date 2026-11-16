@@ -97,6 +97,9 @@ every transition that matters.
   Feature Requirements nest; Meridian deliberately does not, because nesting
   plus the one-TDD-per-feature binding multiplies the cases a gate must
   reason about for no MVP gain. Hierarchy is a later, additive change.
+  **Each PRD has exactly one FRD, with one feature item for each feature**
+  ([DEC-0021](decisions/DEC-0021-one-frd-per-prd.md), 2026-11-16, replacing
+  DEC-0007's one FRD for each feature).
 - **FR-1.3** Every document MUST carry a narrative part and a structured part.
   The structured part is written only by the system in response to explicit
   operations, is schema-validated at submission, and is the only surface gates
@@ -122,7 +125,8 @@ every transition that matters.
 - **FR-1.6** A **finding is a thread that gates**: review findings share the
   thread substrate, carry severity and lifecycle
   (open, then accepted / rejected / edited / answered / addressed /
-  withdrawn / deferred — restated 2026-11-15 with the storage design; every
+  withdrawn / deferred / overruled — restated 2026-11-15 with the storage
+  design, `overruled` added 2026-11-16 by DEC-0019; every
   non-open state carries a reason, typed for rejections and deferrals,
   auto-recorded otherwise), and gate the
   stream transition they were raised against **by severity**: an open
@@ -133,7 +137,14 @@ every transition that matters.
   effect. Ratification also waits for the agent's review: every save, and
   every rejection of a blocking or major finding, requests one, and the
   transition MUST be refused while any requested review is incomplete
-  (owner ruling, 2026-11-15; document-storage §6). The agent that raises a finding chooses its severity;
+  (owner ruling, 2026-11-15; document-storage §6). **Amended by
+  [DEC-0019](decisions/DEC-0019-human-and-agent-balance-on-items.md)
+  (2026-11-16):** a deferral of a blocking or major finding also requests a
+  review; that review judges the reason, and may reopen the finding once with
+  its evidence; the human then accepts the point or overrules it, and the
+  overrule, with both sides, stays in the ratification record. A review is
+  also requested for a child when its parent is ratified, and when the
+  operator asks for one (prd-frd-journey.md §3, §7). The agent that raises a finding chooses its severity;
   a human may raise it freely, and may lower a blocking one only with a
   recorded reason. The items a
   drafting agent raises about its own draft — a recommendation, a question, an
@@ -146,7 +157,10 @@ every transition that matters.
   MUST record the ratifier's identity and the content hash of the exact
   serialized artifact approved; a child document's ratification also records
   the parent ratification it was built against, and a parent's re-ratification
-  returns its ratified children to draft.
+  returns its ratified children to draft. (Amended 2026-11-16: a parent's
+  **save** returns its children to draft, DEC-0016; and with DEC-0020 there is
+  no live proposal — the in-review fact is "suggestions wait", and Ratify
+  refuses while they do.)
 - **FR-1.8** The storage format is the typed content — blocks and structured
   items with durable block ids — and the ratification hash is computed over
   its canonical **normalized** serialization (restated 2026-11-15 with the
@@ -183,7 +197,16 @@ every transition that matters.
   A PRD may be thin: Current State is largely generated, non-goals and open
   questions are one-liners, Terminology is a table. The effortful sections are
   Goals and Constraints.
-- **FR-1.11 FRD template.** Ten sections. The core is indeed Functional
+- **FR-1.11 FRD template.** Ten sections. **To be amended with declaration v5**
+  (DEC-0021, 2026-11-16; prd-frd-journey.md §6): one FRD for each PRD, so
+  Feature Summary and Goals Claimed become fields of each `FEAT-[PREFIX]-NN`
+  item in a Features section, the Parent PRD link names the PRD only, and
+  each requirement and feature NFR names its feature. A feature NFR's id
+  inherits from the PRD: `NFR-[PREFIX]-xxx.yyy`, where `xxx` is the PRD NFR it
+  tightens (or `000` for a new one), so a PRD id and an FRD id never collide.
+  Meridian assigns every item id. The table below is the
+  current declaration (v4), which a test keeps in step; it changes when v5
+  lands. The core is indeed Functional
   Requirements with their Acceptance Criteria — those are what a TDD
   realizes and what a work order cites — but six more sections do work no
   other document can do. The **Part** column binds to FR-1.3: *structured* is
@@ -225,18 +248,21 @@ every transition that matters.
   (policy is in its charter) and surfaces at validation like any other
   promoted decision.
 - **FR-1.14 Features are extracted, not authored.** An FRD MUST NOT be
-  creatable from a blank template. Its existence requires a **feature node**:
-  the agent proposes a decomposition of the PRD into candidate features, each
-  carrying the PRD passages that justify it, and a human accepts, rejects,
-  splits, merges or renames them. An accepted node instantiates its FRD from
-  the template, pre-populated with that provenance. The human's gate is on the
-  **decomposition**, not on prose. This makes a mixed FRD — one describing two
-  capabilities, or restating product-wide context — *impossible* rather than
-  detectable: there is no path that creates one. (8090's Feature Extraction,
+  creatable from a blank template. **Amended by
+  [DEC-0021](decisions/DEC-0021-one-frd-per-prd.md) (2026-11-16):** each PRD
+  has exactly one FRD, created by extraction from the ratified PRD. The agent
+  proposes a decomposition of the PRD into features — items of that FRD, each
+  carrying the PRD passages that justify it and the goals it claims — and a
+  human accepts, rejects, splits, merges or renames them. The human's gate is
+  on the **decomposition**, not on prose. (As first recorded, each feature
+  node instantiated its own FRD, which made a mixed FRD impossible by
+  construction; with one FRD, a feature item that mixes two capabilities is
+  caught by DEC-0014's split rule and by review.) (8090's Feature Extraction,
   `docs/software_factory_analysis.md` §1.3.)
-- **FR-1.14a** The FRD test, applied by extraction and by the lint in FR-1.13:
+- **FR-1.14a** The feature test, applied by extraction and by the lint in FR-1.13:
   a feature is a capability with **its own acceptance criteria and its own
-  TDD**. Specificity is not the test — it is a slider and settles
+  TDD** (with DEC-0021, the TDD part is judged at the TDD stage, when the
+  architecture is known). Specificity is not the test — it is a slider and settles
   nothing. Extraction then sets each feature's boundary with two rules
   ([DEC-0014](decisions/DEC-0014-feature-split-and-merge-rules.md), from
   8090's requirements writing guide): **split** when "each feature delivers
@@ -247,7 +273,7 @@ every transition that matters.
   merge, rename, reorder) MUST be human-confirmed and MUST record how identity
   was disposed: a split names which child keeps the original node id and how
   the parent's ACs and REQs are divided; a merge names the surviving id. A
-  feature node's id MUST survive restructuring wherever one survivor can be
+  feature's id MUST survive restructuring wherever one survivor can be
   named, exactly as block ids do under FR-1.4 — otherwise a split orphans the
   TDD and the ACs that referenced it.
 - **FR-1.14d Extraction inputs.** The **material** being decomposed is one
@@ -277,13 +303,14 @@ every transition that matters.
 - **FR-1.14f Extraction runs against a ratified revision**, and `derived_from`
   pins that revision's block ids. Extracting from a draft would anchor durable
   feature ids to moving text, invalidating provenance on every save. A later
-  PRD amendment MUST raise advisory review items on the affected feature nodes
+  PRD amendment MUST raise advisory review items on the affected features
+  (the `parent_changed` review, prd-frd-journey.md §7)
   rather than silently invalidating their provenance — the FR-5.3 stale-fact
   pattern, applied one layer up.
 - **FR-1.14c** FRD→PRD provenance MUST be durable, so two lints become
-  possible and are required (FR-1.13): every feature node names the PRD
+  possible and are required (FR-1.13): every feature names the PRD
   passages it derives from, and **every PRD goal is claimed by at least one
-  feature node** — the symmetric partner, one layer up, of FR-4.1b's AC
+  feature** — the symmetric partner, one layer up, of FR-4.1b's AC
   coverage and FR-4.1c's delta coverage. An unclaimed goal fails feature
   extraction as a decomposition gap. The claimable unit is the **goal**, not a
   numbered requirement: `REQ-[PREFIX]-NNN` ids are minted in the FRD
@@ -292,10 +319,11 @@ every transition that matters.
 - **FR-1.13** Further deterministic lints, each over the structured part:
   - every REQ has at least one AC, and every AC names a declared shape,
     carries all of that shape's fields (FR-1.3b) and belongs to a REQ;
-  - every FRD satisfies FR-1.14a — at least one AC, and a TDD realizes
-    it before its work orders are planned;
+  - every feature satisfies FR-1.14a — at least one requirement with an AC,
+    and a TDD realizes it before its work orders are planned; every
+    requirement names its feature;
   - **goal coverage, both directions**: every PRD goal is claimed by at least
-    one feature node (FR-1.14c), and every FRD names at least one claimed goal
+    one feature (FR-1.14c), and every feature claims at least one goal
     — a feature claiming nothing is either a goal the PRD failed to state or a
     feature that should not exist;
   - every PRD goal carries a measurable success condition, every non-goal

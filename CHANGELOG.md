@@ -13,6 +13,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   together, or fit naturally into one sentence" (8090's wording). FR-1.14a
   and authoring-pipeline piece 6 name them; the extraction prompt will carry
   them.
+- **Milestone-1 design: the PRD → FRD journey** (`docs/components/prd-frd-journey.md`,
+  for the owner's approval). It designs authoring-pipeline pieces 4 to 6 as four
+  slices, with the owner's decisions on every critical and major review finding.
+  New records: DEC-0015 (the local Postgres is production; Docker only for tests),
+  DEC-0016 (a parent save makes its children draft; amends storage §6), DEC-0017
+  (the operator settles each feature and can add one; replaces DEC-0011 ruling 2's
+  feature-set row), DEC-0018 (Meridian's agents run isolated, Claude only in
+  milestone 1), DEC-0019 (neither the human nor the agent has the last word alone
+  on an item; amends piece 4, decisions 4, 6 and 7), DEC-0020 (each agent suggestion is accepted on its own, and accept
+  saves at once; replaces DEC-0012's whole-proposal mechanics), DEC-0021 (one FRD for
+  each PRD, with one feature item for each feature; replaces DEC-0007's one FRD for
+  each feature and DEC-0017). REQUIREMENTS FR-1.2, FR-1.6, FR-1.11, FR-1.13 and
+  FR-1.14 to FR-1.14f, ARCHITECTURE §4 and §5.2a, and the storage and pipeline
+  records are amended to match.
 
 ### Changed
 - **The blueprint is renamed TDD (technical design document)** (owner ruling,

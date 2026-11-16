@@ -13,9 +13,9 @@ them and does not reopen them. The surface itself is ruled by
 | 1 | Decision record widening the browser surface | DEC-0011 |
 | 2 | Document-model declaration for PRD and FRD | [document-model-declaration.md](document-model-declaration.md) |
 | 3 | Storage: documents, revisions, briefs, review items | [document-storage.md](document-storage.md) |
-| 4 | PRD assistant | not yet designed |
-| 5 | Browser surface | not yet designed |
-| 6 | Feature extraction and the FRD assistant | not yet designed |
+| 4 | PRD assistant | [prd-frd-journey.md](prd-frd-journey.md) (milestone 1) |
+| 5 | Browser surface | [prd-frd-journey.md](prd-frd-journey.md) (milestone 1) |
+| 6 | Feature extraction and the FRD assistant | [prd-frd-journey.md](prd-frd-journey.md) (milestone 1) |
 
 ## Decisions for piece 3 — storage
 
@@ -69,7 +69,10 @@ them and does not reopen them. The surface itself is ruled by
     `normalization:` section selects from a closed vocabulary, and moving the
     presentation/content line is a new declaration version (2026-11-15).
     Revisit on BlockNote, or when emphasis first carries meaning.
-14. **Proposals and saves** (DEC-0012, 2026-11-15): agent output lands as a
+14. **Amended by DEC-0020 (2026-11-16):** each agent suggestion is accepted
+    or rejected on its own, and accepting saves at once; the only unsaved
+    state is the operator's own edit. As first recorded:
+    **Proposals and saves** (DEC-0012, 2026-11-15): agent output lands as a
     stored proposal (at most one live; superseded by further direction); a
     save — the operator's act alone — makes the immutable next revision.
     While a proposal is live the document is locked to independent edits.
@@ -86,7 +89,10 @@ them and does not reopen them. The surface itself is ruled by
     (typed reason; out of the gate, visible, reopenable — the banked lowering
     of a blocking rating, given its mechanism). A `question` offers
     answer-or-reject-or-defer — no Accept; it closes as `answered` when a
-    save changes its anchored block. Comments close as `addressed` when a
+    save changes its anchored block. (Amended 2026-11-16: a review also closes an item
+    as `answered` when the text now answers it, quoting that text; and a
+    blocking or major item may close as `overruled` —
+    [prd-frd-journey.md](prd-frd-journey.md) §4, DEC-0019.) Comments close as `addressed` when a
     saved proposal cites them, or by hand. Non-rejection closes carry
     auto-reasons, keeping FR-1.6's always-a-reason rule.
 
@@ -101,7 +107,12 @@ them and does not reopen them. The surface itself is ruled by
 3. **The assistant rates; rules fix the effects.** Some ratings are forced by
    rule. The operator may raise any rating, and may lower a blocking one only
    with a typed reason, which is recorded.
-4. **The operator's rejection is final and takes effect at once.** Every
+4. **Amended for blocking and major items by
+   [DEC-0019](../decisions/DEC-0019-human-and-agent-balance-on-items.md)
+   (2026-11-16):** the review judges the reason, may reopen the item once,
+   and the operator then accepts the point or overrules; decisions 6 and 7
+   below are amended the same way. As first recorded:
+   **The operator's rejection is final and takes effect at once.** Every
    rejection needs a typed reason, whatever the rating (FR-1.6). The reason is
    the record of why.
 5. **The assistant never raises a rejected item again** while the block's text
@@ -129,7 +140,9 @@ them and does not reopen them. The surface itself is ruled by
     comments it addresses); review answers in the thread — replies and new
     review items, no content change. Storage already supports both; the
     assistant's two verbs and their scoping are this piece's design.
-11. **Tradewind must support `output_schema` before this piece** (2026-11-14).
+11. **Done:** Tradewind now passes `output_schema` on its claude, codex and
+    langchain backends (prd-frd-journey.md §2). As first recorded:
+    **Tradewind must support `output_schema` before this piece** (2026-11-14).
     Today only its codex backend passes a schema through; the claude and
     langchain backends raise `Unsupported`. Wiring those two in Tradewind is a
     tracked precondition of the PRD assistant, and the schema Meridian
