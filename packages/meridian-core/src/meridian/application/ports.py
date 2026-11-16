@@ -342,6 +342,10 @@ class DocumentStore(Protocol):
 
     async def get_document(self, document_id: UUID) -> DocumentRow | None: ...
 
+    async def list_documents(self) -> list[DocumentRow]:
+        """Every document, newest first."""
+        ...
+
     async def insert_proposal(
         self,
         proposal: NewProposal,
@@ -431,6 +435,10 @@ class DocumentStore(Protocol):
         ...
 
     async def get_thread(self, thread_id: UUID) -> ThreadRow | None: ...
+
+    async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
+        """Every message of every thread of the document, oldest first."""
+        ...
 
     async def record_ratification(
         self, ratification: NewRatification, outbox_payload: Json

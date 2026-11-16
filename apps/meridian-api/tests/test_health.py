@@ -32,10 +32,3 @@ def test_health_is_described_in_the_openapi_document() -> None:
     schema = make_app().openapi()
     responses = schema["paths"]["/health"]["get"]["responses"]
     assert "200" in responses, schema["paths"]["/health"]
-
-
-def test_the_scaffold_exposes_no_endpoint_beyond_health() -> None:
-    """Scaffold boundary, asserted rather than assumed: the REST and MCP
-    surfaces arrive with the application layer they adapt."""
-    paths = set(make_app().openapi()["paths"])
-    assert paths == {"/health"}

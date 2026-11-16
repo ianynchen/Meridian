@@ -526,6 +526,16 @@ class AuthoringService:
         """Mark every running run failed (at start); returns how many."""
         return await self._store.fail_running_runs(reason)
 
+    async def list_documents(self) -> list[DocumentRow]:
+        """Every document with its derived state, newest first."""
+        return await self._store.list_documents()
+
+    async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
+        """Every message of every thread of the document, oldest first. Raises
+        `DocumentNotFound`."""
+        await self._document(document_id)
+        return await self._store.thread_messages(document_id)
+
     async def get_run(self, run_id: UUID) -> RunRow:
         """Raises `LookupError` for an unknown run."""
         return await self._store.get_run(run_id)

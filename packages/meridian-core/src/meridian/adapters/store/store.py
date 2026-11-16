@@ -68,6 +68,12 @@ _RATIFICATION = (
 _REVIEW = (
     "id, document_id, revision_id, reason, thread_id, requested_at, completed_at, completed_by"
 )
+_DOCUMENT = (
+    "d.id, d.doc_type, d.stream, d.parent_id, d.prefix, d.feature_node_id,"
+    " d.title, d.brief_problem, d.brief_proposal, d.created_by, d.created_at,"
+    " d.updated_at, s.state"
+)
+_DOCUMENT_FROM = "FROM {s}.document d JOIN {s}.document_state s ON s.document_id = d.id"
 _RUN = (
     "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at"
 )
@@ -164,14 +170,16 @@ class MeridianStore:
         async with self._tx() as conn:
             return await self._document(conn, document_id)
 
+    async def list_documents(self) -> list[DocumentRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} ORDER BY d.created_at DESC, d.id")
+            )
+            return [DocumentRow(**r) for r in await cur.fetchall()]
+
     async def _document(self, conn: Conn, document_id: UUID) -> DocumentRow | None:
         cur = await conn.execute(
-            self._q(
-                "SELECT d.id, d.doc_type, d.stream, d.parent_id, d.prefix, d.feature_node_id,"
-                " d.title, d.brief_problem, d.brief_proposal, d.created_by, d.created_at,"
-                " d.updated_at, s.state FROM {s}.document d"
-                " JOIN {s}.document_state s ON s.document_id = d.id WHERE d.id = %s"
-            ),
+            self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} WHERE d.id = %s"),
             (document_id,),
         )
         found = await cur.fetchone()
@@ -529,6 +537,18 @@ class MeridianStore:
                 (document_id,),
             )
             return [ThreadRow(**r) for r in await cur.fetchall()]
+
+    async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT m.id, m.thread_id, m.body, m.author, m.created_at"
+                    " FROM {s}.thread_message m JOIN {s}.thread t ON t.id = m.thread_id"
+                    " WHERE t.document_id = %s ORDER BY m.created_at, m.id"
+                ),
+                (document_id,),
+            )
+            return [ThreadMessageRow(**r) for r in await cur.fetchall()]
 
     async def threads(self, document_id: UUID) -> list[ThreadRow]:
         async with self._tx() as conn:
