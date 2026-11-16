@@ -280,3 +280,23 @@ async def test_draft_refused_while_a_suggestion_waits(service: AuthoringService)
     with pytest.raises(ValueError, match="suggestion"):
         await drafts.start_prd_draft(doc_id)
     assert await service.runs_for(doc_id) == []
+
+
+async def test_wait_idle_returns_when_a_finished_task_has_not_yet_left_the_set(
+    service: AuthoringService,
+) -> None:
+    """`gather` of finished tasks completes without yielding, so a wait that loops on
+    the set must yield itself or the discard callback never runs (a busy loop)."""
+    drafts = runner(service, FakeEngine([]))
+
+    async def nothing() -> None:
+        return None
+
+    task = asyncio.ensure_future(nothing())
+    await task
+    drafts._tasks.add(task)  # type: ignore[arg-type]
+    task.add_done_callback(drafts._tasks.discard)
+
+    await drafts.wait_idle()
+
+    assert not drafts._tasks

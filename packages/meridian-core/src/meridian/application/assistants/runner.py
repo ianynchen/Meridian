@@ -121,6 +121,10 @@ class DraftRunner:
         """Wait until every run this instance started has ended (tests, shutdown)."""
         while self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
+            # `gather` of finished tasks does not yield; without this a task that ended
+            # but has not left the set yet would spin here, as its discard callback runs
+            # only when the loop gets a turn.
+            await asyncio.sleep(0)
 
     async def _fail(
         self,
