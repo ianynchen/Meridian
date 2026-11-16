@@ -10,7 +10,9 @@ subset of JSON Schema (R4), so this module uses nothing but `type`,
 optionality is a nullable type.
 
 System-populated sections and block ids are absent on purpose: Meridian fills
-the former and mints the latter (R2, R6).
+the former and mints the latter (R2, R6). Item ids are absent too: an item whose
+section has an id pattern carries a `label` of the agent's own, and Meridian
+assigns the id (journey §2).
 """
 
 from meridian.domain.docmodel import Declaration, DocumentType, Field, Section
@@ -60,7 +62,7 @@ def _item_schema(declaration: Declaration, section: Section) -> dict[str, object
     assert section.item is not None  # only structured sections reach here
     properties: dict[str, object] = {}
     if section.item.id_pattern is not None:
-        properties["id"] = dict(_STRING)
+        properties["label"] = dict(_STRING)
     for field in section.item.fields:
         properties[field.name] = _field_schema(declaration, field)
     return _object(properties)

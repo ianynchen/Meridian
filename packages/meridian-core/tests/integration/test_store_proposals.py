@@ -58,9 +58,7 @@ def payload(**over: Any) -> dict[str, Any]:
         },
         "structured": {
             "personas": [{"name": "Clerk", "description": "Packs orders."}],
-            "goals": [
-                {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0 per week"}
-            ],
+            "goals": [{"label": "G1", "outcome": "No lost orders", "success_metric": "0 per week"}],
         },
         "review_items": [],
     }
@@ -90,7 +88,7 @@ async def test_first_draft_is_a_live_proposal_with_threads_and_no_review_items(
     doc_id = await new_prd(service)
     items = [
         {"kind": "recommendation", "rating": "major", "section": "goals",
-         "item": "GOAL-ACME-001", "note": "Is zero realistic?"},
+         "item": "G1", "note": "Is zero realistic?"},
         {"kind": "assumption", "rating": "advisory", "section": "goals",
          "item": None, "note": "Goals are weekly."},
         {"kind": "confirmation", "rating": "advisory", "section": "personas",
@@ -129,6 +127,24 @@ async def test_findings_refuse_and_store_nothing(
     assert await meridian_store.open_threads(doc_id) == []
 
 
+async def test_a_reference_to_an_absent_label_is_a_finding_and_stores_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Meridian assigns item ids; a label nothing defines is repaired like any finding."""
+    doc_id = await new_prd(service)
+    structured = payload()["structured"] | {
+        "grouping-sequencing": [
+            {"goal": "G9", "relation": "requires", "related_goals": ["G1"], "why": "x"}
+        ]
+    }
+    with pytest.raises(ChecksFailed) as err:
+        await service.submit_draft(doc_id, payload(structured=structured), AGENT)
+    assert [(f.code, f.section, f.field) for f in err.value.findings] == [
+        ("ref-unresolved", "grouping-sequencing", "goal")
+    ]
+    assert await meridian_store.live_proposal(doc_id) is None
+
+
 async def test_forced_rating_dodge_is_refused_end_to_end(service: AuthoringService):
     doc_id = await new_prd(service)
     structured = payload()["structured"] | {
@@ -149,13 +165,13 @@ async def test_second_submit_supersedes_and_withdraws_only_orphans(
     doc_id = await new_prd(service)
     two_goals = payload()["structured"] | {
         "goals": [
-            {"id": "GOAL-ACME-001", "outcome": "a", "success_metric": "b"},
-            {"id": "GOAL-ACME-002", "outcome": "c", "success_metric": "d"},
+            {"label": "G1", "outcome": "a", "success_metric": "b"},
+            {"label": "G2", "outcome": "c", "success_metric": "d"},
         ]
     }
     items = [
         {"kind": "recommendation", "rating": "major", "section": "goals",
-         "item": "GOAL-ACME-002", "note": "goal note"},
+         "item": "G2", "note": "goal note"},
     ]  # fmt: skip
     first = await service.submit_draft(
         doc_id, payload(structured=two_goals, review_items=items), AGENT
@@ -184,7 +200,7 @@ async def test_thread_on_a_carried_block_stays_open(
 ):
     doc_id = await new_prd(service)
     items = [{"kind": "recommendation", "rating": "major", "section": "goals",
-              "item": "GOAL-ACME-001", "note": "n"}]  # fmt: skip
+              "item": "G1", "note": "n"}]  # fmt: skip
     first = await service.submit_draft(doc_id, payload(review_items=items), AGENT)
     problem_block = stored(first.content).narrative["business-problem"][0].block_id
     await service.submit_changes(
@@ -198,12 +214,12 @@ async def test_orphans_withdrawn_with_state_and_reason(
 ):
     doc_id = await new_prd(service)
     items = [{"kind": "assumption", "rating": "advisory", "section": "goals",
-              "item": "GOAL-ACME-001", "note": "n"}]  # fmt: skip
+              "item": "G1", "note": "n"}]  # fmt: skip
     first = await service.submit_draft(doc_id, payload(review_items=items), AGENT)
     # a full redraft mints fresh ids for everything, and this one changes the goal, so
     # nothing carries the old goal's content: its thread is an orphan
     changed = payload()["structured"] | {
-        "goals": [{"id": "GOAL-ACME-001", "outcome": "Fewer lost orders", "success_metric": "1"}]
+        "goals": [{"label": "G1", "outcome": "Fewer lost orders", "success_metric": "1"}]
     }
     second = await service.submit_draft(doc_id, payload(structured=changed), AGENT)
     rows = await query(
@@ -310,7 +326,7 @@ async def test_narrative_item_anchor_is_refused_by_the_checks(
     "bad",
     [
         {"section": "no-such-section", "item": None},
-        {"section": "goals", "item": "GOAL-ACME-999"},
+        {"section": "goals", "item": "G9"},
     ],
 )
 async def test_unresolvable_anchor_raises_and_stores_nothing(

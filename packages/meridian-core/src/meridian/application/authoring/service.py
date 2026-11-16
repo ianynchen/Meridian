@@ -51,6 +51,7 @@ from meridian.domain.authoring import (
     BlockChange,
     ChangeOp,
     IllegalOp,
+    LabelsInvalid,
     MarkersTooDeep,
     ReplaceBlock,
     StoredContent,
@@ -241,15 +242,19 @@ class AuthoringService:
         transaction, and only that run passes the run lock (journey §2). Raises
         `ChecksFailed` (nothing stored, the run stays running), `DocumentNotFound`,
         `RunInProgress` while another run works on the document, or `ValueError` once the
-        document has a revision: every later round is a change list (spec §4)."""
+        document has a revision: every later round is a change list (spec §4). A label
+        that does not resolve or repeats (`LabelsInvalid`) is `ChecksFailed` too."""
         doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is not None:
             raise ValueError("the document has a revision; submit a change list, not a draft")
         with _nesting_as_finding():
-            content, items = build_first_draft(
-                self._declaration, doc.doc_type, doc.prefix, agent_payload, author.as_str()
-            )
+            try:
+                content, items = build_first_draft(
+                    self._declaration, doc.doc_type, doc.prefix, agent_payload, author.as_str()
+                )
+            except LabelsInvalid as exc:
+                raise ChecksFailed(list(exc.findings)) from exc
         return await self._propose(
             doc, content, items, None, author, run_id=run_id, attempts=attempts, usage=usage
         )

@@ -17,6 +17,8 @@ PREFIX_PATTERN: Final = r"[A-Z][A-Z0-9]{1,7}"
 _PREFIX_RE: Final = re.compile(PREFIX_PATTERN)
 _DOTTED_SUFFIX: Final = re.compile(r"\.\d+$", re.ASCII)
 _DIGIT_RUN: Final = re.compile(r"\d+", re.ASCII)
+# A run of N is a digit run only when no letter touches it, so the N of "NFR" stays literal.
+_TOKENS: Final = re.compile(r"(\{prefix\}|\.N$|(?<![A-Za-z])N+(?![A-Za-z]))")
 
 
 def is_prefix(value: str) -> bool:
@@ -27,8 +29,7 @@ def is_prefix(value: str) -> bool:
 def id_regex(pattern: str, prefix: str | None) -> re.Pattern[str]:
     """Compile an id pattern against one prefix, or against any valid prefix."""
     out = []
-    # A run of N is a digit run only when no letter touches it, so the N of "NFR" stays literal.
-    for part in re.split(r"(\{prefix\}|\.N$|(?<![A-Za-z])N+(?![A-Za-z]))", pattern):
+    for part in _TOKENS.split(pattern):
         if part == "{prefix}":
             out.append(re.escape(prefix) if prefix is not None else PREFIX_PATTERN)
         elif part == ".N":
@@ -40,6 +41,23 @@ def id_regex(pattern: str, prefix: str | None) -> re.Pattern[str]:
     # re.ASCII: \d must mean [0-9]. Without it a fullwidth or Arabic-Indic digit
     # ("００１") satisfies \d and a malformed id passes every check clean.
     return re.compile("".join(out), re.ASCII)
+
+
+def format_id(pattern: str, prefix: str, number: int, minor: int | None = None) -> str:
+    """The id `pattern` gives item `number` (zero-padded to its run of N), and `minor`
+    after the dot of a dotted pattern: `format_id("AC-{prefix}-NNN.N", "AB", 1, 2)` is
+    `AC-AB-001.2`. `minor` is ignored by a pattern with no dot."""
+    out = []
+    for part in _TOKENS.split(pattern):
+        if part == "{prefix}":
+            out.append(prefix)
+        elif part == ".N":
+            out.append(f".{minor}")
+        elif part and set(part) == {"N"}:
+            out.append(str(number).zfill(len(part)))
+        else:
+            out.append(part)
+    return "".join(out)
 
 
 def stem(value: str) -> str | None:

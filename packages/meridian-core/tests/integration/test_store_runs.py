@@ -32,9 +32,7 @@ def payload(**over: Any) -> dict[str, Any]:
         },
         "structured": {
             "personas": [{"name": "Clerk", "description": "Packs orders."}],
-            "goals": [
-                {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0 per week"}
-            ],
+            "goals": [{"label": "G1", "outcome": "No lost orders", "success_metric": "0 per week"}],
         },
         "review_items": [],
     }

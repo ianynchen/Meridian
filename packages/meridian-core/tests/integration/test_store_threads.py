@@ -53,9 +53,7 @@ def payload(**over: Any) -> dict[str, Any]:
         },
         "structured": {
             "personas": [{"name": "Clerk", "description": "Packs orders."}],
-            "goals": [
-                {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0 per week"}
-            ],
+            "goals": [{"label": "G1", "outcome": "No lost orders", "success_metric": "0 per week"}],
         },
         "review_items": [],
     }
@@ -89,7 +87,7 @@ async def revision_one(service: AuthoringService, **draft: Any) -> tuple[UUID, S
 
 def question_on_goal() -> dict[str, Any]:
     return {"kind": "question", "rating": "blocking", "section": "goals",
-            "item": "GOAL-ACME-001", "note": "Per week or per month?"}  # fmt: skip
+            "item": "G1", "note": "Per week or per month?"}  # fmt: skip
 
 
 async def states(store: MeridianStore, doc_id: UUID) -> dict[str, tuple[str, str | None]]:
@@ -305,7 +303,7 @@ async def test_accept_reject_and_close_comment(
 ):
     items = [
         {"kind": "recommendation", "rating": "major", "section": "goals",
-         "item": "GOAL-ACME-001", "note": "Add a target date."},
+         "item": "G1", "note": "Add a target date."},
         {"kind": "assumption", "rating": "advisory", "section": "goals",
          "item": None, "note": "Weekly."},
     ]  # fmt: skip
@@ -406,8 +404,8 @@ async def test_a_deleted_block_withdraws_its_open_threads_into_history(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     goals = [
-        {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0 per week"},
-        {"id": "GOAL-ACME-002", "outcome": "Fast", "success_metric": "1 day"},
+        {"label": "G1", "outcome": "No lost orders", "success_metric": "0 per week"},
+        {"label": "G2", "outcome": "Fast", "success_metric": "1 day"},
     ]
     structured = {"personas": [{"name": "Clerk", "description": "Packs."}], "goals": goals}
     doc_id, content = await revision_one(
@@ -426,7 +424,7 @@ async def test_a_deleted_block_withdraws_its_open_threads_into_history(
 
 async def _goal_with_recommendation(service: AuthoringService) -> tuple[UUID, str, UUID]:
     item = {"kind": "recommendation", "rating": "major", "section": "goals",
-            "item": "GOAL-ACME-001", "note": "Add a date."}  # fmt: skip
+            "item": "G1", "note": "Add a date."}  # fmt: skip
     doc_id, content, proposal_id = await new_prd(service, review_items=[item])
     goal = content.structured["goals"][0]["block_id"]
     assert isinstance(goal, str)
