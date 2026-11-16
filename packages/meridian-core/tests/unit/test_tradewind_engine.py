@@ -1,5 +1,6 @@
 """The isolated Tradewind engine (DEC-0018), driven without a network."""
 
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from meridian.application.assistants.tradewind_engine import (
 )
 
 SCHEMA: dict[str, object] = {"type": "object"}
+SID = str(uuid.uuid4())
 
 
 def _settings(tmp_path: Path) -> EngineSettings:
@@ -47,10 +49,13 @@ class _FakeSession:
 class _FakeTradewind:
     def __init__(self, outcome: TurnResult | Exception) -> None:
         self.outcome = outcome
+        self.fail: Exception | None = None
         self.ensured: list[tuple[str, SessionOptions]] = []
 
     async def ensure(self, session_id: str, options: SessionOptions) -> _FakeSession:
         self.ensured.append((session_id, options))
+        if self.fail is not None:
+            raise self.fail
         return _FakeSession(self.outcome)
 
 
@@ -77,8 +82,8 @@ async def test_every_tool_call_is_denied() -> None:
 
 async def test_each_session_runs_in_its_own_empty_folder(tmp_path: Path) -> None:
     engine, fake = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
-    session = await engine.open_session(session_id="s1", system_prompt="sp", output_schema=SCHEMA)
-    folder = tmp_path / "scratch" / "s1"
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    folder = tmp_path / "scratch" / SID
     (_, options) = fake.ensured[0]
     assert options.cwd == folder
     assert options.tier == "standard"
@@ -95,13 +100,14 @@ async def test_each_session_runs_in_its_own_empty_folder(tmp_path: Path) -> None
         (_result("completed", "max_tokens", {"a": 1}), False, "max_tokens"),
         (_result("completed", "end_turn", None), False, "no structured output"),
         (TurnExecutionFailed("quota"), False, "quota"),
+        (_result("interrupted", "interrupted", None), False, "interrupted"),
     ],
 )
 async def test_outcome_rule(
     tmp_path: Path, outcome: TurnResult | Exception, ok: bool, reason: str | None
 ) -> None:
     engine, _ = _engine(tmp_path, outcome)
-    session = await engine.open_session(session_id="s", system_prompt="sp", output_schema=SCHEMA)
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
     turn = await session.turn("go")
     assert turn.ok is ok
     if ok:
@@ -109,3 +115,29 @@ async def test_outcome_rule(
     else:
         assert turn.structured_output is None
         assert turn.reason is not None and reason is not None and reason in turn.reason
+
+
+async def test_a_session_id_that_is_not_a_uuid_is_refused_and_creates_nothing(
+    tmp_path: Path,
+) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
+    with pytest.raises(ValueError):
+        await engine.open_session(session_id="../x", system_prompt="sp", output_schema=SCHEMA)
+    assert fake.ensured == []
+    assert sorted(p.name for p in tmp_path.rglob("*")) == []
+
+
+async def test_a_failed_ensure_leaves_no_folder_behind(tmp_path: Path) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
+    fake.fail = RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"):
+        await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    assert not (tmp_path / "scratch" / SID).exists()
+
+
+async def test_later_turns_reuse_the_same_tradewind_session(tmp_path: Path) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    await session.turn("one")
+    await session.turn("two")
+    assert len(fake.ensured) == 1

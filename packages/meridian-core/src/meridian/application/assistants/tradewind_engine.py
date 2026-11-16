@@ -1,6 +1,7 @@
 """The Tradewind engine: an isolated, tool-less Claude session per run (DEC-0018)."""
 
 import shutil
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -75,10 +76,17 @@ class TradewindEngine:
     async def open_session(
         self, *, session_id: str, system_prompt: str, output_schema: dict[str, object]
     ) -> AgentSession:
+        # A canonical UUID keeps the folder directly under the scratch folder.
+        if str(uuid.UUID(session_id)) != session_id:
+            raise ValueError(f"session_id must be a canonical UUID string: {session_id!r}")
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
         options = SessionOptions(system_prompt=system_prompt, cwd=folder, tier=TIER)
-        session = await self._tw.ensure(session_id, options)
+        try:
+            session = await self._tw.ensure(session_id, options)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         return _TradewindSession(session, folder, output_schema)
 
     async def aclose(self) -> None:
