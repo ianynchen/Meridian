@@ -396,6 +396,31 @@ Tests never use this database (DEC-0015). They use a database whose name ends in
 throwaway Postgres in Docker (`meridian-check-pg`) when `MERIDIAN_TEST_DSN` is unset and
 stops it on exit.
 
+### Working a PRD in the portal
+
+Open a document page. Each block has its own actions.
+
+- **Draft.** A new document has no revision. Start the draft; the agent writes one
+  suggestion. Save it to make revision 1.
+- **Edit.** Change the text of one block and save. Each save makes a new revision and
+  asks for a review.
+- **Revise.** Write a note and start a revise run. The agent answers with suggestions,
+  not with a new revision. Each suggestion has **Accept** and **Reject** (a reason is
+  needed). Accept saves a new revision at once (DEC-0020). A suggestion shows "out of
+  date" when a block it read has changed since; reject it or run revise again.
+- **Review.** Review asks for a review of the latest revision, then starts the run. The
+  agent raises findings (items) and may answer, close or reopen items.
+- **Items.** On an item, **Accept**, **Reject** and **Defer** need no agent. A deferral
+  asks for a review. The agent may reopen a rejected or deferred item once, with a reason.
+  If the agent reopens it, **Overrule** ends the argument: the item stays closed and the
+  agent cannot reopen it again (DEC-0019).
+- **Ratify.** Ratify is open when the gate has no reason. The gate shows the reasons:
+  "No saved revision yet", "A suggestion is waiting", "Review needed",
+  "N blocking or major items open", and the completeness messages of the sections
+  (for example a missing section or an uncovered reference). Fix each reason, then Ratify.
+
+While a run works on a document, the other acts on it wait: one run at a time.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
@@ -461,12 +486,16 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 
 ## Live agent tests
 
-`packages/meridian-core/tests/live` holds two tests that call a real model:
+`packages/meridian-core/tests/live` holds four tests that call a real model:
 
 - `test_isolation_live.py` proves an isolated turn cannot read a file outside its session
   folder (DEC-0018).
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
+- `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
+  number.") stores at least one suggestion, and that accepting one makes a new revision.
+- `test_review_live.py` proves a real review run succeeds, completes every open review
+  request, and raises only `finding` items with a declared class.
 
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds. The default model

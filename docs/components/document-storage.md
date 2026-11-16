@@ -537,6 +537,14 @@ agents propose, comment and raise items, and nothing else:
 | `complete_review(document_id, request_id, *, actor)` | `engine:` actors only (`ValueError` for a human or an agent); records the §6 review request complete, once, with every open request on the same or an earlier revision requested no later than it (`ReviewAlreadyComplete`; `ReviewRequestNotFound` for no such request on the document) |
 | reads | current revision, revision by seq, diff between revisions/proposal (change list + computed), open items, review requests, `render_markdown` |
 
+## 7a. Slice 2 storage (migration 0004)
+
+Migration 0004 adds the `suggestion` table (an agent run's changes, beside the document,
+until the operator accepts or rejects them; DEC-0020). It adds `reopened_at`,
+`reopened_reason` and `overruled` to the thread, the review-request reasons `deferral` and
+`requested` (beside `save` and `rejection`), and makes the message timestamp
+`clock_timestamp()`. DEC-0019 sets the item balance; DEC-0020 sets accept-saves-at-once.
+
 ## 8. Out of scope
 
 Assistant behaviour and repair loops (piece 4); every HTTP route and page
