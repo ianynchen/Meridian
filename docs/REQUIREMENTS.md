@@ -237,7 +237,12 @@ every transition that matters.
 - **FR-1.14a** The FRD test, applied by extraction and by the lint in FR-1.13:
   a feature is a capability with **its own acceptance criteria and its own
   TDD**. Specificity is not the test — it is a slider and settles
-  nothing.
+  nothing. Extraction then sets each feature's boundary with two rules
+  ([DEC-0014](decisions/DEC-0014-feature-split-and-merge-rules.md), from
+  8090's requirements writing guide): **split** when "each feature delivers
+  value independently, or different roles own the work"; **merge** when "the
+  requirements break without each other, complete one task together, or fit
+  naturally into one sentence". The rules are in the extraction prompt.
 - **FR-1.14b** Every structural change to the feature set (create, split,
   merge, rename, reorder) MUST be human-confirmed and MUST record how identity
   was disposed: a split names which child keeps the original node id and how
