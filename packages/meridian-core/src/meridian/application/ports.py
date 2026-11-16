@@ -225,6 +225,7 @@ class ThreadRow:
     anchor_meta: Json
     created_at: datetime
     reopened_at: datetime | None  # set when a review reopened the item (once, DEC-0019)
+    reopened_reason: str | None  # the operator's reason that reopen challenged
 
 
 @dataclass(frozen=True)
@@ -319,8 +320,8 @@ def items_snapshot(
     threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow]
 ) -> list[dict[str, object]]:
     """A ratification's record of `threads` (every thread, open or closed, oldest first):
-    id, kind, severity, state, block id, state reason and the bodies of its `messages` in
-    order, so an overrule keeps both sides (DEC-0019). One home for the shape, because the
+    id, kind, severity, state, block id, state reason, the reason a reopen challenged and
+    the bodies of its `messages` in order, so an overrule keeps both sides (DEC-0019). One home for the shape, because the
     service builds it and the store verifies it inside the recording transaction."""
     return [
         {
@@ -330,6 +331,7 @@ def items_snapshot(
             "state": t.state,
             "block_id": t.block_id,
             "state_reason": t.state_reason,
+            "reopened_reason": t.reopened_reason,
             "replies": [m.body for m in messages if m.thread_id == t.id],
         }
         for t in threads
@@ -440,7 +442,8 @@ class DocumentStore(Protocol):
         self, evidence: NewThreadMessage, run_id: UUID | None = None
     ) -> ThreadRow:
         """Reopen `evidence.thread_id` once (DEC-0019): only a `rejected` or `deferred`
-        thread never reopened before; set `reopened_at` and add `evidence` in the same
+        thread never reopened before; set `reopened_at`, keep its reason as
+        `reopened_reason`, and add `evidence` in the same
         transaction. Raises `ThreadNotFound`, `ValueError` (nothing is written), and
         `RunInProgress` while a run other than `run_id` works on the document."""
         ...

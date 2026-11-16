@@ -142,7 +142,8 @@ async def test_open_blocking_item_refuses_and_deferred_one_does_not(
     assert row.items_snapshot == [
         {"id": str(thread.id), "kind": "question", "severity": "blocking",
          "state": "deferred", "block_id": thread.block_id,
-         "state_reason": "Decide after the pilot.", "replies": ["Per week or per month?"]}
+         "state_reason": "Decide after the pilot.", "reopened_reason": None,
+         "replies": ["Per week or per month?"]}
     ]  # fmt: skip
 
 

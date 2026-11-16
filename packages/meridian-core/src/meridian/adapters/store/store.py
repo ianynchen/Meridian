@@ -59,7 +59,7 @@ _PROPOSAL = (
 _THREAD = (
     "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
     " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
-    " created_at, reopened_at"
+    " created_at, reopened_at, reopened_reason"
 )
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
@@ -530,7 +530,8 @@ class MeridianStore:
         write calls this too, under its own lock."""
         cur = await conn.execute(
             self._q(
-                "UPDATE {s}.thread SET state = 'open', reopened_at = now()"
+                "UPDATE {s}.thread SET state = 'open', reopened_at = now(),"
+                " reopened_reason = state_reason"
                 " WHERE id = %s AND state IN ('rejected', 'deferred') AND reopened_at IS NULL"
                 f" RETURNING {_THREAD}"
             ),
@@ -623,9 +624,9 @@ class MeridianStore:
             if latest is None or latest.id != ratification.revision_id:
                 raise StaleRevision(f"{ratification.revision_id} is not the latest revision")
             # A review request comes only with a save, a thread's rejection or deferral, or
-            # the operator's Review, and the
-            # document lock above holds both off (their foreign keys need a share lock on
-            # the document), so what this reads stays true until commit.
+            # the operator's Review, and the document lock above holds them all off (their
+            # foreign keys need a share lock on the document), so what this reads stays true
+            # until commit.
             cur = await conn.execute(
                 self._q(
                     "SELECT 1 FROM {s}.review_request"

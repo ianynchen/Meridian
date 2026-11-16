@@ -1,8 +1,10 @@
 """The balance between human and agent on items (DEC-0019; journey §4).
 
-`thread` gains `reopened_at` (a review reopens an item once) and the `overruled` state;
+`thread` gains `reopened_at` (a review reopens an item once), `reopened_reason` (the
+operator's reason the review challenged, kept after an overrule) and the `overruled` state;
 `review_request.reason` gains `deferral` (tied to its thread, like `rejection`) and
-`requested` (the operator's Review). 0001's CHECKs are unnamed, so, as in 0002, they are
+`requested` (the operator's Review). `thread_message.created_at` takes
+`clock_timestamp()`, so messages written in one transaction keep their order. 0001's CHECKs are unnamed, so, as in 0002, they are
 found in `pg_constraint` by what they check and replaced by named ones.
 """
 
@@ -34,13 +36,14 @@ _THREAD_STATES = (
 
 steps = [
     step(
-        "ALTER TABLE thread ADD COLUMN reopened_at timestamptz; "
+        "ALTER TABLE thread ADD COLUMN reopened_at timestamptz,"
+        " ADD COLUMN reopened_reason text; "
         + _drop_check("thread", "%state = ANY%")
         + "; ALTER TABLE thread ADD CONSTRAINT thread_state_check"
         + f" CHECK (state IN ({_THREAD_STATES},'overruled'))",
         "ALTER TABLE thread DROP CONSTRAINT thread_state_check"
         + f"; ALTER TABLE thread ADD CHECK (state IN ({_THREAD_STATES}))"
-        + "; ALTER TABLE thread DROP COLUMN reopened_at",
+        + "; ALTER TABLE thread DROP COLUMN reopened_at, DROP COLUMN reopened_reason",
     ),
     step(
         _drop_check("review_request", "%reason = ANY%")
@@ -54,5 +57,9 @@ steps = [
         + " DROP CONSTRAINT review_request_thread_check"
         + "; ALTER TABLE review_request ADD CHECK (reason IN ('save','rejection')),"
         + " ADD CHECK ((reason = 'rejection') = (thread_id IS NOT NULL))",
+    ),
+    step(
+        "ALTER TABLE thread_message ALTER COLUMN created_at SET DEFAULT clock_timestamp()",
+        "ALTER TABLE thread_message ALTER COLUMN created_at SET DEFAULT now()",
     ),
 ]
