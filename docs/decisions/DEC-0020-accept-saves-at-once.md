@@ -35,9 +35,16 @@ unsaved edit, and that a suggestion cannot be changed before it is accepted.
 
 1. **The document is always a saved revision**, except while the operator
    edits a block.
-2. **An agent run can make several suggestions.** Each one is one change
-   from the run's change list (for example "replace the text of B7"). The
-   suggestions sit beside the document; they are not part of it.
+2. **An agent run can make several suggestions.** Each one is one item with
+   the items that belong to it (owner, 2026-11-16, "B"): for example "replace
+   the text of B7", or "REQ-SRCH-001 with AC-SRCH-001.1 and AC-SRCH-001.2".
+   The suggestions sit beside the document; they are not part of it.
+8. **Two levels of checks** (owner, 2026-11-16). At each save, the checks
+   that must always hold: each item's shape, ids, and references to the
+   parent and to saved items. At Ratify, the completeness checks: required
+   sections filled, every requirement with an acceptance criterion, every
+   goal claimed; until then the page shows them as gaps. A document that is
+   still being built can therefore be saved one suggestion at a time.
 3. **The operator accepts or rejects each suggestion on its own.**
    - **Accept saves at once:** accept and save are one act, in one
      transaction, and nothing can happen between them. Each accepted

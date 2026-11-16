@@ -8,6 +8,7 @@ domain: process
 subjects: [component:meridian, component:meridian-web, concept:frd, concept:prd]
 supersedes:
   - {id: "DEC-0007", part: "one FRD for each feature, and ruling 3's FRD instantiated from a feature node; the layer itself, flatness, one PRD, and 'features are proposed by the agent and confirmed by a human' stand"}
+  - {id: "DEC-0014", part: "ruling 1 ('DEC-0007 stays: one FRD for each accepted feature node'); the split and merge rules stand and now guide feature items in the one FRD"}
   - {id: "DEC-0017", part: "all of it: the per-feature acts on feature nodes and the Draft FRD button for each node; features are now items in the one FRD"}
 ---
 

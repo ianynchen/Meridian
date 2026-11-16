@@ -157,7 +157,10 @@ every transition that matters.
   MUST record the ratifier's identity and the content hash of the exact
   serialized artifact approved; a child document's ratification also records
   the parent ratification it was built against, and a parent's re-ratification
-  returns its ratified children to draft.
+  returns its ratified children to draft. (Amended 2026-11-16: a parent's
+  **save** returns its children to draft, DEC-0016; and with DEC-0020 there is
+  no live proposal — the in-review fact is "suggestions wait", and Ratify
+  refuses while they do.)
 - **FR-1.8** The storage format is the typed content — blocks and structured
   items with durable block ids — and the ratification hash is computed over
   its canonical **normalized** serialization (restated 2026-11-15 with the

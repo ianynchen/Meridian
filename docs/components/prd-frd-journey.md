@@ -130,6 +130,14 @@ A row that a later decision replaced says so.
 | M-3 | Nothing said what happens to an FRD when its feature is split, merged or retired | *Answered by DEC-0021:* **one FRD for each PRD, with one section for each feature** ([DEC-0021](../decisions/DEC-0021-one-frd-per-prd.md)). A split, merge or removal is a change inside the FRD (§6). |
 | M-4 | The documents above this design were not updated | Updated in this change (Interface changes). |
 
+### From the third review (2026-11-16)
+
+| # | Finding | Decision |
+|---|---|---|
+| C1 | Each accepted suggestion is a save, and a save ran every check, so an FRD being built could not be saved | **"B": two levels of checks, and a suggestion is one item with the items that belong to it** (a requirement with its acceptance criteria) (DEC-0020 rules 2 and 8). Save runs the checks that must always hold; Ratify runs the completeness checks, which the page shows as gaps until then (§2, §6). |
+| M1 | Two detail runs could suggest the same item ids | **"A": Meridian assigns every item id, not the agent.** Suggestions use temporary labels ("R1", "R1.1"); on accept, Meridian gives the next free id (`REQ-SRCH-001`, `AC-SRCH-001.1`) and rewrites the references inside the suggestion. Same rule as block ids (pipeline decision 1) (§2). |
+| M2 | A PRD NFR and an FRD NFR could get the same id | **An FRD NFR's id inherits from the PRD** (the owner's `PREFIX-xxx.yyy` rule, agreed 2026-11-16): `NFR-SRCH-001.1` tightens `NFR-SRCH-001`; a new feature NFR that tightens nothing uses `000`: `NFR-SRCH-000.1`. A PRD id has one number part and an FRD NFR id two, so they never collide. Only NFRs exist in both documents; `FEAT`, `REQ` and `AC` exist only in the FRD (§6). |
+
 ## Design
 
 ### 1. Running Meridian (slice 1)
@@ -182,13 +190,42 @@ adapter package (ARCHITECTURE §6).
   A live test asks the agent to read a known file and shows that it cannot.
   Codex is not used for Meridian's agents until Tradewind can isolate it in
   the same way.
-- **Structured output:** each turn passes the generated output schema
-  (`application/docmodel/schema.py`) as `output_schema`. The system prompt is
+- **Structured output:** each turn passes a generated output schema as
+  `output_schema`. Today `application/docmodel/schema.py` generates only the
+  first-draft schema; the plan adds generated schemas for the change list
+  (revise, detail), the extraction output and the review output, each inside
+  the vendors' strict subset (no free-form `fields` object). The system prompt is
   `format_instructions` (which already carries the lane rules) plus the
   verb's own instructions. The result is `TurnResult.structured_output`.
-- **Repair loop** (M2, FR-1.15): before anything is stored, the output goes
-  through every check that applies to it: the program checks, and the
-  legality of every close and reopen it asks for (§4). If any fails, or if
+- **Meridian assigns every item id** (third review, M1). The agent writes
+  temporary labels in its suggestions ("R1", with "R1.1" and "R1.2" for its
+  criteria; "F1" for a feature) and refers to them inside the suggestion.
+  On accept, Meridian gives each new item the next free id of its pattern
+  and rewrites the references. The agent never writes an item id, as it
+  never writes a block id (pipeline decision 1); it may cite ids of saved
+  items and of the parent PRD.
+- **Accepting a suggestion** (DEC-0020):
+  - it applies the suggestion to the latest revision and saves, in one
+    transaction; it does not close items as `edited` (only the operator's
+    own edit does that, storage decision 16), so an item on that block still
+    goes through the review and DEC-0019;
+  - an insert with no anchor goes to the end of its section; a suggestion
+    whose anchor block, or whose target block, changed or was deleted after
+    the run made it is out of date (DEC-0020 rule 7). Each suggestion records
+    the hash of each block it reads, so the test is exact;
+  - **Ratify is refused while suggestions wait**: decide them first, as the
+    gate refused a live proposal before (storage §6).
+- **Two levels of checks** (DEC-0020 rule 8). The **save level** runs at every
+  save and on agent output: each item's shape and fields, id format and
+  uniqueness, references into the parent PRD, and references to saved items.
+  The **completeness level** runs at Ratify and on the page: required sections
+  filled, every requirement with an acceptance criterion, every goal claimed,
+  every feature with a requirement. A gap at the completeness level never
+  refuses a save.
+- **Repair loop** (M2, FR-1.15): before anything is stored, the run's whole
+  output, applied to its base revision, goes through the save-level checks
+  (only a failure that the base does not already have counts), and through
+  the legality of every close and reopen it asks for (§4). If any fails, or if
   the turn completed with no structured output, Meridian sends the reasons
   back in the same session ("REQ-SRCH-001 has no acceptance criterion. Fix
   it."). At most 3 attempts; then the run fails with the reasons. The cap is
@@ -220,7 +257,8 @@ adapter package (ARCHITECTURE §6).
     store refuses edits, accepted suggestions, item settlements and a second
     run on that document. It holds with more users and more processes.
   - A run's result is stored only if the document's latest revision is still
-    `base_revision_id`; the items it raises anchor to that revision.
+    `base_revision_id`, and, for an FRD run, the PRD's latest revision is
+    still `parent_revision_id`; the items it raises anchor to that revision.
   - At start, `serve` marks each `running` row `failed` with "Meridian
     restarted", which releases the lock. The page offers Retry.
 - **Observability:** an `on_event` logger and the run's usage are written to
@@ -345,8 +383,15 @@ One FRD for each PRD, with one feature item for each feature (DEC-0021).
     required `feature` reference; acceptance criteria belong to requirements,
     as before;
   - **Parent PRD link**: system-filled, the PRD only;
-  - the FRD uses its PRD's prefix, so ids cannot collide; its title is the
-    PRD's title.
+  - the FRD uses its PRD's prefix and its title. `FEAT`, `REQ` and `AC` ids
+    exist only in the FRD. A feature NFR's id inherits from the PRD (M2):
+    `NFR-{prefix}-xxx.yyy`, where `xxx` is the PRD NFR it tightens, or `000`
+    for a new one, and `yyy` counts within it. Example: `NFR-SRCH-001.1`
+    tightens `NFR-SRCH-001`; `NFR-SRCH-000.1` is new;
+  - other text that changes in v5: `created_from` (the FRD is created by
+    extraction, not from a feature node); the lane text (the features of
+    one product, not one feature); Out of Scope names other features, not
+    sibling FRDs.
 - **Extract** (once for each PRD): available on the PRD's latest revision
   when it is ratified and the PRD has no FRD yet. The run creates the FRD
   (Meridian fills the system-filled sections) and suggests one feature item
@@ -371,13 +416,15 @@ One FRD for each PRD, with one feature item for each feature (DEC-0021).
   is written.
 - **Goal claims and coverage:** the claims are fields of the feature item,
   so the FRD owns them, shows them and edits them like any field.
-  - At every save: each claimed goal and each cited block must exist in the
-    PRD revision the FRD reads.
-  - At Ratify, and on the FRD page: every PRD goal claimed by at least one
-    feature; every feature has at least one requirement with an acceptance
-    criterion (FR-1.14a); every requirement names a feature. A gap is shown,
-    and Ratify refuses, but a save that leaves a gap is allowed, so a split
-    or merge can be done in steps.
+  - Save level: each claimed goal and each cited block must exist in the
+    PRD revision the FRD reads; each reference points to a saved item.
+  - Completeness level, at Ratify and on the FRD page: every PRD goal claimed
+    by at least one feature; every feature has at least one requirement with
+    an acceptance criterion (FR-1.14a); every requirement names a feature;
+    required sections filled. A gap is shown, and Ratify refuses, but a save
+    that leaves a gap is allowed, so a split or merge can be done in steps.
+  - A detail suggestion is one requirement with its acceptance criteria
+    (DEC-0020 rule 2), so they are accepted together.
 - **Ratify** the FRD as a whole (DEC-0021).
 
 ### 7. Keeping them consistent (slice 4)
@@ -397,8 +444,9 @@ One FRD for each PRD, with one feature item for each feature (DEC-0021).
     (class Conflict or Missing), as `engine:` (M1). These are not agent
     output, so FR-1.15 does not apply to them;
   - Meridian writes a review request with the new reason `parent_changed`.
-    The review reads the PRD diff between the PRD revision of the FRD's last
-    run (`agent_run.parent_revision_id`) and the new one, and raises judgement
+    The review reads the PRD diff between the PRD revision that the FRD's
+    latest ratification pins (or, before any FRD ratification, the revision
+    that extract read) and the new one, and raises judgement
     findings on the affected features, for example "Search alerts sends
     email, but the PRD now says no email notifications" (this is FR-1.14f's
     "advisory review items on the affected features", raised on the feature
@@ -440,8 +488,10 @@ One FRD for each PRD, with one feature item for each feature (DEC-0021).
     Ratify.
 - Migration 0003:
   - `agent_run`;
-  - a state for each suggestion: waiting, accepted, rejected, out of date
-    (DEC-0020);
+  - suggestions replace whole proposals (DEC-0020): a state for each
+    suggestion (waiting, accepted, rejected, out of date) and the block hashes
+    it read; `proposal_one_live_idx` and the `live`/`superseded`/`saved`
+    states of migration 0001 are dropped or replaced;
   - `thread.state` gains `overruled`; `thread` gains `reopened_at`;
   - `review_request.reason` gains `deferral`, `parent_changed` and
     `requested`; its CHECK that ties `thread_id` to `rejection` also covers
@@ -456,7 +506,7 @@ One FRD for each PRD, with one feature item for each feature (DEC-0021).
 - Tradewind 0.14 (a Tradewind PR first): the Claude isolation option.
   Meridian pins it.
 - Decision records: DEC-0015 to DEC-0021.
-- Doc updates in this change: REQUIREMENTS (FR-1.2, FR-1.6, FR-1.13, FR-1.14
+- Doc updates in this change: REQUIREMENTS (FR-1.2, FR-1.6, FR-1.7, FR-1.13, FR-1.14
   to FR-1.14f, the FRD sections table); ARCHITECTURE §3, §4 and §5.2a;
   `document-storage.md` §3 and §6; `authoring-pipeline.md` (piece 4,
   decisions 4, 6, 7, 11, 14 and 16; the pieces table); PROJECT.md rows.
@@ -481,6 +531,10 @@ Low-probability cases in the real scenario.
   makes the other out of date (DEC-0020); the operator asks again.
 - **The process dies during a run.** The run is marked failed at start; the
   operator retries.
+- **FR-1.14b's "record how identity was disposed"** has no field once
+  `feature_node` is gone: a feature split is a replace, an insert and changed
+  references. Impact is low while no TDD exists; record the disposal in the
+  suggestion's reason, and design a field with the TDD stage.
 
 ## Left to the builder
 
@@ -536,7 +590,13 @@ Second review:
 4. `identity.py` gains `agent()` and the configured operator id; `serve`
    installs through an extra; a turn with no structured output is a repair
    attempt.
-5. Builder questions answered in the design: Review with no open request
+5. Third review: Ratify waits for undecided suggestions; an accepted
+   suggestion does not close items as `edited`; insert placement and the
+   exact out-of-date test; the full migration list; storage §4 and §6,
+   FR-1.7 and DEC-0014 amended; the identity-disposal gap recorded as a
+   known issue; the `parent_changed` baseline; the parent check on a run's
+   result; the schema work named; the remaining v5 text changes listed.
+6. Builder questions answered in the design: Review with no open request
    (§3); FRD checks read the PRD's latest ratified revision (§3, §6); the
    key of a known failure (§7); the FRD's prefix and title (§6); which items
    a review may close (§4); FRD runs need a ratified PRD (§3); the diff of a

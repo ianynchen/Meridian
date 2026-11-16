@@ -149,7 +149,10 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   anything. Revisit trigger: an autonomous flow that genuinely needs agent
   saves adds a recorded-direction reference then, as an addition.
   Append-only; **the `markdown` column of the paper sketch is gone.**
-- `proposal`: `id, document_id, base_revision_id (NULL for the first draft),
+- `proposal` (**amended by DEC-0020, 2026-11-16:** an agent run's output is
+  stored as separate suggestions, each accepted — and saved at once — or
+  rejected on its own; the whole-proposal states and the one-live index below
+  are replaced in migration 0003; prd-frd-journey.md §2): `id, document_id, base_revision_id (NULL for the first draft),
   content jsonb, change_list jsonb (as submitted; NULL for a first draft),
   authored_by, state CHECK (state IN ('live','superseded','rejected','saved')),
   state_reason (required for 'rejected'), saved_revision_id, created_at,
@@ -438,7 +441,8 @@ The gate counts `open` items only: `deferred` is out by its recorded reason.
 The agent's review is a step the gate waits for, recorded in
 `review_request`: `id uuid PRIMARY KEY`, `document_id`, `revision_id` (the
 revision to review), `reason CHECK (reason IN ('save','rejection'))` (migration
-0003 adds `deferral` and `parent_changed`: DEC-0019, DEC-0016),
+0003 adds `deferral`, `parent_changed` and `requested`: DEC-0019, DEC-0016,
+prd-frd-journey.md §3),
 `thread_id uuid NULL` (set exactly when the reason is `rejection`),
 `requested_at` (default `clock_timestamp()`: the time the row is
 written, not the transaction's start), and `completed_at`/`completed_by` —
