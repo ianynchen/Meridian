@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- **The blueprint is renamed TDD (technical design document)** (owner ruling,
+  2026-11-15; [DEC-0013](docs/decisions/DEC-0013-blueprint-is-renamed-tdd.md),
+  which supersedes no record; their "blueprint" reads TDD). The document type value is `tdd`: `STREAM_TYPES`, and the
+  `document.doc_type` CHECK in migration `0002-tdd-rename.py` (existing
+  `blueprint` rows become `tdd`). Declaration v4 is v3 with `goes_to: tdd` and the
+  TDD wording; v3 is frozen and keeps `blueprint`, which the loader accepts only
+  for versions up to 3. New documents and revisions record `declaration_version`
+  4. FR and section numbers do not change.
 - **Declaration v3: striking text out is a change** (owner ruling, 2026-11-15).
   v2 strips strikethrough, so `~~MUST encrypt~~` and `MUST encrypt` have one
   normalized text and one content hash, and a struck-out requirement is

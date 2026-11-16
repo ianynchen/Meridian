@@ -9,6 +9,9 @@ type and no section: the declaration speaks, this module only phrases it.
 
 from meridian.domain.docmodel import Declaration, DocumentType, Field
 
+#: How a lane target that is not a declared type is named to the agent (DEC-0013).
+_DISPLAY = {"tdd": "TDD (technical design document)"}
+
 
 def format_instructions(declaration: Declaration, type_id: str) -> str:
     """The instruction text for one document type, blocks separated by blank lines."""
@@ -48,7 +51,7 @@ def _does_not_cover(declaration: Declaration, doc_type: DocumentType) -> str:
         return ""
     declared = {t.id: t.title for t in declaration.document_types}
     lines = [
-        f"- {entry.what} (that belongs in the {declared.get(entry.goes_to, entry.goes_to)})"
+        f"- {entry.what} (that belongs in the {declared.get(entry.goes_to, _DISPLAY.get(entry.goes_to, entry.goes_to))})"
         for entry in doc_type.lane.does_not_belong
     ]
     return "It does not cover:\n" + "\n".join(lines)

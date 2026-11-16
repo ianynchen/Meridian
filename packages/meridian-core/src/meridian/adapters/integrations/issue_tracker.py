@@ -56,7 +56,7 @@ class TicketHandle:
 
 class BackLinks:
     """The Meridian-side references written onto the ticket so the two systems
-    point at each other: the work order, its blueprint, its FRDs.
+    point at each other: the work order, its TDD, its FRDs.
 
     Opaque at this stage.
     """

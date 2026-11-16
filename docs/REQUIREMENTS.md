@@ -39,13 +39,15 @@ Meridian owns no issue tracker of its own (FR-4.1).
 ### 0.2 The loop
 
 ```
-  Meridian:  PRD ──► FRD ──► Blueprint ──► Work order ──► ticket
+  Meridian:  PRD ──► FRD ──► TDD ──► Work order ──► ticket
      ▲                                                      │
      │ grounding: facts · decisions · ACTUAL architecture   ▼
   Binnacle ◄── ingest ratified docs          implementation (Waypoint + agent)
      ▲                                                      │
      └───────────── Sextant re-derives ACTUAL ◄─────────────┘
 ```
+
+TDD (technical design document) is the design document between the FRD and the work order.
 
 ---
 
@@ -66,12 +68,12 @@ every transition that matters.
 |---|---|
 | **PRD** | Product requirements document; root of the requirements stream. |
 | **FRD** | Feature requirements document; child of exactly one PRD. |
-| **Blueprint** | Design/spec document; realizes one or more FRDs. |
-| **Work order** | Per-ticket execution plan derived from a blueprint; carries its delta slice. |
-| **Stream** | One of the two typed document lineages: requirements (PRD → FRD) and design (Blueprint → Work order). |
+| **TDD** | Technical design document (called "blueprint" before DEC-0013): the design/spec document; realizes one or more FRDs. |
+| **Work order** | Per-ticket execution plan derived from a TDD; carries its delta slice. |
+| **Stream** | One of the two typed document lineages: requirements (PRD → FRD) and design (TDD → Work order). |
 | **Narrative / structured part** | Every document has prose for humans and a schema-validated structured part written only by the system; gates read the structured part, never prose. |
-| **Architecture delta** | The structured statement of a blueprint's intended end-state changes, expressed in Binnacle's governed vocabulary (`FLEET-0001`). |
-| **Delta slice** | The subset of a blueprint's delta one work order realizes. |
+| **Architecture delta** | The structured statement of a TDD's intended end-state changes, expressed in Binnacle's governed vocabulary (`FLEET-0001`). |
+| **Delta slice** | The subset of a TDD's delta one work order realizes. |
 | **Ratification** | The human gate: recorded actor identity + content hash of the exact serialized artifact approved. |
 | **Grounding sources** | Sextant architecture docs, Binnacle decisions, Binnacle-indexed documents — each optional. |
 | **Observable claim** | A design claim Sextant can verify from code (endpoints, calls, data boundaries), vs a **review-only claim** (NFRs, runtime semantics) checked by humans. |
@@ -86,14 +88,14 @@ every transition that matters.
 ### 3.1 Document model
 
 - **FR-1.1** Meridian MUST host exactly two typed document streams:
-  requirements (PRD → FRD) and design (Blueprint → Work order). Types are
+  requirements (PRD → FRD) and design (TDD → Work order). Types are
   closed; new types are a governance act.
 - **FR-1.2** Parenting MUST be type-constrained: an FRD's parent is a PRD; a
-  work order's parent is a blueprint. A blueprint MUST declare which FRD(s) it
+  work order's parent is a TDD. A TDD MUST declare which FRD(s) it
   realizes. **FRDs are flat** — an FRD's parent is never another FRD
   ([DEC-0007](decisions/DEC-0007-frd-boundary-and-extraction.md)). 8090's
   Feature Requirements nest; Meridian deliberately does not, because nesting
-  plus the one-blueprint-per-feature binding multiplies the cases a gate must
+  plus the one-TDD-per-feature binding multiplies the cases a gate must
   reason about for no MVP gain. Hierarchy is a later, additive change.
 - **FR-1.3** Every document MUST carry a narrative part and a structured part.
   The structured part is written only by the system in response to explicit
@@ -172,8 +174,8 @@ every transition that matters.
   | Personas | the named roles, few | **material** | extraction: same role and same moment is a separability signal |
   | Goals & Success Metrics | `GOAL-[PREFIX]-NNN`, outcome-shaped goals, each with a measurable success condition | **material** | extraction (each goal is claimed by a feature, FR-1.14c); FRD user stories |
   | Non-Goals | each tagged **NEVER** or **NOT-YET** with a one-line why | **material** | extraction: NOT-YET means leave a seam, NEVER means do not — opposite consequences |
-  | Product-wide NFRs | `NFR-[PREFIX]-NNN`, measurable targets | input | every FRD inherits them by reference (FR-1.12); blueprint NFR conformance |
-  | Constraints & Assumptions | facts imposed on the product, distinct from NFR targets; assumptions that would invalidate features if false | **material** | extraction (a constraint can move a boundary); blueprint |
+  | Product-wide NFRs | `NFR-[PREFIX]-NNN`, measurable targets | input | every FRD inherits them by reference (FR-1.12); TDD NFR conformance |
+  | Constraints & Assumptions | facts imposed on the product, distinct from NFR targets; assumptions that would invalidate features if false | **material** | extraction (a constraint can move a boundary); TDD |
   | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others — each entry names a subject goal, the relation (ships-with / requires), and the related goals, so direction is never ambiguous | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
   | Terminology | one name per concept, plus the near-synonyms that are deliberately *not* the same thing | **material** | extraction: synonyms are the main cause of overlapping proposed features |
   | Open Questions | each tagged **ARCH-DETERMINING** or **DEFERRABLE** | gate | an open ARCH-DETERMINING question blocks confident decomposition; extraction MUST flag rather than guess |
@@ -182,7 +184,7 @@ every transition that matters.
   questions are one-liners, Terminology is a table. The effortful sections are
   Goals and Constraints.
 - **FR-1.11 FRD template.** Ten sections. The core is indeed Functional
-  Requirements with their Acceptance Criteria — those are what a blueprint
+  Requirements with their Acceptance Criteria — those are what a TDD
   realizes and what a work order cites — but six more sections do work no
   other document can do. The **Part** column binds to FR-1.3: *structured* is
   schema-validated and the only thing gates read; *narrative* is for humans
@@ -190,21 +192,21 @@ every transition that matters.
 
   | Section | What goes in it | Part | Consumed by |
   |---|---|---|---|
-  | Feature Summary | what this capability is, and the **FRD test** (FR-1.14a): own acceptance criteria and own blueprint | narrative | humans; model review |
+  | Feature Summary | what this capability is, and the **FRD test** (FR-1.14a): own acceptance criteria and own TDD | narrative | humans; model review |
   | Goals Claimed | the PRD goals this feature delivers, by reference | structured | FR-1.14c's coverage lint — the claim must be recorded, not inferred |
   | Parent PRD link | the PRD, and the feature node this FRD was instantiated from — filled by Meridian from the instantiation (FR-1.14), never drafted by the agent | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
   | User Stories | few, motivational: role, outcome, and the *so that* | narrative | humans judging whether the REQs are the right ones; agents resolving ambiguity |
-  | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each | structured | the blueprint REALIZES them; delta entries cite them in `driven_by` |
+  | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each | structured | the TDD REALIZES them; delta entries cite them in `driven_by` |
   | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, each in a declared shape (FR-1.3b) and belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |
-  | Feature-specific NFRs | only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | blueprint NFR conformance |
+  | Feature-specific NFRs | only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | TDD NFR conformance |
   | Dependencies & Affected Components | `#mentions` resolving to entities | structured | cross-project conflict detection — two in-flight features touching one service |
   | Out of Scope | what this feature deliberately leaves to a sibling FRD, named | structured | stops duplicated design across siblings; FRDs are flat, so there is no parent to disambiguate them (DEC-0007) |
-  | Open Questions | tagged as in the PRD | gate | an open ARCH-DETERMINING question blocks blueprint design |
+  | Open Questions | tagged as in the PRD | gate | an open ARCH-DETERMINING question blocks TDD design |
 
   Terminology is **not** an FRD section: one name per concept belongs in the
   PRD (FR-1.10). A genuinely feature-local term is a signal the feature is
   carrying product-level vocabulary and the PRD should absorb it.
-- **FR-1.11a** Blueprint template sections: Design Summary (with REALIZES
+- **FR-1.11a** TDD template sections: Design Summary (with REALIZES
   links to the REQ-IDs it realizes); **Current Architecture — composition**
   (the existing entities this design builds on, as `#mentions` citing ACTUAL
   facts as-of a stated date; every mention must resolve — compose documented
@@ -234,7 +236,7 @@ every transition that matters.
   `docs/software_factory_analysis.md` §1.3.)
 - **FR-1.14a** The FRD test, applied by extraction and by the lint in FR-1.13:
   a feature is a capability with **its own acceptance criteria and its own
-  blueprint**. Specificity is not the test — it is a slider and settles
+  TDD**. Specificity is not the test — it is a slider and settles
   nothing.
 - **FR-1.14b** Every structural change to the feature set (create, split,
   merge, rename, reorder) MUST be human-confirmed and MUST record how identity
@@ -242,7 +244,7 @@ every transition that matters.
   the parent's ACs and REQs are divided; a merge names the surviving id. A
   feature node's id MUST survive restructuring wherever one survivor can be
   named, exactly as block ids do under FR-1.4 — otherwise a split orphans the
-  blueprint and the ACs that referenced it.
+  TDD and the ACs that referenced it.
 - **FR-1.14d Extraction inputs.** The **material** being decomposed is one
   **ratified** PRD revision — its goals and success metrics, non-goals *with
   their NEVER / NOT-YET tags* (the tags have opposite consequences for where a seam
@@ -285,7 +287,7 @@ every transition that matters.
 - **FR-1.13** Further deterministic lints, each over the structured part:
   - every REQ has at least one AC, and every AC names a declared shape,
     carries all of that shape's fields (FR-1.3b) and belongs to a REQ;
-  - every FRD satisfies FR-1.14a — at least one AC, and a blueprint realizes
+  - every FRD satisfies FR-1.14a — at least one AC, and a TDD realizes
     it before its work orders are planned;
   - **goal coverage, both directions**: every PRD goal is claimed by at least
     one feature node (FR-1.14c), and every FRD names at least one claimed goal
@@ -327,7 +329,7 @@ every transition that matters.
   document's level and MUST NOT write or ask about what belongs to another.
   The PRD assistant states the problem, the outcomes and the limits; it MUST
   NOT write individual requirements or acceptance criteria (the FRD's) or ask
-  how the product is built (the blueprint's). The FRD assistant states one
+  how the product is built (the TDD's). The FRD assistant states one
   feature's behaviours and how each is verified; it MUST NOT restate
   product-wide context (the PRD's) or ask how the feature is built. An
   ARCH-DETERMINING open question (FR-1.10) is a product question whose answer
@@ -341,9 +343,9 @@ every transition that matters.
   not be checked and why, rather than omitting or synthesizing around it.
 - **FR-2.2** PRD/FRD gate: LLM review (issues classified Ambiguous / Conflict /
   Missing, orthogonal to severity) + human ratification.
-- **FR-2.3** Blueprint gate: LLM validation against Binnacle — current facts
+- **FR-2.3** TDD gate: LLM validation against Binnacle — current facts
   and promoted decisions — and ACTUAL architecture, AND human ratification.
-  Blueprints drive tickets and code; they are never ratified by model output
+  TDDs drive tickets and code; they are never ratified by model output
   alone.
 - **FR-2.4** Where authored claims conflict with observed facts, observed
   facts rank first for "what is"; conflicts MUST be surfaced, never silently
@@ -353,16 +355,16 @@ every transition that matters.
 - **FR-2.6** Decisions arising during authoring and gates MUST be recorded to
   Binnacle (short-term) with evidence refs (tradewind session, document,
   block).
-- **FR-2.7** Blueprint ratification MUST sweep the session's recorded
+- **FR-2.7** TDD ratification MUST sweep the session's recorded
   decisions and prompt for promotion, so decisions do not rot in short-term.
 
 ### 3.3 The architecture delta (load-bearing contract)
 
-- **FR-3.1** Every blueprint MUST emit its architecture delta as structured
+- **FR-3.1** Every TDD MUST emit its architecture delta as structured
   facts in Binnacle's governed vocabulary. The prose is for humans; gates and
   diffs operate on the delta only.
 - **FR-3.2** The delta vocabulary MUST be seeded from Sextant's export schema,
-  so blueprint intent and Sextant observation are directly comparable.
+  so TDD intent and Sextant observation are directly comparable.
 - **FR-3.2a** Diffing requires shared identity: Sextant-derived entities MUST
   keep stable identities across re-derivations (otherwise every re-derivation
   reads as remove+add and diffs are noise), and delta subjects MUST resolve
@@ -370,7 +372,7 @@ every transition that matters.
 - **FR-3.3** Each delta entry carries: a stable id (`DELTA-[PREFIX]-NNN`);
   an op (`add | change | remove`); a kind from the delta-kind registry; a
   subject (a `#mention` resolving to a graph entity, or a new entity
-  declared in this blueprint); `from`/`to` attribute values where applicable;
+  declared in this TDD); `from`/`to` attribute values where applicable;
   `driven_by` (one or more REQ-/NFR- ids — mandatory); and its verification
   tag (FR-3.5). Starter kind set, pending OQ-3 confirmation: `component`,
   `endpoint` (inbound surface), `dependency` (outbound call),
@@ -401,7 +403,7 @@ every transition that matters.
   Sextant derivation confirms them.
 - **FR-3.7** Code references are level-dependent and entity-first. PRDs and
   FRDs MUST NOT reference code — a requirement naming a file is design
-  leaking upward (FR-1.13). Blueprints reference architecture entities
+  leaking upward (FR-1.13). TDDs reference architecture entities
   only, via `#mentions` resolving to graph entities; where those entities
   live in code today is answered at read time from Sextant's current model,
   never by a path stored in the document. Work orders bind to entities, delta
@@ -438,7 +440,7 @@ every transition that matters.
   claims at least one AC or is declared enabling-only (refactor,
   infrastructure). An unclaimed AC fails plan generation as a planning gap.
 - **FR-4.1c** Delta coverage lint, symmetric with FR-4.1b: every delta entry
-  of the blueprint is claimed (completes or advances) by at least one work
+  of the TDD is claimed (completes or advances) by at least one work
   order; an unclaimed entry fails plan generation.
 - **FR-4.2** Implementing agents pull context through **Meridian's MCP
   surface** via the back-links, not from ticket prose. With Binnacle embedded
@@ -452,15 +454,15 @@ every transition that matters.
 
 ### 3.5 Ingestion into Binnacle
 
-- **FR-5.1** Ratified PRDs, FRDs, and blueprints ingest into Binnacle's node
+- **FR-5.1** Ratified PRDs, FRDs, and TDDs ingest into Binnacle's node
   store through its batch contract, document together with structured facts;
   the single ratification covers both — no second extraction-curation review
   (Binnacle's fused-gate rule).
 - **FR-5.2** Sextant architecture docs ingest as observed (ACTUAL) facts,
   superseding their own prior versions under Binnacle's supersession model.
-- **FR-5.3** Blueprints carry REALIZES links to requirement IDs, resolved to
+- **FR-5.3** TDDs carry REALIZES links to requirement IDs, resolved to
   Binnacle nodes at ingestion; a PRD amendment MUST raise advisory review
-  items on dependent blueprints (Binnacle's stale-fact machinery).
+  items on dependent TDDs (Binnacle's stale-fact machinery).
 - **FR-5.4** Intent and observation MUST be distinguishable in Binnacle
   queries (proposed / committed / actual), so validation never conflates
   aspiration with reality.

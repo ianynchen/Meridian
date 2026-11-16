@@ -30,7 +30,11 @@ RatificationEffect = Literal["refuse", "acknowledge", "none"]
 NormalizationRule = Literal["emphasis", "strong", "strikethrough"]
 
 #: FR-1.1's closed set of document types a lane may point at.
-STREAM_TYPES: Final = ("prd", "frd", "blueprint", "work-order")
+STREAM_TYPES: Final = ("prd", "frd", "tdd", "work-order")
+
+#: "blueprint" was renamed "tdd" (DEC-0013). Declarations frozen before the rename still say
+#: it, so each retired name is allowed up to the last version that used it.
+RETIRED_STREAM_TYPES: Final = {"blueprint": 3}
 
 _STRICT = ConfigDict(frozen=True, extra="forbid", strict=True)
 
@@ -265,7 +269,7 @@ class Declaration(BaseModel):
             if doc_type.parent is not None and doc_type.parent not in types:
                 raise ValueError(f"unknown parent '{doc_type.parent}'")
             for elsewhere in doc_type.lane.does_not_belong:
-                if elsewhere.goes_to not in STREAM_TYPES and elsewhere.goes_to not in types:
+                if not self._is_known_type(elsewhere.goes_to, types):
                     raise ValueError(f"'{elsewhere.goes_to}' is not a document type")
             for section in doc_type.sections:
                 if section.item is None:
@@ -275,6 +279,12 @@ class Declaration(BaseModel):
                         self._check_ref(doc_type, types, field)
         self._check_forced_ratings(types)
         return self
+
+    def _is_known_type(self, name: str, types: dict[str, DocumentType]) -> bool:
+        retired_until = RETIRED_STREAM_TYPES.get(name)
+        if retired_until is not None and self.version <= retired_until:
+            return True
+        return name in STREAM_TYPES or name in types
 
     def _check_ref(
         self, doc_type: DocumentType, types: dict[str, DocumentType], field: Field

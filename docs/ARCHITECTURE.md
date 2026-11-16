@@ -176,7 +176,7 @@ The rules behind them are in `docs/components/document-storage.md`.
 -- the PRD itself.
 CREATE TABLE document (
     id          uuid PRIMARY KEY,
-    doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','blueprint','work_order')),
+    doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','tdd','work_order')),
     stream      text NOT NULL CHECK (stream IN ('requirements','design')),
     parent_id   uuid REFERENCES document(id),   -- FR-1.2, type-constrained in the engine
     prefix      text NOT NULL,                  -- the PREFIX in REQ-[PREFIX]-NNN
@@ -321,7 +321,7 @@ CREATE VIEW document_state AS …;   -- the lateral joins are in the migration
 
 Designed, not yet created (later pieces; the DDL is withheld until a piece needs it):
 
-- `delta_entry` (FR-3.3): the blueprint's delta as columns, not JSON, because the PR
+- `delta_entry` (FR-3.3): the delta of the TDD (technical design document) as columns, not JSON, because the PR
   gate diffs it and coverage lints join it (FR-4.1c).
 - `work_order`, `work_order_ac`, `work_order_delta` (FR-4.1): a work order's
   acceptance-criterion and delta coverage, by reference.
@@ -390,7 +390,7 @@ fails extraction as a decomposition gap. There is no path that creates an FRD
 without a node — `document.feature_node_id` is required for `doc_type='frd'` —
 so a mixed FRD is impossible rather than detectable.
 
-### 5.3 Blueprint gate (FR-2.3)
+### 5.3 TDD gate (FR-2.3)
 
 Lint, then grounding, then model validation, then ratification. Grounding in
 the MVP:

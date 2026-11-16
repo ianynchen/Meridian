@@ -115,6 +115,19 @@ def test_goes_to_outside_the_closed_set() -> None:
         parse_declaration(mutated)
 
 
+def test_a_retired_type_name_is_allowed_only_up_to_its_last_version() -> None:
+    # "blueprint" became "tdd" (DEC-0013): frozen v1-v3 keep loading, a later version may not.
+    for version, allowed in ((3, True), (4, False)):
+        mutated = SYNTHETIC.replace("version: 7", f"version: {version}").replace(
+            "goes_to: frd", "goes_to: blueprint"
+        )
+        if allowed:
+            parse_declaration(mutated)
+        else:
+            with pytest.raises(DeclarationError, match="'blueprint' is not a document type"):
+                parse_declaration(mutated)
+
+
 def test_forced_rating_names_must_exist() -> None:
     mutated = SYNTHETIC.replace("rating: halt}", "rating: stop}")
     with pytest.raises(DeclarationError, match=r"forced_ratings\[0\]: unknown rating 'stop'"):
