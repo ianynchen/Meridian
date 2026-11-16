@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from meridian.domain.registry import Source
@@ -80,6 +80,11 @@ class ReviewAlreadyComplete(ValueError):
 
 class ThreadNotFound(LookupError):
     """No thread with that id."""
+
+
+class RunInProgress(ValueError):
+    """A run is already working on this document: the store refuses a second run and every
+    other write on the document until that run succeeds or fails (journey §2, the lock)."""
 
 
 @dataclass(frozen=True)
@@ -290,6 +295,24 @@ class RatificationRow:
     parent_ratification_id: UUID | None
 
 
+@dataclass(frozen=True)
+class RunRow:
+    """One agent run on a document (journey §2). `base_revision_id` is the revision the
+    agent read (None for a first draft); `reason` is set exactly when the run failed;
+    `ended_at` is None exactly while it is running. `usage` is Tradewind's usage."""
+
+    id: UUID
+    document_id: UUID
+    verb: str
+    base_revision_id: UUID | None
+    state: Literal["running", "succeeded", "failed"]
+    reason: str | None
+    attempts: int
+    usage: dict[str, object] | None
+    started_at: datetime
+    ended_at: datetime | None
+
+
 def items_snapshot(threads: Sequence[ThreadRow]) -> list[dict[str, object]]:
     """A ratification's record of `threads` (every thread, open or closed, oldest first):
     id, kind, severity, state and block id each. One home for the shape, because the
@@ -319,12 +342,20 @@ class DocumentStore(Protocol):
 
     async def get_document(self, document_id: UUID) -> DocumentRow | None: ...
 
+    async def list_documents(self) -> list[DocumentRow]:
+        """Every document, newest first."""
+        ...
+
     async def insert_proposal(
         self,
         proposal: NewProposal,
         withdraw_orphans: Sequence[ThreadClose],
         threads: Sequence[tuple[NewThread, NewThreadMessage]] = (),
         reanchors: Sequence[ThreadReanchor] = (),
+        *,
+        run_id: UUID | None = None,
+        attempts: int = 1,
+        usage: dict[str, object] | None = None,
     ) -> ProposalRow:
         """Supersede any live proposal, withdraw `withdraw_orphans`, move `reanchors`, insert
         `proposal`, and insert `threads` (each with its first message) -- all in one
@@ -333,14 +364,18 @@ class DocumentStore(Protocol):
         passed alongside rather than as a `NewThread` field because a message needs its own
         id and author; `insert_threads`/`add_message` stay for standalone comments.
         An orphan already settled since the closes were computed keeps its settlement.
-        Raises `DocumentNotFound`, or `ThreadNotFound` for an unknown orphan thread."""
+        With `run_id`, the proposal is that run's result: the run is marked `succeeded`
+        with `attempts` and `usage` in the same transaction. Raises `DocumentNotFound`,
+        `ThreadNotFound` for an unknown orphan thread, `RunInProgress` while another run
+        works on the document, and `ValueError` when `run_id` is not running on it."""
         ...
 
     async def reject_proposal(
         self, proposal_id: UUID, reason: str, orphan_closes: Sequence[ThreadClose]
     ) -> None:
-        """Raises `ProposalNotLive` when the proposal is not live. An orphan already settled
-        since the closes were computed keeps its settlement."""
+        """Raises `ProposalNotLive` when the proposal is not live, and `RunInProgress` while
+        a run works on the document. An orphan already settled since the closes were
+        computed keeps its settlement."""
         ...
 
     async def live_proposal(self, document_id: UUID) -> ProposalRow | None: ...
@@ -358,7 +393,8 @@ class DocumentStore(Protocol):
         is the latest seq, `ProposalNotLive` when `saved_proposal_id` is not the live
         proposal, `ProposalPending` when it is None and a proposal is live (the DEC-0012
         lock, checked under the document lock so it is never raced),
-        `DocumentNotFound`, and `ThreadNotFound` for an unknown thread close. A thread
+        `DocumentNotFound`, `RunInProgress` while a run works on the document, and
+        `ThreadNotFound` for an unknown thread close. A thread
         settled since the closes were computed keeps its settlement (it is skipped)."""
         ...
 
@@ -370,10 +406,13 @@ class DocumentStore(Protocol):
         self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
     ) -> list[ThreadRow]:
         """Insert `threads`, then `messages` (their first messages, if any), in one
-        transaction."""
+        transaction. Raises `RunInProgress` while a run works on a thread's document."""
         ...
 
-    async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow: ...
+    async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow:
+        """A reply on a thread. Raises `ThreadNotFound`, and `RunInProgress` while a run
+        works on the thread's document."""
+        ...
 
     async def set_thread_state(
         self,
@@ -384,8 +423,9 @@ class DocumentStore(Protocol):
         review: NewReviewRequest | None = None,
     ) -> None:
         """Move one thread, and open `review` (a rejection's) in the same transaction.
-        Raises `ThreadNotFound`, and `ValueError` when a closed thread is closed again
-        (nothing is written then, `review` included)."""
+        Raises `ThreadNotFound`, `RunInProgress` while a run works on the thread's
+        document, and `ValueError` when a closed thread is closed again (nothing is
+        written then, `review` included)."""
         ...
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]: ...
@@ -396,6 +436,10 @@ class DocumentStore(Protocol):
 
     async def get_thread(self, thread_id: UUID) -> ThreadRow | None: ...
 
+    async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
+        """Every message of every thread of the document, oldest first."""
+        ...
+
     async def record_ratification(
         self, ratification: NewRatification, outbox_payload: Json
     ) -> RatificationRow:
@@ -405,7 +449,8 @@ class DocumentStore(Protocol):
         `items_snapshot` is `items_snapshot(threads)` as read inside the transaction --
         the rows are share-locked until commit, so the snapshot is exactly the threads
         the ratification stands on -- or while a review request of the document is
-        incomplete (re-checked under the document lock), and `DocumentNotFound`."""
+        incomplete (re-checked under the document lock), `RunInProgress` while a run
+        works on the document, and `DocumentNotFound`."""
         ...
 
     async def ratifications(self, document_id: UUID) -> list[RatificationRow]: ...
@@ -421,6 +466,33 @@ class DocumentStore(Protocol):
         request of the document on the same or an earlier revision requested no later
         than it: a review reads the whole revision, so it answers them too, but not a
         request made while it ran (spec §6). Returns the named request.
-        Raises `ReviewRequestNotFound` (no such request on that document) and
-        `ReviewAlreadyComplete`."""
+        Raises `ReviewRequestNotFound` (no such request on that document),
+        `ReviewAlreadyComplete`, and `RunInProgress` while a run works on the document."""
+        ...
+
+    async def start_run(
+        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+    ) -> RunRow:
+        """Record a `running` run of `verb` on the document, which takes the run lock.
+        Raises `RunInProgress` when a run already works on it, and `DocumentNotFound`."""
+        ...
+
+    async def fail_run(
+        self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None
+    ) -> RunRow:
+        """Mark a running run `failed` with `reason`, which releases the lock. Raises
+        `LookupError` for an unknown run and `ValueError` when it is not running."""
+        ...
+
+    async def fail_running_runs(self, reason: str) -> int:
+        """Mark every running run `failed` with `reason` (at start: no run survives a
+        restart) and return how many there were."""
+        ...
+
+    async def get_run(self, run_id: UUID) -> RunRow:
+        """Raises `LookupError` for an unknown run."""
+        ...
+
+    async def runs_for(self, document_id: UUID) -> list[RunRow]:
+        """Every run of the document, newest first."""
         ...

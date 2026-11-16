@@ -18,16 +18,16 @@ It does not cover:
 Sections, in this order:
 - Preface (required, narrative): Why the tale is told.
 - Heroes (required, structured): Who acts.
-  - id: like HERO-{prefix}-NNN
+  - label: a short label of your own, such as G1; refer to items of this document by their label. Meridian assigns the real ids.
   - name: text
   - epithets: text (optional) (one or more)
 - Deeds (optional, structured): What was done, and how it is known.
-  - id: like DEED-{prefix}-NNN.N
-  - hero: the id of an item in Heroes
+  - label: a short label of your own, such as G1; refer to items of this document by their label. Meridian assigns the real ids.
+  - hero: the label of an item in Heroes
   - proof: one of the criterion shapes
 - Fellowships (optional, structured): Who leads whom.
-  - leader: the id of an item in Heroes
-  - members: the id of an item in Heroes (one or more)
+  - leader: the label of an item in Heroes
+  - members: the label of an item in Heroes (one or more)
 - Riddles (optional, structured): What is not known.
   - riddle: text
   - weight: one of HEAVY, LIGHT
@@ -65,7 +65,7 @@ def test_child_type_names_its_parent_and_marks_system_sections() -> None:
 def test_every_declared_rule_of_v1_appears() -> None:
     text = format_instructions(load_declaration(), "frd")
     for needle in (
-        "AC-{prefix}-NNN.N",
+        "refer to items of this document by their label. Meridian assigns the real ids.",
         "behavioural: given, when, then",
         "A question whose class is ARCH-DETERMINING is always blocking.",
         "that belongs in the TDD (technical design document)",

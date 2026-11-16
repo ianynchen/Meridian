@@ -1,6 +1,14 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.4/schema.json",
-  "files": { "includes": ["**", "!.next", "!next-env.d.ts"] },
+  "files": {
+    "includes": [
+      "**",
+      "!.next",
+      "!next-env.d.ts",
+      "!openapi.json",
+      "!src/lib/generated/api.d.ts"
+    ]
+  },
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "linter": {
     "enabled": true,

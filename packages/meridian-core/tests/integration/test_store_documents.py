@@ -612,3 +612,12 @@ async def test_a_settle_may_open_a_review_in_its_transaction(
     with pytest.raises(ValueError, match="not open"):  # a refused settle opens nothing
         await meridian_store.set_thread_state(t.id, "rejected", "no", None, again)
     assert len(await meridian_store.review_requests(doc)) == 2
+
+
+async def test_list_documents_is_newest_first_with_state(meridian_store: MeridianStore) -> None:
+    assert await meridian_store.list_documents() == []
+    first = await meridian_store.create_document(prd())
+    second = await meridian_store.create_document(prd())
+    listed = await meridian_store.list_documents()
+    assert [d.id for d in listed] == [second.id, first.id]
+    assert {d.state for d in listed} == {"draft"}

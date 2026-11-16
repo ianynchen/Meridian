@@ -1,0 +1,234 @@
+"""The slice-1 REST surface: documents, the suggestion decision, runs (journey §1, §5)."""
+
+import asyncio
+import json
+from pathlib import Path
+
+import httpx
+from conftest import PORTAL, FakeEngine, good, nothing
+
+from meridian.adapters.api import AppDeps, make_app
+from meridian.adapters.api.openapi_dump import dump
+from meridian.application.ports import ProposalPending
+
+NEW = {
+    "title": "Order Tracker",
+    "prefix": "ACME",
+    "brief_problem": "Customers cannot find late orders.",
+    "brief_proposal": "Show every order's state.",
+}
+OPENAPI_FILE = Path(__file__).parents[2] / "meridian-web" / "openapi.json"
+
+
+async def create(client: httpx.AsyncClient) -> dict:
+    response = await client.post("/documents", json=NEW)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def settle(deps: AppDeps) -> None:
+    await deps.runner.wait_idle()
+
+
+async def test_create_returns_the_document_and_a_running_run(
+    client: httpx.AsyncClient, engine: FakeEngine
+) -> None:
+    engine.gate = asyncio.Event()
+    engine.script = [good()]
+    body = await create(client)
+    assert body["run"]["state"] == "running"
+    assert body["run"]["verb"] == "draft"
+    engine.gate.set()
+
+
+async def test_the_list_shows_state_and_the_running_run(
+    client: httpx.AsyncClient, engine: FakeEngine
+) -> None:
+    engine.gate = asyncio.Event()
+    engine.script = [good()]
+    created = await create(client)
+    (row,) = (await client.get("/documents")).json()
+    assert row["id"] == created["document_id"]
+    assert row["state"] == "draft"
+    assert row["title"] == "Order Tracker"
+    assert row["running_run"]["id"] == created["run"]["id"]
+    engine.gate.set()
+
+
+async def test_a_second_draft_while_running_is_409(
+    client: httpx.AsyncClient, engine: FakeEngine
+) -> None:
+    engine.gate = asyncio.Event()
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    response = await client.post(f"/documents/{doc_id}/draft")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "A run is already working on this document"}
+    engine.gate.set()
+
+
+async def test_accept_while_running_is_409(client: httpx.AsyncClient, engine: FakeEngine) -> None:
+    engine.gate = asyncio.Event()
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    response = await client.post(
+        f"/documents/{doc_id}/suggestion/accept",
+        json={"suggestion_id": "00000000-0000-0000-0000-000000000000"},
+    )
+    assert response.status_code == 409
+    engine.gate.set()
+
+
+async def test_a_finished_run_shows_the_suggestion_and_accept_makes_revision_1(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+
+    shown = (await client.get(f"/documents/{doc_id}")).json()
+    assert shown["state"] == "draft"
+    assert shown["revision"] is None
+    assert "Orders get lost." in shown["suggestion"]["markdown"]
+    assert shown["run"]["state"] == "succeeded"
+    assert shown["document"]["title"] == "Order Tracker"
+
+    accepted = await client.post(
+        f"/documents/{doc_id}/suggestion/accept",
+        json={"suggestion_id": shown["suggestion"]["id"]},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json() == {"revision_seq": 1}
+
+    after = (await client.get(f"/documents/{doc_id}")).json()
+    assert after["suggestion"] is None
+    assert after["revision"]["seq"] == 1
+    assert "Orders get lost." in after["revision"]["markdown"]
+
+
+async def test_accepting_a_suggestion_that_is_not_live_is_400(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    response = await client.post(
+        f"/documents/{doc_id}/suggestion/accept",
+        json={"suggestion_id": "00000000-0000-0000-0000-000000000000"},
+    )
+    assert response.status_code == 400
+
+
+async def test_reject_needs_a_reason(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    response = await client.post(f"/documents/{doc_id}/suggestion/reject", json={"reason": ""})
+    assert response.status_code == 400
+    assert (await client.get(f"/documents/{doc_id}")).json()["suggestion"] is not None
+
+
+async def test_reject_with_a_reason_removes_the_suggestion_and_allows_a_retry(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good(), good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    response = await client.post(
+        f"/documents/{doc_id}/suggestion/reject", json={"reason": "too vague"}
+    )
+    assert response.status_code == 204
+    assert (await client.get(f"/documents/{doc_id}")).json()["suggestion"] is None
+
+    retry = await client.post(f"/documents/{doc_id}/draft")
+    assert retry.status_code == 202
+    assert retry.json()["run"]["state"] == "running"
+
+
+async def test_a_draft_after_a_suggestion_waits_is_400(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    assert (await client.post(f"/documents/{doc_id}/draft")).status_code == 400
+
+
+async def test_unknown_ids_are_404(client: httpx.AsyncClient) -> None:
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert (await client.get(f"/documents/{missing}")).status_code == 404
+    assert (await client.post(f"/documents/{missing}/draft")).status_code == 404
+    assert (await client.get(f"/runs/{missing}")).status_code == 404
+
+
+async def test_a_failed_run_shows_its_reason(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [nothing("model said no")] * 3
+    created = await create(client)
+    await settle(deps)
+    run = (await client.get(f"/runs/{created['run']['id']}")).json()
+    assert run["state"] == "failed"
+    assert run["reason"] == "model said no"
+    assert run["attempts"] == 3
+    assert set(run) == {"id", "verb", "state", "reason", "attempts", "started_at", "ended_at"}
+
+
+async def test_a_bad_create_is_400(client: httpx.AsyncClient) -> None:
+    response = await client.post("/documents", json={**NEW, "prefix": "bad"})
+    assert response.status_code == 400
+
+
+async def test_cors_allows_only_the_portal(client: httpx.AsyncClient) -> None:
+    ok = await client.get("/health", headers={"Origin": PORTAL})
+    assert ok.headers["access-control-allow-origin"] == PORTAL
+    other = await client.get("/health", headers={"Origin": "http://evil.example"})
+    assert "access-control-allow-origin" not in other.headers
+
+
+def test_the_slice_1_paths(deps: AppDeps) -> None:
+    assert set(make_app(deps).openapi()["paths"]) == {
+        "/health",
+        "/documents",
+        "/documents/{document_id}",
+        "/documents/{document_id}/suggestion/accept",
+        "/documents/{document_id}/suggestion/reject",
+        "/documents/{document_id}/draft",
+        "/runs/{run_id}",
+    }
+
+
+def test_the_openapi_file_is_fresh(deps: AppDeps) -> None:
+    on_disk = OPENAPI_FILE.read_text() if OPENAPI_FILE.exists() else ""
+    assert on_disk == dump(), "apps/meridian-web/openapi.json is stale: run openapi_dump"
+    json.loads(on_disk)
+
+
+async def test_non_ascii_text_round_trips_exactly(client: httpx.AsyncClient) -> None:
+    text = "“Café” users can't find 検索 results"
+    body = {"title": text, "prefix": "ACME", "brief_problem": text, "brief_proposal": text}
+    created = await client.post("/documents", json=body)
+    assert created.status_code == 201, created.text
+    shown = (await client.get(f"/documents/{created.json()['document_id']}")).json()["document"]
+    assert (shown["title"], shown["brief_problem"], shown["brief_proposal"]) == (text, text, text)
+
+
+async def test_proposal_pending_is_409() -> None:
+    """No route can reach `ProposalPending` (accept always names the proposal), so the
+    mapping is tested with a service that raises it."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    service = MagicMock()
+    service.runs_for = AsyncMock(return_value=[])
+    service.save = AsyncMock(side_effect=ProposalPending())
+    deps = AppDeps(service, MagicMock(), MagicMock(), MagicMock(), PORTAL)
+    transport = httpx.ASGITransport(app=make_app(deps))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        response = await http.post(
+            "/documents/00000000-0000-0000-0000-000000000000/suggestion/accept",
+            json={"suggestion_id": "00000000-0000-0000-0000-000000000000"},
+        )
+    assert response.status_code == 409
+    assert response.json() == {"detail": "A suggestion is waiting; accept or reject it first."}

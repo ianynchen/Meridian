@@ -21,7 +21,15 @@ from meridian.domain.authoring.normalize import (
     normalize_markdown,
     split_paragraphs,
 )
-from meridian.domain.docmodel import Declaration, DocumentType, Normalization, ReviewItem
+from meridian.domain.docmodel import (
+    Declaration,
+    DocFinding,
+    DocumentType,
+    Normalization,
+    ReviewItem,
+    format_id,
+    stem,
+)
 from meridian.domain.docmodel.content import NarrativeBlock
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
@@ -33,6 +41,17 @@ class UnknownBlock(ValueError):
 
 class IllegalOp(ValueError):
     """An op the change list never allows."""
+
+
+class LabelsInvalid(ValueError):
+    """A first draft's labels do not resolve: a reference or review-item anchor names no
+    label of its target section (`ref-unresolved`), or a label is used twice
+    (`id-duplicate`). `findings` says where, in the terms `check_document` uses, so the
+    caller can report them as findings the agent repairs."""
+
+    def __init__(self, findings: tuple[DocFinding, ...]) -> None:
+        super().__init__("; ".join(f"{f.code}: {f.message}" for f in findings))
+        self.findings = findings
 
 
 class ReplaceBlock(BaseModel):
@@ -312,6 +331,9 @@ def build_first_draft(
 
     Headers are minted for every declared section; only agent-populated
     sections are read from the payload (system sections are not agent content).
+    Meridian assigns every item id (journey §2): the agent labels its items and
+    refers to them by label, and `_assign_ids` numbers them and rewrites those
+    references. Raises `LabelsInvalid` when a label does not resolve or repeats.
     """
     doc_type = declaration.document_type(type_id)
     rules = declaration.normalization
@@ -321,7 +343,7 @@ def build_first_draft(
     document_header = mint()
     section_headers = {section.id: mint() for section in doc_type.sections}
     narrative: dict[str, tuple[NarrativeBlock, ...]] = {}
-    structured: dict[str, tuple[Mapping[str, object], ...]] = {}
+    structured: dict[str, list[dict[str, object]]] = {}
     for section in doc_type.sections:
         if section.populated_by != "agent":
             continue
@@ -348,27 +370,183 @@ def build_first_draft(
                 for position, paragraph in enumerate(paragraphs, 1)
             )
         else:
-            built: list[Mapping[str, object]] = []
+            built: list[dict[str, object]] = []
             for position, item in enumerate(payload_structured.get(section.id, []), 1):
                 if not isinstance(item, Mapping):
                     raise ValueError(  # noqa: TRY004 - contract is ValueError
                         f"structured {section.id!r} item #{position} is not a mapping"
                     )
                 built.append({**item, "block_id": mint(), "authored_by": author})
-            structured[section.id] = tuple(built)
+            structured[section.id] = built
     raw_items = agent_payload.get("review_items")
     review_items = tuple(
         ReviewItem.model_validate(raw) for raw in (raw_items if isinstance(raw_items, list) else [])
     )
+    review_items = _assign_ids(doc_type, prefix, structured, review_items)
     stored = StoredContent(
         document_type=type_id,
         prefix=prefix,
         document_header=document_header,
         section_headers=section_headers,
         narrative=narrative,
-        structured=structured,
+        structured={section_id: tuple(items) for section_id, items in structured.items()},
     )
     return stored, review_items
+
+
+def _assign_ids(
+    doc_type: DocumentType,
+    prefix: str,
+    structured: dict[str, list[dict[str, object]]],
+    review_items: tuple[ReviewItem, ...],
+) -> tuple[ReviewItem, ...]:
+    """Give every item of a section with an id pattern its id, in place, and rewrite the
+    labels the payload refers to; returns the review items with their anchors rewritten.
+
+    The `label` key is dropped from the stored item, and an `id` the payload carried is
+    replaced: the agent never writes an item id. Same-document refs and review-item
+    anchors that name a label become its id; a parent ref (`to: type.section`) and a
+    `#<index>` anchor stay as written. A ref or anchor naming no label of its target
+    section is `ref-unresolved`, a label used twice `id-duplicate`; all of them are
+    raised together as `LabelsInvalid`.
+    """
+    findings: list[DocFinding] = []
+    labels = _number_items(doc_type, prefix, structured, findings)
+    _rewrite_refs(doc_type, structured, labels, findings)
+    anchored = tuple(_rewrite_anchor(doc_type, review, labels, findings) for review in review_items)
+    if findings:
+        raise LabelsInvalid(tuple(findings))
+    return anchored
+
+
+def _number_items(
+    doc_type: DocumentType,
+    prefix: str,
+    structured: dict[str, list[dict[str, object]]],
+    findings: list[DocFinding],
+) -> dict[str, dict[str, str]]:
+    """Assign the ids; returns section -> label -> id.
+
+    Each pattern counts from 001 in document order: nothing is earlier than a first
+    draft, so no number was ever used. A dotted pattern (`NNN.N`) takes the number of the
+    item its single covers ref names and counts `.1`, `.2` within it, so the undotted
+    patterns are numbered first. An item whose covers ref names no label gets no id; the
+    unresolved ref is reported by `_rewrite_refs`.
+    """
+    numbered = [
+        (section, section.item.id_pattern)
+        for section in doc_type.sections
+        if section.id in structured and section.item is not None and section.item.id_pattern
+    ]
+    # sorted is stable: undotted patterns first, document order within each group.
+    numbered.sort(key=lambda pair: pair[1].endswith(".N"))
+    labels: dict[str, dict[str, str]] = {}
+    used: set[str] = set()
+    counters: dict[tuple[str, int | None], int] = {}
+    for section, pattern in numbered:
+        assert section.item is not None
+        cover = next(
+            (f for f in section.item.fields if f.type == "ref" and f.covers and not f.many), None
+        )
+        items = structured[section.id]
+        for position, item in enumerate(items):
+            label = item.get("label")
+            rest = {k: v for k, v in item.items() if k not in ("label", "id")}
+            major: int | None = None
+            if pattern.endswith(".N"):
+                covered = cover and _resolve(labels, cover.to, item.get(cover.name))
+                covered_stem = stem(covered) if covered else None
+                if covered_stem is None:
+                    items[position] = rest
+                    continue
+                major = int(covered_stem)
+            count = counters[(pattern, major)] = counters.get((pattern, major), 0) + 1
+            if major is None:
+                item_id = format_id(pattern, prefix, count)
+            else:
+                item_id = format_id(pattern, prefix, major, count)
+            items[position] = {"id": item_id, **rest}
+            if not isinstance(label, str) or not label.strip():
+                continue
+            if label in used:
+                findings.append(DocFinding(
+                    code="id-duplicate", section=section.id, item=item_id, field="label",
+                    message=f"label {label!r} appears twice",
+                ))  # fmt: skip
+                continue
+            used.add(label)
+            labels.setdefault(section.id, {})[label] = item_id
+    return labels
+
+
+def _rewrite_refs(
+    doc_type: DocumentType,
+    structured: dict[str, list[dict[str, object]]],
+    labels: Mapping[str, Mapping[str, str]],
+    findings: list[DocFinding],
+) -> None:
+    """Rewrite every same-document ref that names a label to that label's id, in place.
+
+    A value that is not a non-blank string is left for `check_document` to report."""
+    for section in doc_type.sections:
+        if section.id not in structured or section.item is None:
+            continue
+        refs = [f for f in section.item.fields if f.type == "ref" and f.to and "." not in f.to]
+        for position, item in enumerate(structured[section.id], 1):
+            own_id = item.get("id")
+            where = own_id if isinstance(own_id, str) else f"#{position}"
+
+            for field in refs:
+                if field.name not in item:
+                    continue
+                value = item[field.name]
+                listed = field.many and isinstance(value, list)
+                rewritten: list[object] = []
+                for entry in value if listed and isinstance(value, list) else [value]:
+                    found = _resolve(labels, field.to, entry)
+                    if found is None and isinstance(entry, str) and entry.strip():
+                        findings.append(DocFinding(
+                            code="ref-unresolved", section=section.id, item=where,
+                            field=field.name, message=f"{entry!r} names no label in {field.to}",
+                        ))  # fmt: skip
+                    rewritten.append(entry if found is None else found)
+                item[field.name] = rewritten if listed else rewritten[0]
+
+
+def _rewrite_anchor(
+    doc_type: DocumentType,
+    review: ReviewItem,
+    labels: Mapping[str, Mapping[str, str]],
+    findings: list[DocFinding],
+) -> ReviewItem:
+    """The review item anchored to the id its label names, in a section with an id
+    pattern; any other anchor is left for `check_document`."""
+    section = next((s for s in doc_type.sections if s.id == review.section), None)
+    if (
+        section is None
+        or section.item is None
+        or section.item.id_pattern is None
+        or review.item is None
+        or review.item.startswith("#")
+    ):
+        return review
+    found = _resolve(labels, review.section, review.item)
+    if found is None:
+        findings.append(DocFinding(
+            code="ref-unresolved", section=review.section, item=review.item, field=None,
+            message=f"the review item's anchor {review.item!r} names no label in {review.section}",
+        ))  # fmt: skip
+        return review
+    return review.model_copy(update={"item": found})
+
+
+def _resolve(
+    labels: Mapping[str, Mapping[str, str]], section: str | None, label: object
+) -> str | None:
+    """The id `label` names in `section`, or None."""
+    if section is None or not isinstance(label, str):
+        return None
+    return labels.get(section, {}).get(label)
 
 
 def _block_text(

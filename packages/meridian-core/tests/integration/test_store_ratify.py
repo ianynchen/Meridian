@@ -58,9 +58,7 @@ def payload(items: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "structured": {
             "personas": [{"name": "Clerk", "description": "Packs orders."}],
-            "goals": [
-                {"id": "GOAL-ACME-001", "outcome": "No lost orders", "success_metric": "0 per week"}
-            ],
+            "goals": [{"label": "G1", "outcome": "No lost orders", "success_metric": "0 per week"}],
         },
         "review_items": items,
     }
@@ -68,12 +66,12 @@ def payload(items: list[dict[str, Any]]) -> dict[str, Any]:
 
 def blocking() -> dict[str, Any]:
     return {"kind": "question", "rating": "blocking", "section": "goals",
-            "item": "GOAL-ACME-001", "note": "Per week or per month?"}  # fmt: skip
+            "item": "G1", "note": "Per week or per month?"}  # fmt: skip
 
 
 def major() -> dict[str, Any]:
     return {"kind": "recommendation", "rating": "major", "section": "goals",
-            "item": "GOAL-ACME-001", "note": "Add a target date."}  # fmt: skip
+            "item": "G1", "note": "Add a target date."}  # fmt: skip
 
 
 async def revision_one(
@@ -647,7 +645,8 @@ async def test_a_blocking_item_raised_mid_ratification_refuses_it(
     real = meridian_store.record_ratification
 
     async def raise_first(*args: Any) -> Any:
-        await service.raise_items(doc_id, [ReviewItem.model_validate(blocking())], AGENT)
+        raised = {**blocking(), "item": "GOAL-ACME-001"}  # a saved item: its real id
+        await service.raise_items(doc_id, [ReviewItem.model_validate(raised)], AGENT)
         return await real(*args)
 
     monkeypatch.setattr(meridian_store, "record_ratification", raise_first)

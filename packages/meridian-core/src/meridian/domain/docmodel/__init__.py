@@ -11,7 +11,7 @@ from meridian.domain.docmodel.content import (
     NarrativeBlock,
     ReviewItem,
 )
-from meridian.domain.docmodel.ids import PREFIX_PATTERN, id_regex, is_prefix, stem
+from meridian.domain.docmodel.ids import PREFIX_PATTERN, format_id, id_regex, is_prefix, stem
 from meridian.domain.docmodel.model import (
     STREAM_TYPES,
     CreatedFrom,
@@ -65,6 +65,7 @@ __all__ = [
     "Role",
     "Section",
     "UnknownDocumentType",
+    "format_id",
     "id_regex",
     "is_prefix",
     "stem",

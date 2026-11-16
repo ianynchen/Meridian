@@ -1,7 +1,7 @@
 """The format part of a drafting agent's instructions (FR-1.16).
 
 Plain text stating what a document of this type is made of: sections,
-fields, id patterns, tags, shapes, the lane, and the review-item vocabulary.
+fields, item labels, tags, shapes, the lane, and the review-item vocabulary.
 Nothing here describes behaviour — when to recommend, ask or assume is the
 assistant's own prompt (spec §5). Like every generator, it names no document
 type and no section: the declaration speaks, this module only phrases it.
@@ -68,7 +68,10 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
         if section.item is None:
             continue
         if section.item.id_pattern is not None:
-            lines.append(f"  - id: like {section.item.id_pattern}")
+            lines.append(
+                "  - label: a short label of your own, such as G1; refer to items of this "
+                "document by their label. Meridian assigns the real ids."
+            )
         for field in section.item.fields:
             lines.append(f"  - {field.name}: {_field_description(declaration, doc_type, field)}")
     return "Sections, in this order:\n" + "\n".join(lines)
@@ -90,7 +93,7 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
             target = declaration.document_type(parent_id).section(section_id)
             description = f"the id of an item in the parent's {target.title}"
         else:
-            description = f"the id of an item in {doc_type.section(field.to).title}"
+            description = f"the label of an item in {doc_type.section(field.to).title}"
     if not field.required:
         description += " (optional)"
     if field.many:

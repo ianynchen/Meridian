@@ -189,9 +189,9 @@ would otherwise report the same defect twice and send the reader to fix a date.
 
 The deferral is keyed on exactly that reciprocal condition for exactly that edge. A
 backwards partial edge that merely happens to touch a record which is elsewhere half of a
-mutual pair is still reported as `replacement-predates-target`. (Round 3 of this plan
-widened a guard to a broad reachability notion and silently deleted a legitimate finding;
-a guard must never be broader than the check it defers to.)
+mutual pair is still reported as `replacement-predates-target`. (An earlier version
+widened this guard to a broad reachability notion and silently deleted a legitimate
+finding; a guard must never be broader than the check it defers to.)
 
 **One-directional** same-day partial replacement remains legal: a decision written in the
 morning and partly replaced by a new record that afternoon is real, and `date` cannot
@@ -354,6 +354,48 @@ with the dotted path of the first problem, for example
 (`meridian docmodel show <type> --checks` lists what it checks) and raises only
 for an undeclared document type.
 
+## Running Meridian locally
+
+Meridian runs against its own PostgreSQL database, `meridian`, with the `vector`
+extension:
+
+```bash
+createdb meridian
+psql meridian -c 'CREATE EXTENSION vector'
+```
+
+Then write the configuration file, `~/.config/meridian/meridian.toml`:
+
+```toml
+dsn = "postgresql://localhost/meridian"   # the `meridian` database, never a `_test` one
+operator = "human:you"                    # who acts in the portal; must start `human:`
+scratch_dir = "~/meridian-scratch"        # agent work folders; outside every Git repository
+portal_origin = "http://localhost:3000"   # optional; the web app's origin (CORS)
+
+[models]
+standard = "claude-sonnet-5-5"            # required; the tier the draft runner uses
+```
+
+`meridian serve` refuses to start when a key is missing, when `operator` is not
+`human:<id>`, or when `scratch_dir` is inside a Git repository. Start the API and
+the web app:
+
+```bash
+meridian serve [--config PATH] [--host 127.0.0.1] [--port 8000]
+pnpm --filter meridian-web dev
+```
+
+At start, `meridian serve` applies the migrations and marks every run left `running`
+as `failed` ("Meridian restarted"); it logs how many.
+
+Run only one `meridian serve` at a time. A second start marks the first server's
+running drafts failed ("Meridian restarted") before it finds the port taken.
+
+Tests never use this database (DEC-0015). They use a database whose name ends in
+`_test`: the fixtures refuse any other name. `bash scripts/check.sh python` starts a
+throwaway Postgres in Docker (`meridian-check-pg`) when `MERIDIAN_TEST_DSN` is unset and
+stops it on exit.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
@@ -416,3 +458,24 @@ Edit `v1.yaml` freely only while no `v2.yaml` exists. Once a v2 is shipped,
 from its pinned sha256 ("add v<N+1>.yaml instead"). When you add `v<N+1>.yaml`, add the
 now-frozen `v<N>` hash to `PINS` in that test. Any `v1.yaml` edit (legal while v1 is
 the highest) must update `PINS[1]` there too, or the freeze test fails.
+
+## Live agent tests
+
+`packages/meridian-core/tests/live` holds two tests that call a real model:
+
+- `test_isolation_live.py` proves an isolated turn cannot read a file outside its session
+  folder (DEC-0018).
+- `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
+  that the operator can save it as revision 1.
+
+Run them only with the owner's approval, each time. They use the owner's Claude
+subscription, so they cost real usage. Each test stops after 300 seconds. The default model
+is `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
+
+```
+MERIDIAN_RUN_AGENT_LIVE=1 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
+  uv run pytest packages/meridian-core/tests/live -q
+```
+
+Without `MERIDIAN_RUN_AGENT_LIVE=1` they are skipped, so the gate and CI never call a model.
+The scratch folder must be outside any Git repository; the tests check this.

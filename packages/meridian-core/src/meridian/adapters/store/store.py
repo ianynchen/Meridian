@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg import sql
@@ -34,6 +34,8 @@ from meridian.application.ports import (
     ReviewRequestNotFound,
     ReviewRequestRow,
     RevisionRow,
+    RunInProgress,
+    RunRow,
     StaleBase,
     StaleRevision,
     StaleThreads,
@@ -65,6 +67,15 @@ _RATIFICATION = (
 )
 _REVIEW = (
     "id, document_id, revision_id, reason, thread_id, requested_at, completed_at, completed_by"
+)
+_DOCUMENT = (
+    "d.id, d.doc_type, d.stream, d.parent_id, d.prefix, d.feature_node_id,"
+    " d.title, d.brief_problem, d.brief_proposal, d.created_by, d.created_at,"
+    " d.updated_at, s.state"
+)
+_DOCUMENT_FROM = "FROM {s}.document d JOIN {s}.document_state s ON s.document_id = d.id"
+_RUN = (
+    "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at"
 )
 
 
@@ -159,26 +170,43 @@ class MeridianStore:
         async with self._tx() as conn:
             return await self._document(conn, document_id)
 
+    async def list_documents(self) -> list[DocumentRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} ORDER BY d.created_at DESC, d.id")
+            )
+            return [DocumentRow(**r) for r in await cur.fetchall()]
+
     async def _document(self, conn: Conn, document_id: UUID) -> DocumentRow | None:
         cur = await conn.execute(
-            self._q(
-                "SELECT d.id, d.doc_type, d.stream, d.parent_id, d.prefix, d.feature_node_id,"
-                " d.title, d.brief_problem, d.brief_proposal, d.created_by, d.created_at,"
-                " d.updated_at, s.state FROM {s}.document d"
-                " JOIN {s}.document_state s ON s.document_id = d.id WHERE d.id = %s"
-            ),
+            self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} WHERE d.id = %s"),
             (document_id,),
         )
         found = await cur.fetchone()
         return None if found is None else DocumentRow(**found)
 
     async def _lock(self, conn: Conn, document_id: UUID) -> None:
-        """Serialise writers of one document (saves and ratifications)."""
+        """Serialise every writer of one document (each write that touches its content,
+        proposals, threads, review requests, ratifications or runs)."""
         cur = await conn.execute(
             self._q("SELECT 1 FROM {s}.document WHERE id = %s FOR UPDATE"), (document_id,)
         )
         if await cur.fetchone() is None:
             raise DocumentNotFound(str(document_id))
+
+    async def _refuse_foreign_run(
+        self, conn: Conn, document_id: UUID, allowed_run_id: UUID | None
+    ) -> None:
+        """The run lock (journey §2): refuse the write while a run other than
+        `allowed_run_id` works on the document. Called right after `_lock`, so no run can
+        start until the write commits (`start_run` takes the same lock)."""
+        cur = await conn.execute(
+            self._q("SELECT id FROM {s}.agent_run WHERE document_id = %s AND state = 'running'"),
+            (document_id,),
+        )
+        running = await cur.fetchone()
+        if running is not None and running["id"] != allowed_run_id:
+            raise RunInProgress(f"run {running['id']} is working on document {document_id}")
 
     # -- proposals ---------------------------------------------------------
 
@@ -188,9 +216,14 @@ class MeridianStore:
         withdraw_orphans: Sequence[ThreadClose],
         threads: Sequence[tuple[NewThread, NewThreadMessage]] = (),
         reanchors: Sequence[ThreadReanchor] = (),
+        *,
+        run_id: UUID | None = None,
+        attempts: int = 1,
+        usage: dict[str, object] | None = None,
     ) -> ProposalRow:
         async with self._tx() as conn:
             await self._lock(conn, proposal.document_id)
+            await self._refuse_foreign_run(conn, proposal.document_id, run_id)
             await conn.execute(
                 self._q(
                     "UPDATE {s}.proposal SET state = 'superseded', decided_at = now()"
@@ -221,12 +254,33 @@ class MeridianStore:
             for thread, first_message in threads:
                 await self._insert_thread(conn, thread)
                 await self._insert_message(conn, first_message)
+            if run_id is not None:
+                cur = await conn.execute(
+                    self._q(
+                        "UPDATE {s}.agent_run SET state = 'succeeded', attempts = %s,"
+                        " usage = %s, ended_at = now()"
+                        " WHERE id = %s AND document_id = %s AND state = 'running'"
+                    ),
+                    (attempts, _json(usage), run_id, proposal.document_id),
+                )
+                if cur.rowcount == 0:
+                    raise ValueError(
+                        f"run {run_id} is not running on document {proposal.document_id}"
+                    )
             return row
 
     async def reject_proposal(
         self, proposal_id: UUID, reason: str, orphan_closes: Sequence[ThreadClose]
     ) -> None:
         async with self._tx() as conn:
+            # The document lock first, as every other writer takes it, so none deadlock.
+            cur = await conn.execute(
+                self._q("SELECT document_id FROM {s}.proposal WHERE id = %s"), (proposal_id,)
+            )
+            if (found := await cur.fetchone()) is None:
+                raise ProposalNotLive(str(proposal_id))
+            await self._lock(conn, found["document_id"])
+            await self._refuse_foreign_run(conn, found["document_id"], None)
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.proposal SET state = 'rejected', state_reason = %s,"
@@ -262,6 +316,7 @@ class MeridianStore:
     ) -> RevisionRow:
         async with self._tx() as conn:
             await self._lock(conn, revision.document_id)
+            await self._refuse_foreign_run(conn, revision.document_id, None)
             cur = await conn.execute(
                 self._q("SELECT max(seq) AS seq FROM {s}.revision WHERE document_id = %s"),
                 (revision.document_id,),
@@ -352,6 +407,9 @@ class MeridianStore:
         self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
     ) -> list[ThreadRow]:
         async with self._tx() as conn:
+            for document_id in sorted({t.document_id for t in threads}):
+                await self._lock(conn, document_id)
+                await self._refuse_foreign_run(conn, document_id, None)
             rows = [await self._insert_thread(conn, t) for t in threads]
             for message in messages:
                 await self._insert_message(conn, message)
@@ -382,6 +440,13 @@ class MeridianStore:
 
     async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow:
         async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT document_id FROM {s}.thread WHERE id = %s"), (message.thread_id,)
+            )
+            if (found := await cur.fetchone()) is None:
+                raise ThreadNotFound(str(message.thread_id))
+            await self._lock(conn, found["document_id"])
+            await self._refuse_foreign_run(conn, found["document_id"], None)
             return await self._insert_message(conn, message)
 
     async def _insert_message(self, conn: Conn, message: NewThreadMessage) -> ThreadMessageRow:
@@ -403,12 +468,22 @@ class MeridianStore:
         review: NewReviewRequest | None = None,
     ) -> None:
         async with self._tx() as conn:
-            # With a review, the document lock goes first, before the thread's row lock
+            # The document lock goes first, before the thread's row lock
             # (the order a ratification takes them in, so the two never deadlock), and
             # the request is timed after it, so `requested_at` follows commit order with
             # saves (spec §6).
             if review is not None:
-                await self._lock(conn, review.document_id)
+                document_id = review.document_id
+            else:
+                cur = await conn.execute(
+                    self._q("SELECT document_id FROM {s}.thread WHERE id = %s"), (thread_id,)
+                )
+                if (found := await cur.fetchone()) is None:
+                    raise ThreadNotFound(str(thread_id))
+                document_id = found["document_id"]
+            await self._lock(conn, document_id)
+            await self._refuse_foreign_run(conn, document_id, None)
+            if review is not None:
                 await self._insert_review(conn, review)
             await self._close(conn, ThreadClose(thread_id, state, reason, decided_on))
 
@@ -463,6 +538,18 @@ class MeridianStore:
             )
             return [ThreadRow(**r) for r in await cur.fetchall()]
 
+    async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT m.id, m.thread_id, m.body, m.author, m.created_at"
+                    " FROM {s}.thread_message m JOIN {s}.thread t ON t.id = m.thread_id"
+                    " WHERE t.document_id = %s ORDER BY m.created_at, m.id"
+                ),
+                (document_id,),
+            )
+            return [ThreadMessageRow(**r) for r in await cur.fetchall()]
+
     async def threads(self, document_id: UUID) -> list[ThreadRow]:
         async with self._tx() as conn:
             cur = await conn.execute(
@@ -489,6 +576,7 @@ class MeridianStore:
     ) -> RatificationRow:
         async with self._tx() as conn:
             await self._lock(conn, ratification.document_id)
+            await self._refuse_foreign_run(conn, ratification.document_id, None)
             cur = await conn.execute(
                 self._q("SELECT 1 FROM {s}.proposal WHERE document_id = %s AND state = 'live'"),
                 (ratification.document_id,),
@@ -588,6 +676,7 @@ class MeridianStore:
     ) -> ReviewRequestRow:
         async with self._tx() as conn:
             await self._lock(conn, document_id)
+            await self._refuse_foreign_run(conn, document_id, None)
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.review_request SET completed_at = now(), completed_by = %s"
@@ -618,3 +707,77 @@ class MeridianStore:
             if await cur.fetchone() is None:
                 raise ReviewRequestNotFound(str(request_id))
             raise ReviewAlreadyComplete(str(request_id))
+
+    # -- agent runs --------------------------------------------------------
+
+    async def start_run(
+        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+    ) -> RunRow:
+        async with self._tx() as conn:
+            # The document lock makes a run wait for a write in flight, which checked for
+            # no run before this one existed.
+            await self._lock(conn, document_id)
+            try:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.agent_run (id, document_id, verb, base_revision_id,"
+                        f" state) VALUES (%s, %s, %s, %s, 'running') RETURNING {_RUN}"
+                    ),
+                    (uuid4(), document_id, verb, base_revision_id),
+                )
+            except psycopg.errors.UniqueViolation as exc:
+                if exc.diag.constraint_name != "agent_run_lock":
+                    raise
+                raise RunInProgress(f"a run is already working on document {document_id}") from exc
+            return RunRow(**await _one(cur))
+
+    async def fail_run(
+        self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None
+    ) -> RunRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.agent_run SET state = 'failed', reason = %s, attempts = %s,"
+                    " usage = %s, ended_at = now() WHERE id = %s AND state = 'running'"
+                    f" RETURNING {_RUN}"
+                ),
+                (reason, attempts, _json(usage), run_id),
+            )
+            if (found := await cur.fetchone()) is not None:
+                return RunRow(**found)
+            await self._run(conn, run_id)  # raises LookupError for an unknown run
+            raise ValueError(f"run {run_id} is not running")
+
+    async def fail_running_runs(self, reason: str) -> int:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.agent_run SET state = 'failed', reason = %s, ended_at = now()"
+                    " WHERE state = 'running'"
+                ),
+                (reason,),
+            )
+            return cur.rowcount
+
+    async def get_run(self, run_id: UUID) -> RunRow:
+        async with self._tx() as conn:
+            return await self._run(conn, run_id)
+
+    async def _run(self, conn: Conn, run_id: UUID) -> RunRow:
+        cur = await conn.execute(
+            self._q(f"SELECT {_RUN} FROM {{s}}.agent_run WHERE id = %s"), (run_id,)
+        )
+        if (found := await cur.fetchone()) is None:
+            raise LookupError(f"no run {run_id}")
+        return RunRow(**found)
+
+    async def runs_for(self, document_id: UUID) -> list[RunRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_RUN} FROM {{s}}.agent_run"
+                    " WHERE document_id = %s ORDER BY started_at DESC, id"
+                ),
+                (document_id,),
+            )
+            return [RunRow(**r) for r in await cur.fetchall()]

@@ -1,22 +1,14 @@
 /**
- * PLACEHOLDER for the client generated from `meridian-api`'s OpenAPI document.
- *
- * ARCHITECTURE §6 and DEC-0009 rule 3: this tier's request and response types
- * are *generated*, never mirrored. The `Health` type below is therefore a
- * known defect with a known fix — it is a hand-written mirror of
- * `meridian.adapters.api.app.Health`, and it exists only because there is
- * no generator step yet. When one lands, this file is deleted rather than
- * edited.
+ * The typed client for `meridian-api`, built with `openapi-fetch` over
+ * `api.d.ts`, which `pnpm gen:api` generates from `openapi.json`
+ * (ARCHITECTURE §6, DEC-0009 rule 3: types are generated, never mirrored).
  *
  * Everything here is transport. DEC-0009 rule 2 keeps application logic and
  * data access out of this tier: the module calls the Python API and returns
  * what it said, and makes no decision about what the answer means.
  */
-
-/** Liveness of the `meridian-api` process. Mirrors `Health` in the API. */
-export type Health = {
-  status: "ok";
-};
+import createClient from "openapi-fetch";
+import type { paths } from "./api";
 
 /** Where `meridian-api` listens. Deployment binds it to local-only
  * connections, so the Node tier is the sole ingress (DEC-0009 rule 1). */
@@ -26,20 +18,27 @@ export function apiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_MERIDIAN_API_URL ?? DEFAULT_BASE_URL;
 }
 
-/**
- * `GET /health`.
- *
- * @param fetchImpl injectable for tests; defaults to the platform `fetch`.
- * @throws Error when the API answers with a non-2xx status. It throws rather
- * than returning a degraded value so a caller cannot mistake "unreachable" for
- * "unhealthy" — P-6 degrades visibly.
- */
-export async function getHealth(
-  fetchImpl: typeof fetch = fetch,
-): Promise<Health> {
-  const response = await fetchImpl(`${apiBaseUrl()}/health`);
-  if (!response.ok) {
-    throw new Error(`GET /health failed with status ${response.status}`);
+/** @param fetchImpl injectable for tests; defaults to the platform `fetch`. */
+export function createApi(fetchImpl?: typeof fetch) {
+  return createClient<paths>({
+    baseUrl: apiBaseUrl(),
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+  });
+}
+
+/** `GET /documents/{document_id}`. */
+export function getDocument(id: string, fetchImpl?: typeof fetch) {
+  return createApi(fetchImpl).GET("/documents/{document_id}", {
+    params: { path: { document_id: id } },
+  });
+}
+
+/** The message of an API error body (`ErrorOut` or a 422 validation list). */
+export function errorDetail(error: unknown): string {
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((d) => (d as { msg: string }).msg).join("; ");
   }
-  return (await response.json()) as Health;
+  return "The request failed.";
 }

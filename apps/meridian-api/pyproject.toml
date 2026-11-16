@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Meridian's HTTP app: the FastAPI server, REST + MCP, mounting binnacle-router."
 requires-python = ">=3.13"
 dependencies = [
-  "meridian-core",
+  "meridian-core[agents]",
   "fastapi>=0.115",
 ]
 

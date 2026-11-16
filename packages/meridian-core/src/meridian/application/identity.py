@@ -16,12 +16,26 @@ OPERATOR_ID: Final = "ianynchen"
 ENGINE_ID: Final = "meridian"
 
 
-def operator() -> Actor:
-    """Return the attesting actor for the human operator: `human:ianynchen`.
+def operator(actor_id: str | None = None) -> Actor:
+    """Return the attesting actor for the human operator.
 
-    Takes no input and cannot fail; each call returns an equal, immutable value.
+    `actor_id` is the configured `human:<id>` string. `None` keeps the default,
+    `human:ianynchen`. Any other kind, or an empty id, raises `ValueError`.
     """
-    return Actor("human", OPERATOR_ID)
+    if actor_id is None:
+        return Actor("human", OPERATOR_ID)
+    kind, sep, id_ = actor_id.partition(":")
+    if kind != "human" or not sep or not id_:
+        raise ValueError(f"operator must be configured as 'human:<id>', got {actor_id!r}")
+    return Actor("human", id_)
+
+
+def agent() -> Actor:
+    """Return Meridian's agent actor: `agent:meridian`.
+
+    The actor the agent runs are attributed to. Takes no input and cannot fail.
+    """
+    return Actor("agent", "meridian")
 
 
 def engine() -> Actor:

@@ -19,8 +19,8 @@ def test_schema_shape_for_the_synthetic_type() -> None:
     assert narrative["properties"]["preface"] == {"type": "array", "items": {"type": "string"}}
     structured = s["properties"]["structured"]  # type: ignore[index]
     heroes = structured["properties"]["heroes"]
-    assert heroes["items"]["required"] == ["id", "name", "epithets"]
-    assert heroes["items"]["properties"]["id"] == {"type": "string"}
+    assert heroes["items"]["required"] == ["label", "name", "epithets"]
+    assert heroes["items"]["properties"]["label"] == {"type": "string"}
     assert heroes["items"]["properties"]["epithets"] == {
         "type": ["array", "null"],
         "items": {"type": "string"},

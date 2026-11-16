@@ -34,6 +34,7 @@ from meridian.application.ports import (
     RatificationRow,
     ReviewRequestRow,
     RevisionRow,
+    RunRow,
     StaleBase,
     StaleRevision,
     StaleThreads,
@@ -50,6 +51,7 @@ from meridian.domain.authoring import (
     BlockChange,
     ChangeOp,
     IllegalOp,
+    LabelsInvalid,
     MarkersTooDeep,
     ReplaceBlock,
     StoredContent,
@@ -226,20 +228,36 @@ class AuthoringService:
         )
 
     async def submit_draft(
-        self, document_id: UUID, agent_payload: Mapping[str, object], author: Actor
+        self,
+        document_id: UUID,
+        agent_payload: Mapping[str, object],
+        author: Actor,
+        *,
+        run_id: UUID | None = None,
+        attempts: int = 1,
+        usage: dict[str, object] | None = None,
     ) -> ProposalRow:
-        """The first draft as full content. Raises `ChecksFailed` (nothing stored),
-        `DocumentNotFound`, or `ValueError` once the document has a revision: every later
-        round is a change list (spec §4)."""
+        """The first draft as full content. With `run_id`, the draft is that run's result:
+        the store marks the run `succeeded` (with `attempts` and `usage`) in the proposal's
+        transaction, and only that run passes the run lock (journey §2). Raises
+        `ChecksFailed` (nothing stored, the run stays running), `DocumentNotFound`,
+        `RunInProgress` while another run works on the document, or `ValueError` once the
+        document has a revision: every later round is a change list (spec §4). A label
+        that does not resolve or repeats (`LabelsInvalid`) is `ChecksFailed` too."""
         doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is not None:
             raise ValueError("the document has a revision; submit a change list, not a draft")
         with _nesting_as_finding():
-            content, items = build_first_draft(
-                self._declaration, doc.doc_type, doc.prefix, agent_payload, author.as_str()
-            )
-        return await self._propose(doc, content, items, None, author)
+            try:
+                content, items = build_first_draft(
+                    self._declaration, doc.doc_type, doc.prefix, agent_payload, author.as_str()
+                )
+            except LabelsInvalid as exc:
+                raise ChecksFailed(list(exc.findings)) from exc
+        return await self._propose(
+            doc, content, items, None, author, run_id=run_id, attempts=attempts, usage=usage
+        )
 
     async def submit_changes(
         self,
@@ -489,6 +507,42 @@ class AuthoringService:
     async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
         """Every review request of the document, complete or not, oldest first."""
         return await self._store.review_requests(document_id)
+
+    async def start_run(
+        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+    ) -> RunRow:
+        """Record a running run, which takes the document's run lock (journey §2). Raises
+        `RunInProgress` and `DocumentNotFound`."""
+        return await self._store.start_run(document_id, verb, base_revision_id)
+
+    async def fail_run(
+        self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None
+    ) -> RunRow:
+        """Mark a running run failed, which releases the lock. Raises `LookupError` (no such
+        run) and `ValueError` (not running)."""
+        return await self._store.fail_run(run_id, reason, attempts, usage)
+
+    async def fail_running_runs(self, reason: str) -> int:
+        """Mark every running run failed (at start); returns how many."""
+        return await self._store.fail_running_runs(reason)
+
+    async def list_documents(self) -> list[DocumentRow]:
+        """Every document with its derived state, newest first."""
+        return await self._store.list_documents()
+
+    async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
+        """Every message of every thread of the document, oldest first. Raises
+        `DocumentNotFound`."""
+        await self._document(document_id)
+        return await self._store.thread_messages(document_id)
+
+    async def get_run(self, run_id: UUID) -> RunRow:
+        """Raises `LookupError` for an unknown run."""
+        return await self._store.get_run(run_id)
+
+    async def runs_for(self, document_id: UUID) -> list[RunRow]:
+        """Every run of the document, newest first."""
+        return await self._store.runs_for(document_id)
 
     async def document_view(self, document_id: UUID) -> DocumentView:
         """The document with its derived state, latest revision, live proposal and open
@@ -765,6 +819,10 @@ class AuthoringService:
         change_list: list[dict[str, object]] | None,
         author: Actor,
         live: ProposalRow | None = None,
+        *,
+        run_id: UUID | None = None,
+        attempts: int = 1,
+        usage: dict[str, object] | None = None,
     ) -> ProposalRow:
         """Check, translate the items to threads, then store; refuses before storing."""
         view = content.as_document_content().model_copy(update={"review_items": tuple(items)})
@@ -810,6 +868,9 @@ class AuthoringService:
             orphans,
             threads,
             reanchors,
+            run_id=run_id,
+            attempts=attempts,
+            usage=usage,
         )
 
     async def _orphans(

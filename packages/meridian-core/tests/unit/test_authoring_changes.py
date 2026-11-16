@@ -251,11 +251,11 @@ def test_addresses_ride_on_every_op() -> None:
 PAYLOAD: dict[str, object] = {
     "narrative": {"preface": ["Why **told**.", "Because."]},
     "structured": {
-        "heroes": [{"id": "HERO-AB-001", "name": "Ash", "epithets": ["the Old"]}],
+        "heroes": [{"label": "H1", "name": "Ash", "epithets": ["the Old"]}],
         "deeds": [
             {
-                "id": "DEED-AB-001.1",
-                "hero": "HERO-AB-001",
+                "label": "D1",
+                "hero": "H1",
                 "proof": {"shape": "ritual", "omen": "a comet", "rite": "a vigil"},
             }
         ],
@@ -293,7 +293,7 @@ def test_first_draft_round_trips_check_document_clean() -> None:
 
 def test_first_draft_skips_system_sections() -> None:
     payload: dict[str, object] = {
-        "structured": {"verses": [{"id": "VERSE-AB-001", "line": "la"}]},
+        "structured": {"verses": [{"label": "V1", "line": "la"}]},
         "review_items": [],
     }
     stored, review = build_first_draft(D, "ballad", "AB", payload, "agent:x")

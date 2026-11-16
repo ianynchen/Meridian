@@ -1,0 +1,125 @@
+"""`meridian serve`: prepare the app, then run it under uvicorn (journey slice 1, Task 7).
+
+Everything runs on ONE event loop: `serve` calls `asyncio.run(_serve(...))`, which prepares
+the dependencies and then awaits `uvicorn.Server.serve()`. The store's connection pool is
+opened lazily on first use, so it is bound to that loop and no other. (`apply_migrations`
+runs in a worker thread and never opens the pool.)
+"""
+
+import asyncio
+import contextlib
+import logging
+import signal
+from contextlib import AsyncExitStack
+from typing import Protocol
+
+import uvicorn
+from fastapi import FastAPI
+
+from meridian.adapters.api import AppDeps, make_app
+from meridian.adapters.cli.config import MeridianConfig
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import EngineSettings
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.tradewind_engine import TradewindEngine
+from meridian.application.authoring.service import AuthoringService
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+
+logger = logging.getLogger(__name__)
+
+RESTART_REASON = "Meridian restarted"
+#: Seconds a shutdown waits for running drafts; the next start sweeps any left running.
+SHUTDOWN_WAIT_SECONDS = 10.0
+
+
+async def prepare(
+    config: MeridianConfig, stack: AsyncExitStack, *, schema_name: str = "meridian"
+) -> AppDeps:
+    """Everything before the server: migrate, fail runs a restart interrupted, build deps.
+
+    The store, the runner's tasks and the engine are registered on `stack`, so closing the
+    stack waits for running drafts and then closes the engine and the store.
+    `schema_name` is for tests.
+    """
+    # First, so a bad path fails before any database write.
+    config.scratch_dir.mkdir(parents=True, exist_ok=True)
+    store = MeridianStore(config.dsn, schema_name)
+    stack.push_async_callback(store.aclose)
+    await store.apply_migrations()
+    declaration = load_declaration()
+    service = AuthoringService(store, declaration)
+    failed = await service.fail_running_runs(RESTART_REASON)
+    logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
+    engine = TradewindEngine(EngineSettings(scratch_dir=config.scratch_dir, models=config.models))
+    stack.push_async_callback(engine.aclose)
+    runner = DraftRunner(service, declaration, engine)
+    # LIFO: runs finish first, then the engine closes, then the store.
+
+    async def wait_for_runs() -> None:
+        try:
+            await asyncio.wait_for(runner.wait_idle(), SHUTDOWN_WAIT_SECONDS)
+        except TimeoutError:
+            logger.warning(
+                "Runs still working after %.0f s; they are marked failed at the next start",
+                SHUTDOWN_WAIT_SECONDS,
+            )
+
+    stack.push_async_callback(wait_for_runs)
+    return AppDeps(
+        service=service,
+        runner=runner,
+        declaration=declaration,
+        operator=operator(config.operator),
+        portal_origin=config.portal_origin,
+    )
+
+
+class _Stoppable(Protocol):
+    should_exit: bool
+
+    async def serve(self) -> None: ...
+
+
+def _uvicorn_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, workers=1, reload=False))
+    # uvicorn would re-raise the captured signal after serve() returns, and asyncio.run
+    # would then cancel the unwind below. Our own handlers (in `_serve`) replace it.
+    server.capture_signals = contextlib.nullcontext  # type: ignore[method-assign,assignment]
+    return server
+
+
+async def _serve(
+    config: MeridianConfig,
+    host: str,
+    port: int,
+    *,
+    schema_name: str = "meridian",
+    server: _Stoppable | None = None,
+) -> None:
+    """Prepare, serve until SIGINT or SIGTERM, then run the whole unwind.
+
+    `server` is for tests; by default it is a uvicorn server around the app.
+    """
+    async with AsyncExitStack() as stack:
+        deps = await prepare(config, stack, schema_name=schema_name)
+        if server is None:
+            server = _uvicorn_server(make_app(deps), host, port)
+        stopper = server
+
+        def stop() -> None:
+            stopper.should_exit = True
+
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, stop)
+        try:
+            await server.serve()
+        finally:
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                loop.remove_signal_handler(sig)
+
+
+def serve(config: MeridianConfig, host: str, port: int) -> None:
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(_serve(config, host, port))

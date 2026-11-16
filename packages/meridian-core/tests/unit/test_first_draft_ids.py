@@ -1,0 +1,143 @@
+"""Meridian assigns every item id of a first draft; the agent writes labels (journey §2).
+
+The agent never writes an item id, as it never writes a block id. It labels its items
+("G1", "R1") and refers to them by label; `build_first_draft` numbers each pattern in
+document order from 001 (nothing is earlier than a first draft) and rewrites every
+same-document reference and review-item anchor. Parent refs stay as written.
+"""
+
+import pytest
+
+from meridian.application.docmodel import check_document, load_declaration, output_schema
+from meridian.domain.authoring import LabelsInvalid, build_first_draft
+from meridian.domain.docmodel import ReviewItem
+
+V4 = load_declaration(4)
+
+PRD: dict[str, object] = {
+    "narrative": {
+        "business-problem": ["Search is slow."],
+        "product-description": ["A faster search."],
+    },
+    "structured": {
+        "personas": [{"name": "Reader", "description": "Looks things up."}],
+        "goals": [
+            {"label": "G1", "outcome": "Answers come fast", "success_metric": "p95 under 1 s"},
+            {"label": "G2", "outcome": "Answers are right", "success_metric": "95% precision"},
+        ],
+        "grouping-sequencing": [
+            {"goal": "G2", "relation": "requires", "related_goals": ["G1"], "why": "speed first"}
+        ],
+    },
+    "review_items": [
+        {
+            "kind": "recommendation",
+            "rating": "major",
+            "section": "goals",
+            "item": "G2",
+            "note": "Is 95% realistic?",
+        }
+    ],
+}
+
+FRD: dict[str, object] = {
+    "narrative": {"feature-summary": ["Query the index."]},
+    "structured": {
+        "goals-claimed": [{"goal": "GOAL-SRCH-001"}],
+        "functional-requirements": [{"label": "R1", "statement": "Returns matches."}],
+        "acceptance-criteria": [
+            {
+                "label": "C1",
+                "requirement": "R1",
+                "criterion": {"shape": "invariant", "always": "a match contains the query"},
+            }
+        ],
+    },
+    "review_items": [],
+}
+
+
+def test_prd_goals_are_numbered_and_references_rewritten() -> None:
+    stored, review = build_first_draft(V4, "prd", "SRCH", PRD, "agent:x")
+    assert [g["id"] for g in stored.structured["goals"]] == ["GOAL-SRCH-001", "GOAL-SRCH-002"]
+    assert all("label" not in g for g in stored.structured["goals"])
+    entry = stored.structured["grouping-sequencing"][0]
+    assert (entry["goal"], entry["related_goals"]) == ("GOAL-SRCH-002", ["GOAL-SRCH-001"])
+    assert review == (
+        ReviewItem(kind="recommendation", rating="major", section="goals",
+                   item="GOAL-SRCH-002", note="Is 95% realistic?"),
+    )  # fmt: skip
+    assert check_document(V4, stored.as_document_content()) == []
+
+
+def test_frd_criterion_is_numbered_under_the_requirement_it_covers() -> None:
+    stored, _ = build_first_draft(V4, "frd", "SRCH", FRD, "agent:x")
+    assert stored.structured["functional-requirements"][0]["id"] == "REQ-SRCH-001"
+    criterion = stored.structured["acceptance-criteria"][0]
+    assert (criterion["id"], criterion["requirement"]) == ("AC-SRCH-001.1", "REQ-SRCH-001")
+    assert stored.structured["goals-claimed"][0]["goal"] == "GOAL-SRCH-001"  # parent ref as written
+
+
+def test_criteria_count_within_their_requirement() -> None:
+    structured = dict(FRD["structured"])  # type: ignore[call-overload]
+    structured["functional-requirements"] = [
+        {"label": "R1", "statement": "Returns matches."},
+        {"label": "R2", "statement": "Ranks matches."},
+    ]
+    shape = {"shape": "invariant", "always": "it holds"}
+    structured["acceptance-criteria"] = [
+        {"label": "C1", "requirement": "R2", "criterion": shape},
+        {"label": "C2", "requirement": "R1", "criterion": shape},
+        {"label": "C3", "requirement": "R2", "criterion": shape},
+    ]
+    stored, _ = build_first_draft(V4, "frd", "SRCH", {**FRD, "structured": structured}, "agent:x")
+    assert [c["id"] for c in stored.structured["acceptance-criteria"]] == [
+        "AC-SRCH-002.1",
+        "AC-SRCH-001.1",
+        "AC-SRCH-002.2",
+    ]
+
+
+def test_a_reference_to_an_absent_label_is_ref_unresolved() -> None:
+    structured = dict(PRD["structured"])  # type: ignore[call-overload]
+    structured["grouping-sequencing"] = [
+        {"goal": "G9", "relation": "requires", "related_goals": ["G1"], "why": "x"}
+    ]
+    with pytest.raises(LabelsInvalid) as err:
+        build_first_draft(V4, "prd", "SRCH", {**PRD, "structured": structured}, "agent:x")
+    assert [(f.code, f.section, f.item, f.field) for f in err.value.findings] == [
+        ("ref-unresolved", "grouping-sequencing", "#1", "goal")
+    ]
+
+
+def test_a_review_anchor_naming_no_label_is_ref_unresolved() -> None:
+    item = {"kind": "recommendation", "rating": "major", "section": "goals", "item": "G7",
+            "note": "n"}  # fmt: skip
+    with pytest.raises(LabelsInvalid) as err:
+        build_first_draft(V4, "prd", "SRCH", {**PRD, "review_items": [item]}, "agent:x")
+    assert [(f.code, f.section, f.item) for f in err.value.findings] == [
+        ("ref-unresolved", "goals", "G7")
+    ]
+
+
+def test_a_label_used_twice_is_id_duplicate() -> None:
+    structured = dict(PRD["structured"])  # type: ignore[call-overload]
+    structured["goals"] = [
+        {"label": "G1", "outcome": "a", "success_metric": "b"},
+        {"label": "G1", "outcome": "c", "success_metric": "d"},
+    ]
+    structured.pop("grouping-sequencing")
+    payload = {**PRD, "structured": structured, "review_items": []}
+    with pytest.raises(LabelsInvalid) as err:
+        build_first_draft(V4, "prd", "SRCH", payload, "agent:x")
+    assert [(f.code, f.section, f.field) for f in err.value.findings] == [
+        ("id-duplicate", "goals", "label")
+    ]
+
+
+def test_the_prd_schema_asks_for_a_label_not_an_id() -> None:
+    structured = output_schema(V4, "prd")["properties"]["structured"]  # type: ignore[index]
+    goals = structured["properties"]["goals"]["items"]
+    assert goals["properties"]["label"] == {"type": "string"}
+    assert "id" not in goals["properties"]
+    assert "id" not in goals["required"]

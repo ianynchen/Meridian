@@ -12,6 +12,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from binnacle_core import Actor, Binnacle, BinnacleConfig
+from dsn_guard import require_test_dsn
 from psycopg import sql
 
 from meridian.adapters.store import MeridianStore
@@ -45,6 +46,7 @@ async def store(embedder: FakeEmbedder) -> AsyncIterator[Binnacle]:
     dsn = os.environ.get("MERIDIAN_TEST_DSN")
     if not dsn:
         pytest.skip("MERIDIAN_TEST_DSN is not set")
+    require_test_dsn(dsn)
     schema = f"ingest_{uuid4().hex[:12]}"
     client = Binnacle(
         BinnacleConfig(dsn=dsn, schema_name=schema, embedder=embedder, embedding_dim=8)
@@ -69,6 +71,7 @@ async def meridian_store() -> AsyncIterator[MeridianStore]:
     dsn = os.environ.get("MERIDIAN_TEST_DSN")
     if not dsn:
         pytest.skip("MERIDIAN_TEST_DSN is not set")
+    require_test_dsn(dsn)
     schema = f"authoring_{uuid4().hex[:12]}"
     client = MeridianStore(dsn, schema_name=schema)
     try:
