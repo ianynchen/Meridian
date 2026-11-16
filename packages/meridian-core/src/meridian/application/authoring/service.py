@@ -42,6 +42,7 @@ from meridian.application.ports import (
     StaleThreads,
     SuggestionOutOfDate,
     SuggestionRow,
+    SuggestionWaiting,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -563,7 +564,7 @@ class AuthoringService:
     ) -> RatificationRow:
         """Ratify the latest revision (spec §6; human-only).
 
-        The gate, in order: no live proposal; `revision_seq` is the latest revision; no
+        The gate, in order: no live proposal and no waiting suggestion; `revision_seq` is the latest revision; no
         incomplete review request (a review is in progress); no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
         blocking and major, which leave the gate only by being closed (deferred included);
@@ -571,8 +572,8 @@ class AuthoringService:
         uncovered (`gate` reads these, as `ratify` does); the stored hash. The row snapshots every
         thread (open and closed) and attests the stored hash by recomputing it. The outbox
         payload is written in the same transaction by the store, which re-checks the
-        proposal, the revision, the review requests and the snapshot (the one read the
-        gate was judged on) against a race. Raises `RatificationRefused`,
+        proposal and the waiting suggestions, the revision, the review requests and the
+        snapshot (the one read the gate was judged on) against a race. Raises `RatificationRefused`,
         `ValueError` (agent actor), `DocumentNotFound`.
 
         `parent_ratification_id` is stored as given; checking it against the document's
@@ -621,6 +622,8 @@ class AuthoringService:
                 ),
                 outbox,
             )
+        except SuggestionWaiting as exc:
+            raise RatificationRefused("A suggestion is waiting") from exc
         except LiveProposal as exc:
             raise RatificationRefused("a proposal is live; save or reject it first") from exc
         except StaleRevision as exc:

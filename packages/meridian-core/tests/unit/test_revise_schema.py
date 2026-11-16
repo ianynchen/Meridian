@@ -20,6 +20,8 @@ from meridian.domain.authoring import (
     UnknownBlock,
     apply_changes,
     build_first_draft,
+    is_out_of_date,
+    read_hashes,
     to_change_ops,
 )
 
@@ -219,3 +221,25 @@ def test_a_criterion_counts_on_under_its_requirement() -> None:
     ops = to_change_ops(V, "frd", changes, frd)
     ids = [op.fields["id"] for op in ops if isinstance(op, InsertAfter) and op.fields]
     assert sorted(ids) == ["AC-SRCH-001.2", "AC-SRCH-002.1", "REQ-SRCH-002"]
+
+
+def test_read_hashes_cover_an_insert_anchor_and_a_delete_target() -> None:
+    changes = [
+        change("goals", "insert", after=GOAL_1, item=goal("G3", "Answers stay fresh")),
+        change("goals", "delete", block_id=GOAL_2),
+        change("goals", "insert", item=goal("G4", "Unanchored")),
+    ]
+    read = read_hashes(BASE, changes)
+    assert set(read) == {GOAL_1, GOAL_2}
+    assert not is_out_of_date(read, BASE)
+    edited = apply_changes(
+        BASE, [ReplaceBlock(block_id=GOAL_1, fields={"outcome": "x", "success_metric": "y"})],
+        "human:x", declaration=V,
+    )  # fmt: skip
+    assert is_out_of_date(read, edited)
+    gone = apply_changes(BASE, [DeleteBlock(block_id=GOAL_2)], "human:x", declaration=V)
+    assert is_out_of_date(read, gone)
+    other = apply_changes(
+        BASE, [ReplaceBlock(block_id=PROBLEM, markdown="Other.")], "human:x", declaration=V
+    )
+    assert not is_out_of_date(read, other)

@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
-from meridian.application.authoring.service import BlockEdit
+from meridian.application.authoring.service import BlockEdit, RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
 from meridian.application.ports import RunInProgress, SuggestionOutOfDate
@@ -243,3 +243,21 @@ async def test_the_gate_says_a_suggestion_is_waiting_until_it_is_decided(
     assert (await service.gate(doc_id)).reasons[0] == WAITING
     await service.reject_suggestion(suggestion_id, "Not now.", operator())
     assert WAITING not in (await service.gate(doc_id)).reasons
+
+
+async def test_ratify_refuses_a_suggestion_stored_after_the_gate_read(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    doc_id = await document(service)
+    assert (await service.gate(doc_id)).can_ratify
+    real_gate = service._gate
+
+    async def gate_then_a_run_stores_a_suggestion(*args: Any) -> Any:
+        read = await real_gate(*args)
+        await suggest(meridian_store, doc_id, [goal("G2", "Orders ship on time")])
+        return read
+
+    monkeypatch.setattr(service, "_gate", gate_then_a_run_stores_a_suggestion)
+    with pytest.raises(RatificationRefused, match=f"^{WAITING}$"):
+        await service.ratify(doc_id, revision_seq=1, actor=operator())
+    assert await meridian_store.ratifications(doc_id) == []

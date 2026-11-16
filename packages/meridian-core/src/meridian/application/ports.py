@@ -66,6 +66,10 @@ class LiveProposal(ValueError):
     """A ratification was attempted while the document has a live proposal."""
 
 
+class SuggestionWaiting(LiveProposal):
+    """A ratification was attempted while a suggestion of the document waits (DEC-0020)."""
+
+
 class DocumentNotFound(LookupError):
     """No document with that id."""
 
@@ -493,7 +497,8 @@ class DocumentStore(Protocol):
     ) -> RatificationRow:
         """Inserts the ratification and its `document_ratified` outbox row (occurred_at =
         ratified_at). Raises `StaleRevision` unless the revision is still the latest,
-        `LiveProposal` while the document has a live proposal, `StaleThreads` unless
+        `LiveProposal` while the document has a live proposal, `SuggestionWaiting` while a
+        suggestion waits, `StaleThreads` unless
         `items_snapshot` is `items_snapshot(threads, messages)` as read inside the
         transaction --
         the rows are share-locked until commit, so the snapshot is exactly the threads

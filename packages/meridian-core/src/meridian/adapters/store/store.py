@@ -40,6 +40,7 @@ from meridian.application.ports import (
     StaleRevision,
     StaleThreads,
     SuggestionRow,
+    SuggestionWaiting,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -645,6 +646,15 @@ class MeridianStore:
             )
             if await cur.fetchone() is not None:
                 raise LiveProposal(str(ratification.document_id))
+            # A run stores suggestions under this lock too, so none can appear before commit.
+            cur = await conn.execute(
+                self._q(
+                    "SELECT 1 FROM {s}.suggestion WHERE document_id = %s AND state = 'waiting'"
+                ),
+                (ratification.document_id,),
+            )
+            if await cur.fetchone() is not None:
+                raise SuggestionWaiting(str(ratification.document_id))
             latest = await self._latest_revision(conn, ratification.document_id)
             if latest is None or latest.id != ratification.revision_id:
                 raise StaleRevision(f"{ratification.revision_id} is not the latest revision")
