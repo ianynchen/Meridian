@@ -1,10 +1,10 @@
 """Live agent tests: they call a real model on the owner's Claude subscription.
 
 They skip unless `MERIDIAN_RUN_AGENT_LIVE=1`; only the owner runs them, with approval
-each time (docs/RUNBOOK.md, "Live agent tests"). Every test is capped at 300 seconds.
+each time (docs/RUNBOOK.md, "Live agent tests"). Every test body runs inside
+`asyncio.timeout(TIME_CAP_SECONDS)`.
 """
 
-import asyncio
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -27,20 +27,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "/tests/live/" in item.path.as_posix():
             item.add_marker(skip)
-
-
-@pytest.fixture(autouse=True)
-async def time_cap() -> AsyncIterator[None]:
-    """Cancels a test that runs longer than the cap (an async fixture shares the test's loop
-    task only for setup, so the cap is a watchdog on the running task)."""
-    task = asyncio.current_task()
-    assert task is not None
-    loop = asyncio.get_running_loop()
-    handle = loop.call_later(TIME_CAP_SECONDS, task.cancel)
-    try:
-        yield
-    finally:
-        handle.cancel()
 
 
 def inside_git_repo(path: Path) -> bool:
@@ -75,6 +61,9 @@ async def engine(scratch_dir: Path, live_model: str) -> AsyncIterator[TradewindE
 def test_dsn() -> str:
     dsn = os.environ.get("MERIDIAN_TEST_DSN")
     if not dsn:
-        pytest.skip("MERIDIAN_TEST_DSN is not set")
+        # The flag is set, so a skip would look like a pass: fail loudly instead.
+        pytest.fail(
+            "MERIDIAN_RUN_AGENT_LIVE=1 needs MERIDIAN_TEST_DSN (the throwaway test database)"
+        )
     require_test_dsn(dsn)
     return dsn
