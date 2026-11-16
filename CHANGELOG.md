@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **Journey slice 1: a PRD draft by an isolated agent** (milestone 1, on
+  `feat/journey-slice-1`). Adds `meridian serve` and `meridian.toml`; agent runs and the
+  per-document run lock (migration 0003); the isolated Claude engine through Tradewind 0.14;
+  the PRD draft runner with its repair loop; Meridian assigns the item ids; the slice-1 API
+  and portal pages; the test-database guard and a throwaway Docker database. Live tests
+  (`packages/meridian-core/tests/live`) skip unless `MERIDIAN_RUN_AGENT_LIVE=1`.
 - **Feature extraction applies a split rule and a merge rule** (owner ruling,
   2026-11-16; [DEC-0014](docs/decisions/DEC-0014-feature-split-and-merge-rules.md)).
   DEC-0007 stays: one FRD for each accepted feature node. Split when "each
