@@ -50,6 +50,14 @@ The parent/child split test: a parent feature delivers complete value on its own
 
 ### 1.3 Extraction, not validation
 
+> **Note (2026-11-16).** The current 8090 pages
+> (`docs.8090.ai/modules/requirements`, `docs.8090.ai/opinions/requirements-writing-guide`)
+> do not use the terms "Feature Extraction" or "Feature Nodes". They say the agent can
+> "propose features" and "suggest creating, splitting, merging, or reorganizing features",
+> with its edits arriving as tracked suggestions. "Feature extraction" and "feature node"
+> are Meridian's terms (FR-1.14, DEC-0007). The guide's split and merge rules are adopted
+> in DEC-0014.
+
 **Decomposition is enforced by construction.** Raw input can be as mixed as you like. The agent drafts a narrative PRD from artifacts, then Feature Extraction produces Feature Nodes, and each node instantiates an FRD from a template with a fixed outline.
 
 There is therefore no such thing as a "mixed" FRD in their system. Mixing is impossible downstream of extraction rather than detected and rejected. Ongoing structure remains agent-suggested and human-confirmed: the agent can propose creating, splitting, merging, or reorganizing features, and all structural changes require user confirmation.

@@ -183,3 +183,9 @@ them and does not reopen them. The surface itself is ruled by
 2. **A different lane** (FR-1.17): one feature's behaviours and how each is
    verified. It does not restate product-wide context and does not ask how the
    feature is built.
+3. **The extraction prompt carries the split and merge rules** (2026-11-16,
+   [DEC-0014](../decisions/DEC-0014-feature-split-and-merge-rules.md)): split
+   when "each feature delivers value independently, or different roles own
+   the work"; merge when "the requirements break without each other, complete
+   one task together, or fit naturally into one sentence". DEC-0007 stays:
+   one FRD for each accepted feature node.

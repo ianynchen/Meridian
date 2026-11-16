@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- **Feature extraction applies a split rule and a merge rule** (owner ruling,
+  2026-11-16; [DEC-0014](docs/decisions/DEC-0014-feature-split-and-merge-rules.md)).
+  DEC-0007 stays: one FRD for each accepted feature node. Split when "each
+  feature delivers value independently, or different roles own the work";
+  merge when "the requirements break without each other, complete one task
+  together, or fit naturally into one sentence" (8090's wording). FR-1.14a
+  and authoring-pipeline piece 6 name them; the extraction prompt will carry
+  them.
+
 ### Changed
 - **The blueprint is renamed TDD (technical design document)** (owner ruling,
   2026-11-15; [DEC-0013](docs/decisions/DEC-0013-blueprint-is-renamed-tdd.md),
