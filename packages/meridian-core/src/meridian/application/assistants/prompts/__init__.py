@@ -20,6 +20,10 @@ PRD_DRAFT_SYSTEM = _text("prd-draft-system.md")
 #: type_id)` (DEC-0020 rule 2; journey §2).
 REVISE_SYSTEM = _text("revise-system.md")
 
+#: The review verb's block of the system prompt, after `format_instructions(declaration,
+#: type_id)`: the rules of piece 4 and the balance (journey §3, §4; DEC-0019).
+REVIEW_SYSTEM = _text("review-system.md")
+
 
 def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:
     """The first turn's prompt: the owner's title and brief, verbatim under their headings."""
@@ -55,6 +59,24 @@ def revise_retry_prompt(reason: str) -> str:
 def revise_repair_prompt(findings: list[DocFinding]) -> str:
     """A revise repair turn's prompt, its findings as in `repair_prompt`."""
     return Template(_text("revise-repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def review_prompt(markdown_with_markers: str, items: str, requests: str) -> str:
+    """The review run's first prompt: the latest revision with its block markers, every
+    item and the open review requests, each verbatim."""
+    return Template(_text("review.md")).substitute(
+        document=markdown_with_markers, items=items, requests=requests
+    )
+
+
+def review_retry_prompt(reason: str) -> str:
+    """A review repair turn's prompt after a turn with no usable output."""
+    return Template(_text("review-retry.md")).substitute(reason=reason)
+
+
+def review_repair_prompt(findings: list[DocFinding]) -> str:
+    """A review repair turn's prompt, its findings as in `repair_prompt`."""
+    return Template(_text("review-repair.md")).substitute(findings=_finding_lines(findings))
 
 
 def _finding_lines(findings: list[DocFinding]) -> str:

@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
@@ -772,15 +773,8 @@ class MeridianStore:
             if found is not None:
                 # Only requests made no later than the named one: a request written while
                 # the review ran (a rejection) was never seen by it.
-                await conn.execute(
-                    self._q(
-                        "UPDATE {s}.review_request AS q SET completed_at = now(),"
-                        " completed_by = %s FROM {s}.revision AS r, {s}.revision AS done"
-                        " WHERE q.document_id = %s AND q.completed_at IS NULL"
-                        " AND q.requested_at <= %s"
-                        " AND r.id = q.revision_id AND done.id = %s AND r.seq <= done.seq"
-                    ),
-                    (completed_by, document_id, found["requested_at"], found["revision_id"]),
+                await self._complete_requests(
+                    conn, document_id, completed_by, found["requested_at"], found["revision_id"]
                 )
                 return ReviewRequestRow(**found)
             cur = await conn.execute(
@@ -790,6 +784,62 @@ class MeridianStore:
             if await cur.fetchone() is None:
                 raise ReviewRequestNotFound(str(request_id))
             raise ReviewAlreadyComplete(str(request_id))
+
+    async def _complete_requests(
+        self,
+        conn: Conn,
+        document_id: UUID,
+        completed_by: str,
+        requested_by: datetime,
+        revision_id: UUID,
+    ) -> None:
+        """Complete every open request of the document on `revision_id` or an earlier
+        revision, requested no later than `requested_by`."""
+        await conn.execute(
+            self._q(
+                "UPDATE {s}.review_request AS q SET completed_at = now(),"
+                " completed_by = %s FROM {s}.revision AS r, {s}.revision AS done"
+                " WHERE q.document_id = %s AND q.completed_at IS NULL"
+                " AND q.requested_at <= %s"
+                " AND r.id = q.revision_id AND done.id = %s AND r.seq <= done.seq"
+            ),
+            (completed_by, document_id, requested_by, revision_id),
+        )
+
+    async def apply_review(
+        self,
+        document_id: UUID,
+        base_revision_id: UUID,
+        threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        replies: Sequence[NewThreadMessage],
+        closes: Sequence[ThreadClose],
+        reopens: Sequence[NewThreadMessage],
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+        started_at: datetime,
+        completed_by: str,
+    ) -> None:
+        async with self._tx() as conn:
+            await self._lock(conn, document_id)
+            await self._refuse_foreign_run(conn, document_id, run_id)
+            latest = await self._latest_revision(conn, document_id)
+            if latest is None or latest.id != base_revision_id:
+                raise StaleBase(f"revision {base_revision_id} is not the latest revision")
+            for thread, first_message in threads:
+                await self._insert_thread(conn, thread)
+                await self._insert_message(conn, first_message)
+            for reply in replies:
+                await self._insert_message(conn, reply)
+            for close in closes:
+                await self._close(conn, close)
+            for evidence in reopens:
+                await self._reopen(conn, evidence)
+            await self._complete_requests(
+                conn, document_id, completed_by, started_at, base_revision_id
+            )
+            await self._succeed_run(conn, run_id, document_id, attempts, usage)
 
     # -- agent runs --------------------------------------------------------
 

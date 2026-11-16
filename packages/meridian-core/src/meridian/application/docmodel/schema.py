@@ -16,6 +16,8 @@ assigns the id (journey §2).
 
 `revise_schema` is the later rounds' shape: suggestions of changes that name
 existing blocks by block id and label the items they add (DEC-0020 rule 2).
+`review_schema` is the review run's: new items of the declared classed kind, replies,
+items now answered and judgements on rejection and deferral reasons (journey §3, §4).
 """
 
 from meridian.domain.docmodel import Declaration, DocumentType, Field, Section
@@ -84,6 +86,43 @@ def revise_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
     )
 
 
+def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for a review run's output on `type_id`. A new item
+    is of the declaration's `classed_kind` and carries one of its `finding_classes`; the
+    other parts name existing items by thread id. Raises `ValueError` when the declaration
+    has no classed kind (a review raises nothing else)."""
+    doc_type = declaration.document_type(type_id)
+    if declaration.classed_kind is None:
+        raise ValueError(f"declaration v{declaration.version} has no classed kind to review with")
+    new_item = _object(
+        {
+            "kind": {"const": declaration.classed_kind},
+            "rating": {"enum": [rating.id for rating in declaration.ratings]},
+            "section": {"enum": [section.id for section in doc_type.sections]},
+            "item": dict(_OPTIONAL_STRING),
+            "note": dict(_STRING),
+            "class": {"enum": list(declaration.finding_classes)},
+        }
+    )
+    reply = _object({"item": dict(_STRING), "body": dict(_STRING)})
+    answered = _object({"item": dict(_STRING), "quote": dict(_STRING)})
+    judgement = _object(
+        {
+            "item": dict(_STRING),
+            "verdict": {"enum": ["reason_answers", "reopen"]},
+            "evidence": dict(_STRING),
+        }
+    )
+    return _object(
+        {
+            "new_items": {"type": "array", "items": new_item},
+            "replies": {"type": "array", "items": reply},
+            "answered": {"type": "array", "items": answered},
+            "judgements": {"type": "array", "items": judgement},
+        }
+    )
+
+
 def _object(properties: dict[str, object]) -> dict[str, object]:
     """An object in strict-mode style: closed, with every property required."""
     return {
@@ -148,4 +187,4 @@ def _review_item_schema(declaration: Declaration, doc_type: DocumentType) -> dic
     return _object(properties)
 
 
-__all__ = ["output_schema", "revise_schema"]
+__all__ = ["output_schema", "review_schema", "revise_schema"]

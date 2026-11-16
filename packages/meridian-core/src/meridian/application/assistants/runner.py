@@ -1,9 +1,9 @@
-"""The agent runner for the PRD draft and revise verbs: one agent run, the repair loop and
+"""The agent runner for the PRD draft, revise and review verbs: one agent run, the repair loop and
 its outcome (journey §2, §3).
 
 A run takes the document's run lock (`start_run`) and ends in exactly one of two ways:
-its result is stored and the run `succeeded` in one transaction (`submit_draft` or
-`submit_suggestions` with the run id), or the run `failed` with a reason and nothing is
+its result is stored and the run `succeeded` in one transaction (`submit_draft`,
+`submit_suggestions` or `apply_review` with the run id), or the run `failed` with a reason and nothing is
 stored (`fail_run`). Either way releases the lock.
 """
 
@@ -17,16 +17,25 @@ from uuid import UUID
 from meridian.application.assistants.engine import AgentEngine
 from meridian.application.assistants.prompts import (
     PRD_DRAFT_SYSTEM,
+    REVIEW_SYSTEM,
     REVISE_SYSTEM,
     prd_draft_prompt,
     repair_prompt,
     retry_prompt,
+    review_prompt,
+    review_repair_prompt,
+    review_retry_prompt,
     revise_prompt,
     revise_repair_prompt,
     revise_retry_prompt,
 )
 from meridian.application.authoring import AuthoringService, ChecksFailed, render_markdown
-from meridian.application.docmodel import format_instructions, output_schema, revise_schema
+from meridian.application.docmodel import (
+    format_instructions,
+    output_schema,
+    review_schema,
+    revise_schema,
+)
 from meridian.application.identity import agent
 from meridian.application.ports import RunRow, ThreadMessageRow, ThreadRow
 from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
@@ -55,7 +64,7 @@ type _Submit = Callable[[Mapping[str, object], int, dict[str, object]], Awaitabl
 
 
 class DraftRunner:
-    """Runs the PRD draft and revise verbs through an `AgentEngine`.
+    """Runs the PRD draft, revise and review verbs through an `AgentEngine`.
 
     Concurrency: one instance serves the whole process. The store's run lock, not this
     class, keeps one run per document; `start_prd_draft` schedules the work on the running
@@ -82,6 +91,13 @@ class DraftRunner:
             revise_schema(declaration, "prd"),
             revise_retry_prompt,
             revise_repair_prompt,
+        )
+        self._review = _Verb(
+            "review",
+            instructions + REVIEW_SYSTEM,
+            review_schema(declaration, "prd"),
+            review_retry_prompt,
+            review_repair_prompt,
         )
         self._tasks: set[asyncio.Task[RunRow]] = set()
 
@@ -113,6 +129,21 @@ class DraftRunner:
             raise ValueError("the document has no revision; draft it first")
         run = await self._service.start_run(document_id, "revise", latest.id)
         self._schedule(self.run_revise(run, note))
+        return run
+
+    async def start_review(self, document_id: UUID) -> RunRow:
+        """Start a review run of the latest revision in the background and return its
+        `running` row (journey §3: the operator's Review writes a request first). Raises
+        `ValueError` when no review request is open, `RunInProgress` and
+        `DocumentNotFound`. Nothing is started when it raises."""
+        if all(
+            r.completed_at is not None for r in await self._service.review_requests(document_id)
+        ):
+            raise ValueError("no review request is open; request a review first")
+        latest = (await self._service.document_view(document_id)).latest_revision
+        assert latest is not None  # a review request names a revision
+        run = await self._service.start_run(document_id, "review", latest.id)
+        self._schedule(self.run_review(run))
         return run
 
     async def run_prd_draft(self, run: RunRow) -> RunRow:
@@ -184,6 +215,49 @@ class DraftRunner:
             )
 
         return await self._attempts(run, self._revise, first_prompt, submit)
+
+    async def run_review(self, run: RunRow) -> RunRow:
+        """Do the work of review run `run`, as `run_prd_draft` does. Attempt 1 sends the
+        latest revision with its block markers, every item with its state, reason,
+        replies and reopen, and the open review requests (journey §3, full context); an
+        illegal target or a quote not in the text goes back as a finding, as failed
+        checks do."""
+
+        async def first_prompt() -> str:
+            view = await self._service.document_view(run.document_id)
+            # The run lock: nothing saves between `start_review` and here.
+            assert view.latest_revision is not None
+            stored = StoredContent.model_validate(view.latest_revision.content)
+            requests = [
+                {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}
+                for r in await self._service.review_requests(run.document_id)
+                if r.completed_at is None
+            ]
+            return review_prompt(
+                render_markdown(self._declaration, view.document.title, stored),
+                _json(
+                    _items(
+                        await self._service.threads(run.document_id),
+                        await self._service.thread_messages(run.document_id),
+                    )
+                ),
+                _json(requests),
+            )
+
+        async def submit(
+            output: Mapping[str, object], attempt: int, usage: dict[str, object]
+        ) -> None:
+            await self._service.apply_review(
+                run.document_id,
+                output,
+                agent(),
+                run_id=run.id,
+                attempts=attempt,
+                usage=usage,
+                started_at=run.started_at,
+            )
+
+        return await self._attempts(run, self._review, first_prompt, submit)
 
     async def _attempts(
         self,
@@ -294,7 +368,8 @@ def _findings(exc: ChecksFailed | UnknownBlock | IllegalOp) -> list[DocFinding]:
 def _items(
     threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow]
 ) -> list[dict[str, object]]:
-    """Every item as data for the revise prompt (`revise.md` explains the fields)."""
+    """Every item as data for the revise and review prompts (`revise.md` and `review.md`
+    explain the fields)."""
     return [
         {
             "id": str(t.id),
@@ -304,6 +379,7 @@ def _items(
             "block": t.block_id,
             "state": t.state,
             "state_reason": t.state_reason,
+            "reopened_at": None if t.reopened_at is None else t.reopened_at.isoformat(),
             "reopened_reason": t.reopened_reason,
             "messages": [
                 {"author": m.author, "body": m.body} for m in messages if m.thread_id == t.id

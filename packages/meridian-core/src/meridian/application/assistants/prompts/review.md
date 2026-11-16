@@ -1,0 +1,31 @@
+# The document
+
+Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id.
+
+$document
+
+# The items on the document
+
+Every item, open or closed, as a JSON list; an empty list `[]` means there are none.
+Each item has:
+
+- `id`: the item's id. Name an item by this id in your replies, answers and judgements.
+- `kind` and `rating`: what the item is and how much it matters.
+- `class`: the finding class, or null.
+- `block`: the block id the item is on.
+- `state`: `open`, or how the item was settled.
+- `state_reason`: why it was settled, or null.
+- `reopened_at`: when a review reopened the item, or null.
+- `reopened_reason`: when a review reopened the item, the owner's reason it challenged;
+  null otherwise.
+- `messages`: the item's messages in order, each with its `author` and `body`. The
+  first message is the item's note; the others are replies.
+
+$items
+
+# The open review requests
+
+As a JSON list. Each request has its `reason` (`save`, `rejection`, `deferral` or
+`requested`) and the `item` that a rejection or deferral names, else null.
+
+$requests

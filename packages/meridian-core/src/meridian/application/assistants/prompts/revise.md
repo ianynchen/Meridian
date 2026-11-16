@@ -15,6 +15,7 @@ Each item has:
 - `block`: the block id the item is on.
 - `state`: `open`, or how the item was settled.
 - `state_reason`: why it was settled, or null.
+- `reopened_at`: when a review reopened the item, or null.
 - `reopened_reason`: when a review reopened the item, the owner's reason it challenged;
   null otherwise.
 - `messages`: the item's messages in order, each with its `author` and `body`. The

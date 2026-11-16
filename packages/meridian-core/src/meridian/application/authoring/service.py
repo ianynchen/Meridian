@@ -9,6 +9,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from binnacle_core import Actor
@@ -17,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from meridian.application.authoring.render import render_markdown
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
-from meridian.application.identity import agent
+from meridian.application.identity import agent, engine
 from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
@@ -196,6 +197,39 @@ class BlockEdit(BaseModel):
     block_id: str
     markdown: str | None = None
     fields: Mapping[str, object] | None = None
+
+
+class _Reply(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    item: str
+    body: str
+
+
+class _Answered(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    item: str
+    quote: str
+
+
+class _Judgement(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    item: str
+    verdict: Literal["reason_answers", "reopen"]
+    evidence: str
+
+
+class _ReviewOutput(BaseModel):
+    """A review run's output, in the shape `review_schema` fixes."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    new_items: tuple[ReviewItem, ...]
+    replies: tuple[_Reply, ...]
+    answered: tuple[_Answered, ...]
+    judgements: tuple[_Judgement, ...]
 
 
 class AuthoringService:
@@ -575,6 +609,141 @@ class AuthoringService:
         threads = self._item_threads(document_id, stored, review_items, author, revision=latest)
         return await self._store.insert_suggestions(
             document_id, latest.id, rows, threads, run_id=run_id, attempts=attempts, usage=usage
+        )
+
+    async def apply_review(
+        self,
+        document_id: UUID,
+        output: Mapping[str, object],
+        author: Actor,
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+        started_at: datetime,
+    ) -> None:
+        """A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
+        shape, stored in one transaction: the new items (checked at the item level, of the
+        declaration's classed kind, anchored to the latest revision), the replies, each
+        `answered` item closed `answered` with its quote as the reason, each `reopen`
+        judgement's item reopened with its evidence as a reply (a `reason_answers` one
+        writes nothing), every open request on the latest revision or earlier requested
+        no later than `started_at` completed by the engine, and run `run_id` succeeded.
+
+        Every target is checked before anything is stored. A problem is a finding naming
+        its part ("answered 2: ..."): an unknown item; a quote that does not occur in the
+        latest revision's normalized text; an answered item that is not open or is a
+        comment; a judgement on an item no open rejection or deferral request names; a
+        reopen of an item that is not a rejected or deferred blocking or major item, or
+        a second reopen; a blank or control character in a reply or evidence. Raises
+        `ChecksFailed` (nothing stored, the run stays running), `ValueError` (no revision
+        yet), `DocumentNotFound`, `StaleBase`, `RunInProgress`."""
+        doc = await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no revision; nothing to review")
+        review = _ReviewOutput.model_validate(output)
+        stored = StoredContent.model_validate(latest.content)
+        decl = load_declaration(latest.declaration_version)
+        text = render_markdown(decl, doc.title, stored, layer="normalized")
+        threads = {str(t.id): t for t in await self._store.threads(document_id)}
+        judged = {
+            str(r.thread_id)
+            for r in await self._store.review_requests(document_id)
+            if r.completed_at is None and r.reason in ("rejection", "deferral")
+        }
+        findings: list[DocFinding] = []
+
+        def problem(code: str, where: str, message: str) -> None:
+            findings.append(
+                DocFinding(
+                    code=code, section=None, item=None, field=None, message=f"{where}: {message}"
+                )
+            )
+
+        def message(thread: ThreadRow, body: str) -> NewThreadMessage:
+            return NewThreadMessage(uuid4(), thread.id, body, author.as_str())
+
+        replies = []
+        for n, r in enumerate(review.replies, 1):
+            if (thread := threads.get(r.item)) is None:
+                problem("review-target-unknown", f"reply {n}", f"no item {r.item!r}")
+            elif (bad := _text_problem(r.body)) is not None:
+                problem(bad[0], f"reply {n}", f"the body {bad[1]}")
+            else:
+                replies.append(message(thread, r.body))
+        closes: list[ThreadClose] = []
+        for n, a in enumerate(review.answered, 1):
+            thread = threads.get(a.item)
+            if thread is None:
+                problem("review-target-unknown", f"answered {n}", f"no item {a.item!r}")
+            elif thread.kind == "comment":
+                problem(
+                    "review-target-illegal", f"answered {n}", "a comment is closed by the operator"
+                )
+            elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
+                problem("review-target-illegal", f"answered {n}", f"item {a.item} is not open")
+            elif not _quoted(a.quote, text, decl.normalization):
+                problem(
+                    "review-quote-missing",
+                    f"answered {n}",
+                    f"the quote {a.quote!r} does not occur in the document",
+                )
+            else:
+                closes.append(
+                    ThreadClose(thread.id, "answered", f"Answered by: “{a.quote}”", latest.id)
+                )
+        reopens: list[NewThreadMessage] = []
+        for n, j in enumerate(review.judgements, 1):
+            where = f"judgement {n}"
+            thread = threads.get(j.item)
+            if thread is None:
+                problem("review-target-unknown", where, f"no item {j.item!r}")
+            elif j.item not in judged:
+                problem(
+                    "review-target-illegal",
+                    where,
+                    f"no open rejection or deferral request names item {j.item}",
+                )
+            elif j.verdict == "reason_answers":
+                continue
+            elif (bad := _text_problem(j.evidence)) is not None:
+                problem(bad[0], where, f"the evidence {bad[1]}")
+            elif thread.severity not in ("blocking", "major"):
+                problem("review-target-illegal", where, "only a blocking or major item is reopened")
+            elif thread.reopened_at is not None or any(e.thread_id == thread.id for e in reopens):
+                problem("review-target-illegal", where, f"item {j.item} is reopened at most once")
+            elif thread.state not in ("rejected", "deferred"):
+                problem(
+                    "review-target-illegal",
+                    where,
+                    f"item {j.item} is {thread.state}; only a rejected or deferred item is reopened",
+                )
+            else:
+                reopens.append(message(thread, j.evidence))
+        assert self._declaration.classed_kind is not None  # `review_schema` needs one too
+        items = [
+            i.model_copy(update={"kind": self._declaration.classed_kind}) for i in review.new_items
+        ]
+        pairs: list[tuple[NewThread, NewThreadMessage]] = []
+        try:
+            pairs = self._item_threads(document_id, stored, items, author, revision=latest)
+        except ChecksFailed as exc:
+            findings = exc.findings + findings
+        if findings:
+            raise ChecksFailed(findings)
+        await self._store.apply_review(
+            document_id,
+            latest.id,
+            pairs,
+            replies,
+            closes,
+            reopens,
+            run_id=run_id,
+            attempts=attempts,
+            usage=usage,
+            started_at=started_at,
+            completed_by=engine().as_str(),
         )
 
     def _new_failures(self, final: StoredContent, base: StoredContent) -> list[DocFinding]:
@@ -1223,6 +1392,24 @@ def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
 def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:
     """What refuses a save: everything but completeness, which only the gate reads."""
     return [f for f in findings if f.code not in COMPLETENESS_CODES]
+
+
+def _text_problem(text: str) -> tuple[str, str] | None:
+    """What is wrong with an agent's reply or evidence, as (finding code, what), or None."""
+    if not text.strip():
+        return "review-text-blank", "is blank"
+    if _CONTROL.search(text):
+        return "door-control", "contains a control character (only tab and newline)"
+    return None
+
+
+def _quoted(quote: str, text: str, rules: Normalization) -> bool:
+    """Whether `quote`, normalized as a block is, occurs in the normalized `text`."""
+    try:
+        normalized = normalize_markdown(quote, rules)
+    except ValueError:  # too long or too deep to be a quote of one block
+        return False
+    return bool(normalized) and normalized in text
 
 
 def _require_plain(text: str, what: str) -> None:

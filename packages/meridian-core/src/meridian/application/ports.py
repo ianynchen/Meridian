@@ -541,6 +541,32 @@ class DocumentStore(Protocol):
         `ReviewAlreadyComplete`, and `RunInProgress` while a run works on the document."""
         ...
 
+    async def apply_review(
+        self,
+        document_id: UUID,
+        base_revision_id: UUID,
+        threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        replies: Sequence[NewThreadMessage],
+        closes: Sequence[ThreadClose],
+        reopens: Sequence[NewThreadMessage],
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+        started_at: datetime,
+        completed_by: str,
+    ) -> None:
+        """A review run's result, in one transaction under the document lock and the run
+        lock (`run_id` passes it): insert `threads` (each with its first message) and
+        `replies`, apply `closes` and the `reopens` (each its evidence, as `reopen_thread`
+        does), complete every open request on `base_revision_id` or an earlier revision
+        requested no later than `started_at` (as `completed_by`), and mark the run
+        `succeeded` (journey §3, §4). Raises `DocumentNotFound`, `RunInProgress` while
+        another run works on the document, `StaleBase` unless `base_revision_id` is the
+        latest revision, `ThreadNotFound`, and `ValueError` (a close of a closed thread, an
+        illegal reopen, a run not running on it); nothing is written then."""
+        ...
+
     async def start_run(
         self, document_id: UUID, verb: str, base_revision_id: UUID | None
     ) -> RunRow:
