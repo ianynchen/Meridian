@@ -70,3 +70,12 @@ def test_scratch_inside_git_repository(tmp_path: Path) -> None:
 def test_unreadable_file(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="cannot read"):
         load_config(tmp_path / "absent.toml")
+
+
+def test_scratch_behind_a_symlink_into_a_repository(tmp_path: Path) -> None:
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    (tmp_path / "repo" / "work").mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "repo" / "work")
+    with pytest.raises(ConfigError, match="Git"):
+        load_config(write(tmp_path, GOOD.format(scratch=link / "scratch")))

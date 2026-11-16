@@ -50,7 +50,7 @@ def load_config(path: Path) -> MeridianConfig:
     except ValueError as error:
         raise ConfigError(f"operator: {error}") from error
     scratch_dir = Path(_text(data, "scratch_dir")).expanduser()
-    if _inside_git_repository(scratch_dir.absolute()):
+    if _inside_git_repository(scratch_dir.resolve()):
         raise ConfigError(
             f"scratch_dir {str(scratch_dir)!r} is inside a Git repository; "
             "choose a folder outside every repository"
