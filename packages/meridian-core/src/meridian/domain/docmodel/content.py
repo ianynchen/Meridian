@@ -13,7 +13,7 @@ error (FR-1.15 repairs findings; it cannot repair an exception).
 
 from collections.abc import Mapping
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
 
@@ -37,13 +37,14 @@ class ReviewItem(BaseModel):
     a whole. Block-id anchoring replaces this with storage (piece 3).
     """
 
-    model_config = _FROZEN
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
     kind: str
     rating: str
     section: str
     item: str | None = None
     note: str
+    class_: str | None = Field(None, alias="class")
 
 
 class DocumentContent(BaseModel):

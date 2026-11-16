@@ -809,3 +809,12 @@ async def test_a_reanchored_thread_records_where_it_came_from(
     )
     assert [r["author"] for r in rows] == [AGENT.as_str(), "engine:meridian"]
     assert str(goal["block_id"]) in rows[1]["body"] and str(successor) in rows[1]["body"]
+
+
+async def test_raise_items_stores_the_class_of_a_finding(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, _, _ = await new_prd(service)
+    finding = review_item(kind="finding", rating="major", item=None, **{"class": "conflict"})
+    [thread] = await service.raise_items(doc_id, [finding], AGENT)
+    assert thread.class_ == "conflict"

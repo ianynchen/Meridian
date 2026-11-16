@@ -229,6 +229,7 @@ class Declaration(BaseModel):
     item_kinds: tuple[ItemKind, ...]
     ratings: tuple[Rating, ...]
     forced_ratings: tuple[ForcedRating, ...] = ()
+    finding_classes: tuple[str, ...] = ()
     document_types: tuple[DocumentType, ...]
 
     @field_validator("version", mode="before")

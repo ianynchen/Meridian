@@ -31,8 +31,18 @@ _MENTION = re.compile(r"#[a-z0-9][a-z0-9-]*")
 COMPLETENESS_CODES: frozenset[str] = frozenset({"section-missing", "ref-uncovered"})
 #: The only findings a review item raise cares about; the content was checked when it was saved.
 ITEM_CODES: frozenset[str] = frozenset(
-    {"review-kind-unknown", "review-rating-unknown", "review-anchor-unresolved", "rating-forced"}
+    {
+        "review-kind-unknown",
+        "review-rating-unknown",
+        "review-anchor-unresolved",
+        "rating-forced",
+        "review-class-invalid",
+    }
 )
+
+
+#: The one item kind that carries a class, drawn from the declaration's `finding_classes`.
+_CLASSED_KIND = "finding"
 
 
 def check_document(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
@@ -531,6 +541,18 @@ class _Checker:
                         f"{review.rating!r} is not one of {declared}",
                     )
                 )
+            classes = self.declaration.finding_classes if review.kind == _CLASSED_KIND else ()
+            if review.class_ not in classes and (classes or review.class_ is not None):
+                what = ", ".join(classes) if classes else "no class"
+                self.findings.append(
+                    _finding(
+                        "review-class-invalid",
+                        review.section,
+                        review.item,
+                        "class",
+                        f"a {review.kind} carries {what}; got {review.class_!r}",
+                    )
+                )
             anchored = self._anchor(sections, review.section, review.item)
             if anchored is _UNRESOLVED:
                 self.findings.append(
@@ -656,6 +678,10 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
     ratings = ", ".join(rating.id for rating in declaration.ratings)
     lines.append(f"review items: kind is one of {kinds}")
     lines.append(f"review items: rating is one of {ratings}")
+    if declaration.finding_classes:
+        classes = ", ".join(declaration.finding_classes)
+        lines.append(f"review items: a {_CLASSED_KIND} has a class, one of {classes}")
+        lines.append(f"review items: only a {_CLASSED_KIND} has a class")
     lines.append("review items: anchor to a declared section and item")
     for rule in declaration.forced_ratings:
         if rule.document_type == doc_type.id:

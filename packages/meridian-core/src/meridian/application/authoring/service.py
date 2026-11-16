@@ -747,6 +747,7 @@ class AuthoringService:
                 block_id=_anchor(content, item),
                 kind=item.kind,
                 severity=item.rating,
+                class_=item.class_,
                 raised_on_proposal=live.id if live is not None else None,
                 raised_on_revision=row.id if live is None else None,
             )
@@ -882,6 +883,7 @@ class AuthoringService:
                 block_id=block_id,
                 kind=item.kind,
                 severity=item.rating,
+                class_=item.class_,
                 raised_on_proposal=proposal_id,
             )
             message = NewThreadMessage(

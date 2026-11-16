@@ -97,15 +97,19 @@ def _field_schema(declaration: Declaration, field: Field) -> dict[str, object]:
 
 
 def _review_item_schema(declaration: Declaration, doc_type: DocumentType) -> dict[str, object]:
-    return _object(
-        {
-            "kind": {"enum": [kind.id for kind in declaration.item_kinds]},
-            "rating": {"enum": [rating.id for rating in declaration.ratings]},
-            "section": {"enum": [section.id for section in doc_type.sections]},
-            "item": dict(_OPTIONAL_STRING),
-            "note": dict(_STRING),
+    properties: dict[str, object] = {
+        "kind": {"enum": [kind.id for kind in declaration.item_kinds]},
+        "rating": {"enum": [rating.id for rating in declaration.ratings]},
+        "section": {"enum": [section.id for section in doc_type.sections]},
+        "item": dict(_OPTIONAL_STRING),
+        "note": dict(_STRING),
+    }
+    if declaration.finding_classes:
+        # Strict mode requires every property, so "optional" is a nullable enum.
+        properties["class"] = {
+            "anyOf": [{"enum": list(declaration.finding_classes)}, {"type": "null"}]
         }
-    )
+    return _object(properties)
 
 
 __all__ = ["output_schema"]
