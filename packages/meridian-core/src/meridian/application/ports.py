@@ -405,7 +405,10 @@ class DocumentStore(Protocol):
         transaction. Raises `RunInProgress` while a run works on a thread's document."""
         ...
 
-    async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow: ...
+    async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow:
+        """A reply on a thread. Raises `ThreadNotFound`, and `RunInProgress` while a run
+        works on the thread's document."""
+        ...
 
     async def set_thread_state(
         self,

@@ -106,6 +106,8 @@ async def test_comments_settlements_and_reviews_are_refused_while_a_run_works(
     with pytest.raises(RunInProgress):
         await service.raise_items(doc_id, [question], AGENT)
     with pytest.raises(RunInProgress):
+        await service.reply(comment.id, "Only lost ones.", operator())
+    with pytest.raises(RunInProgress):
         await service.close_comment(comment.id, operator())
     with pytest.raises(RunInProgress):
         await service.reject_item(item.id, "per week", operator())
@@ -166,6 +168,20 @@ async def test_another_runs_submit_draft_is_refused(service: AuthoringService):
         await service.submit_draft(one, payload(), AGENT, run_id=elsewhere.id)
     assert (await service.document_view(one)).live_proposal is None
     assert (await service.get_run(elsewhere.id)).state == "running"
+
+
+async def test_a_failed_runs_submit_draft_is_refused_and_stores_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """A run failed at a restart cannot deliver its result afterwards."""
+    doc_id = await new_prd(service)
+    run = await service.start_run(doc_id, "draft", None)
+    await service.fail_running_runs("Meridian restarted")
+    with pytest.raises(ValueError, match="not running"):
+        await service.submit_draft(doc_id, payload(), AGENT, run_id=run.id)
+    assert await meridian_store.live_proposal(doc_id) is None
+    assert await meridian_store.open_threads(doc_id) == []
+    assert (await service.get_run(run.id)).state == "failed"
 
 
 async def test_a_failed_draft_stores_nothing(

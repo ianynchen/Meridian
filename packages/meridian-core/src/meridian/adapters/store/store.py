@@ -178,7 +178,8 @@ class MeridianStore:
         return None if found is None else DocumentRow(**found)
 
     async def _lock(self, conn: Conn, document_id: UUID) -> None:
-        """Serialise writers of one document (saves and ratifications)."""
+        """Serialise every writer of one document (each write that touches its content,
+        proposals, threads, review requests, ratifications or runs)."""
         cur = await conn.execute(
             self._q("SELECT 1 FROM {s}.document WHERE id = %s FOR UPDATE"), (document_id,)
         )
@@ -431,6 +432,13 @@ class MeridianStore:
 
     async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow:
         async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT document_id FROM {s}.thread WHERE id = %s"), (message.thread_id,)
+            )
+            if (found := await cur.fetchone()) is None:
+                raise ThreadNotFound(str(message.thread_id))
+            await self._lock(conn, found["document_id"])
+            await self._refuse_foreign_run(conn, found["document_id"], None)
             return await self._insert_message(conn, message)
 
     async def _insert_message(self, conn: Conn, message: NewThreadMessage) -> ThreadMessageRow:
