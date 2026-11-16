@@ -45,6 +45,24 @@ def render_markdown(
     return "\n\n".join(parts) + "\n"
 
 
+def quotable_texts(declaration: Declaration, stored: StoredContent) -> list[str]:
+    """The texts a quote of the document may come from, as the normalized layer renders
+    them: each narrative block's text and each structured item's declared field values,
+    one by one. Headings, markers and item ids are not among them."""
+    structured = canonical_form(stored, declaration.normalization)["structured"]
+    texts = [blk.text for blocks in stored.narrative.values() for blk in blocks if blk.text]
+    for section in declaration.document_type(stored.document_type).sections:
+        if section.item is None:
+            continue
+        for values in structured.get(section.id, ()):
+            texts += [
+                _value(values[f.name])
+                for f in section.item.fields
+                if values.get(f.name) is not None
+            ]
+    return texts
+
+
 def _marker(block_id: object) -> str:
     return f"<!-- mdid:{block_id} -->"
 

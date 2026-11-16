@@ -192,6 +192,7 @@ class DraftRunner:
                     _items(
                         await self._service.threads(run.document_id),
                         await self._service.thread_messages(run.document_id),
+                        await self._service.changed_blocks(run.document_id),
                     )
                 ),
                 _json(waiting),
@@ -239,6 +240,7 @@ class DraftRunner:
                     _items(
                         await self._service.threads(run.document_id),
                         await self._service.thread_messages(run.document_id),
+                        await self._service.changed_blocks(run.document_id),
                     )
                 ),
                 _json(requests),
@@ -366,7 +368,7 @@ def _findings(exc: ChecksFailed | UnknownBlock | IllegalOp) -> list[DocFinding]:
 
 
 def _items(
-    threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow]
+    threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow], changed: set[UUID]
 ) -> list[dict[str, object]]:
     """Every item as data for the revise and review prompts (`revise.md` and `review.md`
     explain the fields)."""
@@ -381,6 +383,7 @@ def _items(
             "state_reason": t.state_reason,
             "reopened_at": None if t.reopened_at is None else t.reopened_at.isoformat(),
             "reopened_reason": t.reopened_reason,
+            "block_changed": t.id in changed,
             "messages": [
                 {"author": m.author, "body": m.body} for m in messages if m.thread_id == t.id
             ],

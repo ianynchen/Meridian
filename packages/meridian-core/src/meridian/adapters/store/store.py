@@ -418,6 +418,14 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else RevisionRow(**found)
 
+    async def get_revision(self, revision_id: UUID) -> RevisionRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_REVISION} FROM {{s}}.revision WHERE id = %s"), (revision_id,)
+            )
+            found = await cur.fetchone()
+            return None if found is None else RevisionRow(**found)
+
     # -- threads -----------------------------------------------------------
 
     async def insert_threads(

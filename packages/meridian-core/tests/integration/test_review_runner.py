@@ -12,7 +12,7 @@ from test_revise_runner import saved_prd, turn
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, BlockEdit
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 from meridian.domain.authoring import StoredContent
@@ -157,7 +157,7 @@ async def test_reopen_reopens_a_rejected_major_item_with_the_evidence(
     assert (await service.gate(doc_id)).reasons == ("2 blocking or major items open",)
 
 
-async def test_a_second_reopen_and_an_unrequested_judgement_are_findings(
+async def test_a_second_judgement_and_an_unrequested_judgement_are_findings(
     service: AuthoringService,
 ):
     doc_id = await saved_prd(service)
@@ -179,11 +179,102 @@ async def test_a_second_reopen_and_an_unrequested_judgement_are_findings(
 
     assert (await service.get_run(run.id)).attempts == 2
     repair = fake.sessions[0][3].prompts[1]
-    assert "judgement 2" in repair and "at most once" in repair
+    assert "judgement 2" in repair and "judged twice" in repair and "at most once" in repair
     assert "judgement 3" in repair and "review-target-illegal" in repair
     assert "judgement 4" in repair and "review-target-unknown" in repair
     messages = [m for m in await service.thread_messages(doc_id) if str(m.thread_id) == rejected]
     assert [m.body for m in messages][-1] == "No measure."  # the first attempt wrote nothing
+
+
+async def test_answered_on_a_closed_item_or_a_comment_is_a_finding_and_nothing_is_written(
+    service: AuthoringService,
+):
+    doc_id = await saved_prd(service)
+    question, rejected, _ = await two_settled(service, doc_id)
+    header = (await service.threads(doc_id))[1].block_id
+    comment = await service.comment(doc_id, header, "Name the warehouse.", operator())
+    before = await service.thread_messages(doc_id)
+    wrong = review(
+        replies=[{"item": question, "body": "See the goal."}],
+        answered=[
+            {"item": rejected, "quote": "Orders get lost."},
+            {"item": str(comment.id), "quote": "Orders get lost."},
+        ],
+    )
+    fake = FakeEngine([turn(wrong), turn(review())])
+    reviews = runner(service, fake)
+
+    run = await reviews.start_review(doc_id)
+    await reviews.wait_idle()
+
+    assert (await service.get_run(run.id)).attempts == 2
+    repair = fake.sessions[0][3].prompts[1]
+    assert "answered 1: item " in repair and "is not open" in repair
+    assert "answered 2: a comment is closed by the operator" in repair
+    assert await service.thread_messages(doc_id) == before  # the reply was not written
+    threads = {t.id: t for t in await service.threads(doc_id)}
+    assert (threads[comment.id].state, threads[UUID(rejected)].state) == ("open", "rejected")
+
+
+@pytest.mark.parametrize("quote", ["Business Problem", "GOAL-ACME-001", "mdid"])
+async def test_a_quote_that_is_only_a_heading_an_id_or_a_marker_is_refused(
+    service: AuthoringService, quote: str
+):
+    doc_id = await saved_prd(service)
+    (question,) = (await service.document_view(doc_id)).open_threads
+    latest = (await service.document_view(doc_id)).latest_revision
+    assert latest is not None
+    (goal,) = StoredContent.model_validate(latest.content).structured["goals"]
+    assert goal["id"] == "GOAL-ACME-001"
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine([turn(review(answered=[{"item": str(question.id), "quote": quote}]))] * 3)
+
+    run = await runner(service, fake).run_review(
+        await service.start_run(doc_id, "review", latest.id)
+    )
+
+    assert (run.state, run.attempts) == ("failed", 3)
+    assert "review-quote-missing" in fake.sessions[0][3].prompts[1]
+    assert (await service.threads(doc_id))[0].state == "open"
+
+
+async def test_block_changed_says_whether_a_settled_items_block_changed_since(
+    service: AuthoringService,
+):
+    doc_id = await saved_prd(service)
+    raised = await service.raise_items(
+        doc_id,
+        [
+            ReviewItem(kind="assumption", rating="advisory", section="goals",
+                       item="GOAL-ACME-001", note="Zero is reachable."),
+            ReviewItem(kind="assumption", rating="advisory", section="personas", item="#1",
+                       note="Clerks pack."),
+        ],
+        agent(),
+    )  # fmt: skip
+    for thread in raised:
+        await service.reject_item(thread.id, "Fine as it is.", operator())
+    latest = (await service.document_view(doc_id)).latest_revision
+    assert latest is not None
+    goal = StoredContent.model_validate(latest.content).structured["goals"][0]
+    await service.save(
+        doc_id, base_seq=latest.seq, proposal_id=None, actor=operator(),
+        edits=[BlockEdit(block_id=str(goal["block_id"]),
+                         fields={"outcome": "No lost orders", "success_metric": "1 per week"})],
+    )  # fmt: skip
+    fake = FakeEngine([turn(review())])
+    reviews = runner(service, fake)
+
+    await reviews.start_review(doc_id)  # the save requested a review
+    await reviews.wait_idle()
+
+    items_json = fake.sessions[0][3].prompts[0].split("the others are replies.\n\n")[1]
+    items = {i["id"]: i for i in json.loads(items_json.split("\n\n# ")[0])}
+    changed = {i["id"]: i["block_changed"] for i in items.values()}
+    assert changed[str(raised[0].id)] is True  # its goal was edited after the rejection
+    assert changed[str(raised[1].id)] is False  # its persona is as it was
+    # The question closed with the edit, so it was decided on the latest revision.
+    assert [i["block_changed"] for i in items.values() if i["kind"] == "question"] == [False]
 
 
 async def test_a_request_written_after_the_run_started_stays_open(

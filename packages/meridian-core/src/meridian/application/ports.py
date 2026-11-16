@@ -454,6 +454,8 @@ class DocumentStore(Protocol):
 
     async def revision(self, document_id: UUID, seq: int) -> RevisionRow | None: ...
 
+    async def get_revision(self, revision_id: UUID) -> RevisionRow | None: ...
+
     async def insert_threads(
         self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
     ) -> list[ThreadRow]:

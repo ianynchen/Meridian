@@ -136,9 +136,10 @@ async def test_a_good_revise_stores_the_suggestions_and_the_item(service: Author
     assert f"<!-- mdid:{block} -->" in prompt
     items_json = prompt.split("Do not raise again an item that is already settled.\n\n")[1]
     (item,) = json.loads(items_json.split("\n\n# ")[0])
-    assert {k: item[k] for k in ("kind", "rating", "class", "state", "state_reason")} == {
+    keys = ("kind", "rating", "class", "state", "state_reason", "reopened_at", "block_changed")
+    assert {k: item[k] for k in keys} == {
         "kind": "question", "rating": "major", "class": None, "state": "open",
-        "state_reason": None,
+        "state_reason": None, "reopened_at": None, "block_changed": False,
     }  # fmt: skip
     assert [m["body"] for m in item["messages"]] == ["Is zero the right target?", "Yes, zero."]
     assert "Do not suggest these again.\n\n[]\n" in prompt

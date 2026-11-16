@@ -2,8 +2,10 @@
 
 from meridian.application.assistants.prompts import (
     PRD_DRAFT_SYSTEM,
+    REVIEW_SYSTEM,
     REVISE_SYSTEM,
     prd_draft_prompt,
+    review_prompt,
     revise_prompt,
 )
 
@@ -32,3 +34,19 @@ def test_the_revise_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> 
     assert prompt.endswith("Say $note ${y}")
     assert "an empty list `[]` means there are none" in prompt
     assert "`reopened_reason`" in prompt and "`messages`" in prompt
+    assert "`reopened_at`" in prompt and "`block_changed`" in prompt
+
+
+def test_the_review_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> None:
+    prompt = review_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", '[{"reason": "save"}]')
+    assert "<!-- mdid:b1 -->\nCost $5 {x}" in prompt
+    assert prompt.endswith('[{"reason": "save"}]')
+    for field in ("`reopened_at`", "`reopened_reason`", "`block_changed`", "`messages`"):
+        assert field in prompt
+
+
+def test_the_review_system_prompt_states_the_rules_of_piece_4() -> None:
+    assert "Never raise a rejected item again\nwhile its block is unchanged" in REVIEW_SYSTEM
+    assert "Reopen an item at most once." in REVIEW_SYSTEM
+    assert "Give one judgement, and only one" in REVIEW_SYSTEM
+    assert "A heading, a `<!-- mdid:… -->` marker or an item id is not a quote." in REVIEW_SYSTEM

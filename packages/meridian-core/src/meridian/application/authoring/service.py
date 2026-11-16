@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
-from meridian.application.authoring.render import render_markdown
+from meridian.application.authoring.render import quotable_texts, render_markdown
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
 from meridian.application.identity import agent, engine
@@ -632,20 +632,21 @@ class AuthoringService:
 
         Every target is checked before anything is stored. A problem is a finding naming
         its part ("answered 2: ..."): an unknown item; a quote that does not occur in the
-        latest revision's normalized text; an answered item that is not open or is a
+        normalized text of a narrative block or an item's field of the latest revision (never a
+        heading, marker or id); an answered item that is not open or is a
         comment; a judgement on an item no open rejection or deferral request names; a
-        reopen of an item that is not a rejected or deferred blocking or major item, or
-        a second reopen; a blank or control character in a reply or evidence. Raises
+        second judgement of one item; a reopen of an item that is not a rejected or
+        deferred blocking or major item, or a second reopen; a blank or control character in a reply or evidence. Raises
         `ChecksFailed` (nothing stored, the run stays running), `ValueError` (no revision
         yet), `DocumentNotFound`, `StaleBase`, `RunInProgress`."""
-        doc = await self._document(document_id)
+        await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is None:
             raise ValueError("the document has no revision; nothing to review")
         review = _ReviewOutput.model_validate(output)
         stored = StoredContent.model_validate(latest.content)
         decl = load_declaration(latest.declaration_version)
-        text = render_markdown(decl, doc.title, stored, layer="normalized")
+        texts = quotable_texts(decl, stored)
         threads = {str(t.id): t for t in await self._store.threads(document_id)}
         judged = {
             str(r.thread_id)
@@ -683,7 +684,7 @@ class AuthoringService:
                 )
             elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
                 problem("review-target-illegal", f"answered {n}", f"item {a.item} is not open")
-            elif not _quoted(a.quote, text, decl.normalization):
+            elif not _quoted(a.quote, texts, decl.normalization):
                 problem(
                     "review-quote-missing",
                     f"answered {n}",
@@ -694,11 +695,20 @@ class AuthoringService:
                     ThreadClose(thread.id, "answered", f"Answered by: “{a.quote}”", latest.id)
                 )
         reopens: list[NewThreadMessage] = []
+        seen: set[str] = set()
         for n, j in enumerate(review.judgements, 1):
             where = f"judgement {n}"
             thread = threads.get(j.item)
+            first = j.item not in seen
+            seen.add(j.item)
             if thread is None:
                 problem("review-target-unknown", where, f"no item {j.item!r}")
+            elif not first:
+                problem(
+                    "review-target-illegal",
+                    where,
+                    f"item {j.item} is judged twice; an item is judged, and reopened, at most once",
+                )
             elif j.item not in judged:
                 problem(
                     "review-target-illegal",
@@ -711,7 +721,7 @@ class AuthoringService:
                 problem(bad[0], where, f"the evidence {bad[1]}")
             elif thread.severity not in ("blocking", "major"):
                 problem("review-target-illegal", where, "only a blocking or major item is reopened")
-            elif thread.reopened_at is not None or any(e.thread_id == thread.id for e in reopens):
+            elif thread.reopened_at is not None:
                 problem("review-target-illegal", where, f"item {j.item} is reopened at most once")
             elif thread.state not in ("rejected", "deferred"):
                 problem(
@@ -943,6 +953,30 @@ class AuthoringService:
         `DocumentNotFound`."""
         await self._document(document_id)
         return await self._store.threads(document_id)
+
+    async def changed_blocks(self, document_id: UUID) -> set[UUID]:
+        """The settled items whose block changed since they were decided: the block's
+        normalized content in the latest revision differs from (or is gone since) that in
+        `decided_on_revision`, each revision read under its own declaration. An open item,
+        or one with no deciding revision or no such block in it, is never in the set.
+        Raises `DocumentNotFound`."""
+        threads = await self.threads(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            return set()
+        contents = {latest.id: _block_contents(latest)}
+        changed = set()
+        for thread in threads:
+            decided = thread.decided_on_revision
+            if thread.state == "open" or decided is None:
+                continue
+            if decided not in contents:
+                row = await self._store.get_revision(decided)
+                contents[decided] = {} if row is None else _block_contents(row)
+            then = contents[decided].get(thread.block_id)
+            if then is not None and contents[latest.id].get(thread.block_id) != then:
+                changed.add(thread.id)
+        return changed
 
     async def get_run(self, run_id: UUID) -> RunRow:
         """Raises `LookupError` for an unknown run."""
@@ -1251,16 +1285,17 @@ class AuthoringService:
         if thread.reopened_at is not None:
             raise ValueError("A reopened item can only be accepted or overruled")
         review = None
+        # The revision the item is decided on: the review reads whether its block changed
+        # since (`changed_blocks`).
+        latest = await self._store.latest_revision(thread.document_id)
         # Which rejections and deferrals the review judges is DEC-0019, a separate fact
         # from which ratings gate (the declaration's ratification effects).
-        if thread.severity in ("blocking", "major"):
-            latest = await self._store.latest_revision(thread.document_id)
-            if latest is not None:
-                reason_ = "rejection" if state == "rejected" else "deferral"
-                review = NewReviewRequest(
-                    uuid4(), thread.document_id, latest.id, reason_, thread.id
-                )
-        await self._store.set_thread_state(thread_id, state, reason, None, review)
+        if thread.severity in ("blocking", "major") and latest is not None:
+            reason_ = "rejection" if state == "rejected" else "deferral"
+            review = NewReviewRequest(uuid4(), thread.document_id, latest.id, reason_, thread.id)
+        await self._store.set_thread_state(
+            thread_id, state, reason, latest.id if latest is not None else None, review
+        )
 
     async def _open_thread(self, thread_id: UUID, actor: Actor, act: str) -> ThreadRow:
         _require_human(actor, act)
@@ -1394,6 +1429,18 @@ def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:
     return [f for f in findings if f.code not in COMPLETENESS_CODES]
 
 
+def _block_contents(revision: RevisionRow) -> dict[str, object]:
+    """block id -> its normalized content (a narrative block's text, an item's fields)
+    under the revision's own declaration."""
+    rules = load_declaration(revision.declaration_version).normalization
+    form = canonical_form(StoredContent.model_validate(revision.content), rules)
+    found: dict[str, object] = {
+        b["block_id"]: b["text"] for blocks in form["narrative"].values() for b in blocks
+    }
+    found |= {i["block_id"]: i for items in form["structured"].values() for i in items}
+    return found
+
+
 def _text_problem(text: str) -> tuple[str, str] | None:
     """What is wrong with an agent's reply or evidence, as (finding code, what), or None."""
     if not text.strip():
@@ -1403,13 +1450,13 @@ def _text_problem(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _quoted(quote: str, text: str, rules: Normalization) -> bool:
-    """Whether `quote`, normalized as a block is, occurs in the normalized `text`."""
+def _quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
+    """Whether `quote`, normalized as a block is, occurs in one of the normalized `texts`."""
     try:
         normalized = normalize_markdown(quote, rules)
     except ValueError:  # too long or too deep to be a quote of one block
         return False
-    return bool(normalized) and normalized in text
+    return bool(normalized) and any(normalized in text for text in texts)
 
 
 def _require_plain(text: str, what: str) -> None:
