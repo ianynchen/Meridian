@@ -41,10 +41,6 @@ ITEM_CODES: frozenset[str] = frozenset(
 )
 
 
-#: The one item kind that carries a class, drawn from the declaration's `finding_classes`.
-_CLASSED_KIND = "finding"
-
-
 def check_document(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
     """Every finding the declaration implies for this one document, in order.
 
@@ -541,7 +537,11 @@ class _Checker:
                         f"{review.rating!r} is not one of {declared}",
                     )
                 )
-            classes = self.declaration.finding_classes if review.kind == _CLASSED_KIND else ()
+            classes = (
+                self.declaration.finding_classes
+                if review.kind == self.declaration.classed_kind
+                else ()
+            )
             if review.class_ not in classes and (classes or review.class_ is not None):
                 what = ", ".join(classes) if classes else "no class"
                 self.findings.append(
@@ -680,8 +680,8 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
     lines.append(f"review items: rating is one of {ratings}")
     if declaration.finding_classes:
         classes = ", ".join(declaration.finding_classes)
-        lines.append(f"review items: a {_CLASSED_KIND} has a class, one of {classes}")
-        lines.append(f"review items: only a {_CLASSED_KIND} has a class")
+        lines.append(f"review items: a {declaration.classed_kind} has a class, one of {classes}")
+        lines.append(f"review items: only a {declaration.classed_kind} has a class")
     lines.append("review items: anchor to a declared section and item")
     for rule in declaration.forced_ratings:
         if rule.document_type == doc_type.id:

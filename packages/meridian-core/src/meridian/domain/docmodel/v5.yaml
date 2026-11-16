@@ -15,6 +15,7 @@ item_kinds:
   confirmation: "An assumption the agent is less sure of; it asks the operator to confirm it."
   finding: "A problem in text that exists: ambiguous, conflicting or missing (FR-2.2)."
 
+classed_kind: finding
 finding_classes: [ambiguous, conflict, missing]
 
 ratings:

@@ -1,10 +1,12 @@
 """Version 5 of the declaration: the `finding` kind and its classes (FR-2.2)."""
 
+from typing import Any
+
 import pytest
 
 from meridian.application.docmodel import check_document, load_declaration, output_schema
 from meridian.application.docmodel.template import empty_content
-from meridian.domain.docmodel import DocumentContent, ReviewItem
+from meridian.domain.docmodel import Declaration, DocumentContent, ReviewItem
 
 D = load_declaration()
 
@@ -38,15 +40,15 @@ def test_another_kind_must_not_carry_a_class() -> None:
     assert codes(doc(kind="question", **{"class": "conflict"})) == ["review-class-invalid"]
 
 
+def _items(declaration: Declaration) -> dict[str, Any]:
+    schema: dict[str, Any] = output_schema(declaration, "prd")
+    return schema["properties"]["review_items"]["items"]  # type: ignore[no-any-return]
+
+
 def test_the_output_schema_allows_a_nullable_class_enum() -> None:
-    items = output_schema(D, "prd")["properties"]["review_items"]["items"]  # type: ignore[index]
+    items = _items(D)
     assert items["properties"]["class"]["anyOf"][0] == {
         "enum": ["ambiguous", "conflict", "missing"]
     }
     assert "class" in items["required"]
-    assert (
-        "class"
-        not in output_schema(load_declaration(4), "prd")["properties"]["review_items"]["items"][
-            "properties"
-        ]
-    )  # type: ignore[index]
+    assert "class" not in _items(load_declaration(4))["properties"]

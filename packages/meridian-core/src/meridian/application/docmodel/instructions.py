@@ -117,7 +117,11 @@ def _kinds(declaration: Declaration) -> str:
     lines = [f"- {kind.id}: {kind.meaning}" for kind in declaration.item_kinds]
     text = "Kinds of review item:\n" + "\n".join(lines)
     if declaration.finding_classes:
-        text += "\nA finding carries a class: " + ", ".join(declaration.finding_classes) + "."
+        text += (
+            f"\nA {declaration.classed_kind} carries a class: "
+            + ", ".join(declaration.finding_classes)
+            + "."
+        )
     return text
 
 

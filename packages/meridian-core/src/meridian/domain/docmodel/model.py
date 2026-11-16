@@ -230,6 +230,7 @@ class Declaration(BaseModel):
     ratings: tuple[Rating, ...]
     forced_ratings: tuple[ForcedRating, ...] = ()
     finding_classes: tuple[str, ...] = ()
+    classed_kind: str | None = None
     document_types: tuple[DocumentType, ...]
 
     @field_validator("version", mode="before")
@@ -258,6 +259,13 @@ class Declaration(BaseModel):
             raise ValueError("item_kinds: needs at least one")
         if not self.ratings:
             raise ValueError("ratings: needs at least one")
+        if self.classed_kind is not None:
+            if self.classed_kind not in {kind.id for kind in self.item_kinds}:
+                raise ValueError(f"classed_kind: '{self.classed_kind}' is not an item kind")
+            if not self.finding_classes:
+                raise ValueError("classed_kind: needs finding_classes")
+        elif self.finding_classes:
+            raise ValueError("finding_classes: needs classed_kind")
         for doc_type in self.document_types:
             if not doc_type.sections:
                 raise ValueError(f"document_types.{doc_type.id}: needs at least one section")
