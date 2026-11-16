@@ -122,7 +122,7 @@ them and does not reopen them. The surface itself is ruled by
    rule.
 9. **The assistant stays in its lane** (FR-1.17). It does not write or ask
    about FRD-level detail or about how the product is built. Whether it may
-   pass a note forward to the FRD or the blueprint is decided in this piece's
+   pass a note forward to the FRD or the TDD (technical design document) is decided in this piece's
    design.
 10. **Two response modes** (2026-11-15): a comment may ask for a revision or
     for a review. Revise answers with a proposal (changed text, citing the

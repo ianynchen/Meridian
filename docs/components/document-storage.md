@@ -412,7 +412,7 @@ ratification").
 
 **Children pin their parent's ratification.** A child document's ratification
 records `parent_ratification_id` (an FRD pins the PRD ratification it claims
-goals from; a blueprint its FRD's). When a parent re-ratifies, every child
+goals from; a TDD (technical design document) its FRD's). When a parent re-ratifies, every child
 ratified against the older one **flips to `draft`**, with the agent raising
 review items on the affected blocks from the parent's diff — loud, never
 silent (the FR-1.14f pattern) — and must re-ratify against the new parent.

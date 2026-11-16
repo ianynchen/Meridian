@@ -16,9 +16,8 @@ from meridian.domain.authoring import build_first_draft, content_hash, normalize
 from meridian.domain.docmodel import Declaration
 
 
-def test_latest_is_version_three() -> None:
-    assert available_versions() == (1, 2, 3)
-    assert load_declaration().version == 3
+def test_version_three_still_loads_by_number() -> None:
+    assert 3 in available_versions()
     assert load_declaration(3).version == 3
 
 

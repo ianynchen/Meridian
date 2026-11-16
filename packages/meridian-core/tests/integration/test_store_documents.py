@@ -244,9 +244,7 @@ async def test_parent_reratification_makes_child_draft(meridian_store: MeridianS
     p_rat = await meridian_store.record_ratification(rat(parent, pr.id), {})
     # seed a child pinned to the parent ratification by hand (piece 6 creates children)
     child = (
-        await meridian_store.create_document(
-            prd(parent_id=parent, doc_type="blueprint", stream="design")
-        )
+        await meridian_store.create_document(prd(parent_id=parent, doc_type="tdd", stream="design"))
     ).id
     cr = await meridian_store.save_revision(rev(child, None), None, [])
     await reviewed(meridian_store, child)
