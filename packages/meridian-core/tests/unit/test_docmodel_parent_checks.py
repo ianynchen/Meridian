@@ -77,3 +77,7 @@ def test_no_parent_gives_nothing() -> None:
 
 def test_a_type_without_parent_refs_gives_nothing() -> None:
     assert check_against_parent(D, PRD.as_document_content(), PRD) == []
+
+
+def test_the_document_header_is_a_block_of_the_parent() -> None:
+    assert not [f for f in check_against_parent(D, _frd(cite=PRD.document_header), PRD) if f.field]

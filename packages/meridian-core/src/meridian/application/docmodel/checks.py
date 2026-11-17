@@ -62,16 +62,7 @@ def check_against_parent(
         return []
     doc_type = declaration.document_type(content.document_type)
     findings: list[DocFinding] = []
-    blocks = {
-        *parent.section_headers.values(),
-        *(b.block_id for bs in parent.narrative.values() for b in bs if b.block_id),
-        *(
-            i
-            for items in parent.structured.values()
-            for item in items
-            if isinstance(i := item.get("block_id"), str)
-        ),
-    }
+    blocks = parent.block_ids()
     for section in doc_type.sections:
         if section.item is None:
             continue
@@ -92,7 +83,7 @@ def check_against_parent(
                 }
                 where = f"item in the parent's {target.title}"
             else:
-                known, where = blocks, "block of the parent"
+                known, where = set(blocks), "block of the parent"
             named: set[str] = set()
             for index, item in enumerate(items, start=1):
                 if not isinstance(item, Mapping):
