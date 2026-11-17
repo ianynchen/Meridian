@@ -91,11 +91,10 @@ async def test_prd_requires_brief_but_frd_does_not(meridian_store: MeridianStore
     with pytest.raises(psycopg.errors.CheckViolation):
         await meridian_store.create_document(prd(brief_problem=None))
     parent = await meridian_store.create_document(prd())
-    # an FRD needs a feature node (FR-1.14), which only piece 6 creates
-    with pytest.raises(psycopg.errors.CheckViolation):
-        await meridian_store.create_document(
-            prd(doc_type="frd", parent_id=parent.id, brief_problem=None, brief_proposal=None)
-        )
+    frd = await meridian_store.create_document(
+        prd(doc_type="frd", parent_id=parent.id, brief_problem=None, brief_proposal=None)
+    )
+    assert frd.doc_type == "frd"
 
 
 async def test_second_save_on_same_base_is_refused(meridian_store: MeridianStore) -> None:
