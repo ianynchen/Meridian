@@ -73,7 +73,8 @@ On the owner's machine:
   - TDDs, work orders and tickets;
   - multi-user use, login and permissions (but nothing in this design may
     depend on there being one user: the run lock is in the database);
-  - editing in place, comments on single blocks, the side-by-side diff
+  - editing in place, comments on single blocks (owner decision 10 of
+    [high-level-tdd.md](high-level-tdd.md) replaced this), the side-by-side diff
     view;
   - mentions;
   - the outbox drainer and Binnacle ingestion of documents;

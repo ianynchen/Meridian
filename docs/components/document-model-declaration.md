@@ -257,7 +257,7 @@ block-diff revision format are piece 3.
 - v7 (high-level TDD, slice 1) adds the document type `tdd`, parent `frd`, with the
   new `created_from: parent` and a forced `blocking` rating on its ARCH-DETERMINING
   questions. The sections are in [high-level-tdd.md](high-level-tdd.md) §1. Three fields wait
-  for v8: Design Summary `realizes`, NFR Conformance's NFR, and the delta's `driven_by`.
+  for a later version: Design Summary `realizes`, NFR Conformance's NFR, and the delta's `driven_by`.
 - v8 (high-level TDD, slice 2) adds the section key `choice` and puts it on the TDD's
   Solution Options: `choice: {field: state, chosen: chosen, rejected: rejected, reason: why_rejected}`.
   A `choice` is for a `list` section only. `field` is a single required tag of the item;
