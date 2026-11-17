@@ -132,6 +132,7 @@ class DocumentDetail(BaseModel):
     child_type: str | None  # the declared child type, whether or not the child exists
     can_start_child: bool
     sources: list[str]  # names only, never paths
+    describable: bool  # the type has the Current Architecture section
     can_describe: bool
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent

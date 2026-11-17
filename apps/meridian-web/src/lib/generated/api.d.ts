@@ -502,6 +502,8 @@ export interface components {
             child_type: string | null;
             /** Coverage */
             coverage: components["schemas"]["CoverageOut"][];
+            /** Describable */
+            describable: boolean;
             document: components["schemas"]["DocumentOut"];
             gate: components["schemas"]["GateOut"];
             /** Items */

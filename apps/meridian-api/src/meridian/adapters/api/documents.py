@@ -437,6 +437,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             child_type=None if child_type is None else child_type.id,
             can_start_child=can_start_child,
             sources=sources,
+            describable=describable,
             can_describe=bool(sources) and idle,
             coverage=[
                 CoverageOut(

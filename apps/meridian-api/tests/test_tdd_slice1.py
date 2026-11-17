@@ -113,3 +113,15 @@ async def test_tdd_detail_lists_source_names_never_paths(
     assert tdd["can_describe"] is True
     assert str(path) not in (await client.get(f"/documents/{tdd_id}")).text
     assert (await detail(client, frd_id))["sources"] == []
+
+
+async def test_tdd_without_sources_cannot_describe(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    frd_id = await ratified_frd(client, engine, deps)
+    tdd_id = (await client.post(f"/documents/{frd_id}/child")).json()["id"]
+    tdd = await detail(client, tdd_id)
+    assert tdd["describable"] is True
+    assert tdd["sources"] == []
+    assert tdd["can_describe"] is False
+    assert (await detail(client, frd_id))["describable"] is False

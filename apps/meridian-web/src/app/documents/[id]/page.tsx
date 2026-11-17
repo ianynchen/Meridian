@@ -20,6 +20,7 @@ type Act = (
   after?: () => void,
 ) => Promise<void>;
 
+const NO_SOURCES = "No source repositories in meridian.toml";
 const EDIT_FIRST = "Save or cancel your edit first.";
 // Wrapped text breaks long words, and text areas fill the width, so nothing overflows.
 const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
@@ -401,6 +402,7 @@ export default function DocumentPage() {
       () => setEditing(null),
     );
   }
+  const noSources = detail.sources.length === 0;
   const canDraft = !running && !detail.revision && !detail.suggestion;
 
   return (
@@ -455,7 +457,7 @@ export default function DocumentPage() {
           Start the {detail.child_type?.toUpperCase()}
         </button>
       )}
-      {detail.document.doc_type === "tdd" && (
+      {detail.describable && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -468,7 +470,7 @@ export default function DocumentPage() {
             );
           }}
         >
-          <fieldset disabled={blocked || detail.sources.length === 0}>
+          <fieldset disabled={blocked || !detail.can_describe}>
             <legend>Describe the current architecture</legend>
             {detail.sources.map((name) => (
               <label key={name}>
@@ -478,15 +480,12 @@ export default function DocumentPage() {
           </fieldset>
           <button
             type="submit"
-            disabled={blocked || detail.sources.length === 0}
-            title={
-              detail.sources.length === 0
-                ? "No source repositories in meridian.toml"
-                : blockedWhy
-            }
+            disabled={blocked || !detail.can_describe}
+            title={noSources ? NO_SOURCES : blockedWhy}
           >
             Describe
           </button>
+          {noSources && <span> {NO_SOURCES}</span>}
         </form>
       )}
       {status && <p data-testid="run-status">{status}</p>}

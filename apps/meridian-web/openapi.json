@@ -212,6 +212,10 @@
             "title": "Coverage",
             "type": "array"
           },
+          "describable": {
+            "title": "Describable",
+            "type": "boolean"
+          },
           "document": {
             "$ref": "#/components/schemas/DocumentOut"
           },
@@ -339,6 +343,7 @@
           "child_type",
           "can_start_child",
           "sources",
+          "describable",
           "can_describe",
           "coverage",
           "parent_passages",
