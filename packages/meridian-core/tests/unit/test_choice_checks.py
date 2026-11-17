@@ -42,7 +42,7 @@ def test_rejected_without_reason() -> None:
 
 def test_none_chosen() -> None:
     got = _codes(_opt(1, "rejected", "no"))
-    assert got["choice-none"] == "Solution Options: no item is chosen"
+    assert got["choice-none"] == "no item is chosen"
 
 
 def test_open_candidate() -> None:

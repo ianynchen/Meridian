@@ -47,12 +47,12 @@ function OptionsTable({
       <caption>{sec.title}, side by side</caption>
       <thead>
         <tr>
-          <td />
+          <th scope="col">Field</th>
           {t.columns.map((c) => (
             <th
               key={c.label}
               scope="col"
-              style={c.rejected ? { color: "gray" } : undefined}
+              style={c.rejected ? { color: "#595959" } : undefined}
             >
               {c.label}
               {c.rejected && " (rejected)"}
@@ -69,7 +69,7 @@ function OptionsTable({
                 key={t.columns[i].label}
                 style={{
                   ...PRE,
-                  ...(t.columns[i].rejected ? { color: "gray" } : {}),
+                  ...(t.columns[i].rejected ? { color: "#595959" } : {}),
                 }}
               >
                 {cell}
@@ -227,21 +227,28 @@ function ItemRow({
               <button
                 type="button"
                 disabled={
-                  busy || reply.trim() === "" || answerWhy !== undefined
+                  busy ||
+                  (reply.trim() === "" && !isComment) ||
+                  answerWhy !== undefined
                 }
                 title={
                   answerWhy ??
-                  (reply.trim() === "" ? "Write your answer first." : undefined)
+                  (reply.trim() === "" && !isComment
+                    ? "Write your answer first."
+                    : undefined)
                 }
                 onClick={() =>
                   void act(async () => {
-                    const sent = await api.POST("/items/{item_id}/reply", {
-                      ...path,
-                      body: { body: reply },
-                    });
-                    if (sent.error) return sent;
-                    // The reply is saved: clear it now, so a failed suggest cannot send it twice.
-                    setReply("");
+                    // On a comment, an empty reply is fine: the comment is the instruction.
+                    if (reply.trim() !== "") {
+                      const sent = await api.POST("/items/{item_id}/reply", {
+                        ...path,
+                        body: { body: reply },
+                      });
+                      if (sent.error) return sent;
+                      // The reply is saved: clear it now, so a failed suggest cannot send it twice.
+                      setReply("");
+                    }
                     return api.POST("/items/{item_id}/suggest", path);
                   })
                 }

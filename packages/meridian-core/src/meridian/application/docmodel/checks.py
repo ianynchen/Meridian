@@ -271,7 +271,7 @@ class _Checker:
                     f"{label} is {rule.rejected} and needs {rule.reason}",
                 )
         if not chosen:
-            self._choice("choice-none", section, None, f"{section.title}: no item is {rule.chosen}")
+            self._choice("choice-none", section, None, f"no item is {rule.chosen}")
         for label, state in states:
             if state is not None and state not in (rule.chosen, rule.rejected):
                 self._choice(

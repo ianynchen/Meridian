@@ -105,3 +105,52 @@ async def test_always_must_hold_checks_still_refuse_a_save(service: AuthoringSer
     with pytest.raises(ChecksFailed) as err:
         await service.submit_draft(doc.id, twice, AGENT)
     assert "id-duplicate" in {f.code for f in err.value.findings}
+
+
+def option(n: int, state: str, why: str | None = None) -> dict[str, Any]:
+    item = {"name": "x", "summary": "x", "components": "x", "decisions": "x", "nfr_fit": "x",
+            "risks": "x", "current_cost": "x", "state": state}  # fmt: skip
+    if why:
+        item["why_rejected"] = why
+    return item
+
+
+async def tdd_with_options(
+    service: AuthoringService, store: MeridianStore, *states: tuple[str, str | None]
+) -> UUID:
+    from test_describe_runner import tdd
+
+    doc_id = await tdd(service, store)
+    for n, (state, why) in enumerate(states, 1):
+        seq = (await store.latest_revision(doc_id)).seq  # type: ignore[union-attr]
+        await service.add_item(
+            doc_id, "solution-options", option(n, state, why), base_seq=seq, actor=operator()
+        )
+    for request in await service.review_requests(doc_id):
+        await service.complete_review(doc_id, request.id, actor=ENGINE)
+    return doc_id
+
+
+async def choice_reasons(service: AuthoringService, doc_id: UUID) -> list[str]:
+    return [r for r in (await service.gate(doc_id)).reasons if "neither" in r or "no item is" in r
+            or "only one" in r]  # fmt: skip
+
+
+async def test_the_gate_refuses_an_option_still_candidate(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await tdd_with_options(service, meridian_store, ("chosen", None), ("candidate", None))
+    (reason,) = await choice_reasons(service, doc_id)
+    assert reason.endswith("is neither chosen nor rejected")
+    with pytest.raises(RatificationRefused, match="is neither chosen nor rejected"):
+        await service.ratify(doc_id, revision_seq=(await service.gate(doc_id)).revision_seq,
+                             actor=operator())  # fmt: skip
+
+
+async def test_the_gate_passes_the_choice_when_the_rest_are_rejected(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await tdd_with_options(
+        service, meridian_store, ("chosen", None), ("rejected", "Slower.")
+    )
+    assert await choice_reasons(service, doc_id) == []

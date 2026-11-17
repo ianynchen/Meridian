@@ -640,8 +640,8 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
   stops after 900 seconds.
 - `test_options_live.py` proves a real options run on a TDD with no sources suggests 3 to
   5 options with the state `candidate` and every required field filled, and changes
-  nothing outside Solution Options and Open Questions. The run has a time cap of 600
-  seconds, so the test stops after 900 seconds.
+  nothing outside Solution Options and Open Questions. The run has no sources, so it has
+  no tools and no 600 second cap; the test stops after 900 seconds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a

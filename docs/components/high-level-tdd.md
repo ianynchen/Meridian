@@ -508,8 +508,9 @@ The rulings made while building:
   - `add_comment` builds the item output by hand (a shared helper would remove the copy).
   - No rollback test for migration 0008 (the same as 0007).
   - The comparison casts `fields` without a check, and has no test for `fields: null`.
-  - An empty header cell in the comparison has no accessible name; grey text has a
-    contrast of about 4:1.
+  - Propose options while an earlier options suggestion waits adds a second set.
+  - Walk comments stay open after the choice; the owner closes each.
+  - New items in a suggestion are labelled `#N` in `choice-many` messages (ids come on save).
   - There is no page test for the comment flow (the repository has no page test runner).
 
 ## Known issues, recorded and not designed for
