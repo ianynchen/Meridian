@@ -116,6 +116,57 @@ async def test_revise_then_accept_makes_a_revision(
     assert accepted.json() == {"revision_seq": 2}
 
 
+async def test_a_suggestion_shows_what_each_change_changes(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    goal = next(s for s in (await detail(client, doc_id))["sections"] if s["id"] == "goals")
+    goal_block, goal_id = goal["blocks"][0]["block_id"], goal["blocks"][0]["label"]
+    changes = [
+        {
+            "section": "business-problem",
+            "action": "replace",
+            "block_id": BLOCK[0],
+            "markdown": "Orders vanish.",
+        },
+        {
+            "section": "goals",
+            "action": "insert",
+            "after": goal_block,
+            "item": {"label": "G2", "outcome": "Fast", "success_metric": "1 s"},
+        },
+        {"section": "goals", "action": "delete", "block_id": goal_block},
+    ]
+    engine.script = [
+        turn({"suggestions": [{"reason": "r", "changes": changes}], "review_items": []})
+    ]
+    assert (await client.post(f"/documents/{doc_id}/revise", json={"note": "n"})).status_code == 202
+    await settle(deps)
+    (suggestion,) = (await detail(client, doc_id))["suggestions"]
+    assert suggestion["changes_markdown"].splitlines() == [
+        "- replace in Business Problem: “Orders get lost.” → Orders vanish.",
+        f"- insert in Goals & Success Metrics after {goal_id}: G2 — outcome: Fast; success_metric: 1 s",
+        f"- delete in Goals & Success Metrics: {goal_id}",
+    ]
+
+
+async def test_an_item_s_fields_save_back_unchanged(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    goals = next(s for s in (await detail(client, doc_id))["sections"] if s["id"] == "goals")
+    assert goals["list_fields"] == []
+    block = goals["blocks"][0]
+    saved = await client.put(
+        f"/documents/{doc_id}/blocks/{block['block_id']}",
+        json={"fields": block["fields"], "base_seq": 1},
+    )
+    assert saved.status_code == 200, saved.text
+    after = next(s for s in (await detail(client, doc_id))["sections"] if s["id"] == "goals")
+    assert after["blocks"][0]["label"] == block["label"]
+    assert after["blocks"][0]["fields"] == block["fields"]
+
+
 async def test_a_second_suggestion_on_the_same_block_is_out_of_date_409(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
@@ -165,7 +216,12 @@ async def test_item_acts(client: httpx.AsyncClient, engine: FakeEngine, deps: Ap
     overrule = await client.post(f"/items/{three}/overrule", json={"reason": "I know"})
     assert overrule.status_code == 400
     left = await detail(client, doc_id)
-    assert [i["id"] for i in left["items"]] == [three]
+    # every item shows: the open one first, then the closed ones in their order
+    assert [(i["id"], i["state"], i["reason"]) for i in left["items"]] == [
+        (three, "open", None),
+        (one, "deferred", "later"),
+        (two, "rejected", "no"),
+    ]
 
 
 async def test_review_starts_a_run_and_a_second_is_409(

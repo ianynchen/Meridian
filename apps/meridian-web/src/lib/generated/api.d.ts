@@ -588,6 +588,8 @@ export interface components {
             blocks: components["schemas"]["BlockOut"][];
             /** Id */
             id: string;
+            /** List Fields */
+            list_fields: string[];
             /** Part */
             part: string;
             /** Title */

@@ -18,6 +18,9 @@ type Act = (
 ) => Promise<void>;
 
 const EDIT_FIRST = "Save or cancel your edit first.";
+// Wrapped text breaks long words, and text areas fill the width, so nothing overflows.
+const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
+const WIDE = { width: "100%", boxSizing: "border-box" } as const;
 
 // An item block reads `label — field: value; …`; lists show comma-separated.
 function blockText(b: Block): string {
@@ -54,14 +57,20 @@ function ItemRow({
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
       {item.severity ?? "no rating"} · {item.state}: {item.text}
       {item.reopened && " (reopened by a review)"}
-      {item.reason && <> — reason: {item.reason}</>}
+      {open && item.reason && <> — reason: {item.reason}</>}
+      {!open && (
+        <p>
+          {item.state}
+          {item.reason && <> — {item.reason}</>}
+        </p>
+      )}
       {item.replies.slice(1).map((r, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: replies are append-only text
         <p key={i}>Reply: {r}</p>
       ))}
       {open && (
         <div>
-          {item.kind !== "question" && (
+          {(item.kind !== "question" || item.reopened) && (
             <button
               type="button"
               disabled={busy}
@@ -146,6 +155,7 @@ export default function DocumentPage() {
   const { id } = useParams<{ id: string }>();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   // At most one block is open for editing: its id, the narrative text or the field texts.
@@ -191,6 +201,7 @@ export default function DocumentPage() {
     if (busy) return;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       const result = await call();
       if (result.error) setError(errorDetail(result.error));
@@ -217,17 +228,12 @@ export default function DocumentPage() {
     setDraftText(b.markdown ? readable(b.markdown) : "");
     setDraftFields(b.fields ? fieldsToText(b.fields) : {});
   }
-  function saveEdit(b: Block) {
+  function saveEdit(b: Block, listFields: string[]) {
     const body =
       b.fields === null
         ? { markdown: draftText, base_seq: seq ?? 0 }
         : {
-            fields: textToFields(
-              draftFields,
-              Object.entries(b.fields)
-                .filter(([, v]) => Array.isArray(v))
-                .map(([k]) => k),
-            ),
+            fields: textToFields(draftFields, listFields),
             base_seq: seq ?? 0,
           };
     void act(
@@ -247,7 +253,13 @@ export default function DocumentPage() {
       <p>State: {detail.state}</p>
       {status && <p data-testid="run-status">{status}</p>}
       {running && <p>Actions are off while the agent is working.</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" style={PRE}>
+          {error}
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {editOpen && <p>{EDIT_FIRST}</p>}
 
       {detail.revision && (
         <section>
@@ -267,7 +279,7 @@ export default function DocumentPage() {
                             value={draftText}
                             onChange={(e) => setDraftText(e.target.value)}
                             rows={6}
-                            cols={60}
+                            style={WIDE}
                           />
                         </label>
                       ) : (
@@ -292,7 +304,7 @@ export default function DocumentPage() {
                       <button
                         type="button"
                         disabled={running || busy}
-                        onClick={() => saveEdit(b)}
+                        onClick={() => saveEdit(b, sec.list_fields)}
                       >
                         Save
                       </button>
@@ -302,9 +314,7 @@ export default function DocumentPage() {
                     </div>
                   ) : (
                     <>
-                      <pre style={{ whiteSpace: "pre-wrap" }}>
-                        {blockText(b)}
-                      </pre>
+                      <pre style={PRE}>{blockText(b)}</pre>
                       <button
                         type="button"
                         disabled={running || busy || editOpen}
@@ -327,7 +337,7 @@ export default function DocumentPage() {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 rows={3}
-                cols={60}
+                style={WIDE}
               />
             </label>
           </p>
@@ -377,9 +387,7 @@ export default function DocumentPage() {
               <div key={sg.id}>
                 <p>{sg.reason}</p>
                 {sg.out_of_date && <p>This suggestion is out of date.</p>}
-                <pre style={{ whiteSpace: "pre-wrap" }}>
-                  {readable(sg.changes_markdown)}
-                </pre>
+                <pre style={PRE}>{readable(sg.changes_markdown)}</pre>
                 <button
                   type="button"
                   disabled={blocked || sg.out_of_date}
@@ -436,9 +444,7 @@ export default function DocumentPage() {
       {detail.suggestion && (
         <section>
           <h2>Suggestion</h2>
-          <pre style={{ whiteSpace: "pre-wrap" }}>
-            {readable(detail.suggestion.markdown)}
-          </pre>
+          <pre style={PRE}>{readable(detail.suggestion.markdown)}</pre>
           <button
             type="button"
             disabled={running || busy}
@@ -462,7 +468,7 @@ export default function DocumentPage() {
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 rows={3}
-                cols={60}
+                style={WIDE}
               />
             </label>
           </p>
@@ -520,11 +526,13 @@ export default function DocumentPage() {
               (detail.gate.can_ratify ? undefined : "See the reasons above.")
             }
             onClick={() =>
-              void act(() =>
-                api.POST("/documents/{document_id}/ratify", {
-                  params: { path: { document_id: id } },
-                  body: { revision_seq: seq ?? 0 },
-                }),
+              void act(
+                () =>
+                  api.POST("/documents/{document_id}/ratify", {
+                    params: { path: { document_id: id } },
+                    body: { revision_seq: seq ?? 0 },
+                  }),
+                () => setNotice(`Ratified revision ${seq}.`),
               )
             }
           >

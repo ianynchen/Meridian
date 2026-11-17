@@ -721,6 +721,13 @@
             "title": "Id",
             "type": "string"
           },
+          "list_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "List Fields",
+            "type": "array"
+          },
           "part": {
             "title": "Part",
             "type": "string"
@@ -734,7 +741,8 @@
           "id",
           "title",
           "part",
-          "blocks"
+          "blocks",
+          "list_fields"
         ],
         "title": "SectionOut",
         "type": "object"

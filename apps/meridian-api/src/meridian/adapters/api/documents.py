@@ -4,6 +4,7 @@ Transport only: every rule lives in `AuthoringService` and `DraftRunner`; a refu
 raise is mapped to a status by `install_error_handlers`.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -124,23 +125,65 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 )
                 for i in stored.structured.get(section.id, ())
             ]
-        out.append(SectionOut(id=section.id, title=section.title, part=section.part, blocks=blocks))
+        out.append(
+            SectionOut(
+                id=section.id,
+                title=section.title,
+                part=section.part,
+                blocks=blocks,
+                list_fields=[f.name for f in section.item.fields if f.many] if section.item else [],
+            )
+        )
     return out
 
 
+def _item_text(fields: Mapping[str, object]) -> str:
+    """`label — field: value; …`, lists joined with ", " (the page's `blockText` style)."""
+    shown = {k: v for k, v in fields.items() if k not in _META and k != "label"}
+    text = "; ".join(
+        f"{k}: {', '.join(map(str, v)) if isinstance(v, list) else ('' if v is None else v)}"
+        for k, v in shown.items()
+    )
+    label = fields.get("label") or fields.get("id")
+    return f"{label} — {text}" if label else text
+
+
 def _changes_markdown(
-    declaration: Declaration, doc_type: str, changes: list[dict[str, object]]
+    declaration: Declaration,
+    doc_type: str,
+    changes: list[dict[str, object]],
+    latest: StoredContent | None,
 ) -> str:
-    """One line per change: the action, the section title, the new text or fields."""
+    """One line per change against `latest`: the action, the section title, the target
+    (the item id, or the start of the old block's text), then the new text or fields."""
     sections = declaration.document_type(doc_type)
+    targets: dict[str, str] = {}
+    if latest is not None:
+        for blocks in latest.narrative.values():
+            targets |= {str(b.block_id): f"“{b.markdown[:100]}”" for b in blocks}
+        for items in latest.structured.values():
+            targets |= {
+                str(i["block_id"]): str(i["id"]) if i.get("id") else f"“{_item_text(i)[:100]}”"
+                for i in items
+            }
     lines = []
     for change in changes:
         try:
             title = sections.section(str(change.get("section"))).title
         except KeyError:
             title = str(change.get("section"))
-        new = change.get("markdown") or change.get("item") or ""
-        lines.append(f"- {change.get('action')} in {title}: {new}".rstrip(": "))
+        action = change.get("action")
+        block = change.get("after" if action == "insert" else "block_id")
+        target = targets.get(str(block), str(block)) if block is not None else None
+        item = change.get("item")
+        new = _item_text(dict(item)) if isinstance(item, dict) else change.get("markdown") or ""
+        if action == "delete":
+            lines.append(f"- delete in {title}: {target}")
+        elif action == "insert":
+            where = f"after {target}" if target else "at the end"
+            lines.append(f"- insert in {title} {where}: {new}")
+        else:
+            lines.append(f"- {action} in {title}: {target} → {new}")
     return "\n".join(lines)
 
 
@@ -267,7 +310,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     reason=s.row.reason,
                     out_of_date=s.out_of_date,
                     changes_markdown=_changes_markdown(
-                        deps.declaration, doc.doc_type, s.row.changes
+                        deps.declaration,
+                        doc.doc_type,
+                        s.row.changes,
+                        None if rev is None else StoredContent.model_validate(rev.content),
                     ),
                 )
                 for s in await service.suggestions(document_id)
@@ -286,7 +332,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     reopened=t.reopened_at is not None,
                     replies=replies.get(t.id, []),
                 )
-                for t in view.open_threads
+                # Open items first, then the closed ones; `sorted` keeps each group's order.
+                for t in sorted(await service.threads(document_id), key=lambda t: t.state != "open")
             ],
             gate=GateOut(can_ratify=gate.can_ratify, reasons=list(gate.reasons)),
             run=_run_out(runs[0]) if runs else None,

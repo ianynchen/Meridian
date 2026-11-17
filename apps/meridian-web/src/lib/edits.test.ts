@@ -16,6 +16,15 @@ describe("edits", () => {
     });
   });
   it("textToFields drops empty list parts", () => {
-    expect(textToFields({ tags: "" }, ["tags"])).toEqual({ tags: [] });
+    expect(textToFields({ tags: "x,, ," }, ["tags"])).toEqual({ tags: ["x"] });
+  });
+  it("textToFields sends null for an empty box, list or text", () => {
+    // a null optional list shows as "" and must not come back as the text ""
+    const text = fieldsToText({ name: "A", tags: null, note: null });
+    expect(textToFields(text, ["tags"])).toEqual({
+      name: "A",
+      tags: null,
+      note: null,
+    });
   });
 });

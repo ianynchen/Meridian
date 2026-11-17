@@ -412,7 +412,7 @@ Open a document page. Each block has its own actions.
 - **Review.** Review asks for a review of the latest revision, then starts the run. The
   agent raises findings (items) and may answer, close or reopen items.
 - **Items.** An open item has **Accept** (not shown for questions), **Reject** and
-  **Defer** (both need a Reason), and **Reply** (then **Send reply**). A deferral asks for
+  **Defer** (both need a Reason), and a **Reply** box, then **Send reply**. A deferral asks for
   a review. The agent may reopen a rejected or deferred item once, with a reason. A
   reopened item has only **Accept the point** and **Overrule** (Overrule needs a Reason):
   Overrule ends the argument, and the agent cannot reopen the item again (DEC-0019).

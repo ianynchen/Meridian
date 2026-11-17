@@ -77,6 +77,7 @@ class SectionOut(BaseModel):
     title: str
     part: str
     blocks: list[BlockOut]
+    list_fields: list[str]  # the names of the item's list (`many`) fields; [] for narrative
 
 
 class SuggestionViewOut(BaseModel):
