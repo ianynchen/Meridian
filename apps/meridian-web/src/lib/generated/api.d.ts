@@ -536,6 +536,8 @@ export interface components {
         CoverageOut: {
             /** Claimed By */
             claimed_by: string[];
+            /** Section */
+            section: string;
             /** Target Id */
             target_id: string;
             /** Target Text */

@@ -764,20 +764,24 @@ export default function DocumentPage() {
                 ))}
             </section>
           ))}
-          {detail.coverage.length > 0 && (
-            <section>
-              <h3>Goal coverage</h3>
-              <ul>
-                {detail.coverage.map((c) => (
-                  <li key={c.target_id}>
-                    {c.target_id} — {c.target_text}:{" "}
-                    {c.claimed_by.length > 0
-                      ? c.claimed_by.join(", ")
-                      : "no feature claims it (gap)"}
-                  </li>
-                ))}
-              </ul>
-            </section>
+          {[...new Set(detail.coverage.map((c) => c.section))].map(
+            (section) => (
+              <section key={section}>
+                <h3>Coverage of {section}</h3>
+                <ul>
+                  {detail.coverage
+                    .filter((c) => c.section === section)
+                    .map((c) => (
+                      <li key={c.target_id}>
+                        {c.target_id} — {c.target_text}:{" "}
+                        {c.claimed_by.length > 0
+                          ? c.claimed_by.join(", ")
+                          : "nothing names it (gap)"}
+                      </li>
+                    ))}
+                </ul>
+              </section>
+            ),
           )}
           <p>
             <label>

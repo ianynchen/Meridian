@@ -180,9 +180,9 @@ async def test_the_frd_journey_features_coverage_details_and_ratify(
     goals = (await latest(meridian_store, prd_id)).structured["goals"]
     assert await service.coverage(frd.id) == [
         Coverage(G1, {"outcome": "No lost orders", "success_metric": "0 per week"},
-                 ("FEAT-ACME-01",)),
+                 ("FEAT-ACME-01",), "Goals & Success Metrics"),
         Coverage(G2, {"outcome": "Orders ship on time", "success_metric": "99%"},
-                 ("FEAT-ACME-02",)),
+                 ("FEAT-ACME-02",), "Goals & Success Metrics"),
     ]  # fmt: skip
     assert [g["id"] for g in goals] == [G1, G2]
 

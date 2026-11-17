@@ -158,6 +158,10 @@
             "title": "Claimed By",
             "type": "array"
           },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
           "target_id": {
             "title": "Target Id",
             "type": "string"
@@ -168,6 +172,7 @@
           }
         },
         "required": [
+          "section",
           "target_id",
           "target_text",
           "claimed_by"

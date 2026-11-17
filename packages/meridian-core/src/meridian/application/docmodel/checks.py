@@ -55,6 +55,17 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
     return _Checker(declaration, doc_type, content).run()
 
 
+def _place(declaration: Declaration, doc_type: DocumentType, to: str) -> str:
+    """How a message names a dotted target: the parent's {title}, or the {TYPE}'s {title}."""
+    type_id, _, section_id = to.partition(".")
+    title = declaration.document_type(type_id).section(section_id).title
+    return (
+        f"the parent's {title}"
+        if type_id == doc_type.parent
+        else f"the {type_id.upper()}'s {title}"
+    )
+
+
 def check_against_parent(
     declaration: Declaration,
     content: DocumentContent,
@@ -85,12 +96,7 @@ def check_against_parent(
                 places = []
                 # the parent first, then the other ancestors in declared order
                 for type_id, _, target_id in sorted(targets, key=lambda t: t[0] != doc_type.parent):
-                    title = declaration.document_type(type_id).section(target_id).title
-                    places.append(
-                        f"the parent's {title}"
-                        if type_id == doc_type.parent
-                        else f"the {type_id.upper()}'s {title}"
-                    )
+                    places.append(_place(declaration, doc_type, f"{type_id}.{target_id}"))
                     known.update(
                         i
                         for item in ancestors[type_id].structured.get(target_id, ())
@@ -550,7 +556,7 @@ class _Checker:
                 target_section = self.declaration.document_type(parent_id).section(target_id)
                 assert target_section.item is not None
                 assert target_section.item.id_pattern is not None
-                titles.append(target_id)
+                titles.append(_place(self.declaration, self.doc_type, to))
                 patterns.append(id_regex(target_section.item.id_pattern, None))
             for value in values:
                 if value == own_id:
@@ -570,8 +576,7 @@ class _Checker:
                             section.id,
                             label,
                             field.name,
-                            f"{value!r} does not look like an id from "
-                            + " or ".join(f"the parent's {t}" for t in titles),
+                            f"{value!r} does not look like an id from " + " or ".join(titles),
                         )
                     )
                 elif field.stem:

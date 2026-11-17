@@ -121,7 +121,7 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
     stored = StoredContent.model_validate(content)
     out = []
     doc_type = declaration.document_type(stored.document_type)
-    featured = {s.id for s, _ in parent_covers(doc_type)}
+    featured = {s.id for s, _ in parent_covers(doc_type) if s.item and s.item.id_pattern}
     for section in doc_type.sections:
         if section.part == "narrative":
             blocks = [
@@ -460,6 +460,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     target_id=c.target_id,
                     target_text=_item_text(c.target_fields),
                     claimed_by=list(c.claimed_by),
+                    section=c.section,
                 )
                 for c in await service.coverage(document_id)
             ],

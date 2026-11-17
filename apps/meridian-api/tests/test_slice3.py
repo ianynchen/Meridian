@@ -84,6 +84,7 @@ async def test_extract_makes_the_frd_and_a_second_extract_is_400(
             "target_id": GOAL,
             "target_text": "outcome: No lost orders; success_metric: 0 per week",
             "claimed_by": [],
+            "section": "Goals & Success Metrics",
         }
     ]
     listed = {d["id"]: d for d in (await client.get("/documents")).json()}
@@ -98,6 +99,7 @@ async def test_the_frd_page_reads_after_the_features_are_accepted(
         assert (await client.post(f"/suggestions/{s['id']}/accept")).status_code == 200
     frd = await detail(client, frd_id)
     assert frd["coverage"][0]["claimed_by"] == ["FEAT-ACME-01", "FEAT-ACME-02"]
+    assert frd["coverage"][0]["section"] == "Goals & Success Metrics"
     sections = {s["id"]: s for s in frd["sections"]}
     assert sections["acceptance-criteria"]["shape_fields"] == ["criterion"]
     assert sections["features"]["has_details"] is True

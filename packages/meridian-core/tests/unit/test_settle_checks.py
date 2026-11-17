@@ -120,15 +120,14 @@ def test_a_field_needing_a_missing_ancestor_is_skipped() -> None:
         }
     )
     found = check_against_parent(D, content, {"frd": FRD})
-    assert not [f for f in found if f.section in ("nfr-conformance",)]
-    assert [(f.section, f.code) for f in found if f.section == "architecture-delta"] == []
+    assert [f for f in found if f.section in ("nfr-conformance", "architecture-delta")] == []
     assert _found(_tdd(), {"frd": FRD}, "design-summary", "ref-uncovered")
 
 
 def test_a_list_ref_malformed_names_every_target() -> None:
     found = [f for f in check_document(D, _conformance("junk")) if f.code == "ref-malformed"]
     assert [f.message for f in found] == [
-        "'junk' does not look like an id from the parent's nfrs or the parent's feature-nfrs"
+        "'junk' does not look like an id from the PRD's Product-wide NFRs or the parent's Feature-specific NFRs"
     ]
 
 
