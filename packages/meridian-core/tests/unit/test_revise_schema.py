@@ -25,7 +25,7 @@ from meridian.domain.authoring import (
     to_change_ops,
 )
 
-V = load_declaration()
+V = load_declaration(5)
 
 DRAFT: dict[str, object] = {
     "narrative": {
@@ -243,3 +243,25 @@ def test_read_hashes_cover_an_insert_anchor_and_a_delete_target() -> None:
         BASE, [ReplaceBlock(block_id=PROBLEM, markdown="Other.")], "human:x", declaration=V
     )
     assert not is_out_of_date(read, other)
+
+
+def test_a_second_nfr_under_the_same_tightens_counts_on() -> None:
+    v6 = load_declaration()
+    nfr = {"statement": "s", "target": "t", "feature": "F1", "tightens": "NFR-SRCH-002"}
+    frd, _ = build_first_draft(v6, "frd", "SRCH", {
+        "narrative": {},
+        "structured": {
+            "features": [{"label": "F1", "name": "n", "summary": "s", "goals": [],
+                          "derived_from": []}],
+            "feature-nfrs": [{"label": "N1", **nfr}],
+        },
+        "review_items": [],
+    }, "agent:x")  # fmt: skip
+    ops = to_change_ops(
+        v6,
+        "frd",
+        [change("feature-nfrs", "insert", item={"label": "N2", **nfr, "feature": "FEAT-SRCH-01"})],
+        frd,
+    )
+    ids = [op.fields["id"] for op in ops if isinstance(op, InsertAfter) and op.fields]
+    assert ids == ["NFR-SRCH-002.2"]

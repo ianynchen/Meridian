@@ -13,6 +13,7 @@ or it is not; nothing here inspects wording.
 import re
 from collections.abc import Mapping, Sequence
 
+from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
     Declaration,
     DocFinding,
@@ -50,6 +51,75 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
     """
     doc_type = declaration.document_type(content.document_type)
     return _Checker(declaration, doc_type, content).run()
+
+
+def check_against_parent(
+    declaration: Declaration, content: DocumentContent, parent: StoredContent | None
+) -> list[DocFinding]:
+    """The findings that need the parent document: dotted refs and block citations
+    resolve in it, and a dotted `covers` ref leaves none of its targets unnamed."""
+    if parent is None:
+        return []
+    doc_type = declaration.document_type(content.document_type)
+    findings: list[DocFinding] = []
+    blocks = parent.block_ids()
+    for section in doc_type.sections:
+        if section.item is None:
+            continue
+        items = content.structured.get(section.id, ())
+        for field in section.item.fields:
+            dotted = field.type == "ref" and field.to is not None and "." in field.to
+            if not dotted and field.type != "block":
+                continue
+            assert field.to is not None
+            parent_type, _, target_id = field.to.partition(".")
+            known: set[str]
+            if dotted:
+                target = declaration.document_type(parent_type).section(target_id)
+                known = {
+                    i
+                    for item in parent.structured.get(target_id, ())
+                    if isinstance(i := item.get("id"), str)
+                }
+                where = f"item in the parent's {target.title}"
+            else:
+                known, where = set(blocks), "block of the parent"
+            named: set[str] = set()
+            for index, item in enumerate(items, start=1):
+                if not isinstance(item, Mapping):
+                    continue
+                value = item.get(field.name)
+                entries = [value] if isinstance(value, str) else value
+                if not isinstance(entries, Sequence):
+                    continue
+                item_id = item.get("id")
+                label = item_id if isinstance(item_id, str) else f"#{index}"
+                for entry in entries:
+                    if not isinstance(entry, str):
+                        continue
+                    named.add(entry)
+                    if entry not in known:
+                        findings.append(
+                            _finding(
+                                "ref-unresolved",
+                                section.id,
+                                label,
+                                field.name,
+                                f"{entry} names no {where}",
+                            )
+                        )
+            if dotted and field.covers:
+                findings.extend(
+                    _finding(
+                        "ref-uncovered",
+                        section.id,
+                        None,
+                        None,
+                        f"no {section.id}.{field.name} names {missing}",
+                    )
+                    for missing in sorted(known - named)
+                )
+    return findings
 
 
 def _finding(
@@ -232,6 +302,12 @@ class _Checker:
         self, section: Section, item: Mapping[object, object], label: str, field: Field
     ) -> None:
         value = item.get(field.name)
+        if (
+            field.stem
+            and not field.required
+            and (value is None or (isinstance(value, str) and not value.strip()))
+        ):
+            self._check_stem(section, label, field, None, None)
         if value is None:
             if field.required:
                 self.findings.append(
@@ -397,6 +473,8 @@ class _Checker:
                             f"{value!r} does not look like an id from the parent's {target_id}",
                         )
                     )
+                elif field.stem:
+                    self._check_stem(section, label, field, value, None)
         else:
             target_id = field.to
             resolvable = self.resolvable.get(target_id, set())
@@ -421,7 +499,7 @@ class _Checker:
                             f"{value!r} names no item in {target_id}",
                         )
                     )
-            self._check_stem(section, label, field, values, resolvable)
+            self._check_stem(section, label, field, values[0], resolvable)
             if field.covers:
                 key = (target_id, f"{section.id}.{field.name}")
                 self.referenced.setdefault(key, set()).update(values)
@@ -461,25 +539,37 @@ class _Checker:
         section: Section,
         label: str,
         field: Field,
-        values: list[str],
-        resolvable: set[str],
+        value: str | None,
+        resolvable: set[str] | None,
     ) -> None:
-        """R5: a dotted id is numbered under the item its single ref names."""
+        """R5: a dotted id is numbered under the item its single ref names.
+
+        An item with a stem field (v6) is checked on that field only, whatever its target,
+        and an empty value expects `000`; `resolvable` is None for a parent ref, whose
+        value needs no resolving. v1-v5 name no stem field: every same-document single
+        ref is checked."""
         assert section.item is not None
         dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
         if field.many or not dotted or label.startswith("#"):
             return
-        value = values[0]
-        if value in resolvable and stem(label) != stem(value):
-            self.findings.append(
-                _finding(
-                    "ref-stem-mismatch",
-                    section.id,
-                    label,
-                    field.name,
-                    f"{label} is numbered under {stem(label)} but references {value}",
-                )
+        marked = section.item.stem_field
+        if marked is not None and field is not marked:
+            return
+        if marked is None and resolvable is None:
+            return
+        if value is not None and resolvable is not None and value not in resolvable:
+            return
+        expected = stem(value) if value else "000"
+        if stem(label) == expected:
+            return
+        if marked is None:
+            message = f"{label} is numbered under {stem(label)} but references {value}"
+        else:
+            message = (
+                f"{label} is numbered under {stem(label)} but {field.name} names "
+                f"{value or 'nothing'}; to change {field.name}, remove {label} and add a new one"
             )
+        self.findings.append(_finding("ref-stem-mismatch", section.id, label, field.name, message))
 
     def _uncovered(self) -> None:
         for target in self.doc_type.sections:
@@ -708,15 +798,22 @@ def _field_lines(
         lines.append(
             f"{section.id}: {field.name} names a shape ({shapes}) and carries that shape's fields"
         )
+    elif field.type == "block":
+        lines.append(f"{section.id}: {field.name} names a block of the parent")
     elif field.type == "ref":
         assert field.to is not None
         if "." in field.to:
             _, _, target = field.to.partition(".")
             lines.append(f"{section.id}: {field.name} names an item in the parent's {target}")
+            if field.covers:
+                lines.append(
+                    f"{section.id}: every item of the parent's {target} is named by {field.name}"
+                )
         else:
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")
             dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
-            if dotted and not field.many:
+            marked = section.item.stem_field is not None
+            if dotted and not field.many and (field.stem or not marked):
                 lines.append(f"{section.id}: {field.name} shares the stem of the item's own id")
         if field.many:
             siblings = [

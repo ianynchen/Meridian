@@ -4,6 +4,14 @@ Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id
 
 $document
 
+# The parent document
+
+When this document has a parent, here is the parent's latest ratified revision, with
+its block markers. Read it; do not change it. Name its items by their ids and its
+passages by their block ids.
+
+$parent
+
 # The items on the document
 
 Every item, open or closed, as a JSON list; an empty list `[]` means there are none.

@@ -16,6 +16,7 @@ from psycopg_pool import AsyncConnectionPool
 from yoyo import get_backend, read_migrations
 
 from meridian.application.ports import (
+    ChildExists,
     DocumentNotFound,
     DocumentRow,
     Json,
@@ -73,7 +74,7 @@ _REVIEW = (
     "id, document_id, revision_id, reason, thread_id, requested_at, completed_at, completed_by"
 )
 _DOCUMENT = (
-    "d.id, d.doc_type, d.stream, d.parent_id, d.prefix, d.feature_node_id,"
+    "d.id, d.doc_type, d.stream, d.parent_id, d.prefix,"
     " d.title, d.brief_problem, d.brief_proposal, d.created_by, d.created_at,"
     " d.updated_at, s.state"
 )
@@ -151,28 +152,30 @@ class MeridianStore:
 
     async def create_document(self, row: NewDocument) -> DocumentRow:
         async with self._tx() as conn:
-            await conn.execute(
-                self._q(
-                    "INSERT INTO {s}.document (id, doc_type, stream, parent_id, prefix,"
-                    " feature_node_id, title, brief_problem, brief_proposal, created_by)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
-                ),
-                (
-                    row.id,
-                    row.doc_type,
-                    row.stream,
-                    row.parent_id,
-                    row.prefix,
-                    row.feature_node_id,
-                    row.title,
-                    row.brief_problem,
-                    row.brief_proposal,
-                    row.created_by,
-                ),
-            )
+            await self._insert_document(conn, row)
             doc = await self._document(conn, row.id)
         assert doc is not None
         return doc
+
+    async def _insert_document(self, conn: Conn, row: NewDocument) -> None:
+        await conn.execute(
+            self._q(
+                "INSERT INTO {s}.document (id, doc_type, stream, parent_id, prefix,"
+                " title, brief_problem, brief_proposal, created_by)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            ),
+            (
+                row.id,
+                row.doc_type,
+                row.stream,
+                row.parent_id,
+                row.prefix,
+                row.title,
+                row.brief_problem,
+                row.brief_proposal,
+                row.created_by,
+            ),
+        )
 
     async def get_document(self, document_id: UUID) -> DocumentRow | None:
         async with self._tx() as conn:
@@ -184,6 +187,46 @@ class MeridianStore:
                 self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} ORDER BY d.created_at DESC, d.id")
             )
             return [DocumentRow(**r) for r in await cur.fetchall()]
+
+    async def child_of(self, parent_id: UUID) -> DocumentRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} WHERE d.parent_id = %s"),
+                (parent_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else DocumentRow(**found)
+
+    async def insert_extraction(
+        self,
+        document: NewDocument,
+        revision: NewRevision,
+        suggestions: Sequence[NewSuggestion],
+        threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> DocumentRow:
+        assert document.parent_id is not None  # the run belongs to the parent
+        async with self._tx() as conn:
+            await self._lock(conn, document.parent_id)
+            await self._refuse_foreign_run(conn, document.parent_id, run_id)
+            try:
+                await self._insert_document(conn, document)
+            except psycopg.errors.UniqueViolation as e:
+                if e.diag.constraint_name != "document_one_frd":
+                    raise
+                raise ChildExists(f"document {document.parent_id} already has an FRD") from e
+            row = await self._write_revision(conn, revision, None, (), ())
+            await self._insert_suggestions(conn, document.id, row.id, suggestions, run_id)
+            for thread, first_message in threads:
+                await self._insert_thread(conn, thread)
+                await self._insert_message(conn, first_message)
+            await self._succeed_run(conn, run_id, document.parent_id, attempts, usage)
+            created = await self._document(conn, document.id)
+        assert created is not None
+        return created
 
     async def _document(self, conn: Conn, document_id: UUID) -> DocumentRow | None:
         cur = await conn.execute(
@@ -965,6 +1008,36 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else SuggestionRow(**found)
 
+    async def _insert_suggestions(
+        self,
+        conn: Conn,
+        document_id: UUID,
+        base_revision_id: UUID,
+        suggestions: Sequence[NewSuggestion],
+        run_id: UUID,
+    ) -> list[SuggestionRow]:
+        rows = []
+        for suggestion in suggestions:
+            cur = await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.suggestion (id, document_id, run_id, base_revision_id,"
+                    " ordinal, reason, changes, read_hashes)"
+                    f" VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING {_SUGGESTION}"
+                ),
+                (
+                    suggestion.id,
+                    document_id,
+                    run_id,
+                    base_revision_id,
+                    suggestion.ordinal,
+                    suggestion.reason,
+                    Jsonb(suggestion.changes),
+                    Jsonb(suggestion.read_hashes),
+                ),
+            )
+            rows.append(SuggestionRow(**await _one(cur)))
+        return rows
+
     async def insert_suggestions(
         self,
         document_id: UUID,
@@ -982,26 +1055,9 @@ class MeridianStore:
             latest = await self._latest_revision(conn, document_id)
             if latest is None or latest.id != base_revision_id:
                 raise StaleBase(f"revision {base_revision_id} is not the latest revision")
-            rows = []
-            for suggestion in suggestions:
-                cur = await conn.execute(
-                    self._q(
-                        "INSERT INTO {s}.suggestion (id, document_id, run_id, base_revision_id,"
-                        " ordinal, reason, changes, read_hashes)"
-                        f" VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING {_SUGGESTION}"
-                    ),
-                    (
-                        suggestion.id,
-                        document_id,
-                        run_id,
-                        base_revision_id,
-                        suggestion.ordinal,
-                        suggestion.reason,
-                        Jsonb(suggestion.changes),
-                        Jsonb(suggestion.read_hashes),
-                    ),
-                )
-                rows.append(SuggestionRow(**await _one(cur)))
+            rows = await self._insert_suggestions(
+                conn, document_id, base_revision_id, suggestions, run_id
+            )
             for thread, first_message in threads:
                 await self._insert_thread(conn, thread)
                 await self._insert_message(conn, first_message)

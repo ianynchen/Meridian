@@ -141,3 +141,21 @@ def test_the_prd_schema_asks_for_a_label_not_an_id() -> None:
     assert goals["properties"]["label"] == {"type": "string"}
     assert "id" not in goals["properties"]
     assert "id" not in goals["required"]
+
+
+def test_nfrs_are_numbered_under_what_they_tighten() -> None:
+    v6 = load_declaration()
+    frd, _ = build_first_draft(v6, "frd", "ACME", {
+        "narrative": {},
+        "structured": {
+            "feature-nfrs": [
+                {"label": "N1", "statement": "s", "target": "t", "feature": "F1",
+                 "tightens": "NFR-ACME-002"},
+                {"label": "N2", "statement": "s", "target": "t", "feature": "F1"},
+            ],
+            "features": [{"label": "F1", "name": "n", "summary": "s", "goals": [],
+                          "derived_from": []}],
+        },
+        "review_items": [],
+    }, "agent:x")  # fmt: skip
+    assert [i["id"] for i in frd.structured["feature-nfrs"]] == ["NFR-ACME-002.1", "NFR-ACME-000.1"]

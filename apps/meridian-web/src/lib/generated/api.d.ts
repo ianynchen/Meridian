@@ -73,6 +73,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the extraction of the PRD's FRD */
+        post: operations["extract_documents__document_id__extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/features/{feature_id}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a run that drafts one feature's details */
+        post: operations["draft_details_documents__document_id__features__feature_id__details_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/ratify": {
         parameters: {
             query?: never;
@@ -118,6 +152,23 @@ export interface paths {
         put?: never;
         /** Start a revise run with the operator's note */
         post: operations["revise_documents__document_id__revise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/sections/{section_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add one item by hand as the next revision */
+        post: operations["add_item_documents__document_id__sections__section_id__items_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -380,6 +431,15 @@ export interface components {
             /** Markdown */
             markdown: string | null;
         };
+        /** CoverageOut */
+        CoverageOut: {
+            /** Claimed By */
+            claimed_by: string[];
+            /** Target Id */
+            target_id: string;
+            /** Target Text */
+            target_text: string;
+        };
         /** Created */
         Created: {
             /**
@@ -391,10 +451,20 @@ export interface components {
         };
         /** DocumentDetail */
         DocumentDetail: {
+            /** Can Extract */
+            can_extract: boolean;
+            /** Child Id */
+            child_id: string | null;
+            /** Coverage */
+            coverage: components["schemas"]["CoverageOut"][];
             document: components["schemas"]["DocumentOut"];
             gate: components["schemas"]["GateOut"];
             /** Items */
             items: components["schemas"]["ItemOut"][];
+            /** Parent Id */
+            parent_id: string | null;
+            /** Parent Passages */
+            parent_passages: components["schemas"]["PassageOut"][];
             revision: components["schemas"]["RevisionOut"] | null;
             run: components["schemas"]["RunOut"] | null;
             /** Sections */
@@ -423,10 +493,14 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Parent Id */
+            parent_id: string | null;
             /** Prefix */
             prefix: string;
             /** Title */
             title: string;
+            /** Type Title */
+            type_title: string;
             /**
              * Updated At
              * Format: date-time
@@ -442,6 +516,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Parent Id */
+            parent_id: string | null;
             running_run: components["schemas"]["RunOut"] | null;
             /** State */
             state: string;
@@ -538,6 +614,27 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** NewItemIn */
+        NewItemIn: {
+            /** Base Seq */
+            base_seq: number;
+            /** Fields */
+            fields: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * PassageOut
+         * @description One block of the parent's latest ratified revision, which a `block` field can cite.
+         */
+        PassageOut: {
+            /** Block Id */
+            block_id: string;
+            /** Section */
+            section: string;
+            /** Text */
+            text: string;
+        };
         /** Ratified */
         Ratified: {
             /**
@@ -603,14 +700,24 @@ export interface components {
         };
         /** SectionOut */
         SectionOut: {
+            /** Block Fields */
+            block_fields: string[];
             /** Blocks */
             blocks: components["schemas"]["BlockOut"][];
+            /** Has Details */
+            has_details: boolean;
             /** Id */
             id: string;
+            /** Item Fields */
+            item_fields: string[];
             /** List Fields */
             list_fields: string[];
             /** Part */
             part: string;
+            /** Shape Fields */
+            shape_fields: string[];
+            /** System Filled */
+            system_filled: boolean;
             /** Title */
             title: string;
         };
@@ -923,6 +1030,123 @@ export interface operations {
             };
         };
     };
+    extract_documents__document_id__extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_details_documents__document_id__features__feature_id__details_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ratify_documents__document_id__ratify_post: {
         parameters: {
             query?: never;
@@ -1101,6 +1325,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_item_documents__document_id__sections__section_id__items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                section_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewItemIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Accepted"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

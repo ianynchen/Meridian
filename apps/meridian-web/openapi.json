@@ -108,6 +108,32 @@
         "title": "BlockOut",
         "type": "object"
       },
+      "CoverageOut": {
+        "properties": {
+          "claimed_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Claimed By",
+            "type": "array"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_text": {
+            "title": "Target Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "target_text",
+          "claimed_by"
+        ],
+        "title": "CoverageOut",
+        "type": "object"
+      },
       "Created": {
         "properties": {
           "document_id": {
@@ -128,6 +154,29 @@
       },
       "DocumentDetail": {
         "properties": {
+          "can_extract": {
+            "title": "Can Extract",
+            "type": "boolean"
+          },
+          "child_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Id"
+          },
+          "coverage": {
+            "items": {
+              "$ref": "#/components/schemas/CoverageOut"
+            },
+            "title": "Coverage",
+            "type": "array"
+          },
           "document": {
             "$ref": "#/components/schemas/DocumentOut"
           },
@@ -139,6 +188,25 @@
               "$ref": "#/components/schemas/ItemOut"
             },
             "title": "Items",
+            "type": "array"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_passages": {
+            "items": {
+              "$ref": "#/components/schemas/PassageOut"
+            },
+            "title": "Parent Passages",
             "type": "array"
           },
           "revision": {
@@ -199,7 +267,12 @@
           "suggestions",
           "items",
           "gate",
-          "run"
+          "run",
+          "parent_id",
+          "child_id",
+          "can_extract",
+          "coverage",
+          "parent_passages"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -242,12 +315,28 @@
             "title": "Id",
             "type": "string"
           },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
           "prefix": {
             "title": "Prefix",
             "type": "string"
           },
           "title": {
             "title": "Title",
+            "type": "string"
+          },
+          "type_title": {
+            "title": "Type Title",
             "type": "string"
           },
           "updated_at": {
@@ -259,10 +348,12 @@
         "required": [
           "id",
           "doc_type",
+          "type_title",
           "prefix",
           "title",
           "brief_problem",
           "brief_proposal",
+          "parent_id",
           "created_at",
           "updated_at"
         ],
@@ -279,6 +370,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           },
           "running_run": {
             "anyOf": [
@@ -303,6 +406,7 @@
           "id",
           "doc_type",
           "title",
+          "parent_id",
           "state",
           "running_run"
         ],
@@ -563,6 +667,49 @@
         "title": "NewDocumentIn",
         "type": "object"
       },
+      "NewItemIn": {
+        "properties": {
+          "base_seq": {
+            "title": "Base Seq",
+            "type": "integer"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "title": "Fields",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fields",
+          "base_seq"
+        ],
+        "title": "NewItemIn",
+        "type": "object"
+      },
+      "PassageOut": {
+        "description": "One block of the parent's latest ratified revision, which a `block` field can cite.",
+        "properties": {
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id",
+          "section",
+          "text"
+        ],
+        "title": "PassageOut",
+        "type": "object"
+      },
       "Ratified": {
         "properties": {
           "ratification_id": {
@@ -722,6 +869,13 @@
       },
       "SectionOut": {
         "properties": {
+          "block_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Block Fields",
+            "type": "array"
+          },
           "blocks": {
             "items": {
               "$ref": "#/components/schemas/BlockOut"
@@ -729,9 +883,20 @@
             "title": "Blocks",
             "type": "array"
           },
+          "has_details": {
+            "title": "Has Details",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "item_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Item Fields",
+            "type": "array"
           },
           "list_fields": {
             "items": {
@@ -744,6 +909,17 @@
             "title": "Part",
             "type": "string"
           },
+          "shape_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shape Fields",
+            "type": "array"
+          },
+          "system_filled": {
+            "title": "System Filled",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -754,7 +930,12 @@
           "title",
           "part",
           "blocks",
-          "list_fields"
+          "list_fields",
+          "shape_fields",
+          "item_fields",
+          "block_fields",
+          "system_filled",
+          "has_details"
         ],
         "title": "SectionOut",
         "type": "object"
@@ -1184,6 +1365,155 @@
         "summary": "Start the first draft again"
       }
     },
+    "/documents/{document_id}/extract": {
+      "post": {
+        "operationId": "extract_documents__document_id__extract_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start the extraction of the PRD's FRD"
+      }
+    },
+    "/documents/{document_id}/features/{feature_id}/details": {
+      "post": {
+        "operationId": "draft_details_documents__document_id__features__feature_id__details_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feature_id",
+            "required": true,
+            "schema": {
+              "title": "Feature Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a run that drafts one feature's details"
+      }
+    },
     "/documents/{document_id}/ratify": {
       "post": {
         "operationId": "ratify_documents__document_id__ratify_post",
@@ -1412,6 +1742,95 @@
           }
         },
         "summary": "Start a revise run with the operator's note"
+      }
+    },
+    "/documents/{document_id}/sections/{section_id}/items": {
+      "post": {
+        "operationId": "add_item_documents__document_id__sections__section_id__items_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "section_id",
+            "required": true,
+            "schema": {
+              "title": "Section Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewItemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Add one item by hand as the next revision"
       }
     },
     "/documents/{document_id}/suggestion/accept": {

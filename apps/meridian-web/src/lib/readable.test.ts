@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { readable } from "./readable";
+import { cited, readable } from "./readable";
 
 describe("readable", () => {
   it("drops the block-id markers and keeps the text", () => {
     const md = "<!-- mdid:h1 -->\n# Title\n\n<!-- mdid:b2 -->\nSome text.\n";
     expect(readable(md)).toBe("# Title\n\nSome text.\n");
+  });
+  const passages = [
+    {
+      block_id: "b1",
+      section: "Goals",
+      text: "GOAL-1 — outcome:\nNo lost orders",
+    },
+  ];
+  it("cited shows a passage by its section and the start of its text", () => {
+    expect(cited("b1", passages)).toBe(
+      "Goals: GOAL-1 — outcome: No lost orders",
+    );
+    expect(cited("b1", passages, 10)).toBe("Goals: GOAL-1 — o…");
+  });
+  it("cited falls back to the id", () => {
+    expect(cited("b9", passages)).toBe("b9");
   });
 });

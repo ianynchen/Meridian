@@ -1,16 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { fieldsToText, textToFields } from "@/lib/edits";
+import { fieldsToText, idsOf, textToFields, toggled } from "@/lib/edits";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
-import { readable } from "@/lib/readable";
+import { cited, readable } from "@/lib/readable";
 import { runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
+type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
+type Passage = components["schemas"]["PassageOut"];
 type Api = ReturnType<typeof createApi>;
 type Act = (
   call: () => Promise<{ error?: unknown }>,
@@ -22,12 +25,27 @@ const EDIT_FIRST = "Save or cancel your edit first.";
 const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
 const WIDE = { width: "100%", boxSizing: "border-box" } as const;
 
-// An item block reads `label — field: value; …`; lists show comma-separated.
-function blockText(b: Block): string {
+// An item block reads `label — field: value; …`; lists show comma-separated, a shape
+// as `behavioural — given: …; when: …; then: …`; a cited parent passage as
+// `<section>: <start of its text>`.
+function blockText(b: Block, sec: Section, passages: Passage[]): string {
   if (!b.fields) return readable(b.markdown ?? "");
-  const text = fieldsToText(b.fields);
+  const shapeFields = sec.shape_fields;
+  const shown = Object.fromEntries(
+    Object.entries(b.fields).map(([k, v]) => [
+      k,
+      sec.block_fields.includes(k) && v != null
+        ? [v].flat().map((x) => cited(String(x), passages, 60))
+        : v,
+    ]),
+  );
+  const text = fieldsToText(shown, shapeFields);
   return `${b.label} — ${Object.entries(text)
-    .map(([k, v]) => `${k}: ${v}`)
+    .map(([k, v]) =>
+      shapeFields.includes(k)
+        ? `${k}: ${v.replace(/^shape: (.*)\n?/, "$1 — ").replace(/\n/g, "; ")}`
+        : `${k}: ${v}`,
+    )
     .join("; ")}`;
 }
 
@@ -259,19 +277,29 @@ export default function DocumentPage() {
     else groups.push([section, [item]]);
   }
 
-  function startEdit(b: Block) {
+  function startEdit(b: Block, shapeFields: string[]) {
     setEditing(b.block_id);
     setDraftText(b.markdown ? readable(b.markdown) : "");
-    setDraftFields(b.fields ? fieldsToText(b.fields) : {});
+    setDraftFields(b.fields ? fieldsToText(b.fields, shapeFields) : {});
   }
-  function saveEdit(b: Block, listFields: string[]) {
-    const body =
-      b.fields === null
-        ? { markdown: draftText, base_seq: seq ?? 0 }
-        : {
-            fields: textToFields(draftFields, listFields),
-            base_seq: seq ?? 0,
-          };
+  function saveEdit(b: Block, listFields: string[], shapeFields: string[]) {
+    let body: {
+      markdown?: string;
+      fields?: ReturnType<typeof textToFields>;
+      base_seq: number;
+    };
+    try {
+      body =
+        b.fields === null
+          ? { markdown: draftText, base_seq: seq ?? 0 }
+          : {
+              fields: textToFields(draftFields, listFields, shapeFields),
+              base_seq: seq ?? 0,
+            };
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
     void act(
       () =>
         api.PUT("/documents/{document_id}/blocks/{block_id}", {
@@ -281,12 +309,131 @@ export default function DocumentPage() {
       () => setEditing(null),
     );
   }
+  function fieldBoxes(sec: Section) {
+    const passages = detail?.parent_passages ?? [];
+    return Object.keys(draftFields).map((k) =>
+      sec.block_fields.includes(k) ? (
+        <fieldset key={k}>
+          <legend>{k}</legend>
+          {passages.map((p) => (
+            <label key={p.block_id} style={{ display: "block" }}>
+              <input
+                type="checkbox"
+                checked={idsOf(draftFields[k]).includes(p.block_id)}
+                onChange={(e) =>
+                  setDraftFields({
+                    ...draftFields,
+                    [k]: toggled(
+                      draftFields[k],
+                      p.block_id,
+                      e.target.checked,
+                      sec.list_fields.includes(k),
+                    ),
+                  })
+                }
+              />{" "}
+              {cited(p.block_id, passages)}
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p key={k}>
+          {sec.shape_fields.includes(k) ? (
+            <label>
+              {k}
+              <br />
+              <textarea
+                value={draftFields[k]}
+                onChange={(e) =>
+                  setDraftFields({
+                    ...draftFields,
+                    [k]: e.target.value,
+                  })
+                }
+                rows={4}
+                style={WIDE}
+              />
+            </label>
+          ) : (
+            <label>
+              {k}
+              <br />
+              <input
+                value={draftFields[k]}
+                onChange={(e) =>
+                  setDraftFields({
+                    ...draftFields,
+                    [k]: e.target.value,
+                  })
+                }
+              />
+            </label>
+          )}
+        </p>
+      ),
+    );
+  }
+  function startAdd(sec: Section) {
+    setEditing(`add:${sec.id}`);
+    setDraftFields(
+      Object.fromEntries(
+        sec.item_fields.map((k) => [
+          k,
+          sec.shape_fields.includes(k) ? "shape: behavioural" : "",
+        ]),
+      ),
+    );
+  }
+  function saveAdd(sec: Section) {
+    let fields: ReturnType<typeof textToFields>;
+    try {
+      fields = textToFields(draftFields, sec.list_fields, sec.shape_fields);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    void act(
+      () =>
+        api.POST("/documents/{document_id}/sections/{section_id}/items", {
+          params: { path: { document_id: id, section_id: sec.id } },
+          body: { fields, base_seq: seq ?? 0 },
+        }),
+      () => setEditing(null),
+    );
+  }
   const canDraft = !running && !detail.revision && !detail.suggestion;
 
   return (
     <main>
+      <p>{detail.document.type_title}</p>
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
+      {detail.parent_id && (
+        <p>
+          <Link href={`/documents/${detail.parent_id}`}>Parent PRD</Link>
+        </p>
+      )}
+      {detail.child_id && (
+        <p>
+          <Link href={`/documents/${detail.child_id}`}>Open the FRD</Link>
+        </p>
+      )}
+      {detail.can_extract && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/extract", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Extract features
+        </button>
+      )}
       {status && <p data-testid="run-status">{status}</p>}
       {running && <p>Actions are off while the agent is working.</p>}
       {error && (
@@ -319,28 +466,14 @@ export default function DocumentPage() {
                           />
                         </label>
                       ) : (
-                        Object.keys(draftFields).map((k) => (
-                          <p key={k}>
-                            <label>
-                              {k}
-                              <br />
-                              <input
-                                value={draftFields[k]}
-                                onChange={(e) =>
-                                  setDraftFields({
-                                    ...draftFields,
-                                    [k]: e.target.value,
-                                  })
-                                }
-                              />
-                            </label>
-                          </p>
-                        ))
+                        fieldBoxes(sec)
                       )}
                       <button
                         type="button"
                         disabled={running || busy}
-                        onClick={() => saveEdit(b, sec.list_fields)}
+                        onClick={() =>
+                          saveEdit(b, sec.list_fields, sec.shape_fields)
+                        }
                       >
                         Save
                       </button>
@@ -350,21 +483,88 @@ export default function DocumentPage() {
                     </div>
                   ) : (
                     <>
-                      <pre style={PRE}>{blockText(b)}</pre>
+                      <pre style={PRE}>
+                        {blockText(b, sec, detail.parent_passages)}
+                      </pre>
                       <button
                         type="button"
                         disabled={running || busy || editOpen}
                         title={blockedWhy}
-                        onClick={() => startEdit(b)}
+                        onClick={() => startEdit(b, sec.shape_fields)}
                       >
                         Edit
                       </button>
+                      {sec.has_details && (
+                        <button
+                          type="button"
+                          disabled={blocked}
+                          title={blockedWhy}
+                          onClick={() =>
+                            void act(() =>
+                              api.POST(
+                                "/documents/{document_id}/features/{feature_id}/details",
+                                {
+                                  params: {
+                                    path: {
+                                      document_id: id,
+                                      feature_id: b.label,
+                                    },
+                                  },
+                                },
+                              ),
+                            )
+                          }
+                        >
+                          Draft details
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
               ))}
+              {sec.part === "structured" &&
+                !sec.system_filled &&
+                (editing === `add:${sec.id}` ? (
+                  <div>
+                    {fieldBoxes(sec)}
+                    <button
+                      type="button"
+                      disabled={running || busy}
+                      onClick={() => saveAdd(sec)}
+                    >
+                      Save
+                    </button>
+                    <button type="button" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={blocked}
+                    title={blockedWhy}
+                    onClick={() => startAdd(sec)}
+                  >
+                    Add
+                  </button>
+                ))}
             </section>
           ))}
+          {detail.coverage.length > 0 && (
+            <section>
+              <h3>Goal coverage</h3>
+              <ul>
+                {detail.coverage.map((c) => (
+                  <li key={c.target_id}>
+                    {c.target_id} — {c.target_text}:{" "}
+                    {c.claimed_by.length > 0
+                      ? c.claimed_by.join(", ")
+                      : "no feature claims it (gap)"}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <p>
             <label>
               Note for the agent

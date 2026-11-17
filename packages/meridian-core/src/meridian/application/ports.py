@@ -96,6 +96,10 @@ class RunInProgress(ValueError):
     other write on the document until that run succeeds or fails (journey §2, the lock)."""
 
 
+class ChildExists(ValueError):
+    """The PRD already has an FRD (DEC-0021: one FRD for each PRD)."""
+
+
 @dataclass(frozen=True)
 class NewDocument:
     id: UUID
@@ -105,7 +109,6 @@ class NewDocument:
     title: str
     created_by: str
     parent_id: UUID | None = None
-    feature_node_id: UUID | None = None
     brief_problem: str | None = None
     brief_proposal: str | None = None
 
@@ -119,7 +122,6 @@ class DocumentRow:
     stream: str
     parent_id: UUID | None
     prefix: str
-    feature_node_id: UUID | None
     title: str
     brief_problem: str | None
     brief_proposal: str | None
@@ -396,6 +398,30 @@ class DocumentStore(Protocol):
 
     async def list_documents(self) -> list[DocumentRow]:
         """Every document, newest first."""
+        ...
+
+    async def child_of(self, parent_id: UUID) -> DocumentRow | None:
+        """The FRD of a PRD, or None (there is at most one: DEC-0021)."""
+        ...
+
+    async def insert_extraction(
+        self,
+        document: NewDocument,
+        revision: NewRevision,
+        suggestions: Sequence[NewSuggestion],
+        threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> DocumentRow:
+        """An extract run's result, in one transaction under the parent's document lock and
+        run lock (`run_id` passes it): insert the child `document`, its first `revision`
+        (with the save's review request), `suggestions` on that revision, `threads` (each
+        with its first message), and mark the run `succeeded` with `attempts` and `usage`.
+        Raises `DocumentNotFound` for an unknown parent, `RunInProgress` while another run
+        works on the parent, `ChildExists` when the parent has an FRD, and `ValueError`
+        when `run_id` is not running on the parent. Nothing is written on an error."""
         ...
 
     async def insert_proposal(

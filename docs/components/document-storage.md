@@ -134,10 +134,10 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   authoritative rule is `create_document` reading the declaration's
   `created_from`, so a new brief-created type is a declaration change, not a
   DDL change; `create_document` is PRD-only until piece 6) and
-  `created_by text NOT NULL`. `feature_node` is created now,
-  empty until piece 6, so the FK exists from the start. (DEC-0021,
-  2026-11-16: features are items in the PRD's one FRD; migration 0003
-  removes `feature_node` and `feature_node_id`.) *(Brief nullability
+  `created_by text NOT NULL`. `feature_node` was created in
+  migration 0001, empty until piece 6; migration 0005 removed it. (DEC-0021,
+  2026-11-16: features are items in the PRD's one FRD. The removal of `feature_node`
+  and `feature_node_id` was planned in migration 0003 and done in migration 0005, slice 3.) *(Brief nullability
   is my call.)*
 - `revision`: `id, document_id, seq (UNIQUE per document), content jsonb,
   content_hash (over the canonical normalized content — FR-1.8 as restated),

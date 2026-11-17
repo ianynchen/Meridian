@@ -1,13 +1,23 @@
 // Item fields <-> one text box per field. The section's `list_fields` are the lists:
-// comma-separated text; everything else is one text value.
+// comma-separated text; a shape field is lines, `shape: <name>` first, then `name: value`
+// per sub-field; everything else is one text value.
 export function fieldsToText(
   fields: Record<string, unknown>,
+  shapeFields: string[] = [],
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(fields).map(([k, v]) => [
-      k,
-      Array.isArray(v) ? v.join(", ") : String(v ?? ""),
-    ]),
+    Object.entries(fields).map(([k, v]) => {
+      if (shapeFields.includes(k) && v !== null && typeof v === "object") {
+        const { shape, ...rest } = v as Record<string, unknown>;
+        return [
+          k,
+          [["shape", shape], ...Object.entries(rest)]
+            .map(([n, x]) => `${n}: ${String(x ?? "")}`)
+            .join("\n"),
+        ];
+      }
+      return [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")];
+    }),
   );
 }
 
@@ -16,10 +26,26 @@ export function fieldsToText(
 export function textToFields(
   text: Record<string, string>,
   listFields: string[],
-): Record<string, string | string[] | null> {
+  shapeFields: string[] = [],
+): Record<string, string | string[] | Record<string, string> | null> {
   return Object.fromEntries(
     Object.entries(text).map(([k, v]) => {
       if (v.trim() === "") return [k, null];
+      if (shapeFields.includes(k))
+        return [
+          k,
+          Object.fromEntries(
+            v
+              .split("\n")
+              .filter((l) => l.trim() !== "")
+              .map((l) => {
+                const at = l.indexOf(": ");
+                if (at < 0)
+                  throw new Error(`${k}: the line "${l}" needs "name: value".`);
+                return [l.slice(0, at).trim(), l.slice(at + 2).trim()];
+              }),
+          ),
+        ];
       return [
         k,
         listFields.includes(k)
@@ -31,4 +57,24 @@ export function textToFields(
       ];
     }),
   );
+}
+
+// A `block` field's text is its ids, comma-separated (as `fieldsToText` writes a list).
+export function idsOf(text: string): string[] {
+  return text
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// The field's text after its check box for `id` is ticked (`on`) or cleared; a single
+// field holds at most one id.
+export function toggled(
+  text: string,
+  id: string,
+  on: boolean,
+  many: boolean,
+): string {
+  const rest = idsOf(text).filter((x) => x !== id);
+  return (on ? (many ? [...rest, id] : [id]) : rest).join(", ");
 }

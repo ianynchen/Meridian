@@ -19,6 +19,7 @@ from meridian.adapters.api.schemas import (
     AcceptIn,
     BlockEditIn,
     BlockOut,
+    CoverageOut,
     Created,
     DocumentDetail,
     DocumentOut,
@@ -27,6 +28,8 @@ from meridian.adapters.api.schemas import (
     GateOut,
     ItemOut,
     NewDocumentIn,
+    NewItemIn,
+    PassageOut,
     Ratified,
     RatifyIn,
     ReasonIn,
@@ -46,6 +49,7 @@ from meridian.application.authoring import (
     BlockEdit,
     ChecksFailed,
     RatificationRefused,
+    parent_covers,
     render_markdown,
 )
 from meridian.application.ports import (
@@ -90,14 +94,16 @@ def _run_out(run: RunRow) -> RunOut:
     )
 
 
-def _document_out(doc: DocumentRow) -> DocumentOut:
+def _document_out(declaration: Declaration, doc: DocumentRow) -> DocumentOut:
     return DocumentOut(
         id=doc.id,
         doc_type=doc.doc_type,
+        type_title=declaration.document_type(doc.doc_type).title,
         prefix=doc.prefix,
         title=doc.title,
         brief_problem=doc.brief_problem,
         brief_proposal=doc.brief_proposal,
+        parent_id=doc.parent_id,
         created_at=doc.created_at,
         updated_at=doc.updated_at,
     )
@@ -110,7 +116,9 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
     """The latest revision as sections of blocks, for the page's block editor."""
     stored = StoredContent.model_validate(content)
     out = []
-    for section in declaration.document_type(stored.document_type).sections:
+    doc_type = declaration.document_type(stored.document_type)
+    featured = {s.id for s, _ in parent_covers(doc_type)}
+    for section in doc_type.sections:
         if section.part == "narrative":
             blocks = [
                 BlockOut(block_id=str(b.block_id), markdown=b.markdown, fields=None, label="")
@@ -133,6 +141,15 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 part=section.part,
                 blocks=blocks,
                 list_fields=[f.name for f in section.item.fields if f.many] if section.item else [],
+                shape_fields=[f.name for f in section.item.fields if f.type == "shape"]
+                if section.item
+                else [],
+                item_fields=[f.name for f in section.item.fields] if section.item else [],
+                block_fields=[f.name for f in section.item.fields if f.type == "block"]
+                if section.item
+                else [],
+                system_filled=section.populated_by == "system",
+                has_details=section.id in featured,
             )
         )
     return out
@@ -151,15 +168,38 @@ def _block_sections(declaration: Declaration, content: object) -> dict[str, tupl
     return out
 
 
+def _shown(value: object) -> str:
+    """A field value as text: a shape as `shape — k: v; …` (the core `_value` is private and
+    writes `shape: k=v`), a list joined with ", "."""
+    if isinstance(value, Mapping):
+        rest = "; ".join(f"{k}: {v}" for k, v in value.items() if k != "shape")
+        return f"{value['shape']} — {rest}" if "shape" in value else rest
+    if isinstance(value, list):
+        return ", ".join(map(str, value))
+    return "" if value is None else str(value)
+
+
 def _item_text(fields: Mapping[str, object]) -> str:
     """`label — field: value; …`, lists joined with ", " (the page's `blockText` style)."""
     shown = {k: v for k, v in fields.items() if k not in _META and k != "label"}
-    text = "; ".join(
-        f"{k}: {', '.join(map(str, v)) if isinstance(v, list) else ('' if v is None else v)}"
-        for k, v in shown.items()
-    )
+    text = "; ".join(f"{k}: {_shown(v)}" for k, v in shown.items())
     label = fields.get("label") or fields.get("id")
     return f"{label} — {text}" if label else text
+
+
+def _passages(declaration: Declaration, parent: StoredContent | None) -> list[PassageOut]:
+    """Every narrative block and structured item of `parent`, in document order, as text a
+    `block` field's picker shows: the markdown as authored, an item as `_item_text`."""
+    if parent is None:
+        return []
+    out = []
+    for section in declaration.document_type(parent.document_type).sections:
+        texts: list[tuple[object, str]] = [
+            (b.block_id, b.markdown) for b in parent.narrative.get(section.id, ())
+        ]
+        texts += [(i["block_id"], _item_text(i)) for i in parent.structured.get(section.id, ())]
+        out += [PassageOut(block_id=str(b), section=section.title, text=t) for b, t in texts]
+    return out
 
 
 def _changes_markdown(
@@ -271,6 +311,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     id=doc.id,
                     doc_type=doc.doc_type,
                     title=doc.title,
+                    parent_id=doc.parent_id,
                     state=doc.state,
                     running_run=None if running is None else _run_out(running),
                 )
@@ -310,8 +351,16 @@ def documents_router(deps: AppDeps) -> APIRouter:
         rev, live = view.latest_revision, view.live_proposal
         where = {} if rev is None else _block_sections(deps.declaration, rev.content)
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
+        child = await service.child_of(document_id)
+        try:
+            # Refuses a type without a child type, and a latest revision not ratified.
+            await service.extract_base(document_id)
+            ratified = True
+        except ValueError:
+            ratified = False
+        can_extract = ratified and child is None and not (runs and runs[0].state == "running")
         return DocumentDetail(
-            document=_document_out(doc),
+            document=_document_out(deps.declaration, doc),
             state=doc.state,
             revision=None
             if rev is None
@@ -362,6 +411,18 @@ def documents_router(deps: AppDeps) -> APIRouter:
             ],
             gate=GateOut(can_ratify=gate.can_ratify, reasons=list(gate.reasons)),
             run=_run_out(runs[0]) if runs else None,
+            parent_id=doc.parent_id,
+            child_id=None if child is None else child.id,
+            can_extract=can_extract,
+            coverage=[
+                CoverageOut(
+                    target_id=c.target_id,
+                    target_text=_item_text(c.target_fields),
+                    claimed_by=list(c.claimed_by),
+                )
+                for c in await service.coverage(document_id)
+            ],
+            parent_passages=_passages(deps.declaration, await service.parent_content(document_id)),
         )
 
     @router.post(
@@ -413,6 +474,37 @@ def documents_router(deps: AppDeps) -> APIRouter:
             proposal_id=None,
             edits=[BlockEdit(block_id=block_id, markdown=body.markdown, fields=body.fields)],
             actor=deps.operator,
+        )
+        return Accepted(revision_seq=revision.seq)
+
+    @router.post(
+        "/documents/{document_id}/extract",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start the extraction of the PRD's FRD",
+    )
+    async def extract(document_id: UUID) -> Started:
+        return Started(run=_run_out(await deps.runner.start_extract(document_id, deps.operator)))
+
+    @router.post(
+        "/documents/{document_id}/features/{feature_id}/details",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a run that drafts one feature's details",
+    )
+    async def draft_details(document_id: UUID, feature_id: str) -> Started:
+        return Started(run=_run_out(await deps.runner.start_details(document_id, feature_id)))
+
+    @router.post(
+        "/documents/{document_id}/sections/{section_id}/items",
+        status_code=201,
+        responses=_SAVE_ERRORS,
+        summary="Add one item by hand as the next revision",
+    )
+    async def add_item(document_id: UUID, section_id: str, body: NewItemIn) -> Accepted:
+        await refuse_while_running(document_id)
+        revision = await service.add_item(
+            document_id, section_id, body.fields, base_seq=body.base_seq, actor=deps.operator
         )
         return Accepted(revision_seq=revision.seq)
 

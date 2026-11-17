@@ -86,6 +86,10 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
         description = "a #mention"
     elif field.type == "shape":
         description = "one of the criterion shapes"
+    elif field.type == "block":
+        description = (
+            "the block id of a passage in the parent (the id in its <!-- mdid:… --> marker)"
+        )
     else:
         assert field.to is not None  # refs carry a target (model rule)
         if "." in field.to:

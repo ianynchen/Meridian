@@ -6,9 +6,11 @@ from meridian.application.authoring.service import (
     AuthoringService,
     BlockEdit,
     ChecksFailed,
+    Coverage,
     DocumentView,
     RatificationRefused,
     SuggestionView,
+    parent_covers,
 )
 from meridian.application.ports import ProposalPending
 
@@ -16,9 +18,11 @@ __all__ = [
     "AuthoringService",
     "BlockEdit",
     "ChecksFailed",
+    "Coverage",
     "DocumentView",
     "ProposalPending",
     "RatificationRefused",
     "SuggestionView",
+    "parent_covers",
     "render_markdown",
 ]

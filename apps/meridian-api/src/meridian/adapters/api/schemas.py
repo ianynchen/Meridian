@@ -25,6 +25,7 @@ class DocumentSummary(BaseModel):
     id: UUID
     doc_type: str
     title: str
+    parent_id: UUID | None
     state: str
     running_run: RunOut | None
 
@@ -32,10 +33,12 @@ class DocumentSummary(BaseModel):
 class DocumentOut(BaseModel):
     id: UUID
     doc_type: str
+    type_title: str  # the document type's title in the declaration
     prefix: str
     title: str
     brief_problem: str | None
     brief_proposal: str | None
+    parent_id: UUID | None
     created_at: datetime
     updated_at: datetime
 
@@ -79,6 +82,11 @@ class SectionOut(BaseModel):
     part: str
     blocks: list[BlockOut]
     list_fields: list[str]  # the names of the item's list (`many`) fields; [] for narrative
+    shape_fields: list[str]  # the names of the item's `shape` fields (acceptance criteria)
+    item_fields: list[str]  # the declared field names of the item, in order; [] for narrative
+    block_fields: list[str]  # the names of the item's `block` fields (parent passage ids)
+    system_filled: bool  # Meridian fills this section; the page offers no Add
+    has_details: bool  # the features section: the page offers Draft details on its items
 
 
 class SuggestionViewOut(BaseModel):
@@ -93,6 +101,20 @@ class GateOut(BaseModel):
     reasons: list[str]
 
 
+class CoverageOut(BaseModel):
+    target_id: str
+    target_text: str
+    claimed_by: list[str]
+
+
+class PassageOut(BaseModel):
+    """One block of the parent's latest ratified revision, which a `block` field can cite."""
+
+    block_id: str
+    section: str
+    text: str
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
@@ -103,6 +125,16 @@ class DocumentDetail(BaseModel):
     items: list[ItemOut]
     gate: GateOut
     run: RunOut | None
+    parent_id: UUID | None
+    child_id: UUID | None
+    can_extract: bool
+    coverage: list[CoverageOut]
+    parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
+
+
+class NewItemIn(BaseModel):
+    fields: dict[str, Any]
+    base_seq: int
 
 
 class NewDocumentIn(BaseModel):

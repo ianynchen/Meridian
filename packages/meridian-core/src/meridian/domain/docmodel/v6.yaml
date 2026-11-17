@@ -1,0 +1,246 @@
+version: 6
+
+normalization:
+  strip: [emphasis, strong]
+
+criterion_shapes:
+  behavioural: [given, when, then]
+  threshold: [metric, operator, value, conditions]
+  invariant: [always]
+
+item_kinds:
+  recommendation: "The agent proposed this content; the operator's input did not state it."
+  question: "The agent could not know this and wrote an entry in Open Questions."
+  assumption: "The agent took this to be true and wrote an entry in Constraints & Assumptions."
+  confirmation: "An assumption the agent is less sure of; it asks the operator to confirm it."
+  finding: "A problem in text that exists: ambiguous, conflicting or missing (FR-2.2)."
+
+classed_kind: finding
+finding_classes: [ambiguous, conflict, missing]
+
+ratings:
+  blocking: {ratification: refuse, meaning: "A wrong answer changes the product's shape. Ratification is refused while the item is open."}
+  major: {ratification: refuse, meaning: "It matters. Ratification is refused while the item is open."}
+  advisory: {ratification: none, meaning: "Worth knowing. No effect on ratification."}
+
+forced_ratings:
+  - {kind: question, document_type: prd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+  - {kind: question, document_type: frd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+
+document_types:
+  prd:
+    title: Product Requirements Document
+    parent: null
+    created_from: brief
+    lane:
+      belongs:
+        - "the problem and who has it"
+        - "the outcomes wanted and how success is measured"
+        - "the limits: non-goals, constraints, product-wide quality targets"
+      does_not_belong:
+        - {what: "individual requirements and acceptance criteria", goes_to: frd}
+        - {what: "how the product is built: components, technology, data design", goes_to: tdd}
+    sections:
+      - {id: business-problem, title: Business Problem, part: narrative, role: context, required: true,
+         guidance: "Why this product exists, and what it costs not to build it."}
+      - {id: current-state, title: Current State, part: narrative, role: context, required: false,
+         guidance: "What exists today, cited from known facts about the current system. Leave empty when nothing is known."}
+      - {id: product-description, title: Product Description, part: narrative, role: context, required: true,
+         guidance: "What the thing is and how someone encounters it. Three to five sentences."}
+      - id: personas
+        title: Personas
+        part: structured
+        role: material
+        required: true
+        guidance: "The named roles that use the product. Few."
+        holds: list
+        item:
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: description, type: text, required: true}
+      - id: goals
+        title: Goals & Success Metrics
+        part: structured
+        role: material
+        required: true
+        guidance: "Outcomes, not features. Each goal carries a measurable condition that shows it was met."
+        holds: list
+        item:
+          id_pattern: "GOAL-{prefix}-NNN"
+          fields:
+            - {name: outcome, type: text, required: true}
+            - {name: success_metric, type: text, required: true}
+      - id: non-goals
+        title: Non-Goals
+        part: structured
+        role: material
+        required: false
+        guidance: "What the product will not do. NEVER means it is ruled out; NOT-YET means leave room for it. One line of why."
+        holds: list
+        item:
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: tag, type: tag, values: [NEVER, NOT-YET], required: true}
+            - {name: why, type: text, required: true}
+      - id: nfrs
+        title: Product-wide NFRs
+        part: structured
+        role: input
+        required: false
+        guidance: "Quality targets that hold for the whole product. Each states a measurable target."
+        holds: list
+        item:
+          id_pattern: "NFR-{prefix}-NNN"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: target, type: text, required: true}
+      - id: constraints-assumptions
+        title: Constraints & Assumptions
+        part: structured
+        role: material
+        required: false
+        guidance: "A constraint is a fact imposed on the product. An assumption is something taken to be true that would invalidate features if false."
+        holds: list
+        item:
+          fields:
+            - {name: kind, type: tag, values: [constraint, assumption], required: true}
+            - {name: statement, type: text, required: true}
+      - id: grouping-sequencing
+        title: Grouping & Sequencing
+        part: structured
+        role: material
+        required: false
+        guidance: "Which goals must ship together, and which are meaningless before others. Each entry names one subject goal, the relation, and the goals it relates to."
+        holds: list
+        item:
+          fields:
+            - {name: goal, type: ref, to: goals, required: true}
+            - {name: relation, type: tag, values: [ships-with, requires], required: true}
+            - {name: related_goals, type: ref, to: goals, required: true, many: true}
+            - {name: why, type: text, required: true}
+      - id: terminology
+        title: Terminology
+        part: structured
+        role: material
+        required: false
+        guidance: "One name per concept, and the near-synonyms that are deliberately not the same thing."
+        holds: table
+        item:
+          fields:
+            - {name: term, type: text, required: true}
+            - {name: definition, type: text, required: true}
+            - {name: not_the_same_as, type: text, required: false, many: true}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known. ARCH-DETERMINING: a product question whose answer shapes the architecture. DEFERRABLE: can be answered later."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+
+  frd:
+    title: Feature Requirements Document
+    parent: prd
+    created_from: extraction
+    lane:
+      belongs:
+        - "the features of one product, each with its behaviours"
+        - "how each behaviour is verified"
+      does_not_belong:
+        - {what: "product-wide context, goals and vocabulary", goes_to: prd}
+        - {what: "how the features are built: components, technology, data design", goes_to: tdd}
+    sections:
+      - id: features
+        title: Features
+        part: structured
+        required: true
+        guidance: "One capability each, with its own acceptance criteria. Split when each part delivers value on its own or different roles own the work; merge when the requirements break without each other, complete one task together, or fit in one sentence."
+        holds: list
+        item:
+          id_pattern: "FEAT-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: summary, type: text, required: true}
+            - {name: goals, type: ref, to: prd.goals, many: true, required: true, covers: true}
+            - {name: derived_from, type: block, to: prd, many: true, required: true}
+      - id: parent-prd-link
+        title: Parent PRD link
+        part: structured
+        required: true
+        populated_by: system
+        guidance: "The PRD this FRD was extracted from. Filled in by Meridian."
+        holds: record
+        item:
+          fields:
+            - {name: prd, type: text, required: true}
+      - {id: user-stories, title: User Stories, part: narrative, required: false,
+         guidance: "Few. Each names a role, an outcome, and the reason."}
+      - id: functional-requirements
+        title: Functional Requirements
+        part: structured
+        required: true
+        guidance: "One behaviour each."
+        holds: list
+        item:
+          id_pattern: "REQ-{prefix}-NNN"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: true, covers: true}
+      - id: acceptance-criteria
+        title: Acceptance Criteria
+        part: structured
+        required: true
+        guidance: "Each belongs to one requirement, shares its number, and has one shape: behavioural, threshold or invariant."
+        holds: list
+        item:
+          id_pattern: "AC-{prefix}-NNN.N"
+          fields:
+            - {name: requirement, type: ref, to: functional-requirements, required: true, covers: true, stem: true}
+            - {name: criterion, type: shape, required: true}
+      - id: feature-nfrs
+        title: Feature-specific NFRs
+        part: structured
+        required: false
+        guidance: "Only targets specific to one feature, or tightenings of a PRD NFR, which is named by id and not restated."
+        holds: list
+        item:
+          id_pattern: "NFR-{prefix}-NNN.N"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: target, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: true}
+            - {name: tightens, type: ref, to: prd.nfrs, required: false, stem: true}
+      - id: dependencies
+        title: Dependencies & Affected Components
+        part: structured
+        required: false
+        guidance: "The components this feature depends on or changes, each as a #mention."
+        holds: list
+        item:
+          fields:
+            - {name: mention, type: mention, required: true}
+      - id: out-of-scope
+        title: Out of Scope
+        part: structured
+        required: false
+        guidance: "What these features deliberately leave out, and where it goes instead."
+        holds: list
+        item:
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: false}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known, classed as in the PRD."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}

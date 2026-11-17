@@ -1,10 +1,13 @@
 """The prompts load from their Markdown files and fill their placeholders verbatim."""
 
 from meridian.application.assistants.prompts import (
+    EXTRACT_SYSTEM,
     PRD_DRAFT_SYSTEM,
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
     answer_note,
+    details_note,
+    extract_prompt,
     prd_draft_prompt,
     review_prompt,
     revise_prompt,
@@ -30,7 +33,7 @@ def test_brief_text_with_dollars_and_braces_reaches_the_prompt_verbatim() -> Non
 
 
 def test_the_revise_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> None:
-    prompt = revise_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", "[]", "Say $note ${y}")
+    prompt = revise_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", "[]", "Say $note ${y}", None)
     assert "<!-- mdid:b1 -->\nCost $5 {x}" in prompt
     assert prompt.endswith("Say $note ${y}")
     assert "an empty list `[]` means there are none" in prompt
@@ -39,7 +42,7 @@ def test_the_revise_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> 
 
 
 def test_the_review_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> None:
-    prompt = review_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", '[{"reason": "save"}]')
+    prompt = review_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", '[{"reason": "save"}]', None)
     assert "<!-- mdid:b1 -->\nCost $5 {x}" in prompt
     assert prompt.endswith('[{"reason": "save"}]')
     for field in ("`reopened_at`", "`reopened_reason`", "`block_changed`", "`messages`"):
@@ -62,3 +65,43 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
 
 def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:
     assert "you do not ask the owner\nto edit it" in REVIEW_SYSTEM
+
+
+def test_the_revise_and_review_prompts_carry_the_parent_before_the_items() -> None:
+    parent = "<!-- mdid:p1 -->\nGoal $5 {g}"
+    for prompt in (
+        revise_prompt("doc", "[]", "[]", "note", parent),
+        review_prompt("doc", "[]", "[]", parent),
+    ):
+        part = prompt.split("# The parent document\n")[1].split("# The items on the document")[0]
+        assert parent in part
+    for prompt in (
+        revise_prompt("doc", "[]", "[]", "note", None),
+        review_prompt("doc", "[]", "[]", None),
+    ):
+        part = prompt.split("# The parent document\n")[1].split("# The items on the document")[0]
+        assert "This document has no parent." in part
+
+
+def test_the_extract_system_prompt_states_the_feature_rules() -> None:
+    text = " ".join(EXTRACT_SYSTEM.split())  # the file wraps its lines
+    assert "You propose features. The owner decides." in text
+    assert "its own acceptance criteria (FR-1.14a)" in text
+    assert "each feature delivers value independently, or different roles own the work" in text
+    assert (
+        "the requirements break without each other, complete one task together, or fit"
+        " naturally into one sentence"
+    ) in text
+    assert "Claim every goal of the PRD with at least one feature." in text
+    assert "give `block_id: null` and `after: null` in each insert" in text
+
+
+def test_the_extract_prompt_fills_the_prd_verbatim() -> None:
+    prompt = extract_prompt("<!-- mdid:b1 -->\nCost $5 {x} $prd")
+    assert "<!-- mdid:b1 -->\nCost $5 {x} $prd" in prompt
+
+
+def test_the_details_note_names_the_feature_verbatim() -> None:
+    note = details_note("FEAT-$X-{01}")
+    assert note.startswith("Draft the requirements, acceptance criteria and NFRs of FEAT-$X-{01}.")
+    assert "Suggest nothing for other features." in note

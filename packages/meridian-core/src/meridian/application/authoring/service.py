@@ -7,7 +7,7 @@ it stores, so a refused submission leaves nothing behind (FR-1.15).
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
@@ -16,10 +16,11 @@ from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
 from meridian.application.authoring.render import quotable_texts, render_markdown
-from meridian.application.docmodel import check_document, load_declaration
+from meridian.application.docmodel import check_against_parent, check_document, load_declaration
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
 from meridian.application.identity import agent, engine
 from meridian.application.ports import (
+    ChildExists,
     DocumentNotFound,
     DocumentRow,
     DocumentStore,
@@ -69,17 +70,34 @@ from meridian.domain.authoring import (
     content_hash,
     diff,
     is_out_of_date,
+    mint_block_id,
     normalize_markdown,
     read_hashes,
     renormalized,
     successors,
     to_change_ops,
 )
-from meridian.domain.docmodel import Declaration, Normalization, ReviewItem, is_prefix
+from meridian.domain.docmodel import (
+    Declaration,
+    DocumentContent,
+    DocumentType,
+    Field,
+    Normalization,
+    ReviewItem,
+    Section,
+    is_prefix,
+)
 from meridian.domain.docmodel.content import DocFinding
 
-# The PRD is the only brief-created type until piece 6; it opens the requirements stream.
-_STREAMS = {"prd": "requirements"}
+# The PRD is the only brief-created type until piece 6; it opens the requirements stream,
+# and its FRD joins it.
+_STREAMS = {"prd": "requirements", "frd": "requirements"}
+
+# The gap report every extraction raises on the features section (FR-1.14d).
+_GAP_REPORT = (
+    "Extraction decomposed the PRD without knowledge of the current system: no architecture"
+    " model and no recorded decisions were available (FR-1.14d)."
+)
 
 # The author of the messages Meridian itself writes on a thread (a re-anchor's note).
 _ENGINE = "engine:meridian"
@@ -185,6 +203,15 @@ class SuggestionView:
 
     row: SuggestionRow
     out_of_date: bool
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """One target item of the parent (a PRD goal) and the items that claim it, by id."""
+
+    target_id: str
+    target_fields: Mapping[str, object]
+    claimed_by: tuple[str, ...]
 
 
 class BlockEdit(BaseModel):
@@ -429,7 +456,7 @@ class AuthoringService:
                 else None
             )
         findings = _door_findings(final, rules) + _save_findings(
-            check_document(self._declaration, final.as_document_content())
+            self._checks(final.as_document_content(), await self._parent(doc))
         )
         if findings:
             raise ChecksFailed(findings)
@@ -506,7 +533,8 @@ class AuthoringService:
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
-        findings = _door_findings(final, rules) + self._new_failures(final, before)
+        parent = await self._parent(doc)
+        findings = _door_findings(final, rules) + self._new_failures(final, before, parent)
         if findings:
             raise ChecksFailed(findings)
         seq = latest.seq + 1
@@ -568,10 +596,33 @@ class AuthoringService:
         if latest is None:
             raise ValueError("the document has no revision; nothing to revise")
         stored = StoredContent.model_validate(latest.content)
-        rules = self._declaration.normalization
         with _nesting_as_finding():
             before = self._current(stored, latest)
-        rows = []
+        checked = self._checked_suggestions(
+            doc.doc_type, stored, before, suggestions, author, await self._parent(doc)
+        )
+        rows = [row for row, _ in checked]
+        threads = self._item_threads(document_id, stored, review_items, author, revision=latest)
+        return await self._store.insert_suggestions(
+            document_id, latest.id, rows, threads, run_id=run_id, attempts=attempts, usage=usage
+        )
+
+    def _checked_suggestions(
+        self,
+        doc_type: str,
+        stored: StoredContent,
+        before: StoredContent,
+        suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
+        author: Actor,
+        parent: StoredContent | None,
+    ) -> list[tuple[NewSuggestion, StoredContent]]:
+        """Each suggestion checked alone against `before` (`stored` as the current rules
+        read it): its changes as ops, then the save-level failures, the parent's included,
+        that `before` does not already have. Returns each as a row (with the hashes of the
+        `stored` blocks it reads) and the content it makes. A problem names its suggestion
+        ("suggestion 2: ..."). Raises `ChecksFailed`, `UnknownBlock` and `IllegalOp`."""
+        rules = self._declaration.normalization
+        checked = []
         for ordinal, (reason, changes) in enumerate(suggestions):
             which = f"suggestion {ordinal + 1}"
             try:
@@ -579,13 +630,13 @@ class AuthoringService:
                     raise IllegalOp("it has no changes")
                 with _nesting_as_finding():
                     try:
-                        ops = to_change_ops(self._declaration, doc.doc_type, changes, before)
+                        ops = to_change_ops(self._declaration, doc_type, changes, before)
                     except LabelsInvalid as exc:
                         raise ChecksFailed(list(exc.findings)) from exc
                     final = apply_changes(
                         before, ops, author.as_str(), declaration=self._declaration
                     )
-                findings = _door_findings(final, rules) + self._new_failures(final, before)
+                findings = _door_findings(final, rules) + self._new_failures(final, before, parent)
                 if findings:
                     raise ChecksFailed(findings)
             except ChecksFailed as exc:
@@ -597,18 +648,220 @@ class AuthoringService:
                 ) from exc
             except (UnknownBlock, IllegalOp) as exc:
                 raise type(exc)(f"{which}: {exc}") from exc
-            rows.append(
-                NewSuggestion(
-                    id=uuid4(),
-                    ordinal=ordinal,
-                    reason=reason,
-                    changes=[dict(change) for change in changes],
-                    read_hashes=read_hashes(stored, changes),
-                )
+            row = NewSuggestion(
+                id=uuid4(),
+                ordinal=ordinal,
+                reason=reason,
+                changes=[dict(change) for change in changes],
+                read_hashes=read_hashes(stored, changes),
             )
-        threads = self._item_threads(document_id, stored, review_items, author, revision=latest)
-        return await self._store.insert_suggestions(
-            document_id, latest.id, rows, threads, run_id=run_id, attempts=attempts, usage=usage
+            checked.append((row, final))
+        return checked
+
+    async def submit_extraction(
+        self,
+        prd_id: UUID,
+        suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
+        review_items: Sequence[ReviewItem],
+        author: Actor,
+        *,
+        operator: Actor,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> DocumentRow:
+        """An extract run's result (journey §6; DEC-0021): the PRD's FRD, created.
+
+        The FRD's revision 1, saved by `operator` (who pressed Extract), is the skeleton
+        with only its system sections filled: the parent link names the PRD, authored by
+        Meridian. Each suggestion is checked against it as `submit_suggestions` checks one,
+        reading the PRD's latest ratified revision; together the suggestions must claim
+        every target of the parent's covered sections (every goal), else `ChecksFailed`
+        with the `ref-uncovered` findings goes back to the agent. The gap report (FR-1.14d)
+        and the agent's review items are raised on revision 1. The store writes it all
+        and ends run `run_id` in one transaction; the FRD's title and prefix are the PRD's.
+
+        Raises `ValueError` ("Extract needs the PRD's latest revision ratified"; an agent
+        `operator`), `ChildExists`, `ChecksFailed`, `UnknownBlock`, `IllegalOp` (nothing
+        stored, the run stays running), `DocumentNotFound`, `RunInProgress`."""
+        _require_human(operator, "extract")
+        prd = await self._document(prd_id)
+        latest = await self.extract_base(prd_id)
+        if await self._store.child_of(prd_id) is not None:
+            raise ChildExists(f"document {prd_id} already has an FRD")
+        child = next(t for t in self._declaration.document_types if t.parent == prd.doc_type)
+        parent = StoredContent.model_validate(latest.content)
+        meridian = engine().as_str()
+        skeleton, _ = build_first_draft(self._declaration, child.id, prd.prefix, {}, meridian)
+        # The only system section (milestone 1) is the parent link: its fields name the parent.
+        system = {
+            s.id: (
+                {"block_id": mint_block_id(), "authored_by": meridian}
+                | {f.name: str(prd_id) for f in s.item.fields},
+            )
+            for s in child.sections
+            if s.populated_by == "system" and s.item is not None
+        }
+        content = skeleton.model_copy(update={"structured": {**skeleton.structured, **system}})
+        checked = self._checked_suggestions(child.id, content, content, suggestions, author, parent)
+        # The extraction-wide check: every suggestion's items together.
+        together = content.as_document_content().model_copy(
+            update={
+                "structured": {
+                    section: tuple(i for _, f in checked for i in f.structured.get(section, ()))
+                    for section in content.section_headers
+                }
+            }
+        )
+        uncovered = [
+            f
+            for f in check_against_parent(self._declaration, together, parent)
+            if f.code == "ref-uncovered"
+        ]
+        if uncovered:
+            raise ChecksFailed(uncovered)
+        frd_id, revision_id = uuid4(), uuid4()
+        [(covering, _)] = parent_covers(child)
+        gap = NewThread(
+            id=uuid4(),
+            document_id=frd_id,
+            block_id=content.section_headers[covering.id],
+            kind="finding",
+            severity="advisory",
+            class_="missing",
+            raised_on_revision=revision_id,
+        )
+        threads = [(gap, NewThreadMessage(uuid4(), gap.id, _GAP_REPORT, meridian))] + [
+            (replace(thread, raised_on_revision=revision_id), message)
+            for thread, message in self._item_threads(frd_id, content, review_items, author)
+        ]
+        return await self._store.insert_extraction(
+            NewDocument(
+                id=frd_id,
+                doc_type=child.id,
+                stream=_STREAMS[child.id],
+                prefix=prd.prefix,
+                title=prd.title,
+                created_by=operator.as_str(),
+                parent_id=prd_id,
+            ),
+            NewRevision(
+                id=revision_id,
+                document_id=frd_id,
+                base_seq=None,
+                content=content.model_dump(mode="json"),
+                content_hash=content_hash(content, self._declaration.normalization),
+                declaration_version=self._declaration.version,
+                saved_by=operator.as_str(),
+                review_request_id=uuid4(),
+            ),
+            [row for row, _ in checked],
+            threads,
+            run_id=run_id,
+            attempts=attempts,
+            usage=usage,
+        )
+
+    async def extract_base(self, prd_id: UUID) -> RevisionRow:
+        """The PRD revision an extraction reads: its latest, which must be ratified.
+        Raises `ValueError` (no declared type has this document's type as its parent, or
+        "Extract needs the PRD's latest revision ratified") and `DocumentNotFound`."""
+        doc = await self._document(prd_id)
+        if all(t.parent != doc.doc_type for t in self._declaration.document_types):
+            raise ValueError("Only a document with a child type can be extracted")
+        latest = await self._store.latest_revision(prd_id)
+        ratified = await self._store.ratifications(prd_id)
+        if latest is None or not ratified or ratified[-1].revision_id != latest.id:
+            raise ValueError("Extract needs the PRD's latest revision ratified")
+        return latest
+
+    async def child_of(self, document_id: UUID) -> DocumentRow | None:
+        """The document's child (the PRD's FRD), or None."""
+        return await self._store.child_of(document_id)
+
+    async def coverage(self, document_id: UUID) -> list[Coverage]:
+        """For each target item of each covered parent section (each PRD goal), in the
+        parent's order: its declared fields and the ids of the latest revision's items
+        that name it. `[]` for a document without a parent. Raises `DocumentNotFound`."""
+        doc = await self._document(document_id)
+        parent = await self._parent(doc)
+        latest = await self._store.latest_revision(document_id)
+        if parent is None or latest is None:
+            return []
+        content = StoredContent.model_validate(latest.content)
+        found = []
+        for section, field in parent_covers(self._declaration.document_type(doc.doc_type)):
+            assert field.to is not None
+            parent_type, _, target = field.to.partition(".")
+            declared = self._declaration.document_type(parent_type).section(target).item
+            assert declared is not None  # a ref targets a structured section
+            items = content.structured.get(section.id, ())
+            for entry in parent.structured.get(target, ()):
+                target_id = str(entry["id"])
+                found.append(
+                    Coverage(
+                        target_id,
+                        {f.name: entry[f.name] for f in declared.fields if f.name in entry},
+                        tuple(
+                            str(i["id"])
+                            for i in items
+                            if target_id in _listed(i.get(field.name)) and "id" in i
+                        ),
+                    )
+                )
+        return found
+
+    async def add_item(
+        self,
+        document_id: UUID,
+        section_id: str,
+        fields: Mapping[str, object],
+        *,
+        base_seq: int,
+        actor: Actor,
+    ) -> RevisionRow:
+        """The operator adds one item by hand to a structured section the agent fills (a
+        feature the agent missed): an operator save of one `insert` at the section's end,
+        whose id Meridian assigns. The save-level checks apply, the parent's included.
+        Raises `ValueError` (agent actor, no revision yet, a section Meridian fills),
+        `IllegalOp`, `ChecksFailed` (nothing stored), `StaleBase`, `ProposalPending`,
+        `RunInProgress`, `DocumentNotFound`."""
+        _require_human(actor, "add an item")
+        doc = await self._document(document_id)
+        sections = self._declaration.document_type(doc.doc_type).sections
+        if any(s.id == section_id and s.populated_by != "agent" for s in sections):
+            raise ValueError(f"section {section_id!r} is filled by Meridian, not by hand")
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no revision yet; nothing to add to")
+        if base_seq != latest.seq:
+            raise StaleBase(f"base_seq {base_seq} is not the latest revision")
+        insert = {"section": section_id, "action": "insert", "after": None, "item": dict(fields)}
+        with _nesting_as_finding():
+            before = self._current(StoredContent.model_validate(latest.content), latest)
+            try:
+                ops = to_change_ops(self._declaration, doc.doc_type, [insert], before)
+            except LabelsInvalid as exc:
+                raise ChecksFailed(list(exc.findings)) from exc
+            final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
+        findings = _door_findings(final, self._declaration.normalization) + _save_findings(
+            self._checks(final.as_document_content(), await self._parent(doc))
+        )
+        if findings:
+            raise ChecksFailed(findings)
+        return await self._store.save_revision(
+            NewRevision(
+                id=uuid4(),
+                document_id=doc.id,
+                base_seq=base_seq,
+                content=final.model_dump(mode="json"),
+                content_hash=content_hash(final, self._declaration.normalization),
+                declaration_version=self._declaration.version,
+                saved_by=actor.as_str(),
+                review_request_id=uuid4(),
+            ),
+            None,
+            (),
         )
 
     async def apply_review(
@@ -756,26 +1009,62 @@ class AuthoringService:
             completed_by=engine().as_str(),
         )
 
-    def _new_failures(self, final: StoredContent, base: StoredContent) -> list[DocFinding]:
+    def _new_failures(
+        self, final: StoredContent, base: StoredContent, parent: StoredContent | None
+    ) -> list[DocFinding]:
         """The save-level findings of `final` that `base` does not already have."""
-        had = set(_save_findings(check_document(self._declaration, base.as_document_content())))
+        had = set(_save_findings(self._checks(base.as_document_content(), parent)))
         return [
             f
-            for f in _save_findings(check_document(self._declaration, final.as_document_content()))
+            for f in _save_findings(self._checks(final.as_document_content(), parent))
             if f not in had
         ]
+
+    def _checks(self, content: DocumentContent, parent: StoredContent | None) -> list[DocFinding]:
+        """Every finding of `content`: its own checks, then those against `parent`."""
+        return check_document(self._declaration, content) + check_against_parent(
+            self._declaration, content, parent
+        )
+
+    async def _parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
+        """The parent's latest ratification, or None (no parent, or none ratified)."""
+        if doc.parent_id is None:
+            return None
+        ratified = await self._store.ratifications(doc.parent_id)
+        return ratified[-1] if ratified else None
+
+    async def _ratified(self, ratification: RatificationRow | None) -> StoredContent | None:
+        """The content of the revision `ratification` covers."""
+        if ratification is None:
+            return None
+        row = await self._store.get_revision(ratification.revision_id)
+        assert row is not None  # a ratification names a revision
+        return StoredContent.model_validate(row.content)
+
+    async def _parent(self, doc: DocumentRow) -> StoredContent | None:
+        """What the document reads of its parent: its latest ratified revision."""
+        return await self._ratified(await self._parent_ratification(doc))
+
+    async def parent_content(self, document_id: UUID) -> StoredContent | None:
+        """The content of the parent's latest ratified revision, or None for a document
+        without a parent. Raises `DocumentNotFound`."""
+        return await self._parent(await self._document(document_id))
 
     async def gate(self, document_id: UUID) -> GateStatus:
         """Read-only: why the latest revision cannot be ratified yet, in the order `ratify`
         checks. `ratify` refuses with the first reason. Raises `DocumentNotFound`."""
-        await self._document(document_id)
+        doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         decl = load_declaration(latest.declaration_version) if latest is not None else None
-        status, _ = await self._gate(document_id, latest, decl)
+        status, _ = await self._gate(document_id, latest, decl, await self._parent(doc))
         return status
 
     async def _gate(
-        self, document_id: UUID, latest: RevisionRow | None, decl: Declaration | None
+        self,
+        document_id: UUID,
+        latest: RevisionRow | None,
+        decl: Declaration | None,
+        parent: StoredContent | None,
     ) -> tuple[GateStatus, list[ThreadRow]]:
         """The gate and the one thread read it was judged on (the store re-checks that read)."""
         reasons: list[str] = []
@@ -798,9 +1087,10 @@ class AuthoringService:
                 reasons.append(f"{n} blocking or major item{'s' if n > 1 else ''} open")
             stored = StoredContent.model_validate(latest.content)
             titles = {s.id: s.title for s in decl.document_type(stored.document_type).sections}
+            content = stored.as_document_content()
             reasons += [
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
-                for f in check_document(decl, stored.as_document_content())
+                for f in check_document(decl, content) + check_against_parent(decl, content, parent)
                 if f.code in COMPLETENESS_CODES
             ]
         status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
@@ -828,8 +1118,10 @@ class AuthoringService:
         snapshot (the one read the gate was judged on) against a race. Raises `RatificationRefused`,
         `ValueError` (agent actor), `DocumentNotFound`.
 
-        `parent_ratification_id` is stored as given; checking it against the document's
-        parent is deferred to piece 6.
+        A document with a parent pins the parent's latest ratification as
+        `parent_ratification_id` (the argument is not read), is gated against that
+        ratification's revision, and is refused while the parent has none. Without a parent,
+        `parent_ratification_id` is stored as given.
         """
         _require_human(actor, "ratify")
         doc = await self._document(document_id)
@@ -838,8 +1130,16 @@ class AuthoringService:
             raise RatificationRefused(
                 f"revision {revision_seq} is stale; the latest is {latest.seq}"
             )
+        parent = None
+        if doc.parent_id is not None:
+            ratification = await self._parent_ratification(doc)
+            if ratification is None:
+                # The only parent type in milestone 1 is the PRD.
+                raise RatificationRefused("The PRD is not ratified")
+            parent_ratification_id = ratification.id
+            parent = await self._ratified(ratification)
         decl = load_declaration(latest.declaration_version) if latest is not None else None
-        status, threads = await self._gate(document_id, latest, decl)
+        status, threads = await self._gate(document_id, latest, decl, parent)
         if not status.can_ratify:
             raise RatificationRefused(status.reasons[0])
         assert latest is not None and decl is not None  # no reasons means a revision exists
@@ -1338,7 +1638,7 @@ class AuthoringService:
         findings = (
             _door_findings(content, self._declaration.normalization)
             + _note_findings(items)
-            + _save_findings(check_document(self._declaration, view))
+            + _save_findings(self._checks(view, await self._parent(doc)))
         )
         if findings:
             raise ChecksFailed(findings)
@@ -1426,6 +1726,23 @@ def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
     )
     note = NewThreadMessage(id=uuid4(), thread_id=thread.id, body=body, author=_ENGINE)
     return ThreadReanchor(thread.id, block_id, note)
+
+
+def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
+    """Each (section, field) whose field is a ref into the parent that covers its targets:
+    the FRD's features section and its `goals`."""
+    return [
+        (section, field)
+        for section in doc_type.sections
+        if section.item is not None
+        for field in section.item.fields
+        if field.type == "ref" and field.covers and "." in (field.to or "")
+    ]
+
+
+def _listed(value: object) -> list[object]:
+    """A ref field's value as a list: one id, or many."""
+    return value if isinstance(value, list) else [value]
 
 
 def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:

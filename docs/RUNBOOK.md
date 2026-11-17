@@ -427,6 +427,37 @@ is disabled too.
 
 While a run works on a document, the other acts on it wait: one run at a time.
 
+### Working an FRD in the portal (slice 3)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0005
+(one FRD for each PRD; `feature_node` is removed).
+
+- **Extract features.** On a ratified PRD that has no FRD, press **Extract features**. The
+  run reads the PRD. When it succeeds, the FRD exists and has one suggestion for each
+  feature. A failed run creates nothing; press it again.
+- **Review the FRD.** Right after Extract, the FRD gate says "Review needed": revision 1
+  opened a review request. Press **Review** on the FRD.
+- **Open the FRD.** The PRD page shows **Open the FRD**. The FRD page shows **Parent PRD**.
+- **Accept features.** Each feature is a suggestion. **Accept** saves it at once. **Reject**
+  needs a reason. A gap finding on the Features section says the agent knew nothing of the
+  current system.
+- **Add a feature.** In the Features section, use **Add**, fill the form and save. You can
+  also add a requirement or an NFR in the same way. `derived_from` shows the PRD's
+  passages, each with a check box and its text. Tick the passages that the feature comes
+  from. Meridian stores their block ids. Edit shows the same check boxes.
+- **Draft details.** On a feature, press **Draft details**. The run suggests requirements
+  with acceptance criteria and NFRs for that feature. Accept each one.
+- **Edit an acceptance criterion.** Edit it as lines, one field on each line. Example:
+
+  ```
+  shape: behavioural
+  given: a late order
+  ```
+- **Goal coverage.** The FRD page lists each PRD goal and the features that claim it. An
+  unclaimed goal stops Ratify only (it is a completeness reason).
+- **Ratify the FRD.** Ratify pins the PRD's latest ratification. It refuses with "The PRD
+  is not ratified" when the PRD has none.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
