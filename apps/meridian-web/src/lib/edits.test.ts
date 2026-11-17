@@ -27,4 +27,33 @@ describe("edits", () => {
       note: null,
     });
   });
+  const shaped = {
+    requirement: "REQ-A-001",
+    criterion: {
+      shape: "behavioural",
+      given: "g",
+      when: "w",
+      // biome-ignore lint/suspicious/noThenProperty: `then` is a real acceptance-criterion field
+      then: "t",
+    },
+  };
+  it("fieldsToText writes a shape field as lines, shape first", () => {
+    expect(fieldsToText(shaped, ["criterion"])).toEqual({
+      requirement: "REQ-A-001",
+      criterion: "shape: behavioural\ngiven: g\nwhen: w\nthen: t",
+    });
+  });
+  it("textToFields parses shape lines back to an object", () => {
+    const text = fieldsToText(shaped, ["criterion"]);
+    expect(textToFields(text, [], ["criterion"])).toEqual(shaped);
+  });
+  it("textToFields refuses a shape line without ': '", () => {
+    expect(() =>
+      textToFields(
+        { criterion: "shape: behavioural\ngiven g" },
+        [],
+        ["criterion"],
+      ),
+    ).toThrow(/given g/);
+  });
 });

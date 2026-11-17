@@ -34,12 +34,19 @@ export default function DocumentsPage() {
       {error && <p role="alert">{error}</p>}
       {documents === null && !error && <p>Loading…</p>}
       <ul>
-        {documents?.map((d) => (
-          <li key={d.id}>
-            <Link href={`/documents/${d.id}`}>{d.title}</Link> — {d.state}
-            {d.running_run && " — agent working"}
-          </li>
-        ))}
+        {documents
+          // each FRD is listed under its PRD, indented
+          ?.filter((d) => !d.parent_id)
+          .flatMap((d) => [d, ...documents.filter((c) => c.parent_id === d.id)])
+          .map((d) => (
+            <li
+              key={d.id}
+              style={d.parent_id ? { marginLeft: "2em" } : undefined}
+            >
+              <Link href={`/documents/${d.id}`}>{d.title}</Link> — {d.state}
+              {d.running_run && " — agent working"}
+            </li>
+          ))}
       </ul>
     </main>
   );

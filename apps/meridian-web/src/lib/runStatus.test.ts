@@ -48,4 +48,12 @@ describe("runStatusText", () => {
   it("is empty when the run succeeded", () => {
     expect(runStatusText(run("succeeded"))).toBe("");
   });
+  it("names the extract and detail runs", () => {
+    expect(runStatusText(run("running", { verb: "extract" }))).toBe(
+      "The agent is Extracting features…",
+    );
+    expect(runStatusText(run("running", { verb: "detail" }))).toBe(
+      "The agent is Drafting details…",
+    );
+  });
 });
