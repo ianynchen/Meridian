@@ -77,6 +77,8 @@ class FakeSession:
         if self.gate is not None:
             await self.gate.wait()
         step = self.script.pop(0)
+        if callable(step):  # a step that acts in the session (calls a tool) first
+            step = await step(self)
         if isinstance(step, Exception):
             raise step
         return step

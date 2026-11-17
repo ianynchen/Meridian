@@ -1,5 +1,5 @@
-"""The agent runner for the PRD draft, revise, review, extract and detail verbs: one agent
-run, the repair loop and its outcome (journey §2, §3, §6).
+"""The agent runner for the PRD draft, revise, review, extract, detail and describe verbs:
+one agent run, the repair loop and its outcome (journey §2, §3, §6; high-level TDD §2).
 
 A run takes the document's run lock (`start_run`) and ends in exactly one of two ways:
 its result is stored and the run `succeeded` in one transaction (`submit_draft`,
@@ -13,17 +13,19 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.engine import AgentEngine
+from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
 from meridian.application.assistants.prompts import (
     EXTRACT_SYSTEM,
     PRD_DRAFT_SYSTEM,
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
     answer_note,
+    describe_note,
     details_note,
     extract_prompt,
     prd_draft_prompt,
@@ -35,6 +37,12 @@ from meridian.application.assistants.prompts import (
     revise_prompt,
     revise_repair_prompt,
     revise_retry_prompt,
+)
+from meridian.application.assistants.sources import (
+    TOOL_SPECS,
+    SourceReads,
+    check_evidence,
+    head_commit,
 )
 from meridian.application.authoring import (
     AuthoringService,
@@ -58,6 +66,18 @@ logger = logging.getLogger(__name__)
 #: FR-1.15's cap on attempts per run, the first included (journey §2).
 MAX_ATTEMPTS = 3
 
+#: The section a describe run changes, and the only one (high-level TDD §2).
+DESCRIBE_SECTION = "current-architecture"
+#: The PRD section whose text a describe run reads.
+_PRD_CURRENT_STATE = "current-state"
+#: A describe run's time cap in seconds (builder's number, global constraints).
+DESCRIBE_TIME_CAP = 600.0
+#: The runner's finding when the broker refused a tool call at its cap (global constraints).
+_TOOL_LIMIT_FINDING = (
+    "The tool limit was reached before the agent read all the files it asked for."
+    " Run Describe again, or add the missing entries by hand."
+)
+
 
 @dataclass(frozen=True)
 class _Verb:
@@ -73,13 +93,16 @@ class _Verb:
 #: the document's type first).
 type _First = Callable[[], Awaitable[tuple[str, _Verb]]]
 
-#: Takes the turn's structured output, the attempt and the usage so far; stores the result
-#: and marks the run succeeded, or raises what goes back to the agent.
-type _Submit = Callable[[Mapping[str, object], int, dict[str, object]], Awaitable[object]]
+#: Takes the turn's structured output, the attempt, the usage so far and the session;
+#: stores the result and marks the run succeeded, or raises what goes back to the agent.
+type _Submit = Callable[
+    [Mapping[str, object], int, dict[str, object], AgentSession], Awaitable[object]
+]
 
 
 class DraftRunner:
-    """Runs the PRD draft, revise, review, extract and detail verbs through an `AgentEngine`.
+    """Runs the PRD draft, revise, review, extract, detail and describe verbs through an
+    `AgentEngine`; `sources` are the configured source repositories a describe run reads.
 
     Concurrency: one instance serves the whole process. The store's run lock, not this
     class, keeps one run per document; `start_prd_draft` schedules the work on the running
@@ -87,9 +110,14 @@ class DraftRunner:
     """
 
     def __init__(
-        self, service: AuthoringService, declaration: Declaration, engine: AgentEngine
+        self,
+        service: AuthoringService,
+        declaration: Declaration,
+        engine: AgentEngine,
+        sources: Mapping[str, Path] | None = None,
     ) -> None:
         self._service = service
+        self._sources = dict(sources or {})
         self._engine = engine
         self._declaration = declaration
         self._draft = _Verb(
@@ -107,6 +135,11 @@ class DraftRunner:
         #: The revise and review verbs of each document type, built on first use.
         self._typed: dict[tuple[str, str], _Verb] = {}
         self._tasks: set[asyncio.Task[RunRow]] = set()
+
+    @property
+    def source_names(self) -> list[str]:
+        """The names of the configured source repositories, sorted."""
+        return sorted(self._sources)
 
     def _verb(self, verb: str, doc_type: str) -> _Verb:
         """The `revise` or `review` verb for `doc_type`, built once."""
@@ -171,15 +204,50 @@ class DraftRunner:
             raise ValueError(f"{feature_id} is not a feature of this document")
         return await self._start_revise(document_id, details_note(feature_id), "detail")
 
-    async def _start_revise(self, document_id: UUID, note: str, verb: str) -> RunRow:
-        """`start_revise`, recording the run with `verb`."""
+    async def start_describe(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
+        """Start a revise run of verb `describe` that reads the chosen `sources` (names)
+        and suggests the document's Current Architecture entries (high-level TDD §2). Each
+        source's commit is recorded first. Raises `ValueError` (no source, an unknown
+        source, a source with no commit, a type without the section), else as
+        `start_revise`."""
+        if not sources:
+            raise ValueError("Choose at least one source")
+        for name in sources:
+            if name not in self._sources:
+                raise ValueError(f"unknown source {name!r}")
+        doc = (await self._service.document_view(document_id)).document
+        doc_type = self._declaration.document_type(doc.doc_type)
+        if all(section.id != DESCRIBE_SECTION for section in doc_type.sections):
+            raise ValueError("Only a document with a Current Architecture section can be described")
+        commits = {}
+        for name in sorted(set(sources)):
+            try:
+                commits[name] = (self._sources[name], await head_commit(self._sources[name]))
+            except ValueError:
+                raise ValueError(f"source {name!r} has no commit") from None  # no path out
+        reads = SourceReads(commits)
+        # The PRD is the parent's parent: what the parent reads of its own parent.
+        prd = None if doc.parent_id is None else await self._service.parent_content(doc.parent_id)
+        current = "\n\n".join(
+            block.markdown for block in (prd.narrative if prd else {}).get(_PRD_CURRENT_STATE, ())
+        )
+        note = describe_note(
+            "\n".join(f"- {name}@{commit}" for name, (_, commit) in commits.items()),
+            current or "none",
+        )
+        return await self._start_revise(document_id, note, "describe", reads)
+
+    async def _start_revise(
+        self, document_id: UUID, note: str, verb: str, reads: SourceReads | None = None
+    ) -> RunRow:
+        """`start_revise`, recording the run with `verb`; `reads` makes it a describe run."""
         if not note.strip():
             raise ValueError("a revise needs a note")
         latest = (await self._service.document_view(document_id)).latest_revision
         if latest is None:
             raise ValueError("the document has no revision; draft it first")
         run = await self._service.start_run(document_id, verb, latest.id)
-        self._schedule(self.run_revise(run, note))
+        self._schedule(self.run_revise(run, note, reads))
         return run
 
     async def start_extract(self, prd_id: UUID, operator: Actor) -> RunRow:
@@ -233,7 +301,10 @@ class DraftRunner:
             return prompt, self._draft
 
         async def submit(
-            output: Mapping[str, object], attempt: int, usage: dict[str, object]
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
         ) -> object:
             return await self._service.submit_draft(
                 run.document_id, output, agent(), run_id=run.id, attempts=attempt, usage=usage
@@ -241,13 +312,18 @@ class DraftRunner:
 
         return await self._attempts(run, first_prompt, submit)
 
-    async def run_revise(self, run: RunRow, note: str) -> RunRow:
+    async def run_revise(self, run: RunRow, note: str, reads: SourceReads | None = None) -> RunRow:
         """Do the work of revise (or detail) run `run` with the owner's `note`, as
         `run_prd_draft` does, with the verb of the document's type. Attempt 1 sends the
         full saved document with its block markers, its parent's, every item with its
         state, reason and replies, the waiting suggestions and the note (journey §3, full
         context); a suggestion naming an unknown block or making an illegal change goes
-        back as a finding, as failed checks do."""
+        back as a finding, as failed checks do.
+
+        With `reads` it is a describe run: the session has the three read tools over those
+        sources and `DESCRIBE_TIME_CAP`; evidence the run did not read and a change outside
+        `DESCRIBE_SECTION` go back as findings; at the tool cap the runner adds its
+        finding to the review items."""
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -274,18 +350,42 @@ class DraftRunner:
             ), self._verb("revise", view.document.doc_type)
 
         async def submit(
-            output: Mapping[str, object], attempt: int, usage: dict[str, object]
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
         ) -> object:
+            suggestions, items = _suggestions(output)
+            if reads is not None:
+                changes = [change for _, changes in suggestions for change in changes]
+                if findings := check_evidence(changes, reads, DESCRIBE_SECTION):
+                    raise ChecksFailed(findings)
+                if session.tool_limit_reached:
+                    limit = {"kind": "finding", "rating": "advisory", "class": "missing"}
+                    items.append(
+                        ReviewItem.model_validate(
+                            limit | {"section": DESCRIBE_SECTION, "note": _TOOL_LIMIT_FINDING}
+                        )
+                    )
             return await self._service.submit_suggestions(
                 run.document_id,
-                *_suggestions(output),
+                suggestions,
+                items,
                 agent(),
                 run_id=run.id,
                 attempts=attempt,
                 usage=usage,
             )
 
-        return await self._attempts(run, first_prompt, submit)
+        if reads is None:
+            return await self._attempts(run, first_prompt, submit)
+        tools = [
+            EngineTool(spec.name, spec.description, spec.input_schema, getattr(reads, spec.method))
+            for spec in TOOL_SPECS
+        ]
+        return await self._attempts(
+            run, first_prompt, submit, tools=tools, time_cap=DESCRIBE_TIME_CAP
+        )
 
     async def run_review(self, run: RunRow) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
@@ -319,7 +419,10 @@ class DraftRunner:
             ), self._verb("review", view.document.doc_type)
 
         async def submit(
-            output: Mapping[str, object], attempt: int, usage: dict[str, object]
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
         ) -> None:
             await self._service.apply_review(
                 run.document_id,
@@ -348,7 +451,10 @@ class DraftRunner:
             return extract_prompt(markdown), self._extract
 
         async def submit(
-            output: Mapping[str, object], attempt: int, usage: dict[str, object]
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
         ) -> object:
             return await self._service.submit_extraction(
                 run.document_id,
@@ -398,39 +504,57 @@ class DraftRunner:
         title = (await self._service.document_view(doc.parent_id)).document.title
         return render_markdown(self._declaration, title, parent)
 
-    async def _attempts(self, run: RunRow, first_prompt: _First, submit: _Submit) -> RunRow:
+    async def _attempts(
+        self,
+        run: RunRow,
+        first_prompt: _First,
+        submit: _Submit,
+        *,
+        tools: Sequence[EngineTool] = (),
+        time_cap: float | None = None,
+    ) -> RunRow:
         """The repair loop of every verb (journey §2): up to `MAX_ATTEMPTS` turns in one
         session, the reason or the findings of a failed turn sent back; see
-        `run_prd_draft`."""
+        `run_prd_draft`. The session gets `tools` (none by default); the turns stop at
+        `time_cap` seconds, which fails the run."""
         usage: dict[str, object] = {}
         attempt = 0
         reason = ""
         try:
             prompt, verb = await first_prompt()
             session = await self._engine.open_session(
-                session_id=str(run.id), system_prompt=verb.system, output_schema=verb.schema
+                session_id=str(run.id),
+                system_prompt=verb.system,
+                output_schema=verb.schema,
+                tools=tools,
             )
+            cap = asyncio.timeout(time_cap)
             try:
-                for attempt in range(1, MAX_ATTEMPTS + 1):
-                    turn = await session.turn(prompt)
-                    _add_usage(usage, turn.usage)
-                    if not turn.ok or turn.structured_output is None:
-                        reason = turn.reason or "no structured output"
-                        prompt = verb.retry(reason)
-                        continue
-                    try:
-                        await submit(turn.structured_output, attempt, usage)
-                    except (ChecksFailed, UnknownBlock, IllegalOp) as exc:
-                        findings = _findings(exc)
-                        reason = (
-                            f"The {run.verb} failed after {MAX_ATTEMPTS} attempts. Last problem: "
-                            + ("; ".join(f.message for f in findings[:3]))
-                        )
-                        prompt = verb.repair(findings)
-                        continue
-                    done = await self._service.get_run(run.id)
-                    _log_outcome(done)
-                    return done
+                async with cap:
+                    for attempt in range(1, MAX_ATTEMPTS + 1):
+                        turn = await session.turn(prompt)
+                        _add_usage(usage, turn.usage)
+                        if not turn.ok or turn.structured_output is None:
+                            reason = turn.reason or "no structured output"
+                            prompt = verb.retry(reason)
+                            continue
+                        try:
+                            await submit(turn.structured_output, attempt, usage, session)
+                        except (ChecksFailed, UnknownBlock, IllegalOp) as exc:
+                            findings = _findings(exc)
+                            reason = (
+                                f"The {run.verb} failed after {MAX_ATTEMPTS} attempts. Last problem: "
+                                + ("; ".join(f.message for f in findings[:3]))
+                            )
+                            prompt = verb.repair(findings)
+                            continue
+                        done = await self._service.get_run(run.id)
+                        _log_outcome(done)
+                        return done
+            except TimeoutError:
+                if not cap.expired():
+                    raise
+                reason = f"The {run.verb} stopped at its time cap of {time_cap:g} seconds"
             finally:
                 await session.close()
         except Exception as exc:  # noqa: BLE001 - any error fails the run; _fail logs it
