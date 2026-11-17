@@ -435,7 +435,11 @@ silent (the FR-1.14f pattern) — and the child must re-ratify against the new p
 Downstream gates keep their one rule, "is it ratified", so staleness blocks
 everything automatically. Deliberately blunt; revisit trigger: re-ratifying
 an unaffected child starts to grate at scale. The column lands now; the
-child mechanics land with piece 6, which creates children.
+child mechanics land with piece 6, which creates children. **Except for a
+low-level TDD**
+([DEC-0022](../decisions/DEC-0022-tdd-levels-and-invalidation-by-cited-item.md),
+2026-11-17): a save of its high-level TDD makes it draft only when the save
+changes an item it cites.
 
 The gate counts `open` items only: `deferred` is out by its recorded reason.
 

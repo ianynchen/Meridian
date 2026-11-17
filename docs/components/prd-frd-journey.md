@@ -593,6 +593,12 @@ decide at that stage: with DEC-0016, any FRD save makes every TDD below it
 draft (the fix, if needed, is links by requirement id); and all features are
 ratified together.
 
+Decided since: the two levels are separate documents, and a save of the
+high-level TDD makes a low-level TDD draft only when it changes an item that
+the low-level TDD cites
+([DEC-0022](../decisions/DEC-0022-tdd-levels-and-invalidation-by-cited-item.md)).
+The FRD-to-TDD cost above is still open.
+
 ## Known issues, recorded and not designed for
 
 Low-probability cases in the real scenario.

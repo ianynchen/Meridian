@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **The TDD levels are separate documents, and a low-level TDD goes draft only when an
+  item it cites changes** (owner ruling, 2026-11-17;
+  [DEC-0022](docs/decisions/DEC-0022-tdd-levels-and-invalidation-by-cited-item.md)).
+  One high-level TDD for each PRD and FRD pair; one low-level TDD for each component it
+  names. DEC-0016 stays for every other parent and child pair. The research behind it:
+  [docs/research/tdd-structure-and-agent-help.md](docs/research/tdd-structure-and-agent-help.md).
 - **Journey slice 4: the PRD changes under the FRD** (milestone 1, on
   `feat/journey-slice-4`). Migration 0006: an FRD is draft while its PRD is draft, and the
   review-request reason `parent_changed`. A PRD ratification raises `conflict` / `major`
