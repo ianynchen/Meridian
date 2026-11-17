@@ -31,6 +31,7 @@ async def test_a_real_options_run_suggests_candidate_options(
         required = [f.name for f in section.item.fields if f.required]
         gate = {s.id for s in declaration.document_type("tdd").sections if s.role == "gate"}
 
+        assert required
         run = await runner.start_options(tdd.id)
         await runner.wait_idle()
 

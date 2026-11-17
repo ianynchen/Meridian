@@ -300,10 +300,11 @@ any item:
   thread (`review-system.md`, "Replies");
 - "Answer and suggest" asks for one suggestion that puts the answer into the
   document;
-- the operator resolves it.
+- the operator closes it with **Close** (state `addressed`).
 
 **Propose options.** The TDD page gets a button, "Propose options", enabled
-when the Solution Options section has no `chosen` option. A run of the new
+when the Solution Options section has no `chosen` option, the document has a
+revision, and no run works. A run of the new
 verb `options` suggests 3 to 5 options, each with state `candidate`. The
 agent gets the ratified FRD, the whole ratified PRD, and the Current
 Architecture entries. The rule is declared in v8 as `choice` on the section. In `options.md`:
@@ -492,6 +493,8 @@ The rulings made while building:
 - **A comment is closed, not rated.** **Close** sets the state `addressed`. The page never
   offers Accept, Reject or Defer on a comment; the API keeps its 400. A comment while a run
   works gives 409.
+- **The options live test accepts the suggestion, then checks the assigned OPT ids**, because
+  Meridian assigns item ids on save. Cost if wrong: none.
 - **Propose options** shows when the section has no `chosen` item, the document has a
   revision, and no run works. After a choice the API refuses it (400).
 - **The advisory finding.** With an empty Current Architecture, the runner adds one

@@ -652,7 +652,8 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`) and the
-options test stop after 900. The default model is `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
+options test stop after 900. The default model is `claude-haiku-5-5`; set
+`MERIDIAN_LIVE_MODEL` to use another.
 
 ```
 MERIDIAN_RUN_AGENT_LIVE=1 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
