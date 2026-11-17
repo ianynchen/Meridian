@@ -1087,6 +1087,11 @@ class AuthoringService:
         covered = ratification is not None and ratification.revision_id == latest.id
         return ParentStatus(doc.parent_id, latest.seq, covered)
 
+    async def parent_notice(self, document_id: UUID) -> str | None:
+        """The gate reason while the parent is draft, else None (the FRD page's notice).
+        Raises `DocumentNotFound`."""
+        return await self._parent_changed(await self._document(document_id))
+
     async def _parent_changed(self, doc: DocumentRow) -> str | None:
         """The gate reason while the parent is draft (journey §7), else None."""
         status = await self._parent_status(doc)

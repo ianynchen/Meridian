@@ -413,6 +413,7 @@ export default function DocumentPage() {
           <Link href={`/documents/${detail.parent_id}`}>Parent PRD</Link>
         </p>
       )}
+      {detail.parent_notice && <p role="status">{detail.parent_notice}</p>}
       {detail.child_id && (
         <p>
           <Link href={`/documents/${detail.child_id}`}>Open the FRD</Link>

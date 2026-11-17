@@ -423,6 +423,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 for c in await service.coverage(document_id)
             ],
             parent_passages=_passages(deps.declaration, await service.parent_content(document_id)),
+            parent_notice=await service.parent_notice(document_id),
         )
 
     @router.post(
