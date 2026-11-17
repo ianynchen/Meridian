@@ -20,6 +20,7 @@ type Act = (
   after?: () => void,
 ) => Promise<void>;
 
+const NO_SOURCES = "No source repositories in meridian.toml";
 const EDIT_FIRST = "Save or cancel your edit first.";
 // Wrapped text breaks long words, and text areas fill the width, so nothing overflows.
 const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
@@ -401,6 +402,7 @@ export default function DocumentPage() {
       () => setEditing(null),
     );
   }
+  const noSources = detail.sources.length === 0;
   const canDraft = !running && !detail.revision && !detail.suggestion;
 
   return (
@@ -410,13 +412,17 @@ export default function DocumentPage() {
       <p>State: {detail.state}</p>
       {detail.parent_id && (
         <p>
-          <Link href={`/documents/${detail.parent_id}`}>Parent PRD</Link>
+          <Link href={`/documents/${detail.parent_id}`}>
+            Parent {detail.parent_type?.toUpperCase()}
+          </Link>
         </p>
       )}
       {detail.parent_notice && <p role="status">{detail.parent_notice}</p>}
       {detail.child_id && (
         <p>
-          <Link href={`/documents/${detail.child_id}`}>Open the FRD</Link>
+          <Link href={`/documents/${detail.child_id}`}>
+            Open the {detail.child_type?.toUpperCase()}
+          </Link>
         </p>
       )}
       {detail.can_extract && (
@@ -434,6 +440,53 @@ export default function DocumentPage() {
         >
           Extract features
         </button>
+      )}
+      {detail.can_start_child && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/child", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Start the {detail.child_type?.toUpperCase()}
+        </button>
+      )}
+      {detail.describable && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const chosen = new FormData(e.currentTarget).getAll("source");
+            void act(() =>
+              api.POST("/documents/{document_id}/describe", {
+                params: { path: { document_id: id } },
+                body: { sources: chosen.map(String) },
+              }),
+            );
+          }}
+        >
+          <fieldset disabled={blocked || !detail.can_describe}>
+            <legend>Describe the current architecture</legend>
+            {detail.sources.map((name) => (
+              <label key={name}>
+                <input type="checkbox" name="source" value={name} /> {name}{" "}
+              </label>
+            ))}
+          </fieldset>
+          <button
+            type="submit"
+            disabled={blocked || !detail.can_describe}
+            title={noSources ? NO_SOURCES : blockedWhy}
+          >
+            Describe
+          </button>
+          {noSources && <span> {NO_SOURCES}</span>}
+        </form>
       )}
       {status && <p data-testid="run-status">{status}</p>}
       {running && <p>Actions are off while the agent is working.</p>}

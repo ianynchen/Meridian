@@ -1,0 +1,223 @@
+"""Source repositories for a `describe` run: three read tools over Git, and the evidence check.
+
+The agent is untrusted input, so every tool reads the object store at one recorded commit
+(`git grep <commit>`, `git show <commit>:<path>`, `git ls-tree`), never the working tree:
+an untracked `.env` is invisible and a committed symbolic link is refused. Every `git` call
+is `create_subprocess_exec` with no shell and `core.fsmonitor` off; a value from the agent
+goes only inside `<commit>:<path>`, after `--`, or after `-e`.
+"""
+
+import asyncio
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from meridian.domain.docmodel import DocFinding
+
+SOURCE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+RESULT_CAP = 20000
+MAX_LINES = 400
+_CUT = "\n[cut at 20000 characters]"
+_EVIDENCE = re.compile(r"([^@:]+)@([^:]+):(.+)", re.DOTALL)
+_HIT = re.compile(r"(.+?):\d+:")
+_NO_SOURCES = "Current Architecture changes only through a run that reads the sources, or by hand"
+
+
+async def _git(path: Path, *args: str) -> str:
+    process = await asyncio.create_subprocess_exec(
+        "git",
+        "-C",
+        str(path),
+        "-c",
+        "core.fsmonitor=false",
+        *args,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    out, err = await process.communicate()
+    if process.returncode not in ((0, 1) if args[0] == "grep" else (0,)):  # grep: 1 = no match
+        reason = err.decode("utf-8", "replace").strip().splitlines()
+        raise ValueError(f"git {args[0]} failed: {reason[0][:200] if reason else 'no detail'}")
+    return out.decode("utf-8", "replace")
+
+
+async def head_commit(path: Path) -> str:
+    try:
+        return (await _git(path, "rev-parse", "--verify", "HEAD")).strip()
+    except ValueError:
+        raise ValueError(f"source at {path} has no commit") from None
+
+
+def _clean(path: str, *, what: str = "path") -> str:
+    parts = path.split("/")
+    if path.startswith(("/", "-", ":")) or ".." in parts or "\0" in path or "\n" in path:
+        raise ValueError(f"{what} {path!r} is not a path inside the source")
+    return path
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= RESULT_CAP else text[:RESULT_CAP] + _CUT
+
+
+class SourceReads:
+    """The sources chosen for one run, each at its recorded commit, and what the tools returned."""
+
+    def __init__(self, sources: Mapping[str, tuple[Path, str]]) -> None:
+        self.sources = dict(sources)
+        self.read_paths: set[tuple[str, str]] = set()
+        self.calls = 0
+
+    def _source(self, name: str) -> tuple[Path, str]:
+        self.calls += 1
+        if name not in self.sources:
+            raise ValueError(f"unknown source {name!r}; choose one of {sorted(self.sources)}")
+        return self.sources[name]
+
+    async def list_files(self, *, source: str, folder: str = "") -> str:
+        path, commit = self._source(source)
+        folder = _clean(folder, what="folder").strip("/")
+        spec = [f"{folder}/"] if folder else []
+        out = await _git(path, "ls-tree", "-z", commit, "--", *spec)
+        names = []
+        for entry in filter(None, out.split("\0")):
+            info, name = entry.split("\t", 1)
+            names.append(name + "/" if " tree " in info else name)
+        return _cut("\n".join(names) or "(no files)")
+
+    async def read_file(
+        self, *, source: str, path: str, first_line: int = 1, line_count: int = MAX_LINES
+    ) -> str:
+        repo, commit = self._source(source)
+        path = _clean(path)
+        out = await _git(repo, "ls-tree", "-z", commit, "--", path)
+        info, _, name = out.rstrip("\0").partition("\t")
+        if name != path:
+            raise ValueError(f"{path!r} is not a file at the recorded commit")
+        mode, kind, oid = info.split(" ")[:3]
+        if mode == "120000":
+            raise ValueError(f"{path!r} is a symbolic link; it is not read")
+        if kind != "blob":
+            raise ValueError(f"{path!r} is not a file at the recorded commit")
+        text = await _git(repo, "cat-file", "blob", oid)
+        lines = text.split("\n")  # not splitlines(): line numbers must agree with git grep -n
+        if lines[-1] == "":
+            lines.pop()
+        start = max(first_line, 1) - 1
+        chosen = lines[start : start + max(1, min(line_count, MAX_LINES))]
+        if chosen:
+            self.read_paths.add((source, path))
+        return _cut("\n".join(chosen))
+
+    async def search(self, *, source: str, pattern: str, paths: str = "") -> str:
+        repo, commit = self._source(source)
+        spec = _clean(paths, what="paths") if paths else "."
+        out = await _git(repo, "grep", "-n", "-I", "-e", pattern, commit, "--", spec)
+        prefix = f"{commit}:"
+        # split("\n"), not splitlines(): a form feed in a line must not start a forged hit
+        lines = [line.removeprefix(prefix) for line in out.rstrip("\n").split("\n") if line]
+        text = _cut("\n".join(lines) or "(no matches)")
+        for line in text.split("\n"):
+            if hit := _HIT.match(line):
+                self.read_paths.add((source, hit.group(1)))
+        return text
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    input_schema: dict[str, object]
+    method: str
+
+
+def _schema(**properties: dict[str, object]) -> dict[str, object]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": [k for k in properties if k in ("source", "path", "pattern")],
+        "additionalProperties": False,
+    }
+
+
+_STR: dict[str, object] = {"type": "string"}
+_INT: dict[str, object] = {"type": "integer"}
+
+TOOL_SPECS: tuple[ToolSpec, ...] = (
+    ToolSpec(
+        "list_files",
+        "List the files and folders directly inside a folder of a source at the recorded commit.",
+        _schema(source=_STR, folder=_STR),
+        "list_files",
+    ),
+    ToolSpec(
+        "read_file",
+        "Read up to 400 lines of one file of a source at the recorded commit.",
+        _schema(source=_STR, path=_STR, first_line=_INT, line_count=_INT),
+        "read_file",
+    ),
+    ToolSpec(
+        "search",
+        "Search the files of a source at the recorded commit for a pattern, "
+        "returning path:line:text.",
+        _schema(source=_STR, pattern=_STR, paths=_STR),
+        "search",
+    ),
+)
+
+
+def check_evidence(
+    changes: Sequence[Mapping[str, object]], reads: SourceReads | None, section: str
+) -> list[DocFinding]:
+    """The findings on `changes` to `section` by a run that read `reads` (None: a run with
+    no read tools, which may only delete there); a change to another section is out of a
+    describe run's scope."""
+    findings: list[DocFinding] = []
+
+    def found(code: str, item: str | None, message: str) -> None:
+        findings.append(
+            DocFinding(code=code, section=section, item=item, field="evidence", message=message)
+        )
+
+    for index, change in enumerate(changes, start=1):
+        if change.get("section") != section:
+            findings.append(
+                DocFinding(
+                    code="describe-scope",
+                    section=str(change.get("section")),
+                    item=None,
+                    field=None,
+                    message=f"a describe run changes only {section}",
+                )
+            )
+            continue
+        item = change.get("item")
+        if change.get("action") == "delete" or not isinstance(item, Mapping):
+            continue
+        label = item.get("label")
+        label = label if isinstance(label, str) else f"#{index}"
+        if reads is None:
+            found("no-sources", label, _NO_SOURCES)
+            continue
+        values = item.get("evidence")
+        if not isinstance(values, list) or not values:
+            found("evidence-missing", label, "an entry from the agent cites the files that show it")
+            continue
+        for value in map(str, values):
+            match = _EVIDENCE.fullmatch(value)
+            if match is None:
+                found("evidence-unread", label, f"{value} names a file that this run did not read")
+                continue
+            source, commit, path = match.groups()
+            if source not in reads.sources:
+                found(
+                    "evidence-unread", label, f"{value} names a source that this run did not read"
+                )
+            elif commit != reads.sources[source][1]:
+                found(
+                    "evidence-unread", label, f"{value} is not at commit {reads.sources[source][1]}"
+                )
+            elif (source, path) not in reads.read_paths:
+                found("evidence-unread", label, f"{value} names a file that this run did not read")
+    return findings

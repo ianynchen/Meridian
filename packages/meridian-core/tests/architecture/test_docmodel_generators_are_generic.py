@@ -23,10 +23,15 @@ def test_generators_name_no_document_type_or_section() -> None:
         | {s.id for t in declaration.document_types for s in t.sections}
         | {s.id for s in declaration.criterion_shapes}
     )
+    # instructions.py names a lane target "tdd" for the frozen v4 to v6, where it is not
+    # a declared type (DEC-0013); from v7 on it is declared and the fallback is unused.
+    allowed = {("instructions.py", "tdd")}
     checked = 0
     for path in sorted(GENERATORS.glob("*.py")):
         checked += 1
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                assert node.value not in names, f"{path.name} names {node.value!r}"
+                assert node.value not in names or (path.name, node.value) in allowed, (
+                    f"{path.name} names {node.value!r}"
+                )
     assert checked >= 6  # the audit found the modules it exists to read

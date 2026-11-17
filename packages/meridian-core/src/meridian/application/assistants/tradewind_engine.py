@@ -2,23 +2,32 @@
 
 import shutil
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from tradewind import Tradewind, TradewindConfig
 from tradewind.domain.errors import TurnExecutionFailed
 from tradewind.domain.models import (
+    BrokerDecision,
     Denial,
     ModelSpec,
     Profile,
     SessionOptions,
     SubscriptionAuth,
+    Tool,
 )
 
-from meridian.application.assistants.engine import AgentSession, EngineSettings, EngineTurn
+from meridian.application.assistants.engine import (
+    AgentSession,
+    EngineSettings,
+    EngineTool,
+    EngineTurn,
+)
 
 PROFILE = "meridian"
 TIER = "standard"
+TOOL_CAP = 60
 
 
 class DenyAll:
@@ -26,6 +35,24 @@ class DenyAll:
 
     async def decide(self, tool_name: str, tool_input: dict[str, Any]) -> Denial:
         return Denial(reason="Meridian agents have no tools.")
+
+
+class AllowOnly:
+    """Allows the named tools up to TOOL_CAP calls; refuses every call after that."""
+
+    def __init__(self, names: set[str]) -> None:
+        self._names = names
+        self._count = 0
+        self.limit_reached = False
+
+    async def decide(self, tool_name: str, tool_input: dict[str, Any]) -> BrokerDecision:
+        if tool_name not in self._names:
+            return Denial(reason="Meridian agents have no tools.")
+        if self._count >= TOOL_CAP:
+            self.limit_reached = True
+            return Denial(reason="tool limit reached; write your answer now")
+        self._count += 1
+        return "allow"
 
 
 def build_config(settings: EngineSettings) -> TradewindConfig:
@@ -41,10 +68,21 @@ def build_config(settings: EngineSettings) -> TradewindConfig:
 
 
 class _TradewindSession:
-    def __init__(self, session: Any, folder: Path, output_schema: dict[str, object]) -> None:
+    def __init__(
+        self,
+        session: Any,
+        folder: Path,
+        output_schema: dict[str, object],
+        broker: AllowOnly | None,
+    ) -> None:
         self._session = session
+        self._broker = broker
         self._folder = folder
         self._output_schema = output_schema
+
+    @property
+    def tool_limit_reached(self) -> bool:
+        return self._broker is not None and self._broker.limit_reached
 
     async def turn(self, prompt: str) -> EngineTurn:
         try:
@@ -74,20 +112,43 @@ class TradewindEngine:
         self._tw = Tradewind(build_config(settings))
 
     async def open_session(
-        self, *, session_id: str, system_prompt: str, output_schema: dict[str, object]
+        self,
+        *,
+        session_id: str,
+        system_prompt: str,
+        output_schema: dict[str, object],
+        tools: Sequence[EngineTool] = (),
     ) -> AgentSession:
         # A canonical UUID keeps the folder directly under the scratch folder.
         if str(uuid.UUID(session_id)) != session_id:
             raise ValueError(f"session_id must be a canonical UUID string: {session_id!r}")
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
-        options = SessionOptions(system_prompt=system_prompt, cwd=folder, tier=TIER)
+        broker = AllowOnly({t.name for t in tools}) if tools else None
+        if broker is None:
+            options = SessionOptions(system_prompt=system_prompt, cwd=folder, tier=TIER)
+        else:
+            options = SessionOptions(
+                system_prompt=system_prompt,
+                cwd=folder,
+                tier=TIER,
+                tools=[
+                    Tool(
+                        name=t.name,
+                        description=t.description,
+                        input_schema=t.input_schema,
+                        handler=t.handler,
+                    )
+                    for t in tools
+                ],
+                permission_broker=broker,
+            )
         try:
             session = await self._tw.ensure(session_id, options)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        return _TradewindSession(session, folder, output_schema)
+        return _TradewindSession(session, folder, output_schema, broker)
 
     async def aclose(self) -> None:
         await self._tw.aclose()

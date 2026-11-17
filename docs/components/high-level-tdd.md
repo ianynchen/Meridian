@@ -266,8 +266,8 @@ through the existing repair loop. An entry that the operator writes by hand
 is not checked.
 
 **Isolation stays.** The run keeps DEC-0018's isolation: Claude's built-in
-tools off, no settings, a fresh empty folder. The broker of a `describe` run
-allows the three tool names and refuses every other tool. Every other run
+tools off, no settings, a fresh empty folder. The broker of a run on a TDD
+allows the three tool names and refuses every other tool. A PRD or FRD run
 keeps no tools and `DenyAll`. The run has a cap on tool calls and on time
 (builder's numbers). The broker counts the tool calls; at the cap it refuses
 each further call with the reason "tool limit reached; write your answer
@@ -275,10 +275,10 @@ now", so that the agent returns what it has, with the finding above.
 (Tradewind's own `max_tool_rounds` ends the turn with no structured output,
 which the runner treats as a failed turn, so it is not used.)
 
-**A decision record**, DEC-0023, amends DEC-0018 ruling 2 for this verb:
-"a `describe` run has Meridian's three read tools over the configured
-sources; every other agent turn has no tools". It is written in slice 1's
-PR.
+**A decision record**, DEC-0023, amends DEC-0018 ruling 2 for TDD runs:
+every agent run on a TDD has Meridian's three read tools over the
+configured sources; PRD and FRD runs keep no tools and the deny-all broker
+(owner ruling, 2026-11-17). It is written in slice 1's PR.
 
 **Tests.** Unit tests for each tool: an untracked file, a path with `..`, a
 symbolic link out of the repository, a source that is not configured, the
@@ -416,6 +416,52 @@ does not change when Sextant comes.
 - Pages: "Start the TDD" and "Open the TDD" on the FRD page; on the TDD page,
   "Describe the current architecture", "Propose options", the comparison, and
   "Draft the design" and "Draft the details".
+
+## Built in slice 1
+
+The rulings made while building:
+
+- **DEC-0023** amends DEC-0018 for TDD runs only. Owner ruling (2026-11-17): every agent
+  run on a TDD has the three read tools and a broker that allows only them. This includes
+  describe, revise, the answer to an item, and review. PRD and FRD runs keep no tools and
+  the deny-all broker.
+- **A TDD run other than describe reads every configured source.** It records each
+  source's commit when the run starts. A source with no commit is skipped, and the prompt
+  says so; the run does not fail.
+- **The evidence check runs on every run with tools.** A describe run changes only Current
+  Architecture. A revise run can change other sections too, so its check covers only its
+  changes in Current Architecture.
+- **A TDD run with no tools** (no `[[sources]]`) cannot add or replace a Current
+  Architecture entry. The finding `no-sources` refuses it: "Current Architecture changes
+  only through a run that reads the sources, or by hand". A delete stays allowed.
+- **A review on a TDD** checks the Current Architecture entries against the code. Its
+  findings can cite files.
+- **The time cap (600 s) and the tool cap (60 calls)** apply to every run with tools.
+- **The diff of a `parent_changed` review starts at one generic base.** It is the parent
+  revision that the child's last ratification pins. Before the child has a ratification,
+  it is the parent's last ratified revision when the child was created. The diff names the
+  parent's type ("FRD revision N").
+- **Not in v7 (waits for v8):** the Design Summary `realizes`, the NFR Conformance NFR, and
+  the delta entry's `driven_by`. `realizes` is a dotted `covers` ref. In v7, it would make
+  the TDD show "Draft details" and a coverage view. Slice 3 builds the realization check.
+- **`created_from: parent`** is the name of the new value. Cost if wrong: a rename in v8.
+- **A file counts as read** when `read_file` or `search` returned its content in the run.
+  `list_files` returns names only and does not count.
+- **The tool-limit finding.** Only the broker knows that the cap was reached. The runner
+  raises it. Its author label is the agent. It is advisory.
+- **The note carries today's date** for `as_of`, because an isolated agent cannot know it.
+- **"One suggestion" and "no items on other sections"** stay in the describe prompt. The
+  evidence check refuses a describe change outside Current Architecture.
+- **Start the TDD uses the derived state "ratified".** Meridian refuses it when the PRD
+  changed under the FRD.
+- **Recorded, not designed for (low probability):**
+  - Git output is not bounded before the cut, and is not killed on cancel.
+  - A file name with `:N:` can mislead the search parsing.
+  - `git grep` quotes unusual path names (no `-z`). Then a cited file does not count as
+    read, and the entry is refused (the safe direction).
+  - Git error text with the operator's absolute paths can reach the agent.
+  - `start_child` checks its guard outside the parent lock.
+  - The 600 s time cap covers all the attempts of a run, not each attempt.
 
 ## Known issues, recorded and not designed for
 

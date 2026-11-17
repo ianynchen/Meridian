@@ -152,10 +152,34 @@
         "title": "Created",
         "type": "object"
       },
+      "DescribeIn": {
+        "properties": {
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "DescribeIn",
+        "type": "object"
+      },
       "DocumentDetail": {
         "properties": {
+          "can_describe": {
+            "title": "Can Describe",
+            "type": "boolean"
+          },
           "can_extract": {
             "title": "Can Extract",
+            "type": "boolean"
+          },
+          "can_start_child": {
+            "title": "Can Start Child",
             "type": "boolean"
           },
           "child_id": {
@@ -170,12 +194,27 @@
             ],
             "title": "Child Id"
           },
+          "child_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Type"
+          },
           "coverage": {
             "items": {
               "$ref": "#/components/schemas/CoverageOut"
             },
             "title": "Coverage",
             "type": "array"
+          },
+          "describable": {
+            "title": "Describable",
+            "type": "boolean"
           },
           "document": {
             "$ref": "#/components/schemas/DocumentOut"
@@ -220,6 +259,17 @@
             "title": "Parent Passages",
             "type": "array"
           },
+          "parent_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Type"
+          },
           "revision": {
             "anyOf": [
               {
@@ -245,6 +295,13 @@
               "$ref": "#/components/schemas/SectionOut"
             },
             "title": "Sections",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
             "type": "array"
           },
           "state": {
@@ -282,6 +339,12 @@
           "parent_id",
           "child_id",
           "can_extract",
+          "parent_type",
+          "child_type",
+          "can_start_child",
+          "sources",
+          "describable",
+          "can_describe",
           "coverage",
           "parent_passages",
           "parent_notice"
@@ -1305,6 +1368,156 @@
           }
         },
         "summary": "Save the operator's edit of one block as the next revision"
+      }
+    },
+    "/documents/{document_id}/child": {
+      "post": {
+        "operationId": "start_child_documents__document_id__child_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start the ratified document's child (the FRD's TDD)"
+      }
+    },
+    "/documents/{document_id}/describe": {
+      "post": {
+        "operationId": "describe_documents__document_id__describe_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a run that describes the current architecture from the chosen sources"
       }
     },
     "/documents/{document_id}/draft": {

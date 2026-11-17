@@ -64,7 +64,7 @@ def test_child_type_names_its_parent_and_marks_system_sections() -> None:
 
 
 def test_every_declared_rule_of_v1_appears() -> None:
-    text = format_instructions(load_declaration(), "frd")
+    text = format_instructions(load_declaration(6), "frd")
     for needle in (
         "refer to items of this document by their label. Meridian assigns the real ids.",
         "behavioural: given, when, then",

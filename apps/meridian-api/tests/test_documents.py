@@ -198,6 +198,8 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/draft",
         "/documents/{document_id}/blocks/{block_id}",
         "/documents/{document_id}/revise",
+        "/documents/{document_id}/child",
+        "/documents/{document_id}/describe",
         "/documents/{document_id}/review",
         "/documents/{document_id}/ratify",
         "/documents/{document_id}/extract",

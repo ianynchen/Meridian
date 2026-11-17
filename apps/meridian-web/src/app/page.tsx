@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { documentTree } from "@/lib/documentTree";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 
@@ -34,14 +35,11 @@ export default function DocumentsPage() {
       {error && <p role="alert">{error}</p>}
       {documents === null && !error && <p>Loading…</p>}
       <ul>
-        {documents
-          // each FRD is listed under its PRD, indented
-          ?.filter((d) => !d.parent_id)
-          .flatMap((d) => [d, ...documents.filter((c) => c.parent_id === d.id)])
-          .map((d) => (
+        {documents &&
+          documentTree(documents).map(({ document: d, depth }) => (
             <li
               key={d.id}
-              style={d.parent_id ? { marginLeft: "2em" } : undefined}
+              style={depth ? { marginLeft: `${2 * depth}em` } : undefined}
             >
               <Link href={`/documents/${d.id}`}>{d.title}</Link> — {d.state}
               {d.running_run && " — agent working"}

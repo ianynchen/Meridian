@@ -7,7 +7,7 @@ store's pool and the runner's background tasks share the test's one event loop.
 
 import asyncio
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -20,7 +20,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.engine import EngineTool, EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -70,6 +70,8 @@ def nothing(reason: str = "no structured output") -> EngineTurn:
 class FakeSession:
     script: list[EngineTurn]
     gate: asyncio.Event | None
+    tools: Sequence[EngineTool] = ()
+    tool_limit_reached: bool = False
 
     async def turn(self, prompt: str) -> EngineTurn:
         if self.gate is not None:
@@ -89,9 +91,14 @@ class FakeEngine:
     gate: asyncio.Event | None = None
 
     async def open_session(
-        self, *, session_id: str, system_prompt: str, output_schema: dict[str, object]
+        self,
+        *,
+        session_id: str,
+        system_prompt: str,
+        output_schema: dict[str, object],
+        tools: Sequence[EngineTool] = (),
     ) -> FakeSession:
-        return FakeSession(self.script, self.gate)
+        return FakeSession(self.script, self.gate, tools=tools)
 
 
 @pytest.fixture

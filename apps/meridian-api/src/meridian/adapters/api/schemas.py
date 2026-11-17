@@ -128,6 +128,12 @@ class DocumentDetail(BaseModel):
     parent_id: UUID | None
     child_id: UUID | None
     can_extract: bool
+    parent_type: str | None
+    child_type: str | None  # the declared child type, whether or not the child exists
+    can_start_child: bool
+    sources: list[str]  # names only, never paths
+    describable: bool  # the type has the Current Architecture section
+    can_describe: bool
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while the parent is draft
@@ -148,6 +154,10 @@ class NewDocumentIn(BaseModel):
 class Created(BaseModel):
     document_id: UUID
     run: RunOut
+
+
+class DescribeIn(BaseModel):
+    sources: list[str]
 
 
 class Started(BaseModel):

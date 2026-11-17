@@ -21,6 +21,7 @@ from meridian.adapters.api.schemas import (
     BlockOut,
     CoverageOut,
     Created,
+    DescribeIn,
     DocumentDetail,
     DocumentOut,
     DocumentSummary,
@@ -43,7 +44,7 @@ from meridian.adapters.api.schemas import (
     SuggestionOut,
     SuggestionViewOut,
 )
-from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
 from meridian.application.authoring import (
     AuthoringService,
     BlockEdit,
@@ -358,7 +359,25 @@ def documents_router(deps: AppDeps) -> APIRouter:
             ratified = True
         except ValueError:
             ratified = False
-        can_extract = ratified and child is None and not (runs and runs[0].state == "running")
+        idle = not (runs and runs[0].state == "running")
+        child_type = deps.service.child_type(doc.doc_type)
+        can_extract = ratified and child is None and idle
+        can_start_child = (
+            child_type is not None
+            and child_type.created_from == "parent"
+            and doc.state == "ratified"
+            and child is None
+            and idle
+        )
+        describable = any(
+            s.id == DESCRIBE_SECTION for s in deps.declaration.document_type(doc.doc_type).sections
+        )
+        sources = deps.runner.source_names if describable else []
+        parent_type = (
+            None
+            if doc.parent_id is None
+            else (await service.document_view(doc.parent_id)).document.doc_type
+        )
         return DocumentDetail(
             document=_document_out(deps.declaration, doc),
             state=doc.state,
@@ -414,6 +433,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
             parent_id=doc.parent_id,
             child_id=None if child is None else child.id,
             can_extract=can_extract,
+            parent_type=parent_type,
+            child_type=None if child_type is None else child_type.id,
+            can_start_child=can_start_child,
+            sources=sources,
+            describable=describable,
+            can_describe=bool(sources) and idle,
             coverage=[
                 CoverageOut(
                     target_id=c.target_id,
@@ -486,6 +511,32 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def extract(document_id: UUID) -> Started:
         return Started(run=_run_out(await deps.runner.start_extract(document_id, deps.operator)))
+
+    @router.post(
+        "/documents/{document_id}/child",
+        status_code=201,
+        responses=_ERRORS,
+        summary="Start the ratified document's child (the FRD's TDD)",
+    )
+    async def start_child(document_id: UUID) -> DocumentSummary:
+        doc = await service.start_child(document_id, deps.operator)
+        return DocumentSummary(
+            id=doc.id,
+            doc_type=doc.doc_type,
+            title=doc.title,
+            parent_id=doc.parent_id,
+            state=doc.state,
+            running_run=None,
+        )
+
+    @router.post(
+        "/documents/{document_id}/describe",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a run that describes the current architecture from the chosen sources",
+    )
+    async def describe(document_id: UUID, body: DescribeIn) -> Started:
+        return Started(run=_run_out(await deps.runner.start_describe(document_id, body.sources)))
 
     @router.post(
         "/documents/{document_id}/features/{feature_id}/details",

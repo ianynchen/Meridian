@@ -97,7 +97,8 @@ class RunInProgress(ValueError):
 
 
 class ChildExists(ValueError):
-    """The PRD already has an FRD (DEC-0021: one FRD for each PRD)."""
+    """The parent already has its child of that type (DEC-0021: one FRD for each PRD, one TDD
+    for each FRD)."""
 
 
 @dataclass(frozen=True)
@@ -401,7 +402,7 @@ class DocumentStore(Protocol):
         ...
 
     async def child_of(self, parent_id: UUID) -> DocumentRow | None:
-        """The FRD of a PRD, or None (there is at most one: DEC-0021)."""
+        """The document's child (a PRD's FRD, an FRD's TDD), or None (at most one: DEC-0021)."""
         ...
 
     async def insert_extraction(
@@ -422,6 +423,13 @@ class DocumentStore(Protocol):
         Raises `DocumentNotFound` for an unknown parent, `RunInProgress` while another run
         works on the parent, `ChildExists` when the parent has an FRD, and `ValueError`
         when `run_id` is not running on the parent. Nothing is written on an error."""
+        ...
+
+    async def insert_child(self, document: NewDocument, revision: NewRevision) -> DocumentRow:
+        """A child created from its parent (no run): insert `document` and its first
+        `revision` in one transaction under the parent's document lock. Raises
+        `DocumentNotFound` for an unknown parent and `ChildExists` when the parent has its
+        child of that type. Nothing is written on an error."""
         ...
 
     async def insert_proposal(

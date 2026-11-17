@@ -17,7 +17,7 @@ from meridian.application.docmodel import (
 from meridian.application.docmodel.template import empty_content
 from meridian.domain.docmodel import Field, Item
 
-D = load_declaration()
+D = load_declaration(6)
 
 
 def _fields(section_id: str) -> dict[str, Field]:
