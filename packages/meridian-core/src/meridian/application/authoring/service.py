@@ -1167,25 +1167,18 @@ class AuthoringService:
 
     async def parent_diff_base(self, document_id: UUID) -> UUID | None:
         """The parent revision a `parent_changed` review's diff starts from (journey §7):
-        the one the document's latest ratification pins, or, before any, the one its
-        extract run read. None for a document without a parent. Raises
-        `DocumentNotFound`."""
+        the one the document's latest ratification pins, or, before any, the parent's last
+        ratified one when the document was created (an extraction or Start reads it). None
+        for a document without a parent. Raises `DocumentNotFound`."""
         doc = await self._document(document_id)
         if doc.parent_id is None:
             return None
+        parent = await self._store.ratifications(doc.parent_id)
         ratified = await self._store.ratifications(document_id)
         if ratified:
             pinned = ratified[-1].parent_ratification_id
-            return next(
-                r.revision_id
-                for r in await self._store.ratifications(doc.parent_id)
-                if r.id == pinned
-            )
-        return next(
-            r.base_revision_id
-            for r in await self._store.runs_for(doc.parent_id)
-            if r.verb == "extract" and r.state == "succeeded"
-        )
+            return next(r.revision_id for r in parent if r.id == pinned)
+        return [r for r in parent if r.ratified_at <= doc.created_at][-1].revision_id
 
     async def parent_diff_revisions(self, document_id: UUID) -> tuple[RevisionRow, RevisionRow]:
         """The parent revisions a `parent_changed` review compares, (from, to): the

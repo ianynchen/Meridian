@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_draft_runner import FakeEngine
+from test_frd import latest, reviewed
 from test_parent_changes import delete_g2, ratify_prd
 from test_revise_runner import saved_prd, turn
 from test_store_parent_state import ratified_frd
@@ -343,6 +344,33 @@ async def test_an_frd_review_reads_the_prd_diff_on_parent_changed(
     assert any(l.startswith("-") and "GOAL-ACME-002" in l for l in prompt.splitlines())
     assert "No review request asks about a change" not in prompt
     assert all(r.completed_at for r in await service.review_requests(frd_id))
+
+
+async def test_a_tdd_review_reads_the_frd_diff_on_parent_changed(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, frd_id = await ratified_frd(service, meridian_store)
+    tdd = await service.start_child(frd_id, operator())
+    feat = (await latest(meridian_store, frd_id)).structured["features"][0]
+    fields = {k: v for k, v in feat.items() if k not in ("id", "block_id", "authored_by")}
+    seq = (await service.save(
+        frd_id, base_seq=(await meridian_store.latest_revision(frd_id)).seq, proposal_id=None,  # type: ignore[union-attr]
+        actor=operator(),
+        edits=[BlockEdit(block_id=str(feat["block_id"]), fields={**fields, "name": "Late alerts"})],
+    )).seq  # fmt: skip
+    await reviewed(service, frd_id)
+    await service.ratify(frd_id, revision_seq=seq, actor=operator())
+    fake = FakeEngine([turn(review())])
+
+    reviews = runner(service, fake)
+    run = await reviews.start_review(tdd.id)
+    await reviews.wait_idle()
+
+    assert (await service.get_run(run.id)).state == "succeeded"
+    prompt = fake.sessions[0][3].prompts[0]
+    assert f"--- FRD revision {seq - 1}" in prompt and f"+++ FRD revision {seq}" in prompt
+    assert any(l.startswith("+") and "Late alerts" in l for l in prompt.splitlines())
+    assert all(r.completed_at for r in await service.review_requests(tdd.id))
 
 
 async def test_a_prd_review_says_no_parent_changed(service: AuthoringService):

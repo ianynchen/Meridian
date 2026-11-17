@@ -479,19 +479,20 @@ class DraftRunner:
             return None
         doc = await self._service.document_view(document_id)
         assert doc.document.parent_id is not None  # only a child has such a request
-        title = (await self._service.document_view(doc.document.parent_id)).document.title
+        parent = (await self._service.document_view(doc.document.parent_id)).document
         old, new = await self._service.parent_diff_revisions(document_id)
 
         def lines(rev: RevisionRow) -> list[str]:
             stored = StoredContent.model_validate(rev.content)
-            return render_markdown(self._declaration, title, stored).splitlines()
+            return render_markdown(self._declaration, parent.title, stored).splitlines()
 
+        name = parent.doc_type.upper()
         return "\n".join(
             difflib.unified_diff(
                 lines(old),
                 lines(new),
-                fromfile=f"PRD revision {old.seq}",
-                tofile=f"PRD revision {new.seq}",
+                fromfile=f"{name} revision {old.seq}",
+                tofile=f"{name} revision {new.seq}",
                 lineterm="",
             )
         )
