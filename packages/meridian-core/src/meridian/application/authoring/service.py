@@ -214,6 +214,15 @@ class Coverage:
     claimed_by: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class ParentStatus:
+    """The parent's latest revision seq, and whether its latest ratification covers it."""
+
+    parent_id: UUID
+    latest_seq: int
+    ratified: bool
+
+
 class BlockEdit(BaseModel):
     """The operator's new text for one block: `markdown` for a narrative block, `fields`
     (the whole new field set) for a structured item. Never identity: `id`/`block_id` in
@@ -410,7 +419,8 @@ class AuthoringService:
         over the latest revision, legal only while nothing is live -- the independent-edit
         lock, so a save never attests a proposal its caller did not name. `base_seq` must
         be the latest seq (None before the first revision). The final content is
-        re-checked, and the same
+        re-checked, refusing only failures the content before the edits does not already
+        have (journey §7: known failures do not block other work), and the same
         transaction closes the threads the save settles: items on operator-edited blocks
         (`edited`; a question `answered`), comments the proposal's ops cite (`addressed`),
         threads on deleted blocks (`withdrawn`) -- and requests the agent's review of the
@@ -455,8 +465,8 @@ class AuthoringService:
                 if latest is not None
                 else None
             )
-        findings = _door_findings(final, rules) + _save_findings(
-            self._checks(final.as_document_content(), await self._parent(doc))
+        findings = _door_findings(final, rules) + self._new_failures(
+            final, before, await self._parent(doc)
         )
         if findings:
             raise ChecksFailed(findings)
@@ -822,7 +832,8 @@ class AuthoringService:
     ) -> RevisionRow:
         """The operator adds one item by hand to a structured section the agent fills (a
         feature the agent missed): an operator save of one `insert` at the section's end,
-        whose id Meridian assigns. The save-level checks apply, the parent's included.
+        whose id Meridian assigns. The save-level checks apply, the parent's included, and
+        refuse only failures the latest revision does not already have (journey §7).
         Raises `ValueError` (agent actor, no revision yet, a section Meridian fills),
         `IllegalOp`, `ChecksFailed` (nothing stored), `StaleBase`, `ProposalPending`,
         `RunInProgress`, `DocumentNotFound`."""
@@ -844,8 +855,8 @@ class AuthoringService:
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
-        findings = _door_findings(final, self._declaration.normalization) + _save_findings(
-            self._checks(final.as_document_content(), await self._parent(doc))
+        findings = _door_findings(final, self._declaration.normalization) + self._new_failures(
+            final, before, await self._parent(doc)
         )
         if findings:
             raise ChecksFailed(findings)
@@ -1056,8 +1067,55 @@ class AuthoringService:
         doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         decl = load_declaration(latest.declaration_version) if latest is not None else None
-        status, _ = await self._gate(document_id, latest, decl, await self._parent(doc))
+        parent = await self._parent(doc)
+        status, _ = await self._gate(document_id, latest, decl, parent)
+        if parent is not None and (changed := await self._parent_changed(doc)) is not None:
+            return replace(status, can_ratify=False, reasons=(changed, *status.reasons))
         return status
+
+    async def parent_status(self, document_id: UUID) -> ParentStatus | None:
+        """The parent's latest revision seq and whether its latest ratification covers
+        it, or None for a document without a parent. Raises `DocumentNotFound`."""
+        return await self._parent_status(await self._document(document_id))
+
+    async def _parent_status(self, doc: DocumentRow) -> ParentStatus | None:
+        if doc.parent_id is None:
+            return None
+        latest = await self._store.latest_revision(doc.parent_id)
+        assert latest is not None  # a child is extracted from a ratified revision
+        ratification = await self._parent_ratification(doc)
+        covered = ratification is not None and ratification.revision_id == latest.id
+        return ParentStatus(doc.parent_id, latest.seq, covered)
+
+    async def _parent_changed(self, doc: DocumentRow) -> str | None:
+        """The gate reason while the parent is draft (journey §7), else None."""
+        status = await self._parent_status(doc)
+        if status is None or status.ratified:
+            return None
+        # The only parent type in milestone 1 is the PRD.
+        return f"The PRD changed (revision {status.latest_seq}, not ratified)"
+
+    async def parent_diff_base(self, document_id: UUID) -> UUID | None:
+        """The parent revision a `parent_changed` review's diff starts from (journey §7):
+        the one the document's latest ratification pins, or, before any, the one its
+        extract run read. None for a document without a parent. Raises
+        `DocumentNotFound`."""
+        doc = await self._document(document_id)
+        if doc.parent_id is None:
+            return None
+        ratified = await self._store.ratifications(document_id)
+        if ratified:
+            pinned = ratified[-1].parent_ratification_id
+            return next(
+                r.revision_id
+                for r in await self._store.ratifications(doc.parent_id)
+                if r.id == pinned
+            )
+        return next(
+            r.base_revision_id
+            for r in await self._store.runs_for(doc.parent_id)
+            if r.verb == "extract" and r.state == "succeeded"
+        )
 
     async def _gate(
         self,
@@ -1125,6 +1183,12 @@ class AuthoringService:
         """
         _require_human(actor, "ratify")
         doc = await self._document(document_id)
+        child = await self._store.child_of(document_id)
+        if child is not None and any(
+            r.state == "running" for r in await self._store.runs_for(child.id)
+        ):
+            # The only child type in milestone 1 is the FRD.
+            raise RatificationRefused("The FRD has a run working; wait for it to finish")
         latest = await self._store.latest_revision(document_id)
         if latest is not None and latest.seq != revision_seq:
             raise RatificationRefused(
@@ -1136,6 +1200,8 @@ class AuthoringService:
             if ratification is None:
                 # The only parent type in milestone 1 is the PRD.
                 raise RatificationRefused("The PRD is not ratified")
+            if (changed := await self._parent_changed(doc)) is not None:
+                raise RatificationRefused(changed)
             parent_ratification_id = ratification.id
             parent = await self._ratified(ratification)
         decl = load_declaration(latest.declaration_version) if latest is not None else None
@@ -1159,7 +1225,7 @@ class AuthoringService:
             "declaration_version": latest.declaration_version,
         }
         try:
-            return await self._store.record_ratification(
+            row = await self._store.record_ratification(
                 NewRatification(
                     id=uuid4(),
                     document_id=document_id,
@@ -1185,6 +1251,44 @@ class AuthoringService:
                 "the threads changed, or a review was requested, while ratifying; review"
                 " them and ratify again"
             ) from exc
+        if child is not None:
+            # shortcut: the child's items and request commit after the ratification, so a
+            # crash, or a run started on the child, between the two leaves the parent
+            # ratified with the child unchecked; one transaction when the store gains it.
+            await self._check_child(child, stored)
+        return row
+
+    async def _check_child(self, child: DocumentRow, parent: StoredContent) -> None:
+        """At a parent ratification (journey §7): the child's latest revision checked at
+        the save level against `parent`, each failure raised as an open `engine:` major
+        conflict finding on its block (one already open with the same note on the same
+        block is not raised again), and a `parent_changed` review request."""
+        latest = await self._store.latest_revision(child.id)
+        if latest is None:
+            return
+        content = StoredContent.model_validate(latest.content)
+        meridian = engine()
+        # The code is not stored on a thread; the note (the finding's message) encodes it.
+        first: dict[UUID, ThreadMessageRow] = {}
+        for message in await self._store.thread_messages(child.id):
+            first.setdefault(message.thread_id, message)
+        raised = {
+            (t.block_id, first[t.id].body)
+            for t in await self._store.open_threads(child.id)
+            if t.id in first and first[t.id].author == meridian.as_str()
+        }
+        items = [
+            item
+            for f in _save_findings(self._checks(content.as_document_content(), parent))
+            if f.section is not None
+            and (_anchor(content, item := _conflict(f)), item.note) not in raised
+        ]
+        if items:
+            pairs = self._item_threads(child.id, content, items, meridian, revision=latest)
+            await self._store.insert_threads([t for t, _ in pairs], [m for _, m in pairs])
+        await self._store.request_review(
+            NewReviewRequest(uuid4(), child.id, latest.id, "parent_changed")
+        )
 
     async def complete_review(
         self, document_id: UUID, request_id: UUID, *, actor: Actor
@@ -1998,6 +2102,21 @@ def _edit_op(edit: BlockEdit) -> ReplaceBlock:
     if edit.markdown is not None and not edit.markdown.strip():
         raise IllegalOp(f"edit of {edit.block_id!r}: the markdown is blank; an edit needs text")
     return ReplaceBlock(block_id=edit.block_id, markdown=edit.markdown, fields=edit.fields)
+
+
+def _conflict(finding: DocFinding) -> ReviewItem:
+    """A save-level failure as Meridian's open item on it (journey §7)."""
+    assert finding.section is not None
+    return ReviewItem.model_validate(
+        {
+            "kind": "finding",
+            "rating": "major",
+            "section": finding.section,
+            "item": finding.item,
+            "note": finding.message,
+            "class": "conflict",
+        }
+    )
 
 
 def _anchor(content: StoredContent, item: ReviewItem) -> str:
