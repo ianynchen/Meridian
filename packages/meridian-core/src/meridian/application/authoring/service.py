@@ -764,9 +764,11 @@ class AuthoringService:
 
     async def extract_base(self, prd_id: UUID) -> RevisionRow:
         """The PRD revision an extraction reads: its latest, which must be ratified.
-        Raises `ValueError` ("Extract needs the PRD's latest revision ratified") and
-        `DocumentNotFound`."""
-        await self._document(prd_id)
+        Raises `ValueError` (no declared type has this document's type as its parent, or
+        "Extract needs the PRD's latest revision ratified") and `DocumentNotFound`."""
+        doc = await self._document(prd_id)
+        if all(t.parent != doc.doc_type for t in self._declaration.document_types):
+            raise ValueError("Only a document with a child type can be extracted")
         latest = await self._store.latest_revision(prd_id)
         ratified = await self._store.ratifications(prd_id)
         if latest is None or not ratified or ratified[-1].revision_id != latest.id:

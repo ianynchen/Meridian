@@ -25,11 +25,12 @@ separate feature.
 
 - One suggestion for each feature. Each suggestion is one `insert` into the Features
   section.
+- The FRD has no features yet: give `block_id: null` and `after: null` in each insert.
 - In `goals`, name the PRD goals that the feature delivers, by their PRD ids (for
   example GOAL-ACME-001).
 - In `derived_from`, name the PRD passages that the feature comes from, by the block
   id in each passage's `<!-- mdid:… -->` marker.
-- Every goal of the PRD is claimed by at least one feature.
+- Claim every goal of the PRD with at least one feature.
 - Do not write requirements, acceptance criteria or NFRs yet. The owner asks for
   them later, one feature at a time.
 

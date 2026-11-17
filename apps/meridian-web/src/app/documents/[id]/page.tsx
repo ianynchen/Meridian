@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { fieldsToText, textToFields } from "@/lib/edits";
+import { fieldsToText, idsOf, textToFields, toggled } from "@/lib/edits";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
-import { readable } from "@/lib/readable";
+import { cited, readable } from "@/lib/readable";
 import { runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
 type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
+type Passage = components["schemas"]["PassageOut"];
 type Api = ReturnType<typeof createApi>;
 type Act = (
   call: () => Promise<{ error?: unknown }>,
@@ -25,10 +26,20 @@ const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
 const WIDE = { width: "100%", boxSizing: "border-box" } as const;
 
 // An item block reads `label — field: value; …`; lists show comma-separated, a shape
-// as `behavioural — given: …; when: …; then: …`.
-function blockText(b: Block, shapeFields: string[]): string {
+// as `behavioural — given: …; when: …; then: …`; a cited parent passage as
+// `<section>: <start of its text>`.
+function blockText(b: Block, sec: Section, passages: Passage[]): string {
   if (!b.fields) return readable(b.markdown ?? "");
-  const text = fieldsToText(b.fields, shapeFields);
+  const shapeFields = sec.shape_fields;
+  const shown = Object.fromEntries(
+    Object.entries(b.fields).map(([k, v]) => [
+      k,
+      sec.block_fields.includes(k) && v != null
+        ? [v].flat().map((x) => cited(String(x), passages, 60))
+        : v,
+    ]),
+  );
+  const text = fieldsToText(shown, shapeFields);
   return `${b.label} — ${Object.entries(text)
     .map(([k, v]) =>
       shapeFields.includes(k)
@@ -298,46 +309,80 @@ export default function DocumentPage() {
       () => setEditing(null),
     );
   }
-  function fieldBoxes(shapeFields: string[]) {
-    return Object.keys(draftFields).map((k) => (
-      <p key={k}>
-        {shapeFields.includes(k) ? (
-          <label>
-            {k}
-            <br />
-            <textarea
-              value={draftFields[k]}
-              onChange={(e) =>
-                setDraftFields({
-                  ...draftFields,
-                  [k]: e.target.value,
-                })
-              }
-              rows={4}
-              style={WIDE}
-            />
-          </label>
-        ) : (
-          <label>
-            {k}
-            <br />
-            <input
-              value={draftFields[k]}
-              onChange={(e) =>
-                setDraftFields({
-                  ...draftFields,
-                  [k]: e.target.value,
-                })
-              }
-            />
-          </label>
-        )}
-      </p>
-    ));
+  function fieldBoxes(sec: Section) {
+    const passages = detail?.parent_passages ?? [];
+    return Object.keys(draftFields).map((k) =>
+      sec.block_fields.includes(k) ? (
+        <fieldset key={k}>
+          <legend>{k}</legend>
+          {passages.map((p) => (
+            <label key={p.block_id} style={{ display: "block" }}>
+              <input
+                type="checkbox"
+                checked={idsOf(draftFields[k]).includes(p.block_id)}
+                onChange={(e) =>
+                  setDraftFields({
+                    ...draftFields,
+                    [k]: toggled(
+                      draftFields[k],
+                      p.block_id,
+                      e.target.checked,
+                      sec.list_fields.includes(k),
+                    ),
+                  })
+                }
+              />{" "}
+              {cited(p.block_id, passages)}
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p key={k}>
+          {sec.shape_fields.includes(k) ? (
+            <label>
+              {k}
+              <br />
+              <textarea
+                value={draftFields[k]}
+                onChange={(e) =>
+                  setDraftFields({
+                    ...draftFields,
+                    [k]: e.target.value,
+                  })
+                }
+                rows={4}
+                style={WIDE}
+              />
+            </label>
+          ) : (
+            <label>
+              {k}
+              <br />
+              <input
+                value={draftFields[k]}
+                onChange={(e) =>
+                  setDraftFields({
+                    ...draftFields,
+                    [k]: e.target.value,
+                  })
+                }
+              />
+            </label>
+          )}
+        </p>
+      ),
+    );
   }
   function startAdd(sec: Section) {
     setEditing(`add:${sec.id}`);
-    setDraftFields(Object.fromEntries(sec.item_fields.map((k) => [k, ""])));
+    setDraftFields(
+      Object.fromEntries(
+        sec.item_fields.map((k) => [
+          k,
+          sec.shape_fields.includes(k) ? "shape: behavioural" : "",
+        ]),
+      ),
+    );
   }
   function saveAdd(sec: Section) {
     let fields: ReturnType<typeof textToFields>;
@@ -360,6 +405,7 @@ export default function DocumentPage() {
 
   return (
     <main>
+      <p>{detail.document.type_title}</p>
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
       {detail.parent_id && (
@@ -420,7 +466,7 @@ export default function DocumentPage() {
                           />
                         </label>
                       ) : (
-                        fieldBoxes(sec.shape_fields)
+                        fieldBoxes(sec)
                       )}
                       <button
                         type="button"
@@ -437,7 +483,9 @@ export default function DocumentPage() {
                     </div>
                   ) : (
                     <>
-                      <pre style={PRE}>{blockText(b, sec.shape_fields)}</pre>
+                      <pre style={PRE}>
+                        {blockText(b, sec, detail.parent_passages)}
+                      </pre>
                       <button
                         type="button"
                         disabled={running || busy || editOpen}
@@ -478,7 +526,7 @@ export default function DocumentPage() {
                 !sec.system_filled &&
                 (editing === `add:${sec.id}` ? (
                   <div>
-                    {fieldBoxes(sec.shape_fields)}
+                    {fieldBoxes(sec)}
                     <button
                       type="button"
                       disabled={running || busy}

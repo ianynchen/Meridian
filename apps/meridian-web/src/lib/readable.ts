@@ -3,3 +3,16 @@
 export function readable(markdown: string): string {
   return markdown.replace(/<!-- mdid:[^>]*-->\n?/g, "");
 }
+
+// A cited parent passage as `<section>: <start of its text>`, on one line; its id when
+// the parent has no such passage.
+export function cited(
+  id: string,
+  passages: { block_id: string; section: string; text: string }[],
+  max = 120,
+): string {
+  const p = passages.find((x) => x.block_id === id);
+  if (!p) return id;
+  const text = p.text.replace(/\s+/g, " ").trim();
+  return `${p.section}: ${text.length > max ? `${text.slice(0, max).trimEnd()}…` : text}`;
+}

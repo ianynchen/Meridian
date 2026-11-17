@@ -33,6 +33,7 @@ class DocumentSummary(BaseModel):
 class DocumentOut(BaseModel):
     id: UUID
     doc_type: str
+    type_title: str  # the document type's title in the declaration
     prefix: str
     title: str
     brief_problem: str | None
@@ -83,6 +84,7 @@ class SectionOut(BaseModel):
     list_fields: list[str]  # the names of the item's list (`many`) fields; [] for narrative
     shape_fields: list[str]  # the names of the item's `shape` fields (acceptance criteria)
     item_fields: list[str]  # the declared field names of the item, in order; [] for narrative
+    block_fields: list[str]  # the names of the item's `block` fields (parent passage ids)
     system_filled: bool  # Meridian fills this section; the page offers no Add
     has_details: bool  # the features section: the page offers Draft details on its items
 
@@ -105,6 +107,14 @@ class CoverageOut(BaseModel):
     claimed_by: list[str]
 
 
+class PassageOut(BaseModel):
+    """One block of the parent's latest ratified revision, which a `block` field can cite."""
+
+    block_id: str
+    section: str
+    text: str
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
@@ -119,6 +129,7 @@ class DocumentDetail(BaseModel):
     child_id: UUID | None
     can_extract: bool
     coverage: list[CoverageOut]
+    parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
 
 
 class NewItemIn(BaseModel):

@@ -139,3 +139,25 @@ async def test_add_a_feature_by_hand(
         )["blocks"]
     ]
     assert "FEAT-ACME-03" in labels
+
+
+async def test_the_frd_lists_its_prd_passages_and_its_type_title(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    prd_id, frd_id = await extracted(client, engine, deps)
+    frd = await detail(client, frd_id)
+    passages = frd["parent_passages"]
+    assert {
+        "block_id": passages[0]["block_id"],
+        "section": "Business Problem",
+        "text": "Orders get lost.",
+    } in passages
+    goal = next(p for p in passages if p["section"] == "Goals & Success Metrics")
+    assert goal["text"] == f"{GOAL} — outcome: No lost orders; success_metric: 0 per week"
+    assert all("mdid" not in p["text"] for p in passages)
+    features = next(s for s in frd["sections"] if s["id"] == "features")
+    assert features["block_fields"] == ["derived_from"]
+    assert frd["document"]["type_title"] == "Feature Requirements Document"
+    prd = await detail(client, prd_id)
+    assert prd["parent_passages"] == []
+    assert prd["document"]["type_title"] == "Product Requirements Document"

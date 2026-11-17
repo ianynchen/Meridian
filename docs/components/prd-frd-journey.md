@@ -554,7 +554,7 @@ The rulings made while building:
 - Extract runs on the PRD, with the PRD's run lock. One transaction then creates the FRD.
 - The API sections report `item_fields` and `system_filled`, so the Add form knows the
   fields of an empty section.
-- The stem check allows a single `feature` ref (T1); numbering and the stem message stay
+- The stem check allows a single `feature` ref; numbering and the stem message stay
   in the stem rule.
 
 ## Direction after milestone 1 (not decided)

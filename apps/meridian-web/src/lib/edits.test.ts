@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldsToText, textToFields } from "./edits";
+import { fieldsToText, idsOf, textToFields, toggled } from "./edits";
 
 describe("edits", () => {
   it("fieldsToText joins lists with ', ' and keeps other values as text", () => {
@@ -55,5 +55,14 @@ describe("edits", () => {
         ["criterion"],
       ),
     ).toThrow(/given g/);
+  });
+  it("toggled adds and removes an id in a many field's text", () => {
+    expect(toggled("a, b", "c", true, true)).toBe("a, b, c");
+    expect(toggled("a, b, c", "b", false, true)).toBe("a, c");
+    expect(idsOf("a, c")).toEqual(["a", "c"]);
+  });
+  it("toggled keeps one id in a single field", () => {
+    expect(toggled("a", "b", true, false)).toBe("b");
+    expect(toggled("b", "b", false, false)).toBe("");
   });
 });

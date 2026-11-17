@@ -58,3 +58,23 @@ export function textToFields(
     }),
   );
 }
+
+// A `block` field's text is its ids, comma-separated (as `fieldsToText` writes a list).
+export function idsOf(text: string): string[] {
+  return text
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// The field's text after its check box for `id` is ticked (`on`) or cleared; a single
+// field holds at most one id.
+export function toggled(
+  text: string,
+  id: string,
+  on: boolean,
+  many: boolean,
+): string {
+  const rest = idsOf(text).filter((x) => x !== id);
+  return (on ? (many ? [...rest, id] : [id]) : rest).join(", ");
+}

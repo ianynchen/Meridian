@@ -151,3 +151,15 @@ async def test_draft_details_needs_a_feature_of_the_document(
     with pytest.raises(ValueError, match="^FEAT-ACME-99 is not a feature of this document$"):
         await runner(service, FakeEngine([])).start_details(frd.id, "FEAT-ACME-99")
     assert [r.verb for r in await service.runs_for(frd.id)] == []
+
+
+async def test_only_a_document_with_a_child_type_is_extracted(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, frd = await extracted(service, meridian_store)
+    refused = "^Only a document with a child type can be extracted$"
+    with pytest.raises(ValueError, match=refused):
+        await service.extract_base(frd.id)
+    with pytest.raises(ValueError, match=refused):
+        await runner(service, FakeEngine([])).start_extract(frd.id, operator())
+    assert await service.runs_for(frd.id) == []

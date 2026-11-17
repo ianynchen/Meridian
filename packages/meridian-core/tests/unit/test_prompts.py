@@ -92,7 +92,8 @@ def test_the_extract_system_prompt_states_the_feature_rules() -> None:
         "the requirements break without each other, complete one task together, or fit"
         " naturally into one sentence"
     ) in text
-    assert "Every goal of the PRD is claimed by at least one feature." in text
+    assert "Claim every goal of the PRD with at least one feature." in text
+    assert "give `block_id: null` and `after: null` in each insert" in text
 
 
 def test_the_extract_prompt_fills_the_prd_verbatim() -> None:

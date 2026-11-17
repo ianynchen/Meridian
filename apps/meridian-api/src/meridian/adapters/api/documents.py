@@ -29,6 +29,7 @@ from meridian.adapters.api.schemas import (
     ItemOut,
     NewDocumentIn,
     NewItemIn,
+    PassageOut,
     Ratified,
     RatifyIn,
     ReasonIn,
@@ -93,10 +94,11 @@ def _run_out(run: RunRow) -> RunOut:
     )
 
 
-def _document_out(doc: DocumentRow) -> DocumentOut:
+def _document_out(declaration: Declaration, doc: DocumentRow) -> DocumentOut:
     return DocumentOut(
         id=doc.id,
         doc_type=doc.doc_type,
+        type_title=declaration.document_type(doc.doc_type).title,
         prefix=doc.prefix,
         title=doc.title,
         brief_problem=doc.brief_problem,
@@ -143,6 +145,9 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 if section.item
                 else [],
                 item_fields=[f.name for f in section.item.fields] if section.item else [],
+                block_fields=[f.name for f in section.item.fields if f.type == "block"]
+                if section.item
+                else [],
                 system_filled=section.populated_by == "system",
                 has_details=section.id in featured,
             )
@@ -180,6 +185,21 @@ def _item_text(fields: Mapping[str, object]) -> str:
     text = "; ".join(f"{k}: {_shown(v)}" for k, v in shown.items())
     label = fields.get("label") or fields.get("id")
     return f"{label} — {text}" if label else text
+
+
+def _passages(declaration: Declaration, parent: StoredContent | None) -> list[PassageOut]:
+    """Every narrative block and structured item of `parent`, in document order, as text a
+    `block` field's picker shows: the markdown as authored, an item as `_item_text`."""
+    if parent is None:
+        return []
+    out = []
+    for section in declaration.document_type(parent.document_type).sections:
+        texts: list[tuple[object, str]] = [
+            (b.block_id, b.markdown) for b in parent.narrative.get(section.id, ())
+        ]
+        texts += [(i["block_id"], _item_text(i)) for i in parent.structured.get(section.id, ())]
+        out += [PassageOut(block_id=str(b), section=section.title, text=t) for b, t in texts]
+    return out
 
 
 def _changes_markdown(
@@ -333,13 +353,14 @@ def documents_router(deps: AppDeps) -> APIRouter:
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
         child = await service.child_of(document_id)
         try:
-            await service.extract_base(document_id)  # refuses unless the latest is ratified
-            ratified = doc.doc_type == "prd"
+            # Refuses a type without a child type, and a latest revision not ratified.
+            await service.extract_base(document_id)
+            ratified = True
         except ValueError:
             ratified = False
         can_extract = ratified and child is None and not (runs and runs[0].state == "running")
         return DocumentDetail(
-            document=_document_out(doc),
+            document=_document_out(deps.declaration, doc),
             state=doc.state,
             revision=None
             if rev is None
@@ -401,6 +422,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 )
                 for c in await service.coverage(document_id)
             ],
+            parent_passages=_passages(deps.declaration, await service.parent_content(document_id)),
         )
 
     @router.post(

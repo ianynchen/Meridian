@@ -463,6 +463,8 @@ export interface components {
             items: components["schemas"]["ItemOut"][];
             /** Parent Id */
             parent_id: string | null;
+            /** Parent Passages */
+            parent_passages: components["schemas"]["PassageOut"][];
             revision: components["schemas"]["RevisionOut"] | null;
             run: components["schemas"]["RunOut"] | null;
             /** Sections */
@@ -497,6 +499,8 @@ export interface components {
             prefix: string;
             /** Title */
             title: string;
+            /** Type Title */
+            type_title: string;
             /**
              * Updated At
              * Format: date-time
@@ -619,6 +623,18 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * PassageOut
+         * @description One block of the parent's latest ratified revision, which a `block` field can cite.
+         */
+        PassageOut: {
+            /** Block Id */
+            block_id: string;
+            /** Section */
+            section: string;
+            /** Text */
+            text: string;
+        };
         /** Ratified */
         Ratified: {
             /**
@@ -684,6 +700,8 @@ export interface components {
         };
         /** SectionOut */
         SectionOut: {
+            /** Block Fields */
+            block_fields: string[];
             /** Blocks */
             blocks: components["schemas"]["BlockOut"][];
             /** Has Details */

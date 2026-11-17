@@ -433,14 +433,18 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 (one FRD for each PRD; `feature_node` is removed).
 
 - **Extract features.** On a ratified PRD that has no FRD, press **Extract features**. The
-  run reads the PRD. When it succeeds, the FRD exists and has one suggested feature for
-  each feature. A failed run creates nothing; press it again.
+  run reads the PRD. When it succeeds, the FRD exists and has one suggestion for each
+  feature. A failed run creates nothing; press it again.
+- **Review the FRD.** Right after Extract, the FRD gate says "Review needed": revision 1
+  opened a review request. Press **Review** on the FRD.
 - **Open the FRD.** The PRD page shows **Open the FRD**. The FRD page shows **Parent PRD**.
 - **Accept features.** Each feature is a suggestion. **Accept** saves it at once. **Reject**
   needs a reason. A gap finding on the Features section says the agent knew nothing of the
   current system.
 - **Add a feature.** In the Features section, use **Add**, fill the form and save. You can
-  also add a requirement or an NFR in the same way.
+  also add a requirement or an NFR in the same way. `derived_from` shows the PRD's
+  passages, each with a check box and its text. Tick the passages that the feature comes
+  from. Meridian stores their block ids. Edit shows the same check boxes.
 - **Draft details.** On a feature, press **Draft details**. The run suggests requirements
   with acceptance criteria and NFRs for that feature. Accept each one.
 - **Edit an acceptance criterion.** Edit it as lines, one field on each line. Example:

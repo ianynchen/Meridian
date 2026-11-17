@@ -202,6 +202,13 @@
             ],
             "title": "Parent Id"
           },
+          "parent_passages": {
+            "items": {
+              "$ref": "#/components/schemas/PassageOut"
+            },
+            "title": "Parent Passages",
+            "type": "array"
+          },
           "revision": {
             "anyOf": [
               {
@@ -264,7 +271,8 @@
           "parent_id",
           "child_id",
           "can_extract",
-          "coverage"
+          "coverage",
+          "parent_passages"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -327,6 +335,10 @@
             "title": "Title",
             "type": "string"
           },
+          "type_title": {
+            "title": "Type Title",
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -336,6 +348,7 @@
         "required": [
           "id",
           "doc_type",
+          "type_title",
           "prefix",
           "title",
           "brief_problem",
@@ -673,6 +686,30 @@
         "title": "NewItemIn",
         "type": "object"
       },
+      "PassageOut": {
+        "description": "One block of the parent's latest ratified revision, which a `block` field can cite.",
+        "properties": {
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id",
+          "section",
+          "text"
+        ],
+        "title": "PassageOut",
+        "type": "object"
+      },
       "Ratified": {
         "properties": {
           "ratification_id": {
@@ -832,6 +869,13 @@
       },
       "SectionOut": {
         "properties": {
+          "block_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Block Fields",
+            "type": "array"
+          },
           "blocks": {
             "items": {
               "$ref": "#/components/schemas/BlockOut"
@@ -889,6 +933,7 @@
           "list_fields",
           "shape_fields",
           "item_fields",
+          "block_fields",
           "system_filled",
           "has_details"
         ],
