@@ -1,5 +1,7 @@
 """Propose options on a TDD (TDD slice 2, task 3): `can_options` and the options route."""
 
+import asyncio
+
 import httpx
 from conftest import FakeEngine
 from test_documents import settle
@@ -50,11 +52,13 @@ async def test_options_route_starts_a_run(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     tdd_id = await new_tdd(client, engine, deps)
+    engine.gate = asyncio.Event()  # the run works until the gate opens
     engine.script = [turn(NO_OPTIONS)]
     started = await client.post(f"/documents/{tdd_id}/options")
     assert started.status_code == 202, started.text
     assert started.json()["run"]["verb"] == "options"
     assert (await detail(client, tdd_id))["can_options"] is False  # a run works
+    engine.gate.set()
     await settle(deps)
     assert (await detail(client, tdd_id))["run"]["state"] == "succeeded"
 

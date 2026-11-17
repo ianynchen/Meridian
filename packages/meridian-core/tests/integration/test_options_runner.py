@@ -111,7 +111,7 @@ async def test_options_outside_the_choice_section_is_repaired(
     ((_, _, _, session),) = fake.sessions
     assert (
         "options-scope — components/-/- — an options run changes only Solution Options"
-        in session.prompts[1]
+        " and Open Questions" in session.prompts[1]
     )
 
 
@@ -168,3 +168,26 @@ async def test_start_options_refuses_a_prd_and_a_chosen_section(
     ):
         await runs.start_options(doc_id)
     assert await service.runs_for(doc_id) == []
+
+
+async def test_an_open_question_with_its_question_item_needs_no_repair(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await tdd(service, meridian_store)
+    question = change("open-questions", {"question": "Which queue?", "class": "DEFERRABLE"})
+    item = {"kind": "question", "rating": "advisory", "class": None,
+            "section": "open-questions", "item": None, "note": "Which queue do we run?"}  # fmt: skip
+    first = turn(
+        {
+            "suggestions": [
+                {"reason": "Options.", "changes": [option("A"), option("B"), question]}
+            ],
+            "review_items": [item],
+        }
+    )
+    _, run = await options_run(service, doc_id, first)
+    assert (run.state, run.attempts) == ("succeeded", 1)  # type: ignore[attr-defined]
+    [waiting] = [s for s in await service.suggestions(doc_id) if s.row.state == "waiting"]
+    assert waiting.row.changes[-1]["section"] == "open-questions"
+    kinds = sorted(t.kind for t in await service.threads(doc_id))
+    assert kinds == ["finding", "question"]  # with the no-current-architecture finding

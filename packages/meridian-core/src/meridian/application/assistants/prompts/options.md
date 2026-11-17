@@ -1,5 +1,6 @@
 Propose the solution options: 3 to 5 approaches to the design. Make one suggestion
-that changes only the Solution Options section.
+that changes only the Solution Options section and, for the facts that you do not
+have, the Open Questions section.
 
 ## What you must do
 
@@ -14,8 +15,8 @@ that changes only the Solution Options section.
   choice are one option.
 - Use the FRD (the parent document) and the PRD below. The options must meet the NFRs
   and the constraints of the PRD and the FRD.
-- Raise one question item for each fact that you need and do not have. Do not guess the
-  fact.
+- For each fact that you need and do not have, add an entry to the Open Questions
+  section and raise one question item on that section. Do not guess the fact.
 
 Examples of three options that differ in kind:
 

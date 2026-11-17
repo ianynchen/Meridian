@@ -414,7 +414,7 @@ class DraftRunner:
         did not read, or any agent entry there from a run without tools, goes back as a
         finding, as does, for a describe run, a change outside it; at the tool cap the
         runner adds its finding to the review items. An options run may change only the
-        choice section; without Current Architecture entries the runner adds its finding."""
+        choice section and the gate sections; without Current Architecture entries the runner adds its finding."""
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -475,23 +475,28 @@ class DraftRunner:
     async def _check_options(
         self, document_id: UUID, suggestions: list[tuple[str, Sequence[Mapping[str, object]]]]
     ) -> list[ReviewItem]:
-        """Raise `ChecksFailed` (`options-scope`) for each change outside the choice section;
-        else the runner's review items: its finding when Current Architecture is empty."""
+        """Raise `ChecksFailed` (`options-scope`) for each change outside the choice section
+        and the gate sections (a missing fact is an Open Questions entry; owner ruling,
+        2026-11-17); else the runner's review items: its finding when Current Architecture
+        is empty."""
         view = await self._service.document_view(document_id)
-        section = choice_section(self._declaration.document_type(view.document.doc_type))
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        section = choice_section(doc_type)
         # `start_options` refused a type without the section; the run lock keeps the revision.
         assert section is not None and view.latest_revision is not None
+        allowed = [section, *(s for s in doc_type.sections if s.role == "gate")]
+        scope = " and ".join(s.title for s in allowed)
         outside = [
             DocFinding(
                 code="options-scope",
                 section=str(change.get("section")),
                 item=None,
                 field=None,
-                message=f"an options run changes only {section.title}",
+                message=f"an options run changes only {scope}",
             )
             for _, changes in suggestions
             for change in changes
-            if change.get("section") != section.id
+            if change.get("section") not in {s.id for s in allowed}
         ]
         if outside:
             raise ChecksFailed(outside)
