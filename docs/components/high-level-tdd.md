@@ -417,6 +417,31 @@ does not change when Sextant comes.
   "Describe the current architecture", "Propose options", the comparison, and
   "Draft the design" and "Draft the details".
 
+## Built in slice 1
+
+The rulings made while building:
+
+- **DEC-0023** amends DEC-0018 for the `describe` verb only: three read tools, a broker
+  that allows only them. Every other turn keeps no tools.
+- **Not in v7 (waits for v8):** the Design Summary `realizes`, the NFR Conformance NFR, and
+  the delta entry's `driven_by`. `realizes` is a dotted `covers` ref; in v7 it would make
+  the TDD show "Draft details" and a coverage view. Slice 3 builds the realization check.
+- **`created_from: parent`** is the name of the new value. Cost if wrong: a rename in v8.
+- **A file counts as read** when `read_file` or `search` returned its content in the run.
+  `list_files` returns names only and does not count.
+- **The tool-limit finding is raised by the runner**, not by the agent, because only the
+  broker knows that the cap was reached. It is advisory and authored by the agent.
+- **The note carries today's date** for `as_of`: an isolated agent cannot know it.
+- **"One suggestion" and "no items on other sections"** stay in the prompt. A change outside
+  Current Architecture is refused by the evidence check.
+- **Start the TDD uses the derived state "ratified"**: it is refused when the PRD changed
+  under the FRD.
+- **Recorded, not designed for (low probability):** git output is not bounded before the cut
+  and is not killed on cancel; a file name with `:N:` can mislead the search parsing; a form
+  feed in file content can forge a hit line (low impact); git error text with the
+  operator's absolute paths can reach the agent; `start_child` checks its guard outside the
+  parent lock.
+
 ## Known issues, recorded and not designed for
 
 - **A secret committed to a source repository** can be read and sent to the

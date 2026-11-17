@@ -485,6 +485,36 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   pins (before any FRD ratification: the one the extract run read). The second is the PRD's
   latest ratified revision. The agent raises findings on the features that this affects.
 
+### Starting the TDD (TDD slice 1)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0007
+(the TDD type and its parent link).
+
+- **Name the source repositories.** Add one `[[sources]]` block for each Git repository
+  that an agent may read. `name` matches `[a-z0-9][a-z0-9-]*` and is unique. `path` is the
+  top of a Git repository (it has a `.git`), or `meridian serve` refuses to start.
+
+  ```toml
+  [[sources]]
+  name = "shop"
+  path = "~/programming/shop"
+  ```
+
+- **Start the TDD.** A ratified FRD shows **Start the TDD**. It makes the TDD with a link
+  to the FRD. An FRD has one TDD; after it exists, the FRD shows **Open the TDD**.
+- **Describe the current architecture.** On the TDD, choose one or more sources and press
+  **Describe**. The run reads the files of each source at its latest commit, and suggests
+  entries for Current Architecture. Each entry has evidence: `<source>@<commit>:<path>`.
+  **Accept** saves an entry. With no `[[sources]]`, Describe is off and says "No source
+  repositories in meridian.toml".
+- **The agent reads only tracked files.** A file that Git does not track (for example
+  `.env`) and a path outside the repository cannot be read (DEC-0023). An entry that
+  cites a file the agent did not read is refused, and the agent gets a repair turn.
+- **The tool limit.** A run may call the tools 60 times. If it reaches that, an advisory
+  finding says so. Run Describe again, or add the missing entries by hand.
+- **An FRD save makes the TDD draft.** The TDD page shows "The FRD changed (revision N,
+  not ratified)". Ratify the FRD again.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
@@ -550,10 +580,16 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 
 ## Live agent tests
 
-`packages/meridian-core/tests/live` holds four tests that call a real model:
+`packages/meridian-core/tests/live` holds seven tests that call a real model:
 
 - `test_isolation_live.py` proves an isolated turn cannot read a file outside its session
   folder (DEC-0018).
+- `test_extract_live.py` proves a real extract run on a ratified PRD creates the FRD and
+  claims every PRD goal.
+- `test_describe_live.py` proves a real describe run on a fixture repository suggests
+  Current Architecture entries with checked evidence, and that the three tools cannot read
+  an untracked `.env` or a file outside the repository. The describe run has a time cap of
+  600 seconds, so this test stops after 900 seconds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
@@ -562,7 +598,7 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
   request, and raises only `finding` items with a declared class.
 
 Run them only with the owner's approval, each time. They use the owner's Claude
-subscription, so they cost real usage. Each test stops after 300 seconds. The default model
+subscription, so they cost real usage. Each test stops after 300 seconds (the describe test: 900). The default model
 is `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```
