@@ -142,6 +142,8 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 shape_fields=[f.name for f in section.item.fields if f.type == "shape"]
                 if section.item
                 else [],
+                item_fields=[f.name for f in section.item.fields] if section.item else [],
+                system_filled=section.populated_by == "system",
                 has_details=section.id in featured,
             )
         )

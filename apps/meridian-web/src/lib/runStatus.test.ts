@@ -50,10 +50,10 @@ describe("runStatusText", () => {
   });
   it("names the extract and detail runs", () => {
     expect(runStatusText(run("running", { verb: "extract" }))).toBe(
-      "The agent is Extracting features…",
+      "The agent is extracting features…",
     );
     expect(runStatusText(run("running", { verb: "detail" }))).toBe(
-      "The agent is Drafting details…",
+      "The agent is drafting details…",
     );
   });
 });

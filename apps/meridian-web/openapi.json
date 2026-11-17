@@ -847,6 +847,13 @@
             "title": "Id",
             "type": "string"
           },
+          "item_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Item Fields",
+            "type": "array"
+          },
           "list_fields": {
             "items": {
               "type": "string"
@@ -865,6 +872,10 @@
             "title": "Shape Fields",
             "type": "array"
           },
+          "system_filled": {
+            "title": "System Filled",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -877,6 +888,8 @@
           "blocks",
           "list_fields",
           "shape_fields",
+          "item_fields",
+          "system_filled",
           "has_details"
         ],
         "title": "SectionOut",

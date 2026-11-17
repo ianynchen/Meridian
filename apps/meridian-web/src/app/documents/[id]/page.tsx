@@ -11,6 +11,7 @@ import { runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
+type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
 type Api = ReturnType<typeof createApi>;
 type Act = (
@@ -297,6 +298,64 @@ export default function DocumentPage() {
       () => setEditing(null),
     );
   }
+  function fieldBoxes(shapeFields: string[]) {
+    return Object.keys(draftFields).map((k) => (
+      <p key={k}>
+        {shapeFields.includes(k) ? (
+          <label>
+            {k}
+            <br />
+            <textarea
+              value={draftFields[k]}
+              onChange={(e) =>
+                setDraftFields({
+                  ...draftFields,
+                  [k]: e.target.value,
+                })
+              }
+              rows={4}
+              style={WIDE}
+            />
+          </label>
+        ) : (
+          <label>
+            {k}
+            <br />
+            <input
+              value={draftFields[k]}
+              onChange={(e) =>
+                setDraftFields({
+                  ...draftFields,
+                  [k]: e.target.value,
+                })
+              }
+            />
+          </label>
+        )}
+      </p>
+    ));
+  }
+  function startAdd(sec: Section) {
+    setEditing(`add:${sec.id}`);
+    setDraftFields(Object.fromEntries(sec.item_fields.map((k) => [k, ""])));
+  }
+  function saveAdd(sec: Section) {
+    let fields: ReturnType<typeof textToFields>;
+    try {
+      fields = textToFields(draftFields, sec.list_fields, sec.shape_fields);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    void act(
+      () =>
+        api.POST("/documents/{document_id}/sections/{section_id}/items", {
+          params: { path: { document_id: id, section_id: sec.id } },
+          body: { fields, base_seq: seq ?? 0 },
+        }),
+      () => setEditing(null),
+    );
+  }
   const canDraft = !running && !detail.revision && !detail.suggestion;
 
   return (
@@ -361,41 +420,7 @@ export default function DocumentPage() {
                           />
                         </label>
                       ) : (
-                        Object.keys(draftFields).map((k) => (
-                          <p key={k}>
-                            {sec.shape_fields.includes(k) ? (
-                              <label>
-                                {k}
-                                <br />
-                                <textarea
-                                  value={draftFields[k]}
-                                  onChange={(e) =>
-                                    setDraftFields({
-                                      ...draftFields,
-                                      [k]: e.target.value,
-                                    })
-                                  }
-                                  rows={4}
-                                  style={WIDE}
-                                />
-                              </label>
-                            ) : (
-                              <label>
-                                {k}
-                                <br />
-                                <input
-                                  value={draftFields[k]}
-                                  onChange={(e) =>
-                                    setDraftFields({
-                                      ...draftFields,
-                                      [k]: e.target.value,
-                                    })
-                                  }
-                                />
-                              </label>
-                            )}
-                          </p>
-                        ))
+                        fieldBoxes(sec.shape_fields)
                       )}
                       <button
                         type="button"
@@ -449,6 +474,32 @@ export default function DocumentPage() {
                   )}
                 </div>
               ))}
+              {sec.part === "structured" &&
+                !sec.system_filled &&
+                (editing === `add:${sec.id}` ? (
+                  <div>
+                    {fieldBoxes(sec.shape_fields)}
+                    <button
+                      type="button"
+                      disabled={running || busy}
+                      onClick={() => saveAdd(sec)}
+                    >
+                      Save
+                    </button>
+                    <button type="button" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={blocked}
+                    title={blockedWhy}
+                    onClick={() => startAdd(sec)}
+                  >
+                    Add
+                  </button>
+                ))}
             </section>
           ))}
           {detail.coverage.length > 0 && (

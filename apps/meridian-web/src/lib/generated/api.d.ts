@@ -690,12 +690,16 @@ export interface components {
             has_details: boolean;
             /** Id */
             id: string;
+            /** Item Fields */
+            item_fields: string[];
             /** List Fields */
             list_fields: string[];
             /** Part */
             part: string;
             /** Shape Fields */
             shape_fields: string[];
+            /** System Filled */
+            system_filled: boolean;
             /** Title */
             title: string;
         };

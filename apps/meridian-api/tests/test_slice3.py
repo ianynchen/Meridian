@@ -101,6 +101,9 @@ async def test_the_frd_page_reads_after_the_features_are_accepted(
     sections = {s["id"]: s for s in frd["sections"]}
     assert sections["acceptance-criteria"]["shape_fields"] == ["criterion"]
     assert sections["features"]["has_details"] is True
+    assert sections["features"]["item_fields"] == ["name", "summary", "goals", "derived_from"]
+    assert sections["features"]["system_filled"] is False
+    assert sections["parent-prd-link"]["system_filled"] is True
     assert sections["functional-requirements"]["has_details"] is False
 
     engine.script = [turn({"suggestions": [], "review_items": []})]

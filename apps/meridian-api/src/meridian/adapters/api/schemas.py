@@ -82,6 +82,8 @@ class SectionOut(BaseModel):
     blocks: list[BlockOut]
     list_fields: list[str]  # the names of the item's list (`many`) fields; [] for narrative
     shape_fields: list[str]  # the names of the item's `shape` fields (acceptance criteria)
+    item_fields: list[str]  # the declared field names of the item, in order; [] for narrative
+    system_filled: bool  # Meridian fills this section; the page offers no Add
     has_details: bool  # the features section: the page offers Draft details on its items
 
 
