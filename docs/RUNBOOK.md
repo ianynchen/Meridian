@@ -471,9 +471,13 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   the same failure. It also asks for a review of the FRD, with the reason `parent_changed`.
 - **Ratify is refused while a run works on the FRD.** The PRD Ratify says "The FRD has a
   run working; wait for it to finish". Wait, then ratify again.
-- **Clear an engine finding.** Fix the FRD reference (edit the block). The next Review
-  closes the finding. Or accept or reject it, as for any item (see the balance rules above).
-  An open major finding stops FRD Ratify.
+- **Clear an engine finding.** Edit the block: the save closes the finding. If you fixed it
+  by accepting a suggestion, Accept the finding. You can also accept or reject it, as for
+  any item (see the balance rules above). An open major finding stops FRD Ratify.
+- **Ratify stays disabled while any reference into the PRD is broken.** The reason names
+  it, for example "Features: GOAL-ACME-009 names no item in the parent's Goals & Success Metrics".
+- **PRD Ratify stays disabled while a run works on the FRD.** The reason is the same text
+  as the refusal below.
 - **Old failures do not block you.** A save is refused only for a failure that is new. If the
   FRD already had the failure in its previous revision, you can still edit other blocks.
 - **The review reads what changed.** For a `parent_changed` request, the review gets the

@@ -4,7 +4,7 @@ that known failures do not block (DEC-0016; journey §7)."""
 from uuid import UUID
 
 import pytest
-from test_frd import G2, extract, latest, prd, reviewed
+from test_frd import G1, G2, extract, goal_block, latest, prd, reviewed
 from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
@@ -127,6 +127,7 @@ async def test_a_prd_ratification_waits_for_a_run_on_the_frd(
     with pytest.raises(RatificationRefused) as err:
         await service.ratify(prd_id, revision_seq=2, actor=operator())
     assert err.value.reason == "The FRD has a run working; wait for it to finish"
+    assert (await service.gate(prd_id)).reasons[0] == err.value.reason
     assert len(await meridian_store.ratifications(prd_id)) == 1
 
 
@@ -138,6 +139,9 @@ async def test_the_parent_diff_base(service: AuthoringService, meridian_store: M
     await ratify_prd(service, meridian_store, prd_id)
     await reviewed(service, frd_id)
     await service.ratify(frd_id, revision_seq=await seq(meridian_store, frd_id), actor=operator())
+    # A later PRD ratification does not move the base: the FRD's ratification pins it.
+    await edit_goal(service, meridian_store, prd_id, "No lost orders at all")
+    await ratify_prd(service, meridian_store, prd_id)
     prd_rev2 = await meridian_store.revision(prd_id, 2)
     assert prd_rev2 is not None
     assert await service.parent_diff_base(frd_id) == prd_rev2.id
@@ -148,6 +152,8 @@ async def test_before_any_frd_ratification_the_diff_starts_at_the_extract_base(
 ):
     prd_id = await prd(service)
     frd = await extract(service, meridian_store, prd_id)
+    await edit_goal(service, meridian_store, prd_id, "Fewer lost orders")
+    await ratify_prd(service, meridian_store, prd_id)
     [run] = await service.runs_for(prd_id)
     assert await service.parent_diff_base(frd.id) == run.base_revision_id
 
@@ -166,3 +172,34 @@ async def test_a_prd_ratification_requests_a_review_beside_an_open_save_request(
     await ratify_prd(service, meridian_store, prd_id)
     requests = [r for r in await service.review_requests(frd_id) if r.completed_at is None]
     assert [r.reason for r in requests] == ["save", "parent_changed"]
+
+
+async def test_ratify_checks_the_refs_into_the_prd(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    prd_id, frd_id = await ratified_frd(service, meridian_store)
+    g2_block = await goal_block(meridian_store, prd_id, G2)
+    await delete_g2(service, meridian_store, prd_id)
+    await ratify_prd(service, meridian_store, prd_id)
+
+    async def edit_feat2(**change: object) -> None:
+        feat = (await latest(meridian_store, frd_id)).structured["features"][1]
+        fields = {k: v for k, v in feat.items() if k not in ("id", "block_id", "authored_by")}
+        await service.save(
+            frd_id, base_seq=await seq(meridian_store, frd_id), proposal_id=None,
+            actor=operator(),
+            edits=[BlockEdit(block_id=str(feat["block_id"]), fields={**fields, **change})],
+        )  # fmt: skip
+        await reviewed(service, frd_id)
+
+    # The save closes the finding, but `derived_from` still names G2's deleted block.
+    await edit_feat2(goals=[G1])
+    reason = f"Features: {g2_block} names no block of the parent"
+    assert reason in (await service.gate(frd_id)).reasons
+    with pytest.raises(RatificationRefused) as err:
+        await service.ratify(frd_id, revision_seq=await seq(meridian_store, frd_id),
+                             actor=operator())  # fmt: skip
+    assert err.value.reason == reason
+
+    await edit_feat2(derived_from=[await goal_block(meridian_store, prd_id, G1)])
+    assert reason not in (await service.gate(frd_id)).reasons

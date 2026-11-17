@@ -569,7 +569,12 @@ The rulings made while building:
   block". The effect is the same in the real scenario, and no new check code is stored.
   Cost if wrong: small.
 - PRD Ratify is refused while a run works on its FRD, because the child writes need the
-  FRD's lock. Cost if wrong: small.
+  FRD's lock. Cost if wrong: small. The PRD's gate shows the same reason, so the Ratify
+  button is disabled.
+- The ratify gate lists every finding against the PRD (every reference that does not
+  resolve), not only the completeness findings. A save may keep a known failure, and an
+  edit of the block closes its engine finding, so without this rule an FRD with a broken
+  reference could be ratified. Cost if wrong: none.
 - A `parent_changed` request is written even when another request is open on the FRD (the
   store's dedupe is for the Review button only). The spec says each PRD ratification writes
   one; without it the review would miss the PRD diff. Cost if wrong: none.

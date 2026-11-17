@@ -1069,9 +1069,20 @@ class AuthoringService:
         decl = load_declaration(latest.declaration_version) if latest is not None else None
         parent = await self._parent(doc)
         status, _ = await self._gate(document_id, latest, decl, parent)
-        if parent is not None and (changed := await self._parent_changed(doc)) is not None:
-            return replace(status, can_ratify=False, reasons=(changed, *status.reasons))
+        first = (
+            await self._child_running(await self._store.child_of(document_id)),
+            await self._parent_changed(doc) if parent is not None else None,
+        )
+        if reasons := tuple(r for r in first if r is not None):
+            return replace(status, can_ratify=False, reasons=(*reasons, *status.reasons))
         return status
+
+    async def _child_running(self, child: DocumentRow | None) -> str | None:
+        """The gate reason while a run works on the child (journey §7), else None."""
+        if child is None or all(r.state != "running" for r in await self._store.runs_for(child.id)):
+            return None
+        # The only child type in milestone 1 is the FRD.
+        return "The FRD has a run working; wait for it to finish"
 
     async def parent_status(self, document_id: UUID) -> ParentStatus | None:
         """The parent's latest revision seq and whether its latest ratification covers
@@ -1164,10 +1175,13 @@ class AuthoringService:
             stored = StoredContent.model_validate(latest.content)
             titles = {s.id: s.title for s in decl.document_type(stored.document_type).sections}
             content = stored.as_document_content()
+            # Every finding against the parent gates: a save may keep a known failure (journey §7).
             reasons += [
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
-                for f in check_document(decl, content) + check_against_parent(decl, content, parent)
-                if f.code in COMPLETENESS_CODES
+                for f in [
+                    *(f for f in check_document(decl, content) if f.code in COMPLETENESS_CODES),
+                    *check_against_parent(decl, content, parent),
+                ]
             ]
         status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
         return status, threads
@@ -1186,8 +1200,9 @@ class AuthoringService:
         incomplete review request (a review is in progress); no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
         blocking and major, which leave the gate only by being closed (deferred included);
-        advisory items have no effect (FR-1.6); no required section empty and no target
-        uncovered (`gate` reads these, as `ratify` does); the stored hash. The row snapshots every
+        advisory items have no effect (FR-1.6); no required section empty, no target
+        uncovered and no reference into the parent unresolved (`gate` reads these, as `ratify`
+        does); the stored hash. The row snapshots every
         thread (open and closed) and attests the stored hash by recomputing it. The outbox
         payload is written in the same transaction by the store, which re-checks the
         proposal and the waiting suggestions, the revision, the review requests and the
@@ -1202,11 +1217,8 @@ class AuthoringService:
         _require_human(actor, "ratify")
         doc = await self._document(document_id)
         child = await self._store.child_of(document_id)
-        if child is not None and any(
-            r.state == "running" for r in await self._store.runs_for(child.id)
-        ):
-            # The only child type in milestone 1 is the FRD.
-            raise RatificationRefused("The FRD has a run working; wait for it to finish")
+        if (running := await self._child_running(child)) is not None:
+            raise RatificationRefused(running)
         latest = await self._store.latest_revision(document_id)
         if latest is not None and latest.seq != revision_seq:
             raise RatificationRefused(
