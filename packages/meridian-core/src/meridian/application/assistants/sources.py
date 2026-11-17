@@ -115,9 +115,10 @@ class SourceReads:
         spec = _clean(paths, what="paths") if paths else "."
         out = await _git(repo, "grep", "-n", "-I", "-e", pattern, commit, "--", spec)
         prefix = f"{commit}:"
-        lines = [line.removeprefix(prefix) for line in out.splitlines()]
+        # split("\n"), not splitlines(): a form feed in a line must not start a forged hit
+        lines = [line.removeprefix(prefix) for line in out.rstrip("\n").split("\n") if line]
         text = _cut("\n".join(lines) or "(no matches)")
-        for line in text.splitlines():
+        for line in text.split("\n"):
             if hit := _HIT.match(line):
                 self.read_paths.add((source, hit.group(1)))
         return text

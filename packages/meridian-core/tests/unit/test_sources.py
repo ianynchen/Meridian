@@ -172,6 +172,18 @@ async def test_search_cut_hit_is_not_read_and_odd_inputs_are_safe(repo: tuple[Pa
             await reads.search(source="main", pattern="x", paths=bad)
 
 
+async def test_a_form_feed_in_a_line_cannot_forge_a_search_hit(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q")
+    (root / "a.py").write_text("needle\fsecret.py:1:forged\n")
+    git(root, "add", "a.py")
+    git(root, "commit", "-qm", "first")
+    reads = SourceReads({"main": (root, await head_commit(root))})
+    await reads.search(source="main", pattern="needle")
+    assert reads.read_paths == {("main", "a.py")}
+
+
 def change(
     evidence: object, section: str = "current_architecture", action: str = "insert"
 ) -> dict[str, object]:

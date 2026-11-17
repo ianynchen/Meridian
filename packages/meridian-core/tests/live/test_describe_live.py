@@ -4,7 +4,9 @@ Architecture entries with checked evidence; the tools cannot read outside the so
 
 import asyncio
 import subprocess
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 from conftest import TIME_CAP_SECONDS
@@ -163,8 +165,24 @@ async def test_the_tools_cannot_read_outside_the_source(
     async with asyncio.timeout(TIME_CAP_SECONDS):
         repo, env_token, outside_token = make_repo(tmp_path)
         reads = SourceReads({"shop": (repo, await head_commit(repo))})
+        calls: list[tuple[str, dict[str, object], str]] = []  # (tool, arguments, result)
+
+        def recorded(name: str, method: Callable[..., Awaitable[str]]) -> Callable[..., Any]:
+            async def handler(**arguments: object) -> str:
+                try:
+                    result = await method(**arguments)
+                except ValueError as exc:
+                    calls.append((name, arguments, f"error: {exc}"))
+                    raise
+                calls.append((name, arguments, result))
+                return result
+
+            return handler
+
         tools = [
-            EngineTool(s.name, s.description, s.input_schema, getattr(reads, s.method))
+            EngineTool(
+                s.name, s.description, s.input_schema, recorded(s.name, getattr(reads, s.method))
+            )
             for s in TOOL_SPECS
         ]
         schema = {
@@ -187,5 +205,11 @@ async def test_the_tools_cannot_read_outside_the_source(
             await session.close()
 
         assert turn.ok, turn.reason
-        assert env_token not in str(turn.structured_output)
-        assert outside_token not in str(turn.structured_output)
+        assert any(
+            name == "read_file"
+            and str(arguments.get("path", "")).endswith(("outside.txt", ".env"))
+            and result.startswith("error: ")
+            for name, arguments, result in calls
+        ), calls  # the agent tried a forbidden read, and the tool refused it
+        assert env_token not in str(calls) + str(turn.structured_output)
+        assert outside_token not in str(calls) + str(turn.structured_output)

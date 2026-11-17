@@ -21,6 +21,7 @@ $prd_current_state
   commit and the file that shows it: `name@commit:path`. Cite only a file that
   `read_file` or `search` returned to you in this run. A file that you only listed does
   not count.
+- When an existing entry is not true at this commit, change it or delete it.
 - Give `kind` one of these values: `component`, `endpoint`, `dependency`,
   `data-contract`, `boundary-property`.
 - Give `as_of` the date $today.

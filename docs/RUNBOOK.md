@@ -482,7 +482,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   FRD already had the failure in its previous revision, you can still edit other blocks.
 - **The review reads what changed.** For a `parent_changed` request, the review gets the
   difference between two PRD revisions. The first is the one the FRD's last ratification
-  pins (before any FRD ratification: the one the extract run read). The second is the PRD's
+  pins (before any FRD ratification: the one the extraction read). The second is the PRD's
   latest ratified revision. The agent raises findings on the features that this affects.
 
 ### Starting the TDD (TDD slice 1)
@@ -507,13 +507,27 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   entries for Current Architecture. Each entry has evidence: `<source>@<commit>:<path>`.
   **Accept** saves an entry. With no `[[sources]]`, Describe is off and says "No source
   repositories in meridian.toml".
-- **The agent reads only tracked files.** A file that Git does not track (for example
-  `.env`) and a path outside the repository cannot be read (DEC-0023). An entry that
-  cites a file the agent did not read is refused, and the agent gets a repair turn.
+- **Every agent run on the TDD reads the sources.** Describe, Revise, the answer to an
+  item and Review all get the three read tools. They read every source in
+  `meridian.toml` at its latest commit (Describe reads the sources you choose). A source
+  with no commit is skipped, and the prompt says so. A Review checks the Current
+  Architecture entries against the code, and its findings cite files. PRD and FRD runs
+  do not read the sources (DEC-0023).
+- **The agent reads only tracked files.** The tools cannot read a file that Git does not
+  track (for example `.env`) or a path outside the repository (DEC-0023). Meridian
+  refuses an entry that cites a file the agent did not read, and the agent gets a repair
+  turn.
+- **With no `[[sources]]`, the agent cannot change Current Architecture.** Meridian
+  refuses an agent entry that adds or replaces an entry there ("Current Architecture
+  changes only through a run that reads the sources, or by hand"). The agent can delete
+  an entry. You can edit the section by hand.
 - **The tool limit.** A run may call the tools 60 times. If it reaches that, an advisory
   finding says so. Run Describe again, or add the missing entries by hand.
 - **An FRD save makes the TDD draft.** The TDD page shows "The FRD changed (revision N,
-  not ratified)". Ratify the FRD again.
+  not ratified)". Review and ratify the FRD again. The TDD then gets a review request
+  with the reason `parent_changed`. Its review reads the difference between two FRD
+  revisions: the one the TDD's last ratification pins (before any: the FRD's last
+  ratified revision when the TDD started), and the FRD's latest ratified revision.
 
 ## Document storage
 
@@ -587,9 +601,10 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 - `test_extract_live.py` proves a real extract run on a ratified PRD creates the FRD and
   claims every PRD goal.
 - `test_describe_live.py` proves a real describe run on a fixture repository suggests
-  Current Architecture entries with checked evidence, and that the three tools cannot read
-  an untracked `.env` or a file outside the repository. The describe run has a time cap of
-  600 seconds, so this test stops after 900 seconds.
+  Current Architecture entries with checked evidence. It also proves that the three tools
+  cannot read an untracked `.env` or a file outside the repository: the agent tries, and
+  the tool refuses. The describe run has a time cap of 600 seconds, so the describe test
+  stops after 900 seconds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
@@ -598,8 +613,9 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
   request, and raises only `finding` items with a declared class.
 
 Run them only with the owner's approval, each time. They use the owner's Claude
-subscription, so they cost real usage. Each test stops after 300 seconds (the describe test: 900). The default model
-is `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
+subscription, so they cost real usage. Each test stops after 300 seconds; only the
+describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`) stops after
+900. The default model is `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```
 MERIDIAN_RUN_AGENT_LIVE=1 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \

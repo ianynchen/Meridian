@@ -12,7 +12,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `meridian.toml`; three read tools over Git at a pinned commit (`list_files`, `read_file`,
   `search`); a counting broker (60 calls); the `describe` verb with an evidence check
   (`<source>@<commit>:<path>`); the API and the pages (Start the TDD, Open the TDD,
-  Describe). Live test: `test_describe_live.py`. Restart `meridian serve` after pulling.
+  Describe). Every agent run on a TDD (describe, revise, answer, review) gets the read
+  tools; PRD and FRD runs get none. A `parent_changed` review of a TDD reads the FRD's
+  diff. Live tests: `test_describe_live.py`, which uses the PRD of `test_extract_live.py`.
+  Restart `meridian serve` after pulling.
 - **The TDD levels are separate documents, and a low-level TDD goes draft only when an
   item it cites changes** (owner ruling, 2026-11-17;
   [DEC-0022](docs/decisions/DEC-0022-tdd-levels-and-invalidation-by-cited-item.md)).
