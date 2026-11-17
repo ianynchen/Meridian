@@ -25,6 +25,7 @@ class DocumentSummary(BaseModel):
     id: UUID
     doc_type: str
     title: str
+    parent_id: UUID | None
     state: str
     running_run: RunOut | None
 
@@ -36,6 +37,7 @@ class DocumentOut(BaseModel):
     title: str
     brief_problem: str | None
     brief_proposal: str | None
+    parent_id: UUID | None
     created_at: datetime
     updated_at: datetime
 
@@ -79,6 +81,8 @@ class SectionOut(BaseModel):
     part: str
     blocks: list[BlockOut]
     list_fields: list[str]  # the names of the item's list (`many`) fields; [] for narrative
+    shape_fields: list[str]  # the names of the item's `shape` fields (acceptance criteria)
+    has_details: bool  # the features section: the page offers Draft details on its items
 
 
 class SuggestionViewOut(BaseModel):
@@ -93,6 +97,12 @@ class GateOut(BaseModel):
     reasons: list[str]
 
 
+class CoverageOut(BaseModel):
+    target_id: str
+    target_text: str
+    claimed_by: list[str]
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
@@ -103,6 +113,15 @@ class DocumentDetail(BaseModel):
     items: list[ItemOut]
     gate: GateOut
     run: RunOut | None
+    parent_id: UUID | None
+    child_id: UUID | None
+    can_extract: bool
+    coverage: list[CoverageOut]
+
+
+class NewItemIn(BaseModel):
+    fields: dict[str, Any]
+    base_seq: int
 
 
 class NewDocumentIn(BaseModel):
