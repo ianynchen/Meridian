@@ -477,7 +477,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **Ratify stays disabled while any reference into the PRD is broken.** The reason names
   it, for example "Features: GOAL-ACME-009 names no item in the parent's Goals & Success Metrics".
 - **PRD Ratify stays disabled while a run works on the FRD.** The reason is the same text
-  as the refusal below.
+  as the refusal above.
 - **Old failures do not block you.** A save is refused only for a failure that is new. If the
   FRD already had the failure in its previous revision, you can still edit other blocks.
 - **The review reads what changed.** For a `parent_changed` request, the review gets the
