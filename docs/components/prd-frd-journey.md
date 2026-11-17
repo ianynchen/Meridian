@@ -557,6 +557,28 @@ The rulings made while building:
 - The stem check allows a single `feature` ref; numbering and the stem message stay
   in the stem rule.
 
+## Built in slice 4
+
+The rulings made while building:
+
+- Engine findings at PRD ratification are kind `finding`, class `conflict`, rating `major`.
+  The spec says "Conflict or Missing" and "gating"; a failing reference is the FRD
+  conflicting with the PRD. Cost if wrong: small (one constant).
+- A "known failure" is a failure that the base revision already has (the existing
+  `_new_failures`). It is not "an open engine finding with the same code on the same
+  block". The effect is the same in the real scenario, and no new check code is stored.
+  Cost if wrong: small.
+- PRD Ratify is refused while a run works on its FRD, because the child writes need the
+  FRD's lock. Cost if wrong: small.
+- A `parent_changed` request is written even when another request is open on the FRD (the
+  store's dedupe is for the Review button only). The spec says each PRD ratification writes
+  one; without it the review would miss the PRD diff. Cost if wrong: none.
+- The diff base is the PRD revision that the FRD's latest ratification pins, or, before any
+  FRD ratification, the extract run's `base_revision_id`. The diff ends at the PRD's latest
+  ratified revision.
+- No live test for slice 4: the `parent_changed` review is a review run, and the slice-2
+  review live test covers the engine path. Cost if wrong: none.
+
 ## Direction after milestone 1 (not decided)
 
 From DEC-0021: one high-level TDD for each PRD and FRD pair, and one or more

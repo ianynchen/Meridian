@@ -458,6 +458,29 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **Ratify the FRD.** Ratify pins the PRD's latest ratification. It refuses with "The PRD
   is not ratified" when the PRD has none.
 
+### When you change the PRD (slice 4)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0006.
+
+- **A PRD save makes the FRD draft at once.** Nothing is written to the FRD. The FRD page
+  shows "The PRD changed (revision N, not ratified)", and FRD Ratify refuses with the same
+  words until you ratify the PRD again. Then ratify the FRD: it pins the new PRD ratification.
+- **A PRD Ratify checks the FRD.** For each reference in the FRD that no longer resolves in
+  the PRD, Meridian adds a finding (class `conflict`, rating `major`, author
+  `engine:meridian`) on the block with the reference. It does not add a second finding for
+  the same failure. It also asks for a review of the FRD, with the reason `parent_changed`.
+- **Ratify is refused while a run works on the FRD.** The PRD Ratify says "The FRD has a
+  run working; wait for it to finish". Wait, then ratify again.
+- **Clear an engine finding.** Fix the FRD reference (edit the block). The next Review
+  closes the finding. Or accept or reject it, as for any item (see the balance rules above).
+  An open major finding stops FRD Ratify.
+- **Old failures do not block you.** A save is refused only for a failure that is new. If the
+  FRD already had the failure in its previous revision, you can still edit other blocks.
+- **The review reads what changed.** For a `parent_changed` request, the review gets the
+  difference between two PRD revisions. The first is the one the FRD's last ratification
+  pins (before any FRD ratification: the one the extract run read). The second is the PRD's
+  latest ratified revision. The agent raises findings on the features that this affects.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
