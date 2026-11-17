@@ -19,6 +19,7 @@ from meridian.adapters.api.schemas import (
     AcceptIn,
     BlockEditIn,
     BlockOut,
+    ChoiceOut,
     CommentIn,
     CoverageOut,
     Created,
@@ -153,6 +154,7 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 else [],
                 system_filled=section.populated_by == "system",
                 has_details=section.id in featured,
+                choice=ChoiceOut(**section.choice.model_dump()) if section.choice else None,
             )
         )
     return out

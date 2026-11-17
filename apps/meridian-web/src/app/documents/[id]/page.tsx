@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { comparison } from "@/lib/comparison";
 import { fieldsToText, idsOf, textToFields, toggled } from "@/lib/edits";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
@@ -25,6 +26,61 @@ const EDIT_FIRST = "Save or cancel your edit first.";
 // Wrapped text breaks long words, and text areas fill the width, so nothing overflows.
 const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
 const WIDE = { width: "100%", boxSizing: "border-box" } as const;
+
+function OptionsTable({
+  sec,
+  choice,
+}: {
+  sec: Section;
+  choice: NonNullable<Section["choice"]>;
+}) {
+  const t = comparison(
+    sec.item_fields,
+    sec.blocks.map((b) => ({
+      label: b.label,
+      fields: b.fields as Record<string, string | string[]> | null,
+    })),
+    choice,
+  );
+  return (
+    <table>
+      <caption>{sec.title}, side by side</caption>
+      <thead>
+        <tr>
+          <td />
+          {t.columns.map((c) => (
+            <th
+              key={c.label}
+              scope="col"
+              style={c.rejected ? { color: "gray" } : undefined}
+            >
+              {c.label}
+              {c.rejected && " (rejected)"}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {t.rows.map((r) => (
+          <tr key={r.field}>
+            <th scope="row">{r.field}</th>
+            {r.cells.map((cell, i) => (
+              <td
+                key={t.columns[i].label}
+                style={{
+                  ...PRE,
+                  ...(t.columns[i].rejected ? { color: "gray" } : {}),
+                }}
+              >
+                {cell}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 // An item block reads `label — field: value; …`; lists show comma-separated, a shape
 // as `behavioural — given: …; when: …; then: …`; a cited parent passage as
@@ -462,6 +518,22 @@ export default function DocumentPage() {
           Extract features
         </button>
       )}
+      {detail.can_options && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/options", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Propose options
+        </button>
+      )}
       {detail.can_start_child && (
         <button
           type="button"
@@ -654,6 +726,9 @@ export default function DocumentPage() {
                   )}
                 </div>
               ))}
+              {sec.choice && sec.blocks.length > 0 && (
+                <OptionsTable sec={sec} choice={sec.choice} />
+              )}
               {sec.part === "structured" &&
                 !sec.system_filled &&
                 (editing === `add:${sec.id}` ? (

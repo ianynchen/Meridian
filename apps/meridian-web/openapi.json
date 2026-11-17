@@ -108,6 +108,34 @@
         "title": "BlockOut",
         "type": "object"
       },
+      "ChoiceOut": {
+        "properties": {
+          "chosen": {
+            "title": "Chosen",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "chosen",
+          "rejected",
+          "reason"
+        ],
+        "title": "ChoiceOut",
+        "type": "object"
+      },
       "CommentIn": {
         "properties": {
           "body": {
@@ -976,6 +1004,16 @@
             "title": "Blocks",
             "type": "array"
           },
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "has_details": {
             "title": "Has Details",
             "type": "boolean"
@@ -1028,7 +1066,8 @@
           "item_fields",
           "block_fields",
           "system_filled",
-          "has_details"
+          "has_details",
+          "choice"
         ],
         "title": "SectionOut",
         "type": "object"

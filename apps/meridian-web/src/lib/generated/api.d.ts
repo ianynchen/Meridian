@@ -516,6 +516,17 @@ export interface components {
             /** Markdown */
             markdown: string | null;
         };
+        /** ChoiceOut */
+        ChoiceOut: {
+            /** Chosen */
+            chosen: string;
+            /** Field */
+            field: string;
+            /** Reason */
+            reason: string;
+            /** Rejected */
+            rejected: string;
+        };
         /** CommentIn */
         CommentIn: {
             /** Body */
@@ -815,6 +826,7 @@ export interface components {
             block_fields: string[];
             /** Blocks */
             blocks: components["schemas"]["BlockOut"][];
+            choice: components["schemas"]["ChoiceOut"] | null;
             /** Has Details */
             has_details: boolean;
             /** Id */

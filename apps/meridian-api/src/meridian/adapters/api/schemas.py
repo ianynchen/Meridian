@@ -76,6 +76,13 @@ class BlockOut(BaseModel):
     label: str
 
 
+class ChoiceOut(BaseModel):
+    field: str
+    chosen: str
+    rejected: str
+    reason: str
+
+
 class SectionOut(BaseModel):
     id: str
     title: str
@@ -87,6 +94,7 @@ class SectionOut(BaseModel):
     block_fields: list[str]  # the names of the item's `block` fields (parent passage ids)
     system_filled: bool  # Meridian fills this section; the page offers no Add
     has_details: bool  # the features section: the page offers Draft details on its items
+    choice: ChoiceOut | None  # the section's choice rule; the page shows its options side by side
 
 
 class SuggestionViewOut(BaseModel):

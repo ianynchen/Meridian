@@ -71,3 +71,17 @@ async def test_options_on_an_frd_is_400(
     refused = await client.post(f"/documents/{frd_id}/options")
     assert refused.status_code == 400
     assert refused.json()["detail"] == "Only a document with a choice section can have options"
+
+
+async def test_only_the_choice_section_carries_choice(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd = await detail(client, await new_tdd(client, engine, deps))
+    sections = {s["id"]: s for s in tdd["sections"]}
+    assert sections["solution-options"]["choice"] == {
+        "field": "state",
+        "chosen": "chosen",
+        "rejected": "rejected",
+        "reason": "why_rejected",
+    }
+    assert [s["id"] for s in tdd["sections"] if s["choice"] is not None] == ["solution-options"]
