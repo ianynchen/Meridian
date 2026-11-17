@@ -76,6 +76,13 @@ class BlockOut(BaseModel):
     label: str
 
 
+class ChoiceOut(BaseModel):
+    field: str
+    chosen: str
+    rejected: str
+    reason: str
+
+
 class SectionOut(BaseModel):
     id: str
     title: str
@@ -87,6 +94,7 @@ class SectionOut(BaseModel):
     block_fields: list[str]  # the names of the item's `block` fields (parent passage ids)
     system_filled: bool  # Meridian fills this section; the page offers no Add
     has_details: bool  # the features section: the page offers Draft details on its items
+    choice: ChoiceOut | None  # the section's choice rule; the page shows its options side by side
 
 
 class SuggestionViewOut(BaseModel):
@@ -134,6 +142,7 @@ class DocumentDetail(BaseModel):
     sources: list[str]  # names only, never paths
     describable: bool  # the type has the Current Architecture section
     can_describe: bool
+    can_options: bool  # a choice section with no chosen item, a revision, no run working
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while the parent is draft
@@ -206,6 +215,10 @@ class ReasonIn(BaseModel):
 
 
 class ReplyIn(BaseModel):
+    body: str
+
+
+class CommentIn(BaseModel):
     body: str
 
 

@@ -108,6 +108,47 @@
         "title": "BlockOut",
         "type": "object"
       },
+      "ChoiceOut": {
+        "properties": {
+          "chosen": {
+            "title": "Chosen",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "chosen",
+          "rejected",
+          "reason"
+        ],
+        "title": "ChoiceOut",
+        "type": "object"
+      },
+      "CommentIn": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentIn",
+        "type": "object"
+      },
       "CoverageOut": {
         "properties": {
           "claimed_by": {
@@ -176,6 +217,10 @@
           },
           "can_extract": {
             "title": "Can Extract",
+            "type": "boolean"
+          },
+          "can_options": {
+            "title": "Can Options",
             "type": "boolean"
           },
           "can_start_child": {
@@ -345,6 +390,7 @@
           "sources",
           "describable",
           "can_describe",
+          "can_options",
           "coverage",
           "parent_passages",
           "parent_notice"
@@ -958,6 +1004,16 @@
             "title": "Blocks",
             "type": "array"
           },
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "has_details": {
             "title": "Has Details",
             "type": "boolean"
@@ -1010,7 +1066,8 @@
           "item_fields",
           "block_fields",
           "system_filled",
-          "has_details"
+          "has_details",
+          "choice"
         ],
         "title": "SectionOut",
         "type": "object"
@@ -1368,6 +1425,95 @@
           }
         },
         "summary": "Save the operator's edit of one block as the next revision"
+      }
+    },
+    "/documents/{document_id}/blocks/{block_id}/comments": {
+      "post": {
+        "operationId": "add_comment_documents__document_id__blocks__block_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "block_id",
+            "required": true,
+            "schema": {
+              "title": "Block Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a comment thread on a block"
       }
     },
     "/documents/{document_id}/child": {
@@ -1737,6 +1883,76 @@
           }
         },
         "summary": "Start a run that drafts one feature's details"
+      }
+    },
+    "/documents/{document_id}/options": {
+      "post": {
+        "operationId": "options_documents__document_id__options_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a run that proposes the solution options"
       }
     },
     "/documents/{document_id}/ratify": {
@@ -2291,6 +2507,69 @@
           }
         },
         "summary": "Accept an item"
+      }
+    },
+    "/items/{item_id}/close": {
+      "post": {
+        "operationId": "close_item_items__item_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close a comment"
       }
     },
     "/items/{item_id}/defer": {

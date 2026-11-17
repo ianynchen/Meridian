@@ -1,5 +1,6 @@
-"""The agent runner for the PRD draft, revise, review, extract, detail and describe verbs:
-one agent run, the repair loop and its outcome (journey §2, §3, §6; high-level TDD §2).
+"""The agent runner for the PRD draft, revise, review, extract, detail, describe and options
+verbs: one agent run, the repair loop and its outcome (journey §2, §3, §6; high-level TDD
+§2, §3).
 
 A run takes the document's run lock (`start_run`) and ends in exactly one of two ways:
 its result is stored and the run `succeeded` in one transaction (`submit_draft`,
@@ -29,6 +30,7 @@ from meridian.application.assistants.prompts import (
     describe_note,
     details_note,
     extract_prompt,
+    options_note,
     prd_draft_prompt,
     repair_prompt,
     retry_prompt,
@@ -53,6 +55,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.docmodel import (
+    choice_section,
     format_instructions,
     output_schema,
     review_schema,
@@ -85,6 +88,9 @@ _TOOL_LIMIT_ITEM: dict[str, object] = {
     "note": "The tool limit was reached before the agent read all the files it asked for."
     " Run Describe again, or add the missing entries by hand.",
 }
+#: The runner's finding, on the choice section's header, when an options run's document has
+#: no Current Architecture entries (global constraints).
+_NO_CURRENT_NOTE = "No current architecture: the options do not know the current system."
 
 
 @dataclass(frozen=True)
@@ -135,7 +141,7 @@ type _Submit = Callable[
 
 
 class DraftRunner:
-    """Runs the PRD draft, revise, review, extract, detail and describe verbs through an
+    """Runs the PRD draft, revise, review, extract, detail, describe and options verbs through an
     `AgentEngine`; `sources` are the configured source repositories a describe run reads.
 
     Concurrency: one instance serves the whole process. The store's run lock, not this
@@ -272,6 +278,34 @@ class DraftRunner:
         )
         return await self._start_revise(document_id, note, "describe", chosen)
 
+    async def start_options(self, document_id: UUID) -> RunRow:
+        """Start a revise run of verb `options` that suggests the candidates of the
+        document's choice section (high-level TDD §3); its note holds the whole ratified PRD,
+        the document's grandparent. Raises `ValueError` when the type has no choice section
+        or that section has a chosen item, else as `start_revise`."""
+        view = await self._service.document_view(document_id)
+        section = choice_section(self._declaration.document_type(view.document.doc_type))
+        if section is None or section.choice is None:
+            raise ValueError("Only a document with a choice section can have options")
+        rule = section.choice
+        stored = (
+            {}
+            if view.latest_revision is None
+            else StoredContent.model_validate(view.latest_revision.content).structured
+        )
+        if any(item.get(rule.field) == rule.chosen for item in stored.get(section.id, ())):
+            raise ValueError(f"{section.title} has a {rule.chosen} item; options are closed")
+        parent_id = view.document.parent_id
+        # The PRD is the parent's parent: what the parent reads of its own parent.
+        prd = (
+            None
+            if parent_id is None
+            else await self._parent_markdown(
+                (await self._service.document_view(parent_id)).document
+            )
+        )
+        return await self._start_revise(document_id, options_note(prd or "none"), "options")
+
     async def _start_revise(
         self, document_id: UUID, note: str, verb: str, sources: _Sources | None = None
     ) -> RunRow:
@@ -379,7 +413,8 @@ class DraftRunner:
         tools over them and `DESCRIBE_TIME_CAP`; a change to that section citing what the run
         did not read, or any agent entry there from a run without tools, goes back as a
         finding, as does, for a describe run, a change outside it; at the tool cap the
-        runner adds its finding to the review items."""
+        runner adds its finding to the review items. An options run may change only the
+        choice section and the gate sections; without Current Architecture entries the runner adds its finding."""
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -415,6 +450,8 @@ class DraftRunner:
             session: AgentSession,
         ) -> object:
             suggestions, items = _suggestions(output)
+            if run.verb == "options":
+                items.extend(await self._check_options(run.document_id, suggestions))
             if sources is not None:
                 changes = [change for _, changes in suggestions for change in changes]
                 if run.verb != "describe":  # a revise may change other sections too
@@ -434,6 +471,43 @@ class DraftRunner:
             )
 
         return await self._attempts(run, first_prompt, submit, sources)
+
+    async def _check_options(
+        self, document_id: UUID, suggestions: list[tuple[str, Sequence[Mapping[str, object]]]]
+    ) -> list[ReviewItem]:
+        """Raise `ChecksFailed` (`options-scope`) for each change outside the choice section
+        and the gate sections (a missing fact is an Open Questions entry; owner ruling,
+        2026-11-17); else the runner's review items: its finding when Current Architecture
+        is empty."""
+        view = await self._service.document_view(document_id)
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        section = choice_section(doc_type)
+        # `start_options` refused a type without the section; the run lock keeps the revision.
+        assert section is not None and view.latest_revision is not None
+        allowed = [section, *(s for s in doc_type.sections if s.role == "gate")]
+        scope = " and ".join(s.title for s in allowed)
+        outside = [
+            DocFinding(
+                code="options-scope",
+                section=str(change.get("section")),
+                item=None,
+                field=None,
+                message=f"an options run changes only {scope}",
+            )
+            for _, changes in suggestions
+            for change in changes
+            if change.get("section") not in {s.id for s in allowed}
+        ]
+        if outside:
+            raise ChecksFailed(outside)
+        if StoredContent.model_validate(view.latest_revision.content).structured.get(
+            DESCRIBE_SECTION
+        ):
+            return []
+        finding = {"kind": "finding", "rating": "advisory", "class": "missing", "item": None}
+        return [
+            ReviewItem.model_validate({**finding, "section": section.id, "note": _NO_CURRENT_NOTE})
+        ]
 
     async def run_review(self, run: RunRow, sources: _Sources | None = None) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the

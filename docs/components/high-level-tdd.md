@@ -300,13 +300,14 @@ any item:
   thread (`review-system.md`, "Replies");
 - "Answer and suggest" asks for one suggestion that puts the answer into the
   document;
-- the operator resolves it.
+- the operator closes it with **Close** (state `addressed`).
 
 **Propose options.** The TDD page gets a button, "Propose options", enabled
-when the Solution Options section has no `chosen` option. A run of the new
+when the Solution Options section has no `chosen` option, the document has a
+revision, and no run works. A run of the new
 verb `options` suggests 3 to 5 options, each with state `candidate`. The
-agent gets the ratified FRD, the PRD's NFRs and constraints, and the Current
-Architecture entries. In `options.md`:
+agent gets the ratified FRD, the whole ratified PRD, and the Current
+Architecture entries. The rule is declared in v8 as `choice` on the section. In `options.md`:
 - Each option is a complete approach, not one decision. Example: "A: a module
   in the existing gateway, same database"; "B: a new search service that owns
   its table, fed by a queue"; "C: a managed search product with a thin
@@ -316,7 +317,9 @@ Architecture entries. In `options.md`:
   entries, it says so, and the run raises the fixed advisory finding "No
   current architecture: the options do not know the current system".
 - The options differ in kind, not only in detail.
-- The agent raises a question item for each fact it needs and does not have.
+- For each fact it needs and does not have, the agent adds an entry to Open
+  Questions and raises a question item on it (owner ruling during the build).
+  An options run changes only Solution Options and Open Questions.
 
 **The comparison.** The page shows the options side by side: one column for
 each option, one row for each field, the rejected options greyed and shown
@@ -441,10 +444,10 @@ The rulings made while building:
   revision that the child's last ratification pins. Before the child has a ratification,
   it is the parent's last ratified revision when the child was created. The diff names the
   parent's type ("FRD revision N").
-- **Not in v7 (waits for v8):** the Design Summary `realizes`, the NFR Conformance NFR, and
+- **Not in v7 (waits for a later version):** the Design Summary `realizes`, the NFR Conformance NFR, and
   the delta entry's `driven_by`. `realizes` is a dotted `covers` ref. In v7, it would make
   the TDD show "Draft details" and a coverage view. Slice 3 builds the realization check.
-- **`created_from: parent`** is the name of the new value. Cost if wrong: a rename in v8.
+- **`created_from: parent`** is the name of the new value. Cost if wrong: a rename in a later version.
 - **A file counts as read** when `read_file` or `search` returned its content in the run.
   `list_files` returns names only and does not count.
 - **The tool-limit finding.** Only the broker knows that the cap was reached. The runner
@@ -462,6 +465,53 @@ The rulings made while building:
   - Git error text with the operator's absolute paths can reach the agent.
   - `start_child` checks its guard outside the parent lock.
   - The 600 s time cap covers all the attempts of a run, not each attempt.
+
+## Built in slice 2
+
+The rulings made while building:
+
+- **A declared `choice` rule (v8), not code that names the section.** The checks stay
+  generic, and slice 3 can reuse the rule. The model refuses a `choice` unless `field` is a
+  single required tag, `chosen` and `rejected` are two values of it, and `reason` is a text
+  field. Cost if wrong: small (a v8 key).
+- **The checks and their codes.** At save: `choice-many` and `choice-reason`. At Ratify:
+  `choice-none` and `choice-open`. Example: A and B are both `chosen`; Meridian refuses the
+  suggestion with `choice-many`, and the agent gets a repair turn.
+- **The options note carries the whole ratified PRD**, so the runner names no PRD section.
+  Cost if wrong: a longer prompt.
+- **Owner ruling (2026-11-17): an options run changes Solution Options and Open
+  Questions.** The first design said "only the choice section". The prompt asked for a
+  question item, and a question item means an Open Questions entry, so the scope check
+  refused it. Any other change is refused with `options-scope`: "an options run changes
+  only Solution Options and Open Questions". The text names the sections by title, from the
+  declaration.
+- **Comments on section headers wait.** The API gives the page no header block id.
+  Cost if wrong: small.
+- **"Choose B" stays an "Answer and suggest" on a comment**, as §3 says. Example: the
+  comment "choose B" gives one suggestion that sets B to `chosen` and the others to
+  `rejected`. No new act.
+- **A comment is closed, not rated.** **Close** sets the state `addressed`. The page never
+  offers Accept, Reject or Defer on a comment; the API keeps its 400. A comment while a run
+  works gives 409.
+- **The options live test accepts the suggestion, then checks the assigned OPT ids**, because
+  Meridian assigns item ids on save. Cost if wrong: none.
+- **Propose options** shows when the section has no `chosen` item, the document has a
+  revision, and no run works. After a choice the API refuses it (400).
+- **The advisory finding.** With an empty Current Architecture, the runner adds one
+  `missing` finding on the section: "No current architecture: the options do not know the
+  current system." It repeats on each run.
+- **The comparison** is built by the page from the items and the section's `choice` rule.
+  One column for each item, one row for each field; rejected items are grey and last.
+- **Recorded, not designed for (low probability):**
+  - A `choice` section that is optional and has no items gets no `choice-none`.
+  - No test for a missing `state`, or a `why_rejected` with only spaces.
+  - `add_comment` builds the item output by hand (a shared helper would remove the copy).
+  - No rollback test for migration 0008 (the same as 0007).
+  - The comparison casts `fields` without a check, and has no test for `fields: null`.
+  - Propose options while an earlier options suggestion waits adds a second set.
+  - Walk comments stay open after the choice; the owner closes each.
+  - New items in a suggestion are labelled `#N` in `choice-many` messages (ids come on save).
+  - There is no page test for the comment flow (the repository has no page test runner).
 
 ## Known issues, recorded and not designed for
 

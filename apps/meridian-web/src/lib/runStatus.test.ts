@@ -56,4 +56,12 @@ describe("runStatusText", () => {
       "The agent is drafting details…",
     );
   });
+  it("names the options run", () => {
+    expect(runStatusText(run("running", { verb: "options" }))).toBe(
+      "The agent is proposing options…",
+    );
+    expect(
+      runStatusText(run("failed", { verb: "options", reason: "timeout" })),
+    ).toBe("The options failed: timeout");
+  });
 });

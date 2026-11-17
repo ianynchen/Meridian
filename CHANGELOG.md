@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **High-level TDD slice 2: comments on any block, and solution options** (on
+  `feat/tdd-slice-2`). Declaration v8 with the generic `choice` rule (used by Solution
+  Options); migration 0008 (the `options` verb); a comment on any block of any document,
+  with Reply, Answer and suggest, and Close; **Propose options** (3 to 5 candidate options,
+  and Open Questions entries for missing facts); the side-by-side comparison. Live test:
+  `test_options_live.py`. Restart `meridian serve` after pulling.
 - **High-level TDD slice 1: start the TDD and describe the current architecture** (on
   `feat/tdd-slice-1`;
   [DEC-0023](docs/decisions/DEC-0023-describe-runs-read-named-sources.md)). Declaration v7

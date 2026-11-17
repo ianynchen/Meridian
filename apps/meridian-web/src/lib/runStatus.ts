@@ -9,6 +9,7 @@ const WORDS: Record<string, [string, string]> = {
   extract: ["extracting features", "extraction"],
   detail: ["drafting details", "details draft"],
   describe: ["describing the current architecture", "description"],
+  options: ["proposing options", "options"],
 };
 
 /** The one line the document page shows about the latest agent run. */

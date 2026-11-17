@@ -381,3 +381,21 @@ async def test_a_prd_review_says_no_parent_changed(service: AuthoringService):
     await reviews.start_review(doc_id)
     await reviews.wait_idle()
     assert "No review request asks about a change in the parent." in fake.sessions[0][3].prompts[0]
+
+
+async def test_a_review_reply_on_a_comment_thread_is_stored(service: AuthoringService):
+    from test_revise_runner import problem_block
+
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    comment = await service.comment(doc_id, block, "Why this?", operator())
+    fake = FakeEngine([turn(review(replies=[{"item": str(comment.id), "body": "Because."}]), {})])
+    reviews = runner(service, fake)
+    await service.request_review(doc_id, operator())
+
+    run = await reviews.start_review(doc_id)
+    await reviews.wait_idle()
+
+    assert (await service.get_run(run.id)).state == "succeeded"
+    stored = [m for m in await service.thread_messages(doc_id) if m.thread_id == comment.id]
+    assert [(m.body, m.author) for m in stored][-1] == ("Because.", "agent:meridian")

@@ -19,6 +19,8 @@ Each item has:
 
 - `id`: the item's id. Name an item by this id in your replies, answers and judgements.
 - `kind` and `rating`: what the item is and how much it matters.
+  An item of kind `comment` is the owner's note on a block. It has no rating. When it
+  asks you something, reply on it. Never close it: only the owner closes it.
 - `class`: the finding class, or null.
 - `block`: the block id the item is on.
 - `state`: `open`, or how the item was settled.

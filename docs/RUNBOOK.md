@@ -529,6 +529,39 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   revisions: the one the TDD's last ratification pins (before any: the FRD's last
   ratified revision when the TDD started), and the FRD's latest ratified revision.
 
+### Comments and solution options (TDD slice 2)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0008
+(the `options` verb for runs).
+
+- **Comment on a block.** Each block on every document page has **Comment**. It starts a
+  thread on that block. Example: on option B, "How does B handle a queue outage?". A
+  comment has no rating, so it never stops Ratify.
+- **Work a comment.** On a comment you can **Reply**, press **Answer and suggest the
+  edit**, or press **Close**. **Close** sets the state `addressed`. A comment has no
+  Accept, Reject or Defer. **Review** also answers in the thread. While a run works on the
+  document, a comment is refused (409).
+- **Propose options.** On a TDD, press **Propose options**. The button shows when the
+  Solution Options section has no `chosen` option, the TDD has a revision, and no run
+  works. The run suggests 3 to 5 options, each with the state `candidate`. It reads the
+  whole ratified PRD, the FRD and the Current Architecture entries.
+- **The run can also write Open Questions.** When the agent lacks a fact, it adds an
+  entry to Open Questions. An options run changes only Solution Options and Open
+  Questions; Meridian refuses any other change (`options-scope`).
+- **No current architecture.** When Current Architecture is empty, the run adds one
+  advisory finding: "No current architecture: the options do not know the current
+  system." Describe the current architecture first to avoid it.
+- **Compare the options.** Solution Options shows one column for each option and one row
+  for each field. Rejected options are grey and come last.
+- **Choose or reject.** Comment on an option and press **Answer and suggest the edit**.
+  Example: comment "choose B". The suggestion sets B to `chosen` and sets each other
+  `candidate` to `rejected`, with a reason. Check the reasons, then **Accept**. You can
+  also edit the state and the reason by hand.
+- **The checks.** At save: only one option is `chosen` (`choice-many`), and a `rejected`
+  option has a reason (`choice-reason`). At Ratify: one option is `chosen`
+  (`choice-none`), and no option is `candidate` (`choice-open`).
+- **After you choose.** **Propose options** is gone, and the API refuses it (400).
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
@@ -594,7 +627,7 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 
 ## Live agent tests
 
-`packages/meridian-core/tests/live` holds seven tests that call a real model:
+`packages/meridian-core/tests/live` holds eight tests that call a real model:
 
 - `test_isolation_live.py` proves an isolated turn cannot read a file outside its session
   folder (DEC-0018).
@@ -605,6 +638,10 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
   cannot read an untracked `.env` or a file outside the repository: the agent tries, and
   the tool refuses. The describe run has a time cap of 600 seconds, so the describe test
   stops after 900 seconds.
+- `test_options_live.py` proves a real options run on a TDD with no sources suggests 3 to
+  5 options with the state `candidate` and every required field filled, and changes
+  nothing outside Solution Options and Open Questions. The run has no sources, so it has
+  no tools and no 600 second cap; the test stops after 900 seconds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
@@ -614,8 +651,9 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
-describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`) stops after
-900. The default model is `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
+describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`) and the
+options test stop after 900. The default model is `claude-haiku-5-5`; set
+`MERIDIAN_LIVE_MODEL` to use another.
 
 ```
 MERIDIAN_RUN_AGENT_LIVE=1 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \

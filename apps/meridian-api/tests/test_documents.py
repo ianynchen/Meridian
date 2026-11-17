@@ -200,6 +200,7 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/revise",
         "/documents/{document_id}/child",
         "/documents/{document_id}/describe",
+        "/documents/{document_id}/options",
         "/documents/{document_id}/review",
         "/documents/{document_id}/ratify",
         "/documents/{document_id}/extract",
@@ -213,6 +214,8 @@ def test_the_paths(deps: AppDeps) -> None:
         "/items/{item_id}/overrule",
         "/items/{item_id}/reply",
         "/items/{item_id}/suggest",
+        "/items/{item_id}/close",
+        "/documents/{document_id}/blocks/{block_id}/comments",
         "/runs/{run_id}",
     }
 

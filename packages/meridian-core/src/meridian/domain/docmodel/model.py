@@ -108,6 +108,17 @@ class Item(BaseModel):
         return self
 
 
+class Choice(BaseModel):
+    """Which one item of a list is chosen, and what the others become (v8)."""
+
+    model_config = _STRICT
+
+    field: str
+    chosen: str
+    rejected: str
+    reason: str
+
+
 class Section(BaseModel):
     """One section of a document type (§2.1)."""
 
@@ -122,6 +133,7 @@ class Section(BaseModel):
     guidance: str
     holds: Holds | None = None
     item: Item | None = None
+    choice: Choice | None = None
 
     @model_validator(mode="after")
     def _structural(self) -> "Section":
@@ -129,7 +141,27 @@ class Section(BaseModel):
             raise ValueError("narrative section takes no 'holds' or 'item'")
         if self.part == "structured" and (self.holds is None or self.item is None):
             raise ValueError("structured section needs 'holds' and 'item'")
+        if self.choice is not None:
+            self._check_choice(self.choice)
         return self
+
+    def _check_choice(self, choice: Choice) -> None:
+        if self.holds != "list" or self.item is None:
+            raise ValueError("choice: only a list section takes a choice")
+        fields = {f.name: f for f in self.item.fields}
+        tag = fields.get(choice.field)
+        if tag is None or tag.type != "tag":
+            raise ValueError(f"choice.field: '{choice.field}' is not a tag field of the item")
+        if tag.many or not tag.required:
+            raise ValueError(f"choice.field: '{choice.field}' must be a single required tag")
+        if choice.chosen == choice.rejected:
+            raise ValueError("choice: 'chosen' and 'rejected' must differ")
+        for key in ("chosen", "rejected"):
+            if getattr(choice, key) not in tag.values:
+                raise ValueError(f"choice.{key}: not a value of '{choice.field}'")
+        reason = fields.get(choice.reason)
+        if reason is None or reason.type != "text":
+            raise ValueError(f"choice.reason: '{choice.reason}' is not a text field of the item")
 
 
 class Elsewhere(BaseModel):

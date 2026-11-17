@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { comparison } from "@/lib/comparison";
 import { fieldsToText, idsOf, textToFields, toggled } from "@/lib/edits";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
@@ -25,6 +26,61 @@ const EDIT_FIRST = "Save or cancel your edit first.";
 // Wrapped text breaks long words, and text areas fill the width, so nothing overflows.
 const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
 const WIDE = { width: "100%", boxSizing: "border-box" } as const;
+
+function OptionsTable({
+  sec,
+  choice,
+}: {
+  sec: Section;
+  choice: NonNullable<Section["choice"]>;
+}) {
+  const t = comparison(
+    sec.item_fields,
+    sec.blocks.map((b) => ({
+      label: b.label,
+      fields: b.fields as Record<string, string | string[]> | null,
+    })),
+    choice,
+  );
+  return (
+    <table>
+      <caption>{sec.title}, side by side</caption>
+      <thead>
+        <tr>
+          <th scope="col">Field</th>
+          {t.columns.map((c) => (
+            <th
+              key={c.label}
+              scope="col"
+              style={c.rejected ? { color: "#595959" } : undefined}
+            >
+              {c.label}
+              {c.rejected && " (rejected)"}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {t.rows.map((r) => (
+          <tr key={r.field}>
+            <th scope="row">{r.field}</th>
+            {r.cells.map((cell, i) => (
+              <td
+                key={t.columns[i].label}
+                style={{
+                  ...PRE,
+                  ...(t.columns[i].rejected ? { color: "#595959" } : {}),
+                }}
+              >
+                {cell}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 // An item block reads `label — field: value; …`; lists show comma-separated, a shape
 // as `behavioural — given: …; when: …; then: …`; a cited parent passage as
@@ -69,6 +125,7 @@ function ItemRow({
   const path = { params: { path: { item_id: item.id } } };
   const open = item.state === "open";
   const noReason = reason.trim() === "";
+  const isComment = item.kind === "comment"; // never accepted, rejected or deferred
   const byReason = (kind: "reject" | "defer" | "overrule") => () =>
     void act(
       () => api.POST(`/items/{item_id}/${kind}`, { ...path, body: { reason } }),
@@ -92,7 +149,7 @@ function ItemRow({
       ))}
       {open && (
         <div>
-          {(item.kind !== "question" || item.reopened) && (
+          {!isComment && (item.kind !== "question" || item.reopened) && (
             <button
               type="button"
               disabled={busy}
@@ -103,10 +160,15 @@ function ItemRow({
               {item.reopened ? "Accept the point" : "Accept"}
             </button>
           )}
-          <label>
-            Reason
-            <input value={reason} onChange={(e) => setReason(e.target.value)} />
-          </label>
+          {!isComment && (
+            <label>
+              Reason
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+          )}
           {item.reopened ? (
             <button
               type="button"
@@ -118,22 +180,26 @@ function ItemRow({
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                disabled={busy || noReason}
-                title={noReason ? "Write a reason first." : undefined}
-                onClick={byReason("reject")}
-              >
-                Reject
-              </button>
-              <button
-                type="button"
-                disabled={busy || noReason}
-                title={noReason ? "Write a reason first." : undefined}
-                onClick={byReason("defer")}
-              >
-                Defer
-              </button>
+              {!isComment && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy || noReason}
+                    title={noReason ? "Write a reason first." : undefined}
+                    onClick={byReason("reject")}
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || noReason}
+                    title={noReason ? "Write a reason first." : undefined}
+                    onClick={byReason("defer")}
+                  >
+                    Defer
+                  </button>
+                </>
+              )}
               <label>
                 Reply
                 <input
@@ -161,27 +227,45 @@ function ItemRow({
               <button
                 type="button"
                 disabled={
-                  busy || reply.trim() === "" || answerWhy !== undefined
+                  busy ||
+                  (reply.trim() === "" && !isComment) ||
+                  answerWhy !== undefined
                 }
                 title={
                   answerWhy ??
-                  (reply.trim() === "" ? "Write your answer first." : undefined)
+                  (reply.trim() === "" && !isComment
+                    ? "Write your answer first."
+                    : undefined)
                 }
                 onClick={() =>
                   void act(async () => {
-                    const sent = await api.POST("/items/{item_id}/reply", {
-                      ...path,
-                      body: { body: reply },
-                    });
-                    if (sent.error) return sent;
-                    // The reply is saved: clear it now, so a failed suggest cannot send it twice.
-                    setReply("");
+                    // On a comment, an empty reply is fine: the comment is the instruction.
+                    if (reply.trim() !== "") {
+                      const sent = await api.POST("/items/{item_id}/reply", {
+                        ...path,
+                        body: { body: reply },
+                      });
+                      if (sent.error) return sent;
+                      // The reply is saved: clear it now, so a failed suggest cannot send it twice.
+                      setReply("");
+                    }
                     return api.POST("/items/{item_id}/suggest", path);
                   })
                 }
               >
                 Answer and suggest the edit
               </button>
+              {isComment && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => api.POST("/items/{item_id}/close", path))
+                  }
+                >
+                  Close
+                </button>
+              )}
             </>
           )}
         </div>
@@ -441,6 +525,22 @@ export default function DocumentPage() {
           Extract features
         </button>
       )}
+      {detail.can_options && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/options", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Propose options
+        </button>
+      )}
       {detail.can_start_child && (
         <button
           type="button"
@@ -572,10 +672,70 @@ export default function DocumentPage() {
                           Draft details
                         </button>
                       )}
+                      <button
+                        type="button"
+                        disabled={blocked}
+                        title={blockedWhy}
+                        onClick={() => {
+                          setEditing(`comment:${b.block_id}`);
+                          setDraftText("");
+                        }}
+                      >
+                        Comment
+                      </button>
                     </>
+                  )}
+                  {editing === `comment:${b.block_id}` && (
+                    <div>
+                      <label>
+                        Comment
+                        <br />
+                        <textarea
+                          value={draftText}
+                          onChange={(e) => setDraftText(e.target.value)}
+                          rows={3}
+                          style={WIDE}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={running || busy || draftText.trim() === ""}
+                        title={
+                          draftText.trim() === ""
+                            ? "Write a comment first."
+                            : undefined
+                        }
+                        onClick={() =>
+                          void act(
+                            () =>
+                              api.POST(
+                                "/documents/{document_id}/blocks/{block_id}/comments",
+                                {
+                                  params: {
+                                    path: {
+                                      document_id: id,
+                                      block_id: b.block_id,
+                                    },
+                                  },
+                                  body: { body: draftText },
+                                },
+                              ),
+                            () => setEditing(null),
+                          )
+                        }
+                      >
+                        Send comment
+                      </button>
+                      <button type="button" onClick={() => setEditing(null)}>
+                        Cancel
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
+              {sec.choice && sec.blocks.length > 0 && (
+                <OptionsTable sec={sec} choice={sec.choice} />
+              )}
               {sec.part === "structured" &&
                 !sec.system_filled &&
                 (editing === `add:${sec.id}` ? (

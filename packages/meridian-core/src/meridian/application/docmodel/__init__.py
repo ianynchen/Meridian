@@ -10,6 +10,7 @@ rule lives in the declaration or it does not exist.
 from meridian.application.docmodel.checks import (
     check_against_parent,
     check_document,
+    choice_section,
     describe_checks,
 )
 from meridian.application.docmodel.instructions import format_instructions
@@ -27,6 +28,7 @@ __all__ = [
     "available_versions",
     "check_against_parent",
     "check_document",
+    "choice_section",
     "describe_checks",
     "empty_content",
     "format_instructions",
