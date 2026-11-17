@@ -24,6 +24,10 @@ REVISE_SYSTEM = _text("revise-system.md")
 #: type_id)`: the rules of piece 4 and the balance (journey §3, §4; DEC-0019).
 REVIEW_SYSTEM = _text("review-system.md")
 
+#: The extract verb's block of the system prompt, after `format_instructions(declaration,
+#: "frd")`: the feature test of FR-1.14a and DEC-0014's split and merge rules.
+EXTRACT_SYSTEM = _text("extract-system.md")
+
 
 def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:
     """The first turn's prompt: the owner's title and brief, verbatim under their headings."""
@@ -43,11 +47,18 @@ def repair_prompt(findings: list[DocFinding]) -> str:
     return Template(_text("repair.md")).substitute(findings=_finding_lines(findings))
 
 
-def revise_prompt(markdown_with_markers: str, items: str, waiting: str, note: str) -> str:
-    """The revise run's first prompt: the saved document with its block markers, every
-    item, the waiting suggestions' reasons and the owner's note, each verbatim."""
+def revise_prompt(
+    markdown_with_markers: str, items: str, waiting: str, note: str, parent: str | None
+) -> str:
+    """The revise run's first prompt: the saved document with its block markers, the
+    parent's (`None`: `no-parent.md`), every item, the waiting suggestions' reasons and
+    the owner's note, each verbatim."""
     return Template(_text("revise.md")).substitute(
-        document=markdown_with_markers, items=items, waiting=waiting, note=note
+        document=markdown_with_markers,
+        parent=_parent(parent),
+        items=items,
+        waiting=waiting,
+        note=note,
     )
 
 
@@ -67,12 +78,24 @@ def revise_repair_prompt(findings: list[DocFinding]) -> str:
     return Template(_text("revise-repair.md")).substitute(findings=_finding_lines(findings))
 
 
-def review_prompt(markdown_with_markers: str, items: str, requests: str) -> str:
-    """The review run's first prompt: the latest revision with its block markers, every
-    item and the open review requests, each verbatim."""
+def review_prompt(markdown_with_markers: str, items: str, requests: str, parent: str | None) -> str:
+    """The review run's first prompt: the latest revision with its block markers, the
+    parent's (`None`: `no-parent.md`), every item and the open review requests, each
+    verbatim."""
     return Template(_text("review.md")).substitute(
-        document=markdown_with_markers, items=items, requests=requests
+        document=markdown_with_markers, parent=_parent(parent), items=items, requests=requests
     )
+
+
+def extract_prompt(prd_markdown_with_markers: str) -> str:
+    """The extract run's first prompt: the PRD's latest ratified revision with its block
+    markers, verbatim."""
+    return Template(_text("extract.md")).substitute(prd=prd_markdown_with_markers)
+
+
+def details_note(feature_id: str) -> str:
+    """The note of a revise run that drafts the details of feature `feature_id`."""
+    return Template(_text("details.md")).substitute(feature=feature_id)
 
 
 def review_retry_prompt(reason: str) -> str:
@@ -83,6 +106,10 @@ def review_retry_prompt(reason: str) -> str:
 def review_repair_prompt(findings: list[DocFinding]) -> str:
     """A review repair turn's prompt, its findings as in `repair_prompt`."""
     return Template(_text("review-repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def _parent(markdown_with_markers: str | None) -> str:
+    return _text("no-parent.md") if markdown_with_markers is None else markdown_with_markers
 
 
 def _finding_lines(findings: list[DocFinding]) -> str:

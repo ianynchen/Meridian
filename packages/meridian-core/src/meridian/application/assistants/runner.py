@@ -1,10 +1,10 @@
-"""The agent runner for the PRD draft, revise and review verbs: one agent run, the repair loop and
-its outcome (journey §2, §3).
+"""The agent runner for the PRD draft, revise, review, extract and detail verbs: one agent
+run, the repair loop and its outcome (journey §2, §3, §6).
 
 A run takes the document's run lock (`start_run`) and ends in exactly one of two ways:
 its result is stored and the run `succeeded` in one transaction (`submit_draft`,
-`submit_suggestions` or `apply_review` with the run id), or the run `failed` with a reason and nothing is
-stored (`fail_run`). Either way releases the lock.
+`submit_suggestions`, `apply_review` or `submit_extraction` with the run id), or the run
+`failed` with a reason and nothing is stored (`fail_run`). Either way releases the lock.
 """
 
 import asyncio
@@ -14,12 +14,17 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from binnacle_core import Actor
+
 from meridian.application.assistants.engine import AgentEngine
 from meridian.application.assistants.prompts import (
+    EXTRACT_SYSTEM,
     PRD_DRAFT_SYSTEM,
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
     answer_note,
+    details_note,
+    extract_prompt,
     prd_draft_prompt,
     repair_prompt,
     retry_prompt,
@@ -30,7 +35,12 @@ from meridian.application.assistants.prompts import (
     revise_repair_prompt,
     revise_retry_prompt,
 )
-from meridian.application.authoring import AuthoringService, ChecksFailed, render_markdown
+from meridian.application.authoring import (
+    AuthoringService,
+    ChecksFailed,
+    parent_covers,
+    render_markdown,
+)
 from meridian.application.docmodel import (
     format_instructions,
     output_schema,
@@ -38,7 +48,7 @@ from meridian.application.docmodel import (
     revise_schema,
 )
 from meridian.application.identity import agent
-from meridian.application.ports import RunRow, ThreadMessageRow, ThreadRow
+from meridian.application.ports import DocumentRow, RunRow, ThreadMessageRow, ThreadRow
 from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
 from meridian.domain.docmodel import Declaration, DocFinding, ReviewItem
 
@@ -52,12 +62,15 @@ MAX_ATTEMPTS = 3
 class _Verb:
     """What a verb's session and repair turns need."""
 
-    name: str
     system: str
     schema: dict[str, object]
     retry: Callable[[str], str]
     repair: Callable[[list[DocFinding]], str]
 
+
+#: The first turn: its prompt and the verb whose session it opens (revise and review read
+#: the document's type first).
+type _First = Callable[[], Awaitable[tuple[str, _Verb]]]
 
 #: Takes the turn's structured output, the attempt and the usage so far; stores the result
 #: and marks the run succeeded, or raises what goes back to the agent.
@@ -65,7 +78,7 @@ type _Submit = Callable[[Mapping[str, object], int, dict[str, object]], Awaitabl
 
 
 class DraftRunner:
-    """Runs the PRD draft, revise and review verbs through an `AgentEngine`.
+    """Runs the PRD draft, revise, review, extract and detail verbs through an `AgentEngine`.
 
     Concurrency: one instance serves the whole process. The store's run lock, not this
     class, keeps one run per document; `start_prd_draft` schedules the work on the running
@@ -78,29 +91,42 @@ class DraftRunner:
         self._service = service
         self._engine = engine
         self._declaration = declaration
-        instructions = format_instructions(declaration, "prd") + "\n"
         self._draft = _Verb(
-            "draft",
-            instructions + PRD_DRAFT_SYSTEM,
+            format_instructions(declaration, "prd") + "\n" + PRD_DRAFT_SYSTEM,
             output_schema(declaration, "prd"),
             retry_prompt,
             repair_prompt,
         )
-        self._revise = _Verb(
-            "revise",
-            instructions + REVISE_SYSTEM,
-            revise_schema(declaration, "prd"),
+        self._extract = _Verb(
+            format_instructions(declaration, "frd") + "\n" + EXTRACT_SYSTEM,
+            revise_schema(declaration, "frd"),
             revise_retry_prompt,
             revise_repair_prompt,
         )
-        self._review = _Verb(
-            "review",
-            instructions + REVIEW_SYSTEM,
-            review_schema(declaration, "prd"),
-            review_retry_prompt,
-            review_repair_prompt,
-        )
+        #: The revise and review verbs of each document type, built on first use.
+        self._typed: dict[tuple[str, str], _Verb] = {}
         self._tasks: set[asyncio.Task[RunRow]] = set()
+
+    def _verb(self, verb: str, doc_type: str) -> _Verb:
+        """The `revise` or `review` verb for `doc_type`, built once."""
+        if (verb, doc_type) not in self._typed:
+            instructions = format_instructions(self._declaration, doc_type) + "\n"
+            self._typed[verb, doc_type] = (
+                _Verb(
+                    instructions + REVISE_SYSTEM,
+                    revise_schema(self._declaration, doc_type),
+                    revise_retry_prompt,
+                    revise_repair_prompt,
+                )
+                if verb == "revise"
+                else _Verb(
+                    instructions + REVIEW_SYSTEM,
+                    review_schema(self._declaration, doc_type),
+                    review_retry_prompt,
+                    review_repair_prompt,
+                )
+            )
+        return self._typed[verb, doc_type]
 
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
@@ -123,13 +149,49 @@ class DraftRunner:
         reads the latest revision. Raises `ValueError` when the document has no revision
         or the note is blank, `RunInProgress` and `DocumentNotFound`. Nothing is started
         when it raises."""
+        return await self._start_revise(document_id, note, "revise")
+
+    async def start_details(self, document_id: UUID, feature_id: str) -> RunRow:
+        """Start a revise run of verb `detail` that drafts the requirements, acceptance
+        criteria and NFRs of feature `feature_id` (journey §6). Raises `ValueError` when
+        no item of the document's features section has that id, else as `start_revise`."""
+        view = await self._service.document_view(document_id)
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        stored = (
+            {}
+            if view.latest_revision is None
+            else StoredContent.model_validate(view.latest_revision.content).structured
+        )
+        if not any(
+            item.get("id") == feature_id
+            for section, _ in parent_covers(doc_type)
+            for item in stored.get(section.id, ())
+        ):
+            raise ValueError(f"{feature_id} is not a feature of this document")
+        return await self._start_revise(document_id, details_note(feature_id), "detail")
+
+    async def _start_revise(self, document_id: UUID, note: str, verb: str) -> RunRow:
+        """`start_revise`, recording the run with `verb`."""
         if not note.strip():
             raise ValueError("a revise needs a note")
         latest = (await self._service.document_view(document_id)).latest_revision
         if latest is None:
             raise ValueError("the document has no revision; draft it first")
-        run = await self._service.start_run(document_id, "revise", latest.id)
+        run = await self._service.start_run(document_id, verb, latest.id)
         self._schedule(self.run_revise(run, note))
+        return run
+
+    async def start_extract(self, prd_id: UUID, operator: Actor) -> RunRow:
+        """Start an extract run on PRD `prd_id` in the background and return its `running`
+        row (journey §6; DEC-0021); `operator` pressed Extract and saves the FRD's first
+        revision. Raises `ValueError` when the PRD's latest revision is not ratified or
+        the PRD has an FRD, `RunInProgress` and `DocumentNotFound`. Nothing is started
+        when it raises."""
+        base = await self._service.extract_base(prd_id)
+        if await self._service.child_of(prd_id) is not None:
+            raise ValueError("This PRD already has an FRD")
+        run = await self._service.start_run(prd_id, "extract", base.id)
+        self._schedule(self.run_extract(run, operator))
         return run
 
     async def start_answer(self, item_id: UUID) -> RunRow:
@@ -164,9 +226,10 @@ class DraftRunner:
         run; a run already ended elsewhere (failed at restart) is logged and left as is.
         """
 
-        async def first_prompt() -> str:
+        async def first_prompt() -> tuple[str, _Verb]:
             doc = (await self._service.document_view(run.document_id)).document
-            return prd_draft_prompt(doc.title, doc.brief_problem or "", doc.brief_proposal or "")
+            prompt = prd_draft_prompt(doc.title, doc.brief_problem or "", doc.brief_proposal or "")
+            return prompt, self._draft
 
         async def submit(
             output: Mapping[str, object], attempt: int, usage: dict[str, object]
@@ -175,16 +238,17 @@ class DraftRunner:
                 run.document_id, output, agent(), run_id=run.id, attempts=attempt, usage=usage
             )
 
-        return await self._attempts(run, self._draft, first_prompt, submit)
+        return await self._attempts(run, first_prompt, submit)
 
     async def run_revise(self, run: RunRow, note: str) -> RunRow:
-        """Do the work of revise run `run` with the owner's `note`, as `run_prd_draft`
-        does. Attempt 1 sends the full saved document with its block markers, every item
-        with its state, reason and replies, the waiting suggestions and the note (journey
-        §3, full context); a suggestion naming an unknown block or making an illegal
-        change goes back as a finding, as failed checks do."""
+        """Do the work of revise (or detail) run `run` with the owner's `note`, as
+        `run_prd_draft` does, with the verb of the document's type. Attempt 1 sends the
+        full saved document with its block markers, its parent's, every item with its
+        state, reason and replies, the waiting suggestions and the note (journey §3, full
+        context); a suggestion naming an unknown block or making an illegal change goes
+        back as a finding, as failed checks do."""
 
-        async def first_prompt() -> str:
+        async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
@@ -205,34 +269,31 @@ class DraftRunner:
                 ),
                 _json(waiting),
                 note,
-            )
+                await self._parent_markdown(view.document),
+            ), self._verb("revise", view.document.doc_type)
 
         async def submit(
             output: Mapping[str, object], attempt: int, usage: dict[str, object]
         ) -> object:
-            suggestions = output["suggestions"]
-            items = output["review_items"]
-            assert isinstance(suggestions, list) and isinstance(items, list)  # the schema's shape
             return await self._service.submit_suggestions(
                 run.document_id,
-                [(s["reason"], s["changes"]) for s in suggestions],
-                [ReviewItem.model_validate(i) for i in items],
+                *_suggestions(output),
                 agent(),
                 run_id=run.id,
                 attempts=attempt,
                 usage=usage,
             )
 
-        return await self._attempts(run, self._revise, first_prompt, submit)
+        return await self._attempts(run, first_prompt, submit)
 
     async def run_review(self, run: RunRow) -> RunRow:
-        """Do the work of review run `run`, as `run_prd_draft` does. Attempt 1 sends the
-        latest revision with its block markers, every item with its state, reason,
-        replies and reopen, and the open review requests (journey §3, full context); an
-        illegal target or a quote not in the text goes back as a finding, as failed
-        checks do."""
+        """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
+        document's type. Attempt 1 sends the latest revision with its block markers, its
+        parent's, every item with its state, reason, replies and reopen, and the open
+        review requests (journey §3, full context); an illegal target or a quote not in
+        the text goes back as a finding, as failed checks do."""
 
-        async def first_prompt() -> str:
+        async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_review` and here.
             assert view.latest_revision is not None
@@ -252,7 +313,8 @@ class DraftRunner:
                     )
                 ),
                 _json(requests),
-            )
+                await self._parent_markdown(view.document),
+            ), self._verb("review", view.document.doc_type)
 
         async def submit(
             output: Mapping[str, object], attempt: int, usage: dict[str, object]
@@ -267,15 +329,48 @@ class DraftRunner:
                 started_at=run.started_at,
             )
 
-        return await self._attempts(run, self._review, first_prompt, submit)
+        return await self._attempts(run, first_prompt, submit)
 
-    async def _attempts(
-        self,
-        run: RunRow,
-        verb: _Verb,
-        first_prompt: Callable[[], Awaitable[str]],
-        submit: _Submit,
-    ) -> RunRow:
+    async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
+        """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1
+        sends the PRD's latest revision (ratified) with its block markers; the output is
+        an FRD revise's, and `submit_extraction` creates the FRD from it, its revision 1
+        saved by `operator`. A goal no feature claims goes back as a finding."""
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            view = await self._service.document_view(run.document_id)
+            # The run lock: nothing saves between `start_extract` and here.
+            assert view.latest_revision is not None
+            stored = StoredContent.model_validate(view.latest_revision.content)
+            markdown = render_markdown(self._declaration, view.document.title, stored)
+            return extract_prompt(markdown), self._extract
+
+        async def submit(
+            output: Mapping[str, object], attempt: int, usage: dict[str, object]
+        ) -> object:
+            return await self._service.submit_extraction(
+                run.document_id,
+                *_suggestions(output),
+                agent(),
+                operator=operator,
+                run_id=run.id,
+                attempts=attempt,
+                usage=usage,
+            )
+
+        return await self._attempts(run, first_prompt, submit)
+
+    async def _parent_markdown(self, doc: DocumentRow) -> str | None:
+        """What the document reads of its parent, its latest ratified revision, with block
+        markers; None for a document without a parent."""
+        parent = await self._service.parent_content(doc.id)
+        if parent is None:
+            return None
+        assert doc.parent_id is not None  # only a document with a parent reads one
+        title = (await self._service.document_view(doc.parent_id)).document.title
+        return render_markdown(self._declaration, title, parent)
+
+    async def _attempts(self, run: RunRow, first_prompt: _First, submit: _Submit) -> RunRow:
         """The repair loop of every verb (journey §2): up to `MAX_ATTEMPTS` turns in one
         session, the reason or the findings of a failed turn sent back; see
         `run_prd_draft`."""
@@ -283,7 +378,7 @@ class DraftRunner:
         attempt = 0
         reason = ""
         try:
-            prompt = await first_prompt()
+            prompt, verb = await first_prompt()
             session = await self._engine.open_session(
                 session_id=str(run.id), system_prompt=verb.system, output_schema=verb.schema
             )
@@ -300,7 +395,7 @@ class DraftRunner:
                     except (ChecksFailed, UnknownBlock, IllegalOp) as exc:
                         findings = _findings(exc)
                         reason = (
-                            f"The {verb.name} failed after {MAX_ATTEMPTS} attempts. Last problem: "
+                            f"The {run.verb} failed after {MAX_ATTEMPTS} attempts. Last problem: "
                             + ("; ".join(f.message for f in findings[:3]))
                         )
                         prompt = verb.repair(findings)
@@ -373,6 +468,19 @@ def _findings(exc: ChecksFailed | UnknownBlock | IllegalOp) -> list[DocFinding]:
         return exc.findings
     code = "change-unknown-block" if isinstance(exc, UnknownBlock) else "change-illegal"
     return [DocFinding(code=code, section=None, item=None, field=None, message=str(exc))]
+
+
+def _suggestions(
+    output: Mapping[str, object],
+) -> tuple[list[tuple[str, Sequence[Mapping[str, object]]]], list[ReviewItem]]:
+    """A revise-shaped output's suggestions (reason, changes) and review items."""
+    suggestions = output["suggestions"]
+    items = output["review_items"]
+    assert isinstance(suggestions, list) and isinstance(items, list)  # the schema's shape
+    return (
+        [(s["reason"], s["changes"]) for s in suggestions],
+        [ReviewItem.model_validate(i) for i in items],
+    )
 
 
 def _items(

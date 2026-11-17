@@ -686,10 +686,7 @@ class AuthoringService:
         stored, the run stays running), `DocumentNotFound`, `RunInProgress`."""
         _require_human(operator, "extract")
         prd = await self._document(prd_id)
-        latest = await self._store.latest_revision(prd_id)
-        ratified = await self._store.ratifications(prd_id)
-        if latest is None or not ratified or ratified[-1].revision_id != latest.id:
-            raise ValueError("Extract needs the PRD's latest revision ratified")
+        latest = await self.extract_base(prd_id)
         if await self._store.child_of(prd_id) is not None:
             raise ChildExists(f"document {prd_id} already has an FRD")
         child = next(t for t in self._declaration.document_types if t.parent == prd.doc_type)
@@ -724,7 +721,7 @@ class AuthoringService:
         if uncovered:
             raise ChecksFailed(uncovered)
         frd_id, revision_id = uuid4(), uuid4()
-        [(covering, _)] = _parent_covers(child)
+        [(covering, _)] = parent_covers(child)
         gap = NewThread(
             id=uuid4(),
             document_id=frd_id,
@@ -765,6 +762,21 @@ class AuthoringService:
             usage=usage,
         )
 
+    async def extract_base(self, prd_id: UUID) -> RevisionRow:
+        """The PRD revision an extraction reads: its latest, which must be ratified.
+        Raises `ValueError` ("Extract needs the PRD's latest revision ratified") and
+        `DocumentNotFound`."""
+        await self._document(prd_id)
+        latest = await self._store.latest_revision(prd_id)
+        ratified = await self._store.ratifications(prd_id)
+        if latest is None or not ratified or ratified[-1].revision_id != latest.id:
+            raise ValueError("Extract needs the PRD's latest revision ratified")
+        return latest
+
+    async def child_of(self, document_id: UUID) -> DocumentRow | None:
+        """The document's child (the PRD's FRD), or None."""
+        return await self._store.child_of(document_id)
+
     async def coverage(self, document_id: UUID) -> list[Coverage]:
         """For each target item of each covered parent section (each PRD goal), in the
         parent's order: its declared fields and the ids of the latest revision's items
@@ -776,7 +788,7 @@ class AuthoringService:
             return []
         content = StoredContent.model_validate(latest.content)
         found = []
-        for section, field in _parent_covers(self._declaration.document_type(doc.doc_type)):
+        for section, field in parent_covers(self._declaration.document_type(doc.doc_type)):
             assert field.to is not None
             parent_type, _, target = field.to.partition(".")
             declared = self._declaration.document_type(parent_type).section(target).item
@@ -1714,7 +1726,7 @@ def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
     return ThreadReanchor(thread.id, block_id, note)
 
 
-def _parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
+def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
     """Each (section, field) whose field is a ref into the parent that covers its targets:
     the FRD's features section and its `goals`."""
     return [
