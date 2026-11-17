@@ -13,6 +13,7 @@ or it is not; nothing here inspects wording.
 import re
 from collections.abc import Mapping, Sequence
 
+from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
     Declaration,
     DocFinding,
@@ -50,6 +51,84 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
     """
     doc_type = declaration.document_type(content.document_type)
     return _Checker(declaration, doc_type, content).run()
+
+
+def check_against_parent(
+    declaration: Declaration, content: DocumentContent, parent: StoredContent | None
+) -> list[DocFinding]:
+    """The findings that need the parent document: dotted refs and block citations
+    resolve in it, and a dotted `covers` ref leaves none of its targets unnamed."""
+    if parent is None:
+        return []
+    doc_type = declaration.document_type(content.document_type)
+    findings: list[DocFinding] = []
+    blocks = {
+        *parent.section_headers.values(),
+        *(b.block_id for bs in parent.narrative.values() for b in bs if b.block_id),
+        *(
+            i
+            for items in parent.structured.values()
+            for item in items
+            if isinstance(i := item.get("block_id"), str)
+        ),
+    }
+    for section in doc_type.sections:
+        if section.item is None:
+            continue
+        items = content.structured.get(section.id, ())
+        for field in section.item.fields:
+            dotted = field.type == "ref" and field.to is not None and "." in field.to
+            if not dotted and field.type != "block":
+                continue
+            assert field.to is not None
+            parent_type, _, target_id = field.to.partition(".")
+            known: set[str]
+            if dotted:
+                target = declaration.document_type(parent_type).section(target_id)
+                known = {
+                    i
+                    for item in parent.structured.get(target_id, ())
+                    if isinstance(i := item.get("id"), str)
+                }
+                where = f"item in the parent's {target.title}"
+            else:
+                known, where = blocks, "block of the parent"
+            named: set[str] = set()
+            for index, item in enumerate(items, start=1):
+                if not isinstance(item, Mapping):
+                    continue
+                value = item.get(field.name)
+                entries = [value] if isinstance(value, str) else value
+                if not isinstance(entries, Sequence):
+                    continue
+                item_id = item.get("id")
+                label = item_id if isinstance(item_id, str) else f"#{index}"
+                for entry in entries:
+                    if not isinstance(entry, str):
+                        continue
+                    named.add(entry)
+                    if entry not in known:
+                        findings.append(
+                            _finding(
+                                "ref-unresolved",
+                                section.id,
+                                label,
+                                field.name,
+                                f"{entry} names no {where}",
+                            )
+                        )
+            if dotted and field.covers:
+                findings.extend(
+                    _finding(
+                        "ref-uncovered",
+                        section.id,
+                        None,
+                        None,
+                        f"no {section.id}.{field.name} names {missing}",
+                    )
+                    for missing in sorted(known - named)
+                )
+    return findings
 
 
 def _finding(
@@ -728,11 +807,17 @@ def _field_lines(
         lines.append(
             f"{section.id}: {field.name} names a shape ({shapes}) and carries that shape's fields"
         )
+    elif field.type == "block":
+        lines.append(f"{section.id}: {field.name} names a block of the parent")
     elif field.type == "ref":
         assert field.to is not None
         if "." in field.to:
             _, _, target = field.to.partition(".")
             lines.append(f"{section.id}: {field.name} names an item in the parent's {target}")
+            if field.covers:
+                lines.append(
+                    f"{section.id}: every item of the parent's {target} is named by {field.name}"
+                )
         else:
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")
             dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
