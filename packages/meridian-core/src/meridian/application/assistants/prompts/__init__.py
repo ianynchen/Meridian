@@ -16,6 +16,14 @@ def _text(name: str) -> str:
 #: "prd")` (authoring-pipeline piece 4, decisions 1 and 2).
 PRD_DRAFT_SYSTEM = _text("prd-draft-system.md")
 
+#: The revise verb's block of the system prompt, after `format_instructions(declaration,
+#: type_id)` (DEC-0020 rule 2; journey §2).
+REVISE_SYSTEM = _text("revise-system.md")
+
+#: The review verb's block of the system prompt, after `format_instructions(declaration,
+#: type_id)`: the rules of piece 4 and the balance (journey §3, §4; DEC-0019).
+REVIEW_SYSTEM = _text("review-system.md")
+
 
 def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:
     """The first turn's prompt: the owner's title and brief, verbatim under their headings."""
@@ -32,8 +40,53 @@ def retry_prompt(reason: str) -> str:
 def repair_prompt(findings: list[DocFinding]) -> str:
     """A repair turn's prompt: one line per finding, `code — section/item/field — message`
     (an absent part is `-`)."""
-    lines = "\n".join(
+    return Template(_text("repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def revise_prompt(markdown_with_markers: str, items: str, waiting: str, note: str) -> str:
+    """The revise run's first prompt: the saved document with its block markers, every
+    item, the waiting suggestions' reasons and the owner's note, each verbatim."""
+    return Template(_text("revise.md")).substitute(
+        document=markdown_with_markers, items=items, waiting=waiting, note=note
+    )
+
+
+def answer_note(item_id: str) -> str:
+    """The note of a revise run that turns the owner's answer on item `item_id` into a
+    suggestion."""
+    return Template(_text("revise-answer.md")).substitute(item=item_id)
+
+
+def revise_retry_prompt(reason: str) -> str:
+    """A revise repair turn's prompt after a turn with no usable output."""
+    return Template(_text("revise-retry.md")).substitute(reason=reason)
+
+
+def revise_repair_prompt(findings: list[DocFinding]) -> str:
+    """A revise repair turn's prompt, its findings as in `repair_prompt`."""
+    return Template(_text("revise-repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def review_prompt(markdown_with_markers: str, items: str, requests: str) -> str:
+    """The review run's first prompt: the latest revision with its block markers, every
+    item and the open review requests, each verbatim."""
+    return Template(_text("review.md")).substitute(
+        document=markdown_with_markers, items=items, requests=requests
+    )
+
+
+def review_retry_prompt(reason: str) -> str:
+    """A review repair turn's prompt after a turn with no usable output."""
+    return Template(_text("review-retry.md")).substitute(reason=reason)
+
+
+def review_repair_prompt(findings: list[DocFinding]) -> str:
+    """A review repair turn's prompt, its findings as in `repair_prompt`."""
+    return Template(_text("review-repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def _finding_lines(findings: list[DocFinding]) -> str:
+    return "\n".join(
         f"- {f.code} — {f.section or '-'}/{f.item or '-'}/{f.field or '-'} — {f.message}"
         for f in findings
     )
-    return Template(_text("repair.md")).substitute(findings=lines)

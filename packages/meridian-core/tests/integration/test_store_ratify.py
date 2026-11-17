@@ -137,10 +137,13 @@ async def test_open_blocking_item_refuses_and_deferred_one_does_not(
     assert await meridian_store.ratifications(doc_id) == []
     (thread,) = await meridian_store.open_threads(doc_id)
     await service.defer_item(thread.id, "Decide after the pilot.", operator())
+    await reviewed(service, doc_id)  # the review the deferral requested (DEC-0019)
     row = await service.ratify(doc_id, revision_seq=1, actor=operator())
     assert row.items_snapshot == [
         {"id": str(thread.id), "kind": "question", "severity": "blocking",
-         "state": "deferred", "block_id": thread.block_id}
+         "state": "deferred", "block_id": thread.block_id,
+         "state_reason": "Decide after the pilot.", "reopened_reason": None,
+         "replies": ["Per week or per month?"]}
     ]  # fmt: skip
 
 
@@ -149,17 +152,18 @@ async def test_open_majors_refuse_like_blocking_ones_until_closed(
 ):
     """A major item gates until it is closed: there is no acknowledgement (FR-1.6)."""
     doc_id = await revision_one(service, [major(), major(), blocking()])
-    with pytest.raises(RatificationRefused, match="1 blocking item and 2 major items open"):
+    with pytest.raises(RatificationRefused, match="3 blocking or major items open"):
         await service.ratify(doc_id, revision_seq=1, actor=operator())
     threads = await meridian_store.open_threads(doc_id)
     [question] = [t for t in threads if t.severity == "blocking"]
     first, second = [t for t in threads if t.severity == "major"]
     await service.defer_item(question.id, "Decide after the pilot.", operator())
-    with pytest.raises(RatificationRefused, match="2 major items open") as err:
+    await reviewed(service, doc_id)  # the review the deferral requested (DEC-0019)
+    with pytest.raises(RatificationRefused, match="2 blocking or major items open") as err:
         await service.ratify(doc_id, revision_seq=1, actor=operator())
-    assert "target date" not in err.value.reason  # lists the items, not their bodies
+    assert "target date" not in err.value.reason
     await service.accept_item(first.id, operator())
-    with pytest.raises(RatificationRefused, match="1 major item open"):
+    with pytest.raises(RatificationRefused, match="1 blocking or major item open"):
         await service.ratify(doc_id, revision_seq=1, actor=operator())
     await service.reject_item(second.id, "Dates are set elsewhere.", operator())
     await reviewed(service, doc_id)  # the agent's one response to the rejection
@@ -187,7 +191,7 @@ async def test_an_open_major_refuses_under_either_declaration_and_advisory_never
     doc_id = await revision_one(service, [major(), {**major(), "rating": "advisory"}])
     rev = await meridian_store.latest_revision(doc_id)
     assert rev is not None and rev.declaration_version == version
-    with pytest.raises(RatificationRefused, match="^1 major item open"):
+    with pytest.raises(RatificationRefused, match="^1 blocking or major item open"):
         await service.ratify(doc_id, revision_seq=1, actor=operator())
     [gating] = [t for t in await meridian_store.open_threads(doc_id) if t.severity == "major"]
     await service.accept_item(gating.id, operator())
@@ -456,7 +460,7 @@ async def test_live_proposal_and_stale_seq_are_refused(service: AuthoringService
         doc_id, [ReplaceBlock(block_id=await first_block(service, doc_id), markdown="New.")], [],
         AGENT,
     )  # fmt: skip
-    with pytest.raises(RatificationRefused, match="proposal is live"):
+    with pytest.raises(RatificationRefused, match="A suggestion is waiting"):
         await service.ratify(doc_id, revision_seq=1, actor=operator())
     await service.save(doc_id, base_seq=1, proposal_id=proposal.id, actor=operator())
     with pytest.raises(RatificationRefused, match="stale"):
@@ -675,7 +679,7 @@ async def test_every_save_requests_a_review_and_ratify_waits_for_it(
         )  # fmt: skip
         open_requests = [r for r in await service.review_requests(doc_id) if r.completed_at is None]
         assert [(r.revision_id, r.reason) for r in open_requests] == [(revision.id, "save")]
-        with pytest.raises(RatificationRefused, match="a review is in progress"):
+        with pytest.raises(RatificationRefused, match="Review needed"):
             await service.ratify(doc_id, revision_seq=seq, actor=operator())
         await reviewed(service, doc_id)
     await service.ratify(doc_id, revision_seq=4, actor=operator())
@@ -692,10 +696,10 @@ async def test_the_review_gate_sits_after_the_revision_check_and_before_the_item
     await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
     with pytest.raises(RatificationRefused, match="stale"):
         await service.ratify(doc.id, revision_seq=2, actor=operator())
-    with pytest.raises(RatificationRefused, match="a review is in progress"):
+    with pytest.raises(RatificationRefused, match="Review needed"):
         await service.ratify(doc.id, revision_seq=1, actor=operator())
     await reviewed(service, doc.id)
-    with pytest.raises(RatificationRefused, match="1 blocking item open"):
+    with pytest.raises(RatificationRefused, match="1 blocking or major item open"):
         await service.ratify(doc.id, revision_seq=1, actor=operator())
 
 
@@ -742,7 +746,7 @@ async def test_rejecting_a_gating_item_requests_the_agent_s_one_response(
     assert [(r.reason, r.thread_id, r.revision_id) for r in pending] == [
         ("rejection", thread.id, latest.id)
     ]
-    with pytest.raises(RatificationRefused, match="a review is in progress"):
+    with pytest.raises(RatificationRefused, match="Review needed"):
         await service.ratify(doc_id, revision_seq=1, actor=operator())
     await reviewed(service, doc_id)
     await service.ratify(doc_id, revision_seq=1, actor=operator())

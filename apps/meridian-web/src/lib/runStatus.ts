@@ -2,10 +2,17 @@ import type { components } from "./generated/api";
 
 export type RunOut = components["schemas"]["RunOut"];
 
+const WORDS: Record<string, [string, string]> = {
+  draft: ["drafting", "draft"],
+  revise: ["revising", "revision"],
+  review: ["reviewing", "review"],
+};
+
 /** The one line the document page shows about the latest agent run. */
 export function runStatusText(run: RunOut | null): string {
   if (run === null) return "";
-  if (run.state === "running") return "The agent is drafting…";
-  if (run.state === "failed") return `The draft failed: ${run.reason}`;
+  const [doing, noun] = WORDS[run.verb] ?? WORDS.draft;
+  if (run.state === "running") return `The agent is ${doing}…`;
+  if (run.state === "failed") return `The ${noun} failed: ${run.reason}`;
   return "";
 }

@@ -8,6 +8,7 @@ from meridian.application.authoring.service import (
     ChecksFailed,
     DocumentView,
     RatificationRefused,
+    SuggestionView,
 )
 from meridian.application.ports import ProposalPending
 
@@ -18,5 +19,6 @@ __all__ = [
     "DocumentView",
     "ProposalPending",
     "RatificationRefused",
+    "SuggestionView",
     "render_markdown",
 ]

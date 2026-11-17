@@ -9,13 +9,16 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
-from meridian.application.authoring.render import render_markdown
+from meridian.application.authoring.render import quotable_texts, render_markdown
 from meridian.application.docmodel import check_document, load_declaration
+from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
+from meridian.application.identity import agent, engine
 from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
@@ -26,6 +29,7 @@ from meridian.application.ports import (
     NewRatification,
     NewReviewRequest,
     NewRevision,
+    NewSuggestion,
     NewThread,
     NewThreadMessage,
     ProposalNotLive,
@@ -38,6 +42,9 @@ from meridian.application.ports import (
     StaleBase,
     StaleRevision,
     StaleThreads,
+    SuggestionOutOfDate,
+    SuggestionRow,
+    SuggestionWaiting,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -55,14 +62,18 @@ from meridian.domain.authoring import (
     MarkersTooDeep,
     ReplaceBlock,
     StoredContent,
+    UnknownBlock,
     apply_changes,
     build_first_draft,
     canonical_form,
     content_hash,
     diff,
+    is_out_of_date,
     normalize_markdown,
+    read_hashes,
     renormalized,
     successors,
+    to_change_ops,
 )
 from meridian.domain.docmodel import Declaration, Normalization, ReviewItem, is_prefix
 from meridian.domain.docmodel.content import DocFinding
@@ -148,6 +159,15 @@ class RatificationRefused(Exception):
 
 
 @dataclass(frozen=True)
+class GateStatus:
+    """Whether the latest revision can be ratified, and if not, why (journey §2)."""
+
+    can_ratify: bool
+    reasons: tuple[str, ...]
+    revision_seq: int | None
+
+
+@dataclass(frozen=True)
 class DocumentView:
     """A document and what is pending on it (spec §7): the row (with derived state), the
     latest revision, the live proposal, and the open threads."""
@@ -156,6 +176,15 @@ class DocumentView:
     latest_revision: RevisionRow | None
     live_proposal: ProposalRow | None
     open_threads: tuple[ThreadRow, ...]
+
+
+@dataclass(frozen=True)
+class SuggestionView:
+    """A suggestion and whether it is out of date: a waiting suggestion one of whose read
+    blocks changed or is gone in the latest revision (DEC-0020 rule 7)."""
+
+    row: SuggestionRow
+    out_of_date: bool
 
 
 class BlockEdit(BaseModel):
@@ -168,6 +197,39 @@ class BlockEdit(BaseModel):
     block_id: str
     markdown: str | None = None
     fields: Mapping[str, object] | None = None
+
+
+class _Reply(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    item: str
+    body: str
+
+
+class _Answered(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    item: str
+    quote: str
+
+
+class _Judgement(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    item: str
+    verdict: Literal["reason_answers", "reopen"]
+    evidence: str
+
+
+class _ReviewOutput(BaseModel):
+    """A review run's output, in the shape `review_schema` fixes."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    new_items: tuple[ReviewItem, ...]
+    replies: tuple[_Reply, ...]
+    answered: tuple[_Answered, ...]
+    judgements: tuple[_Judgement, ...]
 
 
 class AuthoringService:
@@ -366,8 +428,8 @@ class AuthoringService:
                 if latest is not None
                 else None
             )
-        findings = _door_findings(final, rules) + check_document(
-            self._declaration, final.as_document_content()
+        findings = _door_findings(final, rules) + _save_findings(
+            check_document(self._declaration, final.as_document_content())
         )
         if findings:
             raise ChecksFailed(findings)
@@ -393,6 +455,357 @@ class AuthoringService:
             reanchors,
         )
 
+    async def suggestions(self, document_id: UUID) -> list[SuggestionView]:
+        """Every suggestion of the document, waiting ones first by ordinal, each with whether
+        it is out of date against the latest revision. Raises `DocumentNotFound`."""
+        await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            return []  # a suggestion's base is a revision, so there is none yet
+        stored = StoredContent.model_validate(latest.content)
+        return [
+            SuggestionView(row, row.state == "waiting" and is_out_of_date(row.read_hashes, stored))
+            for row in await self._store.suggestions(document_id)
+        ]
+
+    async def accept_suggestion(self, suggestion_id: UUID, actor: Actor) -> RevisionRow:
+        """Accept a waiting suggestion: apply it to the latest revision and save, in one
+        transaction (DEC-0020; human only).
+
+        The stored changes become ops against the latest revision now, so new item ids are
+        the next free ids of that revision and two suggestions never take the same one. The
+        save-level checks refuse only failures the latest revision does not already have.
+        The new revision is saved by `actor`, its changed blocks authored by the agent, and
+        opens a 'save' review request. No item closes as `edited` or `answered` (only the
+        operator's own edit does that); an item on a deleted block follows its successor or
+        is withdrawn, as in `save`.
+
+        Raises `SuggestionOutOfDate` (nothing saved), `LookupError` (no such suggestion),
+        `ValueError` (agent actor, not waiting), `UnknownBlock`, `IllegalOp`, `ChecksFailed`,
+        `StaleBase` (a save landed meanwhile), `RunInProgress`."""
+        _require_human(actor, "accept a suggestion")
+        suggestion = await self._store.get_suggestion(suggestion_id)
+        if suggestion is None:
+            raise LookupError(f"no suggestion {suggestion_id}")
+        if suggestion.state != "waiting":
+            raise ValueError(f"suggestion {suggestion_id} is {suggestion.state}, not waiting")
+        doc = await self._document(suggestion.document_id)
+        latest = await self._store.latest_revision(doc.id)
+        assert latest is not None  # a suggestion's base is a revision of the document
+        stored = StoredContent.model_validate(latest.content)
+        if is_out_of_date(suggestion.read_hashes, stored):
+            raise SuggestionOutOfDate(
+                f"suggestion {suggestion_id} is out of date: a block it reads changed after"
+                " the run made it; ask again with Revise"
+            )
+        rules = self._declaration.normalization
+        with _nesting_as_finding():
+            before = self._current(stored, latest)
+            try:
+                ops = to_change_ops(self._declaration, doc.doc_type, suggestion.changes, before)
+            except LabelsInvalid as exc:
+                raise ChecksFailed(list(exc.findings)) from exc
+            final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
+        findings = _door_findings(final, rules) + self._new_failures(final, before)
+        if findings:
+            raise ChecksFailed(findings)
+        seq = latest.seq + 1
+        revision_id = uuid4()
+        moved = successors(before, final, rules=rules)
+        closes, reanchors = await self._save_closes(
+            doc.id, revision_id, seq, final, (), None, moved
+        )
+        return await self._store.accept_suggestion(
+            suggestion_id,
+            NewRevision(
+                id=revision_id,
+                document_id=doc.id,
+                base_seq=latest.seq,
+                content=final.model_dump(mode="json"),
+                content_hash=content_hash(final, rules),
+                declaration_version=self._declaration.version,
+                saved_by=actor.as_str(),
+                review_request_id=uuid4(),
+            ),
+            closes,
+            reanchors,
+        )
+
+    async def reject_suggestion(self, suggestion_id: UUID, reason: str, actor: Actor) -> None:
+        """Reject a waiting suggestion with a typed reason; the others stay (DEC-0020; human
+        only). Raises `ValueError` (agent actor, blank reason, not waiting), `LookupError`
+        (no such suggestion), `RunInProgress`."""
+        _require_human(actor, "reject a suggestion")
+        if not reason.strip():
+            raise ValueError("a rejection needs a reason")
+        _require_plain(reason, "the reason")
+        await self._store.reject_suggestion(suggestion_id, reason)
+
+    async def submit_suggestions(
+        self,
+        document_id: UUID,
+        suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
+        review_items: Sequence[ReviewItem],
+        author: Actor,
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> list[SuggestionRow]:
+        """A revise run's result (DEC-0020; journey §2): each suggestion, a reason and the
+        agent's changes as written, is checked alone against the latest revision (its
+        changes as ops, then the save-level failures the base does not already have) and
+        stored as written with the hashes of the blocks it reads; the review items are
+        checked at the item level and anchored to that revision. The store keeps them all,
+        raises the items and marks run `run_id` succeeded in one transaction.
+
+        A problem names its suggestion ("suggestion 2: ..."). Raises `ChecksFailed`,
+        `UnknownBlock`, `IllegalOp` (a suggestion with no changes, too) -- nothing stored,
+        the run stays running -- and `ValueError` (no revision yet), `DocumentNotFound`,
+        `StaleBase`, `RunInProgress`."""
+        doc = await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no revision; nothing to revise")
+        stored = StoredContent.model_validate(latest.content)
+        rules = self._declaration.normalization
+        with _nesting_as_finding():
+            before = self._current(stored, latest)
+        rows = []
+        for ordinal, (reason, changes) in enumerate(suggestions):
+            which = f"suggestion {ordinal + 1}"
+            try:
+                if not changes:
+                    raise IllegalOp("it has no changes")
+                with _nesting_as_finding():
+                    try:
+                        ops = to_change_ops(self._declaration, doc.doc_type, changes, before)
+                    except LabelsInvalid as exc:
+                        raise ChecksFailed(list(exc.findings)) from exc
+                    final = apply_changes(
+                        before, ops, author.as_str(), declaration=self._declaration
+                    )
+                findings = _door_findings(final, rules) + self._new_failures(final, before)
+                if findings:
+                    raise ChecksFailed(findings)
+            except ChecksFailed as exc:
+                raise ChecksFailed(
+                    [
+                        f.model_copy(update={"message": f"{which}: {f.message}"})
+                        for f in exc.findings
+                    ]
+                ) from exc
+            except (UnknownBlock, IllegalOp) as exc:
+                raise type(exc)(f"{which}: {exc}") from exc
+            rows.append(
+                NewSuggestion(
+                    id=uuid4(),
+                    ordinal=ordinal,
+                    reason=reason,
+                    changes=[dict(change) for change in changes],
+                    read_hashes=read_hashes(stored, changes),
+                )
+            )
+        threads = self._item_threads(document_id, stored, review_items, author, revision=latest)
+        return await self._store.insert_suggestions(
+            document_id, latest.id, rows, threads, run_id=run_id, attempts=attempts, usage=usage
+        )
+
+    async def apply_review(
+        self,
+        document_id: UUID,
+        output: Mapping[str, object],
+        author: Actor,
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+        started_at: datetime,
+    ) -> None:
+        """A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
+        shape, stored in one transaction: the new items (checked at the item level, of the
+        declaration's classed kind, anchored to the latest revision), the replies, each
+        `answered` item closed `answered` with its quote as the reason, each `reopen`
+        judgement's item reopened with its evidence as a reply (a `reason_answers` one
+        writes nothing), every open request on the latest revision or earlier requested
+        no later than `started_at` completed by the engine, and run `run_id` succeeded.
+
+        Every target is checked before anything is stored. A problem is a finding naming
+        its part ("answered 2: ..."): an unknown item; a quote that does not occur in the
+        normalized text of a narrative block or an item's field of the latest revision (never a
+        heading, marker or id); an answered item that is not open or is a
+        comment; a judgement on an item no open rejection or deferral request names; a
+        second judgement of one item; a reopen of an item that is not a rejected or
+        deferred blocking or major item, or a second reopen; a blank or control character in a reply or evidence. Raises
+        `ChecksFailed` (nothing stored, the run stays running), `ValueError` (no revision
+        yet), `DocumentNotFound`, `StaleBase`, `RunInProgress`."""
+        await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no revision; nothing to review")
+        review = _ReviewOutput.model_validate(output)
+        stored = StoredContent.model_validate(latest.content)
+        decl = load_declaration(latest.declaration_version)
+        texts = quotable_texts(decl, stored)
+        threads = {str(t.id): t for t in await self._store.threads(document_id)}
+        judged = {
+            str(r.thread_id)
+            for r in await self._store.review_requests(document_id)
+            if r.completed_at is None and r.reason in ("rejection", "deferral")
+        }
+        findings: list[DocFinding] = []
+
+        def problem(code: str, where: str, message: str) -> None:
+            findings.append(
+                DocFinding(
+                    code=code, section=None, item=None, field=None, message=f"{where}: {message}"
+                )
+            )
+
+        def message(thread: ThreadRow, body: str) -> NewThreadMessage:
+            return NewThreadMessage(uuid4(), thread.id, body, author.as_str())
+
+        replies = []
+        for n, r in enumerate(review.replies, 1):
+            if (thread := threads.get(r.item)) is None:
+                problem("review-target-unknown", f"reply {n}", f"no item {r.item!r}")
+            elif (bad := _text_problem(r.body)) is not None:
+                problem(bad[0], f"reply {n}", f"the body {bad[1]}")
+            else:
+                replies.append(message(thread, r.body))
+        closes: list[ThreadClose] = []
+        for n, a in enumerate(review.answered, 1):
+            thread = threads.get(a.item)
+            if thread is None:
+                problem("review-target-unknown", f"answered {n}", f"no item {a.item!r}")
+            elif thread.kind == "comment":
+                problem(
+                    "review-target-illegal", f"answered {n}", "a comment is closed by the operator"
+                )
+            elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
+                problem("review-target-illegal", f"answered {n}", f"item {a.item} is not open")
+            elif not _quoted(a.quote, texts, decl.normalization):
+                problem(
+                    "review-quote-missing",
+                    f"answered {n}",
+                    f"the quote {a.quote!r} does not occur in the document",
+                )
+            else:
+                closes.append(
+                    ThreadClose(thread.id, "answered", f"Answered by: “{a.quote}”", latest.id)
+                )
+        reopens: list[NewThreadMessage] = []
+        seen: set[str] = set()
+        for n, j in enumerate(review.judgements, 1):
+            where = f"judgement {n}"
+            thread = threads.get(j.item)
+            first = j.item not in seen
+            seen.add(j.item)
+            if thread is None:
+                problem("review-target-unknown", where, f"no item {j.item!r}")
+            elif not first:
+                problem(
+                    "review-target-illegal",
+                    where,
+                    f"item {j.item} is judged twice; an item is judged, and reopened, at most once",
+                )
+            elif j.item not in judged:
+                problem(
+                    "review-target-illegal",
+                    where,
+                    f"no open rejection or deferral request names item {j.item}",
+                )
+            elif j.verdict == "reason_answers":
+                continue
+            elif (bad := _text_problem(j.evidence)) is not None:
+                problem(bad[0], where, f"the evidence {bad[1]}")
+            elif thread.severity not in ("blocking", "major"):
+                problem("review-target-illegal", where, "only a blocking or major item is reopened")
+            elif thread.reopened_at is not None:
+                problem("review-target-illegal", where, f"item {j.item} is reopened at most once")
+            elif thread.state not in ("rejected", "deferred"):
+                problem(
+                    "review-target-illegal",
+                    where,
+                    f"item {j.item} is {thread.state}; only a rejected or deferred item is reopened",
+                )
+            else:
+                reopens.append(message(thread, j.evidence))
+        assert self._declaration.classed_kind is not None  # `review_schema` needs one too
+        items = [
+            i.model_copy(update={"kind": self._declaration.classed_kind}) for i in review.new_items
+        ]
+        pairs: list[tuple[NewThread, NewThreadMessage]] = []
+        try:
+            pairs = self._item_threads(document_id, stored, items, author, revision=latest)
+        except ChecksFailed as exc:
+            findings = exc.findings + findings
+        if findings:
+            raise ChecksFailed(findings)
+        await self._store.apply_review(
+            document_id,
+            latest.id,
+            pairs,
+            replies,
+            closes,
+            reopens,
+            run_id=run_id,
+            attempts=attempts,
+            usage=usage,
+            started_at=started_at,
+            completed_by=engine().as_str(),
+        )
+
+    def _new_failures(self, final: StoredContent, base: StoredContent) -> list[DocFinding]:
+        """The save-level findings of `final` that `base` does not already have."""
+        had = set(_save_findings(check_document(self._declaration, base.as_document_content())))
+        return [
+            f
+            for f in _save_findings(check_document(self._declaration, final.as_document_content()))
+            if f not in had
+        ]
+
+    async def gate(self, document_id: UUID) -> GateStatus:
+        """Read-only: why the latest revision cannot be ratified yet, in the order `ratify`
+        checks. `ratify` refuses with the first reason. Raises `DocumentNotFound`."""
+        await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        decl = load_declaration(latest.declaration_version) if latest is not None else None
+        status, _ = await self._gate(document_id, latest, decl)
+        return status
+
+    async def _gate(
+        self, document_id: UUID, latest: RevisionRow | None, decl: Declaration | None
+    ) -> tuple[GateStatus, list[ThreadRow]]:
+        """The gate and the one thread read it was judged on (the store re-checks that read)."""
+        reasons: list[str] = []
+        threads: list[ThreadRow] = []
+        if latest is None:
+            reasons.append("No saved revision yet")
+        if await self._store.live_proposal(document_id) is not None or any(
+            s.state == "waiting" for s in await self._store.suggestions(document_id)
+        ):
+            reasons.append("A suggestion is waiting")
+        if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
+            reasons.append("Review needed")
+        if latest is not None and decl is not None:
+            # `decl` is the rules the revision was written under (piece 2 §3). Which ratings gate is the declaration's fact. "acknowledge" gates like "refuse":
+            # the acknowledgement was removed by owner ruling (2026-11-15).
+            gates = [r.id for r in decl.ratings if r.ratification != "none"]
+            threads = await self._store.threads(document_id)
+            n = sum(t.state == "open" and t.severity in gates for t in threads)
+            if n:
+                reasons.append(f"{n} blocking or major item{'s' if n > 1 else ''} open")
+            stored = StoredContent.model_validate(latest.content)
+            titles = {s.id: s.title for s in decl.document_type(stored.document_type).sections}
+            reasons += [
+                f"{titles.get(f.section or '', f.section)}: {f.message}"
+                for f in check_document(decl, stored.as_document_content())
+                if f.code in COMPLETENESS_CODES
+            ]
+        status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
+        return status, threads
+
     async def ratify(
         self,
         document_id: UUID,
@@ -403,15 +816,16 @@ class AuthoringService:
     ) -> RatificationRow:
         """Ratify the latest revision (spec §6; human-only).
 
-        The gate, in order: no live proposal; `revision_seq` is the latest revision; no
+        The gate, in order: no live proposal and no waiting suggestion; `revision_seq` is the latest revision; no
         incomplete review request (a review is in progress); no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
         blocking and major, which leave the gate only by being closed (deferred included);
-        advisory items have no effect (FR-1.6); the stored hash. The row snapshots every
+        advisory items have no effect (FR-1.6); no required section empty and no target
+        uncovered (`gate` reads these, as `ratify` does); the stored hash. The row snapshots every
         thread (open and closed) and attests the stored hash by recomputing it. The outbox
         payload is written in the same transaction by the store, which re-checks the
-        proposal, the revision, the review requests and the snapshot (the one read the
-        gate was judged on) against a race. Raises `RatificationRefused`,
+        proposal and the waiting suggestions, the revision, the review requests and the
+        snapshot (the one read the gate was judged on) against a race. Raises `RatificationRefused`,
         `ValueError` (agent actor), `DocumentNotFound`.
 
         `parent_ratification_id` is stored as given; checking it against the document's
@@ -419,36 +833,16 @@ class AuthoringService:
         """
         _require_human(actor, "ratify")
         doc = await self._document(document_id)
-        if await self._store.live_proposal(document_id) is not None:
-            raise RatificationRefused("a proposal is live; save or reject it first")
         latest = await self._store.latest_revision(document_id)
-        if latest is None or latest.seq != revision_seq:
+        if latest is not None and latest.seq != revision_seq:
             raise RatificationRefused(
-                f"revision {revision_seq} is stale; the latest is "
-                f"{latest.seq if latest is not None else 'absent'}"
+                f"revision {revision_seq} is stale; the latest is {latest.seq}"
             )
-        if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
-            raise RatificationRefused(
-                "a review is in progress; ratify once the agent's review completes"
-            )
-        # A stored revision is always read with the rules it was written under (piece 2 §3):
-        # the gate, the attestation and the payload use the revision's declaration.
-        decl = load_declaration(latest.declaration_version)
-        # Which ratings gate is the declaration's fact, not this method's. "acknowledge"
-        # (v1's `major`) gates like "refuse": the acknowledgement was removed by owner
-        # ruling (2026-11-15), so nothing could ever satisfy it.
-        gates = [r.id for r in decl.ratings if r.ratification != "none"]
-        # One read feeds the gate and the snapshot; the store verifies it in its transaction.
-        threads = await self._store.threads(document_id)
-        open_items = [t for t in threads if t.state == "open"]
-        gating = [t for t in open_items if t.severity in gates]
-        if gating:
-            counts = " and ".join(
-                f"{n} {severity} item{'s' if n > 1 else ''}"
-                for severity in gates
-                if (n := sum(t.severity == severity for t in gating))
-            )
-            raise RatificationRefused(f"{counts} open: {_describe(gating)}")
+        decl = load_declaration(latest.declaration_version) if latest is not None else None
+        status, threads = await self._gate(document_id, latest, decl)
+        if not status.can_ratify:
+            raise RatificationRefused(status.reasons[0])
+        assert latest is not None and decl is not None  # no reasons means a revision exists
         rules = decl.normalization
         stored = StoredContent.model_validate(latest.content)
         digest = content_hash(stored, rules)
@@ -473,11 +867,15 @@ class AuthoringService:
                     content_hash=digest,
                     ratified_by=actor.as_str(),
                     ratified_at=now,
-                    items_snapshot=items_snapshot(threads),
+                    items_snapshot=items_snapshot(
+                        threads, await self._store.thread_messages(document_id)
+                    ),
                     parent_ratification_id=parent_ratification_id,
                 ),
                 outbox,
             )
+        except SuggestionWaiting as exc:
+            raise RatificationRefused("A suggestion is waiting") from exc
         except LiveProposal as exc:
             raise RatificationRefused("a proposal is live; save or reject it first") from exc
         except StaleRevision as exc:
@@ -508,6 +906,20 @@ class AuthoringService:
         """Every review request of the document, complete or not, oldest first."""
         return await self._store.review_requests(document_id)
 
+    async def request_review(self, document_id: UUID, actor: Actor) -> ReviewRequestRow:
+        """The operator's Review: request the agent's review of the latest revision
+        (reason 'requested') when no request is open, else return the oldest open one,
+        which the next review answers anyway. Human only. Raises `ValueError` (no revision
+        yet), `DocumentNotFound`, `RunInProgress`."""
+        _require_human(actor, "request a review")
+        await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no saved revision yet; nothing to review")
+        return await self._store.request_review(
+            NewReviewRequest(uuid4(), document_id, latest.id, "requested")
+        )
+
     async def start_run(
         self, document_id: UUID, verb: str, base_revision_id: UUID | None
     ) -> RunRow:
@@ -535,6 +947,36 @@ class AuthoringService:
         `DocumentNotFound`."""
         await self._document(document_id)
         return await self._store.thread_messages(document_id)
+
+    async def threads(self, document_id: UUID) -> list[ThreadRow]:
+        """Every thread of the document, open or closed, oldest first. Raises
+        `DocumentNotFound`."""
+        await self._document(document_id)
+        return await self._store.threads(document_id)
+
+    async def changed_blocks(self, document_id: UUID) -> set[UUID]:
+        """The settled items whose block changed since they were decided: the block's
+        (for an item on a section heading, its whole section's) normalized content in the latest revision differs from (or is gone since) that in
+        `decided_on_revision`, each revision read under its own declaration. An open item,
+        or one with no deciding revision or no such block in it, is never in the set.
+        Raises `DocumentNotFound`."""
+        threads = await self.threads(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            return set()
+        contents = {latest.id: _block_contents(latest)}
+        changed = set()
+        for thread in threads:
+            decided = thread.decided_on_revision
+            if thread.state == "open" or decided is None:
+                continue
+            if decided not in contents:
+                row = await self._store.get_revision(decided)
+                contents[decided] = {} if row is None else _block_contents(row)
+            then = contents[decided].get(thread.block_id)
+            if then is not None and contents[latest.id].get(thread.block_id) != then:
+                changed.add(thread.id)
+        return changed
 
     async def get_run(self, run_id: UUID) -> RunRow:
         """Raises `LookupError` for an unknown run."""
@@ -701,13 +1143,33 @@ class AuthoringService:
         if row is None:
             raise ValueError("the document has no content yet; nothing to review")
         content = StoredContent.model_validate(row.content)
+        pairs = self._item_threads(
+            document_id, content, review_items, author, proposal=live, revision=latest
+        )
+        return await self._store.insert_threads([t for t, _ in pairs], [m for _, m in pairs])
+
+    def _item_threads(
+        self,
+        document_id: UUID,
+        content: StoredContent,
+        review_items: Sequence[ReviewItem],
+        author: Actor,
+        *,
+        proposal: ProposalRow | None = None,
+        revision: RevisionRow | None = None,
+    ) -> list[tuple[NewThread, NewThreadMessage]]:
+        """The items checked at the item level (kinds, ratings, anchors, forced ratings)
+        against `content`, as threads with their first messages, raised on `proposal` when
+        given, else on `revision`. Raises `ChecksFailed`."""
         view = content.as_document_content().model_copy(
             update={"review_items": tuple(review_items)}
         )
-        findings = _note_findings(review_items) + check_document(self._declaration, view)
+        findings = _note_findings(review_items) + [
+            f for f in check_document(self._declaration, view) if f.code in ITEM_CODES
+        ]
         if findings:
             raise ChecksFailed(findings)
-        threads, messages = [], []
+        pairs = []
         for item in review_items:
             thread = NewThread(
                 id=uuid4(),
@@ -715,16 +1177,21 @@ class AuthoringService:
                 block_id=_anchor(content, item),
                 kind=item.kind,
                 severity=item.rating,
-                raised_on_proposal=live.id if live is not None else None,
-                raised_on_revision=row.id if live is None else None,
+                class_=item.class_,
+                raised_on_proposal=proposal.id if proposal is not None else None,
+                raised_on_revision=(
+                    revision.id if proposal is None and revision is not None else None
+                ),
             )
-            threads.append(thread)
-            messages.append(
-                NewThreadMessage(
-                    id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
-                )
+            message = NewThreadMessage(
+                id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
             )
-        return await self._store.insert_threads(threads, messages)
+            pairs.append((thread, message))
+        return pairs
+
+    async def thread(self, thread_id: UUID) -> ThreadRow:
+        """One item. Raises `ThreadNotFound`."""
+        return await self._thread(thread_id)
 
     async def reply(self, thread_id: UUID, body: str, actor: Actor) -> ThreadMessageRow:
         """A reply on a thread, from the operator or the agent. Raises `ThreadNotFound`
@@ -739,9 +1206,10 @@ class AuthoringService:
 
     async def accept_item(self, thread_id: UUID, actor: Actor) -> None:
         """Accept an open review item. A question is answered, rejected or deferred
-        (spec §5) and a comment is closed, so both raise `ValueError`."""
+        (spec §5) and a comment is closed, so both raise `ValueError`; a reopened item of
+        any kind is accepted ("Accept the point", DEC-0019)."""
         thread = await self._open_thread(thread_id, actor, "accept")
-        if thread.kind == "question":
+        if thread.kind == "question" and thread.reopened_at is None:
             raise ValueError("a question is answered, rejected or deferred, not accepted")
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment, not accepted")
@@ -756,13 +1224,50 @@ class AuthoringService:
         revision in the same transaction (reason 'rejection', naming the thread): the
         agent's one response comes from it (piece-4 decision 6), and ratification waits
         for it. An advisory rejection is not re-examined and requests nothing; nor does a
-        rejection before the first save, whose review then carries the response."""
+        rejection before the first save, whose review then carries the response. A
+        reopened item cannot be rejected again (`ValueError`; DEC-0019)."""
         await self._settle(thread_id, "rejected", reason, actor)
 
     async def defer_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
         """Defer an open item of any kind, a blocking one included: the recorded lowering
-        that takes it out of the ratification gate (`ValueError` when the reason is blank)."""
+        that takes it out of the ratification gate (`ValueError` when the reason is blank).
+        A blocking or major deferral requests a review like a rejection (reason
+        'deferral'; DEC-0019), and a reopened item cannot be deferred again."""
         await self._settle(thread_id, "deferred", reason, actor)
+
+    async def reopen_item(
+        self, thread_id: UUID, evidence: str, actor: Actor, *, run_id: UUID | None = None
+    ) -> ThreadRow:
+        """The review's challenge of a reason (DEC-0019): reopen a rejected or deferred
+        blocking or major item, once, with `evidence` as a reply; it gates again. Engine
+        or agent only; `run_id` is the run making the write, exempt from its own lock.
+        Raises `ValueError` (a human actor, blank evidence, any other item, a second
+        reopen), `ThreadNotFound`, `RunInProgress`."""
+        if actor.kind not in ("engine", "agent") or not actor.id.strip():
+            raise ValueError(f"only the review reopens an item, not a human; got {actor.as_str()}")
+        if not evidence.strip():
+            raise ValueError("a reopen needs evidence")
+        _require_plain(evidence, "the evidence")
+        thread = await self._thread(thread_id)
+        if thread.severity not in ("blocking", "major"):
+            raise ValueError("only a blocking or major item is reopened")
+        return await self._store.reopen_thread(
+            NewThreadMessage(id=uuid4(), thread_id=thread_id, body=evidence, author=actor.as_str()),
+            run_id,
+        )
+
+    async def overrule_item(self, thread_id: UUID, reason: str, actor: Actor) -> ThreadRow:
+        """Overrule a reopened item with a typed reason: it closes `overruled`, final, with
+        no second round (DEC-0019). Human only. Raises `ValueError` (blank reason, an item
+        that is not open and reopened), `ThreadNotFound`, `RunInProgress`."""
+        if not reason.strip():
+            raise ValueError("an overrule needs a typed reason")
+        _require_plain(reason, "the reason")
+        thread = await self._open_thread(thread_id, actor, "overrule")
+        if thread.reopened_at is None:
+            raise ValueError("only a reopened item is overruled")
+        await self._store.set_thread_state(thread_id, "overruled", reason, None)
+        return await self._thread(thread_id)
 
     async def close_comment(self, thread_id: UUID, actor: Actor) -> None:
         """Close an open operator comment as addressed (`ValueError` for any other kind)."""
@@ -781,16 +1286,20 @@ class AuthoringService:
         thread = await self._open_thread(thread_id, actor, state)
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment")
+        if thread.reopened_at is not None:
+            raise ValueError("A reopened item can only be accepted or overruled")
         review = None
-        # Which rejections the agent answers once is piece-4 decision 6, a separate fact
+        # The revision the item is decided on: the review reads whether its block changed
+        # since (`changed_blocks`).
+        latest = await self._store.latest_revision(thread.document_id)
+        # Which rejections and deferrals the review judges is DEC-0019, a separate fact
         # from which ratings gate (the declaration's ratification effects).
-        if state == "rejected" and thread.severity in ("blocking", "major"):
-            latest = await self._store.latest_revision(thread.document_id)
-            if latest is not None:
-                review = NewReviewRequest(
-                    uuid4(), thread.document_id, latest.id, "rejection", thread.id
-                )
-        await self._store.set_thread_state(thread_id, state, reason, None, review)
+        if thread.severity in ("blocking", "major") and latest is not None:
+            reason_ = "rejection" if state == "rejected" else "deferral"
+            review = NewReviewRequest(uuid4(), thread.document_id, latest.id, reason_, thread.id)
+        await self._store.set_thread_state(
+            thread_id, state, reason, latest.id if latest is not None else None, review
+        )
 
     async def _open_thread(self, thread_id: UUID, actor: Actor, act: str) -> ThreadRow:
         _require_human(actor, act)
@@ -829,7 +1338,7 @@ class AuthoringService:
         findings = (
             _door_findings(content, self._declaration.normalization)
             + _note_findings(items)
-            + check_document(self._declaration, view)
+            + _save_findings(check_document(self._declaration, view))
         )
         if findings:
             raise ChecksFailed(findings)
@@ -850,6 +1359,7 @@ class AuthoringService:
                 block_id=block_id,
                 kind=item.kind,
                 severity=item.rating,
+                class_=item.class_,
                 raised_on_proposal=proposal_id,
             )
             message = NewThreadMessage(
@@ -918,8 +1428,49 @@ def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
     return ThreadReanchor(thread.id, block_id, note)
 
 
-def _describe(threads: Sequence[ThreadRow]) -> str:
-    return ", ".join(f"{t.kind} on block {t.block_id} ({t.id})" for t in threads)
+def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:
+    """What refuses a save: everything but completeness, which only the gate reads."""
+    return [f for f in findings if f.code not in COMPLETENESS_CODES]
+
+
+def _block_contents(revision: RevisionRow) -> dict[str, object]:
+    """block id -> its normalized content (a narrative block's text, an item's fields)
+    under the revision's own declaration. A section header's content is its whole
+    section's (the blocks' texts, the items' fields, without block ids): an item on a
+    section heading is about the section."""
+    rules = load_declaration(revision.declaration_version).normalization
+    form = canonical_form(StoredContent.model_validate(revision.content), rules)
+    found: dict[str, object] = {
+        b["block_id"]: b["text"] for blocks in form["narrative"].values() for b in blocks
+    }
+    found |= {i["block_id"]: i for items in form["structured"].values() for i in items}
+    for section, header in form["section_headers"].items():
+        found[header] = (
+            [b["text"] for b in form["narrative"].get(section, ())],
+            [
+                {k: v for k, v in i.items() if k != "block_id"}
+                for i in form["structured"].get(section, ())
+            ],
+        )
+    return found
+
+
+def _text_problem(text: str) -> tuple[str, str] | None:
+    """What is wrong with an agent's reply or evidence, as (finding code, what), or None."""
+    if not text.strip():
+        return "review-text-blank", "is blank"
+    if _CONTROL.search(text):
+        return "door-control", "contains a control character (only tab and newline)"
+    return None
+
+
+def _quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
+    """Whether `quote`, normalized as a block is, occurs in one of the normalized `texts`."""
+    try:
+        normalized = normalize_markdown(quote, rules)
+    except ValueError:  # too long or too deep to be a quote of one block
+        return False
+    return bool(normalized) and any(normalized in text for text in texts)
 
 
 def _require_plain(text: str, what: str) -> None:

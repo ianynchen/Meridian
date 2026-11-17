@@ -119,7 +119,12 @@ async def test_findings_refuse_and_store_nothing(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     doc_id = await new_prd(service)
-    bad = payload(structured={"personas": [{"name": "Clerk", "description": "x"}]})
+    bad = payload(
+        structured={
+            "personas": [{"name": "Clerk", "description": "Packs orders."}],
+            "goals": [{"label": "G1", "outcome": "a", "success_metric": "b"}] * 2,
+        }
+    )
     with pytest.raises(ChecksFailed) as err:
         await service.submit_draft(doc_id, bad, AGENT)
     assert err.value.findings

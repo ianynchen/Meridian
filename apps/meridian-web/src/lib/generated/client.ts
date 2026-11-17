@@ -33,10 +33,19 @@ export function getDocument(id: string, fetchImpl?: typeof fetch) {
   });
 }
 
-/** The message of an API error body (`ErrorOut` or a 422 validation list). */
+/** The message of an API error body (`ErrorOut`, with its findings' messages, or a
+ * 422 validation list). */
 export function errorDetail(error: unknown): string {
-  const detail = (error as { detail?: unknown } | undefined)?.detail;
-  if (typeof detail === "string") return detail;
+  const body = error as { detail?: unknown; findings?: unknown } | undefined;
+  const detail = body?.detail;
+  if (typeof detail === "string") {
+    if (!Array.isArray(body?.findings) || body.findings.length === 0)
+      return detail;
+    return [
+      detail,
+      ...body.findings.map((f) => (f as { message: string }).message),
+    ].join("\n");
+  }
   if (Array.isArray(detail)) {
     return detail.map((d) => (d as { msg: string }).msg).join("; ");
   }

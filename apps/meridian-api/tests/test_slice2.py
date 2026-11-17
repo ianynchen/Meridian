@@ -1,0 +1,290 @@
+"""The slice-2 REST surface: blocks, suggestions, revise, review, items, ratify (journey §5)."""
+
+import asyncio
+from typing import Any
+
+import httpx
+from conftest import FakeEngine, good, payload
+from test_documents import create, settle
+
+from meridian.adapters.api import AppDeps
+from meridian.application.assistants.engine import EngineTurn
+
+REVIEW_ITEM = {
+    "kind": "question",
+    "rating": "advisory",
+    "section": "goals",
+    "item": None,
+    "note": "Why?",
+}
+
+
+def turn(output: dict[str, Any]) -> EngineTurn:
+    return EngineTurn(ok=True, structured_output=output, reason=None, usage={})
+
+
+def revise_turn(*reasons: str, items: list[dict[str, Any]] = ()) -> EngineTurn:  # type: ignore[assignment]
+    return turn(
+        {
+            "suggestions": [
+                {
+                    "reason": reason,
+                    "changes": [
+                        {
+                            "section": "business-problem",
+                            "action": "replace",
+                            "block_id": BLOCK[0],
+                            "markdown": f"New text {n}.",
+                        }
+                    ],
+                }
+                for n, reason in enumerate(reasons)
+            ],
+            "review_items": list(items),
+        }
+    )
+
+
+BLOCK: list[str] = []  # the business-problem block id of the document under test
+
+
+async def ready(client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps) -> str:
+    """A document at revision 1."""
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    shown = (await client.get(f"/documents/{doc_id}")).json()
+    accepted = await client.post(
+        f"/documents/{doc_id}/suggestion/accept", json={"suggestion_id": shown["suggestion"]["id"]}
+    )
+    assert accepted.json() == {"revision_seq": 1}
+    BLOCK[:] = [(await detail(client, doc_id))["sections"][0]["blocks"][0]["block_id"]]
+    return doc_id
+
+
+async def detail(client: httpx.AsyncClient, doc_id: str) -> dict[str, Any]:
+    return (await client.get(f"/documents/{doc_id}")).json()
+
+
+async def revise(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, doc_id: str, turn_: EngineTurn
+) -> dict[str, Any]:
+    engine.script = [turn_]
+    response = await client.post(f"/documents/{doc_id}/revise", json={"note": "tighten"})
+    assert response.status_code == 202, response.text
+    await settle(deps)
+    return await detail(client, doc_id)
+
+
+async def test_the_detail_shows_sections_and_the_gate(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await detail(client, doc_id)
+    first = shown["sections"][0]
+    assert first["blocks"][0]["markdown"] == payload()["narrative"]["business-problem"][0]
+    assert first["blocks"][0]["label"] == ""
+    goals = next(s for s in shown["sections"] if s["id"] == "goals")
+    assert goals["blocks"][0]["fields"]["outcome"] == "No lost orders"
+    assert goals["blocks"][0]["label"] != ""
+    assert shown["gate"]["can_ratify"] is False
+    assert "Review needed" in shown["gate"]["reasons"]
+
+
+async def test_a_block_edit_saves_a_revision_and_a_stale_base_is_409(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    url = f"/documents/{doc_id}/blocks/{BLOCK[0]}"
+    ok = await client.put(url, json={"markdown": "Edited.", "base_seq": 1})
+    assert ok.status_code == 200, ok.text
+    assert ok.json() == {"revision_seq": 2}
+    stale = await client.put(url, json={"markdown": "Again.", "base_seq": 1})
+    assert stale.status_code == 409
+
+
+async def test_revise_then_accept_makes_a_revision(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(client, engine, deps, doc_id, revise_turn("clearer"))
+    (suggestion,) = shown["suggestions"]
+    assert suggestion["reason"] == "clearer"
+    assert suggestion["out_of_date"] is False
+    assert "New text 0." in suggestion["changes_markdown"]
+    accepted = await client.post(f"/suggestions/{suggestion['id']}/accept")
+    assert accepted.json() == {"revision_seq": 2}
+
+
+async def test_a_suggestion_shows_what_each_change_changes(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    goal = next(s for s in (await detail(client, doc_id))["sections"] if s["id"] == "goals")
+    goal_block, goal_id = goal["blocks"][0]["block_id"], goal["blocks"][0]["label"]
+    changes = [
+        {
+            "section": "business-problem",
+            "action": "replace",
+            "block_id": BLOCK[0],
+            "markdown": "Orders vanish.",
+        },
+        {
+            "section": "goals",
+            "action": "insert",
+            "after": goal_block,
+            "item": {"label": "G2", "outcome": "Fast", "success_metric": "1 s"},
+        },
+        {"section": "goals", "action": "delete", "block_id": goal_block},
+    ]
+    engine.script = [
+        turn({"suggestions": [{"reason": "r", "changes": changes}], "review_items": []})
+    ]
+    assert (await client.post(f"/documents/{doc_id}/revise", json={"note": "n"})).status_code == 202
+    await settle(deps)
+    (suggestion,) = (await detail(client, doc_id))["suggestions"]
+    assert suggestion["changes_markdown"].splitlines() == [
+        "- replace in Business Problem: “Orders get lost.” → Orders vanish.",
+        f"- insert in Goals & Success Metrics after {goal_id}: G2 — outcome: Fast; success_metric: 1 s",
+        f"- delete in Goals & Success Metrics: {goal_id}",
+    ]
+
+
+async def test_an_item_s_fields_save_back_unchanged(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    goals = next(s for s in (await detail(client, doc_id))["sections"] if s["id"] == "goals")
+    assert goals["list_fields"] == []
+    block = goals["blocks"][0]
+    saved = await client.put(
+        f"/documents/{doc_id}/blocks/{block['block_id']}",
+        json={"fields": block["fields"], "base_seq": 1},
+    )
+    assert saved.status_code == 200, saved.text
+    after = next(s for s in (await detail(client, doc_id))["sections"] if s["id"] == "goals")
+    assert after["blocks"][0]["label"] == block["label"]
+    assert after["blocks"][0]["fields"] == block["fields"]
+
+
+async def test_a_second_suggestion_on_the_same_block_is_out_of_date_409(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(client, engine, deps, doc_id, revise_turn("a", "b"))
+    first, second = shown["suggestions"]
+    assert (await client.post(f"/suggestions/{first['id']}/accept")).status_code == 200
+    late = await client.post(f"/suggestions/{second['id']}/accept")
+    assert late.status_code == 409
+    assert late.json()["detail"] == (
+        "This suggestion is out of date: its block changed. Ask again with Revise."
+    )
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert (await client.post(f"/suggestions/{missing}/accept")).status_code == 404
+
+
+async def test_reject_a_suggestion(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(client, engine, deps, doc_id, revise_turn("a"))
+    sid = shown["suggestions"][0]["id"]
+    assert (await client.post(f"/suggestions/{sid}/reject", json={"reason": ""})).status_code == 400
+    assert (
+        await client.post(f"/suggestions/{sid}/reject", json={"reason": "no"})
+    ).status_code == 204
+    assert (await detail(client, doc_id))["suggestions"] == []
+
+
+async def test_item_acts(client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(
+        client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM, REVIEW_ITEM, REVIEW_ITEM])
+    )
+    one, two, three = (i["id"] for i in shown["items"])
+    item = shown["items"][0]
+    assert item["kind"] == "question"
+    assert item["state"] == "open"
+    assert item["reopened"] is False
+    assert item["replies"] == [item["text"]]
+    assert (await client.post(f"/items/{one}/reply", json={"body": "Because."})).status_code == 204
+    assert (await client.post(f"/items/{one}/defer", json={"reason": "later"})).status_code == 204
+    assert (await client.post(f"/items/{two}/reject", json={"reason": "no"})).status_code == 204
+    # a question is answered, rejected or deferred, never accepted
+    assert (await client.post(f"/items/{three}/accept")).status_code == 400
+    # only a reopened item is overruled
+    overrule = await client.post(f"/items/{three}/overrule", json={"reason": "I know"})
+    assert overrule.status_code == 400
+    left = await detail(client, doc_id)
+    # every item shows: the open one first, then the closed ones in their order
+    assert [(i["id"], i["state"], i["reason"]) for i in left["items"]] == [
+        (three, "open", None),
+        (one, "deferred", "later"),
+        (two, "rejected", "no"),
+    ]
+
+
+async def test_open_items_come_by_section_then_by_rating(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    problem = {**REVIEW_ITEM, "section": "business-problem", "rating": "major"}
+    blocking = {**REVIEW_ITEM, "rating": "blocking", "note": "Which goal?"}
+    shown = await revise(
+        client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM, blocking, problem])
+    )
+    assert [(i["section"], i["severity"]) for i in shown["items"]] == [
+        ("Business Problem", "major"),
+        ("Goals & Success Metrics", "blocking"),
+        ("Goals & Success Metrics", "advisory"),
+    ]
+
+
+async def test_an_answer_starts_a_revise_run(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM]))
+    (item,) = shown["items"]
+    assert (
+        await client.post(f"/items/{item['id']}/reply", json={"body": "Zero."})
+    ).status_code == 204
+    engine.script = [revise_turn("Put the answer in.")]
+    started = await client.post(f"/items/{item['id']}/suggest")
+    assert started.status_code == 202, started.text
+    assert started.json()["run"]["verb"] == "revise"
+    await settle(deps)
+    assert [s["reason"] for s in (await detail(client, doc_id))["suggestions"]] == [
+        "Put the answer in."
+    ]
+    unknown = await client.post("/items/00000000-0000-0000-0000-000000000000/suggest")
+    assert unknown.status_code == 404
+
+
+async def test_review_starts_a_run_and_a_second_is_409(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    engine.gate = asyncio.Event()
+    engine.script = [turn({"new_items": [], "replies": [], "answered": [], "judgements": []})]
+    first = await client.post(f"/documents/{doc_id}/review")
+    assert first.status_code == 202, first.text
+    assert first.json()["run"]["verb"] == "review"
+    assert (await client.post(f"/documents/{doc_id}/review")).status_code == 409
+    engine.gate.set()
+
+
+async def test_ratify_is_refused_with_the_gate_reason_then_succeeds_after_a_review(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    refused = await client.post(f"/documents/{doc_id}/ratify", json={"revision_seq": 1})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Review needed"
+    engine.script = [turn({"new_items": [], "replies": [], "answered": [], "judgements": []})]
+    assert (await client.post(f"/documents/{doc_id}/review")).status_code == 202
+    await settle(deps)
+    shown = await detail(client, doc_id)
+    ok = await client.post(f"/documents/{doc_id}/ratify", json={"revision_seq": 1})
+    assert ok.status_code == 200, (ok.text, shown["gate"])
+    assert "ratification_id" in ok.json()

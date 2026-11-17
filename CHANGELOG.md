@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **Journey slice 2: revise, review and the balance acts** (milestone 1, on
+  `feat/journey-slice-2`). Two check levels (shape and completeness) and the ratify gate;
+  declaration v5 with the `finding` kind; deferral and requested reviews, reopen once and
+  overrule ([DEC-0019](docs/decisions/DEC-0019-human-and-agent-balance-on-items.md));
+  suggestions, where accept saves at once and a changed block marks a suggestion out of
+  date ([DEC-0020](docs/decisions/DEC-0020-accept-saves-at-once.md)); revise and review
+  runs with their prompts in Markdown; the slice-2 API and document page. Migration 0004.
+  Live tests for revise and review skip unless `MERIDIAN_RUN_AGENT_LIVE=1`.
 - **Journey slice 1: a PRD draft by an isolated agent** (milestone 1, on
   `feat/journey-slice-1`). Adds `meridian serve` and `meridian.toml`; agent runs and the
   per-document run lock (migration 0003); the isolated Claude engine through Tradewind 0.14;

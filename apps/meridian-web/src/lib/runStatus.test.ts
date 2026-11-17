@@ -30,6 +30,21 @@ describe("runStatusText", () => {
     );
   });
 
+  it("names the revise and review verbs", () => {
+    expect(runStatusText(run("running", { verb: "revise" }))).toBe(
+      "The agent is revising…",
+    );
+    expect(runStatusText(run("running", { verb: "review" }))).toBe(
+      "The agent is reviewing…",
+    );
+    expect(
+      runStatusText(run("failed", { verb: "revise", reason: "timeout" })),
+    ).toBe("The revision failed: timeout");
+    expect(
+      runStatusText(run("failed", { verb: "review", reason: "timeout" })),
+    ).toBe("The review failed: timeout");
+  });
+
   it("is empty when the run succeeded", () => {
     expect(runStatusText(run("succeeded"))).toBe("");
   });

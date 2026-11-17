@@ -2,12 +2,174 @@
 
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { fieldsToText, textToFields } from "@/lib/edits";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
 import { readable } from "@/lib/readable";
 import { runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
+type Block = components["schemas"]["BlockOut"];
+type Item = components["schemas"]["ItemOut"];
+type Api = ReturnType<typeof createApi>;
+type Act = (
+  call: () => Promise<{ error?: unknown }>,
+  after?: () => void,
+) => Promise<void>;
+
+const EDIT_FIRST = "Save or cancel your edit first.";
+// Wrapped text breaks long words, and text areas fill the width, so nothing overflows.
+const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
+const WIDE = { width: "100%", boxSizing: "border-box" } as const;
+
+// An item block reads `label — field: value; …`; lists show comma-separated.
+function blockText(b: Block): string {
+  if (!b.fields) return readable(b.markdown ?? "");
+  const text = fieldsToText(b.fields);
+  return `${b.label} — ${Object.entries(text)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join("; ")}`;
+}
+
+function ItemRow({
+  item,
+  api,
+  act,
+  busy,
+  answerWhy,
+}: {
+  item: Item;
+  api: Api;
+  act: Act;
+  busy: boolean;
+  // Why "Answer and suggest the edit" cannot start a run now; undefined when it can.
+  answerWhy?: string;
+}) {
+  const [reason, setReason] = useState("");
+  const [reply, setReply] = useState("");
+  const path = { params: { path: { item_id: item.id } } };
+  const open = item.state === "open";
+  const noReason = reason.trim() === "";
+  const byReason = (kind: "reject" | "defer" | "overrule") => () =>
+    void act(
+      () => api.POST(`/items/{item_id}/${kind}`, { ...path, body: { reason } }),
+      () => setReason(""),
+    );
+  return (
+    <li>
+      {item.kind} · {item.item_class ?? "no class"} ·{" "}
+      {item.severity ?? "no rating"} · {item.state}: {item.text}
+      {item.reopened && " (reopened by a review)"}
+      {open && item.reason && <> — reason: {item.reason}</>}
+      {!open && (
+        <p>
+          {item.state}
+          {item.reason && <> — {item.reason}</>}
+        </p>
+      )}
+      {item.replies.slice(1).map((r, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: replies are append-only text
+        <p key={i}>Reply: {r}</p>
+      ))}
+      {open && (
+        <div>
+          {(item.kind !== "question" || item.reopened) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void act(() => api.POST("/items/{item_id}/accept", path))
+              }
+            >
+              {item.reopened ? "Accept the point" : "Accept"}
+            </button>
+          )}
+          <label>
+            Reason
+            <input value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          {item.reopened ? (
+            <button
+              type="button"
+              disabled={busy || noReason}
+              title={noReason ? "Write a reason first." : undefined}
+              onClick={byReason("overrule")}
+            >
+              Overrule
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={busy || noReason}
+                title={noReason ? "Write a reason first." : undefined}
+                onClick={byReason("reject")}
+              >
+                Reject
+              </button>
+              <button
+                type="button"
+                disabled={busy || noReason}
+                title={noReason ? "Write a reason first." : undefined}
+                onClick={byReason("defer")}
+              >
+                Defer
+              </button>
+              <label>
+                Reply
+                <input
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={busy || reply.trim() === ""}
+                title={reply.trim() === "" ? "Write a reply first." : undefined}
+                onClick={() =>
+                  void act(
+                    () =>
+                      api.POST("/items/{item_id}/reply", {
+                        ...path,
+                        body: { body: reply },
+                      }),
+                    () => setReply(""),
+                  )
+                }
+              >
+                Send reply
+              </button>
+              <button
+                type="button"
+                disabled={
+                  busy || reply.trim() === "" || answerWhy !== undefined
+                }
+                title={
+                  answerWhy ??
+                  (reply.trim() === "" ? "Write your answer first." : undefined)
+                }
+                onClick={() =>
+                  void act(async () => {
+                    const sent = await api.POST("/items/{item_id}/reply", {
+                      ...path,
+                      body: { body: reply },
+                    });
+                    if (sent.error) return sent;
+                    // The reply is saved: clear it now, so a failed suggest cannot send it twice.
+                    setReply("");
+                    return api.POST("/items/{item_id}/suggest", path);
+                  })
+                }
+              >
+                Answer and suggest the edit
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
 
 const POLL_MS = 2000;
 
@@ -20,8 +182,15 @@ export default function DocumentPage() {
   const { id } = useParams<{ id: string }>();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  // At most one block is open for editing: its id, the narrative text or the field texts.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [draftFields, setDraftFields] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const [rejectWhy, setRejectWhy] = useState<Record<string, string>>({});
 
   // A poll that succeeds clears the error; an action reloads with
   // `clearError` false so its own error stays until the next action or poll.
@@ -59,6 +228,7 @@ export default function DocumentPage() {
     if (busy) return;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       const result = await call();
       if (result.error) setError(errorDetail(result.error));
@@ -75,6 +245,42 @@ export default function DocumentPage() {
 
   const api = createApi();
   const status = runStatusText(detail.run);
+  const editOpen = editing !== null;
+  const blocked = running || busy || editOpen;
+  const blockedWhy = editOpen ? EDIT_FIRST : undefined;
+  const seq = detail.revision?.seq;
+  // shortcut: closed items are hidden; show them again when the owner needs the history.
+  // The API sorts open items by section, then by rating, so each section is one run.
+  const groups: [string, Item[]][] = [];
+  for (const item of detail.items.filter((i) => i.state === "open")) {
+    const section = item.section ?? "Removed text";
+    const last = groups.at(-1);
+    if (last?.[0] === section) last[1].push(item);
+    else groups.push([section, [item]]);
+  }
+
+  function startEdit(b: Block) {
+    setEditing(b.block_id);
+    setDraftText(b.markdown ? readable(b.markdown) : "");
+    setDraftFields(b.fields ? fieldsToText(b.fields) : {});
+  }
+  function saveEdit(b: Block, listFields: string[]) {
+    const body =
+      b.fields === null
+        ? { markdown: draftText, base_seq: seq ?? 0 }
+        : {
+            fields: textToFields(draftFields, listFields),
+            base_seq: seq ?? 0,
+          };
+    void act(
+      () =>
+        api.PUT("/documents/{document_id}/blocks/{block_id}", {
+          params: { path: { document_id: id, block_id: b.block_id } },
+          body,
+        }),
+      () => setEditing(null),
+    );
+  }
   const canDraft = !running && !detail.revision && !detail.suggestion;
 
   return (
@@ -83,23 +289,198 @@ export default function DocumentPage() {
       <p>State: {detail.state}</p>
       {status && <p data-testid="run-status">{status}</p>}
       {running && <p>Actions are off while the agent is working.</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" style={PRE}>
+          {error}
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {editOpen && <p>{EDIT_FIRST}</p>}
 
       {detail.revision && (
         <section>
           <h2>Saved revision {detail.revision.seq}</h2>
-          <pre style={{ whiteSpace: "pre-wrap" }}>
-            {readable(detail.revision.markdown)}
-          </pre>
+          {detail.sections.map((sec) => (
+            <section key={sec.id}>
+              <h3>{sec.title}</h3>
+              {sec.blocks.map((b) => (
+                <div key={b.block_id}>
+                  {editing === b.block_id ? (
+                    <div>
+                      {b.fields === null ? (
+                        <label>
+                          Text
+                          <br />
+                          <textarea
+                            value={draftText}
+                            onChange={(e) => setDraftText(e.target.value)}
+                            rows={6}
+                            style={WIDE}
+                          />
+                        </label>
+                      ) : (
+                        Object.keys(draftFields).map((k) => (
+                          <p key={k}>
+                            <label>
+                              {k}
+                              <br />
+                              <input
+                                value={draftFields[k]}
+                                onChange={(e) =>
+                                  setDraftFields({
+                                    ...draftFields,
+                                    [k]: e.target.value,
+                                  })
+                                }
+                              />
+                            </label>
+                          </p>
+                        ))
+                      )}
+                      <button
+                        type="button"
+                        disabled={running || busy}
+                        onClick={() => saveEdit(b, sec.list_fields)}
+                      >
+                        Save
+                      </button>
+                      <button type="button" onClick={() => setEditing(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <pre style={PRE}>{blockText(b)}</pre>
+                      <button
+                        type="button"
+                        disabled={running || busy || editOpen}
+                        title={blockedWhy}
+                        onClick={() => startEdit(b)}
+                      >
+                        Edit
+                      </button>
+                    </>
+                  )}
+                </div>
+              ))}
+            </section>
+          ))}
+          <p>
+            <label>
+              Note for the agent
+              <br />
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                rows={3}
+                style={WIDE}
+              />
+            </label>
+          </p>
+          <button
+            type="button"
+            disabled={blocked || note.trim() === ""}
+            title={
+              blockedWhy ??
+              (note.trim() === "" ? "Write a note first." : undefined)
+            }
+            onClick={() =>
+              void act(
+                () =>
+                  api.POST("/documents/{document_id}/revise", {
+                    params: { path: { document_id: id } },
+                    body: { note },
+                  }),
+                () => setNote(""),
+              )
+            }
+          >
+            Revise
+          </button>
+          <button
+            type="button"
+            disabled={blocked}
+            title={blockedWhy}
+            onClick={() =>
+              void act(() =>
+                api.POST("/documents/{document_id}/review", {
+                  params: { path: { document_id: id } },
+                }),
+              )
+            }
+          >
+            Review
+          </button>
+        </section>
+      )}
+
+      {detail.suggestions.length > 0 && (
+        <section>
+          <h2>Suggestions</h2>
+          {detail.suggestions.map((sg) => {
+            const why = rejectWhy[sg.id] ?? "";
+            return (
+              <div key={sg.id}>
+                <p>{sg.reason}</p>
+                {sg.out_of_date && <p>This suggestion is out of date.</p>}
+                <pre style={PRE}>{readable(sg.changes_markdown)}</pre>
+                <button
+                  type="button"
+                  disabled={blocked || sg.out_of_date}
+                  title={
+                    blockedWhy ??
+                    (sg.out_of_date
+                      ? "This suggestion is out of date."
+                      : undefined)
+                  }
+                  onClick={() =>
+                    void act(() =>
+                      api.POST("/suggestions/{suggestion_id}/accept", {
+                        params: { path: { suggestion_id: sg.id } },
+                      }),
+                    )
+                  }
+                >
+                  Accept
+                </button>
+                <label>
+                  Reason for rejecting
+                  <input
+                    value={why}
+                    onChange={(e) =>
+                      setRejectWhy({ ...rejectWhy, [sg.id]: e.target.value })
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={running || busy || why.trim() === ""}
+                  title={
+                    why.trim() === "" ? "Write a reason first." : undefined
+                  }
+                  onClick={() =>
+                    void act(
+                      () =>
+                        api.POST("/suggestions/{suggestion_id}/reject", {
+                          params: { path: { suggestion_id: sg.id } },
+                          body: { reason: why },
+                        }),
+                      () => setRejectWhy({ ...rejectWhy, [sg.id]: "" }),
+                    )
+                  }
+                >
+                  Reject
+                </button>
+              </div>
+            );
+          })}
         </section>
       )}
 
       {detail.suggestion && (
         <section>
           <h2>Suggestion</h2>
-          <pre style={{ whiteSpace: "pre-wrap" }}>
-            {readable(detail.suggestion.markdown)}
-          </pre>
+          <pre style={PRE}>{readable(detail.suggestion.markdown)}</pre>
           <button
             type="button"
             disabled={running || busy}
@@ -123,7 +504,7 @@ export default function DocumentPage() {
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 rows={3}
-                cols={60}
+                style={WIDE}
               />
             </label>
           </p>
@@ -146,17 +527,65 @@ export default function DocumentPage() {
         </section>
       )}
 
-      {detail.items.length > 0 && (
+      {groups.length > 0 && (
         <section>
           <h2>Items</h2>
-          <ul>
-            {detail.items.map((item) => (
-              <li key={item.id}>
-                {item.kind}
-                {item.severity ? ` (${item.severity})` : ""}: {item.text}
-              </li>
-            ))}
-          </ul>
+          {groups.map(([section, items]) => (
+            <div key={section}>
+              <h3>{section}</h3>
+              <ul>
+                {items.map((item) => (
+                  <ItemRow
+                    key={item.id}
+                    item={item}
+                    api={api}
+                    act={act}
+                    busy={running || busy}
+                    answerWhy={
+                      editOpen
+                        ? EDIT_FIRST
+                        : running
+                          ? "Wait for the agent's run to finish."
+                          : undefined
+                    }
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {detail.revision && (
+        <section>
+          <h2>Ratify</h2>
+          {!detail.gate.can_ratify && (
+            <ul>
+              {detail.gate.reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            disabled={blocked || !detail.gate.can_ratify}
+            title={
+              blockedWhy ??
+              (detail.gate.can_ratify ? undefined : "See the reasons above.")
+            }
+            onClick={() =>
+              void act(
+                () =>
+                  api.POST("/documents/{document_id}/ratify", {
+                    params: { path: { document_id: id } },
+                    body: { revision_seq: seq ?? 0 },
+                  }),
+                () => setNotice(`Ratified revision ${seq}.`),
+              )
+            }
+          >
+            Ratify
+          </button>
         </section>
       )}
 

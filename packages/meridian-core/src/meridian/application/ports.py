@@ -66,6 +66,10 @@ class LiveProposal(ValueError):
     """A ratification was attempted while the document has a live proposal."""
 
 
+class SuggestionWaiting(LiveProposal):
+    """A ratification was attempted while a suggestion of the document waits (DEC-0020)."""
+
+
 class DocumentNotFound(LookupError):
     """No document with that id."""
 
@@ -80,6 +84,11 @@ class ReviewAlreadyComplete(ValueError):
 
 class ThreadNotFound(LookupError):
     """No thread with that id."""
+
+
+class SuggestionOutOfDate(ValueError):
+    """A block the suggestion reads changed or was deleted after the run made it (DEC-0020
+    rule 7): it cannot be accepted; ask again with Revise."""
 
 
 class RunInProgress(ValueError):
@@ -224,6 +233,8 @@ class ThreadRow:
     decided_on_revision: UUID | None
     anchor_meta: Json
     created_at: datetime
+    reopened_at: datetime | None  # set when a review reopened the item (once, DEC-0019)
+    reopened_reason: str | None  # the operator's reason that reopen challenged
 
 
 @dataclass(frozen=True)
@@ -246,8 +257,9 @@ class ThreadMessageRow:
 @dataclass(frozen=True)
 class NewReviewRequest:
     """A review the agent owes on `revision_id` (spec §6): `reason` is 'save' (every save
-    requests one) or 'rejection' (the rejection of a blocking or major item, `thread_id`,
-    whose one response comes from this review)."""
+    requests one), 'rejection' or 'deferral' (the rejection or deferral of a blocking or
+    major item, `thread_id`, whose reason this review judges; DEC-0019) or 'requested'
+    (the operator's Review)."""
 
     id: UUID
     document_id: UUID
@@ -313,9 +325,46 @@ class RunRow:
     ended_at: datetime | None
 
 
-def items_snapshot(threads: Sequence[ThreadRow]) -> list[dict[str, object]]:
+@dataclass(frozen=True)
+class NewSuggestion:
+    """One suggestion of a run, as `insert_suggestions` stores it (DEC-0020)."""
+
+    id: UUID
+    ordinal: int
+    reason: str
+    changes: list[dict[str, object]]
+    read_hashes: dict[str, str]
+
+
+@dataclass(frozen=True)
+class SuggestionRow:
+    """One suggestion of an agent run, beside the document (DEC-0020). `changes` are the
+    agent's changes as written (labels, not ids), applied together; `read_hashes` is
+    {block id: hash} of every block they read. `state` is 'waiting', 'accepted' (then
+    `accepted_revision_id` is the revision it made) or 'rejected' (with `state_reason`).
+    "Out of date" is derived from `read_hashes`, not stored."""
+
+    id: UUID
+    document_id: UUID
+    run_id: UUID
+    base_revision_id: UUID
+    ordinal: int
+    reason: str
+    changes: list[dict[str, object]]
+    read_hashes: dict[str, str]
+    state: Literal["waiting", "accepted", "rejected"]
+    state_reason: str | None
+    accepted_revision_id: UUID | None
+    created_at: datetime
+    decided_at: datetime | None
+
+
+def items_snapshot(
+    threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow]
+) -> list[dict[str, object]]:
     """A ratification's record of `threads` (every thread, open or closed, oldest first):
-    id, kind, severity, state and block id each. One home for the shape, because the
+    id, kind, severity, state, block id, state reason, the reason a reopen challenged and
+    the bodies of its `messages` in order, so an overrule keeps both sides (DEC-0019). One home for the shape, because the
     service builds it and the store verifies it inside the recording transaction."""
     return [
         {
@@ -324,6 +373,9 @@ def items_snapshot(threads: Sequence[ThreadRow]) -> list[dict[str, object]]:
             "severity": t.severity,
             "state": t.state,
             "block_id": t.block_id,
+            "state_reason": t.state_reason,
+            "reopened_reason": t.reopened_reason,
+            "replies": [m.body for m in messages if m.thread_id == t.id],
         }
         for t in threads
     ]
@@ -402,6 +454,8 @@ class DocumentStore(Protocol):
 
     async def revision(self, document_id: UUID, seq: int) -> RevisionRow | None: ...
 
+    async def get_revision(self, revision_id: UUID) -> RevisionRow | None: ...
+
     async def insert_threads(
         self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
     ) -> list[ThreadRow]:
@@ -422,10 +476,21 @@ class DocumentStore(Protocol):
         decided_on: UUID | None,
         review: NewReviewRequest | None = None,
     ) -> None:
-        """Move one thread, and open `review` (a rejection's) in the same transaction.
+        """Move one thread, and open `review` (a rejection's or deferral's) in the same
+        transaction.
         Raises `ThreadNotFound`, `RunInProgress` while a run works on the thread's
         document, and `ValueError` when a closed thread is closed again (nothing is
         written then, `review` included)."""
+        ...
+
+    async def reopen_thread(
+        self, evidence: NewThreadMessage, run_id: UUID | None = None
+    ) -> ThreadRow:
+        """Reopen `evidence.thread_id` once (DEC-0019): only a `rejected` or `deferred`
+        thread never reopened before; set `reopened_at`, keep its reason as
+        `reopened_reason`, and add `evidence` in the same
+        transaction. Raises `ThreadNotFound`, `ValueError` (nothing is written), and
+        `RunInProgress` while a run other than `run_id` works on the document."""
         ...
 
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]: ...
@@ -445,8 +510,10 @@ class DocumentStore(Protocol):
     ) -> RatificationRow:
         """Inserts the ratification and its `document_ratified` outbox row (occurred_at =
         ratified_at). Raises `StaleRevision` unless the revision is still the latest,
-        `LiveProposal` while the document has a live proposal, `StaleThreads` unless
-        `items_snapshot` is `items_snapshot(threads)` as read inside the transaction --
+        `LiveProposal` while the document has a live proposal, `SuggestionWaiting` while a
+        suggestion waits, `StaleThreads` unless
+        `items_snapshot` is `items_snapshot(threads, messages)` as read inside the
+        transaction --
         the rows are share-locked until commit, so the snapshot is exactly the threads
         the ratification stands on -- or while a review request of the document is
         incomplete (re-checked under the document lock), `RunInProgress` while a run
@@ -459,6 +526,12 @@ class DocumentStore(Protocol):
         """Every review request of the document, complete or not, oldest first."""
         ...
 
+    async def request_review(self, review: NewReviewRequest) -> ReviewRequestRow:
+        """Open `review` unless a request of its document is open already; then return
+        the oldest open one and write nothing. Raises `RunInProgress` while a run works
+        on the document."""
+        ...
+
     async def complete_review(
         self, document_id: UUID, request_id: UUID, completed_by: str
     ) -> ReviewRequestRow:
@@ -468,6 +541,32 @@ class DocumentStore(Protocol):
         request made while it ran (spec §6). Returns the named request.
         Raises `ReviewRequestNotFound` (no such request on that document),
         `ReviewAlreadyComplete`, and `RunInProgress` while a run works on the document."""
+        ...
+
+    async def apply_review(
+        self,
+        document_id: UUID,
+        base_revision_id: UUID,
+        threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        replies: Sequence[NewThreadMessage],
+        closes: Sequence[ThreadClose],
+        reopens: Sequence[NewThreadMessage],
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+        started_at: datetime,
+        completed_by: str,
+    ) -> None:
+        """A review run's result, in one transaction under the document lock and the run
+        lock (`run_id` passes it): insert `threads` (each with its first message) and
+        `replies`, apply `closes` and the `reopens` (each its evidence, as `reopen_thread`
+        does), complete every open request on `base_revision_id` or an earlier revision
+        requested no later than `started_at` (as `completed_by`), and mark the run
+        `succeeded` (journey §3, §4). Raises `DocumentNotFound`, `RunInProgress` while
+        another run works on the document, `StaleBase` unless `base_revision_id` is the
+        latest revision, `ThreadNotFound`, and `ValueError` (a close of a closed thread, an
+        illegal reopen, a run not running on it); nothing is written then."""
         ...
 
     async def start_run(
@@ -495,4 +594,52 @@ class DocumentStore(Protocol):
 
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
         """Every run of the document, newest first."""
+        ...
+
+    async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:
+        """Every suggestion of the document: waiting ones first, then oldest first and by
+        ordinal."""
+        ...
+
+    async def get_suggestion(self, suggestion_id: UUID) -> SuggestionRow | None: ...
+
+    async def insert_suggestions(
+        self,
+        document_id: UUID,
+        base_revision_id: UUID,
+        suggestions: Sequence[NewSuggestion],
+        threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> list[SuggestionRow]:
+        """A revise run's result, in one transaction under the document lock and the run
+        lock (`run_id` passes it): insert `suggestions` on `base_revision_id`, insert
+        `threads` (each with its first message), and mark the run `succeeded` with
+        `attempts` and `usage` (journey §2). Returns the suggestions by ordinal. Raises
+        `DocumentNotFound`, `RunInProgress` while another run works on the document,
+        `StaleBase` unless `base_revision_id` is the latest revision, and `ValueError`
+        when `run_id` is not running on it."""
+        ...
+
+    async def accept_suggestion(
+        self,
+        suggestion_id: UUID,
+        revision: NewRevision,
+        thread_closes: Sequence[ThreadClose],
+        thread_reanchors: Sequence[ThreadReanchor] = (),
+    ) -> RevisionRow:
+        """Save `revision` as `save_revision` does (the 'save' review request, the moves and
+        the closes) and mark the suggestion accepted with it, in one transaction under the
+        document lock and the run lock: nothing can happen between the accept and the save
+        (DEC-0020). Raises `LookupError` for an unknown suggestion, `ValueError` when it is
+        not waiting, `StaleBase` unless `revision.base_seq` is the latest seq, and
+        `RunInProgress` while a run works on the document."""
+        ...
+
+    async def reject_suggestion(self, suggestion_id: UUID, reason: str) -> None:
+        """Mark a waiting suggestion rejected with `reason`. Raises `LookupError` for an
+        unknown suggestion, `ValueError` when it is not waiting, and `RunInProgress` while a
+        run works on the document."""
         ...

@@ -7,9 +7,8 @@ The owner's ruling (2026-11-15): "Rename blueprint to TDD." v3 is frozen and sti
 from meridian.application.docmodel import available_versions, format_instructions, load_declaration
 
 
-def test_latest_is_version_four() -> None:
-    assert available_versions() == (1, 2, 3, 4)
-    assert load_declaration().version == 4
+def test_version_four_is_shipped() -> None:
+    assert available_versions() == (1, 2, 3, 4, 5)
     assert load_declaration(4).version == 4
 
 

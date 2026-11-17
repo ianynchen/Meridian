@@ -1,10 +1,25 @@
 """The prompts load from their Markdown files and fill their placeholders verbatim."""
 
-from meridian.application.assistants.prompts import PRD_DRAFT_SYSTEM, prd_draft_prompt
+from meridian.application.assistants.prompts import (
+    PRD_DRAFT_SYSTEM,
+    REVIEW_SYSTEM,
+    REVISE_SYSTEM,
+    answer_note,
+    prd_draft_prompt,
+    review_prompt,
+    revise_prompt,
+)
 
 
 def test_the_system_prompt_says_who_decides() -> None:
     assert "You draft. The owner decides." in PRD_DRAFT_SYSTEM
+
+
+def test_the_revise_prompt_says_how_to_name_blocks_and_items() -> None:
+    assert "a split or merge is one suggestion" in REVISE_SYSTEM
+    assert "Refer to existing blocks by their block id; give new items a label." in REVISE_SYSTEM
+    assert "the payload (`markdown` or `item`) is null" in REVISE_SYSTEM
+    assert "goes to the end of its section" in REVISE_SYSTEM
 
 
 def test_brief_text_with_dollars_and_braces_reaches_the_prompt_verbatim() -> None:
@@ -12,3 +27,38 @@ def test_brief_text_with_dollars_and_braces_reaches_the_prompt_verbatim() -> Non
     assert "Plan $5 {tier}" in prompt
     assert "Costs $title a month" in prompt
     assert "Use ${x} pricing" in prompt
+
+
+def test_the_revise_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> None:
+    prompt = revise_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", "[]", "Say $note ${y}")
+    assert "<!-- mdid:b1 -->\nCost $5 {x}" in prompt
+    assert prompt.endswith("Say $note ${y}")
+    assert "an empty list `[]` means there are none" in prompt
+    assert "`reopened_reason`" in prompt and "`messages`" in prompt
+    assert "`reopened_at`" in prompt and "`block_changed`" in prompt
+
+
+def test_the_review_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> None:
+    prompt = review_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", '[{"reason": "save"}]')
+    assert "<!-- mdid:b1 -->\nCost $5 {x}" in prompt
+    assert prompt.endswith('[{"reason": "save"}]')
+    for field in ("`reopened_at`", "`reopened_reason`", "`block_changed`", "`messages`"):
+        assert field in prompt
+
+
+def test_the_review_system_prompt_states_the_rules_of_piece_4() -> None:
+    assert "Never raise a rejected item again\nwhile its block is unchanged" in REVIEW_SYSTEM
+    assert "Reopen an item at most once." in REVIEW_SYSTEM
+    assert "Give one judgement, and only one" in REVIEW_SYSTEM
+    assert "A heading, a `<!-- mdid:… -->` marker or an item id is not a quote." in REVIEW_SYSTEM
+
+
+def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
+    note = answer_note("1b6f")
+    assert note.startswith("The owner answered item 1b6f in its replies")
+    assert "with\nevery change it needs" in note
+    assert "If the replies ask a question\nand give no answer, suggest nothing." in note
+
+
+def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:
+    assert "you do not ask the owner\nto edit it" in REVIEW_SYSTEM

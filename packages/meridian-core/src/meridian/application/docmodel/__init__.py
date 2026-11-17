@@ -15,7 +15,7 @@ from meridian.application.docmodel.loader import (
     load_declaration,
     parse_declaration,
 )
-from meridian.application.docmodel.schema import output_schema
+from meridian.application.docmodel.schema import output_schema, review_schema, revise_schema
 from meridian.application.docmodel.template import empty_content, render_template
 
 __all__ = [
@@ -29,4 +29,6 @@ __all__ = [
     "output_schema",
     "parse_declaration",
     "render_template",
+    "review_schema",
+    "revise_schema",
 ]

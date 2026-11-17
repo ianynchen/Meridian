@@ -49,7 +49,7 @@ def make_app(deps: AppDeps | None = None) -> FastAPI:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=[deps.portal_origin],
-            allow_methods=["GET", "POST"],
+            allow_methods=["GET", "POST", "PUT"],
             allow_headers=["content-type"],
         )
         install_error_handlers(app)

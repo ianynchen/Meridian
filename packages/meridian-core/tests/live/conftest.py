@@ -8,10 +8,14 @@ each time (docs/RUNBOOK.md, "Live agent tests"). Every test body runs inside
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
+from uuid import uuid4
 
+import psycopg
 import pytest
 from dsn_guard import require_test_dsn
+from psycopg import sql
 
+from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 
@@ -67,3 +71,18 @@ def test_dsn() -> str:
         )
     require_test_dsn(dsn)
     return dsn
+
+
+@pytest.fixture
+async def live_store(test_dsn: str) -> AsyncIterator[MeridianStore]:
+    schema = f"authoring_{uuid4().hex[:12]}"
+    store = MeridianStore(test_dsn, schema_name=schema)
+    try:
+        await store.apply_migrations()
+        yield store
+    finally:
+        await store.aclose()
+        async with await psycopg.AsyncConnection.connect(test_dsn, autocommit=True) as conn:
+            await conn.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )

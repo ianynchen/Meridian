@@ -5,6 +5,7 @@ which the portal's TypeScript types are generated (ARCHITECTURE §6).
 """
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -52,9 +53,44 @@ class SuggestionOut(BaseModel):
 class ItemOut(BaseModel):
     id: UUID
     kind: str
+    item_class: str | None
     severity: str | None
     block_id: str
+    section: str | None  # the title of the section the block is in; None when it is gone
     text: str
+    state: str
+    reason: str | None
+    reopened: bool
+    replies: list[str]
+
+
+class BlockOut(BaseModel):
+    """`label` is the item id of a structured block, "" for a narrative one."""
+
+    block_id: str
+    markdown: str | None
+    fields: dict[str, Any] | None
+    label: str
+
+
+class SectionOut(BaseModel):
+    id: str
+    title: str
+    part: str
+    blocks: list[BlockOut]
+    list_fields: list[str]  # the names of the item's list (`many`) fields; [] for narrative
+
+
+class SuggestionViewOut(BaseModel):
+    id: UUID
+    reason: str
+    out_of_date: bool
+    changes_markdown: str
+
+
+class GateOut(BaseModel):
+    can_ratify: bool
+    reasons: list[str]
 
 
 class DocumentDetail(BaseModel):
@@ -62,7 +98,10 @@ class DocumentDetail(BaseModel):
     state: str
     revision: RevisionOut | None
     suggestion: SuggestionOut | None
+    sections: list[SectionOut]
+    suggestions: list[SuggestionViewOut]
     items: list[ItemOut]
+    gate: GateOut
     run: RunOut | None
 
 
@@ -107,3 +146,29 @@ class ErrorOut(BaseModel):
 
     detail: str
     findings: list[FindingOut] | None = None
+
+
+class BlockEditIn(BaseModel):
+    markdown: str | None = None
+    fields: dict[str, Any] | None = None
+    base_seq: int
+
+
+class ReviseIn(BaseModel):
+    note: str
+
+
+class ReasonIn(BaseModel):
+    reason: str
+
+
+class ReplyIn(BaseModel):
+    body: str
+
+
+class RatifyIn(BaseModel):
+    revision_seq: int
+
+
+class Ratified(BaseModel):
+    ratification_id: UUID
