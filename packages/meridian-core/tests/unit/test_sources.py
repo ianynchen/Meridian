@@ -1,0 +1,190 @@
+"""Sources: the Git read tools and the evidence check (TDD slice 1, Task 3)."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from meridian.application.assistants.sources import (
+    TOOL_SPECS,
+    SourceReads,
+    check_evidence,
+    head_commit,
+)
+
+
+def git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout.strip()
+
+
+@pytest.fixture
+async def repo(tmp_path: Path) -> tuple[Path, str]:
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q")
+    (root / "app.py").write_text("print('one')\nneedle = 1\n")
+    git(root, "add", "app.py")
+    git(root, "commit", "-qm", "first")
+    (root / "pkg").mkdir()
+    (root / "pkg" / "mod.py").write_text("needle = 2\n")
+    (tmp_path / "outside.txt").write_text("OUTSIDE-SECRET\n")
+    (root / "link").symlink_to(tmp_path / "outside.txt")
+    git(root, "add", "pkg", "link")
+    git(root, "commit", "-qm", "second")
+    (root / ".env").write_text("SECRET=needle-in-env\n")  # untracked
+    (root / "app.py").write_text("changed on disk\n")  # uncommitted edit
+    return root, await head_commit(root)
+
+
+def reads_for(repo: tuple[Path, str]) -> SourceReads:
+    return SourceReads({"main": repo})
+
+
+async def test_read_file_reads_a_tracked_file_at_the_commit(repo: tuple[Path, str]) -> None:
+    reads = reads_for(repo)
+    text = await reads.read_file(source="main", path="app.py")
+    assert text == "print('one')\nneedle = 1"
+    assert ("main", "app.py") in reads.read_paths
+    assert (
+        await reads.read_file(source="main", path="app.py", first_line=2, line_count=1)
+        == "needle = 1"
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env",
+        "../outside.txt",
+        "pkg/../app.py",
+        "/etc/hosts",
+        "-c",
+        "HEAD:app.py",
+        "pkg",
+        "link",
+        "nope",
+    ],
+)
+async def test_read_file_refuses(repo: tuple[Path, str], path: str) -> None:
+    reads = reads_for(repo)
+    with pytest.raises(ValueError) as error:
+        await reads.read_file(source="main", path=path)
+    assert "OUTSIDE-SECRET" not in str(error.value)
+    assert not reads.read_paths
+
+
+async def test_unknown_source_is_refused(repo: tuple[Path, str]) -> None:
+    with pytest.raises(ValueError, match="unknown source"):
+        await reads_for(repo).list_files(source="other")
+
+
+async def test_search_returns_path_and_line_and_records_the_file(repo: tuple[Path, str]) -> None:
+    reads = reads_for(repo)
+    text = await reads.search(source="main", pattern="needle")
+    assert sorted(text.splitlines()) == ["app.py:2:needle = 1", "pkg/mod.py:1:needle = 2"]
+    assert reads.read_paths == {("main", "app.py"), ("main", "pkg/mod.py")}
+    assert (
+        await reads.search(source="main", pattern="needle", paths="pkg")
+        == "pkg/mod.py:1:needle = 2"
+    )
+
+
+async def test_search_never_returns_untracked_content(repo: tuple[Path, str]) -> None:
+    reads = reads_for(repo)
+    assert "env" not in await reads.search(source="main", pattern="SECRET")
+    assert "OUTSIDE-SECRET" not in await reads.search(source="main", pattern="SECRET")
+    assert not reads.read_paths
+    with pytest.raises(ValueError):
+        await reads.search(source="main", pattern="x", paths="../x")
+
+
+async def test_list_files_does_not_count_as_read(repo: tuple[Path, str]) -> None:
+    reads = reads_for(repo)
+    assert sorted((await reads.list_files(source="main")).splitlines()) == [
+        "app.py",
+        "link",
+        "pkg/",
+    ]
+    assert await reads.list_files(source="main", folder="pkg") == "pkg/mod.py"
+    assert not reads.read_paths
+
+
+async def test_results_are_cut_at_20000_characters(repo: tuple[Path, str]) -> None:
+    root, _ = repo
+    (root / "big.txt").write_text("x" * 30000 + "\n")
+    git(root, "add", "big.txt")
+    git(root, "commit", "-qm", "big")
+    reads = SourceReads({"main": (root, await head_commit(root))})
+    text = await reads.read_file(source="main", path="big.txt")
+    assert text == "x" * 20000 + "\n[cut at 20000 characters]"
+
+
+async def test_head_commit_of_an_empty_repository(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    with pytest.raises(ValueError, match="has no commit"):
+        await head_commit(tmp_path)
+
+
+def test_tool_specs_name_the_three_tools() -> None:
+    assert [t.name for t in TOOL_SPECS] == ["list_files", "read_file", "search"]
+    assert all("at the recorded commit" in t.description for t in TOOL_SPECS)
+    assert all(hasattr(SourceReads, t.method) for t in TOOL_SPECS)
+
+
+def change(
+    evidence: object, section: str = "current_architecture", action: str = "insert"
+) -> dict[str, object]:
+    item = {"label": "A", "evidence": evidence}
+    return {"section": section, "action": action, "item": item}
+
+
+def codes(findings: list) -> list[tuple[str, str]]:  # type: ignore[type-arg]
+    return [(f.code, f.message) for f in findings]
+
+
+def read_state() -> SourceReads:
+    reads = SourceReads({"main": (Path("/x"), "abc123")})
+    reads.read_paths.add(("main", "app.py"))
+    return reads
+
+
+def test_check_evidence_accepts_a_read_file() -> None:
+    assert (
+        check_evidence([change(["main@abc123:app.py"])], read_state(), "current_architecture") == []
+    )
+
+
+def test_check_evidence_missing() -> None:
+    for value in (None, []):
+        found = check_evidence([change(value)], read_state(), "current_architecture")
+        assert codes(found) == [
+            ("evidence-missing", "an entry from the agent cites the files that show it")
+        ]
+
+
+def test_check_evidence_unread_path_other_commit_other_source() -> None:
+    found = check_evidence(
+        [change(["main@abc123:other.py", "main@def456:app.py", "side@abc123:app.py"])],
+        read_state(),
+        "current_architecture",
+    )
+    assert codes(found) == [
+        ("evidence-unread", "main@abc123:other.py names a file that this run did not read"),
+        ("evidence-unread", "main@def456:app.py is not at commit abc123"),
+        ("evidence-unread", "side@abc123:app.py names a source that this run did not read"),
+    ]
+
+
+def test_check_evidence_other_section_and_delete() -> None:
+    found = check_evidence(
+        [change(["x"], section="components"), change(None, action="delete") | {"item": None}],
+        read_state(),
+        "current_architecture",
+    )
+    assert codes(found) == [("describe-scope", "a describe run changes only current_architecture")]

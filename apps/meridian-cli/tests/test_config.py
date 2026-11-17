@@ -79,3 +79,39 @@ def test_scratch_behind_a_symlink_into_a_repository(tmp_path: Path) -> None:
     link.symlink_to(tmp_path / "repo" / "work")
     with pytest.raises(ConfigError, match="Git"):
         load_config(write(tmp_path, GOOD.format(scratch=link / "scratch")))
+
+
+def _repo(tmp_path: Path, name: str = "repo") -> Path:
+    path = tmp_path / name
+    (path / ".git").mkdir(parents=True)
+    return path
+
+
+def test_sources_parse(tmp_path: Path) -> None:
+    a, b = _repo(tmp_path, "a"), _repo(tmp_path, "b")
+    text = GOOD.format(scratch=tmp_path / "s") + (
+        f'\n[[sources]]\nname = "api"\npath = "{a}"\n[[sources]]\nname = "web-2"\npath = "{b}"\n'
+    )
+    assert load_config(write(tmp_path, text)).sources == {"api": a, "web-2": b}
+
+
+def test_no_sources_is_allowed(tmp_path: Path) -> None:
+    assert load_config(write(tmp_path, GOOD.format(scratch=tmp_path / "s"))).sources == {}
+
+
+def test_source_not_a_git_top_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "plain").mkdir()
+    text = (
+        GOOD.format(scratch=tmp_path / "s")
+        + f'\n[[sources]]\nname = "x"\npath = "{tmp_path / "plain"}"\n'
+    )
+    with pytest.raises(ConfigError, match="is not the top of a Git repository"):
+        load_config(write(tmp_path, text))
+
+
+@pytest.mark.parametrize("names", [["Bad"], ["-x"], ["a", "a"]])
+def test_bad_source_name_is_refused(tmp_path: Path, names: list[str]) -> None:
+    repo = _repo(tmp_path)
+    entries = "".join(f'\n[[sources]]\nname = "{n}"\npath = "{repo}"\n' for n in names)
+    with pytest.raises(ConfigError, match=r"must match \[a-z0-9\]\[a-z0-9-\]\* and be unique"):
+        load_config(write(tmp_path, GOOD.format(scratch=tmp_path / "s") + entries))
