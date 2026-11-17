@@ -71,7 +71,7 @@ def test_required_sections() -> None:  # D2
 
 
 def test_only_the_parent_link_is_system_populated() -> None:  # R6
-    d = load_declaration()
+    d = load_declaration(6)
     system = [s.id for t in d.document_types for s in t.sections if s.populated_by == "system"]
     assert system == ["parent-prd-link"]
 
@@ -107,7 +107,7 @@ def test_shapes_ratings_and_kinds() -> None:
 
 def test_an_arch_determining_question_is_forced_blocking() -> None:
     rules = {
-        (f.document_type, f.kind, f.equals, f.rating) for f in load_declaration().forced_ratings
+        (f.document_type, f.kind, f.equals, f.rating) for f in load_declaration(6).forced_ratings
     }
     assert rules == {
         ("prd", "question", "ARCH-DETERMINING", "blocking"),

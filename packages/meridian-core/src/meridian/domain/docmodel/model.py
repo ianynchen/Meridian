@@ -21,7 +21,7 @@ Part = Literal["narrative", "structured"]
 Role = Literal["context", "material", "input", "gate"]
 Holds = Literal["list", "table", "record"]
 PopulatedBy = Literal["agent", "system"]
-CreatedFrom = Literal["brief", "feature-node", "extraction"]
+CreatedFrom = Literal["brief", "feature-node", "extraction", "parent"]
 #: A rating's effect on ratification. "acknowledge" is retained only so v1 (frozen) still
 #: parses; the acknowledgement was removed by owner ruling (2026-11-15) and the gate
 #: treats it as "refuse".

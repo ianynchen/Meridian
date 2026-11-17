@@ -24,7 +24,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`). One file per
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v7.yaml`). One file per
   version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
@@ -236,7 +236,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v7.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
@@ -254,6 +254,10 @@ block-diff revision format are piece 3.
   and the FRD's Feature Summary guidance says "TDD (technical design document)".
   Nothing else changes. The loader accepts the retired name `blueprint` in
   `goes_to` only for versions up to 3, so the frozen v1 to v3 still load.
+- v7 (high-level TDD, slice 1) adds the document type `tdd`, parent `frd`, with the
+  new `created_from: parent` and a forced `blocking` rating on its ARCH-DETERMINING
+  questions. The sections are in [high-level-tdd.md](high-level-tdd.md) §1. Three fields wait
+  for v8: Design Summary `realizes`, NFR Conformance's NFR, and the delta's `driven_by`.
 
 ## 4. What is generated
 

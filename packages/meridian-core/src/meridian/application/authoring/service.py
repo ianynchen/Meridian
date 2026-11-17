@@ -91,7 +91,7 @@ from meridian.domain.docmodel.content import DocFinding
 
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream,
 # and its FRD joins it.
-_STREAMS = {"prd": "requirements", "frd": "requirements"}
+_STREAMS = {"prd": "requirements", "frd": "requirements", "tdd": "design"}
 
 # The gap report every extraction raises on the features section (FR-1.14d).
 _GAP_REPORT = (
@@ -774,10 +774,13 @@ class AuthoringService:
 
     async def extract_base(self, prd_id: UUID) -> RevisionRow:
         """The PRD revision an extraction reads: its latest, which must be ratified.
-        Raises `ValueError` (no declared type has this document's type as its parent, or
+        Raises `ValueError` (no declared type extracted from this document type, or
         "Extract needs the PRD's latest revision ratified") and `DocumentNotFound`."""
         doc = await self._document(prd_id)
-        if all(t.parent != doc.doc_type for t in self._declaration.document_types):
+        if all(
+            t.parent != doc.doc_type or t.created_from != "extraction"
+            for t in self._declaration.document_types
+        ):
             raise ValueError("Only a document with a child type can be extracted")
         latest = await self._store.latest_revision(prd_id)
         ratified = await self._store.ratifications(prd_id)
