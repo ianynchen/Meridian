@@ -24,7 +24,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v7.yaml`). One file per
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v8.yaml`). One file per
   version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
@@ -236,7 +236,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v7.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v8.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
@@ -258,6 +258,13 @@ block-diff revision format are piece 3.
   new `created_from: parent` and a forced `blocking` rating on its ARCH-DETERMINING
   questions. The sections are in [high-level-tdd.md](high-level-tdd.md) §1. Three fields wait
   for v8: Design Summary `realizes`, NFR Conformance's NFR, and the delta's `driven_by`.
+- v8 (high-level TDD, slice 2) adds the section key `choice` and puts it on the TDD's
+  Solution Options: `choice: {field: state, chosen: chosen, rejected: rejected, reason: why_rejected}`.
+  A `choice` is for a `list` section only. `field` is a single required tag of the item;
+  `chosen` and `rejected` are two different values of it; `reason` is a text field. The
+  checks: only one item is `chosen` (`choice-many`); an item that is `rejected` has its
+  `reason` (`choice-reason`); at Ratify, one item is `chosen` (`choice-none`) and no item is
+  neither `chosen` nor `rejected` (`choice-open`). Nothing else changes from v7.
 
 ## 4. What is generated
 

@@ -29,7 +29,9 @@ from meridian.domain.docmodel import (
 _MENTION = re.compile(r"#[a-z0-9][a-z0-9-]*")
 
 #: Findings read at the ratification gate, not at a save (journey §2: a draft may be incomplete).
-COMPLETENESS_CODES: frozenset[str] = frozenset({"section-missing", "ref-uncovered"})
+COMPLETENESS_CODES: frozenset[str] = frozenset(
+    {"section-missing", "ref-uncovered", "choice-none", "choice-open"}
+)
 #: The only findings a review item raise cares about; the content was checked when it was saved.
 ITEM_CODES: frozenset[str] = frozenset(
     {
@@ -232,6 +234,51 @@ class _Checker:
             assert section.item is not None  # structured sections carry an item (model rule)
             for field in section.item.fields:
                 self._check_field(section, item, label, field)
+        self._check_choice(section, items)
+
+    def _check_choice(self, section: Section, items: tuple[object, ...]) -> None:
+        rule = section.choice
+        if rule is None:
+            return
+        labels = self.labels[section.id]
+        states = [
+            (label, item.get(rule.field) if isinstance(item, Mapping) else None)
+            for label, item in zip(labels, items, strict=True)
+        ]
+        reasons = {
+            label: item.get(rule.reason) if isinstance(item, Mapping) else None
+            for label, item in zip(labels, items, strict=True)
+        }
+        chosen = [label for label, state in states if state == rule.chosen]
+        if len(chosen) > 1:
+            self._choice(
+                "choice-many",
+                section,
+                None,
+                f"{section.title}: only one item can be {rule.chosen}; {', '.join(chosen)} are",
+            )
+        for label, state in states:
+            if state == rule.rejected and not _has_text(reasons[label]):
+                self._choice(
+                    "choice-reason",
+                    section,
+                    label,
+                    f"{label} is {rule.rejected} and needs {rule.reason}",
+                )
+        if not chosen:
+            self._choice("choice-none", section, None, f"{section.title}: no item is {rule.chosen}")
+        for label, state in states:
+            if state is not None and state not in (rule.chosen, rule.rejected):
+                self._choice(
+                    "choice-open",
+                    section,
+                    label,
+                    f"{label} is neither {rule.chosen} nor {rule.rejected}",
+                )
+
+    def _choice(self, code: str, section: Section, item: str | None, message: str) -> None:
+        field = section.choice.field if section.choice else None
+        self.findings.append(_finding(code, section.id, item, field, message))
 
     # -- items and fields ---------------------------------------------------
 
@@ -740,6 +787,10 @@ class _Checker:
 _UNRESOLVED = object()
 
 
+def _has_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
     """One line per check `check_document` would run for this type, in order."""
     doc_type = declaration.document_type(type_id)
@@ -755,6 +806,13 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
             lines.append(f"{section.id}: every item has an id like {section.item.id_pattern}")
         for field in section.item.fields:
             lines.extend(_field_lines(declaration, doc_type, section, field))
+        if section.choice is not None:
+            rule = section.choice
+            lines.append(
+                f"{section.id}: at most one item has {rule.field} {rule.chosen}; each item with "
+                f"{rule.field} {rule.rejected} has {rule.reason}; Ratify needs one {rule.chosen} "
+                f"and no item that is neither {rule.chosen} nor {rule.rejected}"
+            )
     for target in doc_type.sections:
         for referrer in doc_type.sections:
             if referrer.item is None:

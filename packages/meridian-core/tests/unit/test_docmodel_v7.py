@@ -3,7 +3,7 @@
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.docmodel.template import empty_content
 
-D = load_declaration()
+D = load_declaration(7)
 
 SECTIONS = [
     "parent-frd-link",
@@ -20,10 +20,6 @@ SECTIONS = [
     "open-questions",
     "architecture-delta",
 ]
-
-
-def test_v7_is_the_default() -> None:
-    assert D.version == 7
 
 
 def test_v7_differs_from_v6_only_by_the_tdd_type_and_its_forced_rating() -> None:

@@ -74,6 +74,12 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
             )
         for field in section.item.fields:
             lines.append(f"  - {field.name}: {_field_description(declaration, doc_type, field)}")
+        if section.choice is not None:
+            rule = section.choice
+            lines.append(
+                f"  - At most one item is `{rule.chosen}`. When an item becomes `{rule.chosen}`, "
+                f"set every other item to `{rule.rejected}` and write why in `{rule.reason}`."
+            )
     return "Sections, in this order:\n" + "\n".join(lines)
 
 
