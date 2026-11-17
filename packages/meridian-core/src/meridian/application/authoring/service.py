@@ -1117,6 +1117,19 @@ class AuthoringService:
             if r.verb == "extract" and r.state == "succeeded"
         )
 
+    async def parent_diff_revisions(self, document_id: UUID) -> tuple[RevisionRow, RevisionRow]:
+        """The parent revisions a `parent_changed` review compares, (from, to): the
+        `parent_diff_base` one and the parent's latest ratified one. Raises
+        `DocumentNotFound`; the document must have a parent with a ratification."""
+        doc = await self._document(document_id)
+        base_id = await self.parent_diff_base(document_id)
+        ratification = await self._parent_ratification(doc)
+        assert base_id is not None and ratification is not None  # a child has both
+        base = await self._store.get_revision(base_id)
+        to = await self._store.get_revision(ratification.revision_id)
+        assert base is not None and to is not None  # both ids come from stored rows
+        return base, to
+
     async def _gate(
         self,
         document_id: UUID,

@@ -39,3 +39,10 @@ against the problem.
   gates ratification again.
 
 Reopen an item at most once. Do not reopen an item whose `reopened_at` is set.
+
+## When the parent changed
+
+A request of reason `parent_changed` means the parent changed. Read what changed.
+Raise a finding on each feature the change affects, with the rating you judge.
+Example: "FEAT-ACME-02 sends email alerts, but the PRD now says no email
+notifications." Do not raise a finding that an open `engine:` finding already states.

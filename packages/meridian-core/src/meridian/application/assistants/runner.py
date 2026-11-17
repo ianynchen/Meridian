@@ -8,6 +8,7 @@ its result is stored and the run `succeeded` in one transaction (`submit_draft`,
 """
 
 import asyncio
+import difflib
 import json
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
@@ -48,7 +49,7 @@ from meridian.application.docmodel import (
     revise_schema,
 )
 from meridian.application.identity import agent
-from meridian.application.ports import DocumentRow, RunRow, ThreadMessageRow, ThreadRow
+from meridian.application.ports import DocumentRow, RevisionRow, RunRow, ThreadMessageRow, ThreadRow
 from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
 from meridian.domain.docmodel import Declaration, DocFinding, ReviewItem
 
@@ -314,6 +315,7 @@ class DraftRunner:
                 ),
                 _json(requests),
                 await self._parent_markdown(view.document),
+                await self._parent_diff(run.document_id, requests),
             ), self._verb("review", view.document.doc_type)
 
         async def submit(
@@ -359,6 +361,32 @@ class DraftRunner:
             )
 
         return await self._attempts(run, first_prompt, submit)
+
+    async def _parent_diff(
+        self, document_id: UUID, requests: list[dict[str, str | None]]
+    ) -> str | None:
+        """The unified diff of the parent's rendered markdown that a `parent_changed`
+        request asks about; None when no open request has that reason."""
+        if not any(r["reason"] == "parent_changed" for r in requests):
+            return None
+        doc = await self._service.document_view(document_id)
+        assert doc.document.parent_id is not None  # only a child has such a request
+        title = (await self._service.document_view(doc.document.parent_id)).document.title
+        old, new = await self._service.parent_diff_revisions(document_id)
+
+        def lines(rev: RevisionRow) -> list[str]:
+            stored = StoredContent.model_validate(rev.content)
+            return render_markdown(self._declaration, title, stored).splitlines()
+
+        return "\n".join(
+            difflib.unified_diff(
+                lines(old),
+                lines(new),
+                fromfile=f"PRD revision {old.seq}",
+                tofile=f"PRD revision {new.seq}",
+                lineterm="",
+            )
+        )
 
     async def _parent_markdown(self, doc: DocumentRow) -> str | None:
         """What the document reads of its parent, its latest ratified revision, with block

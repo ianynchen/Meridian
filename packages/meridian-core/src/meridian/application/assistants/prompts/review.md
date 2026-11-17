@@ -34,9 +34,17 @@ Each item has:
 
 $items
 
+# What changed in the parent
+
+When a request has the reason `parent_changed`, here is what changed in the parent
+since this document last read it, as a unified diff of the parent's text. A line that
+starts with `-` was removed; a line that starts with `+` was added.
+
+$parent_diff
+
 # The open review requests
 
-As a JSON list. Each request has its `reason` (`save`, `rejection`, `deferral` or
-`requested`) and the `item` that a rejection or deferral names, else null.
+As a JSON list. Each request has its `reason` (`save`, `rejection`, `deferral`,
+`requested` or `parent_changed`) and the `item` that a rejection or deferral names, else null.
 
 $requests
