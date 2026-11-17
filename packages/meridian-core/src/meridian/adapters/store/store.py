@@ -228,6 +228,23 @@ class MeridianStore:
         assert created is not None
         return created
 
+    async def insert_child(self, document: NewDocument, revision: NewRevision) -> DocumentRow:
+        assert document.parent_id is not None
+        async with self._tx() as conn:
+            await self._lock(conn, document.parent_id)
+            try:
+                await self._insert_document(conn, document)
+            except psycopg.errors.UniqueViolation as e:
+                if e.diag.constraint_name not in ("document_one_frd", "document_one_tdd"):
+                    raise
+                raise ChildExists(
+                    f"document {document.parent_id} already has its {document.doc_type.upper()}"
+                ) from e
+            await self._write_revision(conn, revision, None, (), ())
+            created = await self._document(conn, document.id)
+        assert created is not None
+        return created
+
     async def _document(self, conn: Conn, document_id: UUID) -> DocumentRow | None:
         cur = await conn.execute(
             self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} WHERE d.id = %s"),

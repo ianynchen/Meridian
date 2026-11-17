@@ -701,18 +701,7 @@ class AuthoringService:
             raise ChildExists(f"document {prd_id} already has an FRD")
         child = next(t for t in self._declaration.document_types if t.parent == prd.doc_type)
         parent = StoredContent.model_validate(latest.content)
-        meridian = engine().as_str()
-        skeleton, _ = build_first_draft(self._declaration, child.id, prd.prefix, {}, meridian)
-        # The only system section (milestone 1) is the parent link: its fields name the parent.
-        system = {
-            s.id: (
-                {"block_id": mint_block_id(), "authored_by": meridian}
-                | {f.name: str(prd_id) for f in s.item.fields},
-            )
-            for s in child.sections
-            if s.populated_by == "system" and s.item is not None
-        }
-        content = skeleton.model_copy(update={"structured": {**skeleton.structured, **system}})
+        content = self._first_content(child, prd)
         checked = self._checked_suggestions(child.id, content, content, suggestions, author, parent)
         # The extraction-wide check: every suggestion's items together.
         together = content.as_document_content().model_copy(
@@ -730,6 +719,7 @@ class AuthoringService:
         ]
         if uncovered:
             raise ChecksFailed(uncovered)
+        meridian = engine().as_str()
         frd_id, revision_id = uuid4(), uuid4()
         [(covering, _)] = parent_covers(child)
         gap = NewThread(
@@ -770,6 +760,68 @@ class AuthoringService:
             run_id=run_id,
             attempts=attempts,
             usage=usage,
+        )
+
+    def _first_content(self, child: DocumentType, parent: DocumentRow) -> StoredContent:
+        """A child's skeleton with only its system sections filled: the parent link, whose
+        fields name the parent, authored by Meridian (the only system section so far)."""
+        meridian = engine().as_str()
+        skeleton, _ = build_first_draft(self._declaration, child.id, parent.prefix, {}, meridian)
+        system = {
+            s.id: (
+                {"block_id": mint_block_id(), "authored_by": meridian}
+                | {f.name: str(parent.id) for f in s.item.fields},
+            )
+            for s in child.sections
+            if s.populated_by == "system" and s.item is not None
+        }
+        return skeleton.model_copy(update={"structured": {**skeleton.structured, **system}})
+
+    def child_type(self, doc_type: str) -> DocumentType | None:
+        """The declared type whose parent is `doc_type`, or None."""
+        return next((t for t in self._declaration.document_types if t.parent == doc_type), None)
+
+    async def start_child(self, parent_id: UUID, operator: Actor) -> DocumentRow:
+        """Start the parent's child that is created from it (the FRD's TDD): revision 1,
+        saved by `operator`, holds only the parent link. The parent's latest revision must
+        be ratified. Raises `ValueError` (an agent `operator`; no such child type; the
+        parent not ratified), `ChildExists` and `DocumentNotFound`."""
+        _require_human(operator, "start a child")
+        parent = await self._document(parent_id)
+        child = self.child_type(parent.doc_type)
+        if child is None or child.created_from != "parent":
+            raise ValueError("Only a document with a child type created from it can start one")
+        latest = await self._store.latest_revision(parent_id)
+        ratified = await self._store.ratifications(parent_id)
+        if latest is None or not ratified or ratified[-1].revision_id != latest.id:
+            raise ValueError(
+                f"Start the {child.id.upper()} needs the {parent.doc_type.upper()}'s"
+                " latest revision ratified"
+            )
+        if await self._store.child_of(parent_id) is not None:
+            raise ChildExists(f"document {parent_id} already has its {child.id.upper()}")
+        content = self._first_content(child, parent)
+        child_id = uuid4()
+        return await self._store.insert_child(
+            NewDocument(
+                id=child_id,
+                doc_type=child.id,
+                stream=_STREAMS[child.id],
+                prefix=parent.prefix,
+                title=parent.title,
+                created_by=operator.as_str(),
+                parent_id=parent_id,
+            ),
+            NewRevision(
+                id=uuid4(),
+                document_id=child_id,
+                base_seq=None,
+                content=content.model_dump(mode="json"),
+                content_hash=content_hash(content, self._declaration.normalization),
+                declaration_version=self._declaration.version,
+                saved_by=operator.as_str(),
+                review_request_id=uuid4(),
+            ),
         )
 
     async def extract_base(self, prd_id: UUID) -> RevisionRow:
@@ -1084,8 +1136,7 @@ class AuthoringService:
         """The gate reason while a run works on the child (journey §7), else None."""
         if child is None or all(r.state != "running" for r in await self._store.runs_for(child.id)):
             return None
-        # The only child type in milestone 1 is the FRD.
-        return "The FRD has a run working; wait for it to finish"
+        return f"The {child.doc_type.upper()} has a run working; wait for it to finish"
 
     async def parent_status(self, document_id: UUID) -> ParentStatus | None:
         """The parent's latest revision seq and whether its latest ratification covers
@@ -1111,8 +1162,8 @@ class AuthoringService:
         status = await self._parent_status(doc)
         if status is None or status.ratified:
             return None
-        # The only parent type in milestone 1 is the PRD.
-        return f"The PRD changed (revision {status.latest_seq}, not ratified)"
+        parent = await self._document(status.parent_id)
+        return f"The {parent.doc_type.upper()} changed (revision {status.latest_seq}, not ratified)"
 
     async def parent_diff_base(self, document_id: UUID) -> UUID | None:
         """The parent revision a `parent_changed` review's diff starts from (journey §7):
@@ -1231,8 +1282,8 @@ class AuthoringService:
         if doc.parent_id is not None:
             ratification = await self._parent_ratification(doc)
             if ratification is None:
-                # The only parent type in milestone 1 is the PRD.
-                raise RatificationRefused("The PRD is not ratified")
+                parent_doc = await self._document(doc.parent_id)
+                raise RatificationRefused(f"The {parent_doc.doc_type.upper()} is not ratified")
             if (changed := await self._parent_changed(doc)) is not None:
                 raise RatificationRefused(changed)
             parent_ratification_id = ratification.id
