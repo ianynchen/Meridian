@@ -1,5 +1,6 @@
 """The agent engine protocol (DEC-0018): what the assistant runner needs from a model."""
 
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -15,7 +16,20 @@ class EngineTurn:
     usage: dict[str, object]
 
 
+@dataclass(frozen=True)
+class EngineTool:
+    """A tool the agent may call; `handler` gets the model's arguments as keyword arguments."""
+
+    name: str
+    description: str
+    input_schema: dict[str, object]
+    handler: Callable[..., Awaitable[str]]
+
+
 class AgentSession(Protocol):
+    @property
+    def tool_limit_reached(self) -> bool: ...
+
     async def turn(self, prompt: str) -> EngineTurn: ...
 
     async def close(self) -> None: ...
@@ -23,7 +37,12 @@ class AgentSession(Protocol):
 
 class AgentEngine(Protocol):
     async def open_session(
-        self, *, session_id: str, system_prompt: str, output_schema: dict[str, object]
+        self,
+        *,
+        session_id: str,
+        system_prompt: str,
+        output_schema: dict[str, object],
+        tools: Sequence[EngineTool] = (),
     ) -> AgentSession: ...
 
 

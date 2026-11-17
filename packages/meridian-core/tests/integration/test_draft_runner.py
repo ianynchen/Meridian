@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -10,7 +11,7 @@ from uuid import UUID
 import pytest
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.engine import EngineTool, EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -67,6 +68,8 @@ class FakeSession:
     turning: asyncio.Event
     prompts: list[str] = field(default_factory=list)
     closed: bool = False
+    tools: Sequence[EngineTool] = ()
+    tool_limit_reached: bool = False
 
     async def turn(self, prompt: str) -> EngineTurn:
         self.prompts.append(prompt)
@@ -93,9 +96,14 @@ class FakeEngine:
     sessions: list[tuple[str, str, dict[str, object], FakeSession]] = field(default_factory=list)
 
     async def open_session(
-        self, *, session_id: str, system_prompt: str, output_schema: dict[str, object]
+        self,
+        *,
+        session_id: str,
+        system_prompt: str,
+        output_schema: dict[str, object],
+        tools: Sequence[EngineTool] = (),
     ) -> FakeSession:
-        session = FakeSession(self.script, self.gate, self.turning)
+        session = FakeSession(self.script, self.gate, self.turning, tools=tools)
         self.sessions.append((session_id, system_prompt, output_schema, session))
         return session
 
