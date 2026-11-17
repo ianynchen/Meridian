@@ -714,7 +714,9 @@ class AuthoringService:
         )
         uncovered = [
             f
-            for f in check_against_parent(self._declaration, together, parent)
+            for f in check_against_parent(
+                self._declaration, together, _ancestors(self._declaration, together, parent)
+            )
             if f.code == "ref-uncovered"
         ]
         if uncovered:
@@ -1089,7 +1091,7 @@ class AuthoringService:
     def _checks(self, content: DocumentContent, parent: StoredContent | None) -> list[DocFinding]:
         """Every finding of `content`: its own checks, then those against `parent`."""
         return check_document(self._declaration, content) + check_against_parent(
-            self._declaration, content, parent
+            self._declaration, content, _ancestors(self._declaration, content, parent)
         )
 
     async def _parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
@@ -1234,7 +1236,7 @@ class AuthoringService:
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
                 for f in [
                     *(f for f in check_document(decl, content) if f.code in COMPLETENESS_CODES),
-                    *check_against_parent(decl, content, parent),
+                    *check_against_parent(decl, content, _ancestors(decl, content, parent)),
                 ]
             ]
         status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
@@ -1914,6 +1916,14 @@ def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
     )
     note = NewThreadMessage(id=uuid4(), thread_id=thread.id, body=body, author=_ENGINE)
     return ThreadReanchor(thread.id, block_id, note)
+
+
+def _ancestors(
+    declaration: Declaration, content: DocumentContent, parent: StoredContent | None
+) -> dict[str, StoredContent]:
+    """The ratified ancestors a check reads, by type id: the parent, until Task 3 adds more."""
+    parent_type = declaration.document_type(content.document_type).parent
+    return {} if parent is None or parent_type is None else {parent_type: parent}
 
 
 def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
