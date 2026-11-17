@@ -197,33 +197,31 @@ every transition that matters.
   A PRD may be thin: Current State is largely generated, non-goals and open
   questions are one-liners, Terminology is a table. The effortful sections are
   Goals and Constraints.
-- **FR-1.11 FRD template.** Ten sections. **To be amended with declaration v5**
+- **FR-1.11 FRD template.** Nine sections. **Amended with declaration v6**
   (DEC-0021, 2026-11-16; prd-frd-journey.md §6): one FRD for each PRD, so
-  Feature Summary and Goals Claimed become fields of each `FEAT-[PREFIX]-NN`
+  Feature Summary and Goals Claimed are fields of each `FEAT-[PREFIX]-NN`
   item in a Features section, the Parent PRD link names the PRD only, and
   each requirement and feature NFR names its feature. A feature NFR's id
-  inherits from the PRD: `NFR-[PREFIX]-xxx.yyy`, where `xxx` is the PRD NFR it
+  inherits from the PRD: `NFR-[PREFIX]-xxx.y`, where `xxx` is the PRD NFR it
   tightens (or `000` for a new one), so a PRD id and an FRD id never collide.
-  Meridian assigns every item id. The table below is the
-  current declaration (v4), which a test keeps in step; it changes when v5
-  lands. The core is indeed Functional
+  Meridian assigns every item id. The table below is the current declaration
+  (v6), which a test keeps in step. The core is indeed Functional
   Requirements with their Acceptance Criteria — those are what a TDD
-  realizes and what a work order cites — but six more sections do work no
+  realizes and what a work order cites — but the other sections do work no
   other document can do. The **Part** column binds to FR-1.3: *structured* is
   schema-validated and the only thing gates read; *narrative* is for humans
   and for model grounding.
 
   | Section | What goes in it | Part | Consumed by |
   |---|---|---|---|
-  | Feature Summary | what this capability is, and the **FRD test** (FR-1.14a): own acceptance criteria and own TDD | narrative | humans; model review |
-  | Goals Claimed | the PRD goals this feature delivers, by reference | structured | FR-1.14c's coverage lint — the claim must be recorded, not inferred |
-  | Parent PRD link | the PRD, and the feature node this FRD was instantiated from — filled by Meridian from the instantiation (FR-1.14), never drafted by the agent | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
+  | Features | `FEAT-[PREFIX]-NN`, one capability each, with its name, summary, the PRD goals it claims and the PRD passages it is derived from; the **FRD test** (FR-1.14a): own acceptance criteria and own TDD | structured | FR-1.14c's coverage lint — the claim must be recorded, not inferred; every requirement and NFR names its feature |
+  | Parent PRD link | the PRD this FRD was extracted from — filled by Meridian from the extraction (FR-1.14), never drafted by the agent | structured | provenance (FR-1.14); staleness on PRD amendment (FR-1.14f) |
   | User Stories | few, motivational: role, outcome, and the *so that* | narrative | humans judging whether the REQs are the right ones; agents resolving ambiguity |
-  | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each | structured | the TDD REALIZES them; delta entries cite them in `driven_by` |
+  | Functional Requirements | `REQ-[PREFIX]-NNN`, one behaviour each, naming its feature | structured | the TDD REALIZES them; delta entries cite them in `driven_by` |
   | Acceptance Criteria | `AC-[PREFIX]-NNN.N`, each in a declared shape (FR-1.3b) and belonging to a REQ | structured | work orders cite them by id (FR-4.1a); the PR gate verifies them |
-  | Feature-specific NFRs | only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | TDD NFR conformance |
+  | Feature-specific NFRs | `NFR-[PREFIX]-NNN.N`; only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | TDD NFR conformance |
   | Dependencies & Affected Components | `#mentions` resolving to entities | structured | cross-project conflict detection — two in-flight features touching one service |
-  | Out of Scope | what this feature deliberately leaves to a sibling FRD, named | structured | stops duplicated design across siblings; FRDs are flat, so there is no parent to disambiguate them (DEC-0007) |
+  | Out of Scope | what these features deliberately leave out, and where it goes instead | structured | stops duplicated design across features and siblings |
   | Open Questions | tagged as in the PRD | gate | an open ARCH-DETERMINING question blocks TDD design |
 
   Terminology is **not** an FRD section: one name per concept belongs in the

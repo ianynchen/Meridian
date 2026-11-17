@@ -469,6 +469,9 @@ class _Checker:
         dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
         if field.many or not dotted or label.startswith("#"):
             return
+        # An item that marks a stem field (v6) is numbered under that one; v1-v5 name none.
+        if any(f.stem for f in section.item.fields) and not field.stem:
+            return
         value = values[0]
         if value in resolvable and stem(label) != stem(value):
             self.findings.append(
@@ -716,7 +719,8 @@ def _field_lines(
         else:
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")
             dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
-            if dotted and not field.many:
+            marked = any(f.stem for f in section.item.fields)
+            if dotted and not field.many and (field.stem or not marked):
                 lines.append(f"{section.id}: {field.name} shares the stem of the item's own id")
         if field.many:
             siblings = [

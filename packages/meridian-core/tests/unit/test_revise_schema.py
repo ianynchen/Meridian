@@ -25,7 +25,7 @@ from meridian.domain.authoring import (
     to_change_ops,
 )
 
-V = load_declaration()
+V = load_declaration(5)
 
 DRAFT: dict[str, object] = {
     "narrative": {

@@ -172,13 +172,12 @@ def test_forced_rating_on_a_list_tag_is_an_error() -> None:
         parse_declaration(mutated)
 
 
-def test_covers_on_a_cross_document_ref_is_an_error() -> None:
+def test_covers_on_a_cross_document_ref_is_allowed() -> None:
     mutated = SYNTHETIC.replace(
         "{name: hero, type: ref, to: saga.heroes, required: true}",
         "{name: hero, type: ref, to: saga.heroes, required: true, covers: true}",
     )
-    with pytest.raises(DeclarationError, match="'covers' needs a same-document ref"):
-        parse_declaration(mutated)
+    parse_declaration(mutated)
 
 
 def test_an_explicit_id_key_is_refused() -> None:

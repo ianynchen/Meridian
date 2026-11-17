@@ -8,7 +8,7 @@ from meridian.application.docmodel import check_document, load_declaration, outp
 from meridian.application.docmodel.template import empty_content
 from meridian.domain.docmodel import Declaration, DocumentContent, ReviewItem
 
-D = load_declaration()
+D = load_declaration(5)
 
 
 def doc(**item: object) -> DocumentContent:
@@ -21,7 +21,7 @@ def codes(content: DocumentContent) -> list[str]:
     return [f.code for f in check_document(D, content) if f.code.startswith("review-")]
 
 
-def test_v5_is_the_default_and_declares_finding_classes() -> None:
+def test_v5_declares_finding_classes() -> None:
     assert D.version == 5
     assert D.finding_classes == ("ambiguous", "conflict", "missing")
     assert "finding" in {k.id for k in D.item_kinds}

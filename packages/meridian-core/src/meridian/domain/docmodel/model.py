@@ -16,12 +16,12 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-FieldType = Literal["text", "tag", "ref", "shape", "mention"]
+FieldType = Literal["text", "tag", "ref", "shape", "mention", "block"]
 Part = Literal["narrative", "structured"]
 Role = Literal["context", "material", "input", "gate"]
 Holds = Literal["list", "table", "record"]
 PopulatedBy = Literal["agent", "system"]
-CreatedFrom = Literal["brief", "feature-node"]
+CreatedFrom = Literal["brief", "feature-node", "extraction"]
 #: A rating's effect on ratification. "acknowledge" is retained only so v1 (frozen) still
 #: parses; the acknowledgement was removed by owner ruling (2026-11-15) and the gate
 #: treats it as "refuse".
@@ -53,8 +53,9 @@ class Field(BaseModel):
     required: bool
     many: bool = False
     values: tuple[str, ...] = ()  # tag only
-    to: str | None = None  # ref only: "section" or "parent_type.section"
+    to: str | None = None  # ref: "section" or "parent_type.section"; block: the parent type
     covers: bool = False  # ref only: every target item must be referenced
+    stem: bool = False  # ref only: the item's dotted id is numbered under this ref's target
 
     @model_validator(mode="after")
     def _structural(self) -> "Field":
@@ -62,14 +63,14 @@ class Field(BaseModel):
             raise ValueError("tag needs 'values'")
         if self.type != "tag" and self.values:
             raise ValueError("'values' is only for tags")
-        if self.type == "ref" and self.to is None:
-            raise ValueError("ref needs 'to'")
-        if self.type != "ref" and (self.to is not None or self.covers):
-            raise ValueError("'to' and 'covers' are only for refs")
-        if self.covers and self.to is not None and "." in self.to:
-            # Single-document checks cannot cover a parent's items, so a covers
-            # flag there would be declared and silently enforced nowhere.
-            raise ValueError("'covers' needs a same-document ref")
+        if self.type in ("ref", "block") and self.to is None:
+            raise ValueError(f"{self.type} needs 'to'")
+        if self.type not in ("ref", "block") and self.to is not None:
+            raise ValueError("'to' is only for refs and blocks")
+        if self.type != "ref" and (self.covers or self.stem):
+            raise ValueError("'covers' and 'stem' are only for refs")
+        if self.stem and self.many:
+            raise ValueError("'stem' needs a single ref")
         return self
 
 
@@ -80,6 +81,15 @@ class Item(BaseModel):
 
     id_pattern: str | None = None
     fields: tuple[Field, ...]
+
+    @model_validator(mode="after")
+    def _stem_fields(self) -> "Item":
+        stems = [field.name for field in self.fields if field.stem]
+        if stems and not (self.id_pattern or "").endswith(".N"):
+            raise ValueError("'stem' needs an id_pattern that ends in '.N'")
+        if len(stems) > 1:
+            raise ValueError("at most one field has 'stem'")
+        return self
 
     @model_validator(mode="after")
     def _field_names(self) -> "Item":
@@ -286,6 +296,8 @@ class Declaration(BaseModel):
                 for field in section.item.fields:
                     if field.type == "ref":
                         self._check_ref(doc_type, types, field)
+                    elif field.type == "block" and field.to != doc_type.parent:
+                        raise ValueError(f"'{field.to}' is not the parent of '{doc_type.id}'")
         self._check_forced_ratings(types)
         return self
 

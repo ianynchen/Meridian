@@ -63,8 +63,7 @@ def test_required_sections() -> None:  # D2
         "goals",
     ]
     assert [s.id for s in d.document_type("frd").sections if s.required] == [
-        "feature-summary",
-        "goals-claimed",
+        "features",
         "parent-prd-link",
         "functional-requirements",
         "acceptance-criteria",
@@ -184,7 +183,7 @@ def _minimal_frd(**overrides: object) -> DocumentContent:
 
 
 def test_v1_accepts_a_minimal_prd_and_frd() -> None:
-    d = load_declaration()
+    d = load_declaration(5)  # the minimal FRD has v5's shape
     assert check_document(d, _minimal_prd()) == []
     assert check_document(d, _minimal_frd()) == []
 
