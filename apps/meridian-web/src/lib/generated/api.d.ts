@@ -463,6 +463,8 @@ export interface components {
             items: components["schemas"]["ItemOut"][];
             /** Parent Id */
             parent_id: string | null;
+            /** Parent Notice */
+            parent_notice: string | null;
             /** Parent Passages */
             parent_passages: components["schemas"]["PassageOut"][];
             revision: components["schemas"]["RevisionOut"] | null;

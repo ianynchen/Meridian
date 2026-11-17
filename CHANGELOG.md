@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **Journey slice 4: the PRD changes under the FRD** (milestone 1, on
+  `feat/journey-slice-4`). Migration 0006: an FRD is draft while its PRD is draft, and the
+  review-request reason `parent_changed`. A PRD ratification raises `conflict` / `major`
+  findings (author `engine:meridian`) for FRD references that no longer resolve, and asks
+  for a `parent_changed` review that reads the PRD diff. FRD Ratify says "The PRD changed
+  (revision N, not ratified)"; PRD Ratify is refused while a run works on the FRD; saves are
+  refused only for new failures, and FRD Ratify is refused while any reference into the
+  PRD does not resolve. The FRD page shows the same message. Restart
+  `meridian serve` after pulling.
 - **Journey slice 3: extract features, the FRD and draft details** (milestone 1, on
   `feat/journey-slice-3`). Declaration v6 (one FRD of features); ids numbered under a stem
   (`NFR-{prefix}-NNN.N`); a parent-aware check, so references resolve into the PRD and

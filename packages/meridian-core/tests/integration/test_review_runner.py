@@ -8,7 +8,9 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_draft_runner import FakeEngine
+from test_parent_changes import delete_g2, ratify_prd
 from test_revise_runner import saved_prd, turn
+from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.runner import DraftRunner
@@ -322,3 +324,32 @@ async def test_review_needs_an_open_request(service: AuthoringService):
     with pytest.raises(ValueError, match="no review request is open"):
         await runner(service, FakeEngine([])).start_review(doc_id)
     assert await service.runs_for(doc_id) == []
+
+
+async def test_an_frd_review_reads_the_prd_diff_on_parent_changed(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    prd_id, frd_id = await ratified_frd(service, meridian_store)
+    await delete_g2(service, meridian_store, prd_id)
+    await ratify_prd(service, meridian_store, prd_id)
+    fake = FakeEngine([turn(review())])
+
+    reviews = runner(service, fake)
+    await reviews.start_review(frd_id)
+    await reviews.wait_idle()
+
+    prompt = fake.sessions[0][3].prompts[0]
+    assert "--- PRD revision 1" in prompt and "+++ PRD revision 2" in prompt
+    assert any(l.startswith("-") and "GOAL-ACME-002" in l for l in prompt.splitlines())
+    assert "No review request asks about a change" not in prompt
+    assert all(r.completed_at for r in await service.review_requests(frd_id))
+
+
+async def test_a_prd_review_says_no_parent_changed(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine([turn(review())])
+    reviews = runner(service, fake)
+    await reviews.start_review(doc_id)
+    await reviews.wait_idle()
+    assert "No review request asks about a change in the parent." in fake.sessions[0][3].prompts[0]

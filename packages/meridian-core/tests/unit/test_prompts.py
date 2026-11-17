@@ -42,11 +42,26 @@ def test_the_revise_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> 
 
 
 def test_the_review_prompt_fills_its_parts_verbatim_and_explains_the_lists() -> None:
-    prompt = review_prompt("<!-- mdid:b1 -->\nCost $5 {x}", "[]", '[{"reason": "save"}]', None)
+    prompt = review_prompt(
+        "<!-- mdid:b1 -->\nCost $5 {x}", "[]", '[{"reason": "save"}]', None, None
+    )
     assert "<!-- mdid:b1 -->\nCost $5 {x}" in prompt
-    assert prompt.endswith('[{"reason": "save"}]')
+    assert '[{"reason": "save"}]' in prompt
     for field in ("`reopened_at`", "`reopened_reason`", "`block_changed`", "`messages`"):
         assert field in prompt
+
+
+def test_the_review_prompt_carries_the_parent_diff_or_says_there_is_none() -> None:
+    diff = "--- PRD revision 1\n+++ PRD revision 2\n-Goal $5 {g}"
+    part = review_prompt("doc", "[]", "[]", None, diff).split("# What changed in the parent")[1]
+    assert diff in part
+    part = review_prompt("doc", "[]", "[]", None, None).split("# What changed in the parent")[1]
+    assert "No review request asks about a change in the parent." in part
+
+
+def test_the_review_system_prompt_states_the_parent_changed_rule() -> None:
+    assert "A request of reason `parent_changed` means the parent changed." in REVIEW_SYSTEM
+    assert "Do not raise a finding that an open `engine:` finding already states." in REVIEW_SYSTEM
 
 
 def test_the_review_system_prompt_states_the_rules_of_piece_4() -> None:
@@ -71,13 +86,13 @@ def test_the_revise_and_review_prompts_carry_the_parent_before_the_items() -> No
     parent = "<!-- mdid:p1 -->\nGoal $5 {g}"
     for prompt in (
         revise_prompt("doc", "[]", "[]", "note", parent),
-        review_prompt("doc", "[]", "[]", parent),
+        review_prompt("doc", "[]", "[]", parent, None),
     ):
         part = prompt.split("# The parent document\n")[1].split("# The items on the document")[0]
         assert parent in part
     for prompt in (
         revise_prompt("doc", "[]", "[]", "note", None),
-        review_prompt("doc", "[]", "[]", None),
+        review_prompt("doc", "[]", "[]", None, None),
     ):
         part = prompt.split("# The parent document\n")[1].split("# The items on the document")[0]
         assert "This document has no parent." in part

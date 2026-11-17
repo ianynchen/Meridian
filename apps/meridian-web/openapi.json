@@ -202,6 +202,17 @@
             ],
             "title": "Parent Id"
           },
+          "parent_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Notice"
+          },
           "parent_passages": {
             "items": {
               "$ref": "#/components/schemas/PassageOut"
@@ -272,7 +283,8 @@
           "child_id",
           "can_extract",
           "coverage",
-          "parent_passages"
+          "parent_passages",
+          "parent_notice"
         ],
         "title": "DocumentDetail",
         "type": "object"

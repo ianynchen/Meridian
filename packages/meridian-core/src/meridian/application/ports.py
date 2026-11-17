@@ -261,7 +261,7 @@ class NewReviewRequest:
     """A review the agent owes on `revision_id` (spec §6): `reason` is 'save' (every save
     requests one), 'rejection' or 'deferral' (the rejection or deferral of a blocking or
     major item, `thread_id`, whose reason this review judges; DEC-0019) or 'requested'
-    (the operator's Review)."""
+    (the operator's Review) or 'parent_changed' (the parent was ratified again; journey §7)."""
 
     id: UUID
     document_id: UUID
@@ -556,6 +556,12 @@ class DocumentStore(Protocol):
         """Open `review` unless a request of its document is open already; then return
         the oldest open one and write nothing. Raises `RunInProgress` while a run works
         on the document."""
+        ...
+
+    async def add_review_request(self, review: NewReviewRequest) -> ReviewRequestRow:
+        """Open `review` even when other requests of its document are open (a
+        `parent_changed` request; journey §7). Raises `RunInProgress` while a run works on
+        the document."""
         ...
 
     async def complete_review(

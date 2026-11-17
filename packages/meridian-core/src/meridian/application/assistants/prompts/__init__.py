@@ -78,12 +78,22 @@ def revise_repair_prompt(findings: list[DocFinding]) -> str:
     return Template(_text("revise-repair.md")).substitute(findings=_finding_lines(findings))
 
 
-def review_prompt(markdown_with_markers: str, items: str, requests: str, parent: str | None) -> str:
+def review_prompt(
+    markdown_with_markers: str,
+    items: str,
+    requests: str,
+    parent: str | None,
+    parent_diff: str | None,
+) -> str:
     """The review run's first prompt: the latest revision with its block markers, the
-    parent's (`None`: `no-parent.md`), every item and the open review requests, each
-    verbatim."""
+    parent's (`None`: `no-parent.md`), every item, the open review requests and the
+    parent's diff (`None`: `no-parent-change.md`), each verbatim."""
     return Template(_text("review.md")).substitute(
-        document=markdown_with_markers, parent=_parent(parent), items=items, requests=requests
+        document=markdown_with_markers,
+        parent=_parent(parent),
+        items=items,
+        requests=requests,
+        parent_diff=_text("no-parent-change.md") if parent_diff is None else parent_diff,
     )
 
 

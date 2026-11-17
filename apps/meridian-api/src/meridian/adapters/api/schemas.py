@@ -130,6 +130,7 @@ class DocumentDetail(BaseModel):
     can_extract: bool
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
+    parent_notice: str | None  # the gate reason while the parent is draft
 
 
 class NewItemIn(BaseModel):
