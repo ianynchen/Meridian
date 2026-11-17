@@ -94,16 +94,19 @@ class SourceReads:
         info, _, name = out.rstrip("\0").partition("\t")
         if name != path:
             raise ValueError(f"{path!r} is not a file at the recorded commit")
-        mode, kind = info.split(" ")[:2]
+        mode, kind, oid = info.split(" ")[:3]
         if mode == "120000":
             raise ValueError(f"{path!r} is a symbolic link; it is not read")
         if kind != "blob":
             raise ValueError(f"{path!r} is not a file at the recorded commit")
-        text = await _git(repo, "show", f"{commit}:{path}")
-        lines = text.splitlines()
+        text = await _git(repo, "cat-file", "blob", oid)
+        lines = text.split("\n")  # not splitlines(): line numbers must agree with git grep -n
+        if lines[-1] == "":
+            lines.pop()
         start = max(first_line, 1) - 1
         chosen = lines[start : start + max(1, min(line_count, MAX_LINES))]
-        self.read_paths.add((source, path))
+        if chosen:
+            self.read_paths.add((source, path))
         return _cut("\n".join(chosen))
 
     async def search(self, *, source: str, pattern: str, paths: str = "") -> str:
@@ -172,7 +175,7 @@ def check_evidence(
             DocFinding(code=code, section=section, item=item, field="evidence", message=message)
         )
 
-    for change in changes:
+    for index, change in enumerate(changes, start=1):
         if change.get("section") != section:
             findings.append(
                 DocFinding(
@@ -188,7 +191,7 @@ def check_evidence(
         if change.get("action") == "delete" or not isinstance(item, Mapping):
             continue
         label = item.get("label")
-        label = label if isinstance(label, str) else None
+        label = label if isinstance(label, str) else f"#{index}"
         values = item.get("evidence")
         if not isinstance(values, list) or not values:
             found("evidence-missing", label, "an entry from the agent cites the files that show it")

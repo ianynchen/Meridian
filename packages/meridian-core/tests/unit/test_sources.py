@@ -137,10 +137,45 @@ def test_tool_specs_name_the_three_tools() -> None:
     assert all(hasattr(SourceReads, t.method) for t in TOOL_SPECS)
 
 
+async def test_read_file_by_oid_and_line_numbers_match_grep(repo: tuple[Path, str]) -> None:
+    root, _ = repo
+    (root / "a^{}").write_text("one\n")
+    (root / "ff.txt").write_text("a\x0cb\nneedle\n")
+    (root / "short.txt").write_text("x\n")
+    git(root, "add", "a^{}", "ff.txt", "short.txt")
+    git(root, "commit", "-qm", "odd")
+    reads = SourceReads({"main": (root, await head_commit(root))})
+    assert await reads.read_file(source="main", path="a^{}") == "one"
+    assert (
+        await reads.read_file(source="main", path="ff.txt", first_line=2, line_count=1) == "needle"
+    )
+    assert "ff.txt:2:needle" in await reads.search(source="main", pattern="needle")
+    assert await reads.read_file(source="main", path="short.txt", first_line=9) == ""
+    assert ("main", "short.txt") not in reads.read_paths
+
+
+async def test_search_cut_hit_is_not_read_and_odd_inputs_are_safe(repo: tuple[Path, str]) -> None:
+    root, _ = repo
+    (root / "a.txt").write_text("hit " + "x" * 30000 + "\n")
+    (root / "z.txt").write_text("hit\n")
+    (root / "-dash.txt").write_text("-v here\n")
+    git(root, "add", "--", "a.txt", "z.txt", "-dash.txt")
+    git(root, "commit", "-qm", "big")
+    reads = SourceReads({"main": (root, await head_commit(root))})
+    text = await reads.search(source="main", pattern="hit")
+    assert text.endswith("[cut at 20000 characters]")
+    assert ("main", "a.txt") in reads.read_paths
+    assert ("main", "z.txt") not in reads.read_paths
+    assert "-v here" in await reads.search(source="main", pattern="-v")
+    for bad in (":(top)", "/etc"):
+        with pytest.raises(ValueError):
+            await reads.search(source="main", pattern="x", paths=bad)
+
+
 def change(
     evidence: object, section: str = "current_architecture", action: str = "insert"
 ) -> dict[str, object]:
-    item = {"label": "A", "evidence": evidence}
+    item = {"evidence": evidence}
     return {"section": section, "action": action, "item": item}
 
 
@@ -179,6 +214,11 @@ def test_check_evidence_unread_path_other_commit_other_source() -> None:
         ("evidence-unread", "main@def456:app.py is not at commit abc123"),
         ("evidence-unread", "side@abc123:app.py names a source that this run did not read"),
     ]
+
+
+def test_check_evidence_unlabeled_entries_are_numbered() -> None:
+    found = check_evidence([change(None), change(None)], read_state(), "current_architecture")
+    assert [f.item for f in found] == ["#1", "#2"]
 
 
 def test_check_evidence_other_section_and_delete() -> None:
