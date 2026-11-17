@@ -241,15 +241,90 @@ async def test_the_time_cap_fails_the_run(
     assert session.closed
 
 
-async def test_other_verbs_open_sessions_with_no_tools(
+async def test_a_tdd_revise_run_reads_every_source_and_its_entries_need_evidence(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+    tmp_path: Path,
+):
+    doc_id = await tdd(service, meridian_store)
+    repo(tmp_path / "empty", {})
+    cited = [f"app@{sources['app'][1]}:db.py"]
+    fake = FakeEngine([answer(entry(cited)), reading("db.py", answer(entry(cited)))])
+    revises = runner(service, fake, {**sources, "empty": (tmp_path / "empty", "")})
+
+    run = await revises.start_revise(doc_id, "Add the database.")
+    await revises.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.verb, done.state, done.attempts) == ("revise", "succeeded", 2)
+    ((_, _, _, session),) = fake.sessions
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert f"app@{sources['app'][1]}" in session.prompts[0]
+    assert f"lib@{sources['lib'][1]}" in session.prompts[0]
+    assert "empty" in session.prompts[0].split("# The source repositories")[1]
+    assert "evidence-unread" in session.prompts[1]
+
+
+async def test_a_tdd_review_run_reads_the_sources_and_reports_the_tool_limit(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id = await tdd(service, meridian_store)
-    fake = FakeEngine([turn({"suggestions": [], "review_items": []})])
-    revises = runner(service, fake, sources)
+    await service.request_review(doc_id, operator())
+    output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+    fake = FakeEngine([reading("app.py", turn(output), limit=True)])
+    reviews = runner(service, fake, sources)
 
-    await revises.start_revise(doc_id, "Tidy it.")
+    run = await reviews.start_review(doc_id)
+    await reviews.wait_idle()
+
+    assert (await service.get_run(run.id)).state == "succeeded"
+    ((_, _, _, session),) = fake.sessions
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert "Check the entries of the Current Architecture section" in session.prompts[0]
+    [message] = await service.thread_messages(doc_id)
+    assert message.body == TOOL_LIMIT
+
+
+async def test_prd_and_frd_runs_get_no_tools(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    prd_id, frd_id = await ratified_frd(service, meridian_store)
+    await service.request_review(frd_id, operator())
+    empty = turn({"suggestions": [], "review_items": []})
+    output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+    fake = FakeEngine([empty, empty, turn(output)])
+    runs = runner(service, fake, sources)
+
+    for start in (
+        runs.start_revise(prd_id, "Tidy it."),
+        runs.start_revise(frd_id, "Tidy it."),
+        runs.start_review(frd_id),
+    ):
+        await start
+        await runs.wait_idle()
+
+    assert [s.tools for _, _, _, s in fake.sessions] == [(), (), ()]
+    assert all("# The source repositories" not in s.prompts[0] for *_, s in fake.sessions)
+
+
+async def test_a_tdd_run_without_sources_refuses_an_agent_entry(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await tdd(service, meridian_store)
+    nothing = turn({"suggestions": [], "review_items": []})
+    fake = FakeEngine([answer(entry(["app@abc:app.py"])), nothing])
+    revises = runner(service, fake, {})
+
+    run = await revises.start_revise(doc_id, "Add the app.")
     await revises.wait_idle()
 
+    done = await service.get_run(run.id)
+    assert (done.state, done.reason) == ("succeeded", None)
     ((_, _, _, session),) = fake.sessions
     assert session.tools == ()
+    assert "cannot read the code" in session.prompts[0]
+    assert (
+        "no-sources — current-architecture/#1/evidence — Current Architecture changes only"
+        " through a run that reads the sources, or by hand"
+    ) in session.prompts[1]

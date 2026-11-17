@@ -116,6 +116,22 @@ def describe_note(sources: str, prd_current_state: str, today: str) -> str:
     )
 
 
+def sources_part(sources: str, skipped: str, *, review: bool) -> str:
+    """The part a run on a document with a Current Architecture section adds to its
+    first prompt: the read tools at each source's commit (`sources`, one `name@commit`
+    per line; "": `no-sources.md`), the sources with no commit (`skipped`, names) and,
+    for a review, the check of the entries against the code."""
+    if not sources:
+        return _text("no-sources.md")
+    part = Template(_text("sources.md")).substitute(
+        sources=sources,
+        skipped=Template(_text("sources-skipped.md")).substitute(names=skipped) + "\n"
+        if skipped
+        else "",
+    )
+    return part + "\n\n" + _text("review-sources.md") if review else part
+
+
 def review_retry_prompt(reason: str) -> str:
     """A review repair turn's prompt after a turn with no usable output."""
     return Template(_text("review-retry.md")).substitute(reason=reason)

@@ -21,6 +21,7 @@ MAX_LINES = 400
 _CUT = "\n[cut at 20000 characters]"
 _EVIDENCE = re.compile(r"([^@:]+)@([^:]+):(.+)", re.DOTALL)
 _HIT = re.compile(r"(.+?):\d+:")
+_NO_SOURCES = "Current Architecture changes only through a run that reads the sources, or by hand"
 
 
 async def _git(path: Path, *args: str) -> str:
@@ -166,8 +167,11 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
 
 
 def check_evidence(
-    changes: Sequence[Mapping[str, object]], reads: SourceReads, section: str
+    changes: Sequence[Mapping[str, object]], reads: SourceReads | None, section: str
 ) -> list[DocFinding]:
+    """The findings on `changes` to `section` by a run that read `reads` (None: a run with
+    no read tools, which may only delete there); a change to another section is out of a
+    describe run's scope."""
     findings: list[DocFinding] = []
 
     def found(code: str, item: str | None, message: str) -> None:
@@ -192,6 +196,9 @@ def check_evidence(
             continue
         label = item.get("label")
         label = label if isinstance(label, str) else f"#{index}"
+        if reads is None:
+            found("no-sources", label, _NO_SOURCES)
+            continue
         values = item.get("evidence")
         if not isinstance(values, list) or not values:
             found("evidence-missing", label, "an entry from the agent cites the files that show it")

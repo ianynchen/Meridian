@@ -228,3 +228,17 @@ def test_check_evidence_other_section_and_delete() -> None:
         "current_architecture",
     )
     assert codes(found) == [("describe-scope", "a describe run changes only current_architecture")]
+
+
+def test_check_evidence_without_read_tools_refuses_an_entry_and_allows_a_delete() -> None:
+    found = check_evidence(
+        [change(["main@abc123:app.py"]), change(None, action="delete") | {"item": None}],
+        None,
+        "current_architecture",
+    )
+    assert codes(found) == [
+        (
+            "no-sources",
+            "Current Architecture changes only through a run that reads the sources, or by hand",
+        )
+    ]
