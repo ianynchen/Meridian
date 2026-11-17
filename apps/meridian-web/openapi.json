@@ -191,6 +191,10 @@
             "title": "Can Extract",
             "type": "boolean"
           },
+          "can_options": {
+            "title": "Can Options",
+            "type": "boolean"
+          },
           "can_start_child": {
             "title": "Can Start Child",
             "type": "boolean"
@@ -358,6 +362,7 @@
           "sources",
           "describable",
           "can_describe",
+          "can_options",
           "coverage",
           "parent_passages",
           "parent_notice"
@@ -1839,6 +1844,76 @@
           }
         },
         "summary": "Start a run that drafts one feature's details"
+      }
+    },
+    "/documents/{document_id}/options": {
+      "post": {
+        "operationId": "options_documents__document_id__options_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a run that proposes the solution options"
       }
     },
     "/documents/{document_id}/ratify": {

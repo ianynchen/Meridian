@@ -54,6 +54,7 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
+from meridian.application.docmodel import choice_section
 from meridian.application.ports import (
     DocumentRow,
     ProposalPending,
@@ -374,6 +375,17 @@ def documents_router(deps: AppDeps) -> APIRouter:
             s.id == DESCRIBE_SECTION for s in deps.declaration.document_type(doc.doc_type).sections
         )
         sources = deps.runner.source_names if describable else []
+        choice = choice_section(deps.declaration.document_type(doc.doc_type))
+        can_options = (
+            choice is not None
+            and choice.choice is not None
+            and rev is not None
+            and idle
+            and all(
+                item.get(choice.choice.field) != choice.choice.chosen
+                for item in StoredContent.model_validate(rev.content).structured.get(choice.id, ())
+            )
+        )
         parent_type = (
             None
             if doc.parent_id is None
@@ -440,6 +452,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             sources=sources,
             describable=describable,
             can_describe=bool(sources) and idle,
+            can_options=can_options,
             coverage=[
                 CoverageOut(
                     target_id=c.target_id,
@@ -538,6 +551,15 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def describe(document_id: UUID, body: DescribeIn) -> Started:
         return Started(run=_run_out(await deps.runner.start_describe(document_id, body.sources)))
+
+    @router.post(
+        "/documents/{document_id}/options",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a run that proposes the solution options",
+    )
+    async def options(document_id: UUID) -> Started:
+        return Started(run=_run_out(await deps.runner.start_options(document_id)))
 
     @router.post(
         "/documents/{document_id}/features/{feature_id}/details",

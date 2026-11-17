@@ -124,6 +124,11 @@ def check_against_parent(
     return findings
 
 
+def choice_section(doc_type: DocumentType) -> Section | None:
+    """The section of `doc_type` that carries a `choice` rule, or None."""
+    return next((s for s in doc_type.sections if s.choice is not None), None)
+
+
 def _finding(
     code: str, section: str | None, item: str | None, field: str | None, message: str
 ) -> DocFinding:
@@ -807,11 +812,11 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
         for field in section.item.fields:
             lines.extend(_field_lines(declaration, doc_type, section, field))
         if section.choice is not None:
-            rule = section.choice
+            choice = section.choice
             lines.append(
-                f"{section.id}: at most one item has {rule.field} {rule.chosen}; each item with "
-                f"{rule.field} {rule.rejected} has {rule.reason}; Ratify needs one {rule.chosen} "
-                f"and no item that is neither {rule.chosen} nor {rule.rejected}"
+                f"{section.id}: at most one item has {choice.field} {choice.chosen}; each item "
+                f"with {choice.field} {choice.rejected} has {choice.reason}; Ratify needs one "
+                f"{choice.chosen} and no item that is neither {choice.chosen} nor {choice.rejected}"
             )
     for target in doc_type.sections:
         for referrer in doc_type.sections:

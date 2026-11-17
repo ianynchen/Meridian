@@ -283,7 +283,8 @@ CREATE TABLE review_request (
 CREATE TABLE agent_run (
     id                 uuid PRIMARY KEY,
     document_id        uuid NOT NULL REFERENCES document(id),
-    verb               text NOT NULL CHECK (verb IN ('draft','revise','review','extract','detail')),
+    verb               text NOT NULL CHECK (verb IN ('draft','revise','review','extract','detail',
+                                                  'describe','options')),  -- migrations 0007, 0008
     base_revision_id   uuid REFERENCES revision(id),
     parent_revision_id uuid REFERENCES revision(id),
     state              text NOT NULL CHECK (state IN ('running','succeeded','failed')),

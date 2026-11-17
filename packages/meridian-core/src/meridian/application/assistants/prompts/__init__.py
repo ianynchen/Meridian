@@ -116,6 +116,12 @@ def describe_note(sources: str, prd_current_state: str, today: str) -> str:
     )
 
 
+def options_note(prd: str) -> str:
+    """The note of an options run: the rules of the options verb, then the whole ratified
+    PRD (`prd`, rendered with its block markers), verbatim."""
+    return Template(_text("options.md")).substitute(prd=prd)
+
+
 def sources_part(sources: str, skipped: str, *, review: bool) -> str:
     """The part a run on a document with a Current Architecture section adds to its
     first prompt: the read tools at each source's commit (`sources`, one `name@commit`
