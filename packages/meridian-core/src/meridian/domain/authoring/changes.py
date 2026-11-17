@@ -495,7 +495,9 @@ def _rewrite_refs(
     for section in doc_type.sections:
         if section.id not in structured or section.item is None:
             continue
-        refs = [f for f in section.item.fields if f.type == "ref" and f.to and "." not in f.to]
+        refs = [
+            f for f in section.item.fields if f.type == "ref" and f.to and "." not in f.targets[0]
+        ]
         for position, item in enumerate(structured[section.id], 1):
             own_id = item.get("id")
             where = own_id if isinstance(own_id, str) else f"#{position}"
@@ -507,11 +509,11 @@ def _rewrite_refs(
                 listed = field.many and isinstance(value, list)
                 rewritten: list[object] = []
                 for entry in value if listed and isinstance(value, list) else [value]:
-                    found = _resolve(labels, field.to, entry)
+                    found = _resolve(labels, field.targets[0], entry)
                     if found is None and isinstance(entry, str) and entry.strip():
                         findings.append(DocFinding(
                             code="ref-unresolved", section=section.id, item=where,
-                            field=field.name, message=f"{entry!r} names no label in {field.to}",
+                            field=field.name, message=f"{entry!r} names no label in {field.targets[0]}",
                         ))  # fmt: skip
                     rewritten.append(entry if found is None else found)
                 item[field.name] = rewritten if listed else rewritten[0]
@@ -557,9 +559,9 @@ def _major(
         return "000"  # an empty stem field: no ref to number under
     if not isinstance(value, str):
         return None
-    if "." in (ref.to or ""):
+    if "." in ref.targets[0]:
         return stem(value)  # a parent ref is already an id as written
-    covered = _resolve(labels, ref.to, value)
+    covered = _resolve(labels, ref.targets[0], value)
     return stem(covered) if covered else None
 
 

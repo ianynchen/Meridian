@@ -70,6 +70,8 @@ def check_against_parent(
             continue
         items = content.structured.get(section.id, ())
         for field in section.item.fields:
+            if isinstance(field.to, tuple):
+                continue  # a list ref resolves across sections: Task 2
             dotted = field.type == "ref" and field.to is not None and "." in field.to
             if not dotted and field.type != "block":
                 continue
@@ -499,11 +501,14 @@ class _Checker:
         assert field.to is not None  # the model validated refs carry a target
         assert section.item is not None
         own_id = item.get("id")
-        if "." in field.to:
-            parent_id, _, target_id = field.to.partition(".")
-            target_section = self.declaration.document_type(parent_id).section(target_id)
-            assert target_section.item is not None and target_section.item.id_pattern is not None
-            pattern = id_regex(target_section.item.id_pattern, None)
+        if "." in field.targets[0]:
+            patterns = []
+            for to in field.targets:
+                parent_id, _, target_id = to.partition(".")
+                target_section = self.declaration.document_type(parent_id).section(target_id)
+                assert target_section.item is not None
+                assert target_section.item.id_pattern is not None
+                patterns.append(id_regex(target_section.item.id_pattern, None))
             for value in values:
                 if value == own_id:
                     self.findings.append(
@@ -515,7 +520,7 @@ class _Checker:
                             "an item does not reference itself",
                         )
                     )
-                elif not pattern.fullmatch(value):
+                elif not any(p.fullmatch(value) for p in patterns):
                     self.findings.append(
                         _finding(
                             "ref-malformed",
@@ -528,7 +533,7 @@ class _Checker:
                 elif field.stem:
                     self._check_stem(section, label, field, value, None)
         else:
-            target_id = field.to
+            target_id = field.targets[0]
             resolvable = self.resolvable.get(target_id, set())
             for value in values:
                 if value == own_id:
@@ -865,8 +870,8 @@ def _field_lines(
         lines.append(f"{section.id}: {field.name} names a block of the parent")
     elif field.type == "ref":
         assert field.to is not None
-        if "." in field.to:
-            _, _, target = field.to.partition(".")
+        if "." in field.targets[0]:
+            target = " or ".join(t.partition(".")[2] for t in field.targets)
             lines.append(f"{section.id}: {field.name} names an item in the parent's {target}")
             if field.covers:
                 lines.append(

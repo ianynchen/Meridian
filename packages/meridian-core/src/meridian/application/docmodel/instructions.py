@@ -78,7 +78,17 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
             rule = section.choice
             lines.append(
                 f"  - At most one item is `{rule.chosen}`. When an item becomes `{rule.chosen}`, "
-                f"set every other item to `{rule.rejected}` and write why in `{rule.reason}`."
+                f"set every other item to `{rule.rejected}` and write why in `{rule.reason}`. "
+                f"When a later part of the document cannot work with the `{rule.chosen}` item, "
+                f"raise a finding of class `conflict`, rated `major`, on the `{rule.chosen}` "
+                "item. Do not change the later part to hide it."
+            )
+        if section.settle is not None:
+            settle = section.settle
+            needs = ", ".join(f"`{n}`" for n in settle.needs)
+            lines.append(
+                f"  - An item stays `{settle.open}` until the owner settles it. "
+                f"When it becomes `{settle.settled}`, fill {needs}."
             )
     return "Sections, in this order:\n" + "\n".join(lines)
 
@@ -98,12 +108,19 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
         )
     else:
         assert field.to is not None  # refs carry a target (model rule)
-        if "." in field.to:
-            parent_id, _, section_id = field.to.partition(".")
-            target = declaration.document_type(parent_id).section(section_id)
-            description = f"the id of an item in the parent's {target.title}"
+        if "." in field.targets[0]:
+            places = []
+            for to in field.targets:
+                type_id, _, section_id = to.partition(".")
+                title = declaration.document_type(type_id).section(section_id).title
+                places.append(
+                    f"the parent's {title}"
+                    if type_id == doc_type.parent
+                    else f"the {type_id.upper()}'s {title}"
+                )
+            description = "the id of an item in " + " or ".join(places)
         else:
-            description = f"the label of an item in {doc_type.section(field.to).title}"
+            description = f"the label of an item in {doc_type.section(field.targets[0]).title}"
     if not field.required:
         description += " (optional)"
     if field.many:

@@ -38,11 +38,11 @@ def _section(choice: dict[str, str], part: str = "structured", holds: str = "lis
 
 
 def test_v8_is_the_default() -> None:
-    assert D.version == 8
+    assert load_declaration(8).version == 8
 
 
 def test_v8_differs_from_v7_only_by_the_choice_on_solution_options() -> None:
-    v7, v8 = load_declaration(7).model_dump(), D.model_dump()
+    v7, v8 = load_declaration(7).model_dump(), load_declaration(8).model_dump()
     assert (v7.pop("version"), v8.pop("version")) == (7, 8)
     for dump in (v7, v8):
         for t in dump["document_types"]:

@@ -857,7 +857,7 @@ class AuthoringService:
         found = []
         for section, field in parent_covers(self._declaration.document_type(doc.doc_type)):
             assert field.to is not None
-            parent_type, _, target = field.to.partition(".")
+            parent_type, _, target = field.targets[0].partition(".")
             declared = self._declaration.document_type(parent_type).section(target).item
             assert declared is not None  # a ref targets a structured section
             items = content.structured.get(section.id, ())
@@ -1924,7 +1924,7 @@ def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
         for section in doc_type.sections
         if section.item is not None
         for field in section.item.fields
-        if field.type == "ref" and field.covers and "." in (field.to or "")
+        if field.type == "ref" and field.covers and "." in field.targets[0]
     ]
 
 

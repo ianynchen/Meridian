@@ -99,7 +99,7 @@ def test_ref_to_a_section_without_ids() -> None:
 
 def test_cross_document_ref_must_name_the_parent() -> None:
     mutated = SYNTHETIC.replace("to: saga.heroes", "to: ballad.origin")
-    with pytest.raises(DeclarationError, match="'ballad' is not the parent"):
+    with pytest.raises(DeclarationError, match="'ballad' is not an ancestor"):
         parse_declaration(mutated)
 
 
