@@ -150,3 +150,19 @@ async def test_before_any_frd_ratification_the_diff_starts_at_the_extract_base(
     frd = await extract(service, meridian_store, prd_id)
     [run] = await service.runs_for(prd_id)
     assert await service.parent_diff_base(frd.id) == run.base_revision_id
+
+
+async def test_a_prd_ratification_requests_a_review_beside_an_open_save_request(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    prd_id, frd_id = await ratified_frd(service, meridian_store)
+    feat = (await latest(meridian_store, frd_id)).structured["features"][0]
+    fields = {k: v for k, v in feat.items() if k not in ("id", "block_id", "authored_by")}
+    await service.save(
+        frd_id, base_seq=await seq(meridian_store, frd_id), proposal_id=None, actor=operator(),
+        edits=[BlockEdit(block_id=str(feat["block_id"]), fields={**fields, "name": "Tracking"})],
+    )  # fmt: skip
+    await edit_goal(service, meridian_store, prd_id, "Fewer lost orders")
+    await ratify_prd(service, meridian_store, prd_id)
+    requests = [r for r in await service.review_requests(frd_id) if r.completed_at is None]
+    assert [r.reason for r in requests] == ["save", "parent_changed"]

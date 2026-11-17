@@ -1286,7 +1286,7 @@ class AuthoringService:
         if items:
             pairs = self._item_threads(child.id, content, items, meridian, revision=latest)
             await self._store.insert_threads([t for t, _ in pairs], [m for _, m in pairs])
-        await self._store.request_review(
+        await self._store.add_review_request(
             NewReviewRequest(uuid4(), child.id, latest.id, "parent_changed")
         )
 

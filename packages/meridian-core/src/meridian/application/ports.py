@@ -558,6 +558,12 @@ class DocumentStore(Protocol):
         on the document."""
         ...
 
+    async def add_review_request(self, review: NewReviewRequest) -> ReviewRequestRow:
+        """Open `review` even when other requests of its document are open (a
+        `parent_changed` request; journey §7). Raises `RunInProgress` while a run works on
+        the document."""
+        ...
+
     async def complete_review(
         self, document_id: UUID, request_id: UUID, completed_by: str
     ) -> ReviewRequestRow:

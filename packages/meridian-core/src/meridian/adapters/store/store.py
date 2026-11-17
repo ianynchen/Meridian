@@ -795,6 +795,12 @@ class MeridianStore:
                 return ReviewRequestRow(**found)
             return await self._insert_review(conn, review)
 
+    async def add_review_request(self, review: NewReviewRequest) -> ReviewRequestRow:
+        async with self._tx() as conn:
+            await self._lock(conn, review.document_id)
+            await self._refuse_foreign_run(conn, review.document_id, None)
+            return await self._insert_review(conn, review)
+
     async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
         async with self._tx() as conn:
             cur = await conn.execute(
