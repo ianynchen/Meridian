@@ -19,6 +19,7 @@ from meridian.adapters.api.schemas import (
     AcceptIn,
     BlockEditIn,
     BlockOut,
+    CommentIn,
     CoverageOut,
     Created,
     DescribeIn,
@@ -650,6 +651,37 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def reply_item(item_id: UUID, body: ReplyIn) -> Response:
         await service.reply(item_id, body.body, deps.operator)
+        return Response(status_code=204)
+
+    @router.post(
+        "/documents/{document_id}/blocks/{block_id}/comments",
+        status_code=201,
+        responses=_ERRORS,
+        summary="Start a comment thread on a block",
+    )
+    async def add_comment(document_id: UUID, block_id: str, body: CommentIn) -> ItemOut:
+        thread = await service.comment(document_id, block_id, body.body, deps.operator)
+        latest = (await service.document_view(document_id)).latest_revision
+        where = {} if latest is None else _block_sections(deps.declaration, latest.content)
+        return ItemOut(
+            id=thread.id,
+            kind=thread.kind,
+            item_class=thread.class_,
+            severity=thread.severity,
+            block_id=thread.block_id,
+            section=where.get(thread.block_id, (0, None))[1],
+            text=body.body,
+            state=thread.state,
+            reason=thread.state_reason,
+            reopened=thread.reopened_at is not None,
+            replies=[body.body],
+        )
+
+    @router.post(
+        "/items/{item_id}/close", status_code=204, responses=_ERRORS, summary="Close a comment"
+    )
+    async def close_item(item_id: UUID) -> Response:
+        await service.close_comment(item_id, deps.operator)
         return Response(status_code=204)
 
     @router.post(

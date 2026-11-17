@@ -213,6 +213,8 @@ def test_the_paths(deps: AppDeps) -> None:
         "/items/{item_id}/overrule",
         "/items/{item_id}/reply",
         "/items/{item_id}/suggest",
+        "/items/{item_id}/close",
+        "/documents/{document_id}/blocks/{block_id}/comments",
         "/runs/{run_id}",
     }
 

@@ -69,6 +69,7 @@ function ItemRow({
   const path = { params: { path: { item_id: item.id } } };
   const open = item.state === "open";
   const noReason = reason.trim() === "";
+  const isComment = item.kind === "comment"; // never accepted, rejected or deferred
   const byReason = (kind: "reject" | "defer" | "overrule") => () =>
     void act(
       () => api.POST(`/items/{item_id}/${kind}`, { ...path, body: { reason } }),
@@ -92,7 +93,7 @@ function ItemRow({
       ))}
       {open && (
         <div>
-          {(item.kind !== "question" || item.reopened) && (
+          {!isComment && (item.kind !== "question" || item.reopened) && (
             <button
               type="button"
               disabled={busy}
@@ -103,10 +104,15 @@ function ItemRow({
               {item.reopened ? "Accept the point" : "Accept"}
             </button>
           )}
-          <label>
-            Reason
-            <input value={reason} onChange={(e) => setReason(e.target.value)} />
-          </label>
+          {!isComment && (
+            <label>
+              Reason
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+          )}
           {item.reopened ? (
             <button
               type="button"
@@ -118,22 +124,26 @@ function ItemRow({
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                disabled={busy || noReason}
-                title={noReason ? "Write a reason first." : undefined}
-                onClick={byReason("reject")}
-              >
-                Reject
-              </button>
-              <button
-                type="button"
-                disabled={busy || noReason}
-                title={noReason ? "Write a reason first." : undefined}
-                onClick={byReason("defer")}
-              >
-                Defer
-              </button>
+              {!isComment && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy || noReason}
+                    title={noReason ? "Write a reason first." : undefined}
+                    onClick={byReason("reject")}
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || noReason}
+                    title={noReason ? "Write a reason first." : undefined}
+                    onClick={byReason("defer")}
+                  >
+                    Defer
+                  </button>
+                </>
+              )}
               <label>
                 Reply
                 <input
@@ -182,6 +192,17 @@ function ItemRow({
               >
                 Answer and suggest the edit
               </button>
+              {isComment && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => api.POST("/items/{item_id}/close", path))
+                  }
+                >
+                  Close
+                </button>
+              )}
             </>
           )}
         </div>
@@ -572,7 +593,64 @@ export default function DocumentPage() {
                           Draft details
                         </button>
                       )}
+                      <button
+                        type="button"
+                        disabled={blocked}
+                        title={blockedWhy}
+                        onClick={() => {
+                          setEditing(`comment:${b.block_id}`);
+                          setDraftText("");
+                        }}
+                      >
+                        Comment
+                      </button>
                     </>
+                  )}
+                  {editing === `comment:${b.block_id}` && (
+                    <div>
+                      <label>
+                        Comment
+                        <br />
+                        <textarea
+                          value={draftText}
+                          onChange={(e) => setDraftText(e.target.value)}
+                          rows={3}
+                          style={WIDE}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={running || busy || draftText.trim() === ""}
+                        title={
+                          draftText.trim() === ""
+                            ? "Write a comment first."
+                            : undefined
+                        }
+                        onClick={() =>
+                          void act(
+                            () =>
+                              api.POST(
+                                "/documents/{document_id}/blocks/{block_id}/comments",
+                                {
+                                  params: {
+                                    path: {
+                                      document_id: id,
+                                      block_id: b.block_id,
+                                    },
+                                  },
+                                  body: { body: draftText },
+                                },
+                              ),
+                            () => setEditing(null),
+                          )
+                        }
+                      >
+                        Send comment
+                      </button>
+                      <button type="button" onClick={() => setEditing(null)}>
+                        Cancel
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}

@@ -209,6 +209,10 @@ class ReplyIn(BaseModel):
     body: str
 
 
+class CommentIn(BaseModel):
+    body: str
+
+
 class RatifyIn(BaseModel):
     revision_seq: int
 
