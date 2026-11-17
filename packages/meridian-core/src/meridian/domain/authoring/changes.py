@@ -31,6 +31,7 @@ from meridian.domain.docmodel import (
     id_regex,
     stem,
 )
+from meridian.domain.docmodel import Field as DocField
 from meridian.domain.docmodel.content import NarrativeBlock
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
@@ -449,7 +450,7 @@ def _number_items(
     used: set[str] = set()
     for section, pattern in numbered:
         assert section.item is not None
-        cover = next(
+        cover = section.item.stem_field or next(
             (f for f in section.item.fields if f.type == "ref" and f.covers and not f.many), None
         )
         items = structured[section.id]
@@ -458,8 +459,7 @@ def _number_items(
             rest = {k: v for k, v in item.items() if k not in ("label", "id")}
             major: int | None = None
             if pattern.endswith(".N"):
-                covered = cover and _resolve(labels, cover.to, item.get(cover.name))
-                covered_stem = stem(covered) if covered else None
+                covered_stem = _major(labels, cover, item)
                 if covered_stem is None:
                     items[position] = rest
                     continue
@@ -542,6 +542,25 @@ def _rewrite_anchor(
         ))  # fmt: skip
         return review
     return review.model_copy(update={"item": found})
+
+
+def _major(
+    labels: Mapping[str, Mapping[str, str]],
+    ref: DocField | None,
+    item: Mapping[str, object],
+) -> str | None:
+    """The digits a dotted item is numbered under, or None when its ref names nothing."""
+    if ref is None:
+        return None
+    value = item.get(ref.name)
+    if ref.stem and (value is None or (isinstance(value, str) and not value.strip())):
+        return "000"  # an empty stem field: no ref to number under
+    if not isinstance(value, str):
+        return None
+    if "." in (ref.to or ""):
+        return stem(value)  # a parent ref is already an id as written
+    covered = _resolve(labels, ref.to, value)
+    return stem(covered) if covered else None
 
 
 def _resolve(

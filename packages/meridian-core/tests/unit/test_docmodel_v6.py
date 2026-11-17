@@ -111,8 +111,55 @@ def test_a_feature_ref_in_a_dotted_item_is_not_a_stem_mismatch() -> None:
                 "features": [{"id": "FEAT-AB-01", "name": "n", "summary": "s",
                               "goals": ["GOAL-AB-001"], "derived_from": ["b1"]}],
                 "feature-nfrs": [{"id": "NFR-AB-001.1", "statement": "s", "target": "t",
-                                  "feature": "FEAT-AB-01"}],
+                                  "feature": "FEAT-AB-01",
+                                  "tightens": "NFR-AB-001"}],
             }
         }
     )  # fmt: skip
     assert "ref-stem-mismatch" not in {f.code for f in check_document(D, content)}
+
+
+def _frd(**structured: Any) -> Any:
+    return empty_content(D, "frd", "AB").model_copy(update={"structured": structured})
+
+
+def _nfr(**fields: str) -> dict[str, str]:
+    return {
+        "id": "NFR-AB-002.1",
+        "statement": "s",
+        "target": "t",
+        "feature": "FEAT-AB-01",
+        **fields,
+    }
+
+
+def test_an_ac_under_another_requirement_is_a_stem_mismatch() -> None:
+    content = _frd(**{
+        "functional-requirements": [{"id": "REQ-AB-001", "statement": "s"}],
+        "acceptance-criteria": [{"id": "AC-AB-002.1", "requirement": "REQ-AB-001",
+                                 "criterion": {"shape": "invariant", "always": "a"}}],
+    })  # fmt: skip
+    found = [f for f in check_document(D, content) if f.code == "ref-stem-mismatch"]
+    assert [(f.item, f.field) for f in found] == [("AC-AB-002.1", "requirement")]
+
+
+def test_a_changed_tightens_is_a_stem_mismatch_with_the_remove_and_add_message() -> None:
+    found = [
+        f
+        for f in check_document(D, _frd(**{"feature-nfrs": [_nfr(tightens="NFR-AB-003")]}))
+        if f.code == "ref-stem-mismatch"
+    ]
+    assert [f.field for f in found] == ["tightens"]
+    assert found[0].message == (
+        "NFR-AB-002.1 is numbered under 002 but tightens names NFR-AB-003; "
+        "to change tightens, remove NFR-AB-002.1 and add a new one"
+    )
+
+
+def test_an_nfr_with_no_tightens_is_numbered_under_000() -> None:
+    def codes(**kw: str) -> set[str]:
+        return {f.code for f in check_document(D, _frd(**{"feature-nfrs": [_nfr(**kw)]}))}
+
+    assert "ref-stem-mismatch" in codes()  # 002 against nothing
+    assert "ref-stem-mismatch" not in codes(id="NFR-AB-000.1")
+    assert "ref-stem-mismatch" not in codes(tightens="NFR-AB-002")

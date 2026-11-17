@@ -82,6 +82,11 @@ class Item(BaseModel):
     id_pattern: str | None = None
     fields: tuple[Field, ...]
 
+    @property
+    def stem_field(self) -> Field | None:
+        """The field the dotted id is numbered under (v6), or None."""
+        return next((f for f in self.fields if f.stem), None)
+
     @model_validator(mode="after")
     def _stem_fields(self) -> "Item":
         stems = [field.name for field in self.fields if field.stem]
