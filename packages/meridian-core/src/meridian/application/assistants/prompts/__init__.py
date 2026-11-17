@@ -108,11 +108,11 @@ def details_note(feature_id: str) -> str:
     return Template(_text("details.md")).substitute(feature=feature_id)
 
 
-def describe_note(sources: str, prd_current_state: str) -> str:
+def describe_note(sources: str, prd_current_state: str, today: str) -> str:
     """The note of a describe run: each chosen source as `name@commit`, the PRD's Current
-    State text (or "none") and the rules of the describe verb."""
+    State text (or "none"), the rules of the describe verb and `today` for `as_of`."""
     return Template(_text("describe.md")).substitute(
-        sources=sources, prd_current_state=prd_current_state
+        sources=sources, prd_current_state=prd_current_state, today=today
     )
 
 

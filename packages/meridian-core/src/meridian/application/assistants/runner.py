@@ -13,6 +13,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from uuid import UUID
 
@@ -234,6 +235,7 @@ class DraftRunner:
         note = describe_note(
             "\n".join(f"- {name}@{commit}" for name, (_, commit) in commits.items()),
             current or "none",
+            _today(),
         )
         return await self._start_revise(document_id, note, "describe", reads)
 
@@ -602,6 +604,11 @@ class DraftRunner:
             )
         _log_outcome(done)
         return done
+
+
+def _today() -> str:
+    """Today's date, `YYYY-MM-DD`, for a describe run's `as_of` (tests replace it)."""
+    return date.today().isoformat()
 
 
 def _add_usage(total: dict[str, object], usage: dict[str, object]) -> None:

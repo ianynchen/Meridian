@@ -23,7 +23,7 @@ $prd_current_state
   not count.
 - Give `kind` one of these values: `component`, `endpoint`, `dependency`,
   `data-contract`, `boundary-property`.
-- Give `as_of` today's date, as `YYYY-MM-DD`.
+- Give `as_of` the date $today.
 - Raise one advisory finding, class `missing`, on the Current Architecture section for
   each part of the FRD's scope that you could not find in the code.
 - Make no other changes, and raise no items on other sections.

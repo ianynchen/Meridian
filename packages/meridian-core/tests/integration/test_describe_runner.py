@@ -107,8 +107,12 @@ def reading(path: str, then: EngineTurn, *, limit: bool = False) -> Any:
 
 
 async def test_describe_passes_the_three_tools_and_the_note_names_each_source_at_its_commit(
-    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
 ):
+    monkeypatch.setattr(runner_module, "_today", lambda: "2031-02-03")
     doc_id = await tdd(service, meridian_store)
     commit = sources["app"][1]
     fake = FakeEngine([reading("app.py", answer(entry([f"app@{commit}:app.py"])))])
@@ -128,6 +132,7 @@ async def test_describe_passes_the_three_tools_and_the_note_names_each_source_at
     assert f"app@{commit}" in note and f"lib@{sources['lib'][1]}" in note
     assert "none" in note.split("Current State")[1]
     assert "component" in note and "boundary-property" in note
+    assert "`as_of` the date 2031-02-03." in note
     assert "# The parent document" in prompt
     assert session.closed
     [waiting] = [s for s in await service.suggestions(doc_id) if s.row.state == "waiting"]
