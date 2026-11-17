@@ -188,12 +188,12 @@ CREATE TABLE document (
     updated_at  timestamptz NOT NULL DEFAULT now(),
     CHECK (doc_type <> 'prd' OR (brief_problem IS NOT NULL AND brief_proposal IS NOT NULL))
 );
--- plus (migration 0003, DEC-0021): at most one FRD for each PRD —
+-- plus (migration 0005, DEC-0021): at most one FRD for each PRD —
 --   CREATE UNIQUE INDEX ... ON document (parent_id) WHERE doc_type = 'frd'
 -- and an FRD has a parent: CHECK (doc_type <> 'frd' OR parent_id IS NOT NULL).
 -- Features are items inside the FRD (FEAT-[PREFIX]-NN), not rows: the
--- feature_node table and document.feature_node_id of migration 0001 are
--- removed by 0003 (DEC-0021; no FRD existed).
+-- feature_node table and document.feature_node_id of migration 0001 were
+-- removed by migration 0005 (DEC-0021; no FRD existed).
 
 -- Append-only. The content is structured (blocks with authored markdown plus frozen
 -- normalized text); there is NO markdown column: markdown is rendered from `content`.

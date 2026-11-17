@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **Journey slice 3: extract features, the FRD and draft details** (milestone 1, on
+  `feat/journey-slice-3`). Declaration v6 (one FRD of features); ids numbered under a stem
+  (`NFR-{prefix}-NNN.N`); a parent-aware check, so references resolve into the PRD and
+  unclaimed goals refuse only Ratify; migration 0005 (one FRD for each PRD; `feature_node`
+  and `document.feature_node_id` removed,
+  [DEC-0021](docs/decisions/DEC-0021-one-frd-per-prd.md)); extract and draft-details runs
+  with their prompts in Markdown; `POST /documents/{id}/extract`, `.../features/{feature_id}/details`
+  and `.../sections/{section_id}/items`; the page gains Extract features, Open the FRD, Parent
+  PRD, Draft details, Goal coverage, Add, and an editor for acceptance criteria. The live
+  test for extract skips unless `MERIDIAN_RUN_AGENT_LIVE=1`. Restart `meridian serve` after
+  pulling.
 - **Journey slice 2: revise, review and the balance acts** (milestone 1, on
   `feat/journey-slice-2`). Two check levels (shape and completeness) and the ratify gate;
   declaration v5 with the `finding` kind; deferral and requested reviews, reopen once and

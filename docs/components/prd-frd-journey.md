@@ -542,6 +542,21 @@ One FRD for each PRD, with one feature item for each feature (DEC-0021).
   `document-storage.md` §3 and §6; `authoring-pipeline.md` (piece 4,
   decisions 4, 6, 7, 11, 14 and 16; the pieces table); PROJECT.md rows.
 
+## Built in slice 3
+
+The rulings made while building:
+
+- The features section is found by its dotted `covers` ref (for example `features.goals`
+  covers `prd.goals`). No code names the section.
+- The gap text is fixed: "Extraction decomposed the PRD without knowledge of the current
+  system: no architecture model and no recorded decisions were available (FR-1.14d)."
+- Draft details is a revise run with verb `detail` and a note from `prompts/details.md`.
+- Extract runs on the PRD, with the PRD's run lock. One transaction then creates the FRD.
+- The API sections report `item_fields` and `system_filled`, so the Add form knows the
+  fields of an empty section.
+- The stem check allows a single `feature` ref (T1); numbering and the stem message stay
+  in the stem rule.
+
 ## Direction after milestone 1 (not decided)
 
 From DEC-0021: one high-level TDD for each PRD and FRD pair, and one or more
