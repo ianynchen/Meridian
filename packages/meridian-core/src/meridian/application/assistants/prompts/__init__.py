@@ -121,14 +121,10 @@ def sources_part(sources: str, skipped: str, *, review: bool) -> str:
     first prompt: the read tools at each source's commit (`sources`, one `name@commit`
     per line; "": `no-sources.md`), the sources with no commit (`skipped`, names) and,
     for a review, the check of the entries against the code."""
+    line = Template(_text("sources-skipped.md")).substitute(names=skipped) + "\n" if skipped else ""
     if not sources:
-        return _text("no-sources.md")
-    part = Template(_text("sources.md")).substitute(
-        sources=sources,
-        skipped=Template(_text("sources-skipped.md")).substitute(names=skipped) + "\n"
-        if skipped
-        else "",
-    )
+        return Template(_text("no-sources.md")).substitute(skipped=line)
+    part = Template(_text("sources.md")).substitute(sources=sources, skipped=line)
     return part + "\n\n" + _text("review-sources.md") if review else part
 
 

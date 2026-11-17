@@ -11,6 +11,7 @@ from meridian.application.assistants.prompts import (
     prd_draft_prompt,
     review_prompt,
     revise_prompt,
+    sources_part,
 )
 
 
@@ -120,3 +121,13 @@ def test_the_details_note_names_the_feature_verbatim() -> None:
     note = details_note("FEAT-$X-{01}")
     assert note.startswith("Draft the requirements, acceptance criteria and NFRs of FEAT-$X-{01}.")
     assert "Suggest nothing for other features." in note
+
+
+def test_the_sources_part_names_the_skipped_sources_with_or_without_tools() -> None:
+    with_tools = sources_part("- app@abc", "empty", review=False)
+    assert "- app@abc" in with_tools and "no commit, so you cannot read them: empty." in with_tools
+    without = sources_part("", "empty", review=True)
+    assert "cannot read the code" in without
+    assert "no commit, so you cannot read them: empty." in without
+    assert "Check the entries" not in without
+    assert "\n\n\n" not in sources_part("", "", review=False)

@@ -1,13 +1,15 @@
 """Start the TDD: a child created from its ratified parent, not extracted (TDD slice 1)."""
 
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from test_frd import G2, goal_block, latest
+from test_frd import G2, goal_block, latest, reviewed
 from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, BlockEdit
+from meridian.application.authoring import service as service_module
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
 from meridian.application.ports import ChildExists
@@ -111,3 +113,32 @@ async def test_migration_0007_accepts_describe_runs(
     assert revision is not None
     run = await service.start_run(tdd.id, "describe", revision.id)
     assert run.verb == "describe"
+
+
+class _HostAhead(datetime):
+    """The host clock an hour ahead of the database's."""
+
+    @classmethod
+    def now(cls, tz=None):  # type: ignore[no-untyped-def,override]
+        return datetime.now(UTC) + timedelta(hours=1)
+
+
+async def test_the_diff_base_does_not_compare_the_host_clock_with_the_database_clock(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    with monkeypatch.context() as clock:
+        clock.setattr(service_module, "datetime", _HostAhead)
+        _, frd_id = await ratified_frd(service, meridian_store)  # ratified_at: an hour late
+    base = await meridian_store.latest_revision(frd_id)
+    assert base is not None
+    tdd = await service.start_child(frd_id, operator())
+    feat = (await latest(meridian_store, frd_id)).structured["features"][0]
+    fields = {k: v for k, v in feat.items() if k not in ("id", "block_id", "authored_by")}
+    saved = await service.save(
+        frd_id, base_seq=base.seq, proposal_id=None, actor=operator(),
+        edits=[BlockEdit(block_id=str(feat["block_id"]), fields={**fields, "name": "Late"})],
+    )  # fmt: skip
+    await reviewed(service, frd_id)
+    await service.ratify(frd_id, revision_seq=saved.seq, actor=operator())
+
+    assert await service.parent_diff_base(tdd.id) == base.id

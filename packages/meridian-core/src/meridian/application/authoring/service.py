@@ -1169,7 +1169,9 @@ class AuthoringService:
         """The parent revision a `parent_changed` review's diff starts from (journey §7):
         the one the document's latest ratification pins, or, before any, the parent's last
         ratified one when the document was created (an extraction or Start reads it). None
-        for a document without a parent. Raises `DocumentNotFound`."""
+        for a document without a parent. Raises `DocumentNotFound`, and `ValueError` when no
+        ratified parent revision was saved before the document (not expected: the child is
+        created from the parent's latest ratified revision)."""
         doc = await self._document(document_id)
         if doc.parent_id is None:
             return None
@@ -1178,7 +1180,12 @@ class AuthoringService:
         if ratified:
             pinned = ratified[-1].parent_ratification_id
             return next(r.revision_id for r in parent if r.id == pinned)
-        return [r for r in parent if r.ratified_at <= doc.created_at][-1].revision_id
+        # Compare two database times; `ratified_at` is the host's clock, which can drift.
+        for ratification in reversed(parent):
+            revision = await self._store.get_revision(ratification.revision_id)
+            if revision is not None and revision.created_at <= doc.created_at:
+                return revision.id
+        raise ValueError("no ratified parent revision was saved before this document")
 
     async def parent_diff_revisions(self, document_id: UUID) -> tuple[RevisionRow, RevisionRow]:
         """The parent revisions a `parent_changed` review compares, (from, to): the
