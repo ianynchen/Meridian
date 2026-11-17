@@ -36,11 +36,14 @@ function ItemRow({
   api,
   act,
   busy,
+  answerWhy,
 }: {
   item: Item;
   api: Api;
   act: Act;
   busy: boolean;
+  // Why "Answer and suggest the edit" cannot start a run now; undefined when it can.
+  answerWhy?: string;
 }) {
   const [reason, setReason] = useState("");
   const [reply, setReply] = useState("");
@@ -136,6 +139,30 @@ function ItemRow({
               >
                 Send reply
               </button>
+              <button
+                type="button"
+                disabled={
+                  busy || reply.trim() === "" || answerWhy !== undefined
+                }
+                title={
+                  answerWhy ??
+                  (reply.trim() === "" ? "Write your answer first." : undefined)
+                }
+                onClick={() =>
+                  void act(async () => {
+                    const sent = await api.POST("/items/{item_id}/reply", {
+                      ...path,
+                      body: { body: reply },
+                    });
+                    if (sent.error) return sent;
+                    // The reply is saved: clear it now, so a failed suggest cannot send it twice.
+                    setReply("");
+                    return api.POST("/items/{item_id}/suggest", path);
+                  })
+                }
+              >
+                Answer and suggest the edit
+              </button>
             </>
           )}
         </div>
@@ -222,6 +249,15 @@ export default function DocumentPage() {
   const blocked = running || busy || editOpen;
   const blockedWhy = editOpen ? EDIT_FIRST : undefined;
   const seq = detail.revision?.seq;
+  // shortcut: closed items are hidden; show them again when the owner needs the history.
+  // The API sorts open items by section, then by rating, so each section is one run.
+  const groups: [string, Item[]][] = [];
+  for (const item of detail.items.filter((i) => i.state === "open")) {
+    const section = item.section ?? "Removed text";
+    const last = groups.at(-1);
+    if (last?.[0] === section) last[1].push(item);
+    else groups.push([section, [item]]);
+  }
 
   function startEdit(b: Block) {
     setEditing(b.block_id);
@@ -491,20 +527,32 @@ export default function DocumentPage() {
         </section>
       )}
 
-      {detail.items.length > 0 && (
+      {groups.length > 0 && (
         <section>
           <h2>Items</h2>
-          <ul>
-            {detail.items.map((item) => (
-              <ItemRow
-                key={item.id}
-                item={item}
-                api={api}
-                act={act}
-                busy={running || busy}
-              />
-            ))}
-          </ul>
+          {groups.map(([section, items]) => (
+            <div key={section}>
+              <h3>{section}</h3>
+              <ul>
+                {items.map((item) => (
+                  <ItemRow
+                    key={item.id}
+                    item={item}
+                    api={api}
+                    act={act}
+                    busy={running || busy}
+                    answerWhy={
+                      editOpen
+                        ? EDIT_FIRST
+                        : running
+                          ? "Wait for the agent's run to finish."
+                          : undefined
+                    }
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
         </section>
       )}
 

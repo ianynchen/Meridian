@@ -51,6 +51,12 @@ def revise_prompt(markdown_with_markers: str, items: str, waiting: str, note: st
     )
 
 
+def answer_note(item_id: str) -> str:
+    """The note of a revise run that turns the owner's answer on item `item_id` into a
+    suggestion."""
+    return Template(_text("revise-answer.md")).substitute(item=item_id)
+
+
 def revise_retry_prompt(reason: str) -> str:
     """A revise repair turn's prompt after a turn with no usable output."""
     return Template(_text("revise-retry.md")).substitute(reason=reason)

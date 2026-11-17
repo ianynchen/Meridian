@@ -146,6 +146,22 @@ async def test_a_good_revise_stores_the_suggestions_and_the_item(service: Author
     assert session.closed
 
 
+async def test_an_answer_starts_a_revise_whose_note_names_the_item(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    (thread,) = (await service.document_view(doc_id)).open_threads
+    fake = FakeEngine([turn(output(block))])
+    revises = runner(service, fake)
+
+    run = await revises.start_answer(thread.id)
+    await revises.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.document_id, done.verb, done.state) == (doc_id, "revise", "succeeded")
+    prompt = fake.sessions[0][3].prompts[0]
+    assert f"The owner answered item {thread.id} in its replies" in prompt
+
+
 async def test_the_waiting_suggestions_reach_the_prompt(service: AuthoringService):
     doc_id = await saved_prd(service)
     block = await problem_block(service, doc_id)

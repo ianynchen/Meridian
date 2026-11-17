@@ -56,6 +56,7 @@ class ItemOut(BaseModel):
     item_class: str | None
     severity: str | None
     block_id: str
+    section: str | None  # the title of the section the block is in; None when it is gone
     text: str
     state: str
     reason: str | None

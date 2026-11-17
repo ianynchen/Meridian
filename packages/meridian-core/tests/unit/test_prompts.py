@@ -4,6 +4,7 @@ from meridian.application.assistants.prompts import (
     PRD_DRAFT_SYSTEM,
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
+    answer_note,
     prd_draft_prompt,
     review_prompt,
     revise_prompt,
@@ -50,3 +51,14 @@ def test_the_review_system_prompt_states_the_rules_of_piece_4() -> None:
     assert "Reopen an item at most once." in REVIEW_SYSTEM
     assert "Give one judgement, and only one" in REVIEW_SYSTEM
     assert "A heading, a `<!-- mdid:… -->` marker or an item id is not a quote." in REVIEW_SYSTEM
+
+
+def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
+    note = answer_note("1b6f")
+    assert note.startswith("The owner answered item 1b6f in its replies")
+    assert "with\nevery change it needs" in note
+    assert "If the replies ask a question\nand give no answer, suggest nothing." in note
+
+
+def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:
+    assert "you do not ask the owner\nto edit it" in REVIEW_SYSTEM

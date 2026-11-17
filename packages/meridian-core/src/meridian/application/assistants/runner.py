@@ -19,6 +19,7 @@ from meridian.application.assistants.prompts import (
     PRD_DRAFT_SYSTEM,
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
+    answer_note,
     prd_draft_prompt,
     repair_prompt,
     retry_prompt,
@@ -130,6 +131,13 @@ class DraftRunner:
         run = await self._service.start_run(document_id, "revise", latest.id)
         self._schedule(self.run_revise(run, note))
         return run
+
+    async def start_answer(self, item_id: UUID) -> RunRow:
+        """Start a revise run that turns the owner's answer in item `item_id`'s replies
+        into a suggestion, as `start_revise` does. Raises as `start_revise` does, and
+        `ThreadNotFound`."""
+        thread = await self._service.thread(item_id)
+        return await self.start_revise(thread.document_id, answer_note(str(item_id)))
 
     async def start_review(self, document_id: UUID) -> RunRow:
         """Start a review run of the latest revision in the background and return its

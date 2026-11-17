@@ -15,7 +15,9 @@ while its block is unchanged (`block_changed` is false).
 ## Replies
 
 Reply on an item when the owner asked something in its replies, or when you have
-something to add to it.
+something to add to it. You do not change the document, and you do not ask the owner
+to edit it: when the owner answers an item in a reply, Meridian asks for a suggestion
+that puts the answer into the document.
 
 ## Items now answered
 

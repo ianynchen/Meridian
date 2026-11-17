@@ -4,6 +4,7 @@ Transport only: every rule lives in `AuthoringService` and `DraftRunner`; a refu
 raise is mapped to a status by `install_error_handlers`.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -134,6 +135,19 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 list_fields=[f.name for f in section.item.fields if f.many] if section.item else [],
             )
         )
+    return out
+
+
+def _block_sections(declaration: Declaration, content: object) -> dict[str, tuple[int, str]]:
+    """Each block id of the revision, the section's header included, mapped to the
+    section's place in the declaration and its title."""
+    stored = StoredContent.model_validate(content)
+    out: dict[str, tuple[int, str]] = {}
+    for place, section in enumerate(declaration.document_type(stored.document_type).sections):
+        ids: list[object] = [stored.section_headers.get(section.id)]
+        ids += [b.block_id for b in stored.narrative.get(section.id, ())]
+        ids += [i["block_id"] for i in stored.structured.get(section.id, ())]
+        out.update({str(i): (place, section.title) for i in ids if i is not None})
     return out
 
 
@@ -294,6 +308,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         gate = await service.gate(document_id)
         runs = await service.runs_for(document_id)
         rev, live = view.latest_revision, view.live_proposal
+        where = {} if rev is None else _block_sections(deps.declaration, rev.content)
+        rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
         return DocumentDetail(
             document=_document_out(doc),
             state=doc.state,
@@ -326,14 +342,23 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     item_class=t.class_,
                     severity=t.severity,
                     block_id=t.block_id,
+                    section=where.get(t.block_id, (0, None))[1],
                     text=replies.get(t.id, [""])[0],
                     state=t.state,
                     reason=t.state_reason,
                     reopened=t.reopened_at is not None,
                     replies=replies.get(t.id, []),
                 )
-                # Open items first, then the closed ones; `sorted` keeps each group's order.
-                for t in sorted(await service.threads(document_id), key=lambda t: t.state != "open")
+                # Open items first; then by section, in the declaration's order (a block
+                # that is gone last); then by rating, in the declaration's order.
+                for t in sorted(
+                    await service.threads(document_id),
+                    key=lambda t: (
+                        t.state != "open",
+                        where.get(t.block_id, (math.inf, None))[0],
+                        rank.get(t.severity or "", len(rank)),
+                    ),
+                )
             ],
             gate=GateOut(can_ratify=gate.can_ratify, reasons=list(gate.reasons)),
             run=_run_out(runs[0]) if runs else None,
@@ -466,6 +491,15 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def overrule_item(item_id: UUID, body: ReasonIn) -> Response:
         await service.overrule_item(item_id, body.reason, deps.operator)
         return Response(status_code=204)
+
+    @router.post(
+        "/items/{item_id}/suggest",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a revise run that turns the operator's answer on an item into a suggestion",
+    )
+    async def suggest_from_answer(item_id: UUID) -> Started:
+        return Started(run=_run_out(await deps.runner.start_answer(item_id)))
 
     @router.post(
         "/items/{item_id}/reply", status_code=204, responses=_ERRORS, summary="Reply on an item"

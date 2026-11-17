@@ -207,6 +207,7 @@ def test_the_paths(deps: AppDeps) -> None:
         "/items/{item_id}/defer",
         "/items/{item_id}/overrule",
         "/items/{item_id}/reply",
+        "/items/{item_id}/suggest",
         "/runs/{run_id}",
     }
 

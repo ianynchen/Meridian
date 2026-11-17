@@ -224,6 +224,43 @@ async def test_item_acts(client: httpx.AsyncClient, engine: FakeEngine, deps: Ap
     ]
 
 
+async def test_open_items_come_by_section_then_by_rating(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    problem = {**REVIEW_ITEM, "section": "business-problem", "rating": "major"}
+    blocking = {**REVIEW_ITEM, "rating": "blocking", "note": "Which goal?"}
+    shown = await revise(
+        client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM, blocking, problem])
+    )
+    assert [(i["section"], i["severity"]) for i in shown["items"]] == [
+        ("Business Problem", "major"),
+        ("Goals & Success Metrics", "blocking"),
+        ("Goals & Success Metrics", "advisory"),
+    ]
+
+
+async def test_an_answer_starts_a_revise_run(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM]))
+    (item,) = shown["items"]
+    assert (
+        await client.post(f"/items/{item['id']}/reply", json={"body": "Zero."})
+    ).status_code == 204
+    engine.script = [revise_turn("Put the answer in.")]
+    started = await client.post(f"/items/{item['id']}/suggest")
+    assert started.status_code == 202, started.text
+    assert started.json()["run"]["verb"] == "revise"
+    await settle(deps)
+    assert [s["reason"] for s in (await detail(client, doc_id))["suggestions"]] == [
+        "Put the answer in."
+    ]
+    unknown = await client.post("/items/00000000-0000-0000-0000-000000000000/suggest")
+    assert unknown.status_code == 404
+
+
 async def test_review_starts_a_run_and_a_second_is_409(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:

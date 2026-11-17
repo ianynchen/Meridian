@@ -1189,6 +1189,10 @@ class AuthoringService:
             pairs.append((thread, message))
         return pairs
 
+    async def thread(self, thread_id: UUID) -> ThreadRow:
+        """One item. Raises `ThreadNotFound`."""
+        return await self._thread(thread_id)
+
     async def reply(self, thread_id: UUID, body: str, actor: Actor) -> ThreadMessageRow:
         """A reply on a thread, from the operator or the agent. Raises `ThreadNotFound`
         and `ValueError` for a blank body."""
