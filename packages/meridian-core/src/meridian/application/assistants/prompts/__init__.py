@@ -151,15 +151,23 @@ def design_details_note() -> str:
     return _text("design-details.md")
 
 
-def sources_part(sources: str, skipped: str, *, review: bool) -> str:
-    """The part a run on a document with a Current Architecture section adds to its
-    first prompt: the read tools at each source's commit (`sources`, one `name@commit`
-    per line; "": `no-sources.md`), the sources with no commit (`skipped`, names) and,
-    for a review, the check of the entries against the code."""
+def sources_part(sources: str, skipped: str, *, review: bool, current_architecture: bool) -> str:
+    """The part a run on a design-stream document adds to its first prompt: the read tools
+    at each source's commit (`sources`, one `name@commit` per line; "": `no-sources.md`),
+    the sources with no commit (`skipped`, names) and, for a review, the check of the
+    entries against the code. The sentences about the Current Architecture section (their
+    evidence, the ban without sources, the check) are for a type that has it
+    (`current_architecture`)."""
     line = Template(_text("sources-skipped.md")).substitute(names=skipped) + "\n" if skipped else ""
     if not sources:
-        return Template(_text("no-sources.md")).substitute(skipped=line)
+        part = Template(_text("no-sources.md")).substitute(skipped=line)
+        return (
+            part + "\n" + _text("no-sources-evidence.md") if current_architecture else part.rstrip()
+        )
     part = Template(_text("sources.md")).substitute(sources=sources, skipped=line)
+    if not current_architecture:
+        return part.rstrip() + "\n\n" + _text("sources-limit.md")
+    part += "\n" + _text("sources-evidence.md") + "\n\n" + _text("sources-limit.md")
     return part + "\n\n" + _text("review-sources.md") if review else part
 
 

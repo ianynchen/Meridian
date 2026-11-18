@@ -90,13 +90,16 @@ logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
 
 #: The section a describe run changes, and the only one (high-level TDD §2). Every run on a
-#: document whose type has it reads the sources (owner ruling, 2026-11-17).
+#: document of the `design` stream reads the sources (owner decision 6, 2026-11-18); this
+#: section is the high-level TDD's, and only a type that has it gets the prompt sentences and
+#: the tool-limit finding about it.
 DESCRIBE_SECTION = "current-architecture"
 #: The PRD section whose text a describe run reads.
 _PRD_CURRENT_STATE = "current-state"
 #: The time cap in seconds of a run with the read tools (builder's number, global constraints).
 DESCRIBE_TIME_CAP = 600.0
-#: The runner's finding when the broker refused a tool call at its cap (global constraints).
+#: The runner's finding when the broker refused a tool call at its cap (global constraints),
+#: for a type with `DESCRIBE_SECTION`; `_tool_limit_item` gives the other types' form.
 _TOOL_LIMIT_ITEM: dict[str, object] = {
     "kind": "finding",
     "rating": "advisory",
@@ -106,6 +109,10 @@ _TOOL_LIMIT_ITEM: dict[str, object] = {
     "note": "The tool limit was reached before the agent read all the files it asked for."
     " Run Describe again, or add the missing entries by hand.",
 }
+_TOOL_LIMIT_NOTE = (
+    "The tool limit was reached before the agent read all the files it asked for."
+    " Run it again, or add the missing parts by hand."
+)
 #: The runner's finding, on the choice section's header, when an options run's document has
 #: no Current Architecture entries (global constraints).
 _NO_CURRENT_NOTE = "No current architecture: the options do not know the current system."
@@ -134,14 +141,29 @@ _DELTA_SECTION = "architecture-delta"
 _SUMMARY_SECTION = "design-summary"
 
 
+def _has_describe_section(doc_type: DocumentType) -> bool:
+    return any(section.id == DESCRIBE_SECTION for section in doc_type.sections)
+
+
+def _tool_limit_item(doc_type: DocumentType) -> dict[str, object]:
+    """The finding at the tool cap: `_TOOL_LIMIT_ITEM` for a type with `DESCRIBE_SECTION`;
+    for any other type the same item on the type's first `role: gate` section."""
+    if _has_describe_section(doc_type):
+        return _TOOL_LIMIT_ITEM
+    gate = next(section for section in doc_type.sections if section.role == "gate")
+    return {**_TOOL_LIMIT_ITEM, "section": gate.id, "note": _TOOL_LIMIT_NOTE}
+
+
 @dataclass(frozen=True)
 class _Sources:
-    """What a run on a document with `DESCRIBE_SECTION` reads: `reads`, each source at its
-    recorded commit (None: the run has no read tools), and the configured sources skipped
-    because they have no commit."""
+    """What a run on a document of the `design` stream reads: `reads`, each source at its
+    recorded commit (None: the run has no read tools), the configured sources skipped
+    because they have no commit and whether the type has `DESCRIBE_SECTION` (the prompt
+    says so only then)."""
 
     reads: SourceReads | None
     skipped: tuple[str, ...] = ()
+    current_architecture: bool = True
 
     def tools(self) -> tuple[EngineTool, ...]:
         """The three read tools over `reads` (none without `reads`)."""
@@ -157,6 +179,7 @@ class _Sources:
             "\n".join(f"- {name}@{commit}" for name, (_, commit) in reads.items()),
             ", ".join(self.skipped),
             review=review,
+            current_architecture=self.current_architecture,
         )
 
 
@@ -559,12 +582,11 @@ class DraftRunner:
         return run
 
     async def _sources_for(self, document_id: UUID) -> _Sources | None:
-        """Every configured source at its commit, recorded now, for a document whose type
-        has `DESCRIBE_SECTION` (a source with no commit is skipped and named in the prompt);
+        """Every configured source at its commit, recorded now, for a document of the
+        `design` stream (a source with no commit is skipped and named in the prompt);
         None for any other document (a PRD or an FRD reads no source)."""
         doc = (await self._service.document_view(document_id)).document
-        sections = self._declaration.document_type(doc.doc_type).sections
-        if all(section.id != DESCRIBE_SECTION for section in sections):
+        if doc.stream != "design":
             return None
         commits, skipped = {}, []
         for name, path in sorted(self._sources.items()):
@@ -572,7 +594,11 @@ class DraftRunner:
                 commits[name] = (path, await head_commit(path))
             except ValueError:
                 skipped.append(name)
-        return _Sources(SourceReads(commits) if commits else None, tuple(skipped))
+        return _Sources(
+            SourceReads(commits) if commits else None,
+            tuple(skipped),
+            _has_describe_section(self._declaration.document_type(doc.doc_type)),
+        )
 
     async def start_extract(self, prd_id: UUID, operator: Actor) -> RunRow:
         """Start an extract run on PRD `prd_id` in the background and return its `running`
@@ -645,7 +671,7 @@ class DraftRunner:
         context); a suggestion naming an unknown block or making an illegal change goes
         back as a finding, as failed checks do.
 
-        With `sources` (a document with `DESCRIBE_SECTION`) the session has the three read
+        With `sources` (a document of the `design` stream) the session has the three read
         tools over them and `DESCRIBE_TIME_CAP`; a change to that section citing what the run
         did not read, or any agent entry there from a run without tools, goes back as a
         finding, as does, for a describe run, a change outside it; at the tool cap the
@@ -701,7 +727,9 @@ class DraftRunner:
                 if findings := check_evidence(changes, sources.reads, DESCRIBE_SECTION):
                     raise ChecksFailed(findings)
                 if session.tool_limit_reached:
-                    items.append(ReviewItem.model_validate(_TOOL_LIMIT_ITEM))
+                    doc = (await self._service.document_view(run.document_id)).document
+                    doc_type = self._declaration.document_type(doc.doc_type)
+                    items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
             return await self._service.submit_suggestions(
                 run.document_id,
                 suggestions,
@@ -816,7 +844,9 @@ class DraftRunner:
             if session.tool_limit_reached:
                 new = output["new_items"]
                 assert isinstance(new, list)  # the schema's shape
-                output = {**output, "new_items": [*new, _TOOL_LIMIT_ITEM]}
+                doc = (await self._service.document_view(run.document_id)).document
+                doc_type = self._declaration.document_type(doc.doc_type)
+                output = {**output, "new_items": [*new, _tool_limit_item(doc_type)]}
             await self._service.apply_review(
                 run.document_id,
                 output,
@@ -980,10 +1010,11 @@ class DraftRunner:
             assert doc.parent_id is not None  # only a document with a parent reads one
             doc = (await self._service.document_view(doc.parent_id)).document
             markdown = render_markdown(self._declaration, doc.title, content)
+            label = "parent" if index == 1 else "grandparent"
             parts.append(
                 markdown
                 if index == 0
-                else f"## The {type_id.upper()}, the parent's parent\n\n{markdown}"
+                else f"## The {type_id.upper()}, the parent's {label}\n\n{markdown}"
             )
         return "\n\n".join(parts) or None
 

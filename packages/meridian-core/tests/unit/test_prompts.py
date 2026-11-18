@@ -124,10 +124,69 @@ def test_the_details_note_names_the_feature_verbatim() -> None:
 
 
 def test_the_sources_part_names_the_skipped_sources_with_or_without_tools() -> None:
-    with_tools = sources_part("- app@abc", "empty", review=False)
+    with_tools = sources_part("- app@abc", "empty", review=False, current_architecture=True)
     assert "- app@abc" in with_tools and "no commit, so you cannot read them: empty." in with_tools
-    without = sources_part("", "empty", review=True)
+    without = sources_part("", "empty", review=True, current_architecture=True)
     assert "cannot read the code" in without
     assert "no commit, so you cannot read them: empty." in without
     assert "Check the entries" not in without
-    assert "\n\n\n" not in sources_part("", "", review=False)
+    assert "\n\n\n" not in sources_part("", "", review=False, current_architecture=True)
+
+
+_HEAD = (
+    "# The source repositories\n\nYou have three tools that read the source repositories:"
+    " `list_files`, `read_file` and\n`search`. Each tool reads a source at one commit,"
+    " `name@commit`:\n\n"
+)
+_EVIDENCE = (
+    "When you add or change an entry of the Current Architecture section, its `evidence`\n"
+    "cites what you read: the source, the commit and the file, `name@commit:path`. Cite only\n"
+    "a file that `read_file` or `search` returned to you in this run. A file that you only\n"
+    "listed does not count.\n\n"
+)
+_LIMIT = (
+    "When a tool says that the tool limit is reached, stop reading and write your answer with\n"
+    "what you read. Meridian adds the finding about the limit."
+)
+_REVIEW = (
+    "Check the entries of the Current Architecture section against the code. When an entry\n"
+    'is not true at the commit, raise a finding on it that cites the file, for example: "The\n'
+    'entry says FastAPI, but services/api/main.py uses Flask at abc123."'
+)
+_NONE = (
+    "# The source repositories\n\nNo source repository can be read: meridian.toml names none,"
+    " or none has a commit. So you\ncannot read the code.\n"
+)
+_NONE_RULE = (
+    "Do not add or change entries of the Current Architecture section: Meridian refuses them.\n"
+    "You can delete an entry."
+)
+
+
+def test_the_tdd_prompts_are_unchanged() -> None:
+    skipped = "These sources have no commit, so you cannot read them: x, y.\n"
+    assert sources_part(
+        "- app@abc\n- lib@def", "x, y", review=False, current_architecture=True
+    ) == (_HEAD + "- app@abc\n- lib@def\n" + skipped + "\n" + _EVIDENCE + _LIMIT)
+    assert sources_part("- app@abc", "", review=True, current_architecture=True) == (
+        _HEAD + "- app@abc\n\n" + _EVIDENCE + _LIMIT + "\n\n" + _REVIEW
+    )
+    assert sources_part("", "", review=False, current_architecture=True) == (
+        _NONE + "\n" + _NONE_RULE
+    )
+    assert sources_part("", "x", review=True, current_architecture=True) == (
+        _NONE + "These sources have no commit, so you cannot read them: x.\n\n" + _NONE_RULE
+    )
+
+
+def test_a_type_without_current_architecture_gets_no_sentence_about_it() -> None:
+    kept = sources_part("- app@abc", "x", review=True, current_architecture=False)
+    assert kept == (
+        _HEAD + "- app@abc\nThese sources have no commit, so you cannot read them: x.\n\n" + _LIMIT
+    )
+    assert sources_part("- app@abc", "", review=False, current_architecture=False) == (
+        _HEAD + "- app@abc\n\n" + _LIMIT
+    )
+    none = sources_part("", "", review=True, current_architecture=False)
+    assert none == _NONE.rstrip("\n")
+    assert "Current Architecture" not in none
