@@ -66,6 +66,13 @@ def _place(declaration: Declaration, doc_type: DocumentType, to: str) -> str:
     )
 
 
+def _places(declaration: Declaration, doc_type: DocumentType, field: Field) -> list[str]:
+    """The phrase for each target of a dotted ref: the parent first, then the other
+    ancestors in declared order."""
+    ordered = sorted(field.targets, key=lambda to: to.partition(".")[0] != doc_type.parent)
+    return [_place(declaration, doc_type, to) for to in ordered]
+
+
 def check_against_parent(
     declaration: Declaration,
     content: DocumentContent,
@@ -93,10 +100,8 @@ def check_against_parent(
             known: set[str]
             if dotted:
                 known = set()
-                places = []
-                # the parent first, then the other ancestors in declared order
-                for type_id, _, target_id in sorted(targets, key=lambda t: t[0] != doc_type.parent):
-                    places.append(_place(declaration, doc_type, f"{type_id}.{target_id}"))
+                places = _places(declaration, doc_type, field)
+                for type_id, _, target_id in targets:
                     known.update(
                         i
                         for item in ancestors[type_id].structured.get(target_id, ())
@@ -550,13 +555,11 @@ class _Checker:
         own_id = item.get("id")
         if "." in field.targets[0]:
             patterns = []
-            titles = []
             for to in field.targets:
                 parent_id, _, target_id = to.partition(".")
                 target_section = self.declaration.document_type(parent_id).section(target_id)
                 assert target_section.item is not None
                 assert target_section.item.id_pattern is not None
-                titles.append(_place(self.declaration, self.doc_type, to))
                 patterns.append(id_regex(target_section.item.id_pattern, None))
             for value in values:
                 if value == own_id:
@@ -576,7 +579,8 @@ class _Checker:
                             section.id,
                             label,
                             field.name,
-                            f"{value!r} does not look like an id from " + " or ".join(titles),
+                            f"{value!r} does not look like an id from "
+                            + " or ".join(_places(self.declaration, self.doc_type, field)),
                         )
                     )
                 elif field.stem:

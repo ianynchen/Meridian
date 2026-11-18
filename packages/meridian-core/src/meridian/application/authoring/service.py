@@ -629,7 +629,7 @@ class AuthoringService:
         ancestors: Mapping[str, StoredContent],
     ) -> list[tuple[NewSuggestion, StoredContent]]:
         """Each suggestion checked alone against `before` (`stored` as the current rules
-        read it): its changes as ops, then the save-level failures, the parent's included,
+        read it): its changes as ops, then the save-level failures, the ancestors' included,
         that `before` does not already have. Returns each as a row (with the hashes of the
         `stored` blocks it reads) and the content it makes. A problem names its suggestion
         ("suggestion 2: ..."). Raises `ChecksFailed`, `UnknownBlock` and `IllegalOp`."""
@@ -879,9 +879,11 @@ class AuthoringService:
                             target_id,
                             {f.name: entry[f.name] for f in declared.fields if f.name in entry},
                             tuple(
-                                str(i.get("id", section.title))
-                                for i in items
-                                if target_id in _listed(i.get(field.name))
+                                dict.fromkeys(
+                                    str(i.get("id", section.title))
+                                    for i in items
+                                    if target_id in _listed(i.get(field.name))
+                                )
                             ),
                             target_section.title,
                         )
@@ -899,7 +901,7 @@ class AuthoringService:
     ) -> RevisionRow:
         """The operator adds one item by hand to a structured section the agent fills (a
         feature the agent missed): an operator save of one `insert` at the section's end,
-        whose id Meridian assigns. The save-level checks apply, the parent's included, and
+        whose id Meridian assigns. The save-level checks apply, the ancestors' included, and
         refuse only failures the latest revision does not already have (journey §7).
         Raises `ValueError` (agent actor, no revision yet, a section Meridian fills),
         `IllegalOp`, `ChecksFailed` (nothing stored), `StaleBase`, `ProposalPending`,
@@ -1955,8 +1957,8 @@ def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
 
 
 def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
-    """Each (section, field) whose field is a ref into the parent that covers its targets:
-    the FRD's features section and its `goals`."""
+    """Each (section, field) whose field is a ref into an ancestor that covers its targets
+    (every target dotted): the FRD's `goals`, the TDD's `realizes` and `nfr`."""
     return [
         (section, field)
         for section in doc_type.sections

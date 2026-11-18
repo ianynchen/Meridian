@@ -184,6 +184,9 @@ async def test_coverage_of_the_tdd_lists_each_req_and_nfr_with_the_entries_that_
 ):
     _, frd_id, tdd_id = await chain(service, meridian_store)
     await complete_tdd(service, meridian_store, tdd_id)
+    # A second entry naming the same NFR does not repeat the section's name.
+    await add(service, meridian_store, tdd_id, "nfr-conformance",
+              {"nfr": "NFR-ACME-001", "how": "Again.", "components": "Api"})  # fmt: skip
     found = await service.coverage(tdd_id)
     assert [(c.section, c.target_id, c.claimed_by) for c in found] == [
         ("Functional Requirements", "REQ-ACME-001", ("Design Summary",)),
