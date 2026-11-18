@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# A fixed uv version: without it, setup-uv asks the GitHub API for the latest
+# release on each run, and a timeout there fails the job.
+env:
+  UV_VERSION: "0.13.9"
+
 # ARCHITECTURE §6: CI splits into a python job and a web job behind one required
 # gate, so a failure names its toolchain rather than reporting "check failed".
 jobs:
@@ -34,6 +39,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v6
         with:
+          version: ${{ env.UV_VERSION }}
           python-version: "3.13"
 
       # No test touches the database yet -- meridian-store ships no schema. The
@@ -82,6 +88,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v6
         with:
+          version: ${{ env.UV_VERSION }}
           python-version: "3.13"
 
       - name: Install pnpm
