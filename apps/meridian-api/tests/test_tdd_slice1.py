@@ -67,7 +67,7 @@ async def test_start_child_then_detail_links_both_ways(
     assert frd["can_start_child"] is False
     assert tdd["parent_id"] == frd_id
     assert tdd["parent_type"] == "frd"
-    assert tdd["child_type"] is None
+    assert tdd["child_type"] == "low-level-tdd"
 
 
 async def test_second_start_is_400(

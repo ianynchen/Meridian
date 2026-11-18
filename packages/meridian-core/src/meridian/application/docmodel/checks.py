@@ -561,18 +561,8 @@ class _Checker:
                 assert target_section.item is not None
                 assert target_section.item.id_pattern is not None
                 patterns.append(id_regex(target_section.item.id_pattern, None))
-            for value in values:
-                if value == own_id:
-                    self.findings.append(
-                        _finding(
-                            "ref-self",
-                            section.id,
-                            label,
-                            field.name,
-                            "an item does not reference itself",
-                        )
-                    )
-                elif not any(p.fullmatch(value) for p in patterns):
+            for value in values:  # a dotted ref points into another document: no ref-self
+                if not any(p.fullmatch(value) for p in patterns):
                     self.findings.append(
                         _finding(
                             "ref-malformed",
