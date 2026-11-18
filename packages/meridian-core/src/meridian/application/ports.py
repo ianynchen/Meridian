@@ -1,6 +1,6 @@
 """Ports the application layer depends on; adapters implement them."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -138,7 +138,9 @@ class DocumentRow:
 class NewRevision:
     """A save. `base_seq` is the latest seq the saver saw (None: the first revision).
     `review_request_id` is the id of the review request every save opens for the revision
-    it makes (spec §6), written in the save's transaction."""
+    it makes (spec §6), written in the save's transaction. `item_hashes` maps each item id
+    to its hash and `cites` lists the parent items the content names (`document_state` reads
+    both for a low-level TDD)."""
 
     id: UUID
     document_id: UUID
@@ -148,6 +150,8 @@ class NewRevision:
     declaration_version: int
     saved_by: str
     review_request_id: UUID
+    item_hashes: Mapping[str, str]
+    cites: Sequence[str]
 
 
 @dataclass(frozen=True)

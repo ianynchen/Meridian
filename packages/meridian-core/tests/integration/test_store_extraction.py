@@ -63,6 +63,8 @@ def extraction(prd_id: UUID):
         declaration_version=6,
         saved_by="human:op",
         review_request_id=uuid4(),
+        item_hashes={},
+        cites=[],
     )
     suggestions = [NewSuggestion(uuid4(), 0, "Per the PRD.", [], {})]
     thread = NewThread(

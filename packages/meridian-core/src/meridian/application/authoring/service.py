@@ -16,7 +16,12 @@ from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
 from meridian.application.authoring.render import quotable_texts, render_markdown
-from meridian.application.docmodel import check_against_parent, check_document, load_declaration
+from meridian.application.docmodel import (
+    check_against_parent,
+    check_document,
+    cite_ids,
+    load_declaration,
+)
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
 from meridian.application.identity import agent, engine
 from meridian.application.ports import (
@@ -71,6 +76,7 @@ from meridian.domain.authoring import (
     content_hash,
     diff,
     is_out_of_date,
+    item_hashes,
     mint_block_id,
     normalize_markdown,
     read_hashes,
@@ -494,16 +500,7 @@ class AuthoringService:
             doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved
         )
         return await self._store.save_revision(
-            NewRevision(
-                id=revision_id,
-                document_id=doc.id,
-                base_seq=base_seq,
-                content=final.model_dump(mode="json"),
-                content_hash=content_hash(final, rules),
-                declaration_version=self._declaration.version,
-                saved_by=actor.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(revision_id, doc.id, doc.doc_type, base_seq, final, actor),
             live.id if live is not None else None,
             closes,
             reanchors,
@@ -572,16 +569,7 @@ class AuthoringService:
         )
         return await self._store.accept_suggestion(
             suggestion_id,
-            NewRevision(
-                id=revision_id,
-                document_id=doc.id,
-                base_seq=latest.seq,
-                content=final.model_dump(mode="json"),
-                content_hash=content_hash(final, rules),
-                declaration_version=self._declaration.version,
-                saved_by=actor.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(revision_id, doc.id, doc.doc_type, latest.seq, final, actor),
             closes,
             reanchors,
         )
@@ -767,16 +755,7 @@ class AuthoringService:
                 created_by=operator.as_str(),
                 parent_id=prd_id,
             ),
-            NewRevision(
-                id=revision_id,
-                document_id=frd_id,
-                base_seq=None,
-                content=content.model_dump(mode="json"),
-                content_hash=content_hash(content, self._declaration.normalization),
-                declaration_version=self._declaration.version,
-                saved_by=operator.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(revision_id, frd_id, child.id, None, content, operator),
             [row for row, _ in checked],
             threads,
             run_id=run_id,
@@ -868,16 +847,7 @@ class AuthoringService:
                 parent_id=parent_id,
                 component=item,
             ),
-            NewRevision(
-                id=uuid4(),
-                document_id=child_id,
-                base_seq=None,
-                content=content.model_dump(mode="json"),
-                content_hash=content_hash(content, self._declaration.normalization),
-                declaration_version=self._declaration.version,
-                saved_by=operator.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(uuid4(), child_id, child.id, None, content, operator),
         )
 
     async def extract_base(self, prd_id: UUID) -> RevisionRow:
@@ -979,16 +949,7 @@ class AuthoringService:
         if findings:
             raise ChecksFailed(findings)
         return await self._store.save_revision(
-            NewRevision(
-                id=uuid4(),
-                document_id=doc.id,
-                base_seq=base_seq,
-                content=final.model_dump(mode="json"),
-                content_hash=content_hash(final, self._declaration.normalization),
-                declaration_version=self._declaration.version,
-                saved_by=actor.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(uuid4(), doc.id, doc.doc_type, base_seq, final, actor),
             None,
             (),
         )
@@ -1155,6 +1116,31 @@ class AuthoringService:
         """Every finding of `content`: its own checks, then those against `ancestors`."""
         return check_document(self._declaration, content) + check_against_parent(
             self._declaration, content, ancestors
+        )
+
+    def _new_revision(
+        self,
+        revision_id: UUID,
+        document_id: UUID,
+        doc_type: str,
+        base_seq: int | None,
+        content: StoredContent,
+        saved_by: Actor,
+    ) -> NewRevision:
+        """Every revision the service stores: `content` under this service's declaration,
+        with its content hash, its item hashes and its cites."""
+        rules = self._declaration.normalization
+        return NewRevision(
+            id=revision_id,
+            document_id=document_id,
+            base_seq=base_seq,
+            content=content.model_dump(mode="json"),
+            content_hash=content_hash(content, rules),
+            declaration_version=self._declaration.version,
+            saved_by=saved_by.as_str(),
+            review_request_id=uuid4(),
+            item_hashes=item_hashes(content, rules),
+            cites=cite_ids(self._declaration, self._declaration.document_type(doc_type), content),
         )
 
     async def _parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
@@ -1428,11 +1414,22 @@ class AuthoringService:
                 " them and ratify again"
             ) from exc
         for child in children:
+            if child.doc_type == "low-level-tdd" and not await self._went_draft(child):
+                continue
             # shortcut: the child's items and request commit after the ratification, so a
             # crash, or a run started on the child, between the two leaves the parent
             # ratified with the child unchecked; one transaction when the store gains it.
             await self._check_child(child)
         return row
+
+    async def _went_draft(self, child: DocumentRow) -> bool:
+        """The child's latest ratification covers its latest revision, and it is draft now
+        (read after the parent's new ratification): an item it cites changed."""
+        ratified = await self._store.ratifications(child.id)
+        latest = await self._store.latest_revision(child.id)
+        if not ratified or latest is None or ratified[-1].revision_id != latest.id:
+            return False
+        return (await self._document(child.id)).state == "draft"
 
     async def _check_child(self, child: DocumentRow) -> None:
         """At a parent ratification (journey §7): the child's latest revision checked at

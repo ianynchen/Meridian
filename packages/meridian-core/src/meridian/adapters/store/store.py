@@ -436,7 +436,8 @@ class MeridianStore:
         cur = await conn.execute(
             self._q(
                 "INSERT INTO {s}.revision (id, document_id, seq, content, content_hash,"
-                " declaration_version, saved_by) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " declaration_version, saved_by, item_hashes, cites)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 f" RETURNING {_REVISION}"
             ),
             (
@@ -447,6 +448,8 @@ class MeridianStore:
                 revision.content_hash,
                 revision.declaration_version,
                 revision.saved_by,
+                Jsonb(dict(revision.item_hashes)),
+                Jsonb(list(revision.cites)),
             ),
         )
         row = RevisionRow(**await _one(cur))

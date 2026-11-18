@@ -11,6 +11,7 @@ from meridian.application.docmodel.checks import (
     check_against_parent,
     check_document,
     choice_section,
+    cite_ids,
     describe_checks,
     settle_section,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "check_against_parent",
     "check_document",
     "choice_section",
+    "cite_ids",
     "describe_checks",
     "empty_content",
     "format_instructions",
