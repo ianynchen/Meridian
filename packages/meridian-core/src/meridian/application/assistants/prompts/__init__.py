@@ -151,6 +151,11 @@ def design_details_note() -> str:
     return _text("design-details.md")
 
 
+def low_level_design_note() -> str:
+    """The note of a low-level-design run: the rules of the low-level-design verb."""
+    return _text("low-level-design.md")
+
+
 def sources_part(sources: str, skipped: str, *, review: bool, current_architecture: bool) -> str:
     """The part a run on a design-stream document adds to its first prompt: the read tools
     at each source's commit (`sources`, one `name@commit` per line; "": `no-sources.md`),

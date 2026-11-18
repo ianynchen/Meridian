@@ -36,6 +36,7 @@ from meridian.application.assistants.prompts import (
     design_note,
     details_note,
     extract_prompt,
+    low_level_design_note,
     options_note,
     prd_draft_prompt,
     repair_prompt,
@@ -135,6 +136,14 @@ _VERB_SECTIONS = {
         "architecture-delta",
     ),
 }
+#: The check of a low-level-design run: its output holds exactly one suggestion.
+_ONE_SUGGESTION = DocFinding(
+    code="low-level-design-one",
+    section=None,
+    item=None,
+    field=None,
+    message="A low-level-design run makes exactly one suggestion",
+)
 #: The section a design-details run's finding is on.
 _DELTA_SECTION = "architecture-delta"
 #: The section whose item a design run needs none of, and a design-details run needs one of.
@@ -233,6 +242,13 @@ def can_design_details(
     """Whether the content `structured` allows a design-details run: a Design Summary item
     and no `pending` decision. The revision and the run lock are the caller's."""
     return _details_refusal(doc_type, structured) is None
+
+
+def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> bool:
+    """Whether a `doc_type` document allows a low-level-design run: the type designs one
+    item of its parent (`AuthoringService.item_section`). The revision and the run lock are
+    the caller's."""
+    return service.item_section(doc_type) is not None
 
 
 def _header_finding(section: str, note: str) -> ReviewItem:
@@ -503,6 +519,20 @@ class DraftRunner:
             document_id, _details_refusal, design_details_note(), "design-details"
         )
 
+    async def start_low_level_design(self, document_id: UUID) -> RunRow:
+        """Start a revise run of verb `low-level-design` (low-level TDD §3). Raises
+        `ValueError` when the document's type does not design one item of its parent, else
+        as `start_revise`."""
+
+        def refusal(doc_type: DocumentType, _: object) -> str | None:
+            if can_low_level_design(self._service, doc_type):
+                return None
+            return "Only a document that designs one item of its parent can draft this design"
+
+        return await self._start_verb(
+            document_id, refusal, low_level_design_note(), "low-level-design"
+        )
+
     async def _start_verb(
         self,
         document_id: UUID,
@@ -678,7 +708,7 @@ class DraftRunner:
         runner adds its finding to the review items. An options, design or design-details run may
         change only the sections of its verb and the gate sections; the runner adds its
         finding to an options run without Current Architecture entries and to every
-        design-details run."""
+        design-details run. A low-level-design run's output holds exactly one suggestion."""
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -714,6 +744,8 @@ class DraftRunner:
             session: AgentSession,
         ) -> object:
             suggestions, items = _suggestions(output)
+            if run.verb == "low-level-design" and len(suggestions) != 1:
+                raise ChecksFailed([_ONE_SUGGESTION])
             if run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
             if run.verb == "options":

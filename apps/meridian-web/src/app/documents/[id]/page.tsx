@@ -572,6 +572,22 @@ export default function DocumentPage() {
           Draft the design
         </button>
       )}
+      {detail.can_low_level_design && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/low-level-design", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Draft the design
+        </button>
+      )}
       {detail.can_design_details && (
         <button
           type="button"

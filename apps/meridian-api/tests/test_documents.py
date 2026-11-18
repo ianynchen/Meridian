@@ -203,6 +203,7 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/options",
         "/documents/{document_id}/design",
         "/documents/{document_id}/design-details",
+        "/documents/{document_id}/low-level-design",
         "/documents/{document_id}/decisions",
         "/decisions/{decision_id}/promote",
         "/decisions/{decision_id}/decline",

@@ -157,6 +157,7 @@ class DocumentDetail(BaseModel):
     can_options: bool  # a choice section with no chosen item, a revision, no run working
     can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
+    can_low_level_design: bool  # designs one item of its parent, a revision, idle
     can_record_decisions: bool  # ratified, something not yet in Binnacle, idle
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent

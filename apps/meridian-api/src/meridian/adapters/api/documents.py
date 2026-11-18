@@ -56,6 +56,7 @@ from meridian.application.assistants.runner import (
     DraftRunner,
     can_design,
     can_design_details,
+    can_low_level_design,
 )
 from meridian.application.authoring import (
     AuthoringService,
@@ -488,6 +489,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             can_design_details=rev is not None
             and idle
             and can_design_details(doc_type, structured),
+            can_low_level_design=rev is not None
+            and idle
+            and can_low_level_design(service, doc_type),
             can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
             coverage=[
                 CoverageOut(
@@ -618,6 +622,15 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def design_details(document_id: UUID) -> Started:
         return Started(run=_run_out(await deps.runner.start_design_details(document_id)))
+
+    @router.post(
+        "/documents/{document_id}/low-level-design",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a run that drafts the design of one item of the parent",
+    )
+    async def low_level_design(document_id: UUID) -> Started:
+        return Started(run=_run_out(await deps.runner.start_low_level_design(document_id)))
 
     def _sweep() -> DecisionSweep:
         if deps.sweep is None:
