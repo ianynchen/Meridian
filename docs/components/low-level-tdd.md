@@ -389,3 +389,47 @@ Recorded, not designed for:
   does not change 0011, so it needs its own backfill of the hashes.
 - **The service messages say "LOW-LEVEL-TDD"**, not "low-level TDD". Example: "The
   LOW-LEVEL-TDD has a run working".
+
+## Built in slice 2
+
+What was built:
+
+- **The verb `low-level-design`** (migration 0012) and `DraftRunner.start_low_level_design`.
+  It is a revise run with the fixed note `prompts/low-level-design.md`. The note says that
+  one suggestion replaces the general rule "each suggestion is one item" (the owner's
+  review ruling; the check stays).
+- **`can_low_level_design`** and the API route `POST /documents/{id}/low-level-design`.
+  Another type gives 400 "Only a document that designs one item of its parent can draft
+  this design". The page shows **Draft the design**; the run status is "drafting the
+  design".
+- **The one-suggestion check** `low-level-design-one`: "A low-level-design run makes
+  exactly one suggestion". The agent gets a repair turn.
+- **Decision 6.** Every run on a `design`-stream document reads the sources. For a type
+  without `current-architecture`, the prompt has no Current Architecture text, and the
+  tool-limit finding lands on the gate section (`open-questions`). In a low-level prompt,
+  the PRD is "the parent's grandparent".
+- **The live test** `test_low_level_design_live.py` (Part A, A10 of LIVE-TESTING).
+
+The rulings made while planning:
+
+- **"Offered" uses the per-item rule of slice 1**, not a type name and not "no choice
+  section". Cost if wrong: small.
+- **The Current Architecture text is split, not rewritten.** The `tdd` prompts stay
+  byte-identical. Cost if wrong: none.
+- **The tool-limit finding for other types goes on the gate section.** Every design type
+  has one. Cost if wrong: small.
+- **"Exactly one suggestion" is a check for this verb only.** The other design verbs say it
+  in their notes. Cost if wrong: small.
+- **The verb is not added to `_VERB_SECTIONS`.** Its scope is every agent section, which
+  the schema already gives. Cost if wrong: none.
+- **The live test uses haiku by default** (`MERIDIAN_LIVE_MODEL`) and the 900 s cap of A6
+  and A8. Cost if wrong: the cost of one run.
+
+Recorded, not designed for:
+
+- **The high-level `design.md` note has the same tension** with `revise-system.md`
+  ("each suggestion is one item"). It is not changed.
+- **Low-level review and decisions runs now get the read tools and the 600 s cap**
+  (decision 6).
+- **The one-suggestion check raises before the other checks.** A split answer that also
+  has another error needs two repair turns.

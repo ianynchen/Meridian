@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **Low-level TDD slice 2: Draft the design** (on `feat/lltdd-slice-2`). Migration 0012
+  (the verb `low-level-design`); **Draft the design** on a low-level TDD: one agent run
+  makes one suggestion that fills every section except the Parent TDD link (a repair turn
+  when it gives two or none); every run on a document of the `design` stream (TDD and
+  low-level TDD) reads the sources; the tool-limit finding of a low-level TDD lands on
+  Open Questions; the PRD is "the parent's grandparent" in a low-level prompt;
+  `POST /documents/{id}/low-level-design` and the flag `can_low_level_design`. Live test:
+  `test_low_level_design_live.py`. Restart `meridian serve` after pulling.
 - **Low-level TDD slice 1: the type, Start per component, the state and the unclaimed
   list** (on `feat/lltdd-slice-1`). Declaration v10 (the type `low-level-tdd` and the
   `Field` key `claims`); migration 0011 (the `component` column and

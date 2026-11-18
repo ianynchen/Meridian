@@ -1,0 +1,74 @@
+"""A real low-level design run designs one component of a ratified TDD: a Design Summary,
+the internal structure, and the cites of the contract and the delta entry of the TDD
+(low-level TDD slice 2). It reads a fixture repository through Git."""
+
+import asyncio
+from pathlib import Path
+
+from test_describe_live import accept_all, make_repo, ratified_frd, reviewed
+from test_design_live import OPTION, REQS, add
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.tradewind_engine import TradewindEngine
+from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+from meridian.domain.authoring import StoredContent
+
+LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 900  # the run's own cap is 600 s
+
+
+async def test_a_low_level_design_run_designs_its_component(
+    live_store: MeridianStore, engine: TradewindEngine, tmp_path: Path
+) -> None:
+    async with asyncio.timeout(LOW_LEVEL_DESIGN_TIME_CAP_SECONDS):
+        repo, _, _ = make_repo(tmp_path)
+        declaration = load_declaration()
+        service = AuthoringService(live_store, declaration)
+        runner = DraftRunner(service, declaration, engine, sources={"shop": repo})
+        tdd = await service.start_child(await ratified_frd(service, live_store), operator())
+        await add(service, live_store, tdd.id, "solution-options",
+                  {"label": "A", "name": "Small service", **OPTION, "state": "chosen"})  # fmt: skip
+        await add(service, live_store, tdd.id, "solution-options",
+                  {"label": "B", "name": "Big service", **OPTION, "state": "rejected",
+                   "why_rejected": "Slower."})  # fmt: skip
+        await add(service, live_store, tdd.id, "design-summary",
+                  {"summary": "One small service.", "realizes": REQS})  # fmt: skip
+        await add(service, live_store, tdd.id, "components",
+                  {"label": "C1", "name": "Api", "op": "change", "existing": "#db-py",
+                   "responsibility": "Serves orders from the database module."})  # fmt: skip
+        await add(service, live_store, tdd.id, "contracts",
+                  {"label": "K1", "name": "Orders API", "kind": "api", "parties": "Api, Web",
+                   "description": "Reads orders."})  # fmt: skip
+        await add(service, live_store, tdd.id, "design-decisions",
+                  {"label": "D1", "question": "Which store?", "state": "decided",
+                   "alternatives": "SQLite or Postgres.", "choice": "Postgres",
+                   "rationale": "The shop already runs it."})  # fmt: skip
+        await add(service, live_store, tdd.id, "architecture-delta",
+                  {"label": "X1", "op": "change", "kind": "component", "subject": "Api",
+                   "driven_by": REQS[:1], "verification": "review-only",
+                   "contract": "CON-ACME-01"})  # fmt: skip
+        await reviewed(service, tdd.id)
+        latest = await live_store.latest_revision(tdd.id)
+        assert latest is not None
+        await service.ratify(tdd.id, revision_seq=latest.seq, actor=operator())
+        low = await service.start_child(tdd.id, operator(), "COMP-ACME-01")
+
+        run = await runner.start_low_level_design(low.id)
+        await runner.wait_idle()
+
+        done = await service.get_run(run.id)
+        assert done.state == "succeeded", done.reason
+        await accept_all(service, low.id)
+        final = await live_store.latest_revision(low.id)
+        assert final is not None
+        structured = StoredContent.model_validate(final.content).structured
+        assert structured["design-summary"]
+        assert structured["internal-structure"]
+        assert any(c["contract"] == "CON-ACME-01" for c in structured["contract-details"])
+        assert any(
+            e.get("parent_entry") == "DELTA-ACME-001" for e in structured["architecture-delta"]
+        )
+        [link] = structured["parent-tdd-link"]
+        assert link["component"] == "COMP-ACME-01"
