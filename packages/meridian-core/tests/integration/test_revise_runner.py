@@ -133,7 +133,9 @@ async def test_a_good_revise_stores_the_suggestions_and_the_item(service: Author
     assert "suggestions" in schema["properties"]
     (prompt,) = session.prompts
     assert NOTE in prompt
-    assert "block ids.\n\nThis document has no parent.\n\n# The items on the document" in prompt
+    assert (
+        "its own heading.\n\nThis document has no parent.\n\n# The items on the document" in prompt
+    )
     assert f"<!-- mdid:{block} -->" in prompt
     items_json = prompt.split("Do not raise again an item that is already settled.\n\n")[1]
     (item,) = json.loads(items_json.split("\n\n# ")[0])

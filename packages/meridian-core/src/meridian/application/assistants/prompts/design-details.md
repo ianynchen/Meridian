@@ -11,8 +11,9 @@ sections and, for the facts that you do not have, the Open Questions section.
   feature NFR of the FRD. Tell how the design meets it.
 - Write the Rollout & Migration and the Risks sections.
 - Add each change to the system as an Architecture Delta entry. Each entry has
-  `driven_by`: the ids of the REQs and the NFRs that cause it. For each contract, fill
-  `contract` in the entry that has the contract as its subject.
+  `driven_by`: the ids of the REQs and the NFRs that cause it. Each contract is the
+  subject of one delta entry. Put the contract's label in that entry's `contract`
+  field.
 - Give each delta entry `verification: review-only` and `downgrade_reason: no coverage
   map: Sextant is absent`.
 - Do not change the Solution Options, the Design Summary, the New & Changed Components
