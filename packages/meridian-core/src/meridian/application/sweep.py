@@ -1,0 +1,226 @@
+"""The decision sweep: which items of a ratified document are decisions, and Binnacle.
+
+What counts as a decision is read from the declaration: the `choice` section's chosen item
+(with its rejected siblings as alternatives) and each settled item of a `settle` section.
+`DecisionSweep` is the only code that talks to Binnacle for this (DEC-0004): every step is
+idempotent, and no transaction spans Meridian and Binnacle.
+"""
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Final
+from uuid import UUID, uuid5
+
+from binnacle_core import Actor, Binnacle, Decision, NewDecision, OptionConsidered, Ref
+
+from meridian.application.docmodel import choice_section, settle_section
+from meridian.application.identity import agent
+from meridian.application.ingestion import DEFAULT_DOMAIN
+from meridian.domain.docmodel import DocumentType
+
+#: Fixed forever: changing it changes every decision id and orphans the stored records.
+SWEEP_NAMESPACE: Final = UUID("6f1d3c52-8b8e-4f4e-9a57-2f4d1c0b7a10")
+SOURCE: Final = "meridian"
+RUN_KIND: Final = "meridian-run"
+DOCUMENT_KIND: Final = "meridian-document"
+BLOCK_KIND: Final = "meridian-block"
+_META_KEYS: Final = frozenset({"id", "block_id", "authored_by"})
+_PAGE: Final = 50
+
+
+class NoOpenRequest(Exception):
+    """The decision has no open `promote` queue item."""
+
+
+@dataclass(frozen=True)
+class SweepItem:
+    """One item to record. `alternatives` are `(item id, why_rejected)` of the rejected
+    siblings of a chosen option; `()` for a settled item."""
+
+    item_id: str
+    block_id: str
+    fields: Mapping[str, object]
+    alternatives: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class Draft:
+    """The agent's prose for one item."""
+
+    item: str
+    context: str
+    decision: str
+    reasoning: str
+    options_considered: tuple[tuple[str, str], ...]
+    consequences: str
+
+
+@dataclass(frozen=True)
+class SweptDecision:
+    """One recorded decision as the document's list shows it.
+    `status` is `waiting`, `promoted` or `declined`."""
+
+    decision_id: UUID
+    item: str
+    outcome: str
+    scenario: str
+    status: str
+
+
+def is_deciding(doc_type: DocumentType) -> bool:
+    return choice_section(doc_type) is not None or settle_section(doc_type) is not None
+
+
+def _item(raw: Mapping[str, object], alternatives: tuple[tuple[str, str], ...]) -> SweepItem:
+    return SweepItem(
+        item_id=str(raw["id"]),
+        block_id=str(raw["block_id"]),
+        fields={k: v for k, v in raw.items() if k not in _META_KEYS},
+        alternatives=alternatives,
+    )
+
+
+def sweep_items(doc_type: DocumentType, structured: Mapping[str, object]) -> list[SweepItem]:
+    """The chosen item first, then the settled items in document order."""
+    found: list[SweepItem] = []
+    choice = choice_section(doc_type)
+    if choice is not None and choice.choice is not None:
+        rule = choice.choice
+        items: Sequence[Mapping[str, object]] = structured.get(choice.id) or ()  # type: ignore[assignment]
+        chosen = next((i for i in items if i.get(rule.field) == rule.chosen), None)
+        if chosen is not None:
+            rejected = tuple(
+                (str(i["id"]), str(i.get(rule.reason, "")))
+                for i in items
+                if i.get(rule.field) == rule.rejected
+            )
+            found.append(_item(chosen, rejected))
+    settle = settle_section(doc_type)
+    if settle is not None and settle.settle is not None:
+        rule_s = settle.settle
+        items = structured.get(settle.id) or ()  # type: ignore[assignment]
+        found.extend(_item(i, ()) for i in items if i.get(rule_s.field) == rule_s.settled)
+    return found
+
+
+def decision_id(document_id: UUID, item: SweepItem) -> UUID:
+    """Stable for the same item content; a changed item gets a new id."""
+    digest = hashlib.sha256(
+        json.dumps(dict(item.fields), sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
+    return uuid5(SWEEP_NAMESPACE, f"{document_id}:{item.item_id}:{digest}")
+
+
+class DecisionSweep:
+    """Records a ratified document's decisions in Binnacle, and lists and settles them."""
+
+    def __init__(self, binnacle: Binnacle) -> None:
+        self._binnacle = binnacle
+
+    async def pending(self, document_id: UUID, items: Sequence[SweepItem]) -> list[SweepItem]:
+        """The items whose decision id is not yet in Binnacle."""
+        ids = [decision_id(document_id, i) for i in items]
+        have = {d.decision_id for d in await self._binnacle.get_many(ids)}
+        return [i for i, did in zip(items, ids, strict=True) if did not in have]
+
+    async def record(
+        self,
+        *,
+        document_id: UUID,
+        title: str,
+        run_id: UUID,
+        items: Sequence[SweepItem],
+        drafts: Sequence[Draft],
+    ) -> None:
+        """Record and recommend each draft whose item is not yet in Binnacle."""
+        by_item = {i.item_id: i for i in items}
+        for item in await self.pending(document_id, [by_item[d.item] for d in drafts]):
+            draft = next(d for d in drafts if d.item == item.item_id)
+            did = decision_id(document_id, item)
+            await self._binnacle.record(
+                NewDecision(
+                    decision_id=did,
+                    domain=DEFAULT_DOMAIN,
+                    source=SOURCE,
+                    scenario=draft.context,
+                    outcome=draft.decision,
+                    reasoning=draft.reasoning,
+                    consequences=draft.consequences,
+                    options_considered=[
+                        OptionConsidered(option=o, why_rejected=w)
+                        for o, w in draft.options_considered
+                    ],
+                    metadata={"item": item.item_id, "document": title},
+                    refs=[
+                        Ref(role="evidence", kind=RUN_KIND, identifier=str(run_id)),
+                        Ref(role="evidence", kind=DOCUMENT_KIND, identifier=str(document_id)),
+                        Ref(
+                            role="evidence",
+                            kind=BLOCK_KIND,
+                            identifier=f"{document_id}#{item.block_id}",
+                            note=item.item_id,
+                        ),
+                    ],
+                ),
+                agent(),
+            )
+            # None: an identical request is already open. Not an error.
+            await self._binnacle.recommend(did, agent(), reason=f"Ratified in {title}")
+
+    async def listing(self, document_id: UUID) -> list[SweptDecision]:
+        """The document's recorded decisions, newest first."""
+        shown = {"current": "waiting", "promoted": "promoted", "not_promoted": "declined"}
+        out: list[SweptDecision] = []
+        cursor: str | None = None
+        while True:
+            page = await self._binnacle.relevant(
+                evidence=(DOCUMENT_KIND, str(document_id)),
+                tier="short_term",
+                status=tuple(shown),
+                projection="full",
+                limit=_PAGE,
+                after=cursor,
+            )
+            out.extend(
+                SweptDecision(
+                    decision_id=d.decision_id,
+                    item=str(d.metadata.get("item", "")),
+                    outcome=d.outcome,
+                    scenario=d.scenario,
+                    status=shown[d.status],
+                )
+                for d in page.items
+            )
+            cursor = page.next_cursor
+            if cursor is None:
+                return out
+
+    async def _open_request(self, decision_id: UUID) -> int:
+        cursor: str | None = None
+        while True:
+            page = await self._binnacle.queue(kinds=["promote"], limit=_PAGE, after=cursor)
+            for view in page.items:
+                if view.item.decision_id == decision_id:
+                    return view.item.item_id
+            cursor = page.next_cursor
+            if cursor is None:
+                raise NoOpenRequest(str(decision_id))
+
+    async def promote(self, decision_id: UUID, actor: Actor) -> None:
+        """Binnacle refuses a non-human `actor` (`AuthorityViolation`)."""
+        await self._binnacle.promote(await self._open_request(decision_id), actor)
+
+    async def decline(self, decision_id: UUID, actor: Actor, reason: str) -> None:
+        await self._binnacle.decline(await self._open_request(decision_id), actor, reason=reason)
+
+    async def context(self) -> tuple[list[Decision], list[Decision]]:
+        """The promoted and the provisional decisions of the domain, newest 50 each."""
+        promoted = await self._binnacle.relevant(
+            domains=[DEFAULT_DOMAIN], tier="long_term", projection="full", limit=_PAGE
+        )
+        provisional = await self._binnacle.relevant(
+            domains=[DEFAULT_DOMAIN], tier="short_term", projection="full", limit=_PAGE
+        )
+        return promoted.items, provisional.items

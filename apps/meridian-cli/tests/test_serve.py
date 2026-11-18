@@ -5,6 +5,7 @@ import os
 import signal
 from contextlib import AsyncExitStack
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -14,6 +15,7 @@ from meridian.adapters.cli.serve import _serve, prepare
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import load_declaration
+from meridian.application.sweep import Draft, SweepItem
 
 
 def test_serve_arguments() -> None:
@@ -22,7 +24,7 @@ def test_serve_arguments() -> None:
 
 
 async def test_prepare_migrates_and_fails_running_runs(
-    test_dsn: str, scratch_schema: str, tmp_path: Path
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
 ) -> None:
     config = MeridianConfig(
         dsn=test_dsn,
@@ -31,9 +33,21 @@ async def test_prepare_migrates_and_fails_running_runs(
         models={"standard": "claude-sonnet-5-5"},
     )
     async with AsyncExitStack() as stack:
-        deps = await prepare(config, stack, schema_name=scratch_schema)
+        deps = await prepare(
+            config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
+        )
         assert deps.operator.id == "tester"
         assert deps.portal_origin == "http://localhost:3000"
+        # Binnacle serves on the store's pool: one record and its listing prove it
+        assert deps.sweep is not None
+        doc_id, item = uuid4(), SweepItem("OPT-1", "b1", {"name": "x"}, ())
+        draft = Draft("OPT-1", "ctx", "out", "why", (), "cons")
+        await deps.sweep.record(
+            document_id=doc_id, title="T", run_id=uuid4(), items=[item], drafts=[draft]
+        )
+        assert [(d.item, d.status) for d in await deps.sweep.listing(doc_id)] == [
+            ("OPT-1", "waiting")
+        ]
         # a seeded running run, then a second preparation (a restart)
         store = MeridianStore(test_dsn, scratch_schema)
         service = AuthoringService(store, load_declaration())
@@ -48,9 +62,15 @@ async def test_prepare_migrates_and_fails_running_runs(
         run = await service.start_run(doc.id, "draft", None)
         await store.aclose()
     async with AsyncExitStack() as stack:
-        deps = await prepare(config, stack, schema_name=scratch_schema)
+        deps = await prepare(
+            config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
+        )
         row = await deps.service.get_run(run.id)
         assert (row.state, row.reason) == ("failed", "Meridian restarted")
+        # the second prepare on the same schemas found the domain and the record
+        assert deps.sweep is not None
+        assert [d.item for d in await deps.sweep.listing(doc_id)] == ["OPT-1"]
+        assert "architecture" in {d.name for d in await deps.sweep._binnacle.domains()}
 
 
 class StubServer:
@@ -71,6 +91,7 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     sig: signal.Signals,
     test_dsn: str,
     scratch_schema: str,
+    binnacle_schema: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -98,7 +119,14 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
         models={"standard": "claude-sonnet-5-5"},
     )
     task = asyncio.create_task(
-        _serve(config, "127.0.0.1", 0, schema_name=scratch_schema, server=StubServer(started))
+        _serve(
+            config,
+            "127.0.0.1",
+            0,
+            schema_name=scratch_schema,
+            binnacle_schema=binnacle_schema,
+            server=StubServer(started),
+        )
     )
     await asyncio.wait_for(started.wait(), 20)
     os.kill(os.getpid(), sig)

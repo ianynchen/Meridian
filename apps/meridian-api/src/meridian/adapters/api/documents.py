@@ -69,6 +69,7 @@ from meridian.application.ports import (
     StaleBase,
     SuggestionOutOfDate,
 )
+from meridian.application.sweep import DecisionSweep
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
@@ -82,6 +83,7 @@ class AppDeps:
     declaration: Declaration
     operator: Actor
     portal_origin: str
+    sweep: DecisionSweep | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}

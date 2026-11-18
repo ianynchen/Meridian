@@ -121,6 +121,11 @@ class MeridianStore:
         )
         self._schema = sql.Identifier(schema_name)
 
+    @property
+    def pool(self) -> AsyncConnectionPool[Conn]:
+        """The connection pool, for a module that shares it (Binnacle, DEC-0004)."""
+        return self._pool
+
     def _q(self, template: str) -> sql.Composed:
         """`template` with `{s}` bound to the schema identifier (no other braces allowed)."""
         return sql.SQL(template).format(s=self._schema)

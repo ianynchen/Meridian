@@ -1,0 +1,94 @@
+"""The sweep against a real Binnacle on a scratch schema."""
+
+from uuid import uuid4
+
+import pytest
+from binnacle_core import AuthorityViolation, Binnacle
+
+from meridian.application.identity import agent, operator
+from meridian.application.sweep import (
+    DecisionSweep,
+    Draft,
+    NoOpenRequest,
+    SweepItem,
+    decision_id,
+)
+
+DOC = uuid4()
+RUN = uuid4()
+
+
+@pytest.fixture
+async def sweep(store: Binnacle) -> DecisionSweep:
+    await store.migrate()
+    await store.add_domain("architecture", "Design decisions", operator())
+    return DecisionSweep(store)
+
+
+def _item(name: str) -> SweepItem:
+    return SweepItem(name, f"blk-{name}", {"name": name}, ())
+
+
+ITEMS = [_item("OPT-1"), _item("DD-1")]
+DRAFTS = [
+    Draft(i.item_id, f"ctx {i.item_id}", f"out {i.item_id}", "why", (("alt", "slow"),), "cons")
+    for i in ITEMS
+]
+
+
+async def _record(sweep: DecisionSweep) -> None:
+    await sweep.record(document_id=DOC, title="T", run_id=RUN, items=ITEMS, drafts=DRAFTS)
+
+
+async def test_record_lists_waiting_with_refs(sweep: DecisionSweep, store: Binnacle) -> None:
+    await _record(sweep)
+    listed = await sweep.listing(DOC)
+    assert sorted((d.item, d.status) for d in listed) == [("DD-1", "waiting"), ("OPT-1", "waiting")]
+    rec = (await store.get_many([decision_id(DOC, ITEMS[0])]))[0]
+    assert rec.source == "meridian"
+    assert rec.metadata == {"item": "OPT-1", "document": "T"}
+    assert [(r.role, r.kind, r.identifier, r.note) for r in rec.refs] == [
+        ("evidence", "meridian-run", str(RUN), None),
+        ("evidence", "meridian-document", str(DOC), None),
+        ("evidence", "meridian-block", f"{DOC}#blk-OPT-1", "OPT-1"),
+    ]
+    assert len((await store.queue(kinds=["promote"])).items) == 2
+
+
+async def test_record_is_idempotent(sweep: DecisionSweep, store: Binnacle) -> None:
+    await _record(sweep)
+    await _record(sweep)
+    assert len(await sweep.listing(DOC)) == 2
+    assert len((await store.queue(kinds=["promote"])).items) == 2
+    assert await sweep.pending(DOC, ITEMS) == []
+
+
+async def test_promote_and_decline(sweep: DecisionSweep) -> None:
+    await _record(sweep)
+    await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
+    await sweep.decline(decision_id(DOC, ITEMS[1]), operator(), "Not ours")
+    assert {d.item: d.status for d in await sweep.listing(DOC)} == {
+        "OPT-1": "promoted",
+        "DD-1": "declined",
+    }
+
+
+async def test_agent_cannot_promote(sweep: DecisionSweep) -> None:
+    await _record(sweep)
+    with pytest.raises(AuthorityViolation):
+        await sweep.promote(decision_id(DOC, ITEMS[0]), agent())
+
+
+async def test_promote_twice_has_no_open_request(sweep: DecisionSweep) -> None:
+    await _record(sweep)
+    await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
+    with pytest.raises(NoOpenRequest):
+        await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
+
+
+async def test_context(sweep: DecisionSweep) -> None:
+    await _record(sweep)
+    await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
+    promoted, provisional = await sweep.context()
+    assert [d.metadata["item"] for d in promoted] == ["OPT-1"]
+    assert [d.metadata["item"] for d in provisional] == ["DD-1"]

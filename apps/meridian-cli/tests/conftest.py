@@ -69,3 +69,14 @@ def scratch_schema(test_dsn: str) -> Iterator[str]:
     finally:
         with psycopg.connect(test_dsn, autocommit=True) as conn:
             conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))
+
+
+@pytest.fixture
+def binnacle_schema(test_dsn: str) -> Iterator[str]:
+    """A fresh Binnacle schema name, dropped afterwards."""
+    schema = f"cli_b_{uuid4().hex[:10]}"
+    try:
+        yield schema
+    finally:
+        with psycopg.connect(test_dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))
