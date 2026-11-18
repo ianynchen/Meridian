@@ -149,7 +149,7 @@ async def test_an_unclaimed_goal_refuses_the_extraction(
     assert [(f.code, f.message) for f in err.value.findings] == [
         ("ref-uncovered", f"no features.goals names {G2}")
     ]
-    assert await meridian_store.child_of(prd_id) is None
+    assert await meridian_store.children_of(prd_id) == []
 
 
 async def test_extract_needs_a_ratified_prd_and_no_frd(

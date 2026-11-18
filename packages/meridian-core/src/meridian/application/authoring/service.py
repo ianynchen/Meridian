@@ -92,7 +92,12 @@ from meridian.domain.docmodel.content import DocFinding
 
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream,
 # and its FRD joins it.
-_STREAMS = {"prd": "requirements", "frd": "requirements", "tdd": "design"}
+_STREAMS = {
+    "prd": "requirements",
+    "frd": "requirements",
+    "tdd": "design",
+    "low-level-tdd": "design",
+}
 
 # The gap report every extraction raises on the features section (FR-1.14d).
 _GAP_REPORT = (
@@ -711,11 +716,11 @@ class AuthoringService:
         _require_human(operator, "extract")
         prd = await self._document(prd_id)
         latest = await self.extract_base(prd_id)
-        if await self._store.child_of(prd_id) is not None:
+        if await self._store.children_of(prd_id):
             raise ChildExists(f"document {prd_id} already has an FRD")
         child = next(t for t in self._declaration.document_types if t.parent == prd.doc_type)
         parent = StoredContent.model_validate(latest.content)
-        content = self._first_content(child, prd)
+        content = self._first_content(child, prd, None)
         ancestors = {prd.doc_type: parent}
         checked = self._checked_suggestions(
             child.id, content, content, suggestions, author, ancestors
@@ -779,15 +784,19 @@ class AuthoringService:
             usage=usage,
         )
 
-    def _first_content(self, child: DocumentType, parent: DocumentRow) -> StoredContent:
+    def _first_content(
+        self, child: DocumentType, parent: DocumentRow, item: str | None
+    ) -> StoredContent:
         """A child's skeleton with only its system sections filled: the parent link, whose
-        fields name the parent, authored by Meridian (the only system section so far)."""
+        ref into the parent names `item` and whose other fields name the parent, authored by
+        Meridian (the only system section so far)."""
         meridian = engine().as_str()
         skeleton, _ = build_first_draft(self._declaration, child.id, parent.prefix, {}, meridian)
+        ref = _item_ref(child)
         system = {
             s.id: (
                 {"block_id": mint_block_id(), "authored_by": meridian}
-                | {f.name: str(parent.id) for f in s.item.fields},
+                | {f.name: item if f is ref and item else str(parent.id) for f in s.item.fields},
             )
             for s in child.sections
             if s.populated_by == "system" and s.item is not None
@@ -798,11 +807,25 @@ class AuthoringService:
         """The declared type whose parent is `doc_type`, or None."""
         return next((t for t in self._declaration.document_types if t.parent == doc_type), None)
 
-    async def start_child(self, parent_id: UUID, operator: Actor) -> DocumentRow:
-        """Start the parent's child that is created from it (the FRD's TDD): revision 1,
-        saved by `operator`, holds only the parent link. The parent's latest revision must
-        be ratified. Raises `ValueError` (an agent `operator`; no such child type; the
-        parent not ratified), `ChildExists` and `DocumentNotFound`."""
+    def item_section(self, child: DocumentType) -> Section | None:
+        """The parent section a per-item child type is started from (the target of its
+        system section's ref into the parent: a TDD's components), else None."""
+        ref = _item_ref(child)
+        if ref is None or child.parent is None:
+            return None
+        parent_type, section = ref.targets[0].split(".", 1)
+        return self._declaration.document_type(parent_type).section(section)
+
+    async def start_child(
+        self, parent_id: UUID, operator: Actor, item: str | None = None
+    ) -> DocumentRow:
+        """Start the parent's child that is created from it (the FRD's TDD; a TDD's
+        low-level TDD for component `item`): revision 1, saved by `operator`, holds only
+        the parent link. The parent's latest revision must be ratified. A per-item child
+        type needs `item`, an item of `item_section` in that revision, and takes its title
+        from the item's first field; every other child type takes no item. Raises
+        `ValueError` (an agent `operator`; no such child type; the parent not ratified; a
+        wrong or missing item), `ChildExists` and `DocumentNotFound`."""
         _require_human(operator, "start a child")
         parent = await self._document(parent_id)
         child = self.child_type(parent.doc_type)
@@ -815,9 +838,24 @@ class AuthoringService:
                 f"Start the {child.id.upper()} needs the {parent.doc_type.upper()}'s"
                 " latest revision ratified"
             )
-        if await self._store.child_of(parent_id) is not None:
-            raise ChildExists(f"document {parent_id} already has its {child.id.upper()}")
-        content = self._first_content(child, parent)
+        title = parent.title
+        section = self.item_section(child)
+        if section is None:
+            if item is not None:
+                raise ValueError("Only a child started from an item takes an item")
+            if await self._store.children_of(parent_id):
+                raise ChildExists(f"document {parent_id} already has its {child.id.upper()}")
+        else:
+            where = f"the {parent.doc_type.upper()}'s {section.title}"
+            if item is None:
+                raise ValueError(f"Start the {child.id.upper()} needs an item of {where}")
+            items = StoredContent.model_validate(latest.content).structured.get(section.id, ())
+            found = next((i for i in items if i.get("id") == item), None)
+            if found is None or section.item is None:
+                raise ValueError(f"{item} is not an item of {where}")
+            title = str(found[section.item.fields[0].name])
+            # A second Start of the same item: the store's document_one_per_component refuses.
+        content = self._first_content(child, parent, item)
         child_id = uuid4()
         return await self._store.insert_child(
             NewDocument(
@@ -825,9 +863,10 @@ class AuthoringService:
                 doc_type=child.id,
                 stream=_STREAMS[child.id],
                 prefix=parent.prefix,
-                title=parent.title,
+                title=title,
                 created_by=operator.as_str(),
                 parent_id=parent_id,
+                component=item,
             ),
             NewRevision(
                 id=uuid4(),
@@ -857,9 +896,9 @@ class AuthoringService:
             raise ValueError("Extract needs the PRD's latest revision ratified")
         return latest
 
-    async def child_of(self, document_id: UUID) -> DocumentRow | None:
-        """The document's child (the PRD's FRD), or None."""
-        return await self._store.child_of(document_id)
+    async def children_of(self, document_id: UUID) -> list[DocumentRow]:
+        """The document's children (the PRD's FRD; a TDD's low-level TDDs), oldest first."""
+        return await self._store.children_of(document_id)
 
     async def coverage(self, document_id: UUID) -> list[Coverage]:
         """For each target item of each covered ancestor section (each PRD goal, each REQ),
@@ -1178,18 +1217,20 @@ class AuthoringService:
         if is_deciding(self._declaration.document_type(doc.doc_type)):
             status = replace(status, not_checked=NOT_CHECKED)
         first = (
-            await self._child_running(await self._store.child_of(document_id)),
+            await self._child_running(await self._store.children_of(document_id)),
             await self._parent_changed(doc) if ancestors else None,
         )
         if reasons := tuple(r for r in first if r is not None):
             return replace(status, can_ratify=False, reasons=(*reasons, *status.reasons))
         return status
 
-    async def _child_running(self, child: DocumentRow | None) -> str | None:
-        """The gate reason while a run works on the child (journey §7), else None."""
-        if child is None or all(r.state != "running" for r in await self._store.runs_for(child.id)):
-            return None
-        return f"The {child.doc_type.upper()} has a run working; wait for it to finish"
+    async def _child_running(self, children: Sequence[DocumentRow]) -> str | None:
+        """The gate reason while a run works on a child (journey §7; the first such child),
+        else None."""
+        for child in children:
+            if any(r.state == "running" for r in await self._store.runs_for(child.id)):
+                return f"The {child.doc_type.upper()} has a run working; wait for it to finish"
+        return None
 
     async def parent_status(self, document_id: UUID) -> ParentStatus | None:
         """The parent's latest revision seq and whether its latest ratification covers
@@ -1323,8 +1364,8 @@ class AuthoringService:
         """
         _require_human(actor, "ratify")
         doc = await self._document(document_id)
-        child = await self._store.child_of(document_id)
-        if (running := await self._child_running(child)) is not None:
+        children = await self._store.children_of(document_id)
+        if (running := await self._child_running(children)) is not None:
             raise RatificationRefused(running)
         latest = await self._store.latest_revision(document_id)
         if latest is not None and latest.seq != revision_seq:
@@ -1386,7 +1427,7 @@ class AuthoringService:
                 "the threads changed, or a review was requested, while ratifying; review"
                 " them and ratify again"
             ) from exc
-        if child is not None:
+        for child in children:
             # shortcut: the child's items and request commit after the ratification, so a
             # crash, or a run started on the child, between the two leaves the parent
             # ratified with the child unchecked; one transaction when the store gains it.
@@ -1998,6 +2039,21 @@ def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
         for field in section.item.fields
         if field.type == "ref" and field.covers and all("." in t for t in field.targets)
     ]
+
+
+def _item_ref(child: DocumentType) -> Field | None:
+    """The ref field of the child's system section that names one parent item (the
+    low-level TDD's component), or None: the child type is then not per-item."""
+    return next(
+        (
+            field
+            for section in child.sections
+            if section.populated_by == "system" and section.item is not None
+            for field in section.item.fields
+            if field.type == "ref" and all(t.startswith(f"{child.parent}.") for t in field.targets)
+        ),
+        None,
+    )
 
 
 def _listed(value: object) -> list[object]:

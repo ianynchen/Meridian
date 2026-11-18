@@ -372,7 +372,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         rev, live = view.latest_revision, view.live_proposal
         where = {} if rev is None else _block_sections(deps.declaration, rev.content)
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
-        child = await service.child_of(document_id)
+        # shortcut: the first child only; upgrade when the detail shows every child.
+        child = next(iter(await service.children_of(document_id)), None)
         try:
             # Refuses a type without a child type, and a latest revision not ratified.
             await service.extract_base(document_id)
@@ -385,6 +386,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         can_start_child = (
             child_type is not None
             and child_type.created_from == "parent"
+            and service.item_section(child_type) is None
             and doc.state == "ratified"
             and child is None
             and idle

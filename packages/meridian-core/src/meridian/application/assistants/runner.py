@@ -579,7 +579,7 @@ class DraftRunner:
         the PRD has an FRD, `RunInProgress` and `DocumentNotFound`. Nothing is started
         when it raises."""
         base = await self._service.extract_base(prd_id)
-        if await self._service.child_of(prd_id) is not None:
+        if await self._service.children_of(prd_id):
             raise ValueError("This PRD already has an FRD")
         run = await self._service.start_run(prd_id, "extract", base.id)
         self._schedule(self.run_extract(run, operator))

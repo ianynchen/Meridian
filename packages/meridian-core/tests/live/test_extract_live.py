@@ -57,7 +57,7 @@ async def test_a_real_extract_creates_the_frd_and_claims_every_goal(
 
         done = await service.get_run(run.id)
         assert done.state == "succeeded", done.reason
-        frd = await live_store.child_of(doc.id)
+        [frd] = await live_store.children_of(doc.id)
         assert frd is not None
         waiting = [s.row for s in await service.suggestions(frd.id) if s.row.state == "waiting"]
         inserts = [
