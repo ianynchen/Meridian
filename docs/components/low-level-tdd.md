@@ -20,9 +20,10 @@ keep their meaning. New terms:
   document of the new type `low-level-tdd`. Its parent is the high-level
   TDD (type `tdd`).
 - **Cite:** a ref from a low-level TDD into an item of its high-level TDD:
-  the COMP item of its component, a CON item, or a DELTA item (DEC-0022
-  ruling 2 uses the cites). Example: the low-level TDD of COMP-ACME-02
-  "Order store" cites COMP-ACME-02, CON-ACME-01 and DELTA-ACME-003.
+  the COMP item of its component, a CON item, a DELTA item, or a Design
+  Decisions (DD) item (DEC-0022 ruling 2 uses the cites). Example: the
+  low-level TDD of COMP-ACME-02 "Order store" cites COMP-ACME-02,
+  CON-ACME-01, DELTA-ACME-003 and DD-ACME-02.
 - **Unclaimed item:** a COMP, CON or DELTA item of a high-level TDD that no
   low-level TDD of that high-level TDD cites.
 
@@ -56,7 +57,8 @@ Settled before this design, and not reopened here:
   (DEC-0022).
 - Every agent run on a TDD reads the configured sources (DEC-0023). So a
   component with `op: change` is designed from the real code, without
-  Sextant.
+  Sextant. (Builder check ruling 1: this design makes the code follow it
+  for the new type; see §3.)
 
 Decided in this design:
 
@@ -79,12 +81,38 @@ Decided in this design:
 5. **The unclaimed list shows information only.** The work-order design
    decides if it stops anything.
 
+The builder check (2026-11-18) found eight Important findings. The owner
+ruled on each:
+
+6. **Every type in the `design` stream reads the sources** (`tdd` and
+   `low-level-tdd`), in place of "a type with the section
+   `current-architecture`" (§3).
+7. **The migration adds** `'low-level-tdd'` to the `document.doc_type`
+   CHECK, a nullable `component` column with a unique index on
+   (`parent_id`, `component`), and the store maps that index to
+   `ChildExists` (§2).
+8. **`children_of` everywhere, in slice 1.** The gate, Ratify and the API use
+   `children_of` for every parent; for a PRD or an FRD it gives a list of one
+   (§2).
+9. **For a low-level TDD, DEC-0016 rules (b) and (c) are both replaced** by
+   DEC-0022 ruling 2 (§5).
+10. **The state stays in the SQL view.** At each save, Python stores a
+    normalized hash for each item of a `tdd` revision and the cite ids of a
+    `low-level-tdd` revision; the view compares the hashes (§5).
+11. **A low-level TDD cites the high-level Design Decisions that bind it**
+    (the `follows` field, §1). DD items are not in the unclaimed list.
+12. **The low-level delta field `contract` is a ref to `tdd.contracts`**,
+    optional, without `covers`, and it is a cite (§1).
+13. **An FRD change reaches a low-level TDD only through a cited high-level
+    item.** Recorded as a known issue.
+
 ## Design
 
 ### 1. The type (declaration v10)
 
-v10 adds the type `low-level-tdd`: `parent: tdd`, `created_from: parent`,
-stream `design`. Its lane:
+v10 adds the type `low-level-tdd`: `parent: tdd`, `created_from: parent`.
+Its stream is `design` (the `_STREAMS` map in the authoring service; the
+stream is not a declaration key). Its lane:
 - belongs: "one component's internals: modules, data model, error handling",
   "the detail of the contracts this component provides or uses", "the
   decisions that bind only this component".
@@ -99,50 +127,67 @@ The sections (research §3.4, in this order):
 | Section | Holds | Fields (and the cites) |
 |---|---|---|
 | Parent TDD link | record, `populated_by: system` | `tdd` (text); `component`: ref `tdd.components`, required. Meridian fills both at Start |
-| Design Summary | record | `summary`; `realizes`: ref `frd.functional-requirements`, many |
+| Design Summary | record | `summary`; `realizes`: ref `frd.functional-requirements`, many; `follows`: ref `tdd.design-decisions`, many, optional (the high-level decisions that bind this component) |
 | Internal Structure | list | `module`, `responsibility`, `depends_on` (text) |
 | Contracts (detail) | list | `contract`: ref `tdd.contracts`, required; `detail` (fields, errors, versions) |
 | Data Model | list | `entity`, `fields`, `constraints`, `changes` (text) |
 | Error Handling | list | `failure`, `handling` (text) |
 | Design Decisions | list, `settle` as in v9 | the v9 fields; id `DD-{prefix}-NN` |
-| NFR Conformance | list | `nfr`: ref `[prd.nfrs, frd.feature-nfrs]`; `how` |
+| NFR Conformance | list | `nfr`: ref `[prd.nfrs, frd.feature-nfrs]`; `how` (the NFRs that the parent allocated to this component) |
 | Risks | list | as in v9 |
 | Open Questions | list, `role: gate` | as in v9 |
-| Architecture Delta | list | `parent_entry`: ref `tdd.architecture-delta`, optional; the v9 fields. An entry with `parent_entry` takes up a high-level entry; an entry without it is a change inside the component |
+| Architecture Delta | list | `parent_entry`: ref `tdd.architecture-delta`, optional; the v9 fields, except that `contract` is a ref to `tdd.contracts`, optional, without `covers`. An entry with `parent_entry` takes up a high-level entry; an entry without it is a change inside the component |
 
 **The cites are every ref into the parent's items**: `component`, each
-`contract` and each `parent_entry`. There is no separate list of cites, so
-a cite cannot disagree with the content.
+`follows`, each `contract` (in Contracts (detail) and in Architecture Delta)
+and each `parent_entry`. There is no separate list of cites, so a cite
+cannot disagree with the content.
 
-**Coverage over siblings.** The cite fields do not use the per-document
-`covers: true`: one low-level TDD names only its own component, so a
-per-document check would report every other component. Coverage counts the
-cites of all low-level TDDs of the same high-level TDD (§6).
+**No field of this type has `covers: true`.** `realizes` and `nfr` name only
+what the parent allocated to this component, so a per-document coverage
+check would ask every low-level TDD to name every REQ, and Ratify would
+refuse. The cite fields do not use it either: one low-level TDD names only
+its own component, so a per-document check would report every other
+component. Coverage counts the cites of all low-level TDDs of the same
+high-level TDD (§6).
 
 ### 2. Start
 
 Each COMP item of a high-level TDD gets a button, "Start the low-level
 TDD", while the high-level TDD's latest revision is ratified (decision 1)
 and the component has no low-level TDD. Start makes revision 1, saved by the
-operator, that holds only the Parent TDD link (the `tdd` and the
-`component`). The title is the component's `name`. The prefix is the
+operator, that holds only the Parent TDD link: `tdd` gets the parent's
+id, and `component` gets the COMP id (today `_first_content` writes the
+parent's id into every system field; it changes for this field). The title
+is the component's `name`, not the parent's title. The prefix is the
 parent's prefix.
 
-- The store gets one unique index: one low-level TDD for each
-  (`parent_id`, component). The FRD's `document_one_tdd` index stays.
-- `child_of` (one child) stays for the PRD → FRD and FRD → TDD pairs. A new
-  `children_of(parent_id)` lists the low-level TDDs. `start_child` takes the
-  component id when the child type is `low-level-tdd`.
+- The migration (decision 7) adds `'low-level-tdd'` to the
+  `document.doc_type` CHECK and a nullable `component` column (the COMP
+  id), with a unique index on (`parent_id`, `component`). `insert_child`
+  maps a violation of that index to `ChildExists`, as it does for
+  `document_one_frd` and `document_one_tdd`. The FRD's `document_one_tdd`
+  index stays.
+- `children_of(parent_id)` replaces `child_of` in the gate, in Ratify and in
+  the API, for every parent (decision 8). For a PRD or an FRD it gives a
+  list of one. Example: at a high-level Ratify, the "a child has a run
+  working" check looks at every low-level TDD, not at one.
+  `start_child` takes the component id when the child type is
+  `low-level-tdd`.
 - A component that the high-level TDD later removes keeps its low-level TDD.
   The cite no longer resolves, so the review reports it (§4).
 
 ### 3. Draft the design (one agent run)
 
 A new verb, `low-level-design`, with its prompt files. The run reads the
-sources (DEC-0023) and gets the high-level TDD's latest ratified revision:
+sources (DEC-0023). Today `_sources_for` gives the sources only to a type
+with the section `current-architecture`; it changes to every type in the
+`design` stream (decision 6), so the review and decisions runs of a
+low-level TDD read the sources too. The run gets the high-level TDD's
+latest ratified revision:
 the component, the contracts, the delta entries and the design decisions.
 It gives one suggestion that fills every section except the Parent TDD link,
-including the `contract` and `parent_entry` cites. The operator accepts or
+including the `follows`, `contract` and `parent_entry` cites. The operator accepts or
 rejects it (DEC-0020), then edits by hand. The act can run again; the second
 run sees the sections that exist.
 
@@ -150,7 +195,8 @@ Example: for COMP-ACME-02 "Order store" (`op: change`), the agent reads
 `db.py`, lists the modules in Internal Structure, gives the `orders` table
 in Data Model, details CON-ACME-01 in Contracts (detail), takes up
 DELTA-ACME-003 in Architecture Delta, and adds DD-ACME-01 "Soft delete or
-hard delete" as a pending decision with both alternatives.
+hard delete" as a pending decision with both alternatives. It puts the
+high-level DD-ACME-02 "all stores use Postgres" in `follows`.
 
 ### 4. Review, Ratify and Decisions
 
@@ -174,14 +220,29 @@ A low-level TDD is ratified while:
    in the revision that its ratification pins. An item changes when its
    block is changed or removed.
 
-DEC-0016's rule (c), "the parent ratification covers the parent's latest
-revision", does not apply. So a high-level save that changes no cited item
-leaves the low-level TDD ratified, also while the high-level TDD is draft.
-The state stays derived, with nothing written to the low-level TDD.
+For a low-level TDD, DEC-0016's rules (b) "the ratification pins the
+parent's latest ratification" and (c) "that parent ratification covers the
+parent's latest revision" are both replaced by rule 2 above (decision 9).
+If (b) stayed, every high-level re-ratification would make every low-level
+TDD draft. So a high-level save or Ratify that changes no cited item leaves
+the low-level TDD ratified, also while the high-level TDD is draft.
+
+**Where it is computed** (decision 10). The state stays in the SQL view,
+the one place every document read uses. At each save, Python stores:
+- for a `tdd` revision, a hash of each item, made with the same normalized
+  comparison as a block change today (`_block_contents`). Example: an edit
+  that changes only the whitespace of CON-ACME-01 keeps its hash.
+- for a `low-level-tdd` revision, its cite ids.
+
+The view compares, for each cite id of the low-level TDD's latest revision,
+the hash in the pinned high-level revision with the hash in the high-level
+latest revision. A missing hash (a removed item) is a change. The migration
+fills the hashes and the cite ids for revisions that exist.
 
 At the high-level TDD's next ratification, only the low-level TDDs that went
-draft get the program checks and a `parent_changed` review request
-(DEC-0016 ruling 3, limited by ruling 2).
+draft from ratified get the program checks and a `parent_changed` review
+request (DEC-0016 ruling 3, limited by ruling 2). A low-level TDD that was
+never ratified gets none: its own Ratify runs the checks.
 
 Example: the high-level TDD has components C1, C2 and C3 and contract K1
 between C1 and C2. A save changes K1: the C1 and C2 low-level TDDs are
@@ -194,15 +255,19 @@ The high-level TDD page shows, under its components, the unclaimed items of
 its latest revision. Example: "Not taken by a low-level TDD: COMP-ACME-03,
 CON-ACME-02, DELTA-ACME-004". A COMP item is claimed by its low-level TDD's
 `component`; a CON item by any `contract` cite; a DELTA item by any
-`parent_entry` cite. The list shows information only (decision 5). It covers
+`parent_entry` cite. The cites are read from the latest revision of each
+low-level TDD, draft or ratified. DD items are not in the list (decision
+11): a high-level decision need not bind any one component. The list shows information only (decision 5). It covers
 DEC-0022's consequence: "A new high-level item that a component must take up
 ... needs a check that each such item is claimed by a low-level TDD".
 
 ## Interface changes
 
 - Declaration v10: the type `low-level-tdd` (§1) and the `tdd` lane line.
-- Migration: the unique index on (`parent_id`, component) and the verb
-  `low-level-design` in the `agent_run.verb` CHECK.
+- Migration: `'low-level-tdd'` in the `document.doc_type` CHECK; the
+  nullable `component` column and its unique index; the item hashes and
+  cite ids on `revision`, filled for revisions that exist; the state view
+  (§5); the verb `low-level-design` in the `agent_run.verb` CHECK.
 - API: start the low-level TDD of a component; the document read of a
   high-level TDD gives its low-level TDDs (id, component, state) and the
   unclaimed items; the low-level TDD gets the existing acts.
@@ -212,10 +277,13 @@ DEC-0022's consequence: "A new high-level item that a component must take up
 
 ## Slices
 
-1. **The type, Start, the state and the unclaimed list.** The operator
-   writes the low-level TDD by hand. Tests: start twice for one component
-   refuses; start on a draft high-level TDD refuses; a save that changes a
-   cited item makes only that low-level TDD draft; the unclaimed list.
+1. **The type, Start, `children_of`, the state and the unclaimed list.**
+   The operator writes the low-level TDD by hand. Tests: start twice for one
+   component refuses; start on a draft high-level TDD refuses; a save that
+   changes a cited item makes only that low-level TDD draft; a whitespace
+   edit of a cited item does not; a high-level re-ratification with no
+   cited change keeps it ratified; the gate sees a run on any low-level
+   TDD; the unclaimed list.
 2. **Draft the design.** The `low-level-design` verb, its prompts and a live
    test (A part of LIVE-TESTING.md).
 3. **Review and Decisions** on the new type, the `parent_changed` request
@@ -223,6 +291,14 @@ DEC-0022's consequence: "A new high-level item that a component must take up
    LIVE-TESTING.md (a low-level TDD for the sample shop).
 
 ## Known issues, recorded and not designed for
+
+- **An FRD change reaches a low-level TDD only through a cited high-level
+  item** (decision 13). `realizes` and `nfr` point into the FRD and the PRD,
+  but they are not cites. Example: you change REQ-ACME-04 in the FRD; the
+  high-level TDD goes draft (DEC-0016). If you edit the COMP item that
+  realizes REQ-ACME-04, its low-level TDD goes draft. If not, the low-level
+  TDD stays ratified with the old reading of REQ-ACME-04. A removed REQ is
+  still found by the low-level review (the ref does not resolve).
 
 - **Item ids repeat across low-level TDDs.** Each low-level TDD uses the
   parent's prefix, so the low-level TDDs of C1 and C2 can each have a
@@ -240,7 +316,9 @@ DEC-0022's consequence: "A new high-level item that a component must take up
 ## Left to the builder
 
 - How the declaration says "coverage over siblings" (§1).
-- Where the state rule of §5 is computed, next to the DEC-0016 rule.
+- `_parent_markdown` calls every ancestor above the parent "the parent's
+  parent". For a low-level TDD the PRD is the parent's grandparent; the
+  label changes.
 - The prompt text of `low-level-design`.
 
 ## Acceptance (per slice)
