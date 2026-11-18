@@ -207,11 +207,13 @@ class SuggestionView:
 
 @dataclass(frozen=True)
 class Coverage:
-    """One target item of the parent (a PRD goal) and the items that claim it, by id."""
+    """One target item of an ancestor (a PRD goal, an FRD requirement), the items that
+    claim it (by id; an item with no id by its section's title) and the target section's title."""
 
     target_id: str
     target_fields: Mapping[str, object]
     claimed_by: tuple[str, ...]
+    section: str
 
 
 @dataclass(frozen=True)
@@ -466,7 +468,7 @@ class AuthoringService:
                 else None
             )
         findings = _door_findings(final, rules) + self._new_failures(
-            final, before, await self._parent(doc)
+            final, before, await self._ancestors(doc)
         )
         if findings:
             raise ChecksFailed(findings)
@@ -543,8 +545,8 @@ class AuthoringService:
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
-        parent = await self._parent(doc)
-        findings = _door_findings(final, rules) + self._new_failures(final, before, parent)
+        ancestors = await self._ancestors(doc)
+        findings = _door_findings(final, rules) + self._new_failures(final, before, ancestors)
         if findings:
             raise ChecksFailed(findings)
         seq = latest.seq + 1
@@ -609,7 +611,7 @@ class AuthoringService:
         with _nesting_as_finding():
             before = self._current(stored, latest)
         checked = self._checked_suggestions(
-            doc.doc_type, stored, before, suggestions, author, await self._parent(doc)
+            doc.doc_type, stored, before, suggestions, author, await self._ancestors(doc)
         )
         rows = [row for row, _ in checked]
         threads = self._item_threads(document_id, stored, review_items, author, revision=latest)
@@ -624,10 +626,10 @@ class AuthoringService:
         before: StoredContent,
         suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
         author: Actor,
-        parent: StoredContent | None,
+        ancestors: Mapping[str, StoredContent],
     ) -> list[tuple[NewSuggestion, StoredContent]]:
         """Each suggestion checked alone against `before` (`stored` as the current rules
-        read it): its changes as ops, then the save-level failures, the parent's included,
+        read it): its changes as ops, then the save-level failures, the ancestors' included,
         that `before` does not already have. Returns each as a row (with the hashes of the
         `stored` blocks it reads) and the content it makes. A problem names its suggestion
         ("suggestion 2: ..."). Raises `ChecksFailed`, `UnknownBlock` and `IllegalOp`."""
@@ -646,7 +648,9 @@ class AuthoringService:
                     final = apply_changes(
                         before, ops, author.as_str(), declaration=self._declaration
                     )
-                findings = _door_findings(final, rules) + self._new_failures(final, before, parent)
+                findings = _door_findings(final, rules) + self._new_failures(
+                    final, before, ancestors
+                )
                 if findings:
                     raise ChecksFailed(findings)
             except ChecksFailed as exc:
@@ -702,7 +706,10 @@ class AuthoringService:
         child = next(t for t in self._declaration.document_types if t.parent == prd.doc_type)
         parent = StoredContent.model_validate(latest.content)
         content = self._first_content(child, prd)
-        checked = self._checked_suggestions(child.id, content, content, suggestions, author, parent)
+        ancestors = {prd.doc_type: parent}
+        checked = self._checked_suggestions(
+            child.id, content, content, suggestions, author, ancestors
+        )
         # The extraction-wide check: every suggestion's items together.
         together = content.as_document_content().model_copy(
             update={
@@ -714,7 +721,7 @@ class AuthoringService:
         )
         uncovered = [
             f
-            for f in check_against_parent(self._declaration, together, parent)
+            for f in check_against_parent(self._declaration, together, ancestors)
             if f.code == "ref-uncovered"
         ]
         if uncovered:
@@ -845,35 +852,42 @@ class AuthoringService:
         return await self._store.child_of(document_id)
 
     async def coverage(self, document_id: UUID) -> list[Coverage]:
-        """For each target item of each covered parent section (each PRD goal), in the
-        parent's order: its declared fields and the ids of the latest revision's items
-        that name it. `[]` for a document without a parent. Raises `DocumentNotFound`."""
+        """For each target item of each covered ancestor section (each PRD goal, each REQ),
+        in the field's order: the section's title, its declared fields and the items of the
+        latest revision that name it (by id, else by their section's title). `[]` for a
+        document without a ratified parent. Raises `DocumentNotFound`."""
         doc = await self._document(document_id)
-        parent = await self._parent(doc)
+        ancestors = await self._ancestors(doc)
         latest = await self._store.latest_revision(document_id)
-        if parent is None or latest is None:
+        if not ancestors or latest is None:
             return []
         content = StoredContent.model_validate(latest.content)
         found = []
         for section, field in parent_covers(self._declaration.document_type(doc.doc_type)):
-            assert field.to is not None
-            parent_type, _, target = field.to.partition(".")
-            declared = self._declaration.document_type(parent_type).section(target).item
-            assert declared is not None  # a ref targets a structured section
             items = content.structured.get(section.id, ())
-            for entry in parent.structured.get(target, ()):
-                target_id = str(entry["id"])
-                found.append(
-                    Coverage(
-                        target_id,
-                        {f.name: entry[f.name] for f in declared.fields if f.name in entry},
-                        tuple(
-                            str(i["id"])
-                            for i in items
-                            if target_id in _listed(i.get(field.name)) and "id" in i
-                        ),
+            for to in field.targets:
+                ancestor, _, target = to.partition(".")
+                if ancestor not in ancestors:
+                    continue
+                target_section = self._declaration.document_type(ancestor).section(target)
+                declared = target_section.item
+                assert declared is not None  # a ref targets a structured section
+                for entry in ancestors[ancestor].structured.get(target, ()):
+                    target_id = str(entry["id"])
+                    found.append(
+                        Coverage(
+                            target_id,
+                            {f.name: entry[f.name] for f in declared.fields if f.name in entry},
+                            tuple(
+                                dict.fromkeys(
+                                    str(i.get("id", section.title))
+                                    for i in items
+                                    if target_id in _listed(i.get(field.name))
+                                )
+                            ),
+                            target_section.title,
+                        )
                     )
-                )
         return found
 
     async def add_item(
@@ -887,7 +901,7 @@ class AuthoringService:
     ) -> RevisionRow:
         """The operator adds one item by hand to a structured section the agent fills (a
         feature the agent missed): an operator save of one `insert` at the section's end,
-        whose id Meridian assigns. The save-level checks apply, the parent's included, and
+        whose id Meridian assigns. The save-level checks apply, the ancestors' included, and
         refuse only failures the latest revision does not already have (journey §7).
         Raises `ValueError` (agent actor, no revision yet, a section Meridian fills),
         `IllegalOp`, `ChecksFailed` (nothing stored), `StaleBase`, `ProposalPending`,
@@ -911,7 +925,7 @@ class AuthoringService:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
         findings = _door_findings(final, self._declaration.normalization) + self._new_failures(
-            final, before, await self._parent(doc)
+            final, before, await self._ancestors(doc)
         )
         if findings:
             raise ChecksFailed(findings)
@@ -1076,20 +1090,22 @@ class AuthoringService:
         )
 
     def _new_failures(
-        self, final: StoredContent, base: StoredContent, parent: StoredContent | None
+        self, final: StoredContent, base: StoredContent, ancestors: Mapping[str, StoredContent]
     ) -> list[DocFinding]:
         """The save-level findings of `final` that `base` does not already have."""
-        had = set(_save_findings(self._checks(base.as_document_content(), parent)))
+        had = set(_save_findings(self._checks(base.as_document_content(), ancestors)))
         return [
             f
-            for f in _save_findings(self._checks(final.as_document_content(), parent))
+            for f in _save_findings(self._checks(final.as_document_content(), ancestors))
             if f not in had
         ]
 
-    def _checks(self, content: DocumentContent, parent: StoredContent | None) -> list[DocFinding]:
-        """Every finding of `content`: its own checks, then those against `parent`."""
+    def _checks(
+        self, content: DocumentContent, ancestors: Mapping[str, StoredContent]
+    ) -> list[DocFinding]:
+        """Every finding of `content`: its own checks, then those against `ancestors`."""
         return check_document(self._declaration, content) + check_against_parent(
-            self._declaration, content, parent
+            self._declaration, content, ancestors
         )
 
     async def _parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
@@ -1111,6 +1127,31 @@ class AuthoringService:
         """What the document reads of its parent: its latest ratified revision."""
         return await self._ratified(await self._parent_ratification(doc))
 
+    async def _ancestors(self, doc: DocumentRow) -> dict[str, StoredContent]:
+        """What the document reads of its ancestors, by type id, parent first: the parent's
+        latest ratified revision, then each higher one as the ratification below pins it.
+        Stops at a document without a parent, or a pinned ratification that is missing."""
+        found: dict[str, StoredContent] = {}
+        ratification = await self._parent_ratification(doc)
+        while ratification is not None and doc.parent_id is not None:
+            doc = await self._document(doc.parent_id)
+            if (content := await self._ratified(ratification)) is None:
+                break
+            found[doc.doc_type] = content
+            pinned = ratification.parent_ratification_id
+            ratification = None
+            if doc.parent_id is not None and pinned is not None:
+                ratification = next(
+                    (r for r in await self._store.ratifications(doc.parent_id) if r.id == pinned),
+                    None,
+                )
+        return found
+
+    async def ancestors(self, document_id: UUID) -> dict[str, StoredContent]:
+        """The ratified ancestors the document is checked against, by type id, parent
+        first. Raises `DocumentNotFound`."""
+        return await self._ancestors(await self._document(document_id))
+
     async def parent_content(self, document_id: UUID) -> StoredContent | None:
         """The content of the parent's latest ratified revision, or None for a document
         without a parent. Raises `DocumentNotFound`."""
@@ -1122,11 +1163,11 @@ class AuthoringService:
         doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         decl = load_declaration(latest.declaration_version) if latest is not None else None
-        parent = await self._parent(doc)
-        status, _ = await self._gate(document_id, latest, decl, parent)
+        ancestors = await self._ancestors(doc)
+        status, _ = await self._gate(document_id, latest, decl, ancestors)
         first = (
             await self._child_running(await self._store.child_of(document_id)),
-            await self._parent_changed(doc) if parent is not None else None,
+            await self._parent_changed(doc) if ancestors else None,
         )
         if reasons := tuple(r for r in first if r is not None):
             return replace(status, can_ratify=False, reasons=(*reasons, *status.reasons))
@@ -1205,7 +1246,7 @@ class AuthoringService:
         document_id: UUID,
         latest: RevisionRow | None,
         decl: Declaration | None,
-        parent: StoredContent | None,
+        ancestors: Mapping[str, StoredContent],
     ) -> tuple[GateStatus, list[ThreadRow]]:
         """The gate and the one thread read it was judged on (the store re-checks that read)."""
         reasons: list[str] = []
@@ -1234,7 +1275,7 @@ class AuthoringService:
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
                 for f in [
                     *(f for f in check_document(decl, content) if f.code in COMPLETENESS_CODES),
-                    *check_against_parent(decl, content, parent),
+                    *check_against_parent(decl, content, ancestors),
                 ]
             ]
         status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
@@ -1278,7 +1319,6 @@ class AuthoringService:
             raise RatificationRefused(
                 f"revision {revision_seq} is stale; the latest is {latest.seq}"
             )
-        parent = None
         if doc.parent_id is not None:
             ratification = await self._parent_ratification(doc)
             if ratification is None:
@@ -1287,9 +1327,8 @@ class AuthoringService:
             if (changed := await self._parent_changed(doc)) is not None:
                 raise RatificationRefused(changed)
             parent_ratification_id = ratification.id
-            parent = await self._ratified(ratification)
         decl = load_declaration(latest.declaration_version) if latest is not None else None
-        status, threads = await self._gate(document_id, latest, decl, parent)
+        status, threads = await self._gate(document_id, latest, decl, await self._ancestors(doc))
         if not status.can_ratify:
             raise RatificationRefused(status.reasons[0])
         assert latest is not None and decl is not None  # no reasons means a revision exists
@@ -1339,18 +1378,19 @@ class AuthoringService:
             # shortcut: the child's items and request commit after the ratification, so a
             # crash, or a run started on the child, between the two leaves the parent
             # ratified with the child unchecked; one transaction when the store gains it.
-            await self._check_child(child, stored)
+            await self._check_child(child)
         return row
 
-    async def _check_child(self, child: DocumentRow, parent: StoredContent) -> None:
+    async def _check_child(self, child: DocumentRow) -> None:
         """At a parent ratification (journey §7): the child's latest revision checked at
-        the save level against `parent`, each failure raised as an open `engine:` major
+        the save level against its ancestors, each failure raised as an open `engine:` major
         conflict finding on its block (one already open with the same note on the same
         block is not raised again), and a `parent_changed` review request."""
         latest = await self._store.latest_revision(child.id)
         if latest is None:
             return
         content = StoredContent.model_validate(latest.content)
+        ancestors = await self._ancestors(child)
         meridian = engine()
         # The code is not stored on a thread; the note (the finding's message) encodes it.
         first: dict[UUID, ThreadMessageRow] = {}
@@ -1363,7 +1403,7 @@ class AuthoringService:
         }
         items = [
             item
-            for f in _save_findings(self._checks(content.as_document_content(), parent))
+            for f in _save_findings(self._checks(content.as_document_content(), ancestors))
             if f.section is not None
             and (_anchor(content, item := _conflict(f)), item.note) not in raised
         ]
@@ -1826,7 +1866,7 @@ class AuthoringService:
         findings = (
             _door_findings(content, self._declaration.normalization)
             + _note_findings(items)
-            + _save_findings(self._checks(view, await self._parent(doc)))
+            + _save_findings(self._checks(view, await self._ancestors(doc)))
         )
         if findings:
             raise ChecksFailed(findings)
@@ -1917,14 +1957,14 @@ def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
 
 
 def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
-    """Each (section, field) whose field is a ref into the parent that covers its targets:
-    the FRD's features section and its `goals`."""
+    """Each (section, field) whose field is a ref into an ancestor that covers its targets
+    (every target dotted): the FRD's `goals`, the TDD's `realizes` and `nfr`."""
     return [
         (section, field)
         for section in doc_type.sections
         if section.item is not None
         for field in section.item.fields
-        if field.type == "ref" and field.covers and "." in (field.to or "")
+        if field.type == "ref" and field.covers and all("." in t for t in field.targets)
     ]
 
 

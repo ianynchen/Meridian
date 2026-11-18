@@ -1,6 +1,6 @@
-"""The agent runner for the PRD draft, revise, review, extract, detail, describe and options
-verbs: one agent run, the repair loop and its outcome (journey §2, §3, §6; high-level TDD
-§2, §3).
+"""The agent runner for the PRD draft, revise, review, extract, detail, describe, options,
+design and design-details verbs: one agent run, the repair loop and its outcome (journey §2,
+§3, §6; high-level TDD §2 to §4).
 
 A run takes the document's run lock (`start_run`) and ends in exactly one of two ways:
 its result is stored and the run `succeeded` in one transaction (`submit_draft`,
@@ -28,6 +28,8 @@ from meridian.application.assistants.prompts import (
     REVISE_SYSTEM,
     answer_note,
     describe_note,
+    design_details_note,
+    design_note,
     details_note,
     extract_prompt,
     options_note,
@@ -60,11 +62,12 @@ from meridian.application.docmodel import (
     output_schema,
     review_schema,
     revise_schema,
+    settle_section,
 )
 from meridian.application.identity import agent
 from meridian.application.ports import DocumentRow, RevisionRow, RunRow, ThreadMessageRow, ThreadRow
 from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
-from meridian.domain.docmodel import Declaration, DocFinding, ReviewItem
+from meridian.domain.docmodel import Declaration, DocFinding, DocumentType, ReviewItem, Section
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +94,29 @@ _TOOL_LIMIT_ITEM: dict[str, object] = {
 #: The runner's finding, on the choice section's header, when an options run's document has
 #: no Current Architecture entries (global constraints).
 _NO_CURRENT_NOTE = "No current architecture: the options do not know the current system."
+#: The runner's finding, on the Architecture Delta header, of every design-details run
+#: (global constraints; FR-2.1, FR-3.5).
+_NO_SEXTANT_NOTE = (
+    "Sextant is absent: every delta entry is review-only, and no entry is checked against"
+    " the code (FR-2.1, FR-3.5)."
+)
+#: The sections a design and a design-details run change, besides the `role: gate` ones
+#: (the choice section is an options run's).
+_VERB_SECTIONS = {
+    "design": ("design-summary", "components", "design-decisions"),
+    "design-details": (
+        "key-flows",
+        "contracts",
+        "nfr-conformance",
+        "rollout",
+        "risks",
+        "architecture-delta",
+    ),
+}
+#: The section a design-details run's finding is on.
+_DELTA_SECTION = "architecture-delta"
+#: The section whose item a design run needs none of, and a design-details run needs one of.
+_SUMMARY_SECTION = "design-summary"
 
 
 @dataclass(frozen=True)
@@ -117,6 +143,82 @@ class _Sources:
             ", ".join(self.skipped),
             review=review,
         )
+
+
+def _design_refusal(
+    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
+) -> str | None:
+    """Why a design run is not available for `doc_type` with `structured` content, or None:
+    its choice section needs exactly one chosen item and its Design Summary no item."""
+    section = choice_section(doc_type)
+    if section is None or section.choice is None:
+        return "Only a document with a choice section can be designed"
+    rule = section.choice
+    chosen = [i for i in structured.get(section.id, ()) if i.get(rule.field) == rule.chosen]
+    if len(chosen) != 1:
+        return f"{section.title} has no {rule.chosen} item"
+    if structured.get(_SUMMARY_SECTION):
+        return f"{doc_type.section(_SUMMARY_SECTION).title} has an item; the design is drafted"
+    return None
+
+
+def _details_refusal(
+    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
+) -> str | None:
+    """Why a design-details run is not available, or None: the Design Summary needs an item
+    and no item of the settle section may be open."""
+    section = settle_section(doc_type)
+    if section is None or section.settle is None:
+        return "Only a document with a settle section can have details"
+    if not structured.get(_SUMMARY_SECTION):
+        return f"{doc_type.section(_SUMMARY_SECTION).title} has no item"
+    rule = section.settle
+    if any(i.get(rule.field) == rule.open for i in structured.get(section.id, ())):
+        return f"{section.title} has an item that is {rule.open}"
+    return None
+
+
+def can_design(
+    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
+) -> bool:
+    """Whether the content `structured` of a `doc_type` document allows a design run:
+    exactly one chosen option and no Design Summary item. The revision and the run lock are
+    the caller's."""
+    return _design_refusal(doc_type, structured) is None
+
+
+def can_design_details(
+    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
+) -> bool:
+    """Whether the content `structured` allows a design-details run: a Design Summary item
+    and no `pending` decision. The revision and the run lock are the caller's."""
+    return _details_refusal(doc_type, structured) is None
+
+
+def _header_finding(section: str, note: str) -> ReviewItem:
+    """The runner's advisory finding of class `missing` on the header of `section`."""
+    return ReviewItem.model_validate(
+        {
+            "kind": "finding",
+            "rating": "advisory",
+            "class": "missing",
+            "item": None,
+            "section": section,
+            "note": note,
+        }
+    )
+
+
+def _scope(doc_type: DocumentType, verb: str) -> list[Section]:
+    """The sections a `verb` run may change, in declaration order: its own and the gate
+    sections."""
+    if verb == "options":
+        section = choice_section(doc_type)
+        assert section is not None  # `start_options` refused a type without it
+        own: tuple[str, ...] = (section.id,)
+    else:
+        own = _VERB_SECTIONS[verb]
+    return [s for s in doc_type.sections if s.id in own or s.role == "gate"]
 
 
 @dataclass(frozen=True)
@@ -280,8 +382,8 @@ class DraftRunner:
 
     async def start_options(self, document_id: UUID) -> RunRow:
         """Start a revise run of verb `options` that suggests the candidates of the
-        document's choice section (high-level TDD §3); its note holds the whole ratified PRD,
-        the document's grandparent. Raises `ValueError` when the type has no choice section
+        document's choice section (high-level TDD §3); the PRD, the document's grandparent,
+        comes with the parent in its prompt. Raises `ValueError` when the type has no choice section
         or that section has a chosen item, else as `start_revise`."""
         view = await self._service.document_view(document_id)
         section = choice_section(self._declaration.document_type(view.document.doc_type))
@@ -295,16 +397,40 @@ class DraftRunner:
         )
         if any(item.get(rule.field) == rule.chosen for item in stored.get(section.id, ())):
             raise ValueError(f"{section.title} has a {rule.chosen} item; options are closed")
-        parent_id = view.document.parent_id
-        # The PRD is the parent's parent: what the parent reads of its own parent.
-        prd = (
-            None
-            if parent_id is None
-            else await self._parent_markdown(
-                (await self._service.document_view(parent_id)).document
-            )
+        return await self._start_revise(document_id, options_note(), "options")
+
+    async def start_design(self, document_id: UUID) -> RunRow:
+        """Start a revise run of verb `design` (high-level TDD §4). Raises `ValueError` with
+        the reason when the document has no one chosen option or has a Design Summary item,
+        else as `start_revise`."""
+        return await self._start_verb(document_id, _design_refusal, design_note(), "design")
+
+    async def start_design_details(self, document_id: UUID) -> RunRow:
+        """Start a revise run of verb `design-details` (high-level TDD §4). Raises
+        `ValueError` with the reason when the document has no Design Summary item or has an
+        pending decision, else as `start_revise`."""
+        return await self._start_verb(
+            document_id, _details_refusal, design_details_note(), "design-details"
         )
-        return await self._start_revise(document_id, options_note(prd or "none"), "options")
+
+    async def _start_verb(
+        self,
+        document_id: UUID,
+        refusal: Callable[[DocumentType, Mapping[str, Sequence[Mapping[str, object]]]], str | None],
+        note: str,
+        verb: str,
+    ) -> RunRow:
+        """Start the `verb` run unless `refusal` gives a reason for the latest revision."""
+        view = await self._service.document_view(document_id)
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        stored = (
+            {}
+            if view.latest_revision is None
+            else StoredContent.model_validate(view.latest_revision.content).structured
+        )
+        if reason := refusal(doc_type, stored):
+            raise ValueError(reason)
+        return await self._start_revise(document_id, note, verb)
 
     async def _start_revise(
         self, document_id: UUID, note: str, verb: str, sources: _Sources | None = None
@@ -413,8 +539,10 @@ class DraftRunner:
         tools over them and `DESCRIBE_TIME_CAP`; a change to that section citing what the run
         did not read, or any agent entry there from a run without tools, goes back as a
         finding, as does, for a describe run, a change outside it; at the tool cap the
-        runner adds its finding to the review items. An options run may change only the
-        choice section and the gate sections; without Current Architecture entries the runner adds its finding."""
+        runner adds its finding to the review items. An options, design or design-details run may
+        change only the sections of its verb and the gate sections; the runner adds its
+        finding to an options run without Current Architecture entries and to every
+        design-details run."""
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -450,8 +578,12 @@ class DraftRunner:
             session: AgentSession,
         ) -> object:
             suggestions, items = _suggestions(output)
+            if run.verb in ("options", *_VERB_SECTIONS):
+                await self._check_scope(run.document_id, run.verb, suggestions)
             if run.verb == "options":
-                items.extend(await self._check_options(run.document_id, suggestions))
+                items.extend(await self._check_options(run.document_id))
+            if run.verb == "design-details":
+                items.append(_header_finding(_DELTA_SECTION, _NO_SEXTANT_NOTE))
             if sources is not None:
                 changes = [change for _, changes in suggestions for change in changes]
                 if run.verb != "describe":  # a revise may change other sections too
@@ -472,27 +604,27 @@ class DraftRunner:
 
         return await self._attempts(run, first_prompt, submit, sources)
 
-    async def _check_options(
-        self, document_id: UUID, suggestions: list[tuple[str, Sequence[Mapping[str, object]]]]
-    ) -> list[ReviewItem]:
-        """Raise `ChecksFailed` (`options-scope`) for each change outside the choice section
-        and the gate sections (a missing fact is an Open Questions entry; owner ruling,
-        2026-11-17); else the runner's review items: its finding when Current Architecture
-        is empty."""
+    async def _check_scope(
+        self,
+        document_id: UUID,
+        verb: str,
+        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
+    ) -> None:
+        """Raise `ChecksFailed` (`{verb}-scope`) for each change outside the sections of
+        `verb` and the gate sections (a missing fact is an Open Questions entry; owner
+        ruling, 2026-11-17)."""
         view = await self._service.document_view(document_id)
-        doc_type = self._declaration.document_type(view.document.doc_type)
-        section = choice_section(doc_type)
-        # `start_options` refused a type without the section; the run lock keeps the revision.
-        assert section is not None and view.latest_revision is not None
-        allowed = [section, *(s for s in doc_type.sections if s.role == "gate")]
-        scope = " and ".join(s.title for s in allowed)
+        allowed = _scope(self._declaration.document_type(view.document.doc_type), verb)
+        titles = [s.title for s in allowed]
+        scope = " and ".join([", ".join(titles[:-1]), titles[-1]] if len(titles) > 1 else titles)
+        article = "an" if verb[0] in "aeiou" else "a"
         outside = [
             DocFinding(
-                code="options-scope",
+                code=f"{verb}-scope",
                 section=str(change.get("section")),
                 item=None,
                 field=None,
-                message=f"an options run changes only {scope}",
+                message=f"{article} {verb} run changes only {scope}",
             )
             for _, changes in suggestions
             for change in changes
@@ -500,14 +632,19 @@ class DraftRunner:
         ]
         if outside:
             raise ChecksFailed(outside)
+
+    async def _check_options(self, document_id: UUID) -> list[ReviewItem]:
+        """The runner's review items of an options run: its finding when Current Architecture
+        is empty."""
+        view = await self._service.document_view(document_id)
+        section = choice_section(self._declaration.document_type(view.document.doc_type))
+        # `start_options` refused a type without the section; the run lock keeps the revision.
+        assert section is not None and view.latest_revision is not None
         if StoredContent.model_validate(view.latest_revision.content).structured.get(
             DESCRIBE_SECTION
         ):
             return []
-        finding = {"kind": "finding", "rating": "advisory", "class": "missing", "item": None}
-        return [
-            ReviewItem.model_validate({**finding, "section": section.id, "note": _NO_CURRENT_NOTE})
-        ]
+        return [_header_finding(section.id, _NO_CURRENT_NOTE)]
 
     async def run_review(self, run: RunRow, sources: _Sources | None = None) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
@@ -626,14 +763,21 @@ class DraftRunner:
         )
 
     async def _parent_markdown(self, doc: DocumentRow) -> str | None:
-        """What the document reads of its parent, its latest ratified revision, with block
-        markers; None for a document without a parent."""
-        parent = await self._service.parent_content(doc.id)
-        if parent is None:
-            return None
-        assert doc.parent_id is not None  # only a document with a parent reads one
-        title = (await self._service.document_view(doc.parent_id)).document.title
-        return render_markdown(self._declaration, title, parent)
+        """What the document reads of its ancestors, with block markers: the parent's latest
+        ratified revision, then each higher ancestor under a heading that names its type, as
+        the ratification below pins it; None for a document without a ratified parent."""
+        ancestors = await self._service.ancestors(doc.id)
+        parts = []
+        for index, (type_id, content) in enumerate(ancestors.items()):
+            assert doc.parent_id is not None  # only a document with a parent reads one
+            doc = (await self._service.document_view(doc.parent_id)).document
+            markdown = render_markdown(self._declaration, doc.title, content)
+            parts.append(
+                markdown
+                if index == 0
+                else f"## The {type_id.upper()}, the parent's parent\n\n{markdown}"
+            )
+        return "\n\n".join(parts) or None
 
     async def _attempts(
         self,

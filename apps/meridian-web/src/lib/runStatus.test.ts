@@ -64,4 +64,18 @@ describe("runStatusText", () => {
       runStatusText(run("failed", { verb: "options", reason: "timeout" })),
     ).toBe("The options failed: timeout");
   });
+  it("names the design and details runs", () => {
+    expect(runStatusText(run("running", { verb: "design" }))).toBe(
+      "The agent is drafting the design…",
+    );
+    expect(
+      runStatusText(run("failed", { verb: "design", reason: "timeout" })),
+    ).toBe("The design draft failed: timeout");
+    expect(runStatusText(run("running", { verb: "design-details" }))).toBe(
+      "The agent is drafting the details…",
+    );
+    expect(
+      runStatusText(run("failed", { verb: "design-details", reason: "x" })),
+    ).toBe("The details draft failed: x");
+  });
 });

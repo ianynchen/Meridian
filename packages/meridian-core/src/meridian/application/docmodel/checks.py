@@ -30,7 +30,7 @@ _MENTION = re.compile(r"#[a-z0-9][a-z0-9-]*")
 
 #: Findings read at the ratification gate, not at a save (journey §2: a draft may be incomplete).
 COMPLETENESS_CODES: frozenset[str] = frozenset(
-    {"section-missing", "ref-uncovered", "choice-none", "choice-open"}
+    {"section-missing", "ref-uncovered", "choice-none", "choice-open", "settle-open"}
 )
 #: The only findings a review item raise cares about; the content was checked when it was saved.
 ITEM_CODES: frozenset[str] = frozenset(
@@ -55,37 +55,61 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
     return _Checker(declaration, doc_type, content).run()
 
 
+def _place(declaration: Declaration, doc_type: DocumentType, to: str) -> str:
+    """How a message names a dotted target: the parent's {title}, or the {TYPE}'s {title}."""
+    type_id, _, section_id = to.partition(".")
+    title = declaration.document_type(type_id).section(section_id).title
+    return (
+        f"the parent's {title}"
+        if type_id == doc_type.parent
+        else f"the {type_id.upper()}'s {title}"
+    )
+
+
+def _places(declaration: Declaration, doc_type: DocumentType, field: Field) -> list[str]:
+    """The phrase for each target of a dotted ref: the parent first, then the other
+    ancestors in declared order."""
+    ordered = sorted(field.targets, key=lambda to: to.partition(".")[0] != doc_type.parent)
+    return [_place(declaration, doc_type, to) for to in ordered]
+
+
 def check_against_parent(
-    declaration: Declaration, content: DocumentContent, parent: StoredContent | None
+    declaration: Declaration,
+    content: DocumentContent,
+    ancestors: Mapping[str, StoredContent],
 ) -> list[DocFinding]:
-    """The findings that need the parent document: dotted refs and block citations
-    resolve in it, and a dotted `covers` ref leaves none of its targets unnamed."""
-    if parent is None:
-        return []
+    """The findings that need an ancestor document: dotted refs and block citations
+    resolve in it, and a dotted `covers` ref leaves none of its targets unnamed.
+
+    `ancestors` maps a type id to its content. A field whose targets need a type that
+    is not in the mapping is skipped."""
     doc_type = declaration.document_type(content.document_type)
     findings: list[DocFinding] = []
-    blocks = parent.block_ids()
     for section in doc_type.sections:
         if section.item is None:
             continue
         items = content.structured.get(section.id, ())
         for field in section.item.fields:
-            dotted = field.type == "ref" and field.to is not None and "." in field.to
+            dotted = field.type == "ref" and field.to is not None and "." in field.targets[0]
             if not dotted and field.type != "block":
                 continue
             assert field.to is not None
-            parent_type, _, target_id = field.to.partition(".")
+            targets = [t.partition(".") for t in field.targets]
+            if not all(type_id in ancestors for type_id, _, _ in targets):
+                continue
             known: set[str]
             if dotted:
-                target = declaration.document_type(parent_type).section(target_id)
-                known = {
-                    i
-                    for item in parent.structured.get(target_id, ())
-                    if isinstance(i := item.get("id"), str)
-                }
-                where = f"item in the parent's {target.title}"
+                known = set()
+                places = _places(declaration, doc_type, field)
+                for type_id, _, target_id in targets:
+                    known.update(
+                        i
+                        for item in ancestors[type_id].structured.get(target_id, ())
+                        if isinstance(i := item.get("id"), str)
+                    )
+                where = f"item in {' or '.join(places)}"
             else:
-                known, where = set(blocks), "block of the parent"
+                known, where = set(ancestors[field.targets[0]].block_ids()), "block of the parent"
             named: set[str] = set()
             for index, item in enumerate(items, start=1):
                 if not isinstance(item, Mapping):
@@ -127,6 +151,11 @@ def check_against_parent(
 def choice_section(doc_type: DocumentType) -> Section | None:
     """The section of `doc_type` that carries a `choice` rule, or None."""
     return next((s for s in doc_type.sections if s.choice is not None), None)
+
+
+def settle_section(doc_type: DocumentType) -> Section | None:
+    """The section of `doc_type` that carries a `settle` rule, or None."""
+    return next((s for s in doc_type.sections if s.settle is not None), None)
 
 
 def _finding(
@@ -240,6 +269,7 @@ class _Checker:
             for field in section.item.fields:
                 self._check_field(section, item, label, field)
         self._check_choice(section, items)
+        self._check_settle(section, items)
 
     def _check_choice(self, section: Section, items: tuple[object, ...]) -> None:
         rule = section.choice
@@ -280,6 +310,30 @@ class _Checker:
                     label,
                     f"{label} is neither {rule.chosen} nor {rule.rejected}",
                 )
+
+    def _check_settle(self, section: Section, items: tuple[object, ...]) -> None:
+        rule = section.settle
+        if rule is None:
+            return
+        for label, item in zip(self.labels[section.id], items, strict=True):
+            if not isinstance(item, Mapping):
+                continue
+            state = item.get(rule.field)
+            if state == rule.open:
+                self._settle("settle-open", section, label, f"{label} is {rule.open}")
+            elif state == rule.settled:
+                for need in rule.needs:
+                    if not _has_text(item.get(need)):
+                        self._settle(
+                            "settle-needs",
+                            section,
+                            label,
+                            f"{label} is {rule.settled} and needs {need}",
+                        )
+
+    def _settle(self, code: str, section: Section, item: str, message: str) -> None:
+        field = section.settle.field if section.settle else None
+        self.findings.append(_finding(code, section.id, item, field, message))
 
     def _choice(self, code: str, section: Section, item: str | None, message: str) -> None:
         field = section.choice.field if section.choice else None
@@ -499,11 +553,14 @@ class _Checker:
         assert field.to is not None  # the model validated refs carry a target
         assert section.item is not None
         own_id = item.get("id")
-        if "." in field.to:
-            parent_id, _, target_id = field.to.partition(".")
-            target_section = self.declaration.document_type(parent_id).section(target_id)
-            assert target_section.item is not None and target_section.item.id_pattern is not None
-            pattern = id_regex(target_section.item.id_pattern, None)
+        if "." in field.targets[0]:
+            patterns = []
+            for to in field.targets:
+                parent_id, _, target_id = to.partition(".")
+                target_section = self.declaration.document_type(parent_id).section(target_id)
+                assert target_section.item is not None
+                assert target_section.item.id_pattern is not None
+                patterns.append(id_regex(target_section.item.id_pattern, None))
             for value in values:
                 if value == own_id:
                     self.findings.append(
@@ -515,20 +572,21 @@ class _Checker:
                             "an item does not reference itself",
                         )
                     )
-                elif not pattern.fullmatch(value):
+                elif not any(p.fullmatch(value) for p in patterns):
                     self.findings.append(
                         _finding(
                             "ref-malformed",
                             section.id,
                             label,
                             field.name,
-                            f"{value!r} does not look like an id from the parent's {target_id}",
+                            f"{value!r} does not look like an id from "
+                            + " or ".join(_places(self.declaration, self.doc_type, field)),
                         )
                     )
                 elif field.stem:
                     self._check_stem(section, label, field, value, None)
         else:
-            target_id = field.to
+            target_id = field.targets[0]
             resolvable = self.resolvable.get(target_id, set())
             for value in values:
                 if value == own_id:
@@ -818,15 +876,21 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
                 f"with {choice.field} {choice.rejected} has {choice.reason}; Ratify needs one "
                 f"{choice.chosen} and no item that is neither {choice.chosen} nor {choice.rejected}"
             )
+        if section.settle is not None:
+            settle = section.settle
+            lines.append(
+                f"{section.id}: each item with {settle.field} {settle.settled} has "
+                f"{', '.join(settle.needs)}; Ratify needs no item with {settle.field} {settle.open}"
+            )
     for target in doc_type.sections:
         for referrer in doc_type.sections:
             if referrer.item is None:
                 continue
             for field in referrer.item.fields:
                 if field.type == "ref" and field.covers and field.to == target.id:
-                    lines.append(
-                        f"{target.id}: every item is named by a {referrer.id}.{field.name}"
-                    )
+                    name = f"{referrer.id}.{field.name}"
+                    article = "an" if name[0] in "aeiou" else "a"
+                    lines.append(f"{target.id}: every item is named by {article} {name}")
     kinds = ", ".join(kind.id for kind in declaration.item_kinds)
     ratings = ", ".join(rating.id for rating in declaration.ratings)
     lines.append(f"review items: kind is one of {kinds}")
@@ -865,12 +929,13 @@ def _field_lines(
         lines.append(f"{section.id}: {field.name} names a block of the parent")
     elif field.type == "ref":
         assert field.to is not None
-        if "." in field.to:
-            _, _, target = field.to.partition(".")
-            lines.append(f"{section.id}: {field.name} names an item in the parent's {target}")
+        if "." in field.targets[0]:
+            places = _places(declaration, doc_type, field)
+            lines.append(f"{section.id}: {field.name} names an item in {' or '.join(places)}")
             if field.covers:
                 lines.append(
-                    f"{section.id}: every item of the parent's {target} is named by {field.name}"
+                    f"{section.id}: every item of {' and of '.join(places)} is named by "
+                    f"{field.name}"
                 )
         else:
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")

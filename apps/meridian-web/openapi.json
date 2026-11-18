@@ -158,6 +158,10 @@
             "title": "Claimed By",
             "type": "array"
           },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
           "target_id": {
             "title": "Target Id",
             "type": "string"
@@ -168,6 +172,7 @@
           }
         },
         "required": [
+          "section",
           "target_id",
           "target_text",
           "claimed_by"
@@ -213,6 +218,14 @@
         "properties": {
           "can_describe": {
             "title": "Can Describe",
+            "type": "boolean"
+          },
+          "can_design": {
+            "title": "Can Design",
+            "type": "boolean"
+          },
+          "can_design_details": {
+            "title": "Can Design Details",
             "type": "boolean"
           },
           "can_extract": {
@@ -391,6 +404,8 @@
           "describable",
           "can_describe",
           "can_options",
+          "can_design",
+          "can_design_details",
           "coverage",
           "parent_passages",
           "parent_notice"
@@ -1664,6 +1679,146 @@
           }
         },
         "summary": "Start a run that describes the current architecture from the chosen sources"
+      }
+    },
+    "/documents/{document_id}/design": {
+      "post": {
+        "operationId": "design_documents__document_id__design_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a run that drafts the design"
+      }
+    },
+    "/documents/{document_id}/design-details": {
+      "post": {
+        "operationId": "design_details_documents__document_id__design_details_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a run that drafts the design details"
       }
     },
     "/documents/{document_id}/draft": {

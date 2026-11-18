@@ -53,7 +53,13 @@ async def saved(service: AuthoringService, narrative: dict[str, list[str]]) -> U
 
 
 def test_levels_are_disjoint():
-    assert COMPLETENESS_CODES == {"section-missing", "ref-uncovered", "choice-none", "choice-open"}
+    assert COMPLETENESS_CODES == {
+        "section-missing",
+        "ref-uncovered",
+        "choice-none",
+        "choice-open",
+        "settle-open",
+    }
     assert not COMPLETENESS_CODES & ITEM_CODES
 
 

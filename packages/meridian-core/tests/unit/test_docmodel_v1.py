@@ -128,8 +128,8 @@ def test_every_ac_belongs_to_a_requirement_and_every_requirement_is_covered() ->
 
 
 def test_an_absent_version_is_an_error() -> None:
-    with pytest.raises(DeclarationError, match="version 9: not found; available: 1, 2, 3, 4"):
-        load_declaration(9)
+    with pytest.raises(DeclarationError, match="version 10: not found; available: 1, 2, 3, 4"):
+        load_declaration(10)
 
 
 def _minimal_prd(**overrides: object) -> DocumentContent:

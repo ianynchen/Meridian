@@ -85,3 +85,12 @@ async def test_only_the_choice_section_carries_choice(
         "reason": "why_rejected",
     }
     assert [s["id"] for s in tdd["sections"] if s["choice"] is not None] == ["solution-options"]
+
+
+async def test_the_design_summary_offers_no_draft_details_and_the_frd_features_do(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd = await detail(client, await new_tdd(client, engine, deps))
+    assert {s["id"]: s["has_details"] for s in tdd["sections"]}["design-summary"] is False
+    frd = await detail(client, tdd["parent_id"])
+    assert {s["id"]: s["has_details"] for s in frd["sections"]}["features"] is True

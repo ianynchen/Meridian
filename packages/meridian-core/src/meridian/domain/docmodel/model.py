@@ -53,7 +53,8 @@ class Field(BaseModel):
     required: bool
     many: bool = False
     values: tuple[str, ...] = ()  # tag only
-    to: str | None = None  # ref: "section" or "parent_type.section"; block: the parent type
+    # ref: "section", "ancestor_type.section" or a list of two or more of those; block: the parent type
+    to: str | tuple[str, ...] | None = None
     covers: bool = False  # ref only: every target item must be referenced
     stem: bool = False  # ref only: the item's dotted id is numbered under this ref's target
 
@@ -71,7 +72,21 @@ class Field(BaseModel):
             raise ValueError("'covers' and 'stem' are only for refs")
         if self.stem and self.many:
             raise ValueError("'stem' needs a single ref")
+        if isinstance(self.to, tuple):
+            if self.type != "ref":
+                raise ValueError("a list 'to' is only for refs")
+            if len(self.to) < 2 or any("." not in t for t in self.to):
+                raise ValueError("a list 'to' has two or more dotted targets")
+            if self.stem:
+                raise ValueError("'stem' needs a single target")
         return self
+
+    @property
+    def targets(self) -> tuple[str, ...]:
+        """`to` as a tuple: one entry for a string, none for no target."""
+        if self.to is None:
+            return ()
+        return (self.to,) if isinstance(self.to, str) else self.to
 
 
 class Item(BaseModel):
@@ -119,6 +134,17 @@ class Choice(BaseModel):
     reason: str
 
 
+class Settle(BaseModel):
+    """When an item of a list is settled, which fields it needs (v9)."""
+
+    model_config = _STRICT
+
+    field: str
+    open: str
+    settled: str
+    needs: tuple[str, ...]
+
+
 class Section(BaseModel):
     """One section of a document type (§2.1)."""
 
@@ -134,6 +160,7 @@ class Section(BaseModel):
     holds: Holds | None = None
     item: Item | None = None
     choice: Choice | None = None
+    settle: Settle | None = None
 
     @model_validator(mode="after")
     def _structural(self) -> "Section":
@@ -143,7 +170,30 @@ class Section(BaseModel):
             raise ValueError("structured section needs 'holds' and 'item'")
         if self.choice is not None:
             self._check_choice(self.choice)
+        if self.settle is not None:
+            self._check_settle(self.settle)
         return self
+
+    def _check_settle(self, rule: Settle) -> None:
+        if self.holds != "list" or self.item is None:
+            raise ValueError("settle: only a list section takes a settle rule")
+        fields = {f.name: f for f in self.item.fields}
+        tag = fields.get(rule.field)
+        if tag is None or tag.type != "tag":
+            raise ValueError(f"settle.field: '{rule.field}' is not a tag field of the item")
+        if tag.many or not tag.required:
+            raise ValueError(f"settle.field: '{rule.field}' must be a single required tag")
+        if rule.open == rule.settled:
+            raise ValueError("settle: 'open' and 'settled' must differ")
+        for key in ("open", "settled"):
+            if getattr(rule, key) not in tag.values:
+                raise ValueError(f"settle.{key}: not a value of '{rule.field}'")
+        if not rule.needs:
+            raise ValueError("settle.needs: name at least one field")
+        for name in rule.needs:
+            need = fields.get(name)
+            if need is None or need.type != "text":
+                raise ValueError(f"settle.needs: '{name}' is not a text field of the item")
 
     def _check_choice(self, choice: Choice) -> None:
         if self.holds != "list" or self.item is None:
@@ -348,19 +398,25 @@ class Declaration(BaseModel):
         self, doc_type: DocumentType, types: dict[str, DocumentType], field: Field
     ) -> None:
         assert field.to is not None  # the Field validator guarantees it
-        if "." in field.to:
-            parent_id, _, section_id = field.to.partition(".")
-            if parent_id != doc_type.parent:
-                raise ValueError(f"'{parent_id}' is not the parent of '{doc_type.id}'")
-            target_type = types[parent_id]
-        else:
-            section_id = field.to
-            target_type = doc_type
-        target = next((s for s in target_type.sections if s.id == section_id), None)
-        if target is None:
-            raise ValueError(f"unknown section '{section_id}'")
-        if target.item is None or target.item.id_pattern is None:
-            raise ValueError(f"'{section_id}' has no id_pattern")
+        ancestors: list[str] = []
+        parent = doc_type.parent
+        while parent is not None:
+            ancestors.append(parent)
+            parent = types[parent].parent
+        for to in field.targets:
+            if "." in to:
+                ancestor_id, _, section_id = to.partition(".")
+                if ancestor_id not in ancestors:
+                    raise ValueError(f"'{ancestor_id}' is not an ancestor of '{doc_type.id}'")
+                target_type = types[ancestor_id]
+            else:
+                section_id = to
+                target_type = doc_type
+            target = next((s for s in target_type.sections if s.id == section_id), None)
+            if target is None:
+                raise ValueError(f"unknown section '{section_id}'")
+            if target.item is None or target.item.id_pattern is None:
+                raise ValueError(f"'{section_id}' has no id_pattern")
 
     def _check_forced_ratings(self, types: dict[str, DocumentType]) -> None:
         kinds = {k.id for k in self.item_kinds}

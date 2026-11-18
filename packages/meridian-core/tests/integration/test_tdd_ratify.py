@@ -1,0 +1,200 @@
+"""A TDD against all its ratified ancestors (TDD slice 3, Task 3): the chain PRD -> FRD -> TDD,
+the gate and Ratify over the v9 rules, and the generic coverage list."""
+
+from uuid import UUID
+
+import pytest
+from test_frd import accept_all, change, extract, latest, prd, reviewed
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.authoring import (
+    AuthoringService,
+    BlockEdit,
+    ChecksFailed,
+    RatificationRefused,
+)
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import agent, operator
+
+REQS = ["REQ-ACME-001", "REQ-ACME-002"]
+PRD_NFRS = ["NFR-ACME-001", "NFR-ACME-002"]
+
+
+@pytest.fixture
+def service(meridian_store: MeridianStore) -> AuthoringService:
+    return AuthoringService(meridian_store, load_declaration())
+
+
+async def add(service: AuthoringService, store: MeridianStore, doc_id: UUID, section: str,
+              item: dict[str, object]) -> None:  # fmt: skip
+    seq = (await store.latest_revision(doc_id)).seq  # type: ignore[union-attr]
+    await service.add_item(doc_id, section, item, base_seq=seq, actor=operator())
+
+
+async def ratify(service: AuthoringService, store: MeridianStore, doc_id: UUID) -> None:
+    await reviewed(service, doc_id)
+    seq = (await store.latest_revision(doc_id)).seq  # type: ignore[union-attr]
+    await service.ratify(doc_id, revision_seq=seq, actor=operator())
+
+
+async def chain(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID, UUID]:
+    """A ratified PRD with two NFRs, a ratified FRD (two features, a REQ each, one feature NFR
+    that tightens NFR-ACME-001) and a started TDD. `ratified_frd` of test_store_parent_state,
+    with the NFRs added before the FRD pins the PRD."""
+    prd_id = await prd(service, ratify=False)
+    for n in (1, 2):
+        await add(service, store, prd_id, "nfrs",
+                  {"label": f"N{n}", "statement": f"Quality {n}.", "target": f"Target {n}"})  # fmt: skip
+    await ratify(service, store, prd_id)
+    frd = await extract(service, store, prd_id)
+    await accept_all(service, frd.id)
+    base = await store.latest_revision(frd.id)
+    assert base is not None
+    run = await service.start_run(frd.id, "detail", base.id)
+    details = [
+        (f"Details of FEAT-ACME-0{n}.", [
+            change("functional-requirements",
+                   {"label": "R1", "statement": f"It does {n}.", "feature": f"FEAT-ACME-0{n}"}),
+            change("acceptance-criteria",
+                   {"requirement": "R1", "criterion": {"shape": "invariant", "always": f"{n}"}}),
+        ] + ([change("feature-nfrs", {"label": "N1", "statement": "Tighter.", "target": "Less",
+                                      "feature": "FEAT-ACME-01", "tightens": "NFR-ACME-001"})]
+             if n == 1 else []))
+        for n in (1, 2)
+    ]  # fmt: skip
+    await service.submit_suggestions(
+        frd.id, details, [], agent(), run_id=run.id, attempts=1, usage=None
+    )
+    await accept_all(service, frd.id)
+    await ratify(service, store, frd.id)
+    return prd_id, frd.id, (await service.start_child(frd.id, operator())).id
+
+
+NFR_IDS = ["NFR-ACME-001", "NFR-ACME-002", "NFR-ACME-001.1"]
+
+
+async def complete_tdd(
+    service: AuthoringService,
+    store: MeridianStore,
+    tdd_id: UUID,
+    *,
+    realizes: list[str] = REQS,
+    nfrs: list[str] = NFR_IDS,
+    state: str = "decided",
+    contract: bool = True,
+) -> None:
+    """The TDD fields of a complete design, minus the one each keyword drops."""
+    option = {"summary": "S.", "components": "C.", "decisions": "D.", "nfr_fit": "F.",
+              "risks": "R.", "current_cost": "None."}  # fmt: skip
+    await add(service, store, tdd_id, "solution-options",
+              {"label": "A", "name": "A", **option, "state": "chosen"})  # fmt: skip
+    await add(service, store, tdd_id, "solution-options",
+              {"label": "B", "name": "B", **option, "state": "rejected", "why_rejected": "Slower."})  # fmt: skip
+    await add(service, store, tdd_id, "design-summary",
+              {"summary": "One service.", "realizes": realizes})  # fmt: skip
+    await add(service, store, tdd_id, "components",
+              {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
+    await add(service, store, tdd_id, "contracts",
+              {"label": "K1", "name": "Orders API", "kind": "api", "parties": "Api, Web",
+               "description": "Reads orders."})  # fmt: skip
+    decision = {"label": "D1", "question": "Which queue?", "state": state, "alternatives": "None."}
+    if state == "decided":
+        decision |= {"choice": "SQS", "rationale": "Managed."}
+    await add(service, store, tdd_id, "design-decisions", decision)
+    for nfr in nfrs:
+        await add(service, store, tdd_id, "nfr-conformance",
+                  {"nfr": nfr, "how": "By design.", "components": "Api"})  # fmt: skip
+    delta = {"label": "X1", "op": "add", "kind": "component", "subject": "Api",
+             "driven_by": REQS[:1], "verification": "review-only"}  # fmt: skip
+    if contract:
+        delta["contract"] = "CON-ACME-01"
+    await add(service, store, tdd_id, "architecture-delta", delta)
+
+
+async def test_ancestors_of_the_tdd_are_the_frd_and_the_prd_the_frd_pinned(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    prd_id, _, tdd_id = await chain(service, meridian_store)
+    found = await service.ancestors(tdd_id)
+    assert list(found) == ["frd", "prd"]
+    assert [i["id"] for i in found["prd"].structured["nfrs"]] == PRD_NFRS
+    assert [i["id"] for i in found["frd"].structured["feature-nfrs"]] == ["NFR-ACME-001.1"]
+    # The PRD is ratified again after the FRD; the TDD still reads the pinned revision.
+    block = str((await latest(meridian_store, prd_id)).structured["nfrs"][0]["block_id"])
+    await service.save(
+        prd_id, base_seq=(await meridian_store.latest_revision(prd_id)).seq,  # type: ignore[union-attr]
+        proposal_id=None, actor=operator(),
+        edits=[BlockEdit(block_id=block, fields={"statement": "Quality 1.", "target": "New"})],
+    )  # fmt: skip
+    await ratify(service, meridian_store, prd_id)
+    again = await service.ancestors(tdd_id)
+    assert again["prd"].structured["nfrs"][0]["target"] == "Target 1"
+    assert await service.ancestors(prd_id) == {}
+
+
+async def test_a_complete_tdd_ratifies(service: AuthoringService, meridian_store: MeridianStore):
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    await reviewed(service, tdd_id)
+    status = await service.gate(tdd_id)
+    assert status.reasons == ()
+    await ratify(service, meridian_store, tdd_id)
+
+
+@pytest.mark.parametrize(
+    ("drop", "reason"),
+    [
+        ({"realizes": REQS[:1]}, "Design Summary: no design-summary.realizes names REQ-ACME-002"),
+        ({"nfrs": NFR_IDS[1:]}, "NFR Conformance: no nfr-conformance.nfr names NFR-ACME-001"),
+        ({"nfrs": NFR_IDS[:2]}, "NFR Conformance: no nfr-conformance.nfr names NFR-ACME-001.1"),
+        ({"state": "pending"}, "Design Decisions: DD-ACME-01 is pending"),
+        ({"contract": False}, "Contracts: no architecture-delta.contract names CON-ACME-01"),
+    ],
+)
+async def test_the_gate_names_each_gap_and_ratify_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore, drop: dict[str, object], reason: str
+):
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id, **drop)  # type: ignore[arg-type]
+    await reviewed(service, tdd_id)
+    status = await service.gate(tdd_id)
+    assert reason in status.reasons
+    seq = (await meridian_store.latest_revision(tdd_id)).seq  # type: ignore[union-attr]
+    with pytest.raises(RatificationRefused):
+        await service.ratify(tdd_id, revision_seq=seq, actor=operator())
+
+
+async def test_a_driven_by_that_names_no_item_is_refused_at_save(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, _, tdd_id = await chain(service, meridian_store)
+    delta = {"label": "X1", "op": "add", "kind": "component", "subject": "Api",
+             "driven_by": ["REQ-ACME-099"], "verification": "review-only"}  # fmt: skip
+    with pytest.raises(ChecksFailed) as caught:
+        await add(service, meridian_store, tdd_id, "architecture-delta", delta)
+    assert [(f.code, f.message) for f in caught.value.findings] == [
+        ("ref-unresolved",
+         ("REQ-ACME-099 names no item in the parent's Functional Requirements or the parent's"
+          " Feature-specific NFRs or the PRD's Product-wide NFRs"))
+    ]  # fmt: skip
+
+
+async def test_coverage_of_the_tdd_lists_each_req_and_nfr_with_the_entries_that_name_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, frd_id, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    # A second entry naming the same NFR does not repeat the section's name.
+    await add(service, meridian_store, tdd_id, "nfr-conformance",
+              {"nfr": "NFR-ACME-001", "how": "Again.", "components": "Api"})  # fmt: skip
+    found = await service.coverage(tdd_id)
+    assert [(c.section, c.target_id, c.claimed_by) for c in found] == [
+        ("Functional Requirements", "REQ-ACME-001", ("Design Summary",)),
+        ("Functional Requirements", "REQ-ACME-002", ("Design Summary",)),
+        ("Product-wide NFRs", "NFR-ACME-001", ("NFR Conformance",)),
+        ("Product-wide NFRs", "NFR-ACME-002", ("NFR Conformance",)),
+        ("Feature-specific NFRs", "NFR-ACME-001.1", ("NFR Conformance",)),
+    ]  # fmt: skip
+    frd = await service.coverage(frd_id)
+    assert {c.section for c in frd} == {"Goals & Success Metrics"}
+    assert [c.claimed_by for c in frd] == [("FEAT-ACME-01",), ("FEAT-ACME-02",)]

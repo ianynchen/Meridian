@@ -72,9 +72,10 @@ async def options_run(
     return fake, await service.get_run(run.id)
 
 
-def test_options_note_holds_the_prd_and_the_rules():
-    note = options_note("# The PRD text")
-    assert note.endswith("# The product (PRD)\n\n# The PRD text")
+def test_options_note_holds_the_rules_and_no_prd():
+    note = options_note()
+    assert "# The product (PRD)" not in note and "$" not in note
+    assert "The PRD is in the prompt after the FRD" in note
     for words in (
         "3 to 5",
         "candidate",
@@ -93,7 +94,8 @@ async def test_options_run_sends_the_prd_and_suggests_the_options(
     fake, run = await options_run(service, doc_id, THREE)
     assert (run.verb, run.state, run.attempts) == ("options", "succeeded", 1)  # type: ignore[attr-defined]
     ((_, _, _, session),) = fake.sessions
-    prd = session.prompts[0].split("# The product (PRD)")[1]
+    assert "# The product (PRD)" not in session.prompts[0]
+    prd = session.prompts[0].split("## The PRD, the parent's parent")[1]
     assert "Orders get lost." in prd and "mdid:" in prd  # the whole PRD, with its markers
     [waiting] = [s for s in await service.suggestions(doc_id) if s.row.state == "waiting"]
     assert [c["section"] for c in waiting.row.changes] == [OPTIONS] * 3

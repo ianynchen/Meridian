@@ -8,7 +8,8 @@ $document
 
 When this document has a parent, here is the parent's latest ratified revision, with
 its block markers. Read it; do not change it. Name its items by their ids and its
-passages by their block ids.
+passages by their block ids. When the parent has a parent of its own, that document
+follows under its own heading.
 
 $parent
 

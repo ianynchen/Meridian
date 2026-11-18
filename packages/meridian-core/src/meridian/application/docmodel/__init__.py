@@ -12,6 +12,7 @@ from meridian.application.docmodel.checks import (
     check_document,
     choice_section,
     describe_checks,
+    settle_section,
 )
 from meridian.application.docmodel.instructions import format_instructions
 from meridian.application.docmodel.loader import (
@@ -38,4 +39,5 @@ __all__ = [
     "render_template",
     "review_schema",
     "revise_schema",
+    "settle_section",
 ]

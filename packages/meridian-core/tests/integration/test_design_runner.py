@@ -1,0 +1,224 @@
+"""The design and design-details runs against the real scratch store, with the scripted fake
+engine (TDD slice 3, Task 4): availability, the scope check through the repair loop, the
+advisory finding, the ancestors in the prompts and the migration."""
+
+from uuid import UUID
+
+import pytest
+from test_draft_runner import FakeEngine
+from test_frd import change
+from test_revise_runner import turn
+from test_tdd_ratify import add, chain
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.prompts import design_details_note, design_note
+from meridian.application.assistants.runner import (
+    DraftRunner,
+    can_design,
+    can_design_details,
+)
+from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
+
+
+@pytest.fixture
+def service(meridian_store: MeridianStore) -> AuthoringService:
+    return AuthoringService(meridian_store, load_declaration())
+
+
+SEXTANT = (
+    "Sextant is absent: every delta entry is review-only, and no entry is checked against"
+    " the code (FR-2.1, FR-3.5)."
+)
+OPTION = {"summary": "S.", "components": "C.", "decisions": "D.", "nfr_fit": "F.",
+          "risks": "R.", "current_cost": "None."}  # fmt: skip
+SUMMARY = {"summary": "One service.", "realizes": ["REQ-ACME-001", "REQ-ACME-002"]}
+
+
+async def tdd_with_choice(service: AuthoringService, store: MeridianStore) -> UUID:
+    _, _, tdd_id = await chain(service, store)
+    await add(service, store, tdd_id, "solution-options",
+              {"label": "A", "name": "A", **OPTION, "state": "chosen"})  # fmt: skip
+    return tdd_id
+
+
+async def with_decision(
+    service: AuthoringService, store: MeridianStore, tdd_id: UUID, state: str
+) -> None:
+    await add(service, store, tdd_id, "design-summary", SUMMARY)
+    decision = {"label": "D1", "question": "Which queue?", "state": state, "alternatives": "None."}
+    if state == "decided":
+        decision |= {"choice": "SQS", "rationale": "Managed."}
+    await add(service, store, tdd_id, "design-decisions", decision)
+
+
+def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, DraftRunner]:
+    fake = FakeEngine(list(script))
+    return fake, DraftRunner(service, load_declaration(), fake)
+
+
+def answer(*changes: dict[str, object]) -> EngineTurn:
+    return turn(
+        {"suggestions": [{"reason": "The design.", "changes": list(changes)}], "review_items": []}
+    )
+
+
+SUMMARY_CHANGE = change("design-summary", SUMMARY)
+RISK_CHANGE = change("risks", {"risk": "Queue lag.", "mitigation": "Alert."})
+COMPONENT_CHANGE = change(
+    "components", {"label": "X", "name": "x", "op": "add", "responsibility": "y"}
+)
+OPTION_CHANGE = change(
+    "solution-options", {"label": "Z", "name": "Z", **OPTION, "state": "candidate"}
+)
+
+
+def test_the_notes_are_fixed_text():
+    for note, words in (
+        (design_note(), ("`pending`", "alternatives", "realizes", "polling")),
+        (design_details_note(), ("Architecture Delta", "driven_by", "review-only", "conflict")),
+    ):
+        assert "$" not in note
+        for word in words:
+            assert word in note
+
+
+async def test_start_design_refuses_with_no_chosen_option_and_with_a_design_summary(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, _, tdd_id = await chain(service, meridian_store)
+    _, runs = runner(service)
+    with pytest.raises(ValueError, match="^Solution Options has no chosen item$"):
+        await runs.start_design(tdd_id)
+    await add(service, meridian_store, tdd_id, "solution-options",
+              {"label": "A", "name": "A", **OPTION, "state": "chosen"})  # fmt: skip
+    await add(service, meridian_store, tdd_id, "design-summary", SUMMARY)
+    with pytest.raises(ValueError, match="^Design Summary has an item; the design is drafted$"):
+        await runs.start_design(tdd_id)
+    assert await service.runs_for(tdd_id) == []
+
+
+async def test_start_design_starts_a_design_run(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    _, runs = runner(service, answer(SUMMARY_CHANGE))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert run.verb == "design"
+    assert (await service.get_run(run.id)).state == "succeeded"
+
+
+async def test_can_design_and_can_design_details_read_the_structure_only():
+    tdd = load_declaration().document_type("tdd")
+    prd = load_declaration().document_type("prd")
+    chosen = {"solution-options": [{"state": "chosen"}]}
+    assert can_design(tdd, chosen)
+    assert not can_design(tdd, {})
+    assert not can_design(tdd, {**chosen, "design-summary": [{}]})
+    assert not can_design(prd, chosen)
+    summary = {"design-summary": [{}]}
+    assert can_design_details(tdd, {**summary, "design-decisions": [{"state": "decided"}]})
+    assert can_design_details(tdd, summary)
+    assert not can_design_details(tdd, {**summary, "design-decisions": [{"state": "pending"}]})
+    assert not can_design_details(tdd, {})
+    assert not can_design_details(prd, summary)
+
+
+async def test_start_design_details_refuses_no_summary_and_a_pending_decision(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    _, runs = runner(service)
+    with pytest.raises(ValueError, match="^Design Summary has no item$"):
+        await runs.start_design_details(tdd_id)
+    await with_decision(service, meridian_store, tdd_id, "pending")
+    with pytest.raises(ValueError, match="^Design Decisions has an item that is pending$"):
+        await runs.start_design_details(tdd_id)
+    assert await service.runs_for(tdd_id) == []
+
+
+async def test_start_design_details_starts_a_design_details_run_with_the_advisory_finding(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    await with_decision(service, meridian_store, tdd_id, "decided")
+    _, runs = runner(service, answer(RISK_CHANGE))
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.verb, done.state, done.attempts) == ("design-details", "succeeded", 1)
+    [thread] = await service.threads(tdd_id)
+    assert (thread.kind, thread.class_, thread.severity) == ("finding", "missing", "advisory")
+    header = (await meridian_store.latest_revision(tdd_id)).content["section_headers"]  # type: ignore[union-attr]
+    assert thread.block_id == header["architecture-delta"]
+    [message] = await service.thread_messages(tdd_id)
+    assert message.body == SEXTANT
+
+
+async def test_a_design_run_that_changes_the_options_is_repaired(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    fake, runs = runner(service, answer(SUMMARY_CHANGE, OPTION_CHANGE), answer(SUMMARY_CHANGE))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert ((await service.get_run(run.id)).state, (await service.get_run(run.id)).attempts) == (
+        "succeeded",
+        2,
+    )
+    ((_, _, _, session),) = fake.sessions
+    assert (
+        "design-scope — solution-options/-/- — a design run changes only Design Summary,"
+        " New & Changed Components, Design Decisions and Open Questions" in session.prompts[1]
+    )
+
+
+async def test_a_details_run_that_changes_the_components_is_repaired(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    await with_decision(service, meridian_store, tdd_id, "decided")
+    fake, runs = runner(service, answer(RISK_CHANGE, COMPONENT_CHANGE), answer(RISK_CHANGE))
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    ((_, _, _, session),) = fake.sessions
+    assert (
+        "design-details-scope — components/-/- — a design-details run changes only Key Flows,"
+        " Contracts, NFR Conformance, Rollout & Migration, Risks, Open Questions and"
+        " Architecture Delta" in session.prompts[1]
+    )
+
+
+async def test_the_tdd_prompt_holds_the_frd_and_under_its_own_heading_the_prd(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, frd_id, tdd_id = await chain(service, meridian_store)
+    fake, runs = runner(service, answer(RISK_CHANGE))
+    await runs.start_revise(tdd_id, "Do it.")
+    await runs.wait_idle()
+    ((_, _, _, session),) = fake.sessions
+    parent = session.prompts[0].split("# The parent document\n")[1].split("# The items")[0]
+    frd, prd = parent.split("## The PRD, the parent's parent")
+    assert "Feature 1" in frd and "Orders get lost." not in frd
+    assert "Orders get lost." in prd and "mdid:" in prd
+    # The FRD's own revise prompt holds only the PRD.
+    fake, runs = runner(service, answer())
+    await runs.start_revise(frd_id, "Do it.")
+    await runs.wait_idle()
+    ((_, _, _, session),) = fake.sessions
+    parent = session.prompts[0].split("# The parent document\n")[1].split("# The items")[0]
+    assert "Orders get lost." in parent and "the parent's parent" not in parent
+
+
+async def test_the_migration_accepts_the_two_verbs(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    base = await meridian_store.latest_revision(tdd_id)
+    assert base is not None
+    for verb in ("design", "design-details"):
+        run = await service.start_run(tdd_id, verb, base.id)
+        await service.fail_run(run.id, "test", 0, None)

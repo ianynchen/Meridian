@@ -39,7 +39,10 @@ def _frd(goal: str = "GOAL-ACME-001", cite: str = FIRST_BLOCK) -> DocumentConten
 
 
 def _pairs(parent: StoredContent | None, content: DocumentContent) -> list[tuple[str, str]]:
-    return [(f.code, f.message) for f in check_against_parent(D, content, parent)]
+    return [
+        (f.code, f.message)
+        for f in check_against_parent(D, content, {} if parent is None else {"prd": parent})
+    ]
 
 
 def test_an_unclaimed_parent_goal_is_uncovered() -> None:
@@ -47,7 +50,7 @@ def test_an_unclaimed_parent_goal_is_uncovered() -> None:
 
 
 def test_a_claimed_goal_the_parent_lacks_is_unresolved() -> None:
-    found = check_against_parent(D, _frd(goal="GOAL-ACME-009"), PRD)
+    found = check_against_parent(D, _frd(goal="GOAL-ACME-009"), {"prd": PRD})
     unresolved = [f for f in found if f.code == "ref-unresolved"]
     assert [(f.section, f.item, f.field) for f in unresolved] == [
         ("features", "FEAT-ACME-01", "goals")
@@ -59,7 +62,7 @@ def test_a_claimed_goal_the_parent_lacks_is_unresolved() -> None:
 
 
 def test_a_cited_block_the_parent_lacks_is_unresolved() -> None:
-    found = check_against_parent(D, _frd(cite="deadbeef"), PRD)
+    found = check_against_parent(D, _frd(cite="deadbeef"), {"prd": PRD})
     unresolved = [f for f in found if f.code == "ref-unresolved"]
     assert [(f.field, f.message) for f in unresolved] == [
         ("derived_from", "deadbeef names no block of the parent")
@@ -68,16 +71,18 @@ def test_a_cited_block_the_parent_lacks_is_unresolved() -> None:
 
 def test_a_section_header_is_a_block_of_the_parent() -> None:
     header = next(iter(PRD.section_headers.values()))
-    assert not [f for f in check_against_parent(D, _frd(cite=header), PRD) if f.field]
+    assert not [f for f in check_against_parent(D, _frd(cite=header), {"prd": PRD}) if f.field]
 
 
 def test_no_parent_gives_nothing() -> None:
-    assert check_against_parent(D, _frd(), None) == []
+    assert check_against_parent(D, _frd(), {}) == []
 
 
 def test_a_type_without_parent_refs_gives_nothing() -> None:
-    assert check_against_parent(D, PRD.as_document_content(), PRD) == []
+    assert check_against_parent(D, PRD.as_document_content(), {"prd": PRD}) == []
 
 
 def test_the_document_header_is_a_block_of_the_parent() -> None:
-    assert not [f for f in check_against_parent(D, _frd(cite=PRD.document_header), PRD) if f.field]
+    assert not [
+        f for f in check_against_parent(D, _frd(cite=PRD.document_header), {"prd": PRD}) if f.field
+    ]

@@ -93,7 +93,7 @@ class SectionOut(BaseModel):
     item_fields: list[str]  # the declared field names of the item, in order; [] for narrative
     block_fields: list[str]  # the names of the item's `block` fields (parent passage ids)
     system_filled: bool  # Meridian fills this section; the page offers no Add
-    has_details: bool  # the features section: the page offers Draft details on its items
+    has_details: bool  # the page offers Draft details on the items
     choice: ChoiceOut | None  # the section's choice rule; the page shows its options side by side
 
 
@@ -110,6 +110,7 @@ class GateOut(BaseModel):
 
 
 class CoverageOut(BaseModel):
+    section: str  # the title of the ancestor section the item is in
     target_id: str
     target_text: str
     claimed_by: list[str]
@@ -143,6 +144,8 @@ class DocumentDetail(BaseModel):
     describable: bool  # the type has the Current Architecture section
     can_describe: bool
     can_options: bool  # a choice section with no chosen item, a revision, no run working
+    can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
+    can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while the parent is draft
