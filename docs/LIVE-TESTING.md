@@ -19,7 +19,7 @@ usage.
 ## Before you start
 
 - [ ] Pull `main` and restart `meridian serve`. The start applies the migrations (now
-      0001–0009).
+      0001–0010).
 - [ ] The test database `meridian_test` exists, for Part A. Part A never uses the
       `meridian` database.
 - [ ] `~/.config/meridian/meridian.toml` is complete for Part B (see RUNBOOK, "Running
@@ -50,8 +50,9 @@ variables in front). The default model is `claude-haiku-5-5`. To use another one
 | A6 | `test_describe_live.py` (2 tests) | A describe run suggests Current Architecture entries with checked evidence. The tools refuse an untracked `.env` and a file outside the repository. | 900 s and 300 s |
 | A7 | `test_options_live.py` | An options run suggests 3 to 5 `candidate` options with every required field, and changes only Solution Options and Open Questions. | 900 s |
 | A8 | `test_design_live.py` (2 tests) | A design run realizes every REQ and gives at least one component. A details run gives delta entries with `driven_by` and `review-only`, and the Sextant finding. | 900 s each |
+| A9 | `test_decisions_live.py` | A decisions run on a ratified TDD records one `waiting` decision for the chosen option and one for each decided design decision in Binnacle, each with three evidence refs. | 900 s |
 
-- [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8
+- [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8 — [ ] A9
 
 A pass is `N passed` with no `skipped`. When you see `skipped`, the flag
 `MERIDIAN_RUN_AGENT_LIVE=1` is missing.
@@ -173,7 +174,23 @@ path = "~/meridian-sample/shop"
 
 - [ ] B5.1 — [ ] B5.2 — [ ] B5.3 — [ ] B5.4 — [ ] B5.5 — [ ] B5.6 — [ ] B5.7 — [ ] B5.8
 
-### B6. Refusals to see once
+### B6. The TDD: decisions for Binnacle
+
+Do this after B5. It needs Binnacle (the start of `meridian serve` migrates it).
+
+| Step | Do | Sample input | You must see |
+|------|----|--------------|--------------|
+| B6.1 | **Ratify** the TDD | — | The decisions run starts. When it succeeds, "Decisions for Binnacle" lists one `waiting` row for the chosen option, and one for each `decided` design decision. |
+| B6.2 | **Promote** one row | — | The row shows `promoted`. |
+| B6.3 | **Decline** another row | Reason: `Not for this product.` | The row shows `declined`. |
+| B6.4 | Look at the promoted row | — | **Promote** is not offered. If you press it by the API, the answer is 409. |
+| B6.5 | Press **Record the decisions** | — | Nothing left to record: the API answers 409 "Nothing left to record". |
+| B6.6 | Edit a Design Summary line to contradict the promoted decision, then **Review** | Promoted decision: "Use Postgres." Edit: `The service stores orders in SQLite.` | The review raises a finding of class `conflict` (rated `major`) that names the promoted decision. |
+| B6.7 | Look at the gate | — | "Not checked:" with two lines: the architecture delta against the code (Sextant is absent), and the design against the system model (the node store is absent). |
+
+- [ ] B6.1 — [ ] B6.2 — [ ] B6.3 — [ ] B6.4 — [ ] B6.5 — [ ] B6.6 — [ ] B6.7
+
+### B7. Refusals to see once
 
 These do not need a model, but check them while you are on the pages.
 

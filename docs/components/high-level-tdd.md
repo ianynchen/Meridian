@@ -11,9 +11,7 @@ and the PRD → FRD journey as built ([prd-frd-journey.md](prd-frd-journey.md)).
 It changes them only where an owner decision below says so. The low-level
 TDD is a later design.
 
-Slices 1, 2 and 3 are designed in full and built. Slice 4 is designed in outline:
-its details are settled when it is built (build to learn), inside the
-rulings below.
+All four slices are designed and built.
 
 ## Terms
 
@@ -391,7 +389,7 @@ that Sextant keeps. Sextant is absent, so every entry is `review-only`, and
 Ratify's gap report says so (FR-2.1). The field exists so that the format
 does not change when Sextant comes.
 
-### 5. Decisions and the gate (slice 4, outline)
+### 5. Decisions and the gate (slice 4, built)
 
 - **The decision sweep** (FR-2.6, FR-2.7). At Ratify, Meridian lists the
   chosen option (the approach, with the rejected options as its
@@ -578,6 +576,61 @@ The rulings made while building:
   - A PRD re-ratification does not mark the TDD as changed. Only the FRD does.
   - Test gap, not a product issue: the API test of the design route checks only the start
     and the run lock. It does not check the end state of the run.
+
+## Built in slice 4
+
+What was built: migration 0010 (the verb `decisions`); `meridian serve` builds a Binnacle
+client on Meridian's pool, migrates it, and adds the domain `architecture` with the operator
+actor; `application/sweep.py` (`DecisionSweep`: what to record, the record, the list,
+promote, decline); `DraftRunner.start_decisions` and `can_record_decisions`; Ratify of a TDD
+starts the decisions run (`Ratified.decisions_run_id`); the routes
+`GET/POST /documents/{id}/decisions`, `POST /decisions/{id}/promote` and
+`POST /decisions/{id}/decline`; the TDD page section "Decisions for Binnacle" and the button
+"Record the decisions"; the decisions part of the TDD review prompt; and `not_checked` on the
+gate ("Not checked:"). The live test is `test_decisions_live.py`.
+
+The rulings made while planning:
+
+- **The sweep runs after the ratification is stored.** The ratified revision is the
+  evidence, and a failed run never blocks Ratify. Ratify starts the run; "Record the
+  decisions" starts it again. Cost if wrong: small.
+- **No Meridian table for the records.** Binnacle is the store (FLEET-0001); the list reads
+  Binnacle by the document evidence ref. Cost if wrong: a migration later.
+- **The agent drafts, Meridian records.** FR-2.6 needs exact evidence refs, so the agent
+  writes only the prose. Cost if wrong: none.
+- **"Deciding" is read from the declaration** (a `choice` or a `settle` section), so the
+  sweep, the review part and `not_checked` stay generic. Cost if wrong: small.
+- **The gap names are on the gate status and in the review prompt**, not a new finding in
+  each review. Cost if wrong: small.
+- **Decline needs a reason**, as every reject in Meridian. Cost if wrong: none.
+- **Promote takes the record as drafted.** Binnacle's `promote_refined` (edit, then promote)
+  is not in slice 4 (build to learn). Cost if wrong: a later "Edit and promote" button.
+
+The rulings made while building:
+
+- **`meridian serve` migrates Binnacle through a short-lived DSN client.** Binnacle's
+  `migrate()` needs its own connection. DEC-0004 rule 4 is about serving traffic, and that
+  still uses Meridian's pool. Cost if wrong: none.
+- **`SweepItem.alternatives` holds `(item id, reason)` of each rejected sibling.** Generic
+  code knows no `name` field; the agent reads the names in the markdown. Cost if wrong: small.
+- **`start_decisions` checks "deciding" first (it returns None), then the ratification
+  (`ValueError`).** An FRD never raises. Cost if wrong: none.
+- **With no sweep, the review text is** "Binnacle is absent, so the document is not checked
+  against its decisions." Cost if wrong: none.
+
+Recorded, not designed for (low probability):
+
+- A changed item makes a new record, and the old short-term record stays.
+- Records have no subject refs yet, so the review reads the newest 50 of the domain, not the
+  ones about this design.
+- Promote takes the draft as written.
+- A decision can be left with no promotion request: `record` succeeds, then `recommend`
+  fails (a restart between them). Later runs skip the item, so Promote and Decline give 409.
+- The page shows an empty decisions list when the list request fails. It shows no error.
+- A Binnacle error makes the document request of a TDD fail (500), because
+  `can_record_decisions` asks Binnacle.
+- A review fails when Binnacle cannot be read. The decisions part is built in the first
+  prompt.
 
 ## Known issues, recorded and not designed for
 

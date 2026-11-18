@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **High-level TDD slice 4: the decisions and the gate** (on `feat/tdd-slice-4`).
+  Migration 0010 (the `decisions` verb); `meridian serve` builds a Binnacle client on
+  Meridian's pool, migrates it, and adds the domain `architecture`; Ratify of a TDD starts a
+  `decisions` run that records the chosen option and each decided design decision in
+  Binnacle; **Promote** and **Decline** (reason required) on the TDD page; **Record the
+  decisions**; the TDD review reads Binnacle's promoted and provisional decisions (a
+  contradiction is a `conflict` finding); the gate names what it cannot check ("Not
+  checked:"). Live test: `test_decisions_live.py`. Restart `meridian serve` after pulling.
 - **High-level TDD slice 3: the design and the details** (on `feat/tdd-slice-3`).
   Declaration v9 (a `ref` may name a section of any ancestor, or a list of sections; the
   generic `settle` rule on Design Decisions; `realizes`, `driven_by`, `contract` and the NFR
