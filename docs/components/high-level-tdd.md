@@ -572,9 +572,8 @@ The rulings made while building:
   - `settle` ignores a state that is neither open nor settled; `tag-invalid` reports it.
   - A stored v8 TDD revision is gated with the v8 rules, not the v9 rules.
   - A PRD re-ratification does not mark the TDD as changed. Only the FRD does.
-  - The coverage of a section with no ids repeats the section title for each entry that
-    names one item.
-  - The design-route test does not check the end state of the run.
+  - Test gap, not a product issue: the API test of the design route checks only the start
+    and the run lock. It does not check the end state of the run.
 
 ## Known issues, recorded and not designed for
 
