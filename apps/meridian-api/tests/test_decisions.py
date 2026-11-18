@@ -158,6 +158,7 @@ async def test_ratify_an_frd_starts_no_decisions_run(
     assert frd["gate"]["not_checked"] == []
     assert frd["can_record_decisions"] is False
     assert await listing(client, frd_id) == []
+    assert (await ratify_only(client, frd_id))["decisions_run_id"] is None
 
 
 async def test_promote_then_again_and_decline(
