@@ -182,3 +182,19 @@ def _finding_lines(findings: list[DocFinding]) -> str:
         f"- {f.code} — {f.section or '-'}/{f.item or '-'}/{f.field or '-'} — {f.message}"
         for f in findings
     )
+
+
+def review_decisions_part(promoted: str, provisional: str, not_checked: str) -> str:
+    """The part a review of a deciding document adds to its first prompt: the promoted and
+    the provisional decisions, one line each ("": `no-promoted.md`, `no-decisions.md`), the
+    lines `not_checked` names, and the conflict rule."""
+    return Template(_text("review-decisions.md")).substitute(
+        promoted=promoted or _text("no-promoted.md"),
+        provisional=provisional or _text("no-decisions.md"),
+        not_checked=not_checked,
+    )
+
+
+def review_no_binnacle_part(not_checked: str) -> str:
+    """The same part when no Binnacle is configured: no lists, the lines `not_checked` names."""
+    return Template(_text("review-no-binnacle.md")).substitute(not_checked=not_checked)

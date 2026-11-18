@@ -18,7 +18,7 @@ from datetime import date
 from pathlib import Path
 from uuid import UUID
 
-from binnacle_core import Actor
+from binnacle_core import Actor, Decision
 
 from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
 from meridian.application.assistants.prompts import (
@@ -40,6 +40,8 @@ from meridian.application.assistants.prompts import (
     prd_draft_prompt,
     repair_prompt,
     retry_prompt,
+    review_decisions_part,
+    review_no_binnacle_part,
     review_prompt,
     review_repair_prompt,
     review_retry_prompt,
@@ -60,6 +62,7 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
+from meridian.application.authoring.service import NOT_CHECKED
 from meridian.application.docmodel import (
     choice_section,
     format_instructions,
@@ -751,6 +754,20 @@ class DraftRunner:
             return []
         return [_header_finding(section.id, _NO_CURRENT_NOTE)]
 
+    async def _decisions_part(self) -> str:
+        """The `review_decisions_part` of a deciding document's review prompt."""
+        not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED)
+        if self._sweep is None:
+            return review_no_binnacle_part(not_checked)
+        promoted, provisional = await self._sweep.context()
+
+        def lines(decisions: list[Decision]) -> str:
+            return "\n".join(
+                f"- {d.decision_id}: {d.outcome} (context: {d.scenario})" for d in decisions
+            )
+
+        return review_decisions_part(lines(promoted), lines(provisional), not_checked)
+
     async def run_review(self, run: RunRow, sources: _Sources | None = None) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
         document's type. Attempt 1 sends the latest revision with its block markers, its
@@ -784,6 +801,8 @@ class DraftRunner:
             )
             if sources is not None:
                 prompt += "\n\n" + sources.part(review=True)
+            if is_deciding(self._declaration.document_type(view.document.doc_type)):
+                prompt += "\n\n" + await self._decisions_part()
             return prompt, self._verb("review", view.document.doc_type)
 
         async def submit(
