@@ -10,6 +10,8 @@ const WORDS: Record<string, [string, string]> = {
   detail: ["drafting details", "details draft"],
   describe: ["describing the current architecture", "description"],
   options: ["proposing options", "options"],
+  design: ["drafting the design", "design draft"],
+  "design-details": ["drafting the details", "details draft"],
 };
 
 /** The one line the document page shows about the latest agent run. */

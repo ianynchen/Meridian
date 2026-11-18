@@ -46,7 +46,12 @@ from meridian.adapters.api.schemas import (
     SuggestionOut,
     SuggestionViewOut,
 )
-from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
+from meridian.application.assistants.runner import (
+    DESCRIBE_SECTION,
+    DraftRunner,
+    can_design,
+    can_design_details,
+)
 from meridian.application.authoring import (
     AuthoringService,
     BlockEdit,
@@ -388,6 +393,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 for item in StoredContent.model_validate(rev.content).structured.get(choice.id, ())
             )
         )
+        structured = {} if rev is None else StoredContent.model_validate(rev.content).structured
+        doc_type = deps.declaration.document_type(doc.doc_type)
         parent_type = (
             None
             if doc.parent_id is None
@@ -455,6 +462,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
             describable=describable,
             can_describe=bool(sources) and idle,
             can_options=can_options,
+            can_design=rev is not None and idle and can_design(doc_type, structured),
+            can_design_details=rev is not None
+            and idle
+            and can_design_details(doc_type, structured),
             coverage=[
                 CoverageOut(
                     target_id=c.target_id,
@@ -563,6 +574,24 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def options(document_id: UUID) -> Started:
         return Started(run=_run_out(await deps.runner.start_options(document_id)))
+
+    @router.post(
+        "/documents/{document_id}/design",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a run that drafts the design",
+    )
+    async def design(document_id: UUID) -> Started:
+        return Started(run=_run_out(await deps.runner.start_design(document_id)))
+
+    @router.post(
+        "/documents/{document_id}/design-details",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a run that drafts the design details",
+    )
+    async def design_details(document_id: UUID) -> Started:
+        return Started(run=_run_out(await deps.runner.start_design_details(document_id)))
 
     @router.post(
         "/documents/{document_id}/features/{feature_id}/details",

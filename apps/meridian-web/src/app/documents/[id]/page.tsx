@@ -541,6 +541,38 @@ export default function DocumentPage() {
           Propose options
         </button>
       )}
+      {detail.can_design && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/design", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Draft the design
+        </button>
+      )}
+      {detail.can_design_details && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/design-details", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Draft the details
+        </button>
+      )}
       {detail.can_start_child && (
         <button
           type="button"

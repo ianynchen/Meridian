@@ -144,6 +144,8 @@ class DocumentDetail(BaseModel):
     describable: bool  # the type has the Current Architecture section
     can_describe: bool
     can_options: bool  # a choice section with no chosen item, a revision, no run working
+    can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
+    can_design_details: bool  # a Design Summary item, no open decision, a revision, no run working
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while the parent is draft
