@@ -13,8 +13,8 @@ have, the Open Questions section.
   that there are none.
 - The options differ in kind, not only in detail. Two options that differ only in one
   choice are one option.
-- Use the FRD (the parent document) and the PRD below. The options must meet the NFRs
-  and the constraints of the PRD and the FRD.
+- Use the FRD (the parent document) and the PRD. The PRD is in the prompt after the FRD.
+  The options must meet the NFRs and the constraints of the PRD and the FRD.
 - For each fact that you need and do not have, add an entry to the Open Questions
   section and raise one question item on that section. Do not guess the fact.
 
@@ -23,7 +23,3 @@ Examples of three options that differ in kind:
 - A: a module in the existing gateway, same database.
 - B: a new search service that owns its table, fed by a queue.
 - C: a managed search product with a thin adapter.
-
-# The product (PRD)
-
-$prd

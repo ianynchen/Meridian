@@ -116,10 +116,20 @@ def describe_note(sources: str, prd_current_state: str, today: str) -> str:
     )
 
 
-def options_note(prd: str) -> str:
-    """The note of an options run: the rules of the options verb, then the whole ratified
-    PRD (`prd`, rendered with its block markers), verbatim."""
-    return Template(_text("options.md")).substitute(prd=prd)
+def options_note() -> str:
+    """The note of an options run: the rules of the options verb. The PRD comes with the
+    parent in the run's prompt."""
+    return _text("options.md")
+
+
+def design_note() -> str:
+    """The note of a design run: the rules of the design verb."""
+    return _text("design.md")
+
+
+def design_details_note() -> str:
+    """The note of a design-details run: the rules of the design-details verb."""
+    return _text("design-details.md")
 
 
 def sources_part(sources: str, skipped: str, *, review: bool) -> str:
