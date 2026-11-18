@@ -191,7 +191,7 @@ def can_design_details(
     doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
 ) -> bool:
     """Whether the content `structured` allows a design-details run: a Design Summary item
-    and no `open` decision. The revision and the run lock are the caller's."""
+    and no `pending` decision. The revision and the run lock are the caller's."""
     return _details_refusal(doc_type, structured) is None
 
 

@@ -555,7 +555,7 @@ The rulings made while building:
 - **The refusals of the two start methods.** `start_design` raises `ValueError` with
   "Solution Options has no chosen item" or "Design Summary has an item; the design is
   drafted". `start_design_details` raises "Design Summary has no item" or "Design Decisions
-  has an open item". The titles come from the declaration.
+  has an item that is pending". The titles come from the declaration.
 - **One scope check for three verbs.** A change outside the sections of the verb gives
   `ChecksFailed` with code `{verb}-scope` and the message `{a|an} {verb} run changes only
   {titles}`:
