@@ -686,8 +686,8 @@ revision). Migration 0011 fills the hashes and the cites of every revision that 
   400. The API needs the item: `POST /documents/{id}/child` with `{"item":
   "COMP-ACME-01"}`. Without it, the API answers 400 "Start the LOW-LEVEL-TDD needs an item
   of the TDD's New & Changed Components".
-- **Write the low-level TDD by hand.** Slice 1 has no agent run that drafts it. Use
-  **Add** and **Edit** on its sections.
+- **Write the low-level TDD by hand, or draft it.** Slice 2 adds **Draft the design** (see
+  below). Use **Add** and **Edit** on its sections at any time.
 - **The unclaimed list.** Under the sections, the TDD page shows "Not taken by a low-level
   TDD:" and the ids of its components, contracts and delta entries that no low-level TDD
   names. Example: a `contract-details` row for `CON-ACME-01` removes `CON-ACME-01` from
@@ -702,6 +702,33 @@ revision). Migration 0011 fills the hashes and the cites of every revision that 
     low-level TDD shows `ratified`.
   - Migration 0011 uses the live hash functions. A later change to the hash recipe needs
     its own backfill.
+
+### Low-level TDD (slice 2)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0012
+(the verb `low-level-design`).
+
+- **Draft the design.** A low-level TDD with a revision shows **Draft the design** when no
+  run is working. The button starts a `low-level-design` run. The run status says
+  "drafting the design". The run makes exactly one suggestion that fills every section
+  except the Parent TDD link. Accept or Reject it as for any suggestion.
+- **Run it again.** The button stays on a low-level TDD that has content. The agent sees
+  the existing items and changes them. It does not add a second item for the same thing.
+- **The run reads the sources.** Every run on a TDD or a low-level TDD gets the
+  configured sources. When a source has a commit, the run reads it with the three read
+  tools and has a time cap of 600 seconds. This includes the low-level review and decisions runs. Example: a component with `op:
+  change` is read in the code before the agent designs it. Without a source, the prompt
+  says the code cannot be read.
+- **The tool limit.** When the agent reaches the tool limit, the run still succeeds. The
+  finding "The tool limit was reached before the agent read all the files it asked for.
+  Run it again, or add the missing parts by hand." lands on Open Questions.
+- **The API.** `POST /documents/{id}/low-level-design`. A TDD, an FRD or a PRD gives 400
+  "Only a document that designs one item of its parent can draft this design". The
+  document read gives `can_low_level_design`.
+- **When the agent gives two suggestions, or none.** Meridian gives the agent a repair turn
+  with the finding `low-level-design-one` ("A low-level-design run makes exactly one
+  suggestion"). Three bad turns fail the run.
+- **Live tests to run** (owner only, see "Live agent tests"): `test_low_level_design_live.py`.
 
 ## Document storage
 
@@ -771,7 +798,7 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 [LIVE-TESTING.md](LIVE-TESTING.md) is the owner's checklist: these tests, and a portal
 walk with sample inputs.
 
-`packages/meridian-core/tests/live` holds eleven tests that call a real model:
+`packages/meridian-core/tests/live` holds twelve tests that call a real model:
 
 - `test_isolation_live.py` proves an isolated turn cannot read a file outside its session
   folder (DEC-0018).
@@ -794,6 +821,11 @@ walk with sample inputs.
   decision for the chosen option and one for each decided design decision in Binnacle, each
   with the three evidence refs. It builds a Binnacle scratch schema on `MERIDIAN_TEST_DSN`
   and drops it at the end. The test stops after 900 seconds.
+- `test_low_level_design_live.py` proves a real low-level design run on one component of a
+  ratified TDD, with a fixture repository as source, succeeds. After Accept, the low-level
+  TDD has a Design Summary, an Internal Structure item, a contract item for
+  `CON-ACME-01`, and a delta entry with `parent_entry` `DELTA-ACME-001`. The test stops
+  after 900 seconds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
@@ -804,7 +836,8 @@ walk with sample inputs.
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the
-options test, the two design tests and the decisions test stop after 900. The default model is
+options test, the two design tests, the decisions test and the low-level design test stop
+after 900. The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```

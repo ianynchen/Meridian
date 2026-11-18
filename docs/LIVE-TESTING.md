@@ -19,7 +19,7 @@ usage.
 ## Before you start
 
 - [ ] Pull `main` and restart `meridian serve`. The start applies the migrations (now
-      0001–0010).
+      0001–0012).
 - [ ] The test database `meridian_test` exists, for Part A. Part A never uses the
       `meridian` database.
 - [ ] `~/.config/meridian/meridian.toml` is complete for Part B (see RUNBOOK, "Running
@@ -51,8 +51,9 @@ variables in front). The default model is `claude-haiku-5-5`. To use another one
 | A7 | `test_options_live.py` | An options run suggests 3 to 5 `candidate` options with every required field, and changes only Solution Options and Open Questions. | 900 s |
 | A8 | `test_design_live.py` (2 tests) | A design run realizes every REQ and gives at least one component. A details run gives delta entries with `driven_by` and `review-only`, and the Sextant finding. | 900 s each |
 | A9 | `test_decisions_live.py` | A decisions run on a ratified TDD records one `waiting` decision for the chosen option and one for each decided design decision in Binnacle, each with three evidence refs. | 900 s |
+| A10 | `test_low_level_design_live.py` | A low-level design run on one component of a ratified TDD succeeds. After Accept, the low-level TDD has a Design Summary, an Internal Structure item, a `contract-details` item for `CON-ACME-01` and an Architecture Delta entry with `parent_entry` `DELTA-ACME-001`. The Parent TDD link is unchanged. | 900 s |
 
-- [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8 — [ ] A9
+- [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8 — [ ] A9 — [ ] A10
 
 A pass is `N passed` with no `skipped`. When you see `skipped`, the flag
 `MERIDIAN_RUN_AGENT_LIVE=1` is missing.

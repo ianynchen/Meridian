@@ -24,6 +24,7 @@ Per GUIDELINES §5. Statuses: planned | in-progress | delivered | deferred | can
 | Document model + editor (BlockNote) | FR-1.x, FR-6.x, NFR-2 | planned |
 | UI ownership: Meridian builds it; module UIs deferred | DEC-0006 | delivered (2026-11-06, decision) |
 | Gates: PRD/FRD, TDD (technical design document) | FR-2.x | planned |
+| Low-level TDD (milestone 2) | `docs/components/low-level-tdd.md` | Slice 1 (type, Start per component, state, unclaimed list) built on branch `feat/lltdd-slice-1`, slice 2 (Draft the design) built on branch `feat/lltdd-slice-2`, both pending merge; slice 3 planned |
 | Component specs (`docs/components/`) | GUIDELINES §5.1 | in-progress — first spec: `decision-ingestion.md` (2026-11-09) |
 | Ingestion outbox | FR-5.5–5.7 | planned — MVP, unblocks the Portolan follow |
 | Portolan ingestion (batch contract) | FR-5.1–5.4 | deferred to fast follow (DEC-0005) |

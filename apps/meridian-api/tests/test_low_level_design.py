@@ -1,0 +1,53 @@
+"""Draft the design of a low-level TDD (low-level TDD slice 2, Task 2): the flag and the route."""
+
+import asyncio
+
+import httpx
+from conftest import FakeEngine
+from test_documents import settle
+from test_low_level import COMP, ratified_tdd
+from test_slice2 import detail, turn
+
+from meridian.adapters.api import AppDeps
+
+ONE_SUGGESTION = {
+    "suggestions": [
+        {
+            "reason": "The design.",
+            "changes": [
+                {"section": "risks", "action": "insert", "block_id": None, "after": None,
+                 "item": {"risk": "Slow reads.", "mitigation": "A cache."}},
+            ],
+        }
+    ],
+    "review_items": [],
+}  # fmt: skip
+
+
+async def test_the_route_starts_a_run(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    assert (await detail(client, low_id))["can_low_level_design"] is True
+    engine.gate = asyncio.Event()  # the run works until the gate opens
+    engine.script = [turn(ONE_SUGGESTION)]
+    started = await client.post(f"/documents/{low_id}/low-level-design")
+    assert started.status_code == 202, started.text
+    assert started.json()["run"]["verb"] == "low-level-design"
+    assert (await detail(client, low_id))["can_low_level_design"] is False  # a run works
+    engine.gate.set()
+    await settle(deps)
+    assert (await detail(client, low_id))["can_low_level_design"] is True
+
+
+async def test_the_route_on_a_tdd_is_400(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    assert (await detail(client, tdd_id))["can_low_level_design"] is False
+    refused = await client.post(f"/documents/{tdd_id}/low-level-design")
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == (
+        "Only a document that designs one item of its parent can draft this design"
+    )

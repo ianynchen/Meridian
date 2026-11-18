@@ -13,6 +13,7 @@ const WORDS: Record<string, [string, string]> = {
   design: ["drafting the design", "design draft"],
   "design-details": ["drafting the details", "details draft"],
   decisions: ["recording the decisions", "decision records"],
+  "low-level-design": ["drafting the design", "design draft"],
 };
 
 /** The one line the document page shows about the latest agent run. */
