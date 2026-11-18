@@ -181,12 +181,16 @@ Do this after B5. It needs Binnacle (the start of `meridian serve` migrates it).
 | Step | Do | Sample input | You must see |
 |------|----|--------------|--------------|
 | B6.1 | **Ratify** the TDD | — | The decisions run starts. When it succeeds, "Decisions for Binnacle" lists one `waiting` row for the chosen option, and one for each `decided` design decision. |
-| B6.2 | **Promote** one row | — | The row shows `promoted`. |
-| B6.3 | **Decline** another row | Reason: `Not for this product.` | The row shows `declined`. |
+| B6.2 | **Promote** the design decision row (DD-ACME-01) | — | The row shows `promoted`. |
+| B6.3 | **Decline** the chosen-option row | Reason: `Not for this product.` | The row shows `declined`. |
 | B6.4 | Look at the promoted row | — | **Promote** is not offered. If you press it by the API, the answer is 409. |
-| B6.5 | Press **Record the decisions** | — | Nothing left to record: the API answers 409 "Nothing left to record". |
-| B6.6 | Edit a Design Summary line to contradict the promoted decision, then **Review** | Promoted decision: "Use Postgres." Edit: `The service stores orders in SQLite.` | The review raises a finding of class `conflict` (rated `major`) that names the promoted decision. |
+| B6.5 | Look at the action bar | — | **Record the decisions** is not shown, because every decision is in Binnacle. |
+| B6.6 | Read the outcome of the promoted row. Edit one Design Summary line to say the opposite, then press **Review** | Promoted: "Use Postgres." Write: `The service stores orders in SQLite.` | The review raises a finding of class `conflict` (rated `major`) that names the promoted decision. |
 | B6.7 | Look at the gate | — | "Not checked:" with two lines: the architecture delta against the code (Sextant is absent), and the design against the system model (the node store is absent). |
+
+**Record the decisions** shows only while a decision is not yet recorded, for example after a failed decisions run.
+
+In B6.6 the edit makes a new revision. The TDD is no longer ratified: the page shows `State: draft`. Press **Review** on it. Ratify it again at the end if you want. The decisions run does not start again, because Binnacle already has every item.
 
 - [ ] B6.1 — [ ] B6.2 — [ ] B6.3 — [ ] B6.4 — [ ] B6.5 — [ ] B6.6 — [ ] B6.7
 
