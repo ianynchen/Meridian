@@ -714,9 +714,9 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   except the Parent TDD link. Accept or Reject it as for any suggestion.
 - **Run it again.** The button stays on a low-level TDD that has content. The agent sees
   the existing items and changes them. It does not add a second item for the same thing.
-- **The run reads the sources.** Every run on a TDD or a low-level TDD reads the
-  configured sources with the three read tools, and has a time cap of 600 seconds. This
-  includes the low-level review and decisions runs. Example: a component with `op:
+- **The run reads the sources.** Every run on a TDD or a low-level TDD gets the
+  configured sources. When a source has a commit, the run reads it with the three read
+  tools and has a time cap of 600 seconds. This includes the low-level review and decisions runs. Example: a component with `op:
   change` is read in the code before the agent designs it. Without a source, the prompt
   says the code cannot be read.
 - **The tool limit.** When the agent reaches the tool limit, the run still succeeds. The

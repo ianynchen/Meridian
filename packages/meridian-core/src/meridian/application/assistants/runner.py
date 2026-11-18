@@ -702,7 +702,7 @@ class DraftRunner:
         back as a finding, as failed checks do.
 
         With `sources` (a document of the `design` stream) the session has the three read
-        tools over them and `DESCRIBE_TIME_CAP`; a change to that section citing what the run
+        tools over them and `DESCRIBE_TIME_CAP`; a change to `DESCRIBE_SECTION` citing what the run
         did not read, or any agent entry there from a run without tools, goes back as a
         finding, as does, for a describe run, a change outside it; at the tool cap the
         runner adds its finding to the review items. An options, design or design-details run may

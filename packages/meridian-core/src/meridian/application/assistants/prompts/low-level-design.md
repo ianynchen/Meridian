@@ -37,5 +37,5 @@ Example of one delta entry that takes up a TDD entry:
   op: add
   kind: component
   subject: the search service
-  driven_by: REQ-SRCH-001
+  driven_by: [REQ-SRCH-001]
   verification: review-only
