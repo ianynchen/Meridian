@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { childFor, startableItems } from "@/lib/children";
 import { comparison } from "@/lib/comparison";
 import { fieldsToText, idsOf, textToFields, toggled } from "@/lib/edits";
 import type { components } from "@/lib/generated/api";
@@ -359,6 +360,13 @@ export default function DocumentPage() {
   const blocked = running || busy || editOpen;
   const blockedWhy = editOpen ? EDIT_FIRST : undefined;
   const seq = detail.revision?.seq;
+  const startable = detail.can_start_items
+    ? startableItems(
+        detail.sections.find((s) => s.id === detail.child_item_section)
+          ?.blocks ?? [],
+        detail.children,
+      )
+    : new Set<string>();
   // shortcut: closed items are hidden; show them again when the owner needs the history.
   // The API sorts open items by section, then by rating, so each section is one run.
   const groups: [string, Item[]][] = [];
@@ -509,13 +517,13 @@ export default function DocumentPage() {
         </p>
       )}
       {detail.parent_notice && <p role="status">{detail.parent_notice}</p>}
-      {detail.child_id && (
-        <p>
-          <Link href={`/documents/${detail.child_id}`}>
-            Open the {detail.child_type?.toUpperCase()}
+      {detail.children.map((c) => (
+        <p key={c.id}>
+          <Link href={`/documents/${c.id}`}>
+            Open the {detail.child_type?.toUpperCase()}: {c.title}
           </Link>
         </p>
-      )}
+      ))}
       {detail.can_extract && (
         <button
           type="button"
@@ -703,6 +711,32 @@ export default function DocumentPage() {
                       >
                         Edit
                       </button>
+                      {sec.id === detail.child_item_section &&
+                        (startable.has(b.label) ? (
+                          <button
+                            type="button"
+                            disabled={blocked}
+                            title={blockedWhy}
+                            onClick={() =>
+                              void act(() =>
+                                api.POST("/documents/{document_id}/child", {
+                                  params: { path: { document_id: id } },
+                                  body: { item: b.label },
+                                }),
+                              )
+                            }
+                          >
+                            Start the low-level TDD
+                          </button>
+                        ) : (
+                          childFor(b.label, detail.children) && (
+                            <Link
+                              href={`/documents/${childFor(b.label, detail.children)?.id}`}
+                            >
+                              Open the {detail.child_type?.toUpperCase()}
+                            </Link>
+                          )
+                        ))}
                       {sec.has_details && (
                         <button
                           type="button"
@@ -819,6 +853,9 @@ export default function DocumentPage() {
                 ))}
             </section>
           ))}
+          {detail.unclaimed.length > 0 && (
+            <p>Not taken by a low-level TDD: {detail.unclaimed.join(", ")}</p>
+          )}
           {[...new Set(detail.coverage.map((c) => c.section))].map(
             (section) => (
               <section key={section}>

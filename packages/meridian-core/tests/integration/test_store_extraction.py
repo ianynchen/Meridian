@@ -63,6 +63,8 @@ def extraction(prd_id: UUID):
         declaration_version=6,
         saved_by="human:op",
         review_request_id=uuid4(),
+        item_hashes={},
+        cites=[],
     )
     suggestions = [NewSuggestion(uuid4(), 0, "Per the PRD.", [], {})]
     thread = NewThread(
@@ -86,7 +88,7 @@ async def test_insert_extraction_writes_all_parts_and_ends_the_run(meridian_stor
         *extraction(prd), run_id=run.id, attempts=2, usage={"tokens": 5}
     )
     assert frd.parent_id == prd
-    assert (await meridian_store.child_of(prd)) == frd
+    assert await meridian_store.children_of(prd) == [frd]
     revision = await meridian_store.latest_revision(frd.id)
     assert revision is not None and revision.seq == 1
     assert await count(meridian_store, "review_request") == 1
@@ -122,11 +124,11 @@ async def test_a_foreign_run_on_the_parent_refuses_the_extraction(meridian_store
         await meridian_store.insert_extraction(
             *extraction(prd), run_id=uuid4(), attempts=1, usage=None
         )
-    assert await meridian_store.child_of(prd) is None
+    assert await meridian_store.children_of(prd) == []
 
 
-async def test_child_of_is_none_for_a_prd_without_an_frd(meridian_store: MeridianStore):
-    assert await meridian_store.child_of(await new_prd(meridian_store)) is None
+async def test_children_of_is_empty_for_a_prd_without_an_frd(meridian_store: MeridianStore):
+    assert await meridian_store.children_of(await new_prd(meridian_store)) == []
 
 
 async def test_migration_0005_rolls_back_and_applies_again(meridian_store: MeridianStore):

@@ -148,6 +148,30 @@ def check_against_parent(
     return findings
 
 
+def cite_ids(declaration: Declaration, doc_type: DocumentType, content: StoredContent) -> list[str]:
+    """Every value of every `ref` field whose every target is in the parent: the parent
+    items this content cites, sorted and unique (`[]` for a type with no parent)."""
+    if doc_type.parent is None:
+        return []
+    into_parent = f"{doc_type.parent}."
+    found: set[str] = set()
+    for section in doc_type.sections:
+        if section.item is None:
+            continue
+        fields = [
+            f.name
+            for f in section.item.fields
+            if f.type == "ref" and all(t.startswith(into_parent) for t in f.targets)
+        ]
+        for item in content.structured.get(section.id, ()):
+            for name in fields:
+                value = item.get(name)
+                values = [value] if isinstance(value, str) else value
+                if isinstance(values, Sequence):
+                    found.update(v for v in values if isinstance(v, str))
+    return sorted(found)
+
+
 def choice_section(doc_type: DocumentType) -> Section | None:
     """The section of `doc_type` that carries a `choice` rule, or None."""
     return next((s for s in doc_type.sections if s.choice is not None), None)
@@ -561,18 +585,8 @@ class _Checker:
                 assert target_section.item is not None
                 assert target_section.item.id_pattern is not None
                 patterns.append(id_regex(target_section.item.id_pattern, None))
-            for value in values:
-                if value == own_id:
-                    self.findings.append(
-                        _finding(
-                            "ref-self",
-                            section.id,
-                            label,
-                            field.name,
-                            "an item does not reference itself",
-                        )
-                    )
-                elif not any(p.fullmatch(value) for p in patterns):
+            for value in values:  # a dotted ref points into another document: no ref-self
+                if not any(p.fullmatch(value) for p in patterns):
                     self.findings.append(
                         _finding(
                             "ref-malformed",

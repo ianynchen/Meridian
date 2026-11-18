@@ -16,7 +16,12 @@ from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
 from meridian.application.authoring.render import quotable_texts, render_markdown
-from meridian.application.docmodel import check_against_parent, check_document, load_declaration
+from meridian.application.docmodel import (
+    check_against_parent,
+    check_document,
+    cite_ids,
+    load_declaration,
+)
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
 from meridian.application.identity import agent, engine
 from meridian.application.ports import (
@@ -71,6 +76,7 @@ from meridian.domain.authoring import (
     content_hash,
     diff,
     is_out_of_date,
+    item_hashes,
     mint_block_id,
     normalize_markdown,
     read_hashes,
@@ -92,7 +98,12 @@ from meridian.domain.docmodel.content import DocFinding
 
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream,
 # and its FRD joins it.
-_STREAMS = {"prd": "requirements", "frd": "requirements", "tdd": "design"}
+_STREAMS = {
+    "prd": "requirements",
+    "frd": "requirements",
+    "tdd": "design",
+    "low-level-tdd": "design",
+}
 
 # The gap report every extraction raises on the features section (FR-1.14d).
 _GAP_REPORT = (
@@ -489,16 +500,7 @@ class AuthoringService:
             doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved
         )
         return await self._store.save_revision(
-            NewRevision(
-                id=revision_id,
-                document_id=doc.id,
-                base_seq=base_seq,
-                content=final.model_dump(mode="json"),
-                content_hash=content_hash(final, rules),
-                declaration_version=self._declaration.version,
-                saved_by=actor.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(revision_id, doc.id, doc.doc_type, base_seq, final, actor),
             live.id if live is not None else None,
             closes,
             reanchors,
@@ -567,16 +569,7 @@ class AuthoringService:
         )
         return await self._store.accept_suggestion(
             suggestion_id,
-            NewRevision(
-                id=revision_id,
-                document_id=doc.id,
-                base_seq=latest.seq,
-                content=final.model_dump(mode="json"),
-                content_hash=content_hash(final, rules),
-                declaration_version=self._declaration.version,
-                saved_by=actor.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(revision_id, doc.id, doc.doc_type, latest.seq, final, actor),
             closes,
             reanchors,
         )
@@ -711,11 +704,11 @@ class AuthoringService:
         _require_human(operator, "extract")
         prd = await self._document(prd_id)
         latest = await self.extract_base(prd_id)
-        if await self._store.child_of(prd_id) is not None:
+        if await self._store.children_of(prd_id):
             raise ChildExists(f"document {prd_id} already has an FRD")
         child = next(t for t in self._declaration.document_types if t.parent == prd.doc_type)
         parent = StoredContent.model_validate(latest.content)
-        content = self._first_content(child, prd)
+        content = self._first_content(child, prd, None)
         ancestors = {prd.doc_type: parent}
         checked = self._checked_suggestions(
             child.id, content, content, suggestions, author, ancestors
@@ -762,16 +755,7 @@ class AuthoringService:
                 created_by=operator.as_str(),
                 parent_id=prd_id,
             ),
-            NewRevision(
-                id=revision_id,
-                document_id=frd_id,
-                base_seq=None,
-                content=content.model_dump(mode="json"),
-                content_hash=content_hash(content, self._declaration.normalization),
-                declaration_version=self._declaration.version,
-                saved_by=operator.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(revision_id, frd_id, child.id, None, content, operator),
             [row for row, _ in checked],
             threads,
             run_id=run_id,
@@ -779,15 +763,19 @@ class AuthoringService:
             usage=usage,
         )
 
-    def _first_content(self, child: DocumentType, parent: DocumentRow) -> StoredContent:
+    def _first_content(
+        self, child: DocumentType, parent: DocumentRow, item: str | None
+    ) -> StoredContent:
         """A child's skeleton with only its system sections filled: the parent link, whose
-        fields name the parent, authored by Meridian (the only system section so far)."""
+        ref into the parent names `item` and whose other fields name the parent, authored by
+        Meridian (the only system section so far)."""
         meridian = engine().as_str()
         skeleton, _ = build_first_draft(self._declaration, child.id, parent.prefix, {}, meridian)
+        ref = _item_ref(child)
         system = {
             s.id: (
                 {"block_id": mint_block_id(), "authored_by": meridian}
-                | {f.name: str(parent.id) for f in s.item.fields},
+                | {f.name: item if f is ref and item else str(parent.id) for f in s.item.fields},
             )
             for s in child.sections
             if s.populated_by == "system" and s.item is not None
@@ -798,26 +786,60 @@ class AuthoringService:
         """The declared type whose parent is `doc_type`, or None."""
         return next((t for t in self._declaration.document_types if t.parent == doc_type), None)
 
-    async def start_child(self, parent_id: UUID, operator: Actor) -> DocumentRow:
-        """Start the parent's child that is created from it (the FRD's TDD): revision 1,
-        saved by `operator`, holds only the parent link. The parent's latest revision must
-        be ratified. Raises `ValueError` (an agent `operator`; no such child type; the
-        parent not ratified), `ChildExists` and `DocumentNotFound`."""
+    def item_section(self, child: DocumentType) -> Section | None:
+        """The parent section a per-item child type is started from (the target of its
+        system section's ref into the parent: a TDD's components), else None."""
+        ref = _item_ref(child)
+        if ref is None or child.parent is None:
+            return None
+        parent_type, section = ref.targets[0].split(".", 1)
+        return self._declaration.document_type(parent_type).section(section)
+
+    async def latest_ratified(self, document_id: UUID) -> bool:
+        """Whether the document's latest revision is ratified (its own, not its parent's)."""
+        latest = await self._store.latest_revision(document_id)
+        ratified = await self._store.ratifications(document_id)
+        return latest is not None and bool(ratified) and ratified[-1].revision_id == latest.id
+
+    async def start_child(
+        self, parent_id: UUID, operator: Actor, item: str | None = None
+    ) -> DocumentRow:
+        """Start the parent's child that is created from it (the FRD's TDD; a TDD's
+        low-level TDD for component `item`): revision 1, saved by `operator`, holds only
+        the parent link. The parent's latest revision must be ratified. A per-item child
+        type needs `item`, an item of `item_section` in that revision, and takes its title
+        from the item's first field; every other child type takes no item. Raises
+        `ValueError` (an agent `operator`; no such child type; the parent not ratified; a
+        wrong or missing item), `ChildExists` and `DocumentNotFound`."""
         _require_human(operator, "start a child")
         parent = await self._document(parent_id)
         child = self.child_type(parent.doc_type)
         if child is None or child.created_from != "parent":
             raise ValueError("Only a document with a child type created from it can start one")
         latest = await self._store.latest_revision(parent_id)
-        ratified = await self._store.ratifications(parent_id)
-        if latest is None or not ratified or ratified[-1].revision_id != latest.id:
+        if latest is None or not await self.latest_ratified(parent_id):
             raise ValueError(
                 f"Start the {child.id.upper()} needs the {parent.doc_type.upper()}'s"
                 " latest revision ratified"
             )
-        if await self._store.child_of(parent_id) is not None:
-            raise ChildExists(f"document {parent_id} already has its {child.id.upper()}")
-        content = self._first_content(child, parent)
+        title = parent.title
+        section = self.item_section(child)
+        if section is None:
+            if item is not None:
+                raise ValueError("Only a child started from an item takes an item")
+            if await self._store.children_of(parent_id):
+                raise ChildExists(f"document {parent_id} already has its {child.id.upper()}")
+        else:
+            where = f"the {parent.doc_type.upper()}'s {section.title}"
+            if item is None:
+                raise ValueError(f"Start the {child.id.upper()} needs an item of {where}")
+            items = StoredContent.model_validate(latest.content).structured.get(section.id, ())
+            found = next((i for i in items if i.get("id") == item), None)
+            if found is None or section.item is None:
+                raise ValueError(f"{item} is not an item of {where}")
+            title = str(found[section.item.fields[0].name])
+            # A second Start of the same item: the store's document_one_per_component refuses.
+        content = self._first_content(child, parent, item)
         child_id = uuid4()
         return await self._store.insert_child(
             NewDocument(
@@ -825,20 +847,12 @@ class AuthoringService:
                 doc_type=child.id,
                 stream=_STREAMS[child.id],
                 prefix=parent.prefix,
-                title=parent.title,
+                title=title,
                 created_by=operator.as_str(),
                 parent_id=parent_id,
+                component=item,
             ),
-            NewRevision(
-                id=uuid4(),
-                document_id=child_id,
-                base_seq=None,
-                content=content.model_dump(mode="json"),
-                content_hash=content_hash(content, self._declaration.normalization),
-                declaration_version=self._declaration.version,
-                saved_by=operator.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(uuid4(), child_id, child.id, None, content, operator),
         )
 
     async def extract_base(self, prd_id: UUID) -> RevisionRow:
@@ -857,9 +871,47 @@ class AuthoringService:
             raise ValueError("Extract needs the PRD's latest revision ratified")
         return latest
 
-    async def child_of(self, document_id: UUID) -> DocumentRow | None:
-        """The document's child (the PRD's FRD), or None."""
-        return await self._store.child_of(document_id)
+    async def children_of(self, document_id: UUID) -> list[DocumentRow]:
+        """The document's children (the PRD's FRD; a TDD's low-level TDDs), oldest first."""
+        return await self._store.children_of(document_id)
+
+    async def unclaimed(self, document_id: UUID) -> list[str]:
+        """The ids of the latest revision's items in each section that a `claims` field of
+        the child type targets, minus every id that a `claims` field names in the latest
+        revision of any child; in section order, then item order. `[]` for a type whose
+        child type has no `claims` field. Raises `DocumentNotFound`."""
+        doc = await self._document(document_id)
+        child = self.child_type(doc.doc_type)
+        latest = await self._store.latest_revision(document_id)
+        if child is None or latest is None:
+            return []
+        claims = [
+            (section.id, field)
+            for section in child.sections
+            if section.item is not None
+            for field in section.item.fields
+            if field.claims
+        ]
+        if not claims:
+            return []
+        targets = {t.split(".", 1)[1] for _, field in claims for t in field.targets}
+        claimed: set[object] = set()
+        for row in await self._store.children_of(document_id):
+            revision = await self._store.latest_revision(row.id)
+            if revision is None:
+                continue
+            content = StoredContent.model_validate(revision.content).structured
+            for section_id, field in claims:
+                for item in content.get(section_id, ()):
+                    claimed.update(_listed(item.get(field.name)))
+        structured = StoredContent.model_validate(latest.content).structured
+        return [
+            str(item["id"])
+            for section in self._declaration.document_type(doc.doc_type).sections
+            if section.id in targets
+            for item in structured.get(section.id, ())
+            if "id" in item and item["id"] not in claimed
+        ]
 
     async def coverage(self, document_id: UUID) -> list[Coverage]:
         """For each target item of each covered ancestor section (each PRD goal, each REQ),
@@ -940,16 +992,7 @@ class AuthoringService:
         if findings:
             raise ChecksFailed(findings)
         return await self._store.save_revision(
-            NewRevision(
-                id=uuid4(),
-                document_id=doc.id,
-                base_seq=base_seq,
-                content=final.model_dump(mode="json"),
-                content_hash=content_hash(final, self._declaration.normalization),
-                declaration_version=self._declaration.version,
-                saved_by=actor.as_str(),
-                review_request_id=uuid4(),
-            ),
+            self._new_revision(uuid4(), doc.id, doc.doc_type, base_seq, final, actor),
             None,
             (),
         )
@@ -1118,6 +1161,31 @@ class AuthoringService:
             self._declaration, content, ancestors
         )
 
+    def _new_revision(
+        self,
+        revision_id: UUID,
+        document_id: UUID,
+        doc_type: str,
+        base_seq: int | None,
+        content: StoredContent,
+        saved_by: Actor,
+    ) -> NewRevision:
+        """Every revision the service stores: `content` under this service's declaration,
+        with its content hash, its item hashes and its cites."""
+        rules = self._declaration.normalization
+        return NewRevision(
+            id=revision_id,
+            document_id=document_id,
+            base_seq=base_seq,
+            content=content.model_dump(mode="json"),
+            content_hash=content_hash(content, rules),
+            declaration_version=self._declaration.version,
+            saved_by=saved_by.as_str(),
+            review_request_id=uuid4(),
+            item_hashes=item_hashes(content, rules),
+            cites=cite_ids(self._declaration, self._declaration.document_type(doc_type), content),
+        )
+
     async def _parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
         """The parent's latest ratification, or None (no parent, or none ratified)."""
         if doc.parent_id is None:
@@ -1178,18 +1246,20 @@ class AuthoringService:
         if is_deciding(self._declaration.document_type(doc.doc_type)):
             status = replace(status, not_checked=NOT_CHECKED)
         first = (
-            await self._child_running(await self._store.child_of(document_id)),
+            await self._child_running(await self._store.children_of(document_id)),
             await self._parent_changed(doc) if ancestors else None,
         )
         if reasons := tuple(r for r in first if r is not None):
             return replace(status, can_ratify=False, reasons=(*reasons, *status.reasons))
         return status
 
-    async def _child_running(self, child: DocumentRow | None) -> str | None:
-        """The gate reason while a run works on the child (journey §7), else None."""
-        if child is None or all(r.state != "running" for r in await self._store.runs_for(child.id)):
-            return None
-        return f"The {child.doc_type.upper()} has a run working; wait for it to finish"
+    async def _child_running(self, children: Sequence[DocumentRow]) -> str | None:
+        """The gate reason while a run works on a child (journey §7; the first such child),
+        else None."""
+        for child in children:
+            if any(r.state == "running" for r in await self._store.runs_for(child.id)):
+                return f"The {child.doc_type.upper()} has a run working; wait for it to finish"
+        return None
 
     async def parent_status(self, document_id: UUID) -> ParentStatus | None:
         """The parent's latest revision seq and whether its latest ratification covers
@@ -1323,8 +1393,8 @@ class AuthoringService:
         """
         _require_human(actor, "ratify")
         doc = await self._document(document_id)
-        child = await self._store.child_of(document_id)
-        if (running := await self._child_running(child)) is not None:
+        children = await self._store.children_of(document_id)
+        if (running := await self._child_running(children)) is not None:
             raise RatificationRefused(running)
         latest = await self._store.latest_revision(document_id)
         if latest is not None and latest.seq != revision_seq:
@@ -1386,12 +1456,23 @@ class AuthoringService:
                 "the threads changed, or a review was requested, while ratifying; review"
                 " them and ratify again"
             ) from exc
-        if child is not None:
+        for child in children:
+            if child.doc_type == "low-level-tdd" and not await self._went_draft(child):
+                continue
             # shortcut: the child's items and request commit after the ratification, so a
             # crash, or a run started on the child, between the two leaves the parent
             # ratified with the child unchecked; one transaction when the store gains it.
             await self._check_child(child)
         return row
+
+    async def _went_draft(self, child: DocumentRow) -> bool:
+        """The child's latest ratification covers its latest revision, and it is draft now
+        (read after the parent's new ratification): an item it cites changed."""
+        ratified = await self._store.ratifications(child.id)
+        latest = await self._store.latest_revision(child.id)
+        if not ratified or latest is None or ratified[-1].revision_id != latest.id:
+            return False
+        return (await self._document(child.id)).state == "draft"
 
     async def _check_child(self, child: DocumentRow) -> None:
         """At a parent ratification (journey §7): the child's latest revision checked at
@@ -1998,6 +2079,21 @@ def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
         for field in section.item.fields
         if field.type == "ref" and field.covers and all("." in t for t in field.targets)
     ]
+
+
+def _item_ref(child: DocumentType) -> Field | None:
+    """The ref field of the child's system section that names one parent item (the
+    low-level TDD's component), or None: the child type is then not per-item."""
+    return next(
+        (
+            field
+            for section in child.sections
+            if section.populated_by == "system" and section.item is not None
+            for field in section.item.fields
+            if field.type == "ref" and all(t.startswith(f"{child.parent}.") for t in field.targets)
+        ),
+        None,
+    )
 
 
 def _listed(value: object) -> list[object]:

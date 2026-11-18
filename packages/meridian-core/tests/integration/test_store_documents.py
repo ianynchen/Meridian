@@ -60,7 +60,7 @@ def prd(**over: object) -> NewDocument:
 
 
 def rev(doc: UUID, base: int | None, by: str = HUMAN) -> NewRevision:
-    return NewRevision(uuid4(), doc, base, CONTENT, "h", 1, by, uuid4())
+    return NewRevision(uuid4(), doc, base, CONTENT, "h", 1, by, uuid4(), {}, [])
 
 
 async def reviewed(store: MeridianStore, doc: UUID) -> None:

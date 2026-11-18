@@ -149,3 +149,17 @@ def content_hash(stored: StoredContent, rules: Normalization) -> str:
     """sha256 hex of the canonical form's compact, key-sorted JSON."""
     blob = json.dumps(canonical_form(stored, rules), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def item_hashes(stored: StoredContent, rules: Normalization) -> dict[str, str]:
+    """Each structured item's id mapped to the sha256 hex of its canonical form without
+    `block_id`, so a whitespace-only edit or a new block id keeps the hash. Items with no
+    `id` are left out."""
+    found: dict[str, str] = {}
+    for items in canonical_form(stored, rules)["structured"].values():
+        for item in items:
+            if isinstance(item_id := item.get("id"), str):
+                body = {k: v for k, v in item.items() if k != "block_id"}
+                blob = json.dumps(body, sort_keys=True, separators=(",", ":"))
+                found[item_id] = hashlib.sha256(blob.encode("utf-8")).hexdigest()
+    return found

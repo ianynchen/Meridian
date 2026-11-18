@@ -1,6 +1,6 @@
 """Ports the application layer depends on; adapters implement them."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -98,7 +98,7 @@ class RunInProgress(ValueError):
 
 class ChildExists(ValueError):
     """The parent already has its child of that type (DEC-0021: one FRD for each PRD, one TDD
-    for each FRD)."""
+    for each FRD), or its child for that item (one low-level TDD for each component)."""
 
 
 @dataclass(frozen=True)
@@ -112,6 +112,7 @@ class NewDocument:
     parent_id: UUID | None = None
     brief_problem: str | None = None
     brief_proposal: str | None = None
+    component: str | None = None  # the parent item a per-item child was started from
 
 
 @dataclass(frozen=True)
@@ -130,13 +131,16 @@ class DocumentRow:
     created_at: datetime
     updated_at: datetime
     state: str
+    component: str | None
 
 
 @dataclass(frozen=True)
 class NewRevision:
     """A save. `base_seq` is the latest seq the saver saw (None: the first revision).
     `review_request_id` is the id of the review request every save opens for the revision
-    it makes (spec §6), written in the save's transaction."""
+    it makes (spec §6), written in the save's transaction. `item_hashes` maps each item id
+    to its hash and `cites` lists the parent items the content names (`document_state` reads
+    both for a low-level TDD)."""
 
     id: UUID
     document_id: UUID
@@ -146,6 +150,8 @@ class NewRevision:
     declaration_version: int
     saved_by: str
     review_request_id: UUID
+    item_hashes: Mapping[str, str]
+    cites: Sequence[str]
 
 
 @dataclass(frozen=True)
@@ -401,8 +407,9 @@ class DocumentStore(Protocol):
         """Every document, newest first."""
         ...
 
-    async def child_of(self, parent_id: UUID) -> DocumentRow | None:
-        """The document's child (a PRD's FRD, an FRD's TDD), or None (at most one: DEC-0021)."""
+    async def children_of(self, parent_id: UUID) -> list[DocumentRow]:
+        """The document's children (a PRD's FRD, an FRD's TDD, a TDD's low-level TDDs), in
+        the order they were made."""
         ...
 
     async def insert_extraction(
@@ -429,7 +436,8 @@ class DocumentStore(Protocol):
         """A child created from its parent (no run): insert `document` and its first
         `revision` in one transaction under the parent's document lock. Raises
         `DocumentNotFound` for an unknown parent and `ChildExists` when the parent has its
-        child of that type. Nothing is written on an error."""
+        child of that type, or its child for item `document.component`. Nothing is written
+        on an error."""
         ...
 
     async def insert_proposal(

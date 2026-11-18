@@ -182,6 +182,8 @@ def _details_refusal(
 ) -> str | None:
     """Why a design-details run is not available, or None: the Design Summary needs an item
     and no item of the settle section may be open."""
+    if choice_section(doc_type) is None:
+        return "Only a document with a choice section can have details"
     section = settle_section(doc_type)
     if section is None or section.settle is None:
         return "Only a document with a settle section can have details"
@@ -579,7 +581,7 @@ class DraftRunner:
         the PRD has an FRD, `RunInProgress` and `DocumentNotFound`. Nothing is started
         when it raises."""
         base = await self._service.extract_base(prd_id)
-        if await self._service.child_of(prd_id) is not None:
+        if await self._service.children_of(prd_id):
             raise ValueError("This PRD already has an FRD")
         run = await self._service.start_run(prd_id, "extract", base.id)
         self._schedule(self.run_extract(run, operator))

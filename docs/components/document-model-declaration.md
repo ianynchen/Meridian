@@ -24,7 +24,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v9.yaml`). One file per
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v10.yaml`). One file per
   version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
@@ -236,7 +236,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v9.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v10.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
@@ -274,6 +274,11 @@ block-diff revision format are piece 3.
   The checks: a `settled` item has every `needs` field (`settle-needs`); at Ratify, no item is
   `open` (`settle-open`). The TDD gains the fields `realizes` (Design Summary, New & Changed
   Components), `nfr` (NFR Conformance), and `driven_by` and `contract` (Architecture Delta).
+- v10 (low-level TDD, slice 1) adds the `Field` key `claims`, the type `low-level-tdd` (parent
+  `tdd`) and one forced rating for its Open Questions. `claims` is for a `ref` whose every target
+  is a section of the type's parent; it marks a cite that takes a parent item. The TDD lane line
+  "one component's internals" now goes to `low-level-tdd`. `ref-self` applies only to a ref in
+  the same document: a dotted ref may equal the item's own id.
 
 ## 4. What is generated
 

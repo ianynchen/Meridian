@@ -1,0 +1,176 @@
+"""The state of a low-level TDD: draft only when an item it cites changes in the TDD
+(low-level TDD slice 1, Task 3; DEC-0022 ruling 2)."""
+
+import asyncio
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+import psycopg
+import pytest
+from test_frd import accept_all, latest
+from test_tdd_ratify import add, chain, complete_tdd, ratify
+
+from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.backfill import backfill_revisions
+from meridian.application.authoring import AuthoringService, BlockEdit
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import agent, operator
+
+C1, C2, C3, K1 = "COMP-ACME-01", "COMP-ACME-02", "COMP-ACME-03", "CON-ACME-01"
+
+
+@pytest.fixture
+def service(meridian_store: MeridianStore) -> AuthoringService:
+    return AuthoringService(meridian_store, load_declaration())
+
+
+@dataclass
+class Design:
+    frd: UUID
+    tdd: UUID
+    low: dict[str, UUID]  # by component
+
+
+@pytest.fixture
+async def design(service: AuthoringService, meridian_store: MeridianStore) -> Design:
+    """A ratified TDD with C1, C2, C3 and K1, and a ratified low-level TDD per component;
+    those of C1 and C2 detail K1."""
+    _, frd_id, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    for label, name in (("C2", "Store"), ("C3", "Web")):
+        await add(service, meridian_store, tdd_id, "components",
+                  {"label": label, "name": name, "op": "add", "responsibility": "Does."})  # fmt: skip
+    await add(service, meridian_store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
+    await ratify(service, meridian_store, tdd_id)
+    low: dict[str, UUID] = {}
+    for component in (C1, C2, C3):
+        doc = await service.start_child(tdd_id, operator(), component)
+        if component != C3:
+            await add(service, meridian_store, doc.id, "contract-details",
+                      {"contract": K1, "detail": "Fields."})  # fmt: skip
+        await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
+        await ratify(service, meridian_store, doc.id)
+        low[component] = doc.id
+    return Design(frd_id, tdd_id, low)
+
+
+async def state(store: MeridianStore, doc_id: UUID) -> str:
+    doc = await store.get_document(doc_id)
+    assert doc is not None
+    return doc.state
+
+
+async def states(store: MeridianStore, design: Design) -> dict[str, str]:
+    return {c: await state(store, i) for c, i in design.low.items()}
+
+
+async def edit(
+    service: AuthoringService, store: MeridianStore, doc_id: UUID, section: str, index: int,
+    **fields: object,
+) -> None:  # fmt: skip
+    """An operator save of one structured item with `fields` changed."""
+    item = (await latest(store, doc_id)).structured[section][index]
+    kept = {k: v for k, v in item.items() if k not in ("id", "block_id", "authored_by")}
+    await service.save(
+        doc_id, base_seq=(await store.latest_revision(doc_id)).seq,  # type: ignore[union-attr]
+        proposal_id=None, actor=operator(),
+        edits=[BlockEdit(block_id=str(item["block_id"]), fields=kept | fields)],
+    )  # fmt: skip
+
+
+async def parent_changed(service: AuthoringService, doc_id: UUID) -> int:
+    return sum(
+        r.reason == "parent_changed" and r.completed_at is None
+        for r in await service.review_requests(doc_id)
+    )
+
+
+async def test_a_changed_contract_makes_only_its_citers_draft(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    assert await states(meridian_store, design) == {C1: "ratified", C2: "ratified", C3: "ratified"}
+    await edit(service, meridian_store, design.tdd, "contracts", 0, description="Writes orders.")
+    assert await states(meridian_store, design) == {C1: "draft", C2: "draft", C3: "ratified"}
+
+
+async def test_ratify_again_keeps_the_others_ratified(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    await edit(service, meridian_store, design.tdd, "contracts", 0, description="Writes orders.")
+    await ratify(service, meridian_store, design.tdd)
+    assert await states(meridian_store, design) == {C1: "draft", C2: "draft", C3: "ratified"}
+
+
+async def test_whitespace_edit_keeps_ratified(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    await edit(service, meridian_store, design.tdd, "contracts", 0, description="Reads   orders. ")
+    assert await states(meridian_store, design) == {C1: "ratified", C2: "ratified", C3: "ratified"}
+
+
+async def test_removed_cited_item_makes_draft(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    content = await latest(meridian_store, design.tdd)
+    base = await meridian_store.latest_revision(design.tdd)
+    assert base is not None
+    run = await service.start_run(design.tdd, "revise", base.id)
+    # K1 goes, and with it the delta entry that names it.
+    deletes = [
+        {
+            "section": section,
+            "action": "delete",
+            "block_id": content.structured[section][0]["block_id"],
+        }
+        for section in ("architecture-delta", "contracts")
+    ]
+    await service.submit_suggestions(
+        design.tdd, [("K1 goes.", deletes)], [], agent(), run_id=run.id, attempts=1, usage=None
+    )
+    await accept_all(service, design.tdd)
+    assert K1 not in str((await latest(meridian_store, design.tdd)).structured)
+    assert await states(meridian_store, design) == {C1: "draft", C2: "draft", C3: "ratified"}
+
+
+async def test_uncited_change_while_parent_draft(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    await edit(service, meridian_store, design.tdd, "risks", 0, mitigation="Shed load.")
+    assert await state(meridian_store, design.tdd) == "draft"
+    assert await states(meridian_store, design) == {C1: "ratified", C2: "ratified", C3: "ratified"}
+
+
+async def test_only_affected_children_get_parent_changed(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    before = {c: await parent_changed(service, i) for c, i in design.low.items()}
+    await edit(service, meridian_store, design.tdd, "contracts", 0, description="Writes orders.")
+    await ratify(service, meridian_store, design.tdd)
+    after = {c: await parent_changed(service, i) - before[c] for c, i in design.low.items()}
+    assert after == {C1: 1, C2: 1, C3: 0}
+
+
+async def test_an_frd_child_keeps_dec_0016(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    assert await state(meridian_store, design.tdd) == "ratified"
+    await edit(service, meridian_store, design.frd, "functional-requirements", 0,
+               statement="It does 1, again.")  # fmt: skip
+    assert await state(meridian_store, design.tdd) == "draft"
+
+
+async def test_backfill_fills_old_revisions(meridian_store: MeridianStore, design: Design):
+    def run() -> tuple[list[Any], list[Any]]:
+        with psycopg.connect(meridian_store._dsn) as conn:
+            conn.execute(f"SET search_path TO {meridian_store.schema_name}")
+            query = "SELECT id, item_hashes, cites FROM revision ORDER BY id"
+            saved = conn.execute(query).fetchall()
+            conn.execute("UPDATE revision SET item_hashes = '{}', cites = '[]'")
+            backfill_revisions(conn)
+            return saved, conn.execute(query).fetchall()
+
+    saved, filled = await asyncio.to_thread(run)
+    assert any(cites for _, _, cites in saved)
+    assert any(hashes for _, hashes, _ in saved)
+    assert filled == saved

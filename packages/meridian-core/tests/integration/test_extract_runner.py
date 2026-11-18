@@ -43,7 +43,7 @@ async def extracted(service: AuthoringService, store: MeridianStore) -> tuple[UU
     extracts = runner(service, FakeEngine([turn(await features(store, prd_id, (G1, G2)))]))
     await extracts.start_extract(prd_id, operator())
     await extracts.wait_idle()
-    frd = await store.child_of(prd_id)
+    [frd] = await store.children_of(prd_id)
     assert frd is not None
     await accept_all(service, frd.id)
     return prd_id, frd
@@ -63,7 +63,7 @@ async def test_extract_creates_the_frd(service: AuthoringService, meridian_store
     )  # fmt: skip
     base = await meridian_store.latest_revision(prd_id)
     assert base is not None and done.base_revision_id == base.id
-    frd = await meridian_store.child_of(prd_id)
+    [frd] = await meridian_store.children_of(prd_id)
     assert frd is not None and frd.created_by == operator().as_str()
     assert [v.row.reason for v in await service.suggestions(frd.id)] == [f"Per {G1}.", f"Per {G2}."]
     ((_, system, schema, session),) = fake.sessions
@@ -93,7 +93,7 @@ async def test_an_unclaimed_goal_goes_back_to_the_agent(
     assert (done.state, done.attempts) == ("succeeded", 2)
     repair = fake.sessions[0][3].prompts[1]
     assert f"no features.goals names {G2}" in repair
-    assert await meridian_store.child_of(prd_id) is not None
+    assert await meridian_store.children_of(prd_id) != []
 
 
 async def test_extract_needs_a_ratified_prd_and_no_frd(

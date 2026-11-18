@@ -57,6 +57,7 @@ class Field(BaseModel):
     to: str | tuple[str, ...] | None = None
     covers: bool = False  # ref only: every target item must be referenced
     stem: bool = False  # ref only: the item's dotted id is numbered under this ref's target
+    claims: bool = False  # ref only: a value takes a parent item
 
     @model_validator(mode="after")
     def _structural(self) -> "Field":
@@ -68,8 +69,8 @@ class Field(BaseModel):
             raise ValueError(f"{self.type} needs 'to'")
         if self.type not in ("ref", "block") and self.to is not None:
             raise ValueError("'to' is only for refs and blocks")
-        if self.type != "ref" and (self.covers or self.stem):
-            raise ValueError("'covers' and 'stem' are only for refs")
+        if self.type != "ref" and (self.covers or self.stem or self.claims):
+            raise ValueError("'covers', 'stem' and 'claims' are only for refs")
         if self.stem and self.many:
             raise ValueError("'stem' needs a single ref")
         if isinstance(self.to, tuple):
@@ -404,6 +405,8 @@ class Declaration(BaseModel):
             ancestors.append(parent)
             parent = types[parent].parent
         for to in field.targets:
+            if field.claims and not to.startswith(f"{doc_type.parent}."):
+                raise ValueError("'claims' needs every target in the parent")
             if "." in to:
                 ancestor_id, _, section_id = to.partition(".")
                 if ancestor_id not in ancestors:

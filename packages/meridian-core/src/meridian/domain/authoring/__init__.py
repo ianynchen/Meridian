@@ -28,6 +28,7 @@ from meridian.domain.authoring.model import (
     StoredContent,
     canonical_form,
     content_hash,
+    item_hashes,
     mint_block_id,
     renormalized,
 )
@@ -61,6 +62,7 @@ __all__ = [
     "content_hash",
     "diff",
     "is_out_of_date",
+    "item_hashes",
     "mint_block_id",
     "normalize_markdown",
     "read_hashes",

@@ -20,6 +20,7 @@ from meridian.adapters.api.schemas import (
     AcceptIn,
     BlockEditIn,
     BlockOut,
+    ChildOut,
     ChoiceOut,
     CommentIn,
     CoverageOut,
@@ -45,6 +46,7 @@ from meridian.adapters.api.schemas import (
     RevisionOut,
     RunOut,
     SectionOut,
+    StartChildIn,
     Started,
     SuggestionOut,
     SuggestionViewOut,
@@ -372,7 +374,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         rev, live = view.latest_revision, view.live_proposal
         where = {} if rev is None else _block_sections(deps.declaration, rev.content)
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
-        child = await service.child_of(document_id)
+        children = await service.children_of(document_id)
         try:
             # Refuses a type without a child type, and a latest revision not ratified.
             await service.extract_base(document_id)
@@ -381,12 +383,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
             ratified = False
         idle = not (runs and runs[0].state == "running")
         child_type = deps.service.child_type(doc.doc_type)
-        can_extract = ratified and child is None and idle
-        can_start_child = (
+        item_section = None if child_type is None else service.item_section(child_type)
+        can_extract = ratified and not children and idle
+        can_start = (
             child_type is not None
             and child_type.created_from == "parent"
-            and doc.state == "ratified"
-            and child is None
+            and await service.latest_ratified(document_id)
             and idle
         )
         describable = any(
@@ -468,11 +470,16 @@ def documents_router(deps: AppDeps) -> APIRouter:
             ),
             run=_run_out(runs[0]) if runs else None,
             parent_id=doc.parent_id,
-            child_id=None if child is None else child.id,
+            children=[
+                ChildOut(id=c.id, title=c.title, state=c.state, item=c.component) for c in children
+            ],
             can_extract=can_extract,
             parent_type=parent_type,
             child_type=None if child_type is None else child_type.id,
-            can_start_child=can_start_child,
+            can_start_child=can_start and item_section is None and not children,
+            child_item_section=None if item_section is None else item_section.id,
+            can_start_items=can_start and item_section is not None,
+            unclaimed=await service.unclaimed(document_id),
             sources=sources,
             describable=describable,
             can_describe=bool(sources) and idle,
@@ -560,10 +567,13 @@ def documents_router(deps: AppDeps) -> APIRouter:
         "/documents/{document_id}/child",
         status_code=201,
         responses=_ERRORS,
-        summary="Start the ratified document's child (the FRD's TDD)",
+        summary="Start the ratified document's child (the FRD's TDD; a TDD's low-level TDD"
+        " for the item in the body)",
     )
-    async def start_child(document_id: UUID) -> DocumentSummary:
-        doc = await service.start_child(document_id, deps.operator)
+    async def start_child(document_id: UUID, body: StartChildIn | None = None) -> DocumentSummary:
+        doc = await service.start_child(
+            document_id, deps.operator, None if body is None else body.item
+        )
         return DocumentSummary(
             id=doc.id,
             doc_type=doc.doc_type,

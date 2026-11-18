@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **Low-level TDD slice 1: the type, Start per component, the state and the unclaimed
+  list** (on `feat/lltdd-slice-1`). Declaration v10 (the type `low-level-tdd` and the
+  `Field` key `claims`); migration 0011 (the `component` column and
+  `document_one_per_component`, `revision.item_hashes` and `revision.cites`, filled for
+  every existing revision; a low-level TDD goes draft only when an item it cites changes,
+  DEC-0022 ruling 2); `children_of` replaces `child_of`; **Start the low-level TDD** on
+  each component of a ratified TDD; the document read gives `children` (`child_id` is
+  removed), `child_item_section`, `can_start_items` and `unclaimed`; the page line "Not
+  taken by a low-level TDD: ...". Restart `meridian serve` after pulling.
 - **High-level TDD slice 4: the decisions and the gate** (on `feat/tdd-slice-4`).
   Migration 0010 (the `decisions` verb); `meridian serve` builds a Binnacle client on
   Meridian's pool, migrates it, and adds the domain `architecture`; Ratify of a TDD starts a

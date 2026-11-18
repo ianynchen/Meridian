@@ -37,7 +37,7 @@ async def test_start_child_on_a_ratified_frd_makes_the_tdd(
     _, frd_id = await ratified_frd(service, meridian_store)
     tdd = await service.start_child(frd_id, operator())
     assert (tdd.doc_type, tdd.parent_id, tdd.title, tdd.prefix) == ("tdd", frd_id, "Acme", "ACME")
-    assert (await service.child_of(frd_id)) == tdd
+    assert await service.children_of(frd_id) == [tdd]
     [revision] = [await meridian_store.latest_revision(tdd.id)]
     assert revision is not None
     assert (revision.seq, revision.saved_by) == (1, operator().as_str())

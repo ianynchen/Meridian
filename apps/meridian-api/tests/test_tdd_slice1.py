@@ -63,11 +63,13 @@ async def test_start_child_then_detail_links_both_ways(
     tdd_id = started.json()["id"]
     frd = await detail(client, frd_id)
     tdd = await detail(client, tdd_id)
-    assert frd["child_id"] == tdd_id
+    assert [c["id"] for c in frd["children"]] == [tdd_id]
+    assert frd["children"][0]["item"] is None
     assert frd["can_start_child"] is False
     assert tdd["parent_id"] == frd_id
     assert tdd["parent_type"] == "frd"
-    assert tdd["child_type"] is None
+    assert tdd["child_type"] == "low-level-tdd"
+    assert tdd["children"] == []
 
 
 async def test_second_start_is_400(

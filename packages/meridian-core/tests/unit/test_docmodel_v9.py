@@ -11,7 +11,7 @@ from meridian.application.docmodel import (
 )
 from meridian.domain.docmodel.model import Field, Section
 
-D = load_declaration()
+D = load_declaration(9)
 
 SETTLE = {"field": "state", "open": "open", "settled": "decided", "needs": ["choice"]}
 

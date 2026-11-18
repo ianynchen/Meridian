@@ -176,13 +176,14 @@ The rules behind them are in `docs/components/document-storage.md`.
 -- the PRD itself.
 CREATE TABLE document (
     id          uuid PRIMARY KEY,
-    doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','tdd','work_order')),
+    doc_type    text NOT NULL CHECK (doc_type IN ('prd','frd','tdd','low-level-tdd','work_order')),
     stream      text NOT NULL CHECK (stream IN ('requirements','design')),
     parent_id   uuid REFERENCES document(id),   -- FR-1.2, type-constrained in the engine
     prefix      text NOT NULL,                  -- the PREFIX in REQ-[PREFIX]-NNN
     title       text NOT NULL,
     brief_problem  text,                        -- the operator's brief (PRD only)
     brief_proposal text,
+    component   text,                           -- the parent item a per-item child starts from (0011)
     created_by  text NOT NULL CHECK (created_by ~ '^(human|agent|engine):.'),
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now(),
@@ -191,6 +192,10 @@ CREATE TABLE document (
 -- plus (migration 0005, DEC-0021): at most one FRD for each PRD —
 --   CREATE UNIQUE INDEX ... ON document (parent_id) WHERE doc_type = 'frd'
 -- and an FRD has a parent: CHECK (doc_type <> 'frd' OR parent_id IS NOT NULL).
+-- plus (migration 0007): at most one TDD for each FRD (document_one_tdd).
+-- plus (migration 0011, DEC-0022): at most one child for each item of its parent —
+--   CREATE UNIQUE INDEX document_one_per_component ON document (parent_id, component)
+--     WHERE component IS NOT NULL
 -- Features are items inside the FRD (FEAT-[PREFIX]-NN), not rows: the
 -- feature_node table and document.feature_node_id of migration 0001 were
 -- removed by migration 0005 (DEC-0021; no FRD existed).
@@ -205,6 +210,8 @@ CREATE TABLE revision (
     content_hash        text NOT NULL,      -- what ratification pins
     declaration_version int  NOT NULL,      -- the rules it was written under (§3 freeze)
     saved_by            text NOT NULL CHECK (saved_by LIKE 'human:_%'), -- saves are the operator's
+    item_hashes         jsonb NOT NULL DEFAULT '{}', -- item id -> hash of its fields (0011)
+    cites               jsonb NOT NULL DEFAULT '[]', -- the parent item ids it names (0011)
     created_at          timestamptz NOT NULL DEFAULT now(),
     UNIQUE (document_id, seq)
 );
@@ -326,6 +333,9 @@ CREATE TABLE outbox (
 
 -- Document state is derived: 'ratified' when the latest ratification pins the latest
 -- revision and still matches the parent's latest ratification; otherwise 'draft'.
+-- A low-level TDD (migration 0011, DEC-0022 ruling 2): 'ratified' when the latest
+-- ratification pins the latest revision and each item it cites has the same hash in the
+-- TDD's latest revision as in the TDD revision that ratification pins.
 CREATE VIEW document_state AS …;   -- the lateral joins are in the migration
 ```
 

@@ -1,0 +1,566 @@
+version: 10
+
+normalization:
+  strip: [emphasis, strong]
+
+criterion_shapes:
+  behavioural: [given, when, then]
+  threshold: [metric, operator, value, conditions]
+  invariant: [always]
+
+item_kinds:
+  recommendation: "The agent proposed this content; the operator's input did not state it."
+  question: "The agent could not know this and wrote an entry in Open Questions."
+  assumption: "The agent took this to be true and wrote an entry in Constraints & Assumptions."
+  confirmation: "An assumption the agent is less sure of; it asks the operator to confirm it."
+  finding: "A problem in text that exists: ambiguous, conflicting or missing (FR-2.2)."
+
+classed_kind: finding
+finding_classes: [ambiguous, conflict, missing]
+
+ratings:
+  blocking: {ratification: refuse, meaning: "A wrong answer changes the product's shape. Ratification is refused while the item is open."}
+  major: {ratification: refuse, meaning: "It matters. Ratification is refused while the item is open."}
+  advisory: {ratification: none, meaning: "Worth knowing. No effect on ratification."}
+
+forced_ratings:
+  - {kind: question, document_type: prd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+  - {kind: question, document_type: frd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+  - {kind: question, document_type: tdd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+  - {kind: question, document_type: low-level-tdd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+
+document_types:
+  prd:
+    title: Product Requirements Document
+    parent: null
+    created_from: brief
+    lane:
+      belongs:
+        - "the problem and who has it"
+        - "the outcomes wanted and how success is measured"
+        - "the limits: non-goals, constraints, product-wide quality targets"
+      does_not_belong:
+        - {what: "individual requirements and acceptance criteria", goes_to: frd}
+        - {what: "how the product is built: components, technology, data design", goes_to: tdd}
+    sections:
+      - {id: business-problem, title: Business Problem, part: narrative, role: context, required: true,
+         guidance: "Why this product exists, and what it costs not to build it."}
+      - {id: current-state, title: Current State, part: narrative, role: context, required: false,
+         guidance: "What exists today, cited from known facts about the current system. Leave empty when nothing is known."}
+      - {id: product-description, title: Product Description, part: narrative, role: context, required: true,
+         guidance: "What the thing is and how someone encounters it. Three to five sentences."}
+      - id: personas
+        title: Personas
+        part: structured
+        role: material
+        required: true
+        guidance: "The named roles that use the product. Few."
+        holds: list
+        item:
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: description, type: text, required: true}
+      - id: goals
+        title: Goals & Success Metrics
+        part: structured
+        role: material
+        required: true
+        guidance: "Outcomes, not features. Each goal carries a measurable condition that shows it was met."
+        holds: list
+        item:
+          id_pattern: "GOAL-{prefix}-NNN"
+          fields:
+            - {name: outcome, type: text, required: true}
+            - {name: success_metric, type: text, required: true}
+      - id: non-goals
+        title: Non-Goals
+        part: structured
+        role: material
+        required: false
+        guidance: "What the product will not do. NEVER means it is ruled out; NOT-YET means leave room for it. One line of why."
+        holds: list
+        item:
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: tag, type: tag, values: [NEVER, NOT-YET], required: true}
+            - {name: why, type: text, required: true}
+      - id: nfrs
+        title: Product-wide NFRs
+        part: structured
+        role: input
+        required: false
+        guidance: "Quality targets that hold for the whole product. Each states a measurable target."
+        holds: list
+        item:
+          id_pattern: "NFR-{prefix}-NNN"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: target, type: text, required: true}
+      - id: constraints-assumptions
+        title: Constraints & Assumptions
+        part: structured
+        role: material
+        required: false
+        guidance: "A constraint is a fact imposed on the product. An assumption is something taken to be true that would invalidate features if false."
+        holds: list
+        item:
+          fields:
+            - {name: kind, type: tag, values: [constraint, assumption], required: true}
+            - {name: statement, type: text, required: true}
+      - id: grouping-sequencing
+        title: Grouping & Sequencing
+        part: structured
+        role: material
+        required: false
+        guidance: "Which goals must ship together, and which are meaningless before others. Each entry names one subject goal, the relation, and the goals it relates to."
+        holds: list
+        item:
+          fields:
+            - {name: goal, type: ref, to: goals, required: true}
+            - {name: relation, type: tag, values: [ships-with, requires], required: true}
+            - {name: related_goals, type: ref, to: goals, required: true, many: true}
+            - {name: why, type: text, required: true}
+      - id: terminology
+        title: Terminology
+        part: structured
+        role: material
+        required: false
+        guidance: "One name per concept, and the near-synonyms that are deliberately not the same thing."
+        holds: table
+        item:
+          fields:
+            - {name: term, type: text, required: true}
+            - {name: definition, type: text, required: true}
+            - {name: not_the_same_as, type: text, required: false, many: true}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known. ARCH-DETERMINING: a product question whose answer shapes the architecture. DEFERRABLE: can be answered later."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+
+  frd:
+    title: Feature Requirements Document
+    parent: prd
+    created_from: extraction
+    lane:
+      belongs:
+        - "the features of one product, each with its behaviours"
+        - "how each behaviour is verified"
+      does_not_belong:
+        - {what: "product-wide context, goals and vocabulary", goes_to: prd}
+        - {what: "how the features are built: components, technology, data design", goes_to: tdd}
+    sections:
+      - id: features
+        title: Features
+        part: structured
+        required: true
+        guidance: "One capability each, with its own acceptance criteria. Split when each part delivers value on its own or different roles own the work; merge when the requirements break without each other, complete one task together, or fit in one sentence."
+        holds: list
+        item:
+          id_pattern: "FEAT-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: summary, type: text, required: true}
+            - {name: goals, type: ref, to: prd.goals, many: true, required: true, covers: true}
+            - {name: derived_from, type: block, to: prd, many: true, required: true}
+      - id: parent-prd-link
+        title: Parent PRD link
+        part: structured
+        required: true
+        populated_by: system
+        guidance: "The PRD this FRD was extracted from. Filled in by Meridian."
+        holds: record
+        item:
+          fields:
+            - {name: prd, type: text, required: true}
+      - {id: user-stories, title: User Stories, part: narrative, required: false,
+         guidance: "Few. Each names a role, an outcome, and the reason."}
+      - id: functional-requirements
+        title: Functional Requirements
+        part: structured
+        required: true
+        guidance: "One behaviour each."
+        holds: list
+        item:
+          id_pattern: "REQ-{prefix}-NNN"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: true, covers: true}
+      - id: acceptance-criteria
+        title: Acceptance Criteria
+        part: structured
+        required: true
+        guidance: "Each belongs to one requirement, shares its number, and has one shape: behavioural, threshold or invariant."
+        holds: list
+        item:
+          id_pattern: "AC-{prefix}-NNN.N"
+          fields:
+            - {name: requirement, type: ref, to: functional-requirements, required: true, covers: true, stem: true}
+            - {name: criterion, type: shape, required: true}
+      - id: feature-nfrs
+        title: Feature-specific NFRs
+        part: structured
+        required: false
+        guidance: "Only targets specific to one feature, or tightenings of a PRD NFR, which is named by id and not restated."
+        holds: list
+        item:
+          id_pattern: "NFR-{prefix}-NNN.N"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: target, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: true}
+            - {name: tightens, type: ref, to: prd.nfrs, required: false, stem: true}
+      - id: dependencies
+        title: Dependencies & Affected Components
+        part: structured
+        required: false
+        guidance: "The components this feature depends on or changes, each as a #mention."
+        holds: list
+        item:
+          fields:
+            - {name: mention, type: mention, required: true}
+      - id: out-of-scope
+        title: Out of Scope
+        part: structured
+        required: false
+        guidance: "What these features deliberately leave out, and where it goes instead."
+        holds: list
+        item:
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: false}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known, classed as in the PRD."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+  tdd:
+    title: Technical Design Document
+    parent: frd
+    created_from: parent
+    lane:
+      belongs:
+        - "the approach and the options rejected"
+        - "the component cut and the contracts between components"
+        - "the decisions that two components could make incompatibly"
+        - "how each NFR is allocated to components, the rollout order, and the delta entries"
+      does_not_belong:
+        - {what: "behaviours and acceptance criteria", goes_to: frd}
+        - {what: "outcomes and product-wide limits", goes_to: prd}
+        - {what: "one component's internals: structure, data model, error handling", goes_to: low-level-tdd}
+        - {what: "per-ticket steps and file hints", goes_to: work-order}
+    sections:
+      - id: parent-frd-link
+        title: Parent FRD link
+        part: structured
+        required: true
+        populated_by: system
+        guidance: "The FRD this TDD designs. Filled in by Meridian."
+        holds: record
+        item:
+          fields:
+            - {name: frd, type: text, required: true}
+      - id: solution-options
+        title: Solution Options
+        part: structured
+        required: true
+        guidance: "The candidate approaches, each with its components, decisions, NFR fit, risks and cost on the current system. Mark one chosen and say why each other was rejected."
+        holds: list
+        choice: {field: state, chosen: chosen, rejected: rejected, reason: why_rejected}
+        item:
+          id_pattern: "OPT-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: summary, type: text, required: true}
+            - {name: components, type: text, required: true}
+            - {name: decisions, type: text, required: true}
+            - {name: nfr_fit, type: text, required: true}
+            - {name: risks, type: text, required: true}
+            - {name: current_cost, type: text, required: true}
+            - {name: state, type: tag, values: [candidate, chosen, rejected], required: true}
+            - {name: why_rejected, type: text, required: false}
+      - id: design-summary
+        title: Design Summary
+        part: structured
+        required: true
+        guidance: "The chosen design in a few sentences."
+        holds: record
+        item:
+          fields:
+            - {name: summary, type: text, required: true}
+            - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: true, covers: true}
+      - id: current-architecture
+        title: Current Architecture
+        part: structured
+        required: false
+        guidance: "What exists today that this design builds on. Each entry is stated, not observed, and cites the files that show it: `source@commit:path`."
+        holds: list
+        item:
+          fields:
+            - {name: entity, type: mention, required: true}
+            - {name: kind, type: tag, values: [component, endpoint, dependency, data-contract, boundary-property], required: true}
+            - {name: description, type: text, required: true}
+            - {name: as_of, type: text, required: true}
+            - {name: evidence, type: text, many: true, required: false}
+      - id: components
+        title: New & Changed Components
+        part: structured
+        required: true
+        guidance: "The component cut: each component added or changed, what it is responsible for, and the data it owns."
+        holds: list
+        item:
+          id_pattern: "COMP-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: op, type: tag, values: [add, change], required: true}
+            - {name: responsibility, type: text, required: true}
+            - {name: owns_data, type: text, required: false}
+            - {name: existing, type: mention, required: false}
+            - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
+      - id: key-flows
+        title: Key Flows
+        part: structured
+        required: false
+        guidance: "The main flows through the components, step by step, and the requirements each realizes."
+        holds: list
+        item:
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: steps, type: text, required: true}
+            - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
+      - id: contracts
+        title: Contracts
+        part: structured
+        required: false
+        guidance: "The contracts between components: APIs, events and schemas, and the parties to each."
+        holds: list
+        item:
+          id_pattern: "CON-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: kind, type: tag, values: [api, event, schema], required: true}
+            - {name: parties, type: text, required: true}
+            - {name: description, type: text, required: true}
+      - id: design-decisions
+        title: Design Decisions
+        part: structured
+        required: false
+        guidance: "Decisions that two components could make incompatibly. Give the question, the alternatives with why each was rejected, the choice and the rationale."
+        holds: list
+        settle: {field: state, open: pending, settled: decided, needs: [choice, rationale]}
+        item:
+          id_pattern: "DD-{prefix}-NN"
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: state, type: tag, values: [pending, decided], required: true}
+            - {name: alternatives, type: text, required: true}
+            - {name: choice, type: text, required: false}
+            - {name: rationale, type: text, required: false}
+      - id: nfr-conformance
+        title: NFR Conformance
+        part: structured
+        required: false
+        guidance: "How each NFR is met, and by which components."
+        holds: list
+        item:
+          fields:
+            - {name: nfr, type: ref, to: [prd.nfrs, frd.feature-nfrs], required: true, covers: true}
+            - {name: how, type: text, required: true}
+            - {name: components, type: text, required: true}
+      - {id: rollout, title: Rollout & Migration, part: narrative, required: false,
+         guidance: "The order of the change, data migration, and how to go back."}
+      - id: risks
+        title: Risks
+        part: structured
+        required: false
+        guidance: "What could go wrong with this design, and how it is reduced."
+        holds: list
+        item:
+          fields:
+            - {name: risk, type: text, required: true}
+            - {name: mitigation, type: text, required: true}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known, classed as in the PRD."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+      - id: architecture-delta
+        title: Architecture Delta
+        part: structured
+        required: true
+        guidance: "Each change to the system's architecture this design makes, with how it can be verified."
+        holds: list
+        item:
+          id_pattern: "DELTA-{prefix}-NNN"
+          fields:
+            - {name: op, type: tag, values: [add, change, remove], required: true}
+            - {name: kind, type: tag, values: [component, endpoint, dependency, data-contract, boundary-property], required: true}
+            - {name: subject, type: text, required: true}
+            - {name: driven_by, type: ref, to: [frd.functional-requirements, frd.feature-nfrs, prd.nfrs], many: true, required: true}
+            - {name: contract, type: ref, to: contracts, required: false, covers: true}
+            - {name: from, type: text, required: false}
+            - {name: to, type: text, required: false}
+            - {name: verification, type: tag, values: [observable, review-only], required: true}
+            - {name: downgrade_reason, type: text, required: false}
+
+  low-level-tdd:
+    title: Low-Level Technical Design Document
+    parent: tdd
+    created_from: parent
+    lane:
+      belongs:
+        - "one component's internals: modules, data model, error handling"
+        - "the detail of the contracts this component provides or uses"
+        - "the decisions that bind only this component"
+      does_not_belong:
+        - {what: "the component cut and the contracts between components", goes_to: tdd}
+        - {what: "per-ticket steps and file hints", goes_to: work-order}
+    sections:
+      - id: parent-tdd-link
+        title: Parent TDD link
+        part: structured
+        required: true
+        populated_by: system
+        guidance: "The TDD and the component this document designs. Filled in by Meridian."
+        holds: record
+        item:
+          fields:
+            - {name: tdd, type: text, required: true}
+            - {name: component, type: ref, to: tdd.components, required: true, claims: true}
+      - id: design-summary
+        title: Design Summary
+        part: structured
+        required: true
+        guidance: "What this component does in this design, the requirements it realizes, and the high-level decisions it follows."
+        holds: record
+        item:
+          fields:
+            - {name: summary, type: text, required: true}
+            - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
+            - {name: follows, type: ref, to: tdd.design-decisions, many: true, required: false}
+      - id: internal-structure
+        title: Internal Structure
+        part: structured
+        required: false
+        guidance: "The modules inside the component, what each does, and what each depends on."
+        holds: list
+        item:
+          fields:
+            - {name: module, type: text, required: true}
+            - {name: responsibility, type: text, required: true}
+            - {name: depends_on, type: text, required: false}
+      - id: contract-details
+        title: Contracts (detail)
+        part: structured
+        required: false
+        guidance: "The detail of each contract this component provides or uses: fields, errors, versions."
+        holds: list
+        item:
+          fields:
+            - {name: contract, type: ref, to: tdd.contracts, required: true, claims: true}
+            - {name: detail, type: text, required: true}
+      - id: data-model
+        title: Data Model
+        part: structured
+        required: false
+        guidance: "The data the component owns: entities, their fields, constraints and state changes."
+        holds: list
+        item:
+          fields:
+            - {name: entity, type: text, required: true}
+            - {name: fields, type: text, required: true}
+            - {name: constraints, type: text, required: false}
+            - {name: changes, type: text, required: false}
+      - id: error-handling
+        title: Error Handling
+        part: structured
+        required: false
+        guidance: "How the component fails and recovers, and what it does when a dependency fails."
+        holds: list
+        item:
+          fields:
+            - {name: failure, type: text, required: true}
+            - {name: handling, type: text, required: true}
+      - id: design-decisions
+        title: Design Decisions
+        part: structured
+        required: false
+        guidance: "Decisions that bind only this component. Give the question, the alternatives with why each was rejected, the choice and the rationale."
+        holds: list
+        settle: {field: state, open: pending, settled: decided, needs: [choice, rationale]}
+        item:
+          id_pattern: "DD-{prefix}-NN"
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: state, type: tag, values: [pending, decided], required: true}
+            - {name: alternatives, type: text, required: true}
+            - {name: choice, type: text, required: false}
+            - {name: rationale, type: text, required: false}
+      - id: nfr-conformance
+        title: NFR Conformance
+        part: structured
+        required: false
+        guidance: "How this component meets each NFR that the TDD allocated to it."
+        holds: list
+        item:
+          fields:
+            - {name: nfr, type: ref, to: [prd.nfrs, frd.feature-nfrs], required: true}
+            - {name: how, type: text, required: true}
+      - id: risks
+        title: Risks
+        part: structured
+        required: false
+        guidance: "What could go wrong with this design, and how it is reduced."
+        holds: list
+        item:
+          fields:
+            - {name: risk, type: text, required: true}
+            - {name: mitigation, type: text, required: true}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known, classed as in the PRD."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+      - id: architecture-delta
+        title: Architecture Delta
+        part: structured
+        required: false
+        guidance: "Each change this component makes to the architecture. Take up a TDD entry with parent_entry; an entry without it is a change inside the component."
+        holds: list
+        item:
+          id_pattern: "DELTA-{prefix}-NNN"
+          fields:
+            - {name: parent_entry, type: ref, to: tdd.architecture-delta, required: false, claims: true}
+            - {name: op, type: tag, values: [add, change, remove], required: true}
+            - {name: kind, type: tag, values: [component, endpoint, dependency, data-contract, boundary-property], required: true}
+            - {name: subject, type: text, required: true}
+            - {name: driven_by, type: ref, to: [frd.functional-requirements, frd.feature-nfrs, prd.nfrs], many: true, required: true}
+            - {name: contract, type: ref, to: tdd.contracts, required: false, claims: true}
+            - {name: from, type: text, required: false}
+            - {name: to, type: text, required: false}
+            - {name: verification, type: tag, values: [observable, review-only], required: true}
+            - {name: downgrade_reason, type: text, required: false}

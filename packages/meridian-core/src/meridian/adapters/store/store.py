@@ -76,7 +76,7 @@ _REVIEW = (
 _DOCUMENT = (
     "d.id, d.doc_type, d.stream, d.parent_id, d.prefix,"
     " d.title, d.brief_problem, d.brief_proposal, d.created_by, d.created_at,"
-    " d.updated_at, s.state"
+    " d.updated_at, s.state, d.component"
 )
 _DOCUMENT_FROM = "FROM {s}.document d JOIN {s}.document_state s ON s.document_id = d.id"
 _SUGGESTION = (
@@ -166,8 +166,8 @@ class MeridianStore:
         await conn.execute(
             self._q(
                 "INSERT INTO {s}.document (id, doc_type, stream, parent_id, prefix,"
-                " title, brief_problem, brief_proposal, created_by)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " title, brief_problem, brief_proposal, created_by, component)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
             ),
             (
                 row.id,
@@ -179,6 +179,7 @@ class MeridianStore:
                 row.brief_problem,
                 row.brief_proposal,
                 row.created_by,
+                row.component,
             ),
         )
 
@@ -193,14 +194,16 @@ class MeridianStore:
             )
             return [DocumentRow(**r) for r in await cur.fetchall()]
 
-    async def child_of(self, parent_id: UUID) -> DocumentRow | None:
+    async def children_of(self, parent_id: UUID) -> list[DocumentRow]:
         async with self._tx() as conn:
             cur = await conn.execute(
-                self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} WHERE d.parent_id = %s"),
+                self._q(
+                    f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} WHERE d.parent_id = %s"
+                    " ORDER BY d.created_at, d.id"
+                ),
                 (parent_id,),
             )
-            found = await cur.fetchone()
-            return None if found is None else DocumentRow(**found)
+            return [DocumentRow(**r) for r in await cur.fetchall()]
 
     async def insert_extraction(
         self,
@@ -240,10 +243,16 @@ class MeridianStore:
             try:
                 await self._insert_document(conn, document)
             except psycopg.errors.UniqueViolation as e:
-                if e.diag.constraint_name not in ("document_one_frd", "document_one_tdd"):
+                if e.diag.constraint_name not in (
+                    "document_one_frd",
+                    "document_one_tdd",
+                    "document_one_per_component",
+                ):
                     raise
+                item = f" for {document.component}" if document.component else ""
                 raise ChildExists(
-                    f"document {document.parent_id} already has its {document.doc_type.upper()}"
+                    f"document {document.parent_id} already has its"
+                    f" {document.doc_type.upper()}{item}"
                 ) from e
             await self._write_revision(conn, revision, None, (), ())
             created = await self._document(conn, document.id)
@@ -429,7 +438,8 @@ class MeridianStore:
         cur = await conn.execute(
             self._q(
                 "INSERT INTO {s}.revision (id, document_id, seq, content, content_hash,"
-                " declaration_version, saved_by) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " declaration_version, saved_by, item_hashes, cites)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 f" RETURNING {_REVISION}"
             ),
             (
@@ -440,6 +450,8 @@ class MeridianStore:
                 revision.content_hash,
                 revision.declaration_version,
                 revision.saved_by,
+                Jsonb(dict(revision.item_hashes)),
+                Jsonb(list(revision.cites)),
             ),
         )
         row = RevisionRow(**await _one(cur))
