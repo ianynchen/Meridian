@@ -616,6 +616,14 @@ class DocumentStore(Protocol):
         Raises `RunInProgress` when a run already works on it, and `DocumentNotFound`."""
         ...
 
+    async def succeed_run(
+        self, run_id: UUID, document_id: UUID, attempts: int, usage: dict[str, object] | None
+    ) -> None:
+        """Mark a run `succeeded` when it stores nothing in this store (a decisions run
+        records in Binnacle), which releases the lock. Raises `ValueError` when the run is
+        not running on the document."""
+        ...
+
     async def fail_run(
         self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None
     ) -> RunRow:

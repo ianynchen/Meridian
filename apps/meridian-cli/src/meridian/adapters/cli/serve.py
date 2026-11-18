@@ -77,7 +77,8 @@ async def prepare(
     logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
     engine = TradewindEngine(EngineSettings(scratch_dir=config.scratch_dir, models=config.models))
     stack.push_async_callback(engine.aclose)
-    runner = DraftRunner(service, declaration, engine, config.sources)
+    sweep = DecisionSweep(binnacle)
+    runner = DraftRunner(service, declaration, engine, config.sources, sweep=sweep)
     # LIFO: runs finish first, then the engine closes, then the store.
 
     async def wait_for_runs() -> None:
@@ -96,7 +97,7 @@ async def prepare(
         declaration=declaration,
         operator=operator(config.operator),
         portal_origin=config.portal_origin,
-        sweep=DecisionSweep(binnacle),
+        sweep=sweep,
     )
 
 

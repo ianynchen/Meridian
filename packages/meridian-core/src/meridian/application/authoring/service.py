@@ -1455,6 +1455,26 @@ class AuthoringService:
         `RunInProgress` and `DocumentNotFound`."""
         return await self._store.start_run(document_id, verb, base_revision_id)
 
+    async def succeed_run(
+        self, run_id: UUID, document_id: UUID, attempts: int, usage: dict[str, object] | None
+    ) -> None:
+        """Mark a running run succeeded, which releases the lock (a run whose result lives
+        outside this store). Raises `ValueError` (not running on the document)."""
+        await self._store.succeed_run(run_id, document_id, attempts, usage)
+
+    async def latest_ratification(self, document_id: UUID) -> RatificationRow | None:
+        """The document's latest ratification, or None. Raises `DocumentNotFound`."""
+        await self._document(document_id)
+        ratified = await self._store.ratifications(document_id)
+        return ratified[-1] if ratified else None
+
+    async def stored_revision(self, revision_id: UUID) -> StoredContent:
+        """The content of revision `revision_id`. Raises `LookupError` for an unknown one."""
+        row = await self._store.get_revision(revision_id)
+        if row is None:
+            raise LookupError(f"no revision {revision_id}")
+        return StoredContent.model_validate(row.content)
+
     async def fail_run(
         self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None
     ) -> RunRow:

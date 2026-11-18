@@ -960,6 +960,12 @@ class MeridianStore:
             await self._run(conn, run_id)  # raises LookupError for an unknown run
             raise ValueError(f"run {run_id} is not running")
 
+    async def succeed_run(
+        self, run_id: UUID, document_id: UUID, attempts: int, usage: dict[str, object] | None
+    ) -> None:
+        async with self._tx() as conn:
+            await self._succeed_run(conn, run_id, document_id, attempts, usage)
+
     async def fail_running_runs(self, reason: str) -> int:
         async with self._tx() as conn:
             cur = await conn.execute(

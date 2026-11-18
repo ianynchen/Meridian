@@ -28,6 +28,9 @@ REVIEW_SYSTEM = _text("review-system.md")
 #: "frd")`: the feature test of FR-1.14a and DEC-0014's split and merge rules.
 EXTRACT_SYSTEM = _text("extract-system.md")
 
+#: The decisions verb's system prompt: what a decision record is.
+DECISIONS_SYSTEM = _text("decisions-system.md")
+
 
 def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:
     """The first turn's prompt: the owner's title and brief, verbatim under their headings."""
@@ -101,6 +104,22 @@ def extract_prompt(prd_markdown_with_markers: str) -> str:
     """The extract run's first prompt: the PRD's latest ratified revision with its block
     markers, verbatim."""
     return Template(_text("extract.md")).substitute(prd=prd_markdown_with_markers)
+
+
+def decisions_prompt(markdown: str, items_json: str) -> str:
+    """The decisions run's first prompt: the ratified document with its block markers and
+    the items to record as JSON, each verbatim."""
+    return Template(_text("decisions.md")).substitute(document=markdown, items=items_json)
+
+
+def decisions_retry_prompt(reason: str) -> str:
+    """A decisions repair turn's prompt after a turn with no usable output."""
+    return Template(_text("decisions-retry.md")).substitute(reason=reason)
+
+
+def decisions_repair_prompt(findings: list[DocFinding]) -> str:
+    """A decisions repair turn's prompt, its findings as in `repair_prompt`."""
+    return Template(_text("decisions-repair.md")).substitute(findings=_finding_lines(findings))
 
 
 def details_note(feature_id: str) -> str:
