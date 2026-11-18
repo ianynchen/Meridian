@@ -9,7 +9,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID, uuid4
 
 from binnacle_core import Actor
@@ -53,6 +53,7 @@ from meridian.application.ports import (
     ThreadRow,
     items_snapshot,
 )
+from meridian.application.sweep import is_deciding
 from meridian.domain.authoring import (
     MAX_BLOCK_LENGTH,
     MAX_STRIP_PASSES,
@@ -159,6 +160,13 @@ _BLOCK_PREFIX, _FIELD_PREFIX = (
 )
 
 
+#: What the gate of a deciding document type cannot check (FR-2.1, FR-3.5).
+NOT_CHECKED: Final = (
+    "The architecture delta against the code: Sextant is absent (FR-2.1, FR-3.5).",
+    "The design against the system model: the node store is absent (FR-2.1).",
+)
+
+
 class ChecksFailed(Exception):
     """A submission or save failed `check_document` or the door rules (`door-control`,
     `door-forgery`, `door-nesting` findings); nothing was stored. The agent repairs these."""
@@ -183,6 +191,8 @@ class GateStatus:
     can_ratify: bool
     reasons: tuple[str, ...]
     revision_seq: int | None
+    # What the gate cannot check yet; named for the owner, never a reason to refuse.
+    not_checked: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1165,6 +1175,8 @@ class AuthoringService:
         decl = load_declaration(latest.declaration_version) if latest is not None else None
         ancestors = await self._ancestors(doc)
         status, _ = await self._gate(document_id, latest, decl, ancestors)
+        if is_deciding(self._declaration.document_type(doc.doc_type)):
+            status = replace(status, not_checked=NOT_CHECKED)
         first = (
             await self._child_running(await self._store.child_of(document_id)),
             await self._parent_changed(doc) if ancestors else None,
@@ -1454,6 +1466,26 @@ class AuthoringService:
         """Record a running run, which takes the document's run lock (journey §2). Raises
         `RunInProgress` and `DocumentNotFound`."""
         return await self._store.start_run(document_id, verb, base_revision_id)
+
+    async def succeed_run(
+        self, run_id: UUID, document_id: UUID, attempts: int, usage: dict[str, object] | None
+    ) -> None:
+        """Mark a running run succeeded, which releases the lock (a run whose result lives
+        outside this store). Raises `ValueError` (not running on the document)."""
+        await self._store.succeed_run(run_id, document_id, attempts, usage)
+
+    async def latest_ratification(self, document_id: UUID) -> RatificationRow | None:
+        """The document's latest ratification, or None. Raises `DocumentNotFound`."""
+        await self._document(document_id)
+        ratified = await self._store.ratifications(document_id)
+        return ratified[-1] if ratified else None
+
+    async def stored_revision(self, revision_id: UUID) -> StoredContent:
+        """The content of revision `revision_id`. Raises `LookupError` for an unknown one."""
+        row = await self._store.get_revision(revision_id)
+        if row is None:
+            raise LookupError(f"no revision {revision_id}")
+        return StoredContent.model_validate(row.content)
 
     async def fail_run(
         self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None

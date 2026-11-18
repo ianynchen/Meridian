@@ -121,6 +121,11 @@ class MeridianStore:
         )
         self._schema = sql.Identifier(schema_name)
 
+    @property
+    def pool(self) -> AsyncConnectionPool[Conn]:
+        """The connection pool, for a module that shares it (Binnacle, DEC-0004)."""
+        return self._pool
+
     def _q(self, template: str) -> sql.Composed:
         """`template` with `{s}` bound to the schema identifier (no other braces allowed)."""
         return sql.SQL(template).format(s=self._schema)
@@ -954,6 +959,12 @@ class MeridianStore:
                 return RunRow(**found)
             await self._run(conn, run_id)  # raises LookupError for an unknown run
             raise ValueError(f"run {run_id} is not running")
+
+    async def succeed_run(
+        self, run_id: UUID, document_id: UUID, attempts: int, usage: dict[str, object] | None
+    ) -> None:
+        async with self._tx() as conn:
+            await self._succeed_run(conn, run_id, document_id, attempts, usage)
 
     async def fail_running_runs(self, reason: str) -> int:
         async with self._tx() as conn:

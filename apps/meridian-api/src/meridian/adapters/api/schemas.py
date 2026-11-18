@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class RunOut(BaseModel):
@@ -107,6 +107,7 @@ class SuggestionViewOut(BaseModel):
 class GateOut(BaseModel):
     can_ratify: bool
     reasons: list[str]
+    not_checked: list[str]  # what the gate cannot check yet; never stops Ratify
 
 
 class CoverageOut(BaseModel):
@@ -146,6 +147,7 @@ class DocumentDetail(BaseModel):
     can_options: bool  # a choice section with no chosen item, a revision, no run working
     can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
+    can_record_decisions: bool  # ratified, something not yet in Binnacle, idle
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while the parent is draft
@@ -217,6 +219,10 @@ class ReasonIn(BaseModel):
     reason: str
 
 
+class DeclineIn(BaseModel):
+    reason: str = Field(min_length=1)
+
+
 class ReplyIn(BaseModel):
     body: str
 
@@ -231,3 +237,12 @@ class RatifyIn(BaseModel):
 
 class Ratified(BaseModel):
     ratification_id: UUID
+    decisions_run_id: UUID | None  # the run that records the decisions; null when none started
+
+
+class DecisionOut(BaseModel):
+    decision_id: UUID
+    item: str
+    outcome: str
+    scenario: str
+    status: str  # waiting | promoted | declined

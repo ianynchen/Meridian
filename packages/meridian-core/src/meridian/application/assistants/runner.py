@@ -18,15 +18,19 @@ from datetime import date
 from pathlib import Path
 from uuid import UUID
 
-from binnacle_core import Actor
+from binnacle_core import Actor, Decision
 
 from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
 from meridian.application.assistants.prompts import (
+    DECISIONS_SYSTEM,
     EXTRACT_SYSTEM,
     PRD_DRAFT_SYSTEM,
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
     answer_note,
+    decisions_prompt,
+    decisions_repair_prompt,
+    decisions_retry_prompt,
     describe_note,
     design_details_note,
     design_note,
@@ -36,6 +40,8 @@ from meridian.application.assistants.prompts import (
     prd_draft_prompt,
     repair_prompt,
     retry_prompt,
+    review_decisions_part,
+    review_no_binnacle_part,
     review_prompt,
     review_repair_prompt,
     review_retry_prompt,
@@ -56,6 +62,7 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
+from meridian.application.authoring.service import NOT_CHECKED
 from meridian.application.docmodel import (
     choice_section,
     format_instructions,
@@ -65,7 +72,15 @@ from meridian.application.docmodel import (
     settle_section,
 )
 from meridian.application.identity import agent
-from meridian.application.ports import DocumentRow, RevisionRow, RunRow, ThreadMessageRow, ThreadRow
+from meridian.application.ports import (
+    DocumentRow,
+    RatificationRow,
+    RevisionRow,
+    RunRow,
+    ThreadMessageRow,
+    ThreadRow,
+)
+from meridian.application.sweep import DecisionSweep, Draft, SweepItem, is_deciding, sweep_items
 from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
 from meridian.domain.docmodel import Declaration, DocFinding, DocumentType, ReviewItem, Section
 
@@ -221,6 +236,48 @@ def _scope(doc_type: DocumentType, verb: str) -> list[Section]:
     return [s for s in doc_type.sections if s.id in own or s.role == "gate"]
 
 
+_TEXT: dict[str, object] = {"type": "string", "minLength": 1}
+#: The decisions verb's output: one record per item to record (global constraints).
+_DECISIONS_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["records"],
+    "properties": {
+        "records": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "item",
+                    "context",
+                    "decision",
+                    "reasoning",
+                    "options_considered",
+                    "consequences",
+                ],
+                "properties": {
+                    "item": _TEXT,
+                    "context": _TEXT,
+                    "decision": _TEXT,
+                    "reasoning": _TEXT,
+                    "options_considered": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["option", "why_rejected"],
+                            "properties": {"option": _TEXT, "why_rejected": _TEXT},
+                        },
+                    },
+                    "consequences": _TEXT,
+                },
+            },
+        }
+    },
+}
+
+
 @dataclass(frozen=True)
 class _Verb:
     """What a verb's session and repair turns need."""
@@ -257,7 +314,9 @@ class DraftRunner:
         declaration: Declaration,
         engine: AgentEngine,
         sources: Mapping[str, Path] | None = None,
+        sweep: DecisionSweep | None = None,
     ) -> None:
+        self._sweep = sweep
         self._service = service
         self._sources = dict(sources or {})
         self._engine = engine
@@ -273,6 +332,12 @@ class DraftRunner:
             revise_schema(declaration, "frd"),
             revise_retry_prompt,
             revise_repair_prompt,
+        )
+        self._decisions = _Verb(
+            DECISIONS_SYSTEM,
+            _DECISIONS_SCHEMA,
+            decisions_retry_prompt,
+            decisions_repair_prompt,
         )
         #: The revise and review verbs of each document type, built on first use.
         self._typed: dict[tuple[str, str], _Verb] = {}
@@ -446,6 +511,49 @@ class DraftRunner:
             sources = await self._sources_for(document_id)
         run = await self._service.start_run(document_id, verb, latest.id)
         self._schedule(self.run_revise(run, note, sources))
+        return run
+
+    async def _to_record(self, document_id: UUID) -> tuple[RatificationRow, list[SweepItem]] | None:
+        """The latest ratification and the items of it that Binnacle does not hold yet;
+        None for a document that is not of a deciding type, has no ratification, or has
+        nothing left to record (or when there is no sweep)."""
+        if self._sweep is None:
+            return None
+        doc = (await self._service.document_view(document_id)).document
+        doc_type = self._declaration.document_type(doc.doc_type)
+        if not is_deciding(doc_type):
+            return None
+        ratification = await self._service.latest_ratification(document_id)
+        if ratification is None:
+            return None
+        stored = await self._service.stored_revision(ratification.revision_id)
+        items = await self._sweep.pending(document_id, sweep_items(doc_type, stored.structured))
+        return (ratification, items) if items else None
+
+    async def can_record_decisions(self, document_id: UUID) -> bool:
+        """Whether `start_decisions` would start a run: a deciding type with a
+        ratification, no run working on it and an item not yet in Binnacle."""
+        if await self._to_record(document_id) is None:
+            return False
+        return all(r.state != "running" for r in await self._service.runs_for(document_id))
+
+    async def start_decisions(self, document_id: UUID) -> RunRow | None:
+        """Start a decisions run on the document's latest ratification in the background
+        and return its `running` row; None when the type is not deciding or nothing is left
+        to record. Raises `ValueError("The document is not ratified")`, `RunInProgress`
+        and `DocumentNotFound`."""
+        doc = (await self._service.document_view(document_id)).document
+        if not is_deciding(self._declaration.document_type(doc.doc_type)):
+            return None
+        if await self._service.latest_ratification(document_id) is None:
+            raise ValueError("The document is not ratified")
+        found = await self._to_record(document_id)
+        if found is None:
+            return None
+        ratification, items = found
+        sources = await self._sources_for(document_id)
+        run = await self._service.start_run(document_id, "decisions", ratification.revision_id)
+        self._schedule(self.run_decisions(run, items, sources))
         return run
 
     async def _sources_for(self, document_id: UUID) -> _Sources | None:
@@ -646,6 +754,20 @@ class DraftRunner:
             return []
         return [_header_finding(section.id, _NO_CURRENT_NOTE)]
 
+    async def _decisions_part(self) -> str:
+        """The `review_decisions_part` of a deciding document's review prompt."""
+        not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED)
+        if self._sweep is None:
+            return review_no_binnacle_part(not_checked)
+        promoted, provisional = await self._sweep.context()
+
+        def lines(decisions: list[Decision]) -> str:
+            return "\n".join(
+                f"- {d.decision_id}: {d.outcome} (context: {d.scenario})" for d in decisions
+            )
+
+        return review_decisions_part(lines(promoted), lines(provisional), not_checked)
+
     async def run_review(self, run: RunRow, sources: _Sources | None = None) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
         document's type. Attempt 1 sends the latest revision with its block markers, its
@@ -679,6 +801,8 @@ class DraftRunner:
             )
             if sources is not None:
                 prompt += "\n\n" + sources.part(review=True)
+            if is_deciding(self._declaration.document_type(view.document.doc_type)):
+                prompt += "\n\n" + await self._decisions_part()
             return prompt, self._verb("review", view.document.doc_type)
 
         async def submit(
@@ -734,6 +858,88 @@ class DraftRunner:
             )
 
         return await self._attempts(run, first_prompt, submit)
+
+    async def run_decisions(
+        self, run: RunRow, items: Sequence[SweepItem], sources: _Sources | None = None
+    ) -> RunRow:
+        """Do the work of decisions run `run`, as `run_extract` does. Attempt 1 sends the
+        ratified revision the run is based on and `items` as JSON; the output is checked
+        (each item has one record, no other item has one), recorded in Binnacle, and the
+        run marked succeeded. A Binnacle error fails the run; a new run skips what is
+        recorded."""
+        assert self._sweep is not None
+        sweep = self._sweep
+        wanted = [i.item_id for i in items]
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            assert run.base_revision_id is not None
+            doc = (await self._service.document_view(run.document_id)).document
+            stored = await self._service.stored_revision(run.base_revision_id)
+            markdown = render_markdown(self._declaration, doc.title, stored)
+            listed = [
+                {
+                    "item": i.item_id,
+                    "fields": dict(i.fields),
+                    "alternatives": [{"item": a, "why_rejected": why} for a, why in i.alternatives],
+                }
+                for i in items
+            ]
+            return decisions_prompt(markdown, _json(listed)), self._decisions
+
+        async def submit(
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
+        ) -> object:
+            raw = output["records"]
+            assert isinstance(raw, list)  # the schema's shape
+            drafts = [
+                Draft(
+                    item=r["item"],
+                    context=r["context"],
+                    decision=r["decision"],
+                    reasoning=r["reasoning"],
+                    options_considered=tuple(
+                        (o["option"], o["why_rejected"]) for o in r["options_considered"]
+                    ),
+                    consequences=r["consequences"],
+                )
+                for r in raw
+            ]
+            counts = {i: sum(d.item == i for d in drafts) for i in {d.item for d in drafts}}
+            problems = [
+                ("decisions-missing", i, f"{i} has no record") for i in wanted if i not in counts
+            ]
+            problems += [
+                ("decisions-unknown", i, f"{i} is not a decision to record")
+                for i in counts
+                if i not in wanted
+            ]
+            problems += [
+                ("decisions-twice", i, f"{i} has more than one record")
+                for i, n in counts.items()
+                if n > 1
+            ]
+            if problems:
+                raise ChecksFailed(
+                    [
+                        DocFinding(code=c, section=None, item=i, field=None, message=m)
+                        for c, i, m in problems
+                    ]
+                )
+            doc = (await self._service.document_view(run.document_id)).document
+            await sweep.record(
+                document_id=run.document_id,
+                title=doc.title,
+                run_id=run.id,
+                items=items,
+                drafts=drafts,
+            )
+            await self._service.succeed_run(run.id, run.document_id, attempt, usage)
+            return None
+
+        return await self._attempts(run, first_prompt, submit, sources)
 
     async def _parent_diff(
         self, document_id: UUID, requests: list[dict[str, str | None]]

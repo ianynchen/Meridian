@@ -4,6 +4,7 @@ Transport only: every rule lives in `AuthoringService` and `DraftRunner`; a refu
 raise is mapped to a status by `install_error_handlers`.
 """
 
+import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -11,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 from binnacle_core import Actor
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from meridian.adapters.api.schemas import (
@@ -23,6 +24,8 @@ from meridian.adapters.api.schemas import (
     CommentIn,
     CoverageOut,
     Created,
+    DecisionOut,
+    DeclineIn,
     DescribeIn,
     DocumentDetail,
     DocumentOut,
@@ -69,8 +72,11 @@ from meridian.application.ports import (
     StaleBase,
     SuggestionOutOfDate,
 )
+from meridian.application.sweep import DecisionSweep, NoOpenRequest
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -82,6 +88,7 @@ class AppDeps:
     declaration: Declaration
     operator: Actor
     portal_origin: str
+    sweep: DecisionSweep | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -265,6 +272,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RunInProgress)
     async def _in_progress(_: Request, exc: RunInProgress) -> Response:
         return reply(409, "A run is already working on this document")
+
+    @app.exception_handler(NoOpenRequest)
+    async def _no_request(_: Request, exc: NoOpenRequest) -> Response:
+        return reply(409, "This decision has no open promotion request")
 
     @app.exception_handler(ProposalPending)
     async def _pending(_: Request, exc: ProposalPending) -> Response:
@@ -450,7 +461,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     ),
                 )
             ],
-            gate=GateOut(can_ratify=gate.can_ratify, reasons=list(gate.reasons)),
+            gate=GateOut(
+                can_ratify=gate.can_ratify,
+                reasons=list(gate.reasons),
+                not_checked=list(gate.not_checked),
+            ),
             run=_run_out(runs[0]) if runs else None,
             parent_id=doc.parent_id,
             child_id=None if child is None else child.id,
@@ -466,6 +481,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             can_design_details=rev is not None
             and idle
             and can_design_details(doc_type, structured),
+            can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
             coverage=[
                 CoverageOut(
                     target_id=c.target_id,
@@ -592,6 +608,52 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def design_details(document_id: UUID) -> Started:
         return Started(run=_run_out(await deps.runner.start_design_details(document_id)))
+
+    def _sweep() -> DecisionSweep:
+        if deps.sweep is None:
+            raise HTTPException(409, "Binnacle is absent")
+        return deps.sweep
+
+    @router.post(
+        "/documents/{document_id}/decisions",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a run that drafts the Binnacle records of the ratified decisions",
+    )
+    async def record_decisions(document_id: UUID) -> Started:
+        run = await deps.runner.start_decisions(document_id)
+        if run is None:
+            raise HTTPException(409, "Nothing left to record")
+        return Started(run=_run_out(run))
+
+    @router.get(
+        "/documents/{document_id}/decisions",
+        summary="The document's decisions in Binnacle",
+    )
+    async def decisions(document_id: UUID) -> list[DecisionOut]:
+        if deps.sweep is None:
+            return []
+        return [DecisionOut(**vars(d)) for d in await deps.sweep.listing(document_id)]
+
+    @router.post(
+        "/decisions/{decision_id}/promote",
+        status_code=204,
+        responses=_ERRORS,
+        summary="Promote a decision as the operator",
+    )
+    async def promote_decision(decision_id: UUID) -> Response:
+        await _sweep().promote(decision_id, deps.operator)
+        return Response(status_code=204)
+
+    @router.post(
+        "/decisions/{decision_id}/decline",
+        status_code=204,
+        responses=_ERRORS,
+        summary="Decline a decision with a reason",
+    )
+    async def decline_decision(decision_id: UUID, body: DeclineIn) -> Response:
+        await _sweep().decline(decision_id, deps.operator, body.reason)
+        return Response(status_code=204)
 
     @router.post(
         "/documents/{document_id}/features/{feature_id}/details",
@@ -745,7 +807,13 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def ratify(document_id: UUID, body: RatifyIn) -> Ratified:
         row = await service.ratify(document_id, revision_seq=body.revision_seq, actor=deps.operator)
-        return Ratified(ratification_id=row.id)
+        # The ratification stands whatever the run does; "Record the decisions" retries.
+        try:
+            run = await deps.runner.start_decisions(document_id)
+        except Exception:  # noqa: BLE001 -- the ratification stands whatever the run does
+            _log.warning("The decisions run did not start for %s", document_id, exc_info=True)
+            run = None
+        return Ratified(ratification_id=row.id, decisions_run_id=None if run is None else run.id)
 
     @router.get("/runs/{run_id}", responses=_ERRORS, summary="One agent run")
     async def get_run(run_id: UUID) -> RunOut:

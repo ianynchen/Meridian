@@ -12,6 +12,7 @@ import { runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
+type Decision = components["schemas"]["DecisionOut"];
 type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
 type Passage = components["schemas"]["PassageOut"];
@@ -294,6 +295,7 @@ export default function DocumentPage() {
   const [draftFields, setDraftFields] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
   const [rejectWhy, setRejectWhy] = useState<Record<string, string>>({});
+  const [decisions, setDecisions] = useState<Decision[]>([]);
 
   // A poll that succeeds clears the error; an action reloads with
   // `clearError` false so its own error stays until the next action or poll.
@@ -302,6 +304,11 @@ export default function DocumentPage() {
       try {
         const { data, error: apiError } = await getDocument(id);
         if (data) {
+          const listed = await createApi().GET(
+            "/documents/{document_id}/decisions",
+            { params: { path: { document_id: id } } },
+          );
+          setDecisions(listed.data ?? []);
           setDetail(data);
           if (clearError) setError("");
         } else setError(errorDetail(apiError));
@@ -571,6 +578,22 @@ export default function DocumentPage() {
           }
         >
           Draft the details
+        </button>
+      )}
+      {detail.can_record_decisions && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/decisions", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Record the decisions
         </button>
       )}
       {detail.can_start_child && (
@@ -1006,6 +1029,76 @@ export default function DocumentPage() {
         </section>
       )}
 
+      {decisions.length > 0 && (
+        <section>
+          <h2>Decisions for Binnacle</h2>
+          <ul>
+            {decisions.map((d) => {
+              const why = rejectWhy[d.decision_id] ?? "";
+              const path = { params: { path: { decision_id: d.decision_id } } };
+              return (
+                <li key={d.decision_id}>
+                  {d.item}: {d.outcome} ({d.status})
+                  {d.status === "waiting" && (
+                    <div>
+                      <button
+                        type="button"
+                        disabled={blocked}
+                        title={blockedWhy}
+                        onClick={() =>
+                          void act(() =>
+                            api.POST("/decisions/{decision_id}/promote", path),
+                          )
+                        }
+                      >
+                        Promote
+                      </button>
+                      <label>
+                        Reason for declining
+                        <input
+                          value={why}
+                          onChange={(e) =>
+                            setRejectWhy({
+                              ...rejectWhy,
+                              [d.decision_id]: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={blocked || why.trim() === ""}
+                        title={
+                          why.trim() === ""
+                            ? "Write a reason first."
+                            : undefined
+                        }
+                        onClick={() =>
+                          void act(
+                            () =>
+                              api.POST("/decisions/{decision_id}/decline", {
+                                ...path,
+                                body: { reason: why },
+                              }),
+                            () =>
+                              setRejectWhy({
+                                ...rejectWhy,
+                                [d.decision_id]: "",
+                              }),
+                          )
+                        }
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {detail.revision && (
         <section>
           <h2>Ratify</h2>
@@ -1015,6 +1108,16 @@ export default function DocumentPage() {
                 <li key={r}>{r}</li>
               ))}
             </ul>
+          )}
+          {detail.gate.not_checked.length > 0 && (
+            <>
+              <p>Not checked:</p>
+              <ul>
+                {detail.gate.not_checked.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            </>
           )}
           <button
             type="button"

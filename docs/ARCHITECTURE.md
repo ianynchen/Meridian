@@ -285,7 +285,7 @@ CREATE TABLE agent_run (
     document_id        uuid NOT NULL REFERENCES document(id),
     verb               text NOT NULL CHECK (verb IN ('draft','revise','review','extract','detail',
                                                   'describe','options','design',
-                                                  'design-details')),  -- migrations 0007-0009
+                                                  'design-details','decisions')),  -- migrations 0007-0010
     base_revision_id   uuid REFERENCES revision(id),
     parent_revision_id uuid REFERENCES revision(id),
     state              text NOT NULL CHECK (state IN ('running','succeeded','failed')),

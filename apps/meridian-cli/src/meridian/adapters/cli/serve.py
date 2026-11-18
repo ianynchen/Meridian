@@ -18,6 +18,8 @@ from fastapi import FastAPI
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.cli.config import MeridianConfig
+from meridian.adapters.cli.store import open_store
+from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineSettings
 from meridian.application.assistants.runner import DraftRunner
@@ -25,6 +27,8 @@ from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
+from meridian.application.ingestion import DEFAULT_DOMAIN
+from meridian.application.sweep import DecisionSweep
 
 logger = logging.getLogger(__name__)
 
@@ -33,27 +37,48 @@ RESTART_REASON = "Meridian restarted"
 SHUTDOWN_WAIT_SECONDS = 10.0
 
 
+def _embedder() -> SentenceTransformerEmbedder:
+    # Slice 4 never embeds; a `load` argument skips the library check, so no extra is needed.
+    return SentenceTransformerEmbedder(load_model)
+
+
 async def prepare(
-    config: MeridianConfig, stack: AsyncExitStack, *, schema_name: str = "meridian"
+    config: MeridianConfig,
+    stack: AsyncExitStack,
+    *,
+    schema_name: str = "meridian",
+    binnacle_schema: str = "binnacle",
 ) -> AppDeps:
     """Everything before the server: migrate, fail runs a restart interrupted, build deps.
 
     The store, the runner's tasks and the engine are registered on `stack`, so closing the
     stack waits for running drafts and then closes the engine and the store.
-    `schema_name` is for tests.
+    `schema_name` and `binnacle_schema` are for tests.
     """
     # First, so a bad path fails before any database write.
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
     store = MeridianStore(config.dsn, schema_name)
     stack.push_async_callback(store.aclose)
     await store.apply_migrations()
+    # yoyo needs its own connection, so only the migrate client takes a DSN (DEC-0004 rule 5).
+    migrator = open_store(config.dsn, schema_name=binnacle_schema, embedder=_embedder())
+    try:
+        await migrator.migrate()
+    finally:
+        await migrator.aclose()
+    await store.pool.open()  # idempotent; Binnacle uses a pool as given
+    binnacle = open_store(pool=store.pool, schema_name=binnacle_schema, embedder=_embedder())
+    stack.push_async_callback(binnacle.aclose)  # LIFO: before the store closes
+    if DEFAULT_DOMAIN not in {d.name for d in await binnacle.domains()}:
+        await binnacle.add_domain(DEFAULT_DOMAIN, "Design decisions", operator(config.operator))
     declaration = load_declaration()
     service = AuthoringService(store, declaration)
     failed = await service.fail_running_runs(RESTART_REASON)
     logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
     engine = TradewindEngine(EngineSettings(scratch_dir=config.scratch_dir, models=config.models))
     stack.push_async_callback(engine.aclose)
-    runner = DraftRunner(service, declaration, engine, config.sources)
+    sweep = DecisionSweep(binnacle)
+    runner = DraftRunner(service, declaration, engine, config.sources, sweep=sweep)
     # LIFO: runs finish first, then the engine closes, then the store.
 
     async def wait_for_runs() -> None:
@@ -72,6 +97,7 @@ async def prepare(
         declaration=declaration,
         operator=operator(config.operator),
         portal_origin=config.portal_origin,
+        sweep=sweep,
     )
 
 
@@ -95,6 +121,7 @@ async def _serve(
     port: int,
     *,
     schema_name: str = "meridian",
+    binnacle_schema: str = "binnacle",
     server: _Stoppable | None = None,
 ) -> None:
     """Prepare, serve until SIGINT or SIGTERM, then run the whole unwind.
@@ -102,7 +129,9 @@ async def _serve(
     `server` is for tests; by default it is a uvicorn server around the app.
     """
     async with AsyncExitStack() as stack:
-        deps = await prepare(config, stack, schema_name=schema_name)
+        deps = await prepare(
+            config, stack, schema_name=schema_name, binnacle_schema=binnacle_schema
+        )
         if server is None:
             server = _uvicorn_server(make_app(deps), host, port)
         stopper = server

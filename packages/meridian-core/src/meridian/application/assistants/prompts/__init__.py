@@ -28,6 +28,9 @@ REVIEW_SYSTEM = _text("review-system.md")
 #: "frd")`: the feature test of FR-1.14a and DEC-0014's split and merge rules.
 EXTRACT_SYSTEM = _text("extract-system.md")
 
+#: The decisions verb's system prompt: what a decision record is.
+DECISIONS_SYSTEM = _text("decisions-system.md")
+
 
 def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:
     """The first turn's prompt: the owner's title and brief, verbatim under their headings."""
@@ -103,6 +106,22 @@ def extract_prompt(prd_markdown_with_markers: str) -> str:
     return Template(_text("extract.md")).substitute(prd=prd_markdown_with_markers)
 
 
+def decisions_prompt(markdown: str, items_json: str) -> str:
+    """The decisions run's first prompt: the ratified document with its block markers and
+    the items to record as JSON, each verbatim."""
+    return Template(_text("decisions.md")).substitute(document=markdown, items=items_json)
+
+
+def decisions_retry_prompt(reason: str) -> str:
+    """A decisions repair turn's prompt after a turn with no usable output."""
+    return Template(_text("decisions-retry.md")).substitute(reason=reason)
+
+
+def decisions_repair_prompt(findings: list[DocFinding]) -> str:
+    """A decisions repair turn's prompt, its findings as in `repair_prompt`."""
+    return Template(_text("decisions-repair.md")).substitute(findings=_finding_lines(findings))
+
+
 def details_note(feature_id: str) -> str:
     """The note of a revise run that drafts the details of feature `feature_id`."""
     return Template(_text("details.md")).substitute(feature=feature_id)
@@ -163,3 +182,20 @@ def _finding_lines(findings: list[DocFinding]) -> str:
         f"- {f.code} — {f.section or '-'}/{f.item or '-'}/{f.field or '-'} — {f.message}"
         for f in findings
     )
+
+
+def review_decisions_part(promoted: str, provisional: str, not_checked: str) -> str:
+    """The part a review of a deciding document adds to its first prompt: the promoted and
+    the provisional decisions, one line each (this function turns an empty `promoted`
+    into the text of `no-promoted.md` and an empty `provisional` into `no-decisions.md`), the
+    lines `not_checked` names, and the conflict rule."""
+    return Template(_text("review-decisions.md")).substitute(
+        promoted=promoted or _text("no-promoted.md"),
+        provisional=provisional or _text("no-decisions.md"),
+        not_checked=not_checked,
+    )
+
+
+def review_no_binnacle_part(not_checked: str) -> str:
+    """The same part when no Binnacle is configured: no lists, the lines `not_checked` names."""
+    return Template(_text("review-no-binnacle.md")).substitute(not_checked=not_checked)

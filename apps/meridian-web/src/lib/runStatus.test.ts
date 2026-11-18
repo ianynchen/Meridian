@@ -78,4 +78,13 @@ describe("runStatusText", () => {
       runStatusText(run("failed", { verb: "design-details", reason: "x" })),
     ).toBe("The details draft failed: x");
   });
+
+  it("names the decisions run", () => {
+    expect(runStatusText(run("running", { verb: "decisions" }))).toBe(
+      "The agent is recording the decisions…",
+    );
+    expect(
+      runStatusText(run("failed", { verb: "decisions", reason: "x" })),
+    ).toBe("The decision records failed: x");
+  });
 });

@@ -617,6 +617,60 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **Live tests to run** (owner only, see "Live agent tests"): `test_design_live.py`. Run it
   with the command in that section.
 
+### Decisions and the gate (TDD slice 4)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0010
+(the verb `decisions` for runs). The start also migrates Binnacle and adds the domain
+`architecture`. Binnacle uses Meridian's pool to serve traffic. Its migration uses a
+short-lived connection from the DSN, because `migrate()` needs its own connection.
+
+- **Ratify records the decisions.** When you ratify a TDD, Meridian stores the
+  ratification first. Then it starts a `decisions` run on the ratified revision. The run
+  fails without blocking Ratify. The response of Ratify has `decisions_run_id`. It is null
+  when nothing was started.
+- **What the run records.** The run records the chosen option of Solution Options, with
+  the rejected options as its alternatives. It also records each Design Decision that is
+  `decided`. The agent drafts the prose: context, decision, reasoning, options considered
+  and consequences. Meridian builds the ids, the evidence refs, and the domain
+  `architecture`. Each record has three evidence refs: the run, the TDD, and the block.
+  Meridian then recommends each record for promotion.
+- **Decisions for Binnacle.** The TDD page lists each record: the item, the outcome, and
+  the status. The status is `waiting`, `promoted` or `declined`.
+  - Press **Promote** on a `waiting` decision. You promote it as the operator. Promote
+    takes the record as the agent wrote it.
+  - Press **Decline** and write a reason. The reason is required.
+  - An agent can never promote: Binnacle refuses a promote that a non-human actor makes.
+- **Record the decisions.** The button **Record the decisions** starts the run again. It
+  shows when the TDD is ratified, no run works, and an item is not yet in Binnacle. An
+  item that Binnacle already has is not sent again. An item that you change gets a new
+  record. The old record stays. When nothing is left, the API answers 409 "Nothing left to
+  record".
+- **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted
+  decisions and the provisional decisions (the newest 50 of each, in the domain
+  `architecture`). A contradiction of a promoted decision is a finding of class
+  `conflict`, rated `major`. A contradiction of a provisional decision is a `conflict`
+  rated `advisory`, and the finding says the decision is provisional. With no promoted
+  decision, the prompt says that the document is not checked against standing decisions.
+- **Not checked.** The gate shows "Not checked:" with two lines. They name what Meridian
+  cannot check yet: the architecture delta against the code (Sextant is absent), and the
+  design against the system model (the node store is absent). These lines never stop
+  Ratify. An FRD or a PRD has no such lines.
+- **When a button is refused.** The API answers 409. Examples: "Nothing left to record";
+  "This decision has no open promotion request"; "Binnacle is absent".
+- **Recorded, not designed for (low probability):**
+  - `record` succeeds, then `recommend` fails (a restart between them). Later runs skip
+    the item, so Promote and Decline give 409.
+  - The page shows an empty decisions list when the list request fails. It shows no error.
+  - A Binnacle error makes the document request of a TDD fail (500), because
+    `can_record_decisions` asks Binnacle.
+  - A review fails when Binnacle cannot be read. The decisions part is built in the first
+    prompt.
+  - A changed item makes a new record, and the old short-term record stays.
+  - Records have no subject refs yet, so the review reads the newest 50 of the domain, not
+    the ones about this design.
+- **Live tests to run** (owner only, see "Live agent tests"): `test_decisions_live.py`.
+  It needs `MERIDIAN_TEST_DSN` for a Binnacle scratch schema.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
@@ -685,7 +739,7 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 [LIVE-TESTING.md](LIVE-TESTING.md) is the owner's checklist: these tests, and a portal
 walk with sample inputs.
 
-`packages/meridian-core/tests/live` holds ten tests that call a real model:
+`packages/meridian-core/tests/live` holds eleven tests that call a real model:
 
 - `test_isolation_live.py` proves an isolated turn cannot read a file outside its session
   folder (DEC-0018).
@@ -704,6 +758,10 @@ walk with sample inputs.
   realizes every REQ, and at least one component. The details run suggests delta entries
   with `driven_by` and `review-only`, and the advisory finding about Sextant. Each test
   stops after 900 seconds.
+- `test_decisions_live.py` proves a real decisions run on a ratified TDD records one waiting
+  decision for the chosen option and one for each decided design decision in Binnacle, each
+  with the three evidence refs. It builds a Binnacle scratch schema on `MERIDIAN_TEST_DSN`
+  and drops it at the end. The test stops after 900 seconds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
@@ -714,7 +772,7 @@ walk with sample inputs.
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the
-options test and the two design tests stop after 900. The default model is
+options test, the two design tests and the decisions test stop after 900. The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```

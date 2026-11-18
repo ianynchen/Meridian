@@ -1,0 +1,228 @@
+"""Decisions for Binnacle (TDD slice 4, task 4): ratify starts the run, the list, promote and
+decline, the gate's `not_checked`. A real Binnacle scratch schema and the fake engine."""
+
+import asyncio
+import os
+from collections.abc import AsyncIterator
+from typing import Any
+from uuid import uuid4
+
+import httpx
+import psycopg
+import pytest
+from binnacle_core import Binnacle, BinnacleConfig
+from conftest import PORTAL, FakeEngine, require_test_dsn
+from psycopg import sql
+from test_documents import settle
+from test_options import new_tdd
+from test_slice2 import detail, turn
+from test_slice3 import EMPTY_REVIEW
+
+from meridian.adapters.api import AppDeps
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+from meridian.application.sweep import DecisionSweep
+
+CHOSEN, SETTLED = "OPT-ACME-01", "DD-ACME-01"
+NOT_CHECKED = [
+    "The architecture delta against the code: Sextant is absent (FR-2.1, FR-3.5).",
+    "The design against the system model: the node store is absent (FR-2.1).",
+]
+
+
+class Embedder:
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        return [[float(i + 1) for i in range(8)] for _ in texts]
+
+
+@pytest.fixture
+async def binnacle() -> AsyncIterator[Binnacle]:
+    dsn = os.environ.get("MERIDIAN_TEST_DSN")
+    if not dsn:
+        pytest.skip("MERIDIAN_TEST_DSN is not set")
+    require_test_dsn(dsn)
+    schema = f"apib_{uuid4().hex[:12]}"
+    client = Binnacle(
+        BinnacleConfig(dsn=dsn, schema_name=schema, embedder=Embedder(), embedding_dim=8)
+    )
+    try:
+        await client.migrate()
+        await client.add_domain("architecture", "Design decisions", operator())
+        yield client
+    finally:
+        await client.aclose()
+        async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+            await conn.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )
+
+
+@pytest.fixture
+def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) -> AppDeps:
+    declaration = load_declaration()
+    service = AuthoringService(meridian_store, declaration)
+    sweep = DecisionSweep(binnacle)
+    return AppDeps(
+        service=service,
+        runner=DraftRunner(service, declaration, engine, sweep=sweep),
+        declaration=declaration,
+        operator=operator(),
+        portal_origin=PORTAL,
+        sweep=sweep,
+    )
+
+
+def draft(item: str) -> dict[str, Any]:
+    return {
+        "item": item,
+        "context": f"Context of {item}.",
+        "decision": f"Decision {item}.",
+        "reasoning": "Because.",
+        "options_considered": [{"option": "Other", "why_rejected": "Slower."}],
+        "consequences": "Some.",
+    }
+
+
+RECORDS = {"records": [draft(CHOSEN), draft(SETTLED)]}
+
+
+async def add(client: httpx.AsyncClient, tdd_id: str, section: str, fields: dict[str, Any]) -> None:
+    seq = (await detail(client, tdd_id))["revision"]["seq"]
+    added = await client.post(
+        f"/documents/{tdd_id}/sections/{section}/items", json={"fields": fields, "base_seq": seq}
+    )
+    assert added.status_code == 201, added.text
+
+
+async def complete(client: httpx.AsyncClient, tdd_id: str) -> None:
+    option = {"summary": "S.", "components": "C.", "decisions": "D.", "nfr_fit": "F.",
+              "risks": "R.", "current_cost": "None."}  # fmt: skip
+    reqs = ["REQ-ACME-001", "REQ-ACME-002"]
+    await add(client, tdd_id, "solution-options", {"label": "A", "name": "A", **option, "state": "chosen"})  # fmt: skip
+    await add(client, tdd_id, "solution-options", {"label": "B", "name": "B", **option, "state": "rejected", "why_rejected": "Slower."})  # fmt: skip
+    await add(client, tdd_id, "design-summary", {"summary": "One.", "realizes": reqs})
+    await add(client, tdd_id, "components", {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
+    await add(client, tdd_id, "contracts", {"label": "K1", "name": "Orders API", "kind": "api", "parties": "Api, Web", "description": "Reads."})  # fmt: skip
+    await add(client, tdd_id, "design-decisions", {"label": "D1", "question": "Which queue?", "state": "decided", "alternatives": "None.", "choice": "SQS", "rationale": "Managed."})  # fmt: skip
+    await add(client, tdd_id, "architecture-delta", {"label": "X1", "op": "add", "kind": "component", "subject": "Api", "driven_by": reqs[:1], "verification": "review-only", "contract": "CON-ACME-01"})  # fmt: skip
+
+
+async def ratified_tdd(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> tuple[str, dict[str, Any]]:
+    tdd_id = await new_tdd(client, engine, deps)
+    await complete(client, tdd_id)
+    engine.script = [turn(EMPTY_REVIEW)]
+    assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
+    await settle(deps)
+    engine.script = [turn(RECORDS)]
+    return tdd_id, await ratify_only(client, tdd_id)
+
+
+async def ratify_only(client: httpx.AsyncClient, tdd_id: str) -> dict[str, Any]:
+    seq = (await detail(client, tdd_id))["revision"]["seq"]
+    done = await client.post(f"/documents/{tdd_id}/ratify", json={"revision_seq": seq})
+    assert done.status_code == 200, done.text
+    return done.json()
+
+
+async def listing(client: httpx.AsyncClient, tdd_id: str) -> list[dict[str, Any]]:
+    return (await client.get(f"/documents/{tdd_id}/decisions")).json()
+
+
+async def test_ratify_starts_the_run_and_the_list_shows_two_waiting(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id, ratified = await ratified_tdd(client, engine, deps)
+    assert ratified["decisions_run_id"] is not None
+    await settle(deps)
+    shown = await listing(client, tdd_id)
+    assert sorted((d["item"], d["status"]) for d in shown) == [
+        (SETTLED, "waiting"),
+        (CHOSEN, "waiting"),
+    ]
+    tdd = await detail(client, tdd_id)
+    assert tdd["can_record_decisions"] is False
+    assert tdd["gate"]["not_checked"] == NOT_CHECKED
+
+
+async def test_ratify_an_frd_starts_no_decisions_run(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await new_tdd(client, engine, deps)
+    frd_id = (await detail(client, tdd_id))["parent_id"]
+    frd = await detail(client, frd_id)
+    assert frd["gate"]["not_checked"] == []
+    assert frd["can_record_decisions"] is False
+    assert await listing(client, frd_id) == []
+    assert (await ratify_only(client, frd_id))["decisions_run_id"] is None
+
+
+async def test_promote_then_again_and_decline(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id, _ = await ratified_tdd(client, engine, deps)
+    await settle(deps)
+    first, second = await listing(client, tdd_id)
+    promoted = await client.post(f"/decisions/{first['decision_id']}/promote")
+    assert promoted.status_code == 204, promoted.text
+    assert {d["decision_id"]: d["status"] for d in await listing(client, tdd_id)}[
+        first["decision_id"]
+    ] == "promoted"
+    again = await client.post(f"/decisions/{first['decision_id']}/promote")
+    assert again.status_code == 409
+    assert again.json()["detail"] == "This decision has no open promotion request"
+    url = f"/decisions/{second['decision_id']}/decline"
+    assert (await client.post(url, json={"reason": ""})).status_code == 422
+    assert (await client.post(url, json={"reason": "Not yet."})).status_code == 204
+    assert {d["decision_id"]: d["status"] for d in await listing(client, tdd_id)}[
+        second["decision_id"]
+    ] == "declined"
+
+
+async def test_record_with_nothing_left_is_409(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id, _ = await ratified_tdd(client, engine, deps)
+    await settle(deps)
+    refused = await client.post(f"/documents/{tdd_id}/decisions")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Nothing left to record"
+
+
+async def test_record_while_a_run_works_is_409(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await new_tdd(client, engine, deps)
+    await complete(client, tdd_id)
+    engine.script = [turn(EMPTY_REVIEW)]
+    assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
+    await settle(deps)
+    engine.gate = asyncio.Event()
+    engine.script = [turn(RECORDS)]
+    ratified = await ratify_only(client, tdd_id)
+    assert ratified["decisions_run_id"] is not None  # the run works, held at the gate
+    refused = await client.post(f"/documents/{tdd_id}/decisions")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "A run is already working on this document"
+    engine.gate.set()
+    await settle(deps)
+
+
+async def test_a_failing_start_leaves_the_ratification_standing(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def boom(_: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(deps.runner, "start_decisions", boom)
+    tdd_id = await new_tdd(client, engine, deps)
+    await complete(client, tdd_id)
+    engine.script = [turn(EMPTY_REVIEW)]
+    assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
+    await settle(deps)
+    assert (await ratify_only(client, tdd_id))["decisions_run_id"] is None
+    assert (await detail(client, tdd_id))["state"] == "ratified"

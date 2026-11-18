@@ -1,0 +1,217 @@
+"""The decisions run against the real scratch stores (Meridian and Binnacle), with the scripted
+fake engine (TDD slice 4, Task 2): start rules, the repair loop over the three checks, the
+recorded drafts, the ratified markdown in the prompt and the sources."""
+
+import json
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from binnacle_core import Binnacle
+from test_describe_runner import repo
+from test_draft_runner import FakeEngine
+from test_revise_runner import turn
+from test_tdd_ratify import add, chain, complete_tdd, ratify
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+from meridian.application.sweep import DecisionSweep, Draft, sweep_items
+
+CHOSEN, REJECTED, SETTLED = "OPT-ACME-01", "OPT-ACME-02", "DD-ACME-01"
+
+
+@pytest.fixture
+def service(meridian_store: MeridianStore) -> AuthoringService:
+    return AuthoringService(meridian_store, load_declaration())
+
+
+@pytest.fixture
+async def sweep(store: Binnacle) -> DecisionSweep:
+    await store.migrate()
+    await store.add_domain("architecture", "Design decisions", operator())
+    return DecisionSweep(store)
+
+
+def draft(item: str) -> dict[str, object]:
+    return {
+        "item": item,
+        "context": f"Context of {item}.",
+        "decision": f"Decision {item}.",
+        "reasoning": "Because.",
+        "options_considered": [{"option": "Other", "why_rejected": "Slower."}],
+        "consequences": "Some.",
+    }
+
+
+def records(*items: str) -> EngineTurn:
+    return turn({"records": [draft(i) for i in items]})
+
+
+def runner(
+    service: AuthoringService,
+    sweep: DecisionSweep | None,
+    *script: EngineTurn,
+    sources: dict[str, Path] | None = None,
+) -> tuple[FakeEngine, DraftRunner]:
+    fake = FakeEngine(list(script))
+    return fake, DraftRunner(service, load_declaration(), fake, sources, sweep=sweep)
+
+
+async def ratified_tdd(service: AuthoringService, store: MeridianStore) -> UUID:
+    _, _, tdd_id = await chain(service, store)
+    await complete_tdd(service, store, tdd_id)
+    await ratify(service, store, tdd_id)
+    return tdd_id
+
+
+async def test_a_run_records_both_drafts_and_succeeds(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep, store: Binnacle
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    assert await runs.can_record_decisions(tdd_id)
+    run = await runs.start_decisions(tdd_id)
+    assert run is not None and run.verb == "decisions"
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+    assert sorted((d.item, d.status) for d in await sweep.listing(tdd_id)) == [
+        (SETTLED, "waiting"),
+        (CHOSEN, "waiting"),
+    ]
+    assert not await runs.can_record_decisions(tdd_id)
+    # The same ratification has nothing left.
+    assert await runs.start_decisions(tdd_id) is None
+    (_, system, schema, _) = fake.sessions[0]
+    assert "decision record" in system
+    assert schema["required"] == ["records"]
+
+
+async def test_the_repair_turn_names_a_missing_record(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    fake, runs = runner(service, sweep, records(CHOSEN), records(CHOSEN, SETTLED))
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    prompts = fake.sessions[0][3].prompts
+    assert "decisions-missing" in prompts[1] and f"{SETTLED} has no record" in prompts[1]
+
+
+@pytest.mark.parametrize(
+    ("first", "message"),
+    [
+        ((CHOSEN, SETTLED, "DD-ACME-02"), "DD-ACME-02 is not a decision to record"),
+        ((CHOSEN, CHOSEN, SETTLED), f"{CHOSEN} has more than one record"),
+    ],
+)
+async def test_the_repair_turn_names_an_unknown_and_a_repeated_item(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    first: tuple[str, ...],
+    message: str,
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    fake, runs = runner(service, sweep, records(*first), records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert message in fake.sessions[0][3].prompts[1]
+    assert len(await sweep.listing(tdd_id)) == 2
+
+
+async def test_three_bad_turns_fail_the_run_and_record_nothing(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, *[records(CHOSEN)] * 3)
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None
+    done = await service.get_run(run.id)
+    assert done.state == "failed" and f"{SETTLED} has no record" in (done.reason or "")
+    assert await sweep.listing(tdd_id) == []
+
+
+async def test_an_unratified_tdd_raises_and_an_frd_gives_none(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    _, frd_id, tdd_id = await chain(service, meridian_store)
+    _, runs = runner(service, sweep)
+    with pytest.raises(ValueError, match="^The document is not ratified$"):
+        await runs.start_decisions(tdd_id)
+    assert await runs.start_decisions(frd_id) is None
+    assert not await runs.can_record_decisions(tdd_id)
+    assert not await runs.can_record_decisions(frd_id)
+    _, no_sweep = runner(service, None)
+    assert not await no_sweep.can_record_decisions(tdd_id)
+    assert await service.runs_for(tdd_id) == []
+
+
+async def test_the_first_prompt_holds_the_ratified_markdown_and_the_items(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    await add(
+        service, meridian_store, tdd_id, "risks", {"risk": "Edited later.", "mitigation": "x"}
+    )
+    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    assert "Edited later." not in prompt
+    assert "Which queue?" in prompt
+    items, _ = json.JSONDecoder().raw_decode(prompt[prompt.index("[\n") :])
+    assert [i["item"] for i in items] == [CHOSEN, SETTLED]
+    assert items[0]["alternatives"] == [{"item": REJECTED, "why_rejected": "Slower."}]
+    assert items[1]["alternatives"] == []
+
+
+async def test_a_second_run_sends_only_the_items_not_yet_recorded(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    # As if an earlier run recorded one item and then failed.
+    doc = (await service.document_view(tdd_id)).document
+    ratification = await service.latest_ratification(tdd_id)
+    assert ratification is not None
+    stored = await service.stored_revision(ratification.revision_id)
+    items = sweep_items(load_declaration().document_type(doc.doc_type), stored.structured)
+    first = next(i for i in items if i.item_id == CHOSEN)
+    await sweep.record(
+        document_id=tdd_id,
+        title=doc.title,
+        run_id=UUID(int=1),
+        items=items,
+        drafts=[Draft(first.item_id, "c", "d", "r", (), "q")],
+    )
+    fake, runs = runner(service, sweep, records(SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    section = prompt[prompt.index("# The items to record") :]
+    sent, _ = json.JSONDecoder().raw_decode(section[section.index("[\n") :])
+    assert [i["item"] for i in sent] == [SETTLED]
+    assert (await service.runs_for(tdd_id))[-1].state == "succeeded"
+    assert sorted((d.item, d.status) for d in await sweep.listing(tdd_id)) == [
+        (SETTLED, "waiting"),
+        (CHOSEN, "waiting"),
+    ]
+
+
+async def test_the_run_gets_the_read_tools_when_sources_are_configured(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep, tmp_path: Path
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    repo(tmp_path / "app", {"a.py": "x = 1\n"})
+    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED), sources={"app": tmp_path / "app"})
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    session = fake.sessions[0][3]
+    assert {t.name for t in session.tools} == {"list_files", "read_file", "search"}
