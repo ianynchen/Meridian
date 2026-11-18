@@ -41,7 +41,7 @@ def test_v9_is_the_default() -> None:
     assert D.version == 9
 
 
-def test_v9_differs_from_v8_only_by_the_tdd_fields_and_settle() -> None:
+def test_v9_differs_from_v8_only_by_the_tdd_fields_settle_and_pending() -> None:
     v8, v9 = load_declaration(8).model_dump(), D.model_dump()
     assert (v8.pop("version"), v9.pop("version")) == (8, 9)
     added = {
@@ -58,6 +58,11 @@ def test_v9_differs_from_v8_only_by_the_tdd_fields_and_settle() -> None:
                 if s["id"] == "design-decisions":
                     assert (s["settle"] is not None) == (dump is v9)
                     s["settle"] = None
+                    state = next(f for f in s["item"]["fields"] if f["name"] == "state")
+                    assert state["values"] == (
+                        ("pending", "decided") if dump is v9 else ("open", "decided")
+                    )
+                    state["values"] = ()
                 if s["id"] in added:
                     s["item"]["fields"] = [
                         f for f in s["item"]["fields"] if f["name"] not in added[s["id"]]
@@ -137,9 +142,9 @@ def test_settle_on_a_narrative_section_raises() -> None:
 def test_the_instructions_state_settle_conflict_and_the_list_ref() -> None:
     text = format_instructions(D, "tdd")
     assert (
-        "An item stays `open` until the owner settles it. "
+        "An item stays `pending` until the owner settles it. "
         "When it becomes `decided`, fill `choice`, `rationale`. "
-        "When the owner asks about an `open` item, compare each alternative "
+        "When the owner asks about an item that is `pending`, compare each alternative "
         "with the requirements, the NFRs and the constraints, and recommend one." in text
     )
     assert "raise a finding of class `conflict`, rated `major`, on the `chosen` item" in text

@@ -15,7 +15,7 @@ for the facts that you do not have, the Open Questions section.
 - When the chosen option settles a decision, give the decision the state `decided`.
   Fill `choice` and `rationale`. Keep `alternatives` filled: it is a required field.
   Say why you rejected each alternative.
-- When the chosen option does not settle a decision, give it the state `open`. Fill
+- When the chosen option does not settle a decision, give it the state `pending`. Fill
   `alternatives` with every alternative that you can find. Do not judge the
   alternatives. Do not fill `choice` or `rationale`: the owner decides.
 - For each fact that you need and do not have, add an entry to the Open Questions
@@ -23,8 +23,8 @@ for the facts that you do not have, the Open Questions section.
 - Use the FRD and the PRD in the prompt. The design must meet their NFRs and
   constraints.
 
-Example of an open decision:
+Example of a pending decision:
 
 - DD: how does the search service learn of changes?
-  state: `open`
+  state: `pending`
   alternatives: a queue; a change-data-capture stream; polling

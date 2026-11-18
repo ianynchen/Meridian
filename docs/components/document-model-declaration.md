@@ -268,7 +268,7 @@ block-diff revision format are piece 3.
 - v9 (high-level TDD, slice 3) lets a dotted `to` name a section of any ancestor, not only the
   parent. A `ref` `to` may also be a list of two or more dotted targets; `stem` is refused with a
   list, and a `block` still names the parent. It adds the section key `settle` and puts it on the
-  TDD's Design Decisions: `settle: {field: state, open: open, settled: decided, needs: [choice, rationale]}`.
+  TDD's Design Decisions: `settle: {field: state, open: pending, settled: decided, needs: [choice, rationale]}`.
   A `settle` is for a `list` section only. `field` is a single required tag of the item; `open`
   and `settled` are two different values of it; `needs` is a non-empty list of text fields.
   The checks: a `settled` item has every `needs` field (`settle-needs`); at Ratify, no item is

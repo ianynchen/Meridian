@@ -20,7 +20,7 @@ async def add(client: httpx.AsyncClient, tdd_id: str, section: str, fields: dict
     assert added.status_code == 201, added.text
 
 
-DECISION = {"question": "Which queue?", "state": "open", "alternatives": "Kafka: too big."}
+DECISION = {"question": "Which queue?", "state": "pending", "alternatives": "Kafka: too big."}
 
 
 async def test_can_design_after_a_choice_only(

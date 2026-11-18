@@ -35,7 +35,7 @@ item, review request, program check) keep their meaning. New terms:
 - **Walk 1:** the operator and the agent go from all the options to one
   chosen option, with the options side by side on one page.
 - **Walk 2:** the operator and the agent go from the alternatives of one
-  open design decision to one choice, in that decision's item thread, inside
+  pending design decision to one choice, in that decision's item thread, inside
   the chosen option.
 - **Delta entry:** one structured change to the architecture
   (`DELTA-{prefix}-NNN`; FR-3.3): op, kind, subject, from/to, driven_by,
@@ -65,7 +65,7 @@ On the owner's machine:
    by side, removes, adds and questions them, and chooses one. The rejected
    options stay, each with its reason.
 4. The agent drafts the component cut and the load-bearing decisions of the
-   chosen option. The operator settles each open decision in its thread.
+   chosen option. The operator settles each pending decision in its thread.
 5. The agent drafts the details: contracts, flows, NFR conformance, rollout
    and the delta entries. The program checks pass, and the operator ratifies.
 6. At Ratify, the decisions go to Binnacle, and the operator promotes them.
@@ -178,7 +178,7 @@ an act on it; every section can be edited by hand from slice 1.
 | New & Changed Components | list `COMP-{prefix}-NN` | yes | name, op (`add`, `change`), responsibility, the data it owns, the existing entity (for `change`) | 3 |
 | Key Flows | list | no | name, steps, `realizes` refs | 3 |
 | Contracts | list `CON-{prefix}-NN` | no | name, kind (`api`, `event`, `schema`), parties, description | 3 |
-| Design Decisions | list `DD-{prefix}-NN` | no | question, state (`open`, `decided`), choice, alternatives with why rejected, rationale | 3 |
+| Design Decisions | list `DD-{prefix}-NN` | no | question, state (`pending`, `decided`), choice, alternatives with why rejected, rationale | 3 |
 | NFR Conformance | list | no | the NFR (a PRD NFR or an FRD feature NFR), how it is met, the components | 3 |
 | Rollout & Migration | narrative | no | the order of the change, data migration, how to go back | 3 |
 | Risks | list | no | risk, mitigation | 3 |
@@ -351,7 +351,7 @@ its reason (owner decision 7).
 one option is chosen and the Design Summary is empty. It suggests the Design
 Summary, New & Changed Components, and Design Decisions of the chosen option.
 Each decision that the option does not settle is a Design Decision with
-state `open`, and its alternatives field lists every alternative the agent
+state `pending`, and its alternatives field lists every alternative the agent
 can find, with no judgement yet. (A run cannot raise an item on a block that
 does not exist until the operator accepts the suggestion, so the list is in
 the decision itself.)
@@ -369,7 +369,7 @@ finds the queue cannot meet NFR-SRCH-002 (p95 < 200 ms); option B depends on
 the queue". The operator returns to walk 1.
 
 **Draft the details** (step 3): a run of the new verb `details`, enabled when
-no design decision is `open`. It suggests Key Flows, Contracts, NFR
+no design decision is `pending`. It suggests Key Flows, Contracts, NFR
 Conformance, Rollout & Migration, Risks and the Architecture Delta.
 Whether `details` reuses the FRD's Draft details verb or is a new one is the
 builder's.
@@ -384,7 +384,7 @@ builder's.
 - Each delta entry's `driven_by` names REQ or NFR ids that resolve. A field
   that refers to two sections is new in the model.
 - Each contract is the subject of at least one delta entry (FR-1.11a).
-- A design decision with state `open` refuses Ratify.
+- A design decision with state `pending` refuses Ratify.
 
 **Verification of delta entries** (FR-3.5) is derived from a coverage map
 that Sextant keeps. Sextant is absent, so every entry is `review-only`, and
@@ -519,8 +519,8 @@ The rulings made while planning:
 
 - **The outline wins over the acceptance line on question items.** The acceptance line says
   "a question item on each open decision". A run cannot raise an item on a block that does
-  not exist yet, so the list is in the decision. An open decision is a Design Decision with
-  state `open`; `settle-open` refuses Ratify; walk 2 runs in a comment on it. Cost if wrong:
+  not exist yet, so the list is in the decision. A pending decision is a Design Decision with
+  state `pending`; `settle-open` refuses Ratify; walk 2 runs in a comment on it. Cost if wrong:
   small (the prompt can add Open Questions entries).
 - **One field, many sections: `to` is a list.** The NFR ref and `driven_by` stay one field
   each, as FR-3.3 names them. Cost if wrong: medium (a v10 split).
@@ -545,6 +545,10 @@ The rulings made while planning:
 
 The rulings made while building:
 
+- **Owner ruling (2026-11-17): the unsettled state of a design decision is `pending`, not
+  `open`.** "Open decision" is a bad name: a decision that nobody has made is not a
+  decision. A `pending` decision waits for its details and the owner's choice. The rule key
+  `open` in `settle` and the code `settle-open` stay; they name the rule, not the value.
 - **Readers of `field.to` read `field.targets`** (Task 1). `Field.targets` gives a tuple for
   a string or a list, so the checks, the label map, the instructions and the coverage code
   work for both. The full list semantics came in Task 2.

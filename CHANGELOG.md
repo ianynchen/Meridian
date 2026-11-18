@@ -10,7 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   generic `settle` rule on Design Decisions; `realizes`, `driven_by`, `contract` and the NFR
   ref on the TDD); migration 0009 (the verbs `design` and `design-details`); **Draft the
   design** and **Draft the details**; a TDD is checked against the FRD and the PRD that the
-  FRD pins; Ratify refuses a REQ or NFR that nothing covers, an `open` decision, and a
+  FRD pins; Ratify refuses a REQ or NFR that nothing covers, a `pending` decision, and a
   contract that no delta entry names; the coverage list is generic. Live tests:
   `test_design_live.py`. Restart `meridian serve` after pulling.
 - **High-level TDD slice 2: comments on any block, and solution options** (on

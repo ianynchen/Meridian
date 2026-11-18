@@ -174,7 +174,7 @@ def _details_refusal(
         return f"{doc_type.section(_SUMMARY_SECTION).title} has no item"
     rule = section.settle
     if any(i.get(rule.field) == rule.open for i in structured.get(section.id, ())):
-        return f"{section.title} has an {rule.open} item"
+        return f"{section.title} has an item that is {rule.open}"
     return None
 
 
@@ -408,7 +408,7 @@ class DraftRunner:
     async def start_design_details(self, document_id: UUID) -> RunRow:
         """Start a revise run of verb `design-details` (high-level TDD §4). Raises
         `ValueError` with the reason when the document has no Design Summary item or has an
-        open decision, else as `start_revise`."""
+        pending decision, else as `start_revise`."""
         return await self._start_verb(
             document_id, _details_refusal, design_details_note(), "design-details"
         )

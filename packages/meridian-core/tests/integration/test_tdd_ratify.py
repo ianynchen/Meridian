@@ -147,7 +147,7 @@ async def test_a_complete_tdd_ratifies(service: AuthoringService, meridian_store
         ({"realizes": REQS[:1]}, "Design Summary: no design-summary.realizes names REQ-ACME-002"),
         ({"nfrs": NFR_IDS[1:]}, "NFR Conformance: no nfr-conformance.nfr names NFR-ACME-001"),
         ({"nfrs": NFR_IDS[:2]}, "NFR Conformance: no nfr-conformance.nfr names NFR-ACME-001.1"),
-        ({"state": "open"}, "Design Decisions: DD-ACME-01 is open"),
+        ({"state": "pending"}, "Design Decisions: DD-ACME-01 is pending"),
         ({"contract": False}, "Contracts: no architecture-delta.contract names CON-ACME-01"),
     ],
 )

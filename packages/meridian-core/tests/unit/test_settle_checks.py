@@ -144,8 +144,8 @@ def _settle(content: DocumentContent) -> dict[str, list[str]]:
     return out
 
 
-def test_an_open_decision_is_open() -> None:
-    assert _settle(_decision("open")) == {"settle-open": ["DD-ACME-01 is open"]}
+def test_a_pending_decision_is_refused_at_ratify() -> None:
+    assert _settle(_decision("pending")) == {"settle-open": ["DD-ACME-01 is pending"]}
     assert "settle-open" in COMPLETENESS_CODES
 
 

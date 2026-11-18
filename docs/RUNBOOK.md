@@ -573,11 +573,11 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   TDD has a revision, no run works, Solution Options has exactly one `chosen` option, and
   Design Summary has no item. The run suggests the Design Summary, the New & Changed
   Components, and the Design Decisions. A decision that the chosen option does not settle
-  has the state `open`. Its alternatives field lists every alternative the agent can find.
+  has the state `pending`. Its alternatives field lists every alternative the agent can find.
   A design run changes only those sections (and the review sections). Meridian refuses any
   other change (`design-scope`).
-- **Settle an open decision (walk 2).** Do these steps on the decision:
-  1. Press **Comment** on the open decision. Remove or add alternatives in the thread.
+- **Settle a pending decision (walk 2).** Do these steps on the decision:
+  1. Press **Comment** on the pending decision. Remove or add alternatives in the thread.
   2. Press **Review**. The agent compares each alternative with the REQs and NFRs. It
      recommends one.
   3. Reply with your choice. Example: "Use SQS."
@@ -585,7 +585,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
      with the reason for each rejection, and `rationale`, and sets the state to `decided`.
      Check it, then **Accept**.
 - **Draft the details.** Press **Draft the details**. The button shows when the TDD has a
-  revision, no run works, Design Summary has an item, and no Design Decision is `open`.
+  revision, no run works, Design Summary has an item, and no Design Decision is `pending`.
   The run suggests Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks, and
   the Architecture Delta. Every delta entry has `verification: review-only`. The run adds
   one advisory finding on the Architecture Delta: "Sextant is absent: every delta entry
@@ -593,7 +593,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   refuses any change outside those sections (`design-details-scope`).
 - **When a button is refused.** The API answers 400 with the reason. Examples: "Solution
   Options has no chosen item"; "Design Summary has an item; the design is drafted"; "Design
-  Summary has no item"; "Design Decisions has an open item".
+  Summary has no item"; "Design Decisions has an item that is pending".
 - **What Ratify checks now.** A save is refused for a bad reference or an incomplete
   decision. Ratify is refused for a gap. The gate shows each reason. Examples:
   - `Design Summary: no design-summary.realizes names REQ-ACME-002`. Fix: add the REQ to
@@ -603,7 +603,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   - `REQ-ACME-099 names no item in the parent's Functional Requirements or the parent's
     Feature-specific NFRs or the PRD's Product-wide NFRs` (a `driven_by` that names no
     item; refused at save).
-  - `Design Decisions: DD-ACME-01 is open` (`settle-open`). A `decided` decision with no
+  - `Design Decisions: DD-ACME-01 is pending` (`settle-open`). A `decided` decision with no
     `choice` or `rationale` is refused at save (`settle-needs`): "DD-ACME-01 is decided
     and needs rationale".
   - `Contracts: no architecture-delta.contract names CON-ACME-01`. Fix: name the contract

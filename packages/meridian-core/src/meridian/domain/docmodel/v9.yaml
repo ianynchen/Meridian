@@ -358,12 +358,12 @@ document_types:
         required: false
         guidance: "Decisions that two components could make incompatibly. Give the question, the alternatives with why each was rejected, the choice and the rationale."
         holds: list
-        settle: {field: state, open: open, settled: decided, needs: [choice, rationale]}
+        settle: {field: state, open: pending, settled: decided, needs: [choice, rationale]}
         item:
           id_pattern: "DD-{prefix}-NN"
           fields:
             - {name: question, type: text, required: true}
-            - {name: state, type: tag, values: [open, decided], required: true}
+            - {name: state, type: tag, values: [pending, decided], required: true}
             - {name: alternatives, type: text, required: true}
             - {name: choice, type: text, required: false}
             - {name: rationale, type: text, required: false}

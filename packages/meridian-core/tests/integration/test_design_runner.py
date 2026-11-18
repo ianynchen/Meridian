@@ -76,7 +76,7 @@ OPTION_CHANGE = change(
 
 def test_the_notes_are_fixed_text():
     for note, words in (
-        (design_note(), ("`open`", "alternatives", "realizes", "polling")),
+        (design_note(), ("`pending`", "alternatives", "realizes", "polling")),
         (design_details_note(), ("Architecture Delta", "driven_by", "review-only", "conflict")),
     ):
         assert "$" not in note
@@ -121,20 +121,20 @@ async def test_can_design_and_can_design_details_read_the_structure_only():
     summary = {"design-summary": [{}]}
     assert can_design_details(tdd, {**summary, "design-decisions": [{"state": "decided"}]})
     assert can_design_details(tdd, summary)
-    assert not can_design_details(tdd, {**summary, "design-decisions": [{"state": "open"}]})
+    assert not can_design_details(tdd, {**summary, "design-decisions": [{"state": "pending"}]})
     assert not can_design_details(tdd, {})
     assert not can_design_details(prd, summary)
 
 
-async def test_start_design_details_refuses_no_summary_and_an_open_decision(
+async def test_start_design_details_refuses_no_summary_and_a_pending_decision(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
     _, runs = runner(service)
     with pytest.raises(ValueError, match="^Design Summary has no item$"):
         await runs.start_design_details(tdd_id)
-    await with_decision(service, meridian_store, tdd_id, "open")
-    with pytest.raises(ValueError, match="^Design Decisions has an open item$"):
+    await with_decision(service, meridian_store, tdd_id, "pending")
+    with pytest.raises(ValueError, match="^Design Decisions has an item that is pending$"):
         await runs.start_design_details(tdd_id)
     assert await service.runs_for(tdd_id) == []
 
