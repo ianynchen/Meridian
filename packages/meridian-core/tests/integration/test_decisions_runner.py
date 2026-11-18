@@ -19,7 +19,7 @@ from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
-from meridian.application.sweep import DecisionSweep
+from meridian.application.sweep import DecisionSweep, Draft, sweep_items
 
 CHOSEN, REJECTED, SETTLED = "OPT-ACME-01", "OPT-ACME-02", "DD-ACME-01"
 
@@ -171,6 +171,38 @@ async def test_the_first_prompt_holds_the_ratified_markdown_and_the_items(
     assert [i["item"] for i in items] == [CHOSEN, SETTLED]
     assert items[0]["alternatives"] == [{"item": REJECTED, "why_rejected": "Slower."}]
     assert items[1]["alternatives"] == []
+
+
+async def test_a_second_run_sends_only_the_items_not_yet_recorded(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    # As if an earlier run recorded one item and then failed.
+    doc = (await service.document_view(tdd_id)).document
+    ratification = await service.latest_ratification(tdd_id)
+    assert ratification is not None
+    stored = await service.stored_revision(ratification.revision_id)
+    items = sweep_items(load_declaration().document_type(doc.doc_type), stored.structured)
+    first = next(i for i in items if i.item_id == CHOSEN)
+    await sweep.record(
+        document_id=tdd_id,
+        title=doc.title,
+        run_id=UUID(int=1),
+        items=items,
+        drafts=[Draft(first.item_id, "c", "d", "r", (), "q")],
+    )
+    fake, runs = runner(service, sweep, records(SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    section = prompt[prompt.index("# The items to record") :]
+    sent, _ = json.JSONDecoder().raw_decode(section[section.index("[\n") :])
+    assert [i["item"] for i in sent] == [SETTLED]
+    assert (await service.runs_for(tdd_id))[-1].state == "succeeded"
+    assert sorted((d.item, d.status) for d in await sweep.listing(tdd_id)) == [
+        (SETTLED, "waiting"),
+        (CHOSEN, "waiting"),
+    ]
 
 
 async def test_the_run_gets_the_read_tools_when_sources_are_configured(

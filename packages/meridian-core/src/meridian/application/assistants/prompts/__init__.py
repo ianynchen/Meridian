@@ -186,7 +186,8 @@ def _finding_lines(findings: list[DocFinding]) -> str:
 
 def review_decisions_part(promoted: str, provisional: str, not_checked: str) -> str:
     """The part a review of a deciding document adds to its first prompt: the promoted and
-    the provisional decisions, one line each ("": `no-promoted.md`, `no-decisions.md`), the
+    the provisional decisions, one line each (this function turns an empty `promoted`
+    into the text of `no-promoted.md` and an empty `provisional` into `no-decisions.md`), the
     lines `not_checked` names, and the conflict rule."""
     return Template(_text("review-decisions.md")).substitute(
         promoted=promoted or _text("no-promoted.md"),
