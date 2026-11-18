@@ -436,7 +436,8 @@ class DocumentStore(Protocol):
         """A child created from its parent (no run): insert `document` and its first
         `revision` in one transaction under the parent's document lock. Raises
         `DocumentNotFound` for an unknown parent and `ChildExists` when the parent has its
-        child of that type, or of that type for `document.component`. Nothing is written on an error."""
+        child of that type, or its child for item `document.component`. Nothing is written
+        on an error."""
         ...
 
     async def insert_proposal(

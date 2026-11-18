@@ -125,6 +125,13 @@ class PassageOut(BaseModel):
     text: str
 
 
+class ChildOut(BaseModel):
+    id: UUID
+    title: str
+    state: str
+    item: str | None  # the parent item a per-item child is started from (its component)
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
@@ -136,11 +143,14 @@ class DocumentDetail(BaseModel):
     gate: GateOut
     run: RunOut | None
     parent_id: UUID | None
-    child_id: UUID | None
+    children: list[ChildOut]  # oldest first
     can_extract: bool
     parent_type: str | None
     child_type: str | None  # the declared child type, whether or not the child exists
-    can_start_child: bool
+    can_start_child: bool  # False for a per-item child type: see can_start_items
+    child_item_section: str | None  # the section a per-item child is started from
+    can_start_items: bool  # ratified, idle, a per-item child type
+    unclaimed: list[str]  # the parent items no child takes
     sources: list[str]  # names only, never paths
     describable: bool  # the type has the Current Architecture section
     can_describe: bool
@@ -151,6 +161,10 @@ class DocumentDetail(BaseModel):
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while the parent is draft
+
+
+class StartChildIn(BaseModel):
+    item: str
 
 
 class NewItemIn(BaseModel):

@@ -326,3 +326,66 @@ DEC-0022's consequence: "A new high-level item that a component must take up
 Each slice: the gate is green (`scripts/check.sh`), the slice's tests pass,
 and the RUNBOOK and CHANGELOG say what changed. Slices 2 and 3 add their
 steps to LIVE-TESTING.md; the owner runs the live tests.
+
+## Built in slice 1
+
+What was built:
+
+- **Declaration v10** with the type `low-level-tdd` (§1), the `Field` key `claims`, and
+  one more forced rating: an `ARCH-DETERMINING` open question on a low-level TDD is
+  `blocking`.
+- **Start, per component.** `start_child(parent_id, operator, item)`. A child type is
+  per-item when its system section has a ref into the parent. The item must be in the
+  parent's latest revision, in that ref's target section. Example: `COMP-ACME-01` "Api"
+  gives the low-level TDD "Api", with `component: COMP-ACME-01`. A second Start of the same
+  component refuses with `ChildExists` ("... already has its LOW-LEVEL-TDD for
+  COMP-ACME-01"). An FRD still has one TDD.
+- **`children_of`** replaces `child_of` everywhere (decision 8).
+- **The hashes and the cites.** Each revision stores `item_hashes` and `cites`. Migration
+  0011 fills them for every revision that exists, with a Python step
+  (`backfill_revisions`). The view `document_state` gives a low-level TDD the rule of §5.
+- **The API.** The document read gives `children` (id, title, state, item),
+  `child_item_section`, `can_start_items` and `unclaimed`. `child_id` is removed.
+  `POST /documents/{document_id}/child` takes an optional body `{"item": ...}`.
+- **The page.** Each COMP block shows **Start the low-level TDD**, or a link to its
+  low-level TDD. The page links to each child by its title. Under the sections, the line
+  "Not taken by a low-level TDD: ..." lists the unclaimed items (§6).
+
+The rulings made while planning:
+
+- **`ref-self` applies only to same-document refs.** A dotted ref points into another
+  document, so it cannot point at its own item. Before, a low-level `DELTA-ACME-001` with
+  `parent_entry: DELTA-ACME-001` was refused. Cost if wrong: none.
+- **`claims` is a declaration key, not code.** It says which cites take a parent item
+  (COMP, CON, DELTA) and which do not (`follows` → DD), as decision 11 needs. It replaces
+  the design's "coverage over siblings". Cost if wrong: small (rename).
+- **`child_of` is removed** from the store, the port, the service and the runner; every
+  caller uses `children_of` (decision 8). The FRD and TDD one-child rules stay in their
+  indexes and in "`children_of(...)` is not empty". Cost if wrong: none.
+- **The view keys on `doc_type = 'low-level-tdd'`.** DEC-0022 ruling 2 is for this pair
+  only. Cost if wrong: small.
+- **At a high-level Ratify, `_check_child` runs only on a low-level TDD that went draft
+  from ratified** (its latest ratification covers its latest revision, and its state is
+  now `draft`). Every other child type keeps "every child". The design put this limit in
+  slice 3. It is here because `children_of` would otherwise give every low-level TDD a
+  review request at each high-level Ratify. Cost if wrong: small.
+- **Decisions on a low-level TDD work from slice 1.** Design Decisions has `settle`, so
+  the existing generic sweep runs at Ratify. Slice 3 adds its live test. Cost if wrong:
+  none.
+- **`realizes` is optional** in the low-level Design Summary: an infrastructure component
+  can realize no REQ. Cost if wrong: none.
+- **The service messages keep `doc_type.upper()`** ("The LOW-LEVEL-TDD has a run
+  working"). Cost if wrong: copy only.
+
+Recorded, not designed for:
+
+- **A low-level TDD that stays draft gets another `parent_changed` request at each later
+  TDD Ratify.** Example: COMP-ACME-01 changes, the TDD is ratified, and the low-level TDD
+  goes draft. Nobody ratifies it again. Each later TDD Ratify adds one more request.
+- **The low-level gate says "The TDD changed…" while the TDD is draft**, also when the
+  low-level TDD shows `ratified`. Ratify needs the TDD ratified (§4), so the gate is
+  correct, but the two lines can look contradictory.
+- **Migration 0011 imports the live hash functions.** A later change to the hash recipe
+  does not change 0011, so it needs its own backfill of the hashes.
+- **The service messages say "LOW-LEVEL-TDD"**, not "low-level TDD". Example: "The
+  LOW-LEVEL-TDD has a run working".

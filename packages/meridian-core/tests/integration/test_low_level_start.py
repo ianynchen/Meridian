@@ -64,7 +64,7 @@ async def test_start_the_same_component_twice_refuses(
 ):
     _, tdd_id = await ratified_tdd(service, meridian_store)
     await service.start_child(tdd_id, operator(), C1)
-    with pytest.raises(ChildExists):
+    with pytest.raises(ChildExists, match=f"already has its LOW-LEVEL-TDD for {C1}$"):
         await service.start_child(tdd_id, operator(), C1)
 
 

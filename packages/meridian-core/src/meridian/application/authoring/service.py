@@ -870,6 +870,42 @@ class AuthoringService:
         """The document's children (the PRD's FRD; a TDD's low-level TDDs), oldest first."""
         return await self._store.children_of(document_id)
 
+    async def unclaimed(self, document_id: UUID) -> list[str]:
+        """The ids of the latest revision's items in each section that a `claims` field of
+        the child type targets, minus every id that a `claims` field names in the latest
+        revision of any child; in section order, then item order. `[]` for a type whose
+        child type has no `claims` field. Raises `DocumentNotFound`."""
+        doc = await self._document(document_id)
+        child = self.child_type(doc.doc_type)
+        latest = await self._store.latest_revision(document_id)
+        if child is None or latest is None:
+            return []
+        claims = [
+            (section.id, field)
+            for section in child.sections
+            if section.item is not None
+            for field in section.item.fields
+            if field.claims
+        ]
+        targets = {t.split(".", 1)[1] for _, field in claims for t in field.targets}
+        claimed: set[object] = set()
+        for row in await self._store.children_of(document_id):
+            revision = await self._store.latest_revision(row.id)
+            if revision is None:
+                continue
+            content = StoredContent.model_validate(revision.content).structured
+            for section_id, field in claims:
+                for item in content.get(section_id, ()):
+                    claimed.update(_listed(item.get(field.name)))
+        structured = StoredContent.model_validate(latest.content).structured
+        return [
+            str(item["id"])
+            for section in self._declaration.document_type(doc.doc_type).sections
+            if section.id in targets
+            for item in structured.get(section.id, ())
+            if "id" in item and item["id"] not in claimed
+        ]
+
     async def coverage(self, document_id: UUID) -> list[Coverage]:
         """For each target item of each covered ancestor section (each PRD goal, each REQ),
         in the field's order: the section's title, its declared fields and the items of the

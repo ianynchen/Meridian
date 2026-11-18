@@ -116,7 +116,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start the ratified document's child (the FRD's TDD) */
+        /** Start the ratified document's child (the FRD's TDD; a TDD's low-level TDD for the item in the body) */
         post: operations["start_child_documents__document_id__child_post"];
         delete?: never;
         options?: never;
@@ -602,6 +602,20 @@ export interface components {
             /** Markdown */
             markdown: string | null;
         };
+        /** ChildOut */
+        ChildOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item */
+            item: string | null;
+            /** State */
+            state: string;
+            /** Title */
+            title: string;
+        };
         /** ChoiceOut */
         ChoiceOut: {
             /** Chosen */
@@ -680,10 +694,14 @@ export interface components {
             can_record_decisions: boolean;
             /** Can Start Child */
             can_start_child: boolean;
-            /** Child Id */
-            child_id: string | null;
+            /** Can Start Items */
+            can_start_items: boolean;
+            /** Child Item Section */
+            child_item_section: string | null;
             /** Child Type */
             child_type: string | null;
+            /** Children */
+            children: components["schemas"]["ChildOut"][];
             /** Coverage */
             coverage: components["schemas"]["CoverageOut"][];
             /** Describable */
@@ -711,6 +729,8 @@ export interface components {
             suggestion: components["schemas"]["SuggestionOut"] | null;
             /** Suggestions */
             suggestions: components["schemas"]["SuggestionViewOut"][];
+            /** Unclaimed */
+            unclaimed: string[];
         };
         /** DocumentOut */
         DocumentOut: {
@@ -962,6 +982,11 @@ export interface components {
             system_filled: boolean;
             /** Title */
             title: string;
+        };
+        /** StartChildIn */
+        StartChildIn: {
+            /** Item */
+            item: string;
         };
         /** Started */
         Started: {
@@ -1402,7 +1427,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartChildIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {

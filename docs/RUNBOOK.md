@@ -671,6 +671,38 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
 - **Live tests to run** (owner only, see "Live agent tests"): `test_decisions_live.py`.
   It needs `MERIDIAN_TEST_DSN` for a Binnacle scratch schema.
 
+### Low-level TDD (slice 1)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0011
+(the type `low-level-tdd`, the `component` column, and the item hashes and cites of each
+revision). Migration 0011 fills the hashes and the cites of every revision that exists.
+
+- **Start the low-level TDD.** A ratified TDD shows **Start the low-level TDD** on each
+  component that has no low-level TDD. It makes a low-level TDD for that component. Its
+  title is the component's name. Example: on `COMP-ACME-01` "Api", Start makes the
+  low-level TDD "Api". After it exists, the component shows a link to it, and the TDD
+  shows **Open the LOW-LEVEL-TDD: Api**.
+- **One low-level TDD for each component.** A second Start of the same component gives
+  400. The API needs the item: `POST /documents/{id}/child` with `{"item":
+  "COMP-ACME-01"}`. Without it, the API answers 400 "Start the LOW-LEVEL-TDD needs an item
+  of the TDD's New & Changed Components".
+- **Write the low-level TDD by hand.** Slice 1 has no agent run that drafts it. Use
+  **Add** and **Edit** on its sections.
+- **The unclaimed list.** Under the sections, the TDD page shows "Not taken by a low-level
+  TDD:" and the ids of its components, contracts and delta entries that no low-level TDD
+  names. Example: a `contract-details` row for `CON-ACME-01` removes `CON-ACME-01` from
+  the list. The list does not stop Ratify.
+- **When a low-level TDD goes draft.** It goes draft only when an item that it cites
+  changes in the TDD, or the TDD removes that item. A whitespace edit does not count. An
+  edit of an item that it does not cite does not count.
+- **Recorded, not designed for (low probability):**
+  - A low-level TDD that stays draft gets another `parent_changed` request at each later
+    TDD Ratify.
+  - While the TDD is draft, the low-level gate says "The TDD changed…", also when the
+    low-level TDD shows `ratified`.
+  - Migration 0011 uses the live hash functions. A later change to the hash recipe needs
+    its own backfill.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema

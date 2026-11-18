@@ -249,8 +249,10 @@ class MeridianStore:
                     "document_one_per_component",
                 ):
                     raise
+                item = f" for {document.component}" if document.component else ""
                 raise ChildExists(
-                    f"document {document.parent_id} already has its {document.doc_type.upper()}"
+                    f"document {document.parent_id} already has its"
+                    f" {document.doc_type.upper()}{item}"
                 ) from e
             await self._write_revision(conn, revision, None, (), ())
             created = await self._document(conn, document.id)

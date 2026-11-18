@@ -64,7 +64,7 @@ async def extracted(
     assert started.status_code == 202, started.text
     assert started.json()["run"]["verb"] == "extract"
     await settle(deps)
-    return prd_id, (await detail(client, prd_id))["child_id"]
+    return prd_id, (await detail(client, prd_id))["children"][0]["id"]
 
 
 async def test_extract_makes_the_frd_and_a_second_extract_is_400(

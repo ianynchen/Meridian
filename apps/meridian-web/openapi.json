@@ -108,6 +108,42 @@
         "title": "BlockOut",
         "type": "object"
       },
+      "ChildOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state",
+          "item"
+        ],
+        "title": "ChildOut",
+        "type": "object"
+      },
       "ChoiceOut": {
         "properties": {
           "chosen": {
@@ -292,17 +328,20 @@
             "title": "Can Start Child",
             "type": "boolean"
           },
-          "child_id": {
+          "can_start_items": {
+            "title": "Can Start Items",
+            "type": "boolean"
+          },
+          "child_item_section": {
             "anyOf": [
               {
-                "format": "uuid",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Child Id"
+            "title": "Child Item Section"
           },
           "child_type": {
             "anyOf": [
@@ -314,6 +353,13 @@
               }
             ],
             "title": "Child Type"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/ChildOut"
+            },
+            "title": "Children",
+            "type": "array"
           },
           "coverage": {
             "items": {
@@ -434,6 +480,13 @@
             },
             "title": "Suggestions",
             "type": "array"
+          },
+          "unclaimed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unclaimed",
+            "type": "array"
           }
         },
         "required": [
@@ -447,11 +500,14 @@
           "gate",
           "run",
           "parent_id",
-          "child_id",
+          "children",
           "can_extract",
           "parent_type",
           "child_type",
           "can_start_child",
+          "child_item_section",
+          "can_start_items",
+          "unclaimed",
           "sources",
           "describable",
           "can_describe",
@@ -1161,6 +1217,19 @@
         "title": "SectionOut",
         "type": "object"
       },
+      "StartChildIn": {
+        "properties": {
+          "item": {
+            "title": "Item",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "StartChildIn",
+        "type": "object"
+      },
       "Started": {
         "properties": {
           "run": {
@@ -1756,6 +1825,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StartChildIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {
@@ -1808,7 +1894,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Start the ratified document's child (the FRD's TDD)"
+        "summary": "Start the ratified document's child (the FRD's TDD; a TDD's low-level TDD for the item in the body)"
       }
     },
     "/documents/{document_id}/decisions": {
