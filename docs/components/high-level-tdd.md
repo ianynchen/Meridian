@@ -11,8 +11,8 @@ and the PRD → FRD journey as built ([prd-frd-journey.md](prd-frd-journey.md)).
 It changes them only where an owner decision below says so. The low-level
 TDD is a later design.
 
-Slices 1 and 2 are designed in full. Slices 3 and 4 are designed in outline:
-their details are settled when they are built (build to learn), inside the
+Slices 1, 2 and 3 are designed in full and built. Slice 4 is designed in outline:
+its details are settled when it is built (build to learn), inside the
 rulings below.
 
 ## Terms
@@ -345,7 +345,7 @@ option has a reason. **Ratify level:** exactly one option is `chosen`, and
 no option is `candidate`: every option that was not chosen is rejected with
 its reason (owner decision 7).
 
-### 4. Walk 2, the design and the details (slice 3, outline)
+### 4. Walk 2, the design and the details (slice 3, built)
 
 **Draft the design** (step 2): a run of the new verb `design`, enabled when
 one option is chosen and the Design Summary is empty. It suggests the Design
@@ -512,6 +512,69 @@ The rulings made while building:
   - Walk comments stay open after the choice; the owner closes each.
   - New items in a suggestion are labelled `#N` in `choice-many` messages (ids come on save).
   - There is no page test for the comment flow (the repository has no page test runner).
+
+## Built in slice 3
+
+The rulings made while planning:
+
+- **The outline wins over the acceptance line on question items.** The acceptance line says
+  "a question item on each open decision". A run cannot raise an item on a block that does
+  not exist yet, so the list is in the decision. An open decision is a Design Decision with
+  state `open`; `settle-open` refuses Ratify; walk 2 runs in a comment on it. Cost if wrong:
+  small (the prompt can add Open Questions entries).
+- **One field, many sections: `to` is a list.** The NFR ref and `driven_by` stay one field
+  each, as FR-3.3 names them. Cost if wrong: medium (a v10 split).
+- **A declared `settle` rule**, the same shape as `choice`, so the checks stay generic.
+  Cost if wrong: small.
+- **Each contract is covered through a `contract` ref on a delta entry** (`covers`),
+  because `subject` is free text. Cost if wrong: small.
+- **The grandparent is the PRD revision that the FRD's ratification pins**, not the PRD's
+  latest. The TDD is checked against what the FRD was built on. Cost if wrong: small.
+- **Revise and review prompts get every ratified ancestor.** The TDD's runs then see the
+  PRD's NFRs. The options note stops carrying its own copy of the PRD. Cost if wrong: a
+  longer prompt.
+- **Two new verbs, not the FRD's `detail`.** The FRD's verb drafts one feature; step 3
+  drafts the whole design. Cost if wrong: none.
+- **FR-2.1's gap for the delta is an advisory finding from the details run.** There is no
+  Ratify gap report today. Cost if wrong: small.
+- **The per-item "Draft details" button shows only on a section with an `id_pattern`.**
+  A dotted `covers` ref on the Design Summary (a record with no id) would otherwise show a
+  broken FRD button. The coverage list is generic: grouped by the title of the target
+  section; the gap text is `nothing names it (gap)`; an item with no id is named by its
+  section title. Cost if wrong: small.
+
+The rulings made while building:
+
+- **Readers of `field.to` read `field.targets`** (Task 1). `Field.targets` gives a tuple for
+  a string or a list, so the checks, the label map, the instructions and the coverage code
+  work for both. The full list semantics came in Task 2.
+- **The refusals of the two start methods.** `start_design` raises `ValueError` with
+  "Solution Options has no chosen item" or "Design Summary has an item; the design is
+  drafted". `start_design_details` raises "Design Summary has no item" or "Design Decisions
+  has an open item". The titles come from the declaration.
+- **One scope check for three verbs.** A change outside the sections of the verb gives
+  `ChecksFailed` with code `{verb}-scope` and the message `{a|an} {verb} run changes only
+  {titles}`:
+
+  | Verb | May change (and the `role: gate` sections) |
+  |---|---|
+  | `options` | Solution Options, Open Questions |
+  | `design` | Design Summary, New & Changed Components, Design Decisions |
+  | `design-details` | Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks, Architecture Delta |
+
+- **The ancestors in a prompt.** The parent's markdown stays as before. A higher ancestor
+  follows under the heading `## The {TYPE}, the parent's parent`. Example: `## The PRD, the
+  parent's parent`.
+- **Recorded, not designed for (low probability):**
+  - Ratify reads the parent ratification twice. A re-ratify of the parent between the two
+    reads gives two views.
+  - Each details run adds another identical advisory thread (as options does).
+  - `settle` ignores a state that is neither open nor settled; `tag-invalid` reports it.
+  - A stored v8 TDD revision is gated with the v8 rules, not the v9 rules.
+  - A PRD re-ratification does not mark the TDD as changed. Only the FRD does.
+  - The coverage of a section with no ids repeats the section title for each entry that
+    names one item.
+  - The design-route test does not check the end state of the run.
 
 ## Known issues, recorded and not designed for
 

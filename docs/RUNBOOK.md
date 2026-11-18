@@ -453,8 +453,10 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   shape: behavioural
   given: a late order
   ```
-- **Goal coverage.** The FRD page lists each PRD goal and the features that claim it. An
-  unclaimed goal stops Ratify only (it is a completeness reason).
+- **Coverage.** The FRD page has the list `Coverage of Goals & Success Metrics`. It shows each
+  PRD goal and the features that claim it. A goal that no feature claims shows
+  `nothing names it (gap)`. An unclaimed goal stops Ratify only (it is a completeness
+  reason).
 - **Ratify the FRD.** Ratify pins the PRD's latest ratification. It refuses with "The PRD
   is not ratified" when the PRD has none.
 
@@ -562,6 +564,59 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   (`choice-none`), and no option is `candidate` (`choice-open`).
 - **After you choose.** **Propose options** is gone, and the API refuses it (400).
 
+### Design and details (TDD slice 3)
+
+After you pull this change, restart `meridian serve`. The start applies migration 0009
+(the verbs `design` and `design-details` for runs).
+
+- **Draft the design.** On a TDD, press **Draft the design**. The button shows when the
+  TDD has a revision, no run works, Solution Options has exactly one `chosen` option, and
+  Design Summary has no item. The run suggests the Design Summary, the New & Changed
+  Components, and the Design Decisions. A decision that the chosen option does not settle
+  has the state `open`. Its alternatives field lists every alternative the agent can find.
+  A design run changes only those sections (and the review sections). Meridian refuses any
+  other change (`design-scope`).
+- **Settle an open decision (walk 2).** Do these steps on the decision:
+  1. Press **Comment** on the open decision. Remove or add alternatives in the thread.
+  2. Press **Review**. The agent compares each alternative with the REQs and NFRs. It
+     recommends one.
+  3. Reply with your choice. Example: "Use SQS."
+  4. Press **Answer and suggest the edit**. The suggestion fills `choice`, the alternatives
+     with the reason for each rejection, and `rationale`, and sets the state to `decided`.
+     Check it, then **Accept**.
+- **Draft the details.** Press **Draft the details**. The button shows when the TDD has a
+  revision, no run works, Design Summary has an item, and no Design Decision is `open`.
+  The run suggests Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks, and
+  the Architecture Delta. Every delta entry has `verification: review-only`. The run adds
+  one advisory finding on the Architecture Delta: "Sextant is absent: every delta entry
+  is review-only, and no entry is checked against the code (FR-2.1, FR-3.5)." Meridian
+  refuses any change outside those sections (`design-details-scope`).
+- **When a button is refused.** The API answers 400 with the reason. Examples: "Solution
+  Options has no chosen item"; "Design Summary has an item; the design is drafted"; "Design
+  Summary has no item"; "Design Decisions has an open item".
+- **What Ratify checks now.** A save is refused for a bad reference or an incomplete
+  decision. Ratify is refused for a gap. The gate shows each reason. Examples:
+  - `Design Summary: no design-summary.realizes names REQ-ACME-002`. Fix: add the REQ to
+    `realizes`.
+  - `NFR Conformance: no nfr-conformance.nfr names NFR-ACME-001`. Fix: add an entry for
+    that NFR. The PRD's NFRs and the FRD's feature NFRs both need an entry.
+  - `REQ-ACME-099 names no item in the parent's Functional Requirements or the parent's
+    Feature-specific NFRs or the PRD's Product-wide NFRs` (a `driven_by` that names no
+    item; refused at save).
+  - `Design Decisions: DD-ACME-01 is open` (`settle-open`). A `decided` decision with no
+    `choice` or `rationale` is refused at save (`settle-needs`): "DD-ACME-01 is decided
+    and needs rationale".
+  - `Contracts: no architecture-delta.contract names CON-ACME-01`. Fix: name the contract
+    in the `contract` field of a delta entry.
+  - A Solution Option that a later part cannot work with: the review raises a `conflict`
+    finding, rated `major`, on the `chosen` option. Go back to the options.
+- **The coverage list.** The TDD page shows one list for each section it covers: `Coverage
+  of Functional Requirements`, `Coverage of Product-wide NFRs`, and `Coverage of
+  Feature-specific NFRs`. Each shows the entries that name each item. An item that no
+  entry names shows `nothing names it (gap)`.
+- **Live tests to run** (owner only, see "Live agent tests"): `test_design_live.py`. Run it
+  with the command in that section.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
@@ -627,7 +682,7 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 
 ## Live agent tests
 
-`packages/meridian-core/tests/live` holds eight tests that call a real model:
+`packages/meridian-core/tests/live` holds ten tests that call a real model:
 
 - `test_isolation_live.py` proves an isolated turn cannot read a file outside its session
   folder (DEC-0018).
@@ -642,6 +697,10 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
   5 options with the state `candidate` and every required field filled, and changes
   nothing outside Solution Options and Open Questions. The run has no sources, so it has
   no tools and no 600 second cap; the test stops after 900 seconds.
+- `test_design_live.py` has two tests. The design run suggests a Design Summary that
+  realizes every REQ, and at least one component. The details run suggests delta entries
+  with `driven_by` and `review-only`, and the advisory finding about Sextant. Each test
+  stops after 900 seconds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
@@ -651,8 +710,8 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
-describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`) and the
-options test stop after 900. The default model is `claude-haiku-5-5`; set
+describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the
+options test and the two design tests stop after 900. The default model is `claude-haiku-5-5`; set
 `MERIDIAN_LIVE_MODEL` to use another.
 
 ```
