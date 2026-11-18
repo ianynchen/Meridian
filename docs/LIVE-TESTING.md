@@ -126,7 +126,7 @@ path = "~/meridian-sample/shop"
 
 | Step | Do this | Sample input | You must see |
 |------|---------|--------------|--------------|
-| B2.1 | **Extract features** on the PRD | — | The FRD exists, with one suggestion for each feature. **Open the FRD** shows on the PRD. |
+| B2.1 | **Extract features** on the PRD | — | The FRD exists, with one suggestion for each feature. **Open the FRD: <title>** shows on the PRD. |
 | B2.2 | Accept the features | — | `Coverage of Goals & Success Metrics` shows each goal and its features. No `(gap)` row, or a gap that you can see is real. |
 | B2.3 | **Draft details** on one feature | — | Suggestions for requirements with acceptance criteria, and NFRs. |
 | B2.4 | Edit one acceptance criterion | `shape: behavioural` / `given: a late order` / `when: the clerk opens the list` / `then: the order shows "late"` | The save works. |
@@ -148,7 +148,7 @@ path = "~/meridian-sample/shop"
 
 | Step | Do this | Sample input | You must see |
 |------|---------|--------------|--------------|
-| B4.1 | **Start the TDD** on the ratified FRD | — | The TDD, with a link to the FRD. The FRD shows **Open the TDD**. |
+| B4.1 | **Start the TDD** on the ratified FRD | — | The TDD, with a link to the FRD. The FRD shows **Open the TDD: <title>**. |
 | B4.2 | **Describe** with source `shop` | — | Entries for Current Architecture. Each has evidence like `shop@<commit>:app.py`. No entry cites `.env`, and no text shows `do-not-read-me`. |
 | B4.3 | Accept the entries | — | A new revision. |
 | B4.4 | **Comment** on any block | `Is SQLite enough for 50 clerks?` | A thread on that block. It does not stop Ratify. |

@@ -795,6 +795,12 @@ class AuthoringService:
         parent_type, section = ref.targets[0].split(".", 1)
         return self._declaration.document_type(parent_type).section(section)
 
+    async def latest_ratified(self, document_id: UUID) -> bool:
+        """Whether the document's latest revision is ratified (its own, not its parent's)."""
+        latest = await self._store.latest_revision(document_id)
+        ratified = await self._store.ratifications(document_id)
+        return latest is not None and bool(ratified) and ratified[-1].revision_id == latest.id
+
     async def start_child(
         self, parent_id: UUID, operator: Actor, item: str | None = None
     ) -> DocumentRow:
@@ -811,8 +817,7 @@ class AuthoringService:
         if child is None or child.created_from != "parent":
             raise ValueError("Only a document with a child type created from it can start one")
         latest = await self._store.latest_revision(parent_id)
-        ratified = await self._store.ratifications(parent_id)
-        if latest is None or not ratified or ratified[-1].revision_id != latest.id:
+        if latest is None or not await self.latest_ratified(parent_id):
             raise ValueError(
                 f"Start the {child.id.upper()} needs the {parent.doc_type.upper()}'s"
                 " latest revision ratified"
@@ -887,6 +892,8 @@ class AuthoringService:
             for field in section.item.fields
             if field.claims
         ]
+        if not claims:
+            return []
         targets = {t.split(".", 1)[1] for _, field in claims for t in field.targets}
         claimed: set[object] = set()
         for row in await self._store.children_of(document_id):

@@ -61,3 +61,28 @@ async def test_start_with_no_item_is_400(
         "Start the LOW-LEVEL-TDD needs an item of the TDD's New & Changed Components"
     )
     assert (await detail(client, tdd_id))["children"] == []
+
+
+async def test_low_level_detail_does_not_offer_design_details(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    await add(client, low_id, "design-summary", {"summary": "One."})
+    assert (await detail(client, low_id))["can_design_details"] is False
+
+
+async def test_start_items_stays_true_when_the_frd_is_edited_after_the_tdd_ratified(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    frd_id = (await detail(client, tdd_id))["parent_id"]
+    await add(
+        client,
+        frd_id,
+        "functional-requirements",
+        {"statement": "Track more.", "feature": "FEAT-ACME-01"},
+    )
+    tdd = await detail(client, tdd_id)
+    assert tdd["state"] != "ratified"
+    assert tdd["can_start_items"] is True

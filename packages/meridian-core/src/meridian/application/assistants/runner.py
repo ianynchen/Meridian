@@ -182,6 +182,8 @@ def _details_refusal(
 ) -> str | None:
     """Why a design-details run is not available, or None: the Design Summary needs an item
     and no item of the settle section may be open."""
+    if choice_section(doc_type) is None:
+        return "Only a document with a choice section can have details"
     section = settle_section(doc_type)
     if section is None or section.settle is None:
         return "Only a document with a settle section can have details"

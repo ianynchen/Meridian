@@ -388,7 +388,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         can_start = (
             child_type is not None
             and child_type.created_from == "parent"
-            and doc.state == "ratified"
+            and await service.latest_ratified(document_id)
             and idle
         )
         describable = any(
