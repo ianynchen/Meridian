@@ -1,6 +1,8 @@
 Draft the low-level design of one component. The Parent TDD link names the component
-in its `component` field. The parent document is the TDD. Make one suggestion that
-fills the sections of this document. Do not change the Parent TDD link.
+in its `component` field. The parent document is the TDD. Make exactly one suggestion
+that fills the sections of this document. Put every change in it, also the changes to
+many items and many sections. This rule replaces the rule "each suggestion is one
+item". Do not change the Parent TDD link.
 
 ## What you must do
 
