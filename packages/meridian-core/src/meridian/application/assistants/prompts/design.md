@@ -13,7 +13,8 @@ for the facts that you do not have, the Open Questions section.
 - Add one Design Decision for each decision that two components could make in
   incompatible ways.
 - When the chosen option settles a decision, give the decision the state `decided`.
-  Fill `choice` and `rationale`.
+  Fill `choice` and `rationale`. Keep `alternatives` filled: it is a required field.
+  Say why you rejected each alternative.
 - When the chosen option does not settle a decision, give it the state `open`. Fill
   `alternatives` with every alternative that you can find. Do not judge the
   alternatives. Do not fill `choice` or `rationale`: the owner decides.

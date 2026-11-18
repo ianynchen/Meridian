@@ -383,6 +383,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         )
         sources = deps.runner.source_names if describable else []
         choice = choice_section(deps.declaration.document_type(doc.doc_type))
+        structured = {} if rev is None else StoredContent.model_validate(rev.content).structured
         can_options = (
             choice is not None
             and choice.choice is not None
@@ -390,10 +391,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and idle
             and all(
                 item.get(choice.choice.field) != choice.choice.chosen
-                for item in StoredContent.model_validate(rev.content).structured.get(choice.id, ())
+                for item in structured.get(choice.id, ())
             )
         )
-        structured = {} if rev is None else StoredContent.model_validate(rev.content).structured
         doc_type = deps.declaration.document_type(doc.doc_type)
         parent_type = (
             None

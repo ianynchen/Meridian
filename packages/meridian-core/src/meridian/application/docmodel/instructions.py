@@ -88,7 +88,9 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
             needs = ", ".join(f"`{n}`" for n in settle.needs)
             lines.append(
                 f"  - An item stays `{settle.open}` until the owner settles it. "
-                f"When it becomes `{settle.settled}`, fill {needs}."
+                f"When it becomes `{settle.settled}`, fill {needs}. "
+                f"When the owner asks about an `{settle.open}` item, compare each alternative "
+                "with the requirements, the NFRs and the constraints, and recommend one."
             )
     return "Sections, in this order:\n" + "\n".join(lines)
 

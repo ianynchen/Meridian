@@ -888,9 +888,9 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
                 continue
             for field in referrer.item.fields:
                 if field.type == "ref" and field.covers and field.to == target.id:
-                    lines.append(
-                        f"{target.id}: every item is named by a {referrer.id}.{field.name}"
-                    )
+                    name = f"{referrer.id}.{field.name}"
+                    article = "an" if name[0] in "aeiou" else "a"
+                    lines.append(f"{target.id}: every item is named by {article} {name}")
     kinds = ", ".join(kind.id for kind in declaration.item_kinds)
     ratings = ", ".join(rating.id for rating in declaration.ratings)
     lines.append(f"review items: kind is one of {kinds}")
@@ -930,11 +930,12 @@ def _field_lines(
     elif field.type == "ref":
         assert field.to is not None
         if "." in field.targets[0]:
-            target = " or ".join(t.partition(".")[2] for t in field.targets)
-            lines.append(f"{section.id}: {field.name} names an item in the parent's {target}")
+            places = _places(declaration, doc_type, field)
+            lines.append(f"{section.id}: {field.name} names an item in {' or '.join(places)}")
             if field.covers:
                 lines.append(
-                    f"{section.id}: every item of the parent's {target} is named by {field.name}"
+                    f"{section.id}: every item of {' and of '.join(places)} is named by "
+                    f"{field.name}"
                 )
         else:
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")

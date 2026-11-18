@@ -138,7 +138,9 @@ def test_the_instructions_state_settle_conflict_and_the_list_ref() -> None:
     text = format_instructions(D, "tdd")
     assert (
         "An item stays `open` until the owner settles it. "
-        "When it becomes `decided`, fill `choice`, `rationale`." in text
+        "When it becomes `decided`, fill `choice`, `rationale`. "
+        "When the owner asks about an `open` item, compare each alternative "
+        "with the requirements, the NFRs and the constraints, and recommend one." in text
     )
     assert "raise a finding of class `conflict`, rated `major`, on the `chosen` item" in text
     assert (

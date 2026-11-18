@@ -61,6 +61,13 @@ async def test_can_design_details_after_the_decisions_only(
     )
     assert saved.status_code == 200, saved.text
     assert (await detail(client, tdd_id))["can_design_details"] is True
+    engine.gate = asyncio.Event()  # the run works until the gate opens
+    engine.script = [turn(NO_OPTIONS)]
+    started = await client.post(f"/documents/{tdd_id}/design-details")
+    assert started.status_code == 202, started.text
+    assert started.json()["run"]["verb"] == "design-details"
+    engine.gate.set()
+    await settle(deps)
 
 
 async def test_design_route_starts_a_run(

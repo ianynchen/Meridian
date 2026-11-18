@@ -10,7 +10,12 @@ from typing import Any
 import pytest
 from docmodel_fixtures import SYNTHETIC
 
-from meridian.application.docmodel import check_document, describe_checks, parse_declaration
+from meridian.application.docmodel import (
+    check_document,
+    describe_checks,
+    load_declaration,
+    parse_declaration,
+)
 from meridian.domain.docmodel import (
     DocFinding,
     DocumentContent,
@@ -365,7 +370,7 @@ def test_describe_checks_for_the_synthetic_type() -> None:
         "origin: required section",
         "origin: exactly one item",
         "origin: hero is required",
-        "origin: hero names an item in the parent's heroes",
+        "origin: hero names an item in the parent's Heroes",
         "origin: place is a #mention",
         "verses: required section",
         "verses: every item has an id like VERSE-{prefix}-NNN",
@@ -379,3 +384,12 @@ def test_describe_checks_for_the_synthetic_type() -> None:
 def test_describe_checks_unknown_type_raises() -> None:
     with pytest.raises(UnknownDocumentType):
         describe_checks(D, "epic")
+
+
+def test_describe_checks_names_every_target_of_a_covering_list_ref() -> None:
+    lines = describe_checks(load_declaration(), "tdd")
+    assert (
+        "nfr-conformance: every item of the parent's Feature-specific NFRs and of the PRD's "
+        "Product-wide NFRs is named by nfr" in lines
+    )
+    assert "contracts: every item is named by an architecture-delta.contract" in lines
