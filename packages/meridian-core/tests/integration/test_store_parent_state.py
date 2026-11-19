@@ -101,6 +101,7 @@ async def test_a_parent_changed_request_can_be_inserted(
     assert row.reason == "parent_changed"
 
 
+@pytest.mark.fresh_schema
 async def test_migration_0006_rolls_back_and_applies_again(
     service: AuthoringService, meridian_store: MeridianStore
 ):

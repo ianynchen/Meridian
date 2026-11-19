@@ -1,5 +1,6 @@
-"""Fixtures for the API tests: a real store on the test database (a fresh schema per
-test), a fake agent engine, and the app built around them. No test loads a model.
+"""Fixtures for the API tests: a real store on the test database (one migrated schema per
+session, emptied before each test), a fake agent engine, and the app built around them. No
+test loads a model.
 
 The tests call the app through `httpx.AsyncClient` on an ASGI transport, so the app, the
 store's pool and the runner's background tasks share the test's one event loop.
@@ -7,7 +8,7 @@ store's pool and the runner's background tasks share the test's one event loop.
 
 import asyncio
 import os
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -101,23 +102,49 @@ class FakeEngine:
         return FakeSession(self.script, self.gate, tools=tools)
 
 
-@pytest.fixture
-async def meridian_store() -> AsyncIterator[MeridianStore]:
+def _test_dsn() -> str:
     dsn = os.environ.get("MERIDIAN_TEST_DSN")
     if not dsn:
         pytest.skip("MERIDIAN_TEST_DSN is not set")
-    require_test_dsn(dsn)
+    return require_test_dsn(dsn)
+
+
+@pytest.fixture(scope="session")
+def migrated_schema() -> Iterator[tuple[str, sql.Composed]]:
+    """One migrated schema for the session, and the statement that empties its tables
+    (the migrations add no rows, so empty is the migrated state)."""
+    dsn = _test_dsn()
     schema = f"api_{uuid4().hex[:12]}"
+    try:
+        asyncio.run(MeridianStore(dsn, schema_name=schema).apply_migrations())
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            tables = conn.execute(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = %s"
+                " AND table_type = 'BASE TABLE' AND table_name NOT LIKE '%%yoyo%%'",
+                (schema,),
+            ).fetchall()
+        empty = sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(
+            sql.SQL(", ").join(sql.Identifier(schema, name) for (name,) in tables)
+        )
+        yield schema, empty
+    finally:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))
+
+
+@pytest.fixture
+async def meridian_store(
+    migrated_schema: tuple[str, sql.Composed],
+) -> AsyncIterator[MeridianStore]:
+    schema, empty = migrated_schema
+    dsn = _test_dsn()
+    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+        await conn.execute(empty)
     store = MeridianStore(dsn, schema_name=schema)
     try:
-        await store.apply_migrations()
         yield store
     finally:
         await store.aclose()
-        async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
-            await conn.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
 
 
 @pytest.fixture

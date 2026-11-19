@@ -113,6 +113,7 @@ async def test_the_gate_sees_a_run_on_any_child(
     assert status.reasons[0] == "The LOW-LEVEL-TDD has a run working; wait for it to finish"
 
 
+@pytest.mark.fresh_schema
 async def test_migration_0011_rolls_back_and_applies_again(
     service: AuthoringService, meridian_store: MeridianStore
 ):

@@ -123,6 +123,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   records are amended to match.
 
 ### Changed
+- **Faster tests: one migrated schema per session, and a cached declaration** (on
+  `perf/gate-fixtures`). The core and API `meridian_store` fixtures migrate one schema per
+  test session and empty its tables before each test; a test marked `fresh_schema` (the
+  three that roll migrations back) still gets its own. `load_declaration` caches each
+  version, so the gate, ratify and review no longer parse the YAML on every call (about
+  70 ms each). Measured serially on a 10-core Mac: core 226 s → 45 s, API 61 s → 17 s.
 - **The gate runs the core and API tests in parallel** (on `perf/gate-speed`).
   `pytest-xdist` joins the dev group; `scripts/check.sh` runs those two suites with
   `-n auto --maxprocesses 8`. Measured on a 10-core Mac: core 226 s → 49 s, API 61 s →
