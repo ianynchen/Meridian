@@ -119,6 +119,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   records are amended to match.
 
 ### Changed
+- **The gate runs the core and API tests in parallel** (on `perf/gate-speed`).
+  `pytest-xdist` joins the dev group; `scripts/check.sh` runs those two suites with
+  `-n auto --maxprocesses 8`. Measured on a 10-core Mac: core 226 s → 49 s, API 61 s →
+  15 s, the full gate 358 s → 83 s. Run `uv sync --all-packages` after pulling.
 - **The blueprint is renamed TDD (technical design document)** (owner ruling,
   2026-11-15; [DEC-0013](docs/decisions/DEC-0013-blueprint-is-renamed-tdd.md),
   which supersedes no record; their "blueprint" reads TDD). The document type value is `tdd`: `STREAM_TYPES`, and the

@@ -59,13 +59,15 @@ run_python() {
   # pyproject.toml and cover the whole `meridian` namespace, so they run once
   # here rather than per member.
   uv run lint-imports --config packages/meridian-core/pyproject.toml
-  uv run pytest -c packages/meridian-core/pyproject.toml packages/meridian-core/tests -q
+  # Each integration test migrates its own scratch schema, so the tests run in parallel
+  # workers; 8 at most keeps the pooled connections under Postgres's default limit of 100.
+  uv run pytest -c packages/meridian-core/pyproject.toml packages/meridian-core/tests -q -n auto --maxprocesses 8
 
   echo "== meridian-api =="
   uv run ruff format --check apps/meridian-api/src apps/meridian-api/tests
   uv run ruff check apps/meridian-api/src apps/meridian-api/tests
   uv run mypy --config-file apps/meridian-api/pyproject.toml apps/meridian-api/src
-  uv run pytest -c apps/meridian-api/pyproject.toml apps/meridian-api/tests -q
+  uv run pytest -c apps/meridian-api/pyproject.toml apps/meridian-api/tests -q -n auto --maxprocesses 8
 
   echo "== meridian-cli =="
   uv run ruff format --check apps/meridian-cli/src apps/meridian-cli/tests
