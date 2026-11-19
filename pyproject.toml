@@ -23,6 +23,7 @@ dev = [
   "import-linter",
   "pre-commit",
   "types-pyyaml",
+  "pytest-xdist",
 ]
 
 [tool.uv.sources]

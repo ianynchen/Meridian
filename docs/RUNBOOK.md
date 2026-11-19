@@ -394,7 +394,8 @@ running drafts failed ("Meridian restarted") before it finds the port taken.
 Tests never use this database (DEC-0015). They use a database whose name ends in
 `_test`: the fixtures refuse any other name. `bash scripts/check.sh python` starts a
 throwaway Postgres in Docker (`meridian-check-pg`) when `MERIDIAN_TEST_DSN` is unset and
-stops it on exit.
+stops it on exit. The core and API tests run in parallel (`pytest -n auto --maxprocesses
+8`); each test has its own scratch schema. To run one test file alone, leave out `-n`.
 
 ### Working a PRD in the portal
 
