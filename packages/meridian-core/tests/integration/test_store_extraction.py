@@ -131,6 +131,7 @@ async def test_children_of_is_empty_for_a_prd_without_an_frd(meridian_store: Mer
     assert await meridian_store.children_of(await new_prd(meridian_store)) == []
 
 
+@pytest.mark.fresh_schema
 async def test_migration_0005_rolls_back_and_applies_again(meridian_store: MeridianStore):
     def run(action: str) -> None:
         backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))

@@ -10,6 +10,7 @@ strict models demand, and translates the first `ValidationError` into a
 (`document_types.saga.sections[0]: unknown key 'requried'`).
 """
 
+import functools
 import re
 from importlib import resources
 from typing import Any
@@ -72,6 +73,11 @@ def load_declaration(version: int | None = None) -> Declaration:
     if version not in versions:
         listed = ", ".join(str(v) for v in versions)
         raise DeclarationError(f"version {version}: not found; available: {listed}")
+    return _load_version(version)
+
+
+@functools.cache  # a shipped file never changes at run time, and a Declaration is frozen
+def _load_version(version: int) -> Declaration:
     name = f"v{version}.yaml"
     text = (resources.files("meridian.domain.docmodel") / name).read_text(encoding="utf-8")
     declaration = parse_declaration(text)
