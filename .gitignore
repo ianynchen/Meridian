@@ -26,3 +26,6 @@ apps/meridian-web/next-env.d.ts
 *.tsbuildinfo
 coverage/
 .vite/
+
+# scripts/service.sh: PID files and logs
+.run/

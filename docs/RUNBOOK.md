@@ -381,6 +381,26 @@ standard = "claude-sonnet-5-5"            # required; the tier the draft runner 
 the web app:
 
 ```bash
+scripts/service.sh start                 # the API, then the web app (dev mode); returns
+scripts/service.sh restart api           # after a pull: stop the API and start it again
+scripts/service.sh restart web --mode prod   # next build, then next start
+scripts/service.sh stop                  # the web app, then the API
+scripts/service.sh status                # running or stopped, PID, mode, URL
+scripts/service.sh logs api              # the last 50 lines of .run/api.log
+```
+
+Each part runs in the background in its own process group. Its PID file and log are in
+`.run/`. A start first runs `uv sync --all-packages` (API) or `pnpm install
+--frozen-lockfile` (web app), then waits until the part answers (`GET /health` for the
+API). A restart without `--mode` keeps the web app's last mode. The script does not
+start a part on a port that another process holds, for example a `meridian serve`
+that you started by hand. `MERIDIAN_CONFIG`, `MERIDIAN_API_PORT` (8000) and
+`MERIDIAN_WEB_PORT` (3000) change the config path and the ports; with another web port,
+set `portal_origin` in the config to match, or the browser cannot call the API.
+
+By hand, in two terminals:
+
+```bash
 meridian serve [--config PATH] [--host 127.0.0.1] [--port 8000]
 pnpm --filter meridian-web dev
 ```
