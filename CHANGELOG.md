@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **`scripts/service.sh`: start, stop and restart the API and the web app** (on
+  `feat/service-script`). `start|stop|restart [api|web] [--mode dev|prod]`, `status` and
+  `logs`; each part runs in the background, so the script returns. A start syncs the
+  dependencies first and waits until the part answers. PID files and logs are in `.run/`.
 - **Low-level TDD slice 2: Draft the design** (on `feat/lltdd-slice-2`). Migration 0012
   (the verb `low-level-design`); **Draft the design** on a low-level TDD: one agent run
   makes one suggestion that fills every section except the Parent TDD link (a repair turn
