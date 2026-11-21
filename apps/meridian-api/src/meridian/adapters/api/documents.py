@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from binnacle_core import Actor
+from binnacle_core import Actor, BinnacleError, DecisionNotFound, ItemNotFound
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -74,6 +74,7 @@ from meridian.application.ports import (
     RunRow,
     StaleBase,
     SuggestionOutOfDate,
+    ThreadRow,
 )
 from meridian.application.sweep import DecisionSweep, NoOpenRequest
 from meridian.domain.authoring import StoredContent
@@ -110,6 +111,33 @@ def _run_out(run: RunRow) -> RunOut:
         attempts=run.attempts,
         started_at=run.started_at,
         ended_at=run.ended_at,
+    )
+
+
+def _summary(doc: DocumentRow, running: RunRow | None) -> DocumentSummary:
+    return DocumentSummary(
+        id=doc.id,
+        doc_type=doc.doc_type,
+        title=doc.title,
+        parent_id=doc.parent_id,
+        state=doc.state,
+        running_run=None if running is None else _run_out(running),
+    )
+
+
+def _item_out(thread: ThreadRow, section: str | None, replies: list[str]) -> ItemOut:
+    return ItemOut(
+        id=thread.id,
+        kind=thread.kind,
+        item_class=thread.class_,
+        severity=thread.severity,
+        block_id=thread.block_id,
+        section=section,
+        text=(replies or [""])[0],
+        state=thread.state,
+        reason=thread.state_reason,
+        reopened=thread.reopened_at is not None,
+        replies=replies,
     )
 
 
@@ -302,6 +330,15 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _ratification(_: Request, exc: RatificationRefused) -> Response:
         return reply(409, exc.reason)
 
+    @app.exception_handler(DecisionNotFound)
+    @app.exception_handler(ItemNotFound)
+    async def _binnacle_missing(_: Request, exc: BinnacleError) -> Response:
+        return reply(404, str(exc) or "Not found")
+
+    @app.exception_handler(BinnacleError)
+    async def _binnacle(_: Request, exc: BinnacleError) -> Response:
+        return reply(409, str(exc) or type(exc).__name__)
+
     @app.exception_handler(LookupError)
     async def _missing(_: Request, exc: LookupError) -> Response:
         return reply(404, str(exc) or "Not found")
@@ -327,20 +364,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
 
     @router.get("/documents", summary="List documents, newest first")
     async def list_documents() -> list[DocumentSummary]:
-        out = []
-        for doc in await service.list_documents():
-            running = await running_run(doc.id)
-            out.append(
-                DocumentSummary(
-                    id=doc.id,
-                    doc_type=doc.doc_type,
-                    title=doc.title,
-                    parent_id=doc.parent_id,
-                    state=doc.state,
-                    running_run=None if running is None else _run_out(running),
-                )
-            )
-        return out
+        return [_summary(doc, await running_run(doc.id)) for doc in await service.list_documents()]
 
     @router.post(
         "/documents", status_code=201, responses=_ERRORS, summary="Create a PRD and start its draft"
@@ -440,19 +464,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 if s.row.state == "waiting"
             ],
             items=[
-                ItemOut(
-                    id=t.id,
-                    kind=t.kind,
-                    item_class=t.class_,
-                    severity=t.severity,
-                    block_id=t.block_id,
-                    section=where.get(t.block_id, (0, None))[1],
-                    text=replies.get(t.id, [""])[0],
-                    state=t.state,
-                    reason=t.state_reason,
-                    reopened=t.reopened_at is not None,
-                    replies=replies.get(t.id, []),
-                )
+                _item_out(t, where.get(t.block_id, (0, None))[1], replies.get(t.id, []))
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.
                 for t in sorted(
@@ -578,14 +590,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         doc = await service.start_child(
             document_id, deps.operator, None if body is None else body.item
         )
-        return DocumentSummary(
-            id=doc.id,
-            doc_type=doc.doc_type,
-            title=doc.title,
-            parent_id=doc.parent_id,
-            state=doc.state,
-            running_run=None,
-        )
+        return _summary(doc, None)
 
     @router.post(
         "/documents/{document_id}/describe",
@@ -802,19 +807,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         thread = await service.comment(document_id, block_id, body.body, deps.operator)
         latest = (await service.document_view(document_id)).latest_revision
         where = {} if latest is None else _block_sections(deps.declaration, latest.content)
-        return ItemOut(
-            id=thread.id,
-            kind=thread.kind,
-            item_class=thread.class_,
-            severity=thread.severity,
-            block_id=thread.block_id,
-            section=where.get(thread.block_id, (0, None))[1],
-            text=body.body,
-            state=thread.state,
-            reason=thread.state_reason,
-            reopened=thread.reopened_at is not None,
-            replies=[body.body],
-        )
+        return _item_out(thread, where.get(thread.block_id, (0, None))[1], [body.body])
 
     @router.post(
         "/items/{item_id}/close", status_code=204, responses=_ERRORS, summary="Close a comment"

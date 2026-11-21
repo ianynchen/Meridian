@@ -294,7 +294,6 @@ CREATE TABLE agent_run (
                                                   'describe','options','design',
                                                   'design-details','decisions')),  -- migrations 0007-0010
     base_revision_id   uuid REFERENCES revision(id),
-    parent_revision_id uuid REFERENCES revision(id),
     state              text NOT NULL CHECK (state IN ('running','succeeded','failed')),
     reason             text,
     attempts           int  NOT NULL DEFAULT 0,

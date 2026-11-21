@@ -45,7 +45,7 @@ async def test_record_lists_waiting_with_refs(sweep: DecisionSweep, store: Binna
     listed = await sweep.listing(DOC)
     assert sorted((d.item, d.status) for d in listed) == [("DD-1", "waiting"), ("OPT-1", "waiting")]
     rec = (await store.get_many([decision_id(DOC, ITEMS[0])]))[0]
-    assert rec.source == "meridian"
+    assert rec.source == "meridian-portal"
     assert rec.metadata == {"item": "OPT-1", "document": "T"}
     assert [(r.role, r.kind, r.identifier, r.note) for r in rec.refs] == [
         ("evidence", "meridian-run", str(RUN), None),
@@ -65,6 +65,27 @@ async def test_record_is_idempotent(sweep: DecisionSweep, store: Binnacle) -> No
 
 async def test_promote_and_decline(sweep: DecisionSweep) -> None:
     await _record(sweep)
+    await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
+    await sweep.decline(decision_id(DOC, ITEMS[1]), operator(), "Not ours")
+    assert {d.item: d.status for d in await sweep.listing(DOC)} == {
+        "OPT-1": "promoted",
+        "DD-1": "declined",
+    }
+
+
+async def test_promote_files_a_missing_request(
+    sweep: DecisionSweep, store: Binnacle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A decision recorded but never recommended: the run stopped between the two calls."""
+    real = store.recommend
+
+    async def lost(*args: object, **kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(store, "recommend", lost)
+    await _record(sweep)
+    monkeypatch.setattr(store, "recommend", real)
+    assert (await store.queue(kinds=["promote"])).items == []
     await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
     await sweep.decline(decision_id(DOC, ITEMS[1]), operator(), "Not ours")
     assert {d.item: d.status for d in await sweep.listing(DOC)} == {

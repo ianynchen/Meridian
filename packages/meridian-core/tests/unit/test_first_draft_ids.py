@@ -135,6 +135,16 @@ def test_a_label_used_twice_is_id_duplicate() -> None:
     ]
 
 
+def test_the_same_label_in_two_sections_is_two_items() -> None:
+    structured = dict(FRD["structured"])  # type: ignore[call-overload]
+    structured["functional-requirements"] = [{"label": "1", "statement": "Returns matches."}]
+    shape = {"shape": "invariant", "always": "it holds"}
+    structured["acceptance-criteria"] = [{"label": "1", "requirement": "1", "criterion": shape}]
+    stored, _ = build_first_draft(V4, "frd", "SRCH", {**FRD, "structured": structured}, "agent:x")
+    criterion = stored.structured["acceptance-criteria"][0]
+    assert (criterion["id"], criterion["requirement"]) == ("AC-SRCH-001.1", "REQ-SRCH-001")
+
+
 def test_the_prd_schema_asks_for_a_label_not_an_id() -> None:
     structured = output_schema(V4, "prd")["properties"]["structured"]  # type: ignore[index]
     goals = structured["properties"]["goals"]["items"]

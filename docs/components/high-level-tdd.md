@@ -625,10 +625,12 @@ Recorded, not designed for (low probability):
   ones about this design.
 - Promote takes the draft as written.
 - A decision can be left with no promotion request: `record` succeeds, then `recommend`
-  fails (a restart between them). Later runs skip the item, so Promote and Decline give 409.
+  fails (a restart between them). Later runs skip the item; Promote and Decline then file
+  the request themselves.
 - The page shows an empty decisions list when the list request fails. It shows no error.
-- A Binnacle error makes the document request of a TDD fail (500), because
-  `can_record_decisions` asks Binnacle.
+- A Binnacle error makes the document request of a TDD fail, because
+  `can_record_decisions` asks Binnacle: a refusal is a 409, an unknown decision or item a
+  404, and any other error a 500 that the page can read.
 - A review fails when Binnacle cannot be read. The decisions part is built in the first
   prompt.
 

@@ -32,3 +32,12 @@ def test_health_is_described_in_the_openapi_document() -> None:
     schema = make_app().openapi()
     responses = schema["paths"]["/health"]["get"]["responses"]
     assert "200" in responses, schema["paths"]["/health"]
+
+
+def test_a_foreign_host_header_is_refused() -> None:
+    """A page that rebinds its own domain to 127.0.0.1 sends its own name as the Host."""
+    app = make_app(allowed_hosts=["127.0.0.1", "localhost"])
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        assert client.get("/health").status_code == 200
+    with TestClient(app, base_url="http://evil.example") as client:
+        assert client.get("/health").status_code == 400

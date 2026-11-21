@@ -107,6 +107,12 @@ class _Stoppable(Protocol):
     async def serve(self) -> None: ...
 
 
+def allowed_hosts(host: str) -> list[str]:
+    """The loopback names only on a loopback bind (DNS rebinding); another `--host` is the
+    operator's choice."""
+    return ["127.0.0.1", "localhost"] if host == "127.0.0.1" else ["*"]
+
+
 def _uvicorn_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, workers=1, reload=False))
     # uvicorn would re-raise the captured signal after serve() returns, and asyncio.run
@@ -133,7 +139,7 @@ async def _serve(
             config, stack, schema_name=schema_name, binnacle_schema=binnacle_schema
         )
         if server is None:
-            server = _uvicorn_server(make_app(deps), host, port)
+            server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
         stopper = server
 
         def stop() -> None:

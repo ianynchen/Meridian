@@ -16,6 +16,7 @@ from meridian.domain.authoring import (
     DeleteBlock,
     IllegalOp,
     InsertAfter,
+    LabelsInvalid,
     ReplaceBlock,
     UnknownBlock,
     apply_changes,
@@ -134,6 +135,47 @@ def test_two_inserts_at_the_end_keep_their_order() -> None:
     assert [g["id"] for g in revised.structured["goals"]] == [
         "GOAL-SRCH-001", "GOAL-SRCH-002", "GOAL-SRCH-003", "GOAL-SRCH-004",
     ]  # fmt: skip
+
+
+def test_an_insert_at_the_end_skips_a_block_the_suggestion_deletes() -> None:
+    changes = [
+        change("goals", "delete", block_id=GOAL_2, item=None),
+        change("goals", "insert", item=goal("G9", "New")),
+    ]
+    ops = to_change_ops(V, "prd", changes, BASE)
+    assert isinstance(ops[1], InsertAfter)
+    assert ops[1].after == GOAL_1
+    revised = apply_changes(BASE, ops, "agent:x", declaration=V, mint=minter())
+    assert [g["id"] for g in revised.structured["goals"]] == ["GOAL-SRCH-001", "GOAL-SRCH-003"]
+
+
+def test_an_insert_labelled_with_a_saved_id_is_id_duplicate() -> None:
+    changes = [
+        change("goals", "insert", item=goal("GOAL-SRCH-001", "New")),
+        change(
+            "grouping-sequencing",
+            "insert",
+            item={
+                "goal": "GOAL-SRCH-002",
+                "relation": "requires",
+                "related_goals": ["GOAL-SRCH-001"],
+                "why": "x",
+            },
+        ),
+    ]
+    with pytest.raises(LabelsInvalid) as err:
+        to_change_ops(V, "prd", changes, BASE)
+    assert [(f.code, f.section) for f in err.value.findings] == [("id-duplicate", "goals")]
+
+
+def test_two_replaces_with_one_label_are_id_duplicate() -> None:
+    changes = [
+        change("goals", "replace", block_id=GOAL_1, item=goal("G1", "a")),
+        change("goals", "replace", block_id=GOAL_2, item=goal("G1", "b")),
+    ]
+    with pytest.raises(LabelsInvalid) as err:
+        to_change_ops(V, "prd", changes, BASE)
+    assert [(f.code, f.item) for f in err.value.findings] == [("id-duplicate", "GOAL-SRCH-002")]
 
 
 def test_a_replaced_item_keeps_its_id_and_its_label_resolves_to_it() -> None:

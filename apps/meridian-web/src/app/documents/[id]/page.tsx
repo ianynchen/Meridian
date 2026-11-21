@@ -103,7 +103,7 @@ function blockText(b: Block, sec: Section, passages: Passage[]): string {
     .map(([k, v]) =>
       shapeFields.includes(k)
         ? `${k}: ${v.replace(/^shape: (.*)\n?/, "$1 — ").replace(/\n/g, "; ")}`
-        : `${k}: ${v}`,
+        : `${k}: ${sec.list_fields.includes(k) ? v.replace(/\n/g, ", ") : v}`,
     )
     .join("; ")}`;
 }
@@ -455,10 +455,12 @@ export default function DocumentPage() {
               />
             </label>
           ) : (
+            // A textarea: a text value may hold line breaks, and a list is one entry per line.
             <label>
               {k}
+              {sec.list_fields.includes(k) ? " (one per line)" : ""}
               <br />
-              <input
+              <textarea
                 value={draftFields[k]}
                 onChange={(e) =>
                   setDraftFields({
@@ -466,6 +468,8 @@ export default function DocumentPage() {
                     [k]: e.target.value,
                   })
                 }
+                rows={sec.list_fields.includes(k) ? 3 : 2}
+                style={WIDE}
               />
             </label>
           )}

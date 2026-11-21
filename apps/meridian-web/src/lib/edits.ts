@@ -1,5 +1,5 @@
 // Item fields <-> one text box per field. The section's `list_fields` are the lists:
-// comma-separated text; a shape field is lines, `shape: <name>` first, then `name: value`
+// one entry per line (an entry may hold a comma); a shape field is lines, `shape: <name>` first, then `name: value`
 // per sub-field; everything else is one text value.
 export function fieldsToText(
   fields: Record<string, unknown>,
@@ -16,7 +16,7 @@ export function fieldsToText(
             .join("\n"),
         ];
       }
-      return [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")];
+      return [k, Array.isArray(v) ? v.join("\n") : String(v ?? "")];
     }),
   );
 }
@@ -50,7 +50,7 @@ export function textToFields(
         k,
         listFields.includes(k)
           ? v
-              .split(",")
+              .split("\n")
               .map((s) => s.trim())
               .filter(Boolean)
           : v,
@@ -59,10 +59,10 @@ export function textToFields(
   );
 }
 
-// A `block` field's text is its ids, comma-separated (as `fieldsToText` writes a list).
+// A `block` field's text is its ids, one per line (as `fieldsToText` writes a list).
 export function idsOf(text: string): string[] {
   return text
-    .split(",")
+    .split("\n")
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -76,5 +76,5 @@ export function toggled(
   many: boolean,
 ): string {
   const rest = idsOf(text).filter((x) => x !== id);
-  return (on ? (many ? [...rest, id] : [id]) : rest).join(", ");
+  return (on ? (many ? [...rest, id] : [id]) : rest).join("\n");
 }

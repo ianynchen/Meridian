@@ -271,7 +271,6 @@ adapter package (ARCHITECTURE §6).
   | `id`, `document_id` | the run and its document (for extraction, the PRD) |
   | `verb` | `draft`, `revise`, `review`, `extract`, `detail` |
   | `base_revision_id` | the revision the agent read (NULL for a first draft) |
-  | `parent_revision_id` | for an FRD run, the PRD revision the agent read |
   | `state` | `running`, `succeeded`, `failed` |
   | `reason` | why it failed; NULL otherwise |
   | `attempts` | repair attempts used |
@@ -283,8 +282,10 @@ adapter package (ARCHITECTURE §6).
     store refuses edits, accepted suggestions, item settlements and a second
     run on that document. It holds with more users and more processes.
   - A run's result is stored only if the document's latest revision is still
-    `base_revision_id`, and, for an FRD run, the PRD's latest revision is
-    still `parent_revision_id`; the items it raises anchor to that revision.
+    `base_revision_id`; the items it raises anchor to that revision. The PRD
+    revision that an FRD run read is not recorded or checked: a PRD
+    ratification during the run reaches the FRD through the program checks
+    and the `parent_changed` review, as every PRD ratification does (§7).
   - At start, `serve` marks each `running` row `failed` with "Meridian
     restarted", which releases the lock. The page offers Retry.
 - **Observability:** an `on_event` logger and the run's usage are written to
@@ -322,7 +323,7 @@ adapter package (ARCHITECTURE §6).
   while a request is open.
 - **FRD runs need a ratified PRD.** Extract, detail, revise and review on the
   FRD start only while the PRD's latest revision is ratified; they read that
-  revision (`parent_revision_id`).
+  revision.
 - **Notes forward** (piece 4, decision 9): an agent writes nothing into
   another document. Content outside its lane becomes an advisory item that
   names the target document type, through the declared `goes_to` table.
@@ -609,6 +610,11 @@ Low-probability cases in the real scenario.
   "reopen" act is not in milestone 1.
 - **Two suggestions from one run change the same block.** Accepting one
   makes the other out of date (DEC-0020); the operator asks again.
+- **An insert at the end lands inside a split block.** One suggestion
+  replaces a section's last block with two paragraphs and also inserts at the
+  end: the insert anchors to the replaced block's id, which only the first
+  paragraph keeps, so the order is "A, C, B". The operator sees the
+  suggestion before Accept, and can reject it and ask again.
 - **The process dies during a run.** The run is marked failed at start; the
   operator retries.
 - **FR-1.14b's "record how identity was disposed"** has no field once

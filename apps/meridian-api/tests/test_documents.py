@@ -259,3 +259,38 @@ async def test_proposal_pending_is_409() -> None:
         )
     assert response.status_code == 409
     assert response.json() == {"detail": "A suggestion is waiting; accept or reject it first."}
+
+
+async def _get_with(error: Exception) -> httpx.Response:
+    from unittest.mock import AsyncMock, MagicMock
+
+    service = MagicMock()
+    service.runs_for = AsyncMock(return_value=[])
+    service.document_view = AsyncMock(side_effect=error)
+    deps = AppDeps(service, MagicMock(), MagicMock(), MagicMock(), PORTAL)
+    transport = httpx.ASGITransport(app=make_app(deps))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        return await http.get(
+            "/documents/00000000-0000-0000-0000-000000000000", headers={"origin": PORTAL}
+        )
+
+
+async def test_an_unexpected_error_is_a_500_the_portal_can_read() -> None:
+    response = await _get_with(RuntimeError("the pool is closed"))
+    assert response.status_code == 500
+    assert response.headers["access-control-allow-origin"] == PORTAL
+    assert "log" in response.json()["detail"]
+
+
+async def test_a_binnacle_refusal_is_a_409() -> None:
+    from binnacle_core import ItemAlreadyResolved
+
+    response = await _get_with(ItemAlreadyResolved("item 7 is already resolved"))
+    assert response.status_code == 409
+    assert response.json() == {"detail": "item 7 is already resolved"}
+
+
+async def test_an_unknown_binnacle_decision_is_a_404() -> None:
+    from binnacle_core import DecisionNotFound
+
+    assert (await _get_with(DecisionNotFound("no such decision"))).status_code == 404
