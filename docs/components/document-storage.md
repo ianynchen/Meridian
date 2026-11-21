@@ -70,7 +70,7 @@ A revision's content is one JSON document (the piece-2 shape, extended):
 **One paragraph per narrative block**, by construction: ingestion splits
 submitted narrative markdown on blank lines into blocks, and an edit that
 introduces a blank line inside an existing block is applied as a split — the
-first part keeps the block id, as the declared split rule already says.
+first part keeps the block id (FR-1.4's one-survivor rule).
 *(My call.)*
 
 **The normalizer** is one pure, deterministic function, markdown → text,

@@ -138,8 +138,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   - The web edit box writes a list one entry per line, so an entry with a comma stays one
     entry; every text field is a textarea, so a line break survives.
   - An unexpected API error is a 500 that the portal can read (it said "Failed to
-    fetch"); a Binnacle refusal is a 409 (an unknown decision or item a 404). On a 127.0.0.1 bind, the API answers only the
-    Host names `127.0.0.1` and `localhost` (DNS rebinding).
+    fetch"); a Binnacle refusal is a 409 (an unknown decision or item a 404). On a
+    127.0.0.1 bind, the API answers only the Host names `127.0.0.1` and `localhost`
+    (DNS rebinding).
   - The gate checks that `api.d.ts` matches `openapi.json`.
   - The journey doc and ARCHITECTURE no longer name `parent_revision_id`, which no code
     has: a PRD change reaches the FRD through the `parent_changed` review.
