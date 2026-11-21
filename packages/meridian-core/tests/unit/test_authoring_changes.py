@@ -13,9 +13,7 @@ from meridian.domain.authoring.changes import (
     DeleteBlock,
     IllegalOp,
     InsertAfter,
-    MergeBlocks,
     ReplaceBlock,
-    SplitBlock,
     UnknownBlock,
     apply_changes,
     build_first_draft,
@@ -117,17 +115,6 @@ def test_fields_may_carry_a_domain_id() -> None:
     assert out.structured["heroes"][0]["id"] == "HERO-AB-009"
 
 
-def test_merge_with_a_repeated_id_is_illegal() -> None:
-    with pytest.raises(IllegalOp):
-        apply(MergeBlocks(block_ids=("p1", "p1"), markdown="x"))
-
-
-@pytest.mark.parametrize("parts", [("a\n\nb", "c"), ("a", ""), ("a", "  ")])
-def test_split_parts_must_each_be_one_paragraph(parts: tuple[str, ...]) -> None:
-    with pytest.raises(IllegalOp):
-        apply(SplitBlock(block_id="p2", parts=parts))
-
-
 def test_insert_after_a_block_mints_an_id() -> None:
     out = apply(InsertAfter(section_id="preface", after="p1", markdown="Between."))
     assert ids(out) == ["p1", "n1", "p2", "p3"]
@@ -166,20 +153,6 @@ def test_delete_removes_the_block() -> None:
     assert [i["block_id"] for i in out.structured["heroes"]] == ["i2"]
 
 
-def test_split_keeps_first_id_and_mints_the_rest() -> None:
-    out = apply(SplitBlock(block_id="p2", parts=("Two a.", "Two **b**.")))
-    assert ids(out) == ["p1", "p2", "n1", "p3"]
-    assert out.narrative["preface"][2].text == "Two b."
-    assert out.narrative["preface"][2].authored_by == "human:y"
-
-
-def test_merge_keeps_first_id() -> None:
-    out = apply(MergeBlocks(block_ids=("p1", "p3"), markdown="One and three."))
-    assert ids(out) == ["p1", "p2"]
-    assert out.narrative["preface"][0].text == "One and three."
-    assert out.narrative["preface"][0].authored_by == "human:y"
-
-
 def test_a_two_paragraph_replace_is_an_implicit_split() -> None:
     out = apply(ReplaceBlock(block_id="p2", markdown="Alpha.\n\nBeta."))
     assert ids(out) == ["p1", "p2", "n1", "p3"]
@@ -191,30 +164,11 @@ def test_a_two_paragraph_insert_is_an_implicit_split() -> None:
     assert ids(out) == ["p1", "p2", "p3", "n1", "n2"]
 
 
-def test_structured_split_and_merge_are_illegal() -> None:
-    with pytest.raises(IllegalOp):
-        apply(SplitBlock(block_id="i1", parts=("a", "b")))
-    with pytest.raises(IllegalOp):
-        apply(MergeBlocks(block_ids=("i1", "i2"), markdown="x"))
-
-
-def test_merge_across_sections_is_illegal() -> None:
-    other = base().model_copy(
-        update={"narrative": {"preface": (block("p1", "a"),), "deeds": (block("d1", "b"),)}}
-    )
-    with pytest.raises(IllegalOp):
-        apply_changes(
-            other, [MergeBlocks(block_ids=("p1", "d1"), markdown="x")], "a", declaration=D
-        )
-
-
 @pytest.mark.parametrize("target", ["h-doc", "h-pre", "h-her"])
 def test_header_blocks_are_untouchable(target: str) -> None:
     for op in (
         ReplaceBlock(block_id=target, markdown="x"),
         DeleteBlock(block_id=target),
-        SplitBlock(block_id=target, parts=("a", "b")),
-        MergeBlocks(block_ids=(target, "p1"), markdown="x"),
         InsertAfter(section_id="preface", after=target, markdown="x"),
     ):
         with pytest.raises(IllegalOp):
@@ -245,7 +199,6 @@ def test_the_base_is_not_mutated() -> None:
 def test_addresses_ride_on_every_op() -> None:
     assert ReplaceBlock(block_id="p1", markdown="x", addresses=("c1",)).addresses == ("c1",)
     assert DeleteBlock(block_id="p1").addresses == ()
-    assert MergeBlocks(block_ids=("a", "b"), markdown="x").op == "merge"
 
 
 PAYLOAD: dict[str, object] = {
@@ -449,7 +402,6 @@ def test_a_change_list_still_writes_agent_sections_of_that_type() -> None:
         ReplaceBlock(block_id="p2", markdown=""),
         ReplaceBlock(block_id="p2", markdown=" \n \n "),
         InsertAfter(section_id="preface", after="p1", markdown="   "),
-        MergeBlocks(block_ids=("p1", "p2"), markdown="\n\n"),
     ],
 )
 def test_an_op_whose_markdown_is_blank_is_illegal(op: object) -> None:

@@ -2,21 +2,27 @@ import { describe, expect, it } from "vitest";
 import { fieldsToText, idsOf, textToFields, toggled } from "./edits";
 
 describe("edits", () => {
-  it("fieldsToText joins lists with ', ' and keeps other values as text", () => {
+  it("fieldsToText writes a list one entry per line and keeps other values as text", () => {
     expect(fieldsToText({ name: "A", tags: ["x", "y"], n: 3 })).toEqual({
       name: "A",
-      tags: "x, y",
+      tags: "x\ny",
       n: "3",
     });
   });
-  it("textToFields splits list fields on commas and trims", () => {
-    expect(textToFields({ name: " A ", tags: "x, y ,z" }, ["tags"])).toEqual({
+  it("textToFields splits list fields on lines and trims", () => {
+    expect(textToFields({ name: " A ", tags: "x\n y \nz" }, ["tags"])).toEqual({
       name: " A ",
       tags: ["x", "y", "z"],
     });
   });
+  it("a list entry with a comma comes back as one entry", () => {
+    const fields = { evidence: ["runner.py:12, class Runner", "store.py"] };
+    expect(textToFields(fieldsToText(fields), ["evidence"])).toEqual(fields);
+  });
   it("textToFields drops empty list parts", () => {
-    expect(textToFields({ tags: "x,, ," }, ["tags"])).toEqual({ tags: ["x"] });
+    expect(textToFields({ tags: "x\n\n \n" }, ["tags"])).toEqual({
+      tags: ["x"],
+    });
   });
   it("textToFields sends null for an empty box, list or text", () => {
     // a null optional list shows as "" and must not come back as the text ""
@@ -57,9 +63,9 @@ describe("edits", () => {
     ).toThrow(/given g/);
   });
   it("toggled adds and removes an id in a many field's text", () => {
-    expect(toggled("a, b", "c", true, true)).toBe("a, b, c");
-    expect(toggled("a, b, c", "b", false, true)).toBe("a, c");
-    expect(idsOf("a, c")).toEqual(["a", "c"]);
+    expect(toggled("a\nb", "c", true, true)).toBe("a\nb\nc");
+    expect(toggled("a\nb\nc", "b", false, true)).toBe("a\nc");
+    expect(idsOf("a\nc")).toEqual(["a", "c"]);
   });
   it("toggled keeps one id in a single field", () => {
     expect(toggled("a", "b", true, false)).toBe("b");

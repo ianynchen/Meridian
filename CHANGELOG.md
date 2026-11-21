@@ -122,6 +122,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   FR-1.14 to FR-1.14f, ARCHITECTURE §4 and §5.2a, and the storage and pipeline
   records are amended to match.
 
+### Fixed
+- **Audit fixes** (on `fix/audit`).
+  - The sweep records decisions under the source `meridian-portal`, not `meridian` (the
+    ingested `docs/decisions` source): a promoted swept decision no longer breaks the
+    ingest count check. Records swept before keep `meridian`.
+  - Promote and Decline file the missing promotion request for a waiting decision that
+    has none (a run that stopped between `record` and `recommend`).
+  - A label of an agent's draft or suggestion is checked per section: the same label in
+    two sections is no longer `id-duplicate`, and a label that is a saved id of its
+    section is.
+  - An insert at the end no longer anchors to a block that the same suggestion deletes.
+  - The web edit box writes a list one entry per line, so an entry with a comma stays one
+    entry; every text field is a textarea, so a line break survives.
+  - An unexpected API error is a 500 that the portal can read (it said "Failed to
+    fetch"); a Binnacle refusal is a 409. On a 127.0.0.1 bind, the API answers only the
+    Host names `127.0.0.1` and `localhost` (DNS rebinding).
+  - The gate checks that `api.d.ts` matches `openapi.json`.
+  - The journey doc and ARCHITECTURE no longer name `parent_revision_id`, which no code
+    has: a PRD change reaches the FRD through the `parent_changed` review.
+  - Removed: the `split` and `merge` change ops (no caller). One copy each of the field
+    normalizer, the `ItemOut` and `DocumentSummary` builders, and the decision scripts'
+    preflight (`scripts/decisions-preflight.py`).
+
 ### Changed
 - **Faster tests: one migrated schema per session, and a cached declaration** (on
   `perf/gate-fixtures`). The core and API `meridian_store` fixtures migrate one schema per

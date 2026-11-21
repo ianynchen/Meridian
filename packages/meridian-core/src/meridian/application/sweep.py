@@ -22,7 +22,9 @@ from meridian.domain.docmodel import DocumentType
 
 #: Fixed forever: changing it changes every decision id and orphans the stored records.
 SWEEP_NAMESPACE: Final = UUID("6f1d3c52-8b8e-4f4e-9a57-2f4d1c0b7a10")
-SOURCE: Final = "meridian"
+#: Not "meridian": that name is the ingested `docs/decisions` source, and a promoted swept
+#: decision would then break the ingest count check (`verify-count`).
+SOURCE: Final = "meridian-portal"
 RUN_KIND: Final = "meridian-run"
 DOCUMENT_KIND: Final = "meridian-document"
 BLOCK_KIND: Final = "meridian-block"
@@ -208,12 +210,27 @@ class DecisionSweep:
             if cursor is None:
                 raise NoOpenRequest(str(decision_id))
 
+    async def _request(self, decision_id: UUID) -> int:
+        """The open request, filed now for a waiting decision that has none: `record` can
+        stop between `record` and `recommend` (a shutdown, a time cap, a database error)."""
+        try:
+            return await self._open_request(decision_id)
+        except NoOpenRequest:
+            found = await self._binnacle.get_many([decision_id])
+            if not found or found[0].status != "current":
+                raise
+            title = found[0].metadata.get("document", "")
+            item = await self._binnacle.recommend(decision_id, agent(), f"Ratified in {title}")
+            if item is None:
+                raise
+            return item
+
     async def promote(self, decision_id: UUID, actor: Actor) -> None:
         """Binnacle refuses a non-human `actor` (`AuthorityViolation`)."""
-        await self._binnacle.promote(await self._open_request(decision_id), actor)
+        await self._binnacle.promote(await self._request(decision_id), actor)
 
     async def decline(self, decision_id: UUID, actor: Actor, reason: str) -> None:
-        await self._binnacle.decline(await self._open_request(decision_id), actor, reason=reason)
+        await self._binnacle.decline(await self._request(decision_id), actor, reason=reason)
 
     async def context(self) -> tuple[list[Decision], list[Decision]]:
         """The promoted and the provisional decisions of the domain, newest 50 each."""

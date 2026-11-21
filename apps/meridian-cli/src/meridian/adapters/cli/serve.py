@@ -133,7 +133,9 @@ async def _serve(
             config, stack, schema_name=schema_name, binnacle_schema=binnacle_schema
         )
         if server is None:
-            server = _uvicorn_server(make_app(deps), host, port)
+            # The loopback names only on a loopback bind: another --host is the operator's choice.
+            hosts = ["127.0.0.1", "localhost"] if host == "127.0.0.1" else ["*"]
+            server = _uvicorn_server(make_app(deps, allowed_hosts=hosts), host, port)
         stopper = server
 
         def stop() -> None:

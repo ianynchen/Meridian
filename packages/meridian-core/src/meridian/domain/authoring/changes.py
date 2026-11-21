@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from meridian.domain.authoring.model import StoredContent, mint_block_id
+from meridian.domain.authoring.model import StoredContent, _normalize_value, mint_block_id
 from meridian.domain.authoring.normalize import (
     MarkersTooDeep,
     normalize_markdown,
@@ -89,31 +89,7 @@ class DeleteBlock(BaseModel):
     addresses: tuple[str, ...] = ()
 
 
-class SplitBlock(BaseModel):
-    """Narrative only: the first part keeps the id."""
-
-    model_config = _FROZEN
-
-    op: Literal["split"] = "split"
-    block_id: str
-    parts: tuple[str, ...]
-    addresses: tuple[str, ...] = ()
-
-
-class MergeBlocks(BaseModel):
-    """Narrative only: the first id survives, carrying `markdown`."""
-
-    model_config = _FROZEN
-
-    op: Literal["merge"] = "merge"
-    block_ids: tuple[str, ...]
-    markdown: str
-    addresses: tuple[str, ...] = ()
-
-
-ChangeOp = Annotated[
-    ReplaceBlock | InsertAfter | DeleteBlock | SplitBlock | MergeBlocks, Field(discriminator="op")
-]
+ChangeOp = Annotated[ReplaceBlock | InsertAfter | DeleteBlock, Field(discriminator="op")]
 
 
 class BlockChange(BaseModel):
@@ -260,38 +236,6 @@ def _delete(d: _Draft, index: int, op: DeleteBlock) -> None:
     del (d.narrative if part == "narrative" else d.structured)[section][position]
 
 
-def _split(d: _Draft, index: int, op: SplitBlock) -> None:
-    part, section, position = d.locate(index, op.block_id)
-    if part != "narrative":
-        raise IllegalOp(f"op {index}: split applies to narrative blocks only")
-    if not op.parts:
-        raise IllegalOp(f"op {index}: split needs at least one part")
-    for part_text in op.parts:
-        if len(split_paragraphs(part_text)) != 1:
-            raise IllegalOp(f"op {index}: each split part must be exactly one paragraph")
-    d.narrative[section][position : position + 1] = d.blocks(
-        index, "\n\n".join(op.parts), op.block_id, section, position
-    )
-
-
-def _merge(d: _Draft, index: int, op: MergeBlocks) -> None:
-    if not op.block_ids:
-        raise IllegalOp(f"op {index}: merge needs block ids")
-    if len(set(op.block_ids)) != len(op.block_ids):
-        raise IllegalOp(f"op {index}: merge names a block id twice")
-    where = [d.locate(index, block_id) for block_id in op.block_ids]
-    if any(part != "narrative" for part, _, _ in where):
-        raise IllegalOp(f"op {index}: merge applies to narrative blocks only")
-    section = where[0][1]
-    if any(s != section for _, s, _ in where):
-        raise IllegalOp(f"op {index}: merge crosses sections")
-    first = where[0][2]
-    blocks = d.narrative[section]
-    blocks[first : first + 1] = d.blocks(index, op.markdown, op.block_ids[0], section, first)
-    gone = set(op.block_ids[1:])
-    d.narrative[section] = [b for b in blocks if b.block_id not in gone]
-
-
 def apply_changes(
     base: StoredContent,
     changes: Sequence[ChangeOp],
@@ -312,12 +256,8 @@ def apply_changes(
             _replace(draft, index, op)
         elif isinstance(op, InsertAfter):
             _insert(draft, index, op)
-        elif isinstance(op, DeleteBlock):
-            _delete(draft, index, op)
-        elif isinstance(op, SplitBlock):
-            _split(draft, index, op)
         else:
-            _merge(draft, index, op)
+            _delete(draft, index, op)
     return draft.result()
 
 
@@ -447,7 +387,6 @@ def _number_items(
     numbered.sort(key=lambda pair: pair[1].endswith(".N"))
     labels = {} if labels is None else labels
     counters = {} if counters is None else counters
-    used: set[str] = set()
     for section, pattern in numbered:
         assert section.item is not None
         cover = section.item.stem_field or next(
@@ -472,13 +411,14 @@ def _number_items(
             items[position] = {"id": item_id, **rest}
             if not isinstance(label, str) or not label.strip():
                 continue
-            if label in used:
+            # Labels resolve per section, and `labels` may already hold the saved ids and
+            # the labels of replaced items: a clash there would move a ref silently.
+            if label in labels.get(section.id, {}):
                 findings.append(DocFinding(
                     code="id-duplicate", section=section.id, item=item_id, field="label",
                     message=f"label {label!r} appears twice",
                 ))  # fmt: skip
                 continue
-            used.add(label)
             labels.setdefault(section.id, {})[label] = item_id
     return labels
 
@@ -605,6 +545,8 @@ def to_change_ops(
     replaced: dict[str, list[dict[str, object]]] = {}
     # action, section, block, markdown, fields, slot of an inserted item
     steps: list[tuple[str, str, str | None, str | None, dict[str, object] | None, int]] = []
+    # An insert at the end must not anchor to a block that this suggestion deletes.
+    deleted = {c.get("block_id") for c in changes if c.get("action") == "delete"}
     for index, change in enumerate(changes, 1):
         section_id, action = str(change.get("section")), change.get("action")
         try:
@@ -615,7 +557,7 @@ def to_change_ops(
             raise IllegalOp(f"change {index}: unknown action {action!r}")
         block = change.get("after" if action == "insert" else "block_id")
         if block is None and action == "insert":
-            in_section = [b for b, s in where.items() if s == section_id]
+            in_section = [b for b, s in where.items() if s == section_id and b not in deleted]
             block = in_section[-1] if in_section else None
         elif not isinstance(block, str):
             raise IllegalOp(f"change {index}: {action} needs a block id")
@@ -753,22 +695,12 @@ def _layer(stored: StoredContent, rules: Normalization) -> dict[str, tuple[str, 
     for section, items in stored.structured.items():
         for position, item in enumerate(items):
             fields = {
-                k: v if k == "id" else _normalized(v, rules)
+                k: v if k == "id" else _normalize_value(v, rules)
                 for k, v in item.items()
                 if k not in ("authored_by", "block_id")
             }
             layer[str(item["block_id"])] = (section, position, fields)
     return layer
-
-
-def _normalized(value: object, rules: Normalization) -> object:
-    if isinstance(value, str):
-        return normalize_markdown(value, rules)
-    if isinstance(value, list | tuple):
-        return [_normalized(v, rules) for v in value]
-    if isinstance(value, Mapping):
-        return {k: _normalized(v, rules) for k, v in value.items()}
-    return value
 
 
 def successors(old: StoredContent, new: StoredContent, *, rules: Normalization) -> dict[str, str]:

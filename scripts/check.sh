@@ -84,6 +84,13 @@ run_web() {
   pnpm --filter meridian-ui build
 
   echo "== meridian-web =="
+  # The generated client types must match openapi.json, or tsc passes on stale types.
+  local fresh
+  fresh="$(mktemp)"
+  (cd apps/meridian-web && pnpm exec openapi-typescript openapi.json -o "$fresh" > /dev/null)
+  cmp -s "$fresh" apps/meridian-web/src/lib/generated/api.d.ts \
+    || { rm -f "$fresh"; echo "api.d.ts is stale: run pnpm --filter meridian-web gen:api" >&2; exit 1; }
+  rm -f "$fresh"
   pnpm --filter meridian-web lint
   pnpm --filter meridian-web typecheck
   pnpm --filter meridian-web test

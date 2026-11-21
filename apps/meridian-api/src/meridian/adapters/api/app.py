@@ -1,10 +1,14 @@
 """The FastAPI application factory."""
 
+import logging
+from collections.abc import Awaitable, Callable, Sequence
 from importlib.metadata import version
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from meridian.adapters.api.documents import AppDeps, documents_router, install_error_handlers
@@ -22,7 +26,10 @@ class Health(BaseModel):
     status: Literal["ok"]
 
 
-def make_app(deps: AppDeps | None = None) -> FastAPI:
+_log = logging.getLogger(__name__)
+
+
+def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",)) -> FastAPI:
     """Build Meridian's HTTP application.
 
     Returns a fresh `FastAPI` instance on every call; nothing is cached, so
@@ -31,6 +38,8 @@ def make_app(deps: AppDeps | None = None) -> FastAPI:
     Without `deps` the app serves only `GET /health`. With them it also serves the
     slice-1 REST surface and allows the portal's origin (CORS). The MCP surface and the
     mounted `binnacle-router` are added as the application layer they adapt is written.
+    `allowed_hosts` are the Host headers the app answers; `serve` gives the loopback names
+    when it binds to 127.0.0.1, so a page that rebinds its domain to it gets a 400.
     """
     app = FastAPI(title="Meridian", version=version("meridian-api"))
 
@@ -46,6 +55,21 @@ def make_app(deps: AppDeps | None = None) -> FastAPI:
         return Health(status="ok")
 
     if deps is not None:
+        # Inside the CORS middleware, so the browser can read a 500; Starlette's own 500
+        # is made outside it and reaches the page as "Failed to fetch".
+        @app.middleware("http")
+        async def _unexpected(
+            request: Request, call_next: Callable[[Request], Awaitable[Response]]
+        ) -> Response:
+            try:
+                return await call_next(request)
+            except Exception:  # noqa: BLE001 -- every unexpected error, logged here
+                _log.exception("%s %s failed", request.method, request.url.path)
+                return JSONResponse(
+                    {"detail": "The API failed; see its log (scripts/service.sh logs api)."},
+                    status_code=500,
+                )
+
         app.add_middleware(
             CORSMiddleware,
             allow_origins=[deps.portal_origin],
@@ -54,5 +78,6 @@ def make_app(deps: AppDeps | None = None) -> FastAPI:
         )
         install_error_handlers(app)
         app.include_router(documents_router(deps))
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     return app
