@@ -610,6 +610,11 @@ Low-probability cases in the real scenario.
   "reopen" act is not in milestone 1.
 - **Two suggestions from one run change the same block.** Accepting one
   makes the other out of date (DEC-0020); the operator asks again.
+- **An insert at the end lands inside a split block.** One suggestion
+  replaces a section's last block with two paragraphs and also inserts at the
+  end: the insert anchors to the replaced block's id, which only the first
+  paragraph keeps, so the order is "A, C, B". The operator sees the
+  suggestion before Accept, and can reject it and ask again.
 - **The process dies during a run.** The run is marked failed at start; the
   operator retries.
 - **FR-1.14b's "record how identity was disposed"** has no field once

@@ -20,8 +20,9 @@ them and does not reopen them. The surface itself is ruled by
 ## Decisions for piece 3 — storage
 
 1. **A revision arrives as a list of changes that name block ids**: replace a
-   block's text, insert a block after another, delete a block, split a block
-   (one part keeps the id), merge blocks (one id survives). Meridian applies
+   block's text, insert a block after another, delete a block (a replace with
+   several paragraphs splits a block, and the first part keeps the id; a replace
+   plus a delete merges two, and one id survives). Meridian applies
    the list. The agent never writes an id; Meridian keeps existing ids and
    assigns new ones. A change naming a block that does not exist is rejected
    before anything is shown. The list is also the diff the operator reviews.

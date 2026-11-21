@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from binnacle_core import Actor, BinnacleError
+from binnacle_core import Actor, BinnacleError, DecisionNotFound, ItemNotFound
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -329,6 +329,11 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RatificationRefused)
     async def _ratification(_: Request, exc: RatificationRefused) -> Response:
         return reply(409, exc.reason)
+
+    @app.exception_handler(DecisionNotFound)
+    @app.exception_handler(ItemNotFound)
+    async def _binnacle_missing(_: Request, exc: BinnacleError) -> Response:
+        return reply(404, str(exc) or "Not found")
 
     @app.exception_handler(BinnacleError)
     async def _binnacle(_: Request, exc: BinnacleError) -> Response:

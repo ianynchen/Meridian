@@ -11,7 +11,7 @@ import pytest
 
 from meridian.adapters.cli import build_parser
 from meridian.adapters.cli.config import MeridianConfig
-from meridian.adapters.cli.serve import _serve, prepare
+from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -132,3 +132,8 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
     assert calls == ["runs", "engine", "store"]
+
+
+def test_a_loopback_bind_answers_only_the_loopback_names() -> None:
+    assert allowed_hosts("127.0.0.1") == ["127.0.0.1", "localhost"]
+    assert allowed_hosts("0.0.0.0") == ["*"]

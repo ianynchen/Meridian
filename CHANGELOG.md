@@ -126,17 +126,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - **Audit fixes** (on `fix/audit`).
   - The sweep records decisions under the source `meridian-portal`, not `meridian` (the
     ingested `docs/decisions` source): a promoted swept decision no longer breaks the
-    ingest count check. Records swept before keep `meridian`.
+    ingest count check. Records swept before keep `meridian`: a swept decision that was
+    promoted before this change still breaks the check until its source is changed by
+    hand.
   - Promote and Decline file the missing promotion request for a waiting decision that
     has none (a run that stopped between `record` and `recommend`).
   - A label of an agent's draft or suggestion is checked per section: the same label in
-    two sections is no longer `id-duplicate`, and a label that is a saved id of its
-    section is.
+    two sections is no longer `id-duplicate`; a label that names another item of its
+    section (a saved id, or the label of another insert or replace) is.
   - An insert at the end no longer anchors to a block that the same suggestion deletes.
   - The web edit box writes a list one entry per line, so an entry with a comma stays one
     entry; every text field is a textarea, so a line break survives.
   - An unexpected API error is a 500 that the portal can read (it said "Failed to
-    fetch"); a Binnacle refusal is a 409. On a 127.0.0.1 bind, the API answers only the
+    fetch"); a Binnacle refusal is a 409 (an unknown decision or item a 404). On a 127.0.0.1 bind, the API answers only the
     Host names `127.0.0.1` and `localhost` (DNS rebinding).
   - The gate checks that `api.d.ts` matches `openapi.json`.
   - The journey doc and ARCHITECTURE no longer name `parent_revision_id`, which no code

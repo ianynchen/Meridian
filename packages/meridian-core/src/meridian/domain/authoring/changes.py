@@ -547,6 +547,7 @@ def to_change_ops(
     steps: list[tuple[str, str, str | None, str | None, dict[str, object] | None, int]] = []
     # An insert at the end must not anchor to a block that this suggestion deletes.
     deleted = {c.get("block_id") for c in changes if c.get("action") == "delete"}
+    findings: list[DocFinding] = []
     for index, change in enumerate(changes, 1):
         section_id, action = str(change.get("section")), change.get("action")
         try:
@@ -588,10 +589,16 @@ def to_change_ops(
                 fields.pop("id", None)  # the agent never writes an item id
                 old = next(i for i in base.structured[section_id] if i["block_id"] == block)
                 if isinstance(label, str) and isinstance(old.get("id"), str):
-                    labels.setdefault(section_id, {})[label] = str(old["id"])
+                    known = labels.setdefault(section_id, {})
+                    if known.get(label, old["id"]) != old["id"]:  # it names another item
+                        findings.append(DocFinding(
+                            code="id-duplicate", section=section_id, item=str(old["id"]),
+                            field="label", message=f"label {label!r} appears twice",
+                        ))  # fmt: skip
+                    else:
+                        known[label] = str(old["id"])
                 replaced.setdefault(section_id, []).append(fields)
         steps.append((str(action), section_id, block, markdown, fields, slot))
-    findings: list[DocFinding] = []
     _number_items(
         doc_type, base.prefix, inserted, findings, counters=_highest(doc_type, base), labels=labels
     )

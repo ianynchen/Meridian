@@ -168,6 +168,16 @@ def test_an_insert_labelled_with_a_saved_id_is_id_duplicate() -> None:
     assert [(f.code, f.section) for f in err.value.findings] == [("id-duplicate", "goals")]
 
 
+def test_two_replaces_with_one_label_are_id_duplicate() -> None:
+    changes = [
+        change("goals", "replace", block_id=GOAL_1, item=goal("G1", "a")),
+        change("goals", "replace", block_id=GOAL_2, item=goal("G1", "b")),
+    ]
+    with pytest.raises(LabelsInvalid) as err:
+        to_change_ops(V, "prd", changes, BASE)
+    assert [(f.code, f.item) for f in err.value.findings] == [("id-duplicate", "GOAL-SRCH-002")]
+
+
 def test_a_replaced_item_keeps_its_id_and_its_label_resolves_to_it() -> None:
     changes = [
         change("goals", "replace", block_id=GOAL_1, item=goal("G1", "Answers come faster")),

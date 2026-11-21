@@ -288,3 +288,9 @@ async def test_a_binnacle_refusal_is_a_409() -> None:
     response = await _get_with(ItemAlreadyResolved("item 7 is already resolved"))
     assert response.status_code == 409
     assert response.json() == {"detail": "item 7 is already resolved"}
+
+
+async def test_an_unknown_binnacle_decision_is_a_404() -> None:
+    from binnacle_core import DecisionNotFound
+
+    assert (await _get_with(DecisionNotFound("no such decision"))).status_code == 404

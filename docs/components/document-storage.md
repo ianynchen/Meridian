@@ -217,9 +217,9 @@ Deferred to their pieces: `delta_entry`, `work_order*`, `ticket_link`,
   - `insert_after {block_id | section_id start, markdown | fields}` — a new
     block, id minted by Meridian;
   - `delete {block_id}`;
-  - `split {block_id, parts: [markdown, …]}` and
-    `merge {block_ids, markdown}` — narrative blocks only; the first part /
-    first id survives (FR-1.4's one-survivor rule).
+  - there is no split or merge op: a `replace` whose markdown has more than one
+    paragraph splits the block (the first part keeps the id), and a `replace`
+    plus a `delete` merges two (FR-1.4's one-survivor rule).
   A change list applies against the base the proposal names — the current
   revision, or the live proposal it supersedes — so iteration never needs a
   full redraft. Meridian applies the list, keeps existing ids, mints new
