@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **Prompt evals** (on `feat/prompt-evals`). `packages/meridian-core/evals/`: E1 reviews a
+  PRD with five planted defects; E2 drafts a PRD from a thin brief against a simulated
+  owner's intent: draft first, ask first (one round of questions) or interview (one
+  question at a time). `review_eval.py … clean` reviews the same PRD with the defects
+  fixed. They call a real model; CI never runs them (`evals/README.md`).
 - **`scripts/service.sh`: start, stop and restart the API and the web app** (on
   `feat/service-script`). `start|stop|restart [api|web] [--mode dev|prod]`, `status` and
   `logs`; each part runs in the background, so the script returns. A start syncs the
@@ -123,6 +128,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   records are amended to match.
 
 ### Fixed
+- **Drafts and revises no longer fail on review-item anchors** (on `feat/prompt-evals`).
+  The instructions for every verb now say to name an item by its id (by its label in a
+  first draft), an item that has neither as `#1`, `#2`, …, and that a forced rating also
+  holds for an item on a whole section. Extract raises its items on whole sections, since
+  the FRD has no items yet. A revise raises no review item on text its own suggestions add
+  or change (the owner's accept is the decision; a new item has no block to anchor to),
+  only one `question` on Open Questions for each entry it adds, `blocking` when the section
+  holds an ARCH-DETERMINING entry; the answer verb's "raise no new items" keeps that
+  exception. Before, 3 of 6 PRD drafts failed after 3 attempts, and 5 of 12 revises; after,
+  8 of 8 drafts and 8 of 8 revises succeeded (`claude-sonnet-5-5`, `evals/draft_eval.py`).
 - **Audit fixes** (on `fix/audit`).
   - The sweep records decisions under the source `meridian-portal`, not `meridian` (the
     ingested `docs/decisions` source): a promoted swept decision no longer breaks the
@@ -149,6 +164,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
     preflight (`scripts/decisions-preflight.py`).
 
 ### Changed
+- **Agents write in ASD-STE100, and a suggestion gives pros and cons** (on
+  `feat/prompt-evals`). `prompts/ste.md` starts every verb's system prompt (one place,
+  `DraftRunner`): the document text, notes, replies and reasons in Simplified Technical
+  English; quotes, the owner's words, names, ids, given values and technical terms stay as
+  written. A suggestion's reason names each choice the owner did not state, with its pros
+  and cons; a suggestion that only puts the owner's answer in says so in one sentence.
 - **Faster tests: one migrated schema per session, and a cached declaration** (on
   `perf/gate-fixtures`). The core and API `meridian_store` fixtures migrate one schema per
   test session and empty its tables before each test; a test marked `fresh_schema` (the

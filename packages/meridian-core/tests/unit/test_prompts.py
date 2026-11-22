@@ -5,6 +5,7 @@ from meridian.application.assistants.prompts import (
     PRD_DRAFT_SYSTEM,
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
+    STE_SYSTEM,
     answer_note,
     details_note,
     extract_prompt,
@@ -24,6 +25,19 @@ def test_the_revise_prompt_says_how_to_name_blocks_and_items() -> None:
     assert "Refer to existing blocks by their block id; give new items a label." in REVISE_SYSTEM
     assert "the payload (`markdown` or `item`) is null" in REVISE_SYSTEM
     assert "goes to the end of its section" in REVISE_SYSTEM
+
+
+def test_the_revise_prompt_keeps_items_off_its_own_text() -> None:
+    assert "Raise no review item about text that your suggestions add or change." in REVISE_SYSTEM
+    assert "raise one `question` item on the Open Questions section, with no item." in " ".join(
+        REVISE_SYSTEM.split()
+    )
+    assert "gives its pros and cons" in REVISE_SYSTEM
+
+
+def test_every_verb_writes_in_ste() -> None:
+    assert "ASD-STE100 Simplified Technical English" in STE_SYSTEM
+    assert "Do not change a quote, the owner's own words" in STE_SYSTEM
 
 
 def test_brief_text_with_dollars_and_braces_reaches_the_prompt_verbatim() -> None:
@@ -77,6 +91,9 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
     assert note.startswith("The owner answered item 1b6f in its replies")
     assert "with\nevery change it needs" in note
     assert "If the replies ask a question\nand give no answer, suggest nothing." in note
+    assert "Raise no new items, except the question item for each entry that you add" in " ".join(
+        note.split()
+    )
 
 
 def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:

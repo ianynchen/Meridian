@@ -44,10 +44,13 @@ Ratings:
 - nod: needs one acknowledgement
 - note: no effect
 A hunch whose weight is HEAVY is always halt.
+This also holds for one about a whole section when any of its items matches.
 
 Raise a review item for each choice you made that the operator's input does not \
 support and that the operator should decide: its kind, its rating, the section and item it \
-is about, and a short note.
+is about, and a short note. Name the item by its id; an item with no id yet, in a first \
+draft, by its label. In a section whose items have no id or label, name the first item #1, \
+the second #2, and so on. For a review item about a whole section, give no item.
 """
 
 

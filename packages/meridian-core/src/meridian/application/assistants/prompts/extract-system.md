@@ -38,3 +38,6 @@ separate feature.
 
 Raise a review item only for a choice that the PRD does not support. Do not raise
 items for things the PRD states.
+
+Raise each review item on a whole section: give no item. The FRD has no items yet that
+a review item could name.

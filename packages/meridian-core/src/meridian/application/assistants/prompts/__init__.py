@@ -12,6 +12,9 @@ def _text(name: str) -> str:
     return files(__package__).joinpath(name).read_text(encoding="utf-8").rstrip("\n")
 
 
+#: The first block of every verb's system prompt: the agent writes in ASD-STE100.
+STE_SYSTEM = _text("ste.md")
+
 #: The draft verb's block of the system prompt, after `format_instructions(declaration,
 #: "prd")` (authoring-pipeline piece 4, decisions 1 and 2).
 PRD_DRAFT_SYSTEM = _text("prd-draft-system.md")

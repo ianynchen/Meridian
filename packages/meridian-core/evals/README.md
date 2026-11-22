@@ -1,0 +1,28 @@
+# Prompt evals
+
+These scripts measure the assistant's prompts with a real model. They are not tests: they
+call the model on the owner's Claude subscription, so pytest does not collect this folder
+and the gate and CI never run it. Run them by hand, before and after a prompt change, and
+compare the numbers.
+
+| Script | What it measures |
+|--------|------------------|
+| `review_eval.py RUNS OUT.json [clean]` | E1. A review of a PRD with five planted defects: which defects it finds, the other findings (real or noise, by a judge), and in a second round after one fix, the new findings on blocks that did not change. `clean` reviews the same PRD with the five defects fixed, round 1 only: does the review stay quiet on a good document? |
+| `draft_eval.py ARM RUNS OUT.json` | E2. A PRD from a thin brief, against a simulated owner's hidden intent. `ARM` is `draft-first` (today, DEC-0011 ruling 5), `ask-first` (one ranked round of questions before the draft) or `interview` (one question at a time, each after the earlier answers, at most 10). Both arms end after the owner answers the draft's items and one revise. A judge counts facts correct, wrong and missing, and invented specifics, flagged by an item or not. |
+
+Run from the repository root, with the `agents` extra installed
+(`uv sync --all-packages --extra agents`) and the test database:
+
+```bash
+MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
+  uv run python packages/meridian-core/evals/review_eval.py 5 /tmp/e1.json
+```
+
+The model is `claude-sonnet-5-5`, the product's tier `standard`. `MERIDIAN_EVAL_MODEL`
+overrides it. Each run uses its own schema in the `_test` database and drops it after.
+
+The judge and the simulated owner are the same model, so a number is a comparison
+between two prompt versions, not an absolute grade. A few runs vary a lot: compare
+means over at least three runs. In E2 the owner answers in one revise note, not item by
+item, so the answered items stay open: the final `open_items` and `*_flagged` counts are
+high in both arms by the same amount.
