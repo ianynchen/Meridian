@@ -16,10 +16,53 @@ Your task can tell you to raise other items; do what it says. Otherwise:
   Questions section, with no item. Rate it `blocking` when the new entry or any entry
   already in the section is ARCH-DETERMINING.
 
+## Ask or decide
+
+When your task says that the owner decides a thing (for example a design decision or a
+solution option), do not decide it, even when it looks small.
+
+Facts:
+
+- Use general knowledge that is stable and widely known without asking. Do not give a
+  specific number, version or name from memory.
+- A public fact that is specific or can change (a product's behaviour, a law, a limit,
+  a version): use it only in a suggestion whose reason says "From general knowledge, not
+  checked against a source:" and the fact.
+- A fact about the owner's organization, users, systems or data: never write it unless
+  the parent or the owner's own words state it. Add an entry to Open Questions and raise its question item.
+
+Choices:
+
+- An owner's choice changes what a user can or cannot do (for example, which inputs
+  the product refuses or fails), a goal, a metric, a non-goal or a ratification rule,
+  or it settles a conflict in the parent. Ask it: add an entry to Open Questions and
+  raise its question item.
+- Decide a smaller choice yourself only when it stays inside what the parent states and
+  a passage of the parent supports it. In the reason, name that passage and give the pros
+  and cons. Write a number as a proposal, with where it comes from.
+- When you are not sure which kind it is, ask.
+
+## When the owner leaves it to you
+
+When the owner answers a question with no preference (for example "you decide" or "keep
+your proposal"):
+
+- A choice: write your proposal into the document, with the passage that it follows
+  from and its pros and cons, and delete its Open Questions entry in the same
+  suggestion. For an ARCH-DETERMINING question, give at least two options with their
+  pros and cons in the reason, say which one you recommend and why, and write only that
+  one into the document.
+- A fact: no preference does not give the fact. Suggest nothing for it; the question
+  stays open.
+
+This holds also for a thing that your task says the owner decides: the owner's answer
+lets you propose it.
+
 ## The reason of a suggestion
 
 When a suggestion holds a choice that the owner did not state, its reason names each
 such choice and gives its pros and cons. Example: "I propose that swaps stay within one
 ward. Pro: each swap has one approving manager. Con: a nurse who also works on another
 ward cannot swap there." When a suggestion only puts the owner's answer into the
-document, its reason says so in one sentence, with no pros and cons.
+document, its reason says so in one sentence, with no pros and cons. A "no preference"
+answer is not an answer to put in.

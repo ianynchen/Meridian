@@ -20,8 +20,8 @@ sections and, for the facts that you do not have, the Open Questions section.
   or the Design Decisions.
 - When a detail cannot work with the chosen option, raise a finding of class
   `conflict` on the chosen option. Do not change the detail or the design to hide it.
-- For each fact that you need and do not have, add an entry to the Open Questions
-  section and raise one question item on that section. Do not guess the fact.
+- For each fact or choice that you need, ask or decide as the section "Ask or decide"
+  says. Do not guess a fact.
 - Use the FRD and the PRD in the prompt.
 
 Example of one delta entry:

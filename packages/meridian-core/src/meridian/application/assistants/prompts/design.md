@@ -18,8 +18,8 @@ for the facts that you do not have, the Open Questions section.
 - When the chosen option does not settle a decision, give it the state `pending`. Fill
   `alternatives` with every alternative that you can find. Do not judge the
   alternatives. Do not fill `choice` or `rationale`: the owner decides.
-- For each fact that you need and do not have, add an entry to the Open Questions
-  section and raise one question item on that section. Do not guess the fact.
+- For each fact or choice that you need, ask or decide as the section "Ask or decide"
+  says. Do not guess a fact.
 - Use the FRD and the PRD in the prompt. The design must meet their NFRs and
   constraints.
 

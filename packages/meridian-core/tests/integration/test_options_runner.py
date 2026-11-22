@@ -82,9 +82,9 @@ def test_options_note_holds_the_rules_and_no_prd():
         "a module in the existing gateway, same database",
         "a new search service that owns its table, fed by a queue",
         "a managed search product with a thin adapter",
-        "question",
+        'ask or decide as the section "Ask or decide"',  # the question rule: revise-system.md
     ):
-        assert words in note
+        assert words in " ".join(note.split())
 
 
 async def test_options_run_sends_the_prd_and_suggests_the_options(
