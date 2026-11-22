@@ -127,6 +127,7 @@ def test_the_extract_system_prompt_states_the_feature_rules() -> None:
     ) in text
     assert "Claim every goal of the PRD with at least one feature." in text
     assert "give `block_id: null` and `after: null` in each insert" in text
+    assert "one `insert` into User Stories: the feature's user story" in text
 
 
 def test_the_extract_prompt_fills_the_prd_verbatim() -> None:
@@ -138,6 +139,12 @@ def test_the_details_note_names_the_feature_verbatim() -> None:
     note = details_note("FEAT-$X-{01}")
     assert note.startswith("Draft the requirements, acceptance criteria and NFRs of FEAT-$X-{01}.")
     assert "Suggest nothing for other features." in note
+    assert "add an entry to the Open Questions section and raise one question item" in " ".join(
+        note.split()
+    )
+    assert "goes in the suggestion of the requirement or NFR that depends on it" in " ".join(
+        note.split()
+    )
 
 
 def test_the_sources_part_names_the_skipped_sources_with_or_without_tools() -> None:

@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **FRD: user stories and real questions** (on `feat/frd-prompts`). Extract writes one
+  user story for each feature, in the feature's suggestion, so accepting the feature
+  brings its story. The details verb asks instead of guessing: for each fact it needs and
+  does not have, it adds an Open Questions entry and raises one question item, as the
+  design verbs do; the entry goes in the suggestion of the requirement or NFR that needs
+  it. On the owner's ratified "Import PRD": user stories 0 → 3 after
+  extract; Open Questions from details 2 → 12, among them "a Markdown or PDF that is not a
+  PRD: fail or draft?" (`claude-sonnet-5-5`, one run each).
 - **Prompt evals** (on `feat/prompt-evals`). `packages/meridian-core/evals/`: E1 reviews a
   PRD with five planted defects; E2 drafts a PRD from a thin brief against a simulated
   owner's intent: draft first, ask first (one round of questions) or interview (one
@@ -128,6 +136,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   records are amended to match.
 
 ### Fixed
+- **Fewer repair attempts on mentions and anchors** (on `feat/frd-prompts`). The
+  instructions and the `mention-malformed` repair now state the form (`#` then lowercase
+  letters, digits and hyphens, such as `#search-api`); before, agents guessed
+  `#Import-agent`, then `#ImportAgent`, and lost two of three attempts. A review item that
+  names an id in the wrong section now gets a repair that names the id's section ("…;
+  REQ-PRI-021 is in functional-requirements"), and the instructions say to name the
+  section that holds the item. Measured on the same FRD flow: repair turns 5 → 1, no
+  mention or anchor repair, and the FRD reached ratification in 10 minutes.
 - **Drafts and revises no longer fail on review-item anchors** (on `feat/prompt-evals`).
   The instructions for every verb now say to name an item by its id (by its label in a
   first draft), an item that has neither as `#1`, `#2`, …, and that a forced rating also

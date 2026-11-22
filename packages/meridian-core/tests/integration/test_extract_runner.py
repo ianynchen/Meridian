@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 from test_draft_runner import FakeEngine
-from test_frd import G1, G2, accept_all, change, feature, prd
+from test_frd import G1, G2, accept_all, change, feature, latest, prd
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
@@ -168,3 +168,35 @@ async def test_only_a_document_with_a_child_type_is_extracted(
     with pytest.raises(ValueError, match=refused):
         await runner(service, FakeEngine([])).start_extract(frd.id, operator())
     assert await service.runs_for(frd.id) == []
+
+
+async def test_a_feature_and_its_user_story_are_one_suggestion(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    prd_id = await prd(service)
+    story = "As a clerk, I want lost orders found, so that customers get them."
+    output = {
+        "suggestions": [
+            {
+                "reason": f"Per {G1}.",
+                "changes": [
+                    await feature(meridian_store, prd_id, 1, G1),
+                    {"section": "user-stories", "action": "insert", "block_id": None,
+                     "after": None, "markdown": story},
+                ],
+            },
+            {"reason": f"Per {G2}.", "changes": [await feature(meridian_store, prd_id, 2, G2)]},
+        ],
+        "review_items": [],
+    }  # fmt: skip
+    extracts = runner(service, FakeEngine([turn(output)]))
+
+    run = await extracts.start_extract(prd_id, operator())
+    await extracts.wait_idle()
+
+    assert (await service.get_run(run.id)).state == "succeeded"
+    [frd] = await meridian_store.children_of(prd_id)
+    await accept_all(service, frd.id)
+    assert [
+        b.markdown for b in (await latest(meridian_store, frd.id)).narrative["user-stories"]
+    ] == [story]

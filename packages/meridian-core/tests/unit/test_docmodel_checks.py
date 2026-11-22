@@ -278,6 +278,28 @@ def test_a_section_anchor_does_not_dodge_a_forced_rating() -> None:  # review fi
     )
 
 
+def test_an_id_in_the_wrong_section_names_its_section() -> None:
+    review = [
+        ReviewItem(kind="hunch", rating="halt", section="deeds", item="HERO-AB-001", note="?")
+    ]
+    (finding,) = [f for f in check_document(D, saga(review=review)) if f.item == "HERO-AB-001"]
+    assert finding.code == "review-anchor-unresolved"
+    assert finding.message.endswith("; HERO-AB-001 is in heroes")
+    unknown = [
+        ReviewItem(kind="hunch", rating="halt", section="deeds", item="HERO-AB-009", note="?")
+    ]
+    (finding,) = [f for f in check_document(D, saga(review=unknown)) if f.item == "HERO-AB-009"]
+    assert finding.message == "a review item anchors to a declared section and item"
+
+
+def test_a_malformed_mention_states_the_form() -> None:
+    (finding,) = check_document(D, ballad(origin_extra={"place": "#Search-API"}))
+    assert finding.message == (
+        "'#Search-API' is not a #mention: # then a lowercase letter or digit, then lowercase "
+        "letters, digits and hyphens, such as #search-api"
+    )
+
+
 def test_anchor_index_form_is_strict() -> None:  # review fix 8
     for item_ref in ("# 1", "#+1", "#1_0", "#0", "#"):
         review = [
