@@ -24,8 +24,8 @@ item". Do not change the Parent TDD link.
 - When a local choice is not clear, add a Design Decisions item with the state
   `pending`. Fill `alternatives` with every alternative that you can find. Do not fill
   `choice` or `rationale`: the owner decides.
-- For each fact that you need and do not have, add an entry to the Open Questions
-  section. Do not guess the fact.
+- For each fact or choice that you need, ask or decide as the section "Ask or decide"
+  says. Do not guess a fact.
 - When the component's `op` in the TDD is `change`, read its code with the tools before
   you design it.
 - When this document already has items, change them. Do not add a second item for the

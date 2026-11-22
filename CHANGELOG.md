@@ -180,6 +180,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
     preflight (`scripts/decisions-preflight.py`).
 
 ### Changed
+- **Agents ask or decide by one rule** (on `feat/ask-or-decide`). `revise-system.md`
+  gains "Ask or decide", which the details, design, design-details, options and
+  low-level-design lines now point to. Facts: general knowledge is used without asking; a
+  specific public fact only in a reason marked "From general knowledge, not checked
+  against a source"; a fact about the owner's organization, users, systems or data is
+  always asked. Choices: an owner's choice (what a user can or cannot do, a goal, a
+  metric, a non-goal, a ratification rule, a conflict in the parent) is asked; a smaller
+  choice is decided only inside what the parent states, with the passage and its pros
+  and cons; in doubt, ask. "No preference" closes a choice (an ARCH-DETERMINING one with
+  two options and a recommendation), never a fact. On the owner's ratified "Import PRD"
+  FRD flow (`claude-sonnet-5-5`, one run each): owner answers 54 → 29, answers to
+  questions 32 (9 questions, asked again each cycle) → 6 (5 questions).
 - **Agents write in ASD-STE100, and a suggestion gives pros and cons** (on
   `feat/prompt-evals`). `prompts/ste.md` starts every verb's system prompt (one place,
   `DraftRunner`): the document text, notes, replies and reasons in Simplified Technical

@@ -1,5 +1,10 @@
 """The prompts load from their Markdown files and fill their placeholders verbatim."""
 
+from importlib.resources import files
+
+import pytest
+
+from meridian.application.assistants import prompts
 from meridian.application.assistants.prompts import (
     EXTRACT_SYSTEM,
     PRD_DRAFT_SYSTEM,
@@ -33,6 +38,35 @@ def test_the_revise_prompt_keeps_items_off_its_own_text() -> None:
         REVISE_SYSTEM.split()
     )
     assert "gives its pros and cons" in REVISE_SYSTEM
+
+
+def test_the_revise_prompt_says_when_to_ask_and_when_to_decide() -> None:
+    text = " ".join(REVISE_SYSTEM.split())
+    assert "never write it unless the parent or the owner's own words state it." in text
+    assert '"From general knowledge, not checked against a source:"' in text
+    assert "When you are not sure which kind it is, ask." in text
+    assert "For an ARCH-DETERMINING question, give at least two options" in text
+    assert "A fact: no preference does not give the fact." in text
+
+
+def test_the_revise_prompt_keeps_owner_decisions_and_closes_delegated_choices() -> None:
+    text = " ".join(REVISE_SYSTEM.split())
+    assert "## Ask or decide" in REVISE_SYSTEM
+    assert "## When the owner leaves it to you" in REVISE_SYSTEM
+    assert "When your task says that the owner decides a thing" in text
+    assert "delete its Open Questions entry in the same suggestion" in text
+    assert "in the reason, say which one you recommend and why, and write only that one" in text
+    assert 'A "no preference" answer is not an answer to put in.' in text
+    assert "a thing that your task says the owner decides: the owner's answer lets you" in text
+
+
+@pytest.mark.parametrize(
+    "name", ["details.md", "design.md", "design-details.md", "options.md", "low-level-design.md"]
+)
+def test_each_verb_asks_or_decides_by_the_shared_rule(name: str) -> None:
+    text = " ".join(files(prompts).joinpath(name).read_text(encoding="utf-8").split())
+    assert 'ask or decide as the section "Ask or decide" says. Do not guess a fact.' in text
+    assert "For each fact that you need and do not have" not in text
 
 
 def test_every_verb_writes_in_ste() -> None:
@@ -139,9 +173,7 @@ def test_the_details_note_names_the_feature_verbatim() -> None:
     note = details_note("FEAT-$X-{01}")
     assert note.startswith("Draft the requirements, acceptance criteria and NFRs of FEAT-$X-{01}.")
     assert "Suggest nothing for other features." in note
-    assert "add an entry to the Open Questions section and raise one question item" in " ".join(
-        note.split()
-    )
+    assert 'ask or decide as the section "Ask or decide" says' in " ".join(note.split())
     assert "goes in the suggestion of the requirement or NFR that depends on it" in " ".join(
         note.split()
     )
