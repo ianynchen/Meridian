@@ -17,6 +17,7 @@ from test_store_parent_state import ratified_frd
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.prompts import STE_SYSTEM
 from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -125,7 +126,9 @@ async def test_describe_passes_the_three_tools_and_the_note_names_each_source_at
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("describe", "succeeded", 1)
     ((_, system, _, session),) = fake.sessions
-    assert system.startswith("You are writing a Technical Design Document.")
+    assert system.removeprefix(STE_SYSTEM + "\n\n").startswith(
+        "You are writing a Technical Design Document."
+    )
     assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
     (prompt,) = session.prompts
     note = prompt.split("# The owner's note")[1]

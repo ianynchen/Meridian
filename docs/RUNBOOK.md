@@ -819,7 +819,8 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 ## Live agent tests
 
 [LIVE-TESTING.md](LIVE-TESTING.md) is the owner's checklist: these tests, and a portal
-walk with sample inputs.
+walk with sample inputs. To measure a prompt change, run the evals before and after it
+([packages/meridian-core/evals/README.md](../packages/meridian-core/evals/README.md)).
 
 `packages/meridian-core/tests/live` holds twelve tests that call a real model:
 

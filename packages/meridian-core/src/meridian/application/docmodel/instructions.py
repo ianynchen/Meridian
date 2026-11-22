@@ -27,7 +27,10 @@ def format_instructions(declaration: Declaration, type_id: str) -> str:
         (
             "Raise a review item for each choice you made that the operator's input "
             "does not support and that the operator should decide: its kind, its rating, "
-            "the section and item it is about, and a short note."
+            "the section and item it is about, and a short note. Name the item by its id; "
+            "an item with no id yet, in a first draft, by its label. In a section whose "
+            "items have no id or label, name the first item #1, the second #2, and so on. "
+            "For a review item about a whole section, give no item."
         ),
     ]
     return "\n\n".join(block for block in blocks if block) + "\n"
@@ -157,11 +160,13 @@ def _kinds(declaration: Declaration) -> str:
 
 def _ratings(declaration: Declaration, doc_type: DocumentType) -> str:
     lines = [f"- {rating.id}: {rating.meaning}" for rating in declaration.ratings]
-    for rule in declaration.forced_ratings:
-        if rule.document_type == doc_type.id:
-            lines.append(
-                f"A {rule.kind} whose {rule.field} is {rule.equals} is always {rule.rating}."
-            )
+    forced = [r for r in declaration.forced_ratings if r.document_type == doc_type.id]
+    for rule in forced:
+        lines.append(f"A {rule.kind} whose {rule.field} is {rule.equals} is always {rule.rating}.")
+    if forced:
+        # The check's section-level rule (`_Checker` "rating-forced"): an item on a whole
+        # section takes the forced rating when any of its items matches.
+        lines.append("This also holds for one about a whole section when any of its items matches.")
     return "Ratings:\n" + "\n".join(lines)
 
 

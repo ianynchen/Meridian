@@ -15,6 +15,7 @@ from test_tdd_ratify import add, chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.prompts import STE_SYSTEM
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -87,6 +88,7 @@ async def test_a_run_records_both_drafts_and_succeeds(
     assert await runs.start_decisions(tdd_id) is None
     (_, system, schema, _) = fake.sessions[0]
     assert "decision record" in system
+    assert system.startswith(STE_SYSTEM)  # every verb's system prompt starts with it
     assert schema["required"] == ["records"]
 
 

@@ -11,6 +11,7 @@ from test_frd import G1, G2, accept_all, change, feature, prd
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.prompts import STE_SYSTEM
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -67,7 +68,9 @@ async def test_extract_creates_the_frd(service: AuthoringService, meridian_store
     assert frd is not None and frd.created_by == operator().as_str()
     assert [v.row.reason for v in await service.suggestions(frd.id)] == [f"Per {G1}.", f"Per {G2}."]
     ((_, system, schema, session),) = fake.sessions
-    assert system.startswith("You are writing a Feature Requirements Document.")
+    assert system.removeprefix(STE_SYSTEM + "\n\n").startswith(
+        "You are writing a Feature Requirements Document."
+    )
     assert "You propose features. The owner decides." in system
     assert "suggestions" in schema["properties"]
     (prompt,) = session.prompts
@@ -137,7 +140,9 @@ async def test_draft_details_reads_the_prd(
     done = await service.get_run(run.id)
     assert (done.verb, done.state) == ("detail", "succeeded")
     ((_, system, _, session),) = fake.sessions
-    assert system.startswith("You are writing a Feature Requirements Document.")
+    assert system.removeprefix(STE_SYSTEM + "\n\n").startswith(
+        "You are writing a Feature Requirements Document."
+    )
     (prompt,) = session.prompts
     assert "Draft the requirements, acceptance criteria and NFRs of FEAT-ACME-01." in prompt
     parent = prompt.split("# The parent document")[1].split("# The items on the document")[0]

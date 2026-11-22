@@ -27,6 +27,7 @@ from meridian.application.assistants.prompts import (
     PRD_DRAFT_SYSTEM,
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
+    STE_SYSTEM,
     answer_note,
     decisions_prompt,
     decisions_repair_prompt,
@@ -1070,7 +1071,7 @@ class DraftRunner:
             prompt, verb = await first_prompt()
             session = await self._engine.open_session(
                 session_id=str(run.id),
-                system_prompt=verb.system,
+                system_prompt=STE_SYSTEM + "\n\n" + verb.system,
                 output_schema=verb.schema,
                 tools=tools,
             )
