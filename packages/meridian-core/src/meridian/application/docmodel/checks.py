@@ -27,6 +27,10 @@ from meridian.domain.docmodel import (
 )
 
 _MENTION = re.compile(r"#[a-z0-9][a-z0-9-]*")
+_MENTION_FORM = (
+    "a #mention: # then a lowercase letter or digit, then lowercase letters, digits and "
+    "hyphens, such as #search-api"
+)
 
 #: Findings read at the ratification gate, not at a save (journey §2: a draft may be incomplete).
 COMPLETENESS_CODES: frozenset[str] = frozenset(
@@ -517,7 +521,7 @@ class _Checker:
                             section.id,
                             label,
                             field.name,
-                            f"{entry!r} is not a #mention",
+                            f"{entry!r} is not {_MENTION_FORM}",
                         )
                     )
         elif field.type == "ref" and self.prefix_ok:
@@ -769,13 +773,27 @@ class _Checker:
                 )
             anchored = self._anchor(sections, review.section, review.item)
             if anchored is _UNRESOLVED:
+                # The repair names the section that holds the id, if another one does.
+                home = next(
+                    (
+                        section_id
+                        for section_id, entries in self.content.structured.items()
+                        if review.item
+                        and section_id != review.section
+                        and any(
+                            isinstance(e, Mapping) and e.get("id") == review.item for e in entries
+                        )
+                    ),
+                    None,
+                )
                 self.findings.append(
                     _finding(
                         "review-anchor-unresolved",
                         review.section,
                         review.item,
                         None,
-                        "a review item anchors to a declared section and item",
+                        "a review item anchors to a declared section and item"
+                        + (f"; {review.item} is in {home}" if home else ""),
                     )
                 )
                 continue

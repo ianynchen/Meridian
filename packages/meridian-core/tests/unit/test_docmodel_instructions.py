@@ -48,8 +48,8 @@ This also holds for one about a whole section when any of its items matches.
 
 Raise a review item for each choice you made that the operator's input does not \
 support and that the operator should decide: its kind, its rating, the section and item it \
-is about, and a short note. Name the item by its id; an item with no id yet, in a first \
-draft, by its label. In a section whose items have no id or label, name the first item #1, \
+is about, and a short note. Name the section that holds the item, and the item by its id; \
+an item with no id yet, in a first draft, by its label. In a section whose items have no id or label, name the first item #1, \
 the second #2, and so on. For a review item about a whole section, give no item.
 """
 
@@ -75,5 +75,6 @@ def test_every_declared_rule_of_v1_appears() -> None:
         "that belongs in the TDD (technical design document)",
         "- Parent PRD link (filled in by Meridian; do not write it)",
         "the id of an item in the parent's Goals & Success Metrics",
+        "a #mention: # then a lowercase letter or digit, then lowercase letters, digits and hyphens, such as #search-api",
     ):
         assert needle in text, needle

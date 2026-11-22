@@ -27,7 +27,8 @@ def format_instructions(declaration: Declaration, type_id: str) -> str:
         (
             "Raise a review item for each choice you made that the operator's input "
             "does not support and that the operator should decide: its kind, its rating, "
-            "the section and item it is about, and a short note. Name the item by its id; "
+            "the section and item it is about, and a short note. Name the section that holds "
+            "the item, and the item by its id; "
             "an item with no id yet, in a first draft, by its label. In a section whose "
             "items have no id or label, name the first item #1, the second #2, and so on. "
             "For a review item about a whole section, give no item."
@@ -105,7 +106,10 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
     elif field.type == "tag":
         description = f"one of {', '.join(field.values)}"
     elif field.type == "mention":
-        description = "a #mention"
+        description = (  # the form of checks.py `_MENTION`
+            "a #mention: # then a lowercase letter or digit, then lowercase letters, digits "
+            "and hyphens, such as #search-api"
+        )
     elif field.type == "shape":
         description = "one of the criterion shapes"
     elif field.type == "block":
