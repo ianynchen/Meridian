@@ -80,4 +80,4 @@ class EngineSettings:
     verbs: dict[str, str] = field(default_factory=lambda: {"default": DEFAULT_PROFILE})
 
     def profile_for(self, verb: str | None) -> str:
-        return self.verbs.get(verb, self.verbs["default"])  # type: ignore[arg-type]
+        return self.verbs.get(verb or "default", self.verbs["default"])

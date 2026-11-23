@@ -1,6 +1,5 @@
 """The Tradewind engine: an isolated, tool-less Claude session per run (DEC-0018)."""
 
-import os
 import shutil
 import uuid
 from collections.abc import Sequence
@@ -62,12 +61,10 @@ _BACKEND_OPTIONS: dict[str, dict[str, object]] = {
     "claude": {"isolated": True},
     "codex": {"sandbox": "read-only"},
 }
-# Claude and Codex read their key from the process environment (GUIDELINES §7, owner-approved).
-_KEY_ENV = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY"}
 
 
 def _profile(p: AgentProfile) -> Profile:
-    auth = ApiKeyAuth(api_key=p.api_key) if p.backend == "langchain" else SubscriptionAuth()
+    auth = ApiKeyAuth(api_key=p.api_key) if p.api_key else SubscriptionAuth()
     return Profile(
         backend=p.backend,
         auth=auth,
@@ -126,9 +123,6 @@ class _TradewindSession:
 class TradewindEngine:
     def __init__(self, settings: EngineSettings) -> None:
         self._settings = settings
-        for p in settings.profiles.values():
-            if p.api_key and p.backend in _KEY_ENV:
-                os.environ[_KEY_ENV[p.backend]] = p.api_key
         self._tw = Tradewind(build_config(settings))
 
     async def open_session(

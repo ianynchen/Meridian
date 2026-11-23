@@ -1,6 +1,5 @@
 """The isolated Tradewind engine (DEC-0018), driven without a network."""
 
-import os
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -281,32 +280,6 @@ def test_a_cursor_profile_reports_no_capabilities() -> None:
     )
     engine._tw.capabilities = lambda profile: SimpleNamespace(web_search=None, fetch_url=None)  # type: ignore[method-assign]
     assert engine.capabilities("lookup") == EngineCapabilities(None, None)
-
-
-def test_a_key_profile_sets_the_backend_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
-    TradewindEngine(
-        EngineSettings(scratch_dir=Path("s"), profiles={"default": AgentProfile("codex", "m", "k")})
-    )
-    assert os.environ["OPENAI_API_KEY"] == "k"
-    monkeypatch.delenv("OPENAI_API_KEY")
-    TradewindEngine(
-        EngineSettings(
-            scratch_dir=Path("s"), profiles={"default": AgentProfile("claude", "m", "c")}
-        )
-    )
-    assert os.environ["ANTHROPIC_API_KEY"] == "c"
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
-
-
-def test_a_subscription_profile_sets_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
-    TradewindEngine(
-        EngineSettings(scratch_dir=Path("s"), profiles={"default": AgentProfile("codex", "m")})
-    )
-    assert "OPENAI_API_KEY" not in os.environ and "ANTHROPIC_API_KEY" not in os.environ
 
 
 def test_the_key_is_not_in_the_repr() -> None:
