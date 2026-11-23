@@ -131,12 +131,11 @@ lookup = "sonnet"
   `sandbox = "read-only"`**, whatever the profile says (owner decision 20), because Codex
   has its own shell and file tools that run inside its sandbox without asking.
   Read-only stops writes, not reads: a Codex run can still read files on the machine.
-- A backend that needs a key: the profile names a file, `api_key_file =
-  "~/.config/meridian/anthropic.key"`, which Meridian reads at start (owner decision 18)
-  and gives to the backend: as the API key for LangChain, and as the environment
-  variable that the backend reads for Codex (`OPENAI_API_KEY`). Subscription logins
-  (Claude, Codex) need no key. Owner ruling 2026-11-23: keys only for LangChain;
-  `api_key_file` on another backend is a config error.
+- A key (owner decision 18; owner ruling 2026-11-23: keys only for LangChain): a
+  `langchain` profile names a file, `api_key_file = "~/.config/meridian/anthropic.key"`,
+  which Meridian reads at start and gives to LangChain as its API key. Only a `langchain`
+  profile takes a key, and it needs one; `api_key_file` on another backend is a config
+  error. Subscription logins (Claude, Codex) need no key.
 - A Cursor profile may be named only for `draft`, `extract` and `detail`, the verbs
   that never use tools; any other verb on Cursor is a config error at start, with a
   clear message (owner decision 19). Other verbs can carry tools on a design document

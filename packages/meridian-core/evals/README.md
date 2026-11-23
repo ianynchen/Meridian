@@ -21,7 +21,8 @@ MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
 The model is `claude-sonnet-5-5`, the product's tier `standard`. `MERIDIAN_EVAL_MODEL`
 overrides it. `MERIDIAN_EVAL_BACKEND` sets the backend (default `claude`); use `claude` or
 `codex`, because the evals use subscription logins only and take no API key. With `codex`,
-set `MERIDIAN_EVAL_MODEL` to a Codex model id: the Claude default does not fit. Each run uses its own schema in the `_test` database and drops it after.
+set `MERIDIAN_EVAL_MODEL` to a Codex model id: the Claude default does not fit.
+Each run uses its own schema in the `_test` database and drops it after.
 
 The judge and the simulated owner are the same model, so a number is a comparison
 between two prompt versions, not an absolute grade. A few runs vary a lot: compare

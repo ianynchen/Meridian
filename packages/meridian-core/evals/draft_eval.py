@@ -22,6 +22,7 @@ from typing import Any
 from uuid import UUID
 
 from common import (
+    BACKEND,
     MODEL,
     RUN_CAP_SECONDS,
     ask,
@@ -271,6 +272,7 @@ async def main(arm: str, runs: int, out: str) -> None:
         )
     report = {
         "model": MODEL,
+        "backend": BACKEND,
         "runs": [r if isinstance(r, dict) else repr(r) for r in results],
         "summary": [summary(r) for r in results],
     }

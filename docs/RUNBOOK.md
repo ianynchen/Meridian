@@ -393,7 +393,8 @@ review = "codex"                          # one example verb on the Codex profil
 - Before a verb uses a model other than Claude Sonnet, run the evals with that backend
   and model (`packages/meridian-core/evals/README.md`; web-lookups spec §0).
 
-`meridian serve` refuses to start when a key is missing, when `operator` is not
+`meridian serve` refuses to start when a `langchain` profile has no `api_key_file`, when an `api_key_file`
+is missing or empty, when `operator` is not
 `human:<id>`, when `scratch_dir` is inside a Git repository, when `[models]` and
 `[agents.profiles]` are both present, when `[agents.verbs]` names an unknown verb or
 profile, or when a verb other than `draft`, `extract` or `detail` resolves to a Cursor
