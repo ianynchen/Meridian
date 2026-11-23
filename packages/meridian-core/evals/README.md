@@ -36,8 +36,8 @@ high in both arms by the same amount.
 
 | Eval | Result (mean of 3) |
 |------|--------------------|
-| E1 `frd` | 1.0 of 7 defects found: D7 (the planted conflict) in 3 of 3 runs; D1–D6 (the real defects) in 0 runs. 7.0 findings, 1.3 other real, 4.7 noise. |
-| E1 `frd-clean` | 9.7 findings, 2.7 real, 7.0 noise. |
+| E1 `frd` | 1.0 of 6 defects found: D7 (the planted conflict) in 3 of 3 runs; D2–D6 (the real defects) in 0 runs. 7.3 findings, 3.0 other real, 3.3 noise. |
+| E1 `frd-clean` | 8.3 findings, 3.3 real, 5.0 noise. |
 | E2 `frd` | 37 ACs; 5.0 restate a PRD metric; 4.3 are slow to check. Size limit covered in 1 of 3 runs; cancel asked in 1 of 3; concurrent imports in 0 of 3. |
 
-In E1 `frd`, two runs asked for more cases of the nearest-section rule (the opposite of D6).
+E2 ran before the fix wave of slice 1; that wave added only `frd_text` to its report.
