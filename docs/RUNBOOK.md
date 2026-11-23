@@ -393,6 +393,20 @@ review = "codex"                          # one example verb on the Codex profil
 - Before a verb uses a model other than Claude Sonnet, run the evals with that backend
   and model (`packages/meridian-core/evals/README.md`; web-lookups spec §0).
 
+### Web lookups
+
+- `[agents] web_lookups = false` is the default. With `true`, a lookup can run. The portal
+  actions come in slice 4, so today nothing in the portal starts a lookup.
+- What a lookup sends depends on its mode:
+  - Gated search (Claude): only the query the owner approved.
+  - Observed search (Codex): Codex picks its own queries and opens its own pages. Each
+    one is recorded and listed in the item.
+  - URL: only that URL. No redirect is followed.
+- A lookup stores the URL and a short quote. It never stores a page.
+- The item: `confirmed` and `not found` give an advisory confirmation. `contradicted`
+  gives a major finding that is a conflict; the owner settles it before ratification.
+- Before a Codex profile does lookups, run the evals with it (the rule above).
+
 `meridian serve` refuses to start when:
 
 - a required key (`dsn`, `operator`, `scratch_dir`) is missing;
