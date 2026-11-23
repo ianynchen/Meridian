@@ -21,7 +21,7 @@
 - Backend options, whatever the file says: Claude `{"isolated": True}` (as today); Codex `{"sandbox": "read-only"}` (owner decision 20); LangChain and Cursor `{}`.
 - Verb keys allowed in `[agents.verbs]`: `default`, `draft`, `revise`, `review`, `extract`, `detail`, `describe`, `options`, `design`, `design-details`, `low-level-design`, `decisions`, `lookup`. An unknown verb, or a verb that names an unknown profile, is a `ConfigError` at start.
 - Cursor only for `draft`, `extract`, `detail` (owner decision 19): if the profile that any other verb resolves to (its own entry, else `default`) is a Cursor profile, that is a `ConfigError` that names the verb and the profile.
-- Keys (owner decision 18): `api_key_file` is a path (`~` expanded), read once at start, stripped; missing, unreadable or empty → `ConfigError` that names the profile and the path, never the key. A profile with a key gets Tradewind `ApiKeyAuth`; one without gets `SubscriptionAuth`. For `claude` and `codex` with a key, the engine also sets the process environment variable the engine reads: `ANTHROPIC_API_KEY` (claude), `OPENAI_API_KEY` (codex). Two profiles of the same one of those backends with different keys → `ConfigError` (one process environment).
+- Keys (owner decision 18; owner ruling 2026-11-23: keys only for LangChain): `api_key_file` is a path (`~` expanded), read once at start, stripped; missing, unreadable or empty → `ConfigError` that names the profile and the path, never the key. Only a `langchain` profile takes a key, and it requires one; `api_key_file` on any other backend, or a `langchain` profile without it, → `ConfigError`. A `langchain` profile gets Tradewind `ApiKeyAuth`; every other profile gets `SubscriptionAuth` (Claude and Codex use their subscription login; Cursor its own login). Meridian sets no environment variable.
 - A key never appears in a `repr`, a log line or an error message (`field(repr=False)`).
 - `[models]` only → one profile `default` = `claude` with `[models].standard`, verbs `{"default": "default"}`. Both `[models]` and `[agents.profiles]` → `ConfigError` ("[agents.profiles] replaces [models]; keep one"). Neither → `ConfigError`.
 - `[agents.profiles]` with no `[agents.verbs]` and exactly one profile → that profile is `default`; with more than one profile, `[agents.verbs].default` is required.
@@ -57,14 +57,13 @@
   - `def profile_for(self, verb: str | None) -> str` on `EngineSettings`: `verbs.get(verb, verbs["default"])`
   - `@dataclass(frozen=True) class EngineCapabilities: web_search: str | None; fetch_url: str | None` (`"gated"`, `"observed"` or `None`)
   - `AgentEngine.open_session(..., verb: str | None = None)` and `AgentEngine.capabilities(verb: str) -> EngineCapabilities`
-- `TradewindEngine`: `build_config(settings)` builds one Tradewind `Profile` per entry (names kept), `default_profile=settings.profile_for(None)`; `open_session` sets `SessionOptions.profile=settings.profile_for(verb)`; `capabilities(verb)` maps `Tradewind.capabilities(profile)`; `__init__` sets the key environment variables (Global Constraints).
+- `TradewindEngine`: `build_config(settings)` builds one Tradewind `Profile` per entry (names kept), `default_profile=settings.profile_for(None)`; `open_session` sets `SessionOptions.profile=settings.profile_for(verb)`; `capabilities(verb)` maps `Tradewind.capabilities(profile)`.
 
 - [ ] **Step 1: failing tests** in `test_tradewind_engine.py`:
   - `build_config` with `{"default": AgentProfile("claude", "m")}` equals today's profile (backend claude, `SubscriptionAuth`, tier `standard` → `m`, `{"isolated": True}`), under the name `default`;
   - a `codex` profile → `backend_options == {"sandbox": "read-only"}`; `langchain` with key `"k"` → `ApiKeyAuth` whose secret is `"k"`, `backend_options == {}`; `cursor` → `{}`;
   - `open_session(verb="review")` with `verbs={"default": "a", "review": "b"}` gives `SessionOptions.profile == "b"`; `verb=None` and `verb="draft"` give `"a"`;
   - `capabilities("lookup")` on a claude profile → `EngineCapabilities("gated", "gated")`; on cursor → `(None, None)`;
-  - a codex profile with key `"k"`: after `TradewindEngine(settings)`, `os.environ["OPENAI_API_KEY"] == "k"` (use `monkeypatch.delenv(..., raising=False)` first); a subscription profile sets nothing;
   - `"k" not in repr(AgentProfile("langchain", "m", "k"))`.
   In `test_draft_runner.py`: one run of verb `review` → the fake recorded `verb == "review"`.
 - [ ] **Step 2:** run them; they fail. **Step 3:** implement; bump the Tradewind tag. **Step 4:** `uv run pytest packages/meridian-core/tests/unit packages/meridian-core/tests/integration apps -q` (with `MERIDIAN_TEST_DSN` for the `_test` DB); PASS. **Step 5:** commit after the gate (`feat(engine): a Tradewind profile for each agent profile; the verb picks it`).
@@ -86,8 +85,8 @@
   - one profile, no `[agents.verbs]` → `verbs == {"default": "<that name>"}`;
   - errors (`pytest.raises(ConfigError, match=…)`): both `[models]` and `[agents.profiles]`; neither; unknown backend `"gemini"`; missing `model`; unknown verb `reveiw`; a verb naming an unknown profile; two profiles and no `default`; `default` = a cursor profile (message names a tool-using verb and the profile); `review` = a cursor profile;
   - cursor allowed: `default = "sonnet"`, `draft = "cur"`, `extract = "cur"`, `detail = "cur"` → loads;
-  - `api_key_file`: a file holding `"k\n"` → `api_key == "k"`, `~` expanded; a missing file and an empty file → `ConfigError` naming the profile; `"k" not in repr(config)`;
-  - two `codex` profiles with different keys → `ConfigError`; the same key file twice → loads.
+  - `api_key_file` on a `langchain` profile: a file holding `"k\n"` → `api_key == "k"`, `~` expanded; a missing file and an empty file → `ConfigError` naming the profile; `"k" not in repr(config)`;
+  - `api_key_file` on a `claude`, `codex` or `cursor` profile → `ConfigError`; a `langchain` profile without `api_key_file` → `ConfigError`.
   In `test_serve.py`: update the `models=` uses to the new fields.
 - [ ] **Step 2:** run them; they fail. **Step 3:** implement (the cursor check walks `RUN_VERBS` and resolves each verb with `verbs.get(v, verbs["default"])`). **Step 4:** `uv run pytest apps/meridian-cli -q`; PASS. **Step 5:** commit after the gate (`feat(config): agent profiles and a profile for each verb`).
 
@@ -95,6 +94,6 @@
 
 **Files:**
 - Modify: `packages/meridian-core/evals/common.py` (`MERIDIAN_EVAL_BACKEND`, default `claude`, with `MERIDIAN_EVAL_MODEL`; the engine built with that one profile), `packages/meridian-core/evals/README.md`
-- Modify: `docs/RUNBOOK.md` (the `meridian.toml` example: `[agents.profiles]` and `[agents.verbs]` with a Claude and a Codex profile, `api_key_file`, the Cursor rule, Codex always read-only; `[models]` still read), `docs/components/web-lookups.md` (status line: slice 2 implemented)
+- Modify: `docs/RUNBOOK.md` (the `meridian.toml` example: `[agents.profiles]` and `[agents.verbs]` with a Claude and a Codex profile, `api_key_file` (LangChain only), the Cursor rule, Codex always read-only; `[models]` still read), `docs/components/web-lookups.md` (status line: slice 2 implemented)
 
 - [ ] **Step 1:** the eval change, then the docs. **Step 2:** `bash scripts/check.sh`; all pass. **Step 3:** commit after the gate (`docs(agents): profiles per verb; evals per backend`).
