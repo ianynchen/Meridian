@@ -6,7 +6,8 @@ round-1 item stays open), then reviews again. A new round-2 finding on a block t
 change (neither the edited item nor its section heading) is churn. A judge maps each
 finding to a defect, or says whether it is a real problem. `clean` reviews CLEAN, the
 same PRD with the five defects fixed, in round 1 only: every finding there is noise or a
-real gap. Usage: `review_eval.py RUNS OUT.json [clean]`.
+real gap. `frd` and `frd-clean` review the ratified PRD-import FRD (see frd_fixture.py), in
+round 1 only. Usage: `review_eval.py RUNS OUT.json [clean|frd|frd-clean]`.
 """
 
 import asyncio
@@ -14,7 +15,7 @@ import copy
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from common import (
     BACKEND,
@@ -27,6 +28,8 @@ from common import (
     items,
     live_engine,
 )
+
+from frd_fixture import FRD_DEFECTS, load_frd, load_prd
 
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -253,6 +256,21 @@ async def one_run(engine: TradewindEngine, clean: bool = False) -> dict[str, Any
         return {"round1": graded1, "round2": graded2}
 
 
+async def one_frd_run(engine: TradewindEngine, variant: Literal["frd", "frd-clean"]) -> dict[str, Any]:
+    async with fresh_store() as store:
+        declaration = load_declaration()
+        service = AuthoringService(store, declaration)
+        runner = DraftRunner(service, declaration, engine)
+        frd_id = await load_frd(service, store, await load_prd(service, store), variant)
+        latest = await store.latest_revision(frd_id)
+        done = await runner.run_review(await service.start_run(frd_id, "review", latest.id))
+        assert done.state == "succeeded", done.reason
+        text, _ = await document_text(service, frd_id)
+        found = [i for i in await items(service, frd_id) if i["kind"] == "finding"]
+        defects = FRD_DEFECTS if variant == "frd" else {}
+        return {"round1": await judge(engine, text, found, [], defects), "round2": []}
+
+
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     if isinstance(run, BaseException):
         return {"error": f"{type(run).__name__}: {run}"}
@@ -271,10 +289,20 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     }
 
 
-async def main(runs: int, out: str, clean: bool) -> None:
+MODES = ("clean", "frd", "frd-clean")
+USAGE = "usage: review_eval.py RUNS OUT.json [clean|frd|frd-clean]"
+
+
+async def one_mode(engine: TradewindEngine, mode: str) -> dict[str, Any]:
+    if mode.startswith("frd"):
+        return await one_frd_run(engine, mode)  # type: ignore[arg-type]
+    return await one_run(engine, mode == "clean")
+
+
+async def main(runs: int, out: str, mode: str) -> None:
     async with live_engine() as engine:
         results = await asyncio.gather(
-            *(asyncio.wait_for(one_run(engine, clean), RUN_CAP_SECONDS) for _ in range(runs)),
+            *(asyncio.wait_for(one_mode(engine, mode), RUN_CAP_SECONDS) for _ in range(runs)),
             return_exceptions=True,
         )
     report = {
@@ -289,4 +317,6 @@ async def main(runs: int, out: str, clean: bool) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(int(sys.argv[1]), sys.argv[2], sys.argv[3:] == ["clean"]))
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] not in MODES):
+        sys.exit(USAGE)
+    asyncio.run(main(int(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else ""))
