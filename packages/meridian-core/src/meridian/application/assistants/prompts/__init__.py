@@ -34,6 +34,10 @@ EXTRACT_SYSTEM = _text("extract-system.md")
 #: The decisions verb's system prompt: what a decision record is.
 DECISIONS_SYSTEM = _text("decisions-system.md")
 
+#: The lookup verb's system prompt: the shared rules and one section for each mode (see
+#: `lookups.lookup_system`).
+LOOKUP_SYSTEM = _text("lookup-system.md")
+
 
 def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:
     """The first turn's prompt: the owner's title and brief, verbatim under their headings."""
