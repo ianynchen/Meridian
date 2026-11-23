@@ -7,8 +7,8 @@ compare the numbers.
 
 | Script | What it measures |
 |--------|------------------|
-| `review_eval.py RUNS OUT.json [clean]` | E1. A review of a PRD with five planted defects: which defects it finds, the other findings (real or noise, by a judge), and in a second round after one fix, the new findings on blocks that did not change. `clean` reviews the same PRD with the five defects fixed, round 1 only: does the review stay quiet on a good document? |
-| `draft_eval.py ARM RUNS OUT.json` | E2. A PRD from a thin brief, against a simulated owner's hidden intent. `ARM` is `draft-first` (today, DEC-0011 ruling 5), `ask-first` (one ranked round of questions before the draft) or `interview` (one question at a time, each after the earlier answers, at most 10). Both arms end after the owner answers the draft's items and one revise. A judge counts facts correct, wrong and missing, and invented specifics, flagged by an item or not. |
+| `review_eval.py RUNS OUT.json [clean|frd|frd-clean]` | E1. A review of a PRD with five planted defects: which defects it finds, the other findings (real or noise, by a judge), and in a second round after one fix, the new findings on blocks that did not change. `clean` reviews the same PRD with the five defects fixed, round 1 only: does the review stay quiet on a good document? `frd` reviews the ratified PRD-import FRD (five real defects (D2–D6) and one planted conflict (D7)); `frd-clean` reviews it with all six fixed. Both are round 1 only. |
+| `draft_eval.py ARM RUNS OUT.json` | E2. A PRD from a thin brief, against a simulated owner's hidden intent. `ARM` is `draft-first` (today, DEC-0011 ruling 5), `ask-first` (one ranked round of questions before the draft) or `interview` (one question at a time, each after the earlier answers, at most 10). Both arms end after the owner answers the draft's items and one revise. A judge counts facts correct, wrong and missing, and invented specifics, flagged by an item or not. `frd` extracts the FRD of the ratified PRD-import PRD, drafts each feature's details and accepts every suggestion; a judge counts the ACs that restate a PRD metric, the ACs that are slow to check, and whether size limit, cancel and concurrent imports are covered, asked or absent. |
 
 Run from the repository root, with the `agents` extra installed
 (`uv sync --all-packages --extra agents`) and the test database:
@@ -29,3 +29,15 @@ between two prompt versions, not an absolute grade. A few runs vary a lot: compa
 means over at least three runs. In E2 the owner answers in one revise note, not item by
 item, so the answered items stay open: the final `open_items` and `*_flagged` counts are
 high in both arms by the same amount.
+
+## Baseline (2026-11-23, before review-quality slice 2)
+
+`claude` backend, `claude-sonnet-5-5`, 3 runs each, the code at the end of slice 1.
+
+| Eval | Result (mean of 3) |
+|------|--------------------|
+| E1 `frd` | 1.0 of 6 defects found: D7 (the planted conflict) in 3 of 3 runs; D2–D6 (the real defects) in 0 runs. 7.3 findings, 3.0 other real, 3.3 noise. |
+| E1 `frd-clean` | 8.3 findings, 3.3 real, 5.0 noise. |
+| E2 `frd` | 37 ACs; 5.0 restate a PRD metric; 4.3 are slow to check. Size limit covered in 1 of 3 runs; cancel asked in 1 of 3; concurrent imports in 0 of 3. |
+
+E2 ran before the fix wave of slice 1; that wave added only `frd_text` to its report.

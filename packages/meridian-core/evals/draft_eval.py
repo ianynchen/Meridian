@@ -12,6 +12,11 @@ after one cycle of the owner's answers to the draft's items and one revise:
 A judge grades the first draft and the final revision against INTENT: each fact correct,
 wrong or missing, whether an open item flags it, and the specifics the PRD invents.
 Usage: `draft_eval.py ARM RUNS OUT.json`.
+
+A fourth arm, `frd`, is a different eval: it extracts the FRD of the ratified PRD-import PRD
+(frd_fixture.py), drafts each feature's details, accepts every suggestion, and has a judge
+count the ACs that restate a PRD metric, the ACs that are slow to check, and whether size
+limit, cancel and concurrent imports are covered, asked or absent.
 """
 
 import asyncio
@@ -32,12 +37,16 @@ from common import (
     items,
     live_engine,
 )
+from frd_fixture import load_prd
+from test_frd import accept_all  # on sys.path once frd_fixture is imported
 
+from meridian.application.assistants.prompts import details_note
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
+from meridian.domain.authoring import StoredContent
 
 TITLE = "Shift Swap"
 PROBLEM = "Nurses swap shifts by text message, and the ward rota is often wrong."
@@ -145,6 +154,39 @@ JUDGE_SCHEMA = {
 }
 
 
+FRD_JUDGE_SYSTEM = (
+    "You grade the acceptance criteria and coverage of an FRD. You get the FRD and the goals "
+    "and NFRs of its PRD. Be strict."
+)
+FRD_JUDGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "metric_acs": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "AC ids that restate a PRD goal metric or a PRD NFR target.",
+        },
+        "slow_acs": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "AC ids that one person cannot check on one input, or a small "
+            "fixed set, within a few minutes.",
+        },
+        "scenarios": {
+            "type": "object",
+            "description": "`asked` means an Open Questions entry asks it.",
+            "properties": {
+                k: {"enum": ["covered", "asked", "absent"]}
+                for k in ("size_limit", "cancel", "concurrent_imports")
+            },
+            "required": ["size_limit", "cancel", "concurrent_imports"],
+        },
+        "ac_count": {"type": "integer"},
+    },
+    "required": ["metric_acs", "slow_acs", "scenarios", "ac_count"],
+}
+
+
 async def owner_answers(engine: TradewindEngine, numbered: list[str]) -> list[str]:
     if not numbered:
         return []
@@ -246,9 +288,52 @@ async def one_run(engine: TradewindEngine, arm: str) -> dict[str, Any]:
         }
 
 
+async def one_frd_run(engine: TradewindEngine) -> dict[str, Any]:
+    async with fresh_store() as store:
+        declaration = load_declaration()
+        service = AuthoringService(store, declaration)
+        runner = DraftRunner(service, declaration, engine)
+        prd_id = await load_prd(service, store)
+        base = await store.latest_revision(prd_id)
+        done = await runner.run_extract(
+            await service.start_run(prd_id, "extract", base.id), operator()
+        )
+        assert done.state == "succeeded", done.reason
+        frd_id = (await service.children_of(prd_id))[0].id
+        await accept_all(service, frd_id)
+        latest = await store.latest_revision(frd_id)
+        feature_ids = [
+            f["id"] for f in StoredContent.model_validate(latest.content).structured["features"]
+        ]
+        for feature_id in feature_ids:
+            latest = await store.latest_revision(frd_id)
+            run = await service.start_run(frd_id, "detail", latest.id)
+            done = await runner.run_revise(run, details_note(feature_id))
+            assert done.state == "succeeded", f"{feature_id}: {done.reason}"
+            await accept_all(service, frd_id)
+        _, prd = await document_text(service, prd_id)
+        goals = "\n".join(
+            f"- {g['id']}: {g['outcome']} (metric: {g['success_metric']})"
+            for g in prd.structured["goals"]
+        )
+        nfrs = "\n".join(
+            f"- {n['id']}: {n['statement']} (target: {n['target']})" for n in prd.structured["nfrs"]
+        )
+        text, _ = await document_text(service, frd_id)
+        prompt = f"# PRD goals\n\n{goals}\n\n# PRD NFRs\n\n{nfrs}\n\n# FRD\n\n{text}"
+        return {**await ask(engine, FRD_JUDGE_SYSTEM, prompt, FRD_JUDGE_SCHEMA), "frd_text": text}
+
+
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     if isinstance(run, BaseException):
         return {"error": f"{type(run).__name__}: {run}"}
+    if "ac_count" in run:
+        return {
+            "ac_count": run["ac_count"],
+            "metric_acs": len(run["metric_acs"]),
+            "slow_acs": len(run["slow_acs"]),
+            "scenarios": run["scenarios"],
+        }
     if "draft" in run:
         return {"arm": run["arm"], "draft_failed": run["draft"]}
     keys = ["correct", "wrong_unflagged", "wrong_flagged", "missing", "invented_unflagged",
@@ -264,10 +349,15 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
 
 
 async def main(arm: str, runs: int, out: str) -> None:
-    assert arm in ("draft-first", "ask-first", "interview"), arm
+    assert arm in ("draft-first", "ask-first", "interview", "frd"), arm
     async with live_engine() as engine:
         results = await asyncio.gather(
-            *(asyncio.wait_for(one_run(engine, arm), RUN_CAP_SECONDS) for _ in range(runs)),
+            *(
+                asyncio.wait_for(
+                    one_frd_run(engine) if arm == "frd" else one_run(engine, arm), RUN_CAP_SECONDS
+                )
+                for _ in range(runs)
+            ),
             return_exceptions=True,
         )
     report = {

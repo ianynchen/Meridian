@@ -1,0 +1,1296 @@
+{
+ "prd": {
+  "id": "87172f40-f43e-4231-965e-70285742aa38",
+  "doc_type": "prd",
+  "title": "Import PRD",
+  "prefix": "PRI",
+  "brief_problem": "I can only start with a new PRD and have to fill the problem statement, then what we want to do. But if I had a PRD that's already written, Id still need to go through this process.",
+  "brief_proposal": "I want to be able to upload an existing PRD that the product manager wrote. Not necessarily in the format of the PRD that meridian expects and let an agent examine this uploaded PRD, then fit into Meridian PRD skeleton",
+  "seq": 15,
+  "content": {
+   "prefix": "PRI",
+   "narrative": {
+    "current-state": [
+     {
+      "text": "Meridian lets an operator start only from a new, empty PRD. The operator fills in the problem statement and what they want to do, then continues through the PRD skeleton.",
+      "block_id": "69a6d13a13af4c2184a18202fd7871cc",
+      "markdown": "Meridian lets an operator start only from a new, empty PRD. The operator fills in the problem statement and what they want to do, then continues through the PRD skeleton.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "text": "There is no way to bring in a PRD written elsewhere. An existing PRD, whatever its format, has to be re-entered manually.",
+      "block_id": "a5e7797f40cc4ad2a7666ba25bb9d90f",
+      "markdown": "There is no way to bring in a PRD written elsewhere. An existing PRD, whatever its format, has to be re-entered manually.",
+      "authored_by": "agent:meridian"
+     }
+    ],
+    "business-problem": [
+     {
+      "text": "Product managers often already have a written PRD before anyone opens Meridian. Today the only way to get that work into Meridian is to start a blank PRD and re-enter the problem statement and the desired outcome by hand, then work through the rest of the skeleton. The operator repeats thinking the PM has already done, and has to translate it into Meridian's structure.",
+      "block_id": "d5af54a86c324385ba2c92ed82f0d8c2",
+      "markdown": "Product managers often already have a written PRD before anyone opens Meridian. Today the only way to get that work into Meridian is to start a blank PRD and re-enter the problem statement and the desired outcome by hand, then work through the rest of the skeleton. The operator repeats thinking the PM has already done, and has to translate it into Meridian's structure.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "text": "Not building this means every team with existing PRDs pays a re-entry cost before Meridian does anything useful for them. That cost is a barrier to adopting Meridian for in-flight or already-written work. Copying content by hand also risks losing or distorting what the PM actually wrote.",
+      "block_id": "fd24583b3a3e4d20b4d6eab2735342bd",
+      "markdown": "Not building this means every team with existing PRDs pays a re-entry cost before Meridian does anything useful for them. That cost is a barrier to adopting Meridian for in-flight or already-written work. Copying content by hand also risks losing or distorting what the PM actually wrote.",
+      "authored_by": "agent:meridian"
+     }
+    ],
+    "product-description": [
+     {
+      "text": "Import PRD lets an operator upload a PRD that a product manager wrote in any structure, not only Meridian's. An agent reads the uploaded document, fills the brief (the problem and the proposal) from the problem and solution statements of the source, and maps the rest of its content into the Meridian PRD skeleton (business problem, current state, product description, personas, goals, non-goals, NFRs, constraints and assumptions, and so on).",
+      "block_id": "94dac9ede67b4360b50a5af9e9dd23d2",
+      "markdown": "Import PRD lets an operator upload a PRD that a product manager wrote in any structure, not only Meridian's. An agent reads the uploaded document, fills the brief (the problem and the proposal) from the problem and solution statements of the source, and maps the rest of its content into the Meridian PRD skeleton (business problem, current state, product description, personas, goals, non-goals, NFRs, constraints and assumptions, and so on).",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "text": "The result is a draft Meridian PRD that the operator reviews and edits, instead of a blank one. The operator meets this as an alternative to 'start a new PRD': upload a file, wait for the agent, then review the populated draft. Where the source is silent or ambiguous, the draft flags the gap for the operator to resolve; the agent may propose content the source does not state only when it follows by deduction and common sense from the source, marks it as agent-proposed, and never invents content.",
+      "block_id": "a06404152f6a40a1921b03522b1e686f",
+      "markdown": "The result is a draft Meridian PRD that the operator reviews and edits, instead of a blank one. The operator meets this as an alternative to 'start a new PRD': upload a file, wait for the agent, then review the populated draft. Where the source is silent or ambiguous, the draft flags the gap for the operator to resolve; the agent may propose content the source does not state only when it follows by deduction and common sense from the source, marks it as agent-proposed, and never invents content.",
+      "authored_by": "agent:meridian"
+     }
+    ]
+   },
+   "structured": {
+    "nfrs": [
+     {
+      "id": "NFR-PRI-001",
+      "target": "p90 of at most 2 minutes from upload to draft for every 30 pages of the source, counting a part of 30 pages as a full 30 (for example 2 minutes for a 30-page document, 4 minutes for a 60-page document). Size is measured as extracted text, one page being 500 words, for Markdown and PDF alike.",
+      "block_id": "83952dd9060f4ced879044aaecd71d93",
+      "statement": "Import completes quickly enough that the operator can wait for it in one sitting, whatever the length of the document. No size limit applies yet.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "NFR-PRI-002",
+      "target": "0 invented claims in a reviewer audit of the reference set of 20 PRDs, checked against the original source files; 100% of agent-proposed content is raised as a review item that states the deduction it rests on and quotes the source passage it relies on.",
+      "block_id": "b834017cc9c943fcbed77b33d3f972a3",
+      "statement": "Fidelity: the agent preserves the meaning of source content. It may propose content the source does not state only when that content follows by deduction and common sense from the source; it does not invent claims.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "NFR-PRI-004",
+      "target": "100% of failed imports report a reason to the operator and leave no partial PRD behind.",
+      "block_id": "32425fe0ce304d299f6bc5ac05ccd92e",
+      "statement": "Import failures are clear and recoverable.",
+      "authored_by": "agent:meridian"
+     }
+    ],
+    "goals": [
+     {
+      "id": "GOAL-PRI-001",
+      "outcome": "An operator can start a Meridian PRD from an existing PRD document instead of from a blank one.",
+      "block_id": "7700edc0c122490e88d9d7659832864f",
+      "authored_by": "agent:meridian",
+      "success_metric": "An operator can go from upload to a populated draft PRD with no manual re-entry of content already present in the source; at least 90% of import attempts on supported documents produce a draft."
+     },
+     {
+      "id": "GOAL-PRI-002",
+      "outcome": "Content from a source PRD of any structure lands in the correct Meridian PRD sections.",
+      "block_id": "200c541a35284cd2ae15698869a437bd",
+      "authored_by": "agent:meridian",
+      "success_metric": "On a reference set of at least 20 real-world PRDs in varied formats, at least 85% of source statements are placed in the correct section, as judged by a reviewer."
+     },
+     {
+      "id": "GOAL-PRI-003",
+      "outcome": "The import is trustworthy: nothing is silently invented or silently lost, and gaps are visible to the operator. The agent may propose content the source does not state only when it follows by deduction and common sense from the source, and such content is always marked as agent-proposed.",
+      "block_id": "b274437577364891811be79749b8f956",
+      "authored_by": "agent:meridian",
+      "success_metric": "Each agent-proposed item and each gap is raised as a review item that quotes the source passage it rests on, where the source has one; agent-proposed items also state the deduction they rest on. Content copied from the source needs no review item, because the operator has the original. 0 items are invented, meaning neither copied from nor derivable from the source. 100% of required sections the source does not cover are either filled with agent-proposed content, when the agent can deduce it, or left empty and flagged as a gap; never both. Each source passage placed nowhere is listed as an advisory review item on the nearest section, quoting the passage. Images and diagrams the import did not read are listed, with their locations, in one advisory review item. Before ratification, every gap and unmapped item is accepted, answered or rejected."
+     },
+     {
+      "id": "GOAL-PRI-004",
+      "outcome": "Getting a reviewable PRD from an existing document is materially faster than re-entering it.",
+      "block_id": "9304138f4e254a939d30c1f6a7b62240",
+      "authored_by": "agent:meridian",
+      "success_metric": "Median time from upload to a draft the operator considers ready to review is at most 50% of the median time to re-enter the same PRD by hand."
+     }
+    ],
+    "personas": [
+     {
+      "name": "Operator",
+      "block_id": "e8ff641982ec4a84a2c3f036d017f1a3",
+      "authored_by": "agent:meridian",
+      "description": "The Meridian user who uploads an existing PRD and reviews the resulting draft. Usually a product manager, and usually the same person who wrote the source PRD. Wants to skip re-entering work that already exists, and needs their intent from the source carried faithfully into the draft."
+     }
+    ],
+    "non-goals": [
+     {
+      "tag": "NOT-YET",
+      "why": "Scope is the PRD only; other document types may follow later.",
+      "block_id": "2e433e3fb88141da8dfebe88018a15a3",
+      "statement": "Importing documents that are not PRDs (for example feature specs, technical designs, meeting notes).",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "tag": "NOT-YET",
+      "why": "The first version creates a new draft; merge raises conflict-resolution questions.",
+      "block_id": "d76eea6940a947c69d9177bc72bdb56c",
+      "statement": "Merging an uploaded PRD into an existing Meridian PRD.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "tag": "NOT-YET",
+      "why": "Import is one-way; ongoing sync is a separate capability.",
+      "block_id": "771961919c9f484c9fe7c915d33129f2",
+      "statement": "Keeping the Meridian PRD and the source file in sync, or exporting back to the source format.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "tag": "NEVER",
+      "why": "The operator must always review the agent's mapping before the PRD is accepted.",
+      "block_id": "1b170d88d3fa45089348bc607ec5a0bf",
+      "statement": "Treating an imported PRD as ratified or approved automatically.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "tag": "NEVER",
+      "why": "Meridian has no access to the original and does not store the upload, so the PM's record stays unchanged.",
+      "block_id": "62392c00e73d4cd7b2158426c11a9ca5",
+      "statement": "Modifying or deleting the original source document. Meridian never touches the original and does not save the uploaded file; only the sections imported from it are kept.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "tag": "NOT-YET",
+      "why": "Not needed for the first release; the operator decides what they upload.",
+      "block_id": "b35267d5d6a14b44a8a2689a029d2ee0",
+      "statement": "Confidentiality guarantees for uploaded documents; in the first release the operator is responsible for them.",
+      "authored_by": "agent:meridian"
+     }
+    ],
+    "terminology": [
+     {
+      "term": "Import",
+      "block_id": "8ba0cac63fab410189360108cc790d6e",
+      "definition": "Turning an uploaded, externally written PRD into a draft Meridian PRD via an agent.",
+      "authored_by": "agent:meridian",
+      "not_the_same_as": [
+       "Create new PRD (blank start)",
+       "Export"
+      ]
+     },
+     {
+      "term": "Source PRD",
+      "block_id": "f43a519834394f1c9669026dc21a9d97",
+      "definition": "The uploaded document, in whatever structure the product manager wrote it.",
+      "authored_by": "agent:meridian",
+      "not_the_same_as": [
+       "Meridian PRD",
+       "Draft"
+      ]
+     },
+     {
+      "term": "Meridian PRD skeleton",
+      "block_id": "8f7cc40ddb3b48df9b8314dcb8ccc19f",
+      "definition": "The fixed set of PRD sections and their order that Meridian expects.",
+      "authored_by": "agent:meridian",
+      "not_the_same_as": [
+       "Source PRD structure"
+      ]
+     },
+     {
+      "term": "Draft",
+      "block_id": "619f0de18a544ef1b40be32f51f48354",
+      "definition": "The Meridian PRD produced by an import, awaiting operator review.",
+      "authored_by": "agent:meridian",
+      "not_the_same_as": [
+       "Ratified PRD"
+      ]
+     },
+     {
+      "term": "Gap",
+      "block_id": "e5e06f1720444aceb61b9b22b31a8ae2",
+      "definition": "A required section or item the source does not cover, or covers too ambiguously to map, and for which the agent cannot deduce content. The section stays empty and is flagged for the operator to resolve. A section the agent can fill by deduction holds agent-proposed content and is not a gap.",
+      "authored_by": "agent:meridian",
+      "not_the_same_as": [
+       "Unmapped content (source text that fits no section)",
+       "Agent-proposed content"
+      ]
+     },
+     {
+      "term": "Agent-proposed content",
+      "block_id": "05b71883719d4c0690a04d90003bcf2a",
+      "definition": "Content the source does not state but that the agent adds because it follows by deduction and common sense from the source. It is raised as a review item that states the deduction it rests on and quotes the source passage it relies on. Content that is neither copied from nor derivable from the source is invented, and the import never produces it.",
+      "authored_by": "agent:meridian",
+      "not_the_same_as": [
+       "Invented content (neither traceable nor derivable from the source)",
+       "Gap (something the source leaves out, which the operator must resolve)"
+      ]
+     },
+     {
+      "term": "Review item",
+      "block_id": "85bccab108b545029396e4737d6bcd9d",
+      "definition": "Meridian's existing mechanism for putting agent-written content or a flagged problem in front of the operator. The operator accepts or answers an item to keep or place its content, or rejects it to drop the content.",
+      "authored_by": "agent:meridian",
+      "not_the_same_as": null
+     },
+     {
+      "term": "Unmapped content",
+      "block_id": "75f71c71813c42859f2b5996bb3d9e7d",
+      "definition": "Source text that fits no section of the Meridian PRD skeleton. Each passage is listed as an advisory review item on the nearest section, quoting the passage. The operator accepts or answers the item to place the passage, or rejects it to drop it.",
+      "authored_by": "agent:meridian",
+      "not_the_same_as": [
+       "Gap (a section the source does not cover)"
+      ]
+     }
+    ],
+    "open-questions": [
+     {
+      "class": "ARCH-DETERMINING",
+      "block_id": "41cd15b9e523453a80d1cdc87d3d7b8d",
+      "question": "Is the import a one-shot run, or can the operator iterate with the agent (answer its questions, re-run mapping) before the draft is created?",
+      "authored_by": "agent:meridian"
+     }
+    ],
+    "grouping-sequencing": [
+     {
+      "why": "Section mapping only matters once there is an upload-to-draft flow.",
+      "goal": "GOAL-PRI-002",
+      "block_id": "5728307375a24f44b851b091e427f198",
+      "relation": "requires",
+      "authored_by": "agent:meridian",
+      "related_goals": [
+       "GOAL-PRI-001"
+      ]
+     },
+     {
+      "why": "Mapping without traceability and gap flagging would make the draft untrustworthy, so the two ship together.",
+      "goal": "GOAL-PRI-003",
+      "block_id": "214463766f1b46b9b8ce8d8c573656d2",
+      "relation": "ships-with",
+      "authored_by": "agent:meridian",
+      "related_goals": [
+       "GOAL-PRI-002"
+      ]
+     },
+     {
+      "why": "The time saving can only be measured and achieved once the import produces correctly placed content.",
+      "goal": "GOAL-PRI-004",
+      "block_id": "f0a1cb5a3000437a81ea0e255e4337b0",
+      "relation": "requires",
+      "authored_by": "agent:meridian",
+      "related_goals": [
+       "GOAL-PRI-001",
+       "GOAL-PRI-002"
+      ]
+     }
+    ],
+    "constraints-assumptions": [
+     {
+      "kind": "constraint",
+      "block_id": "36c436bfcb9f453e808c1b5ff5f77f0f",
+      "statement": "The source PRD is not required to follow Meridian's PRD format.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "constraint",
+      "block_id": "6372a9d7b9294b6895e27504ea5da6bd",
+      "statement": "An agent examines the uploaded document and fits it into the Meridian PRD skeleton.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "constraint",
+      "block_id": "33d766f1ec03416a8c676791d521493a",
+      "statement": "The agent keeps the source wording where it fits a field and rewrites it only to fit the field's shape. The source is the operator's own words.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "constraint",
+      "block_id": "25e389e765f640afbc1ad63a8b6ee552",
+      "statement": "The output must conform to the Meridian PRD skeleton: its sections, in order, with the same required and optional rules as a PRD created from scratch. A draft with open gaps conforms, as a PRD drafted from a brief does; Meridian checks the required sections at ratification, not at import.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "constraint",
+      "block_id": "a8fd63959fe446e3bb3e0c0a5372a3b8",
+      "statement": "Meridian keeps no copy of the uploaded file or its text after import. Only the imported sections and the review items that quote source passages are kept.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "assumption",
+      "block_id": "7dd7e36e3d6d4eb8859c5d372b25847a",
+      "statement": "The source is a single PRD per upload, in a text-extractable format (Markdown or PDF). No size limit applies yet.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "assumption",
+      "block_id": "388df11b0f1f4b42becb00ac6978f65f",
+      "statement": "Only the text and simple tables of the source are interpreted. Images and diagrams are not interpreted; the import lists them, with their locations, in one advisory review item.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "assumption",
+      "block_id": "52175ff59fb54da0a2eaf8eb20c3b342",
+      "statement": "Source PRDs are written in English.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "assumption",
+      "block_id": "56cb16abc209420b9f17188376c1c043",
+      "statement": "The operator has the right to upload the document to Meridian.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "kind": "assumption",
+      "block_id": "1645eba4e78c412d9a4e2c1b05ce1b5e",
+      "statement": "Gaps, agent-proposed content and unmapped content are surfaced through the review-item mechanism Meridian already uses for agent-written PRD content, with its existing actions: the operator accepts or answers an item to place its content, and rejects it to drop it. No new action is added.",
+      "authored_by": "agent:meridian"
+     }
+    ]
+   },
+   "document_type": "prd",
+   "document_header": "fc2aab12d7784a0490f50f67d56fd167",
+   "section_headers": {
+    "nfrs": "823d59670b594f10be0f8df7d44e6159",
+    "goals": "3221048bd76e48c7a1b3f1f0fab30b1e",
+    "personas": "0830fe3e175246c2b87c010668ce76ba",
+    "non-goals": "7b340eaa26c646f4b164ed34d44f5034",
+    "terminology": "839a414038694898a8aa2476fa7230eb",
+    "current-state": "7692e4c1efc94ccdbc6c8554a774ebbe",
+    "open-questions": "d0d1bb2cbbb64c3990bbcb0c6d176c03",
+    "business-problem": "a21c012419b04beeb5321612d0bc0272",
+    "grouping-sequencing": "45e63bcfebfc4a25b37b77a6dc7d89eb",
+    "product-description": "29fcffcca0cf416399b137c6d5f400dd",
+    "constraints-assumptions": "6c2487f50a804f93a7914576e3ccd62c"
+   }
+  }
+ },
+ "frd": {
+  "id": "a7ec1152-6f1d-4079-8b10-792cb005f5ae",
+  "doc_type": "frd",
+  "title": "Import PRD",
+  "prefix": "PRI",
+  "brief_problem": null,
+  "brief_proposal": null,
+  "seq": 37,
+  "content": {
+   "prefix": "PRI",
+   "narrative": {
+    "user-stories": [
+     {
+      "text": "As an operator with an existing PRD, I want to upload it and get a draft Meridian PRD, so that I do not type my work again.",
+      "block_id": "1b0f7ae90287432f96773f81a3d5ed25",
+      "markdown": "As an operator with an existing PRD, I want to upload it and get a draft Meridian PRD, so that I do not type my work again.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "text": "As an operator, I want the agent to place each part of my source PRD in the correct Meridian section, so that my intent stays the same and I do not move content by hand.",
+      "block_id": "a17e13efdf4e46229a13b768f8cb5546",
+      "markdown": "As an operator, I want the agent to place each part of my source PRD in the correct Meridian section, so that my intent stays the same and I do not move content by hand.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "text": "As an operator, I want each gap, each agent-proposed item and each unplaced passage shown as a review item with its source quote, so that I can trust the draft and see what the agent did not know.",
+      "block_id": "eec196aa2b4242a7a3516f3183697a6f",
+      "markdown": "As an operator, I want each gap, each agent-proposed item and each unplaced passage shown as a review item with its source quote, so that I can trust the draft and see what the agent did not know.",
+      "authored_by": "agent:meridian"
+     }
+    ]
+   },
+   "structured": {
+    "features": [
+     {
+      "id": "FEAT-PRI-01",
+      "name": "Upload a source PRD and get a draft",
+      "goals": [
+       "GOAL-PRI-001",
+       "GOAL-PRI-004"
+      ],
+      "summary": "The operator chooses Import as an alternative to a new, empty PRD. The operator uploads one Markdown or PDF file and waits for the agent. Meridian then creates a draft Meridian PRD. The import is one run: upload, wait, review. The operator does not iterate with the agent before the draft exists. After the draft exists, the normal revise and review flow applies. If the import fails, Meridian tells the operator the reason and keeps no partial PRD. Meridian keeps no copy of the uploaded file.",
+      "block_id": "2d2461516c964de9a75545dd722a0171",
+      "authored_by": "agent:meridian",
+      "derived_from": [
+       "d5af54a86c324385ba2c92ed82f0d8c2",
+       "69a6d13a13af4c2184a18202fd7871cc",
+       "a06404152f6a40a1921b03522b1e686f",
+       "7dd7e36e3d6d4eb8859c5d372b25847a",
+       "a8fd63959fe446e3bb3e0c0a5372a3b8",
+       "83952dd9060f4ced879044aaecd71d93",
+       "32425fe0ce304d299f6bc5ac05ccd92e",
+       "41cd15b9e523453a80d1cdc87d3d7b8d"
+      ]
+     },
+     {
+      "id": "FEAT-PRI-02",
+      "name": "Map source content into the Meridian PRD skeleton",
+      "goals": [
+       "GOAL-PRI-002",
+       "GOAL-PRI-004"
+      ],
+      "summary": "The agent reads the text and simple tables of the source PRD. It fills the brief (the problem and the proposal) from the problem and solution statements. It places the other content in the correct sections of the Meridian PRD skeleton, in order. It keeps the source wording where the wording fits a field.",
+      "block_id": "ba17501b72e4469f889ebcef5ac46918",
+      "authored_by": "agent:meridian",
+      "derived_from": [
+       "94dac9ede67b4360b50a5af9e9dd23d2",
+       "36c436bfcb9f453e808c1b5ff5f77f0f",
+       "6372a9d7b9294b6895e27504ea5da6bd",
+       "33d766f1ec03416a8c676791d521493a",
+       "25e389e765f640afbc1ad63a8b6ee552",
+       "388df11b0f1f4b42becb00ac6978f65f"
+      ]
+     },
+     {
+      "id": "FEAT-PRI-03",
+      "name": "Trustworthy draft: gaps, agent-proposed content and unmapped content as review items",
+      "goals": [
+       "GOAL-PRI-003"
+      ],
+      "summary": "The import raises a review item for each gap, each agent-proposed item and each source passage placed nowhere. Each review item quotes the source passage it rests on. An agent-proposed item also states its deduction. One advisory review item lists the images and diagrams that the import did not read. The agent never invents content. The operator accepts, answers or rejects each gap item and each agent-proposed item before ratification. An unmapped-content item is advisory and does not block ratification.",
+      "block_id": "72fcc3242057458ca7532eb73579ef66",
+      "authored_by": "agent:meridian",
+      "derived_from": [
+       "b274437577364891811be79749b8f956",
+       "b834017cc9c943fcbed77b33d3f972a3",
+       "1645eba4e78c412d9a4e2c1b05ce1b5e",
+       "e5e06f1720444aceb61b9b22b31a8ae2",
+       "05b71883719d4c0690a04d90003bcf2a",
+       "75f71c71813c42859f2b5996bb3d9e7d",
+       "388df11b0f1f4b42becb00ac6978f65f"
+      ]
+     }
+    ],
+    "dependencies": [
+     {
+      "mention": "#review-item-mechanism",
+      "block_id": "a16e77d8f4864eb6a7079312cd5ea353",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "mention": "#ratification-check",
+      "block_id": "26715d1d3d374c5db6f0b3d2a7f5ab27",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "mention": "#prd-skeleton",
+      "block_id": "98cfc4db6e624f9b9fc430ffba4adecb",
+      "authored_by": "agent:meridian"
+     }
+    ],
+    "feature-nfrs": [
+     {
+      "id": "NFR-PRI-000.1",
+      "target": "Median time from upload to a draft that the operator considers ready to review is at most 50% of the median time to re-enter the same PRD by hand (GOAL-PRI-004). Measure it by hand, outside Meridian, for the first 5 imports. The operator records the time from upload to a draft that is ready to review. The operator estimates the time to re-enter the same PRD by hand. The owner records both times. Meridian does not measure it.",
+      "feature": "FEAT-PRI-01",
+      "block_id": "b17847a63ad34d8c96dbd527611ef0e9",
+      "tightens": null,
+      "statement": "An operator gets a draft that is ready to review faster than the operator re-enters the same PRD by hand.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "NFR-PRI-000.2",
+      "target": "On a reference set of at least 20 real-world PRDs in varied formats, at least 85% of source statements are in the correct section (GOAL-PRI-002). The owner provides the set from PRDs the team already has. The owner is the reviewer and judges each placement. One source statement is one sentence or one table row. A statement that fits two sections counts as correct in either one.",
+      "feature": "FEAT-PRI-02",
+      "block_id": "65b48b17f517430e96bebf190e75bb0d",
+      "tightens": null,
+      "statement": "The agent places source statements in the correct section of the Meridian PRD skeleton.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "NFR-PRI-000.3",
+      "target": "0 source statements, images, diagrams and tables are absent from both the draft and the review items. The owner audits the reference set of at least 20 real-world PRDs against the original source files (GOAL-PRI-003). One source statement is one sentence or one table row.",
+      "feature": "FEAT-PRI-03",
+      "block_id": "28ae740cc9aa4238b9a931ba8842aafe",
+      "tightens": null,
+      "statement": "The import loses no source content without a trace.",
+      "authored_by": "agent:meridian"
+     }
+    ],
+    "out-of-scope": [
+     {
+      "feature": null,
+      "block_id": "db41f1dc8bf34ed0a710d3bb8808590a",
+      "statement": "Merging an uploaded PRD into an existing Meridian PRD. The PRD Non-Goals list this as NOT-YET. The first version creates a new draft only.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "feature": null,
+      "block_id": "79aac768d34e451f977a4be14ac7ac63",
+      "statement": "Keeping the Meridian PRD and the source file in sync, or exporting back to the source format. The PRD Non-Goals list this as NOT-YET. Import is one-way.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "feature": null,
+      "block_id": "d1f3dabd81514a4b9ba965eb002e37d3",
+      "statement": "Confidentiality guarantees for the uploaded source. The PRD Non-Goals list this as NOT-YET. In the first release, the operator is responsible for them.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "feature": null,
+      "block_id": "e7b54e1a10414330b6e36d8a5d8eb4cd",
+      "statement": "Importing documents that are not PRDs, for example feature specs, technical designs and meeting notes. The PRD Non-Goals list this as NOT-YET. REQ-PRI-019 covers only a non-PRD file that an operator uploads by mistake.",
+      "authored_by": "agent:meridian"
+     }
+    ],
+    "open-questions": [],
+    "parent-prd-link": [
+     {
+      "prd": "87172f40-f43e-4231-965e-70285742aa38",
+      "block_id": "73c52dd40e244c54a31ef07f16b523d5",
+      "authored_by": "engine:meridian"
+     }
+    ],
+    "acceptance-criteria": [
+     {
+      "id": "AC-PRI-001.1",
+      "block_id": "5e76cf5c62194914b51637f62cf8b668",
+      "criterion": {
+       "then": "Meridian shows Import as an alternative to a new, empty PRD",
+       "when": "Meridian shows the ways to start",
+       "given": "the operator starts a PRD in Meridian",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-001"
+     },
+     {
+      "id": "AC-PRI-002.1",
+      "block_id": "abaf49f35d5c426494bda95af91fd2e5",
+      "criterion": {
+       "then": "Meridian starts the import",
+       "when": "the operator uploads the file",
+       "given": "the operator chose Import and has one source PRD in Markdown format",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-002"
+     },
+     {
+      "id": "AC-PRI-002.2",
+      "block_id": "f49bd0c15d2b4a1eaabeedbc907cdfa7",
+      "criterion": {
+       "then": "Meridian starts the import",
+       "when": "the operator uploads the file",
+       "given": "the operator chose Import and has one source PRD in PDF format",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-002"
+     },
+     {
+      "id": "AC-PRI-018.1",
+      "block_id": "45f0f2b1fee8443c963992ddc71a45e2",
+      "criterion": {
+       "then": "Meridian refuses the file before the import starts, tells the operator that the format is not supported, and creates no PRD",
+       "when": "the operator uploads the file",
+       "given": "the operator chose Import and has a file that is not in Markdown or PDF format",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-018"
+     },
+     {
+      "id": "AC-PRI-018.2",
+      "block_id": "65676620f6b844e78e0d79d76d12995e",
+      "criterion": {
+       "then": "Meridian refuses the upload before the import starts, tells the operator that one file is allowed for each import, and creates no PRD",
+       "when": "the operator uploads the files",
+       "given": "the operator chose Import and has more than one file",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-018"
+     },
+     {
+      "id": "AC-PRI-003.1",
+      "block_id": "1ef1a2a910704ad891f2bf7c1bb87c66",
+      "criterion": {
+       "then": "Meridian creates one draft Meridian PRD and shows it to the operator for review",
+       "when": "the import succeeds",
+       "given": "the operator uploaded a supported source PRD",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-003"
+     },
+     {
+      "id": "AC-PRI-019.1",
+      "block_id": "22d691bd6fcb47ed96f4ebb20d70c4c0",
+      "criterion": {
+       "then": "Meridian creates the draft, and each gap in the draft has a review item",
+       "when": "the import succeeds",
+       "given": "the operator uploaded a Markdown or PDF file that is not a PRD",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-019"
+     },
+     {
+      "id": "AC-PRI-003.2",
+      "block_id": "15877d75d6e7464389461b90a4805585",
+      "criterion": {
+       "shape": "invariant",
+       "always": "Meridian does not ratify or approve a PRD that an import creates; the operator reviews the draft before ratification."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-003"
+     },
+     {
+      "id": "AC-PRI-003.3",
+      "block_id": "a421f9b07a2e4565b26e12ee8eb60f70",
+      "criterion": {
+       "shape": "threshold",
+       "value": "90%",
+       "metric": "share of import attempts that produce a draft",
+       "operator": ">=",
+       "conditions": "Attempts on supported documents (GOAL-PRI-001)."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-003"
+     },
+     {
+      "id": "AC-PRI-003.4",
+      "block_id": "c338ffa27f6a4f7589f70e70def9ebc6",
+      "criterion": {
+       "shape": "threshold",
+       "value": "2 minutes for every 30 pages of the source",
+       "metric": "p90 time from upload to draft",
+       "operator": "<=",
+       "conditions": "A part of 30 pages counts as a full 30. Size is extracted text, one page being 500 words, for Markdown and PDF (NFR-PRI-001)."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-003"
+     },
+     {
+      "id": "AC-PRI-004.1",
+      "block_id": "bfe95a92b8e345a4b2422eff3ce0f7ae",
+      "criterion": {
+       "then": "Meridian shows the reason to the operator and no PRD from this import exists",
+       "when": "the import fails for any reason",
+       "given": "an import is running",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-004"
+     },
+     {
+      "id": "AC-PRI-004.3",
+      "block_id": "3c74f50a9e904c408cd97768bc16380b",
+      "criterion": {
+       "then": "the import fails, Meridian tells the operator that the file has no extractable text, and no PRD from this import exists",
+       "when": "the import runs",
+       "given": "the operator uploaded a Markdown or PDF file that has no extractable text",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-004"
+     },
+     {
+      "id": "AC-PRI-004.2",
+      "block_id": "86539b1931214ae3a6586eb98b7b02d2",
+      "criterion": {
+       "shape": "threshold",
+       "value": "100%",
+       "metric": "share of failed imports that report a reason to the operator and leave no partial PRD",
+       "operator": "=",
+       "conditions": "All failed imports (NFR-PRI-004)."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-004"
+     },
+     {
+      "id": "AC-PRI-005.1",
+      "block_id": "0c716a6d47734b59b702d34461d82e0f",
+      "criterion": {
+       "then": "Meridian holds no copy of the uploaded file or its text, and holds only the imported sections and the review items that quote source passages",
+       "when": "the operator or an auditor inspects what Meridian stores",
+       "given": "an import has ended, with success or with failure",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-005"
+     },
+     {
+      "id": "AC-PRI-005.2",
+      "block_id": "83759a7f52154ab3b6af1025c10b290e",
+      "criterion": {
+       "shape": "invariant",
+       "always": "Meridian does not modify or delete the original source document, and does not store the uploaded file after the import ends."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-005"
+     },
+     {
+      "id": "AC-PRI-006.1",
+      "block_id": "9e30248d46e249b8a67eaef54b281a40",
+      "criterion": {
+       "then": "the draft holds content from the running text and content from the cells of the simple table",
+       "when": "the import succeeds",
+       "given": "the operator uploaded a source PRD in Markdown format that has running text and a simple table",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-006"
+     },
+     {
+      "id": "AC-PRI-006.2",
+      "block_id": "b9f7d4350ac24044a1541add164facf4",
+      "criterion": {
+       "then": "the draft holds content from the running text and content from the cells of the simple table",
+       "when": "the import succeeds",
+       "given": "the operator uploaded a source PRD in PDF format that has running text and a simple table",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-006"
+     },
+     {
+      "id": "AC-PRI-007.1",
+      "block_id": "0c3288e8b4a94112acd37012324ed2f0",
+      "criterion": {
+       "then": "the problem field of the brief holds the problem statement and the proposal field of the brief holds the solution statement",
+       "when": "the import succeeds",
+       "given": "the source PRD has a problem statement and a solution statement",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-007"
+     },
+     {
+      "id": "AC-PRI-007.2",
+      "block_id": "e6a4dae787724a3bbba588a326394c8e",
+      "criterion": {
+       "then": "the agent still fills the brief from those two statements",
+       "when": "the import succeeds",
+       "given": "the source PRD gives its problem statement and its solution statement under headings that differ from the Meridian headings",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-007"
+     },
+     {
+      "id": "AC-PRI-008.1",
+      "block_id": "3b2aed54234545b58b8819db9936ddf2",
+      "criterion": {
+       "then": "the agent places each source statement in the section that matches its meaning and not the section that matches its source heading",
+       "when": "the import succeeds",
+       "given": "the headings and the order of the source PRD differ from the Meridian PRD skeleton",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-008"
+     },
+     {
+      "id": "AC-PRI-008.2",
+      "block_id": "7dc25df91a3a44379834f802846c9cc2",
+      "criterion": {
+       "shape": "threshold",
+       "value": "85%",
+       "metric": "share of source statements that the agent places in the correct section",
+       "operator": ">=",
+       "conditions": "Reference set of at least 20 real-world PRDs in varied formats. The owner provides the set from PRDs the team already has. The owner is the reviewer and judges each placement. One source statement is one sentence or one table row. A statement that fits two sections counts as correct in either one (NFR-PRI-000.2, GOAL-PRI-002)."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-008"
+     },
+     {
+      "id": "AC-PRI-009.1",
+      "block_id": "06cc2ac186534987a2a8fdb8735ad7ce",
+      "criterion": {
+       "then": "the sections of the draft are in the skeleton order",
+       "when": "the import succeeds",
+       "given": "the sections of the source PRD are in an order that differs from the skeleton order",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-009"
+     },
+     {
+      "id": "AC-PRI-009.2",
+      "block_id": "6dfafea5a8ac4dc6be574bf5a20ebd0b",
+      "criterion": {
+       "then": "Meridian still creates the draft and checks that required section at ratification, not at import",
+       "when": "the import succeeds",
+       "given": "the source PRD does not cover a required section of the skeleton",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-009"
+     },
+     {
+      "id": "AC-PRI-010.1",
+      "block_id": "c1f832f527d341be9a8b30ae410abcba",
+      "criterion": {
+       "then": "the field holds the same words as the source statement",
+       "when": "the import succeeds",
+       "given": "a source statement fits the shape of the field where the agent places it",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-010"
+     },
+     {
+      "id": "AC-PRI-010.2",
+      "block_id": "80cd2b22e62f471399934574398e4c62",
+      "criterion": {
+       "then": "the agent rewrites only the parts that the shape needs, and the meaning stays the same as in the source (NFR-PRI-002)",
+       "when": "the import succeeds",
+       "given": "a source statement does not fit the shape of the field where the agent places it",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-010"
+     },
+     {
+      "id": "AC-PRI-011.1",
+      "block_id": "90420c9c127b4a73a5fbbdaa61d7de42",
+      "criterion": {
+       "then": "the section in the draft is empty and one gap review item is on that section",
+       "when": "the import succeeds",
+       "given": "the source does not cover a required section and the agent cannot deduce content for it",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-011"
+     },
+     {
+      "id": "AC-PRI-011.2",
+      "block_id": "5a6893765de1424684452108a877b2af",
+      "criterion": {
+       "then": "the gap review item quotes the ambiguous source passage",
+       "when": "the import succeeds",
+       "given": "the source covers a required section too ambiguously to map and the agent cannot deduce content for it",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-011"
+     },
+     {
+      "id": "AC-PRI-011.3",
+      "block_id": "25dbccbd8a2c44ff8fe1a64ca446047a",
+      "criterion": {
+       "shape": "threshold",
+       "value": "100%",
+       "metric": "share of gaps that have a review item",
+       "operator": "=",
+       "conditions": "Reference set of at least 20 real-world PRDs in varied formats. The owner provides the set and audits it against the original source files (GOAL-PRI-003)."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-011"
+     },
+     {
+      "id": "AC-PRI-012.1",
+      "block_id": "69b994548880446e877b52deaedf282b",
+      "criterion": {
+       "then": "the content is marked as agent-proposed, and one review item states the deduction and quotes that source passage",
+       "when": "the import succeeds",
+       "given": "the agent adds content that follows by deduction from a source passage",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-012"
+     },
+     {
+      "id": "AC-PRI-012.2",
+      "block_id": "d50df4f7dc734f1684d3987fcad8e6cf",
+      "criterion": {
+       "shape": "threshold",
+       "value": "100%",
+       "metric": "share of agent-proposed items that have a review item with the deduction and the quoted source passage",
+       "operator": "=",
+       "conditions": "Reference set of at least 20 real-world PRDs in varied formats. The owner provides the set and audits it against the original source files (NFR-PRI-002)."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-012"
+     },
+     {
+      "id": "AC-PRI-013.1",
+      "block_id": "0e84cf3b57114b67a5ba1bb792af0ce3",
+      "criterion": {
+       "then": "one advisory review item is on the nearest section and quotes the passage",
+       "when": "the import succeeds",
+       "given": "the source has a passage that fits no section of the Meridian PRD skeleton",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-013"
+     },
+     {
+      "id": "AC-PRI-013.2",
+      "block_id": "9c479d24f93c468c9f83b0eb4c705f3f",
+      "criterion": {
+       "shape": "invariant",
+       "always": "The import does not drop a source passage without a review item that quotes it."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-013"
+     },
+     {
+      "id": "AC-PRI-013.3",
+      "block_id": "e3b0454b63734fcd8d43776c370f4acf",
+      "criterion": {
+       "then": "the advisory review item is on the Meridian section that holds the content of that source section",
+       "when": "the import succeeds",
+       "given": "the source has a passage that fits no section, and the passage sits in a source section whose content the agent placed in a Meridian section",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-013"
+     },
+     {
+      "id": "AC-PRI-013.4",
+      "block_id": "6369aefb83c94464a96ef43f1b68c5f8",
+      "criterion": {
+       "then": "the advisory review item is on the first section of the draft",
+       "when": "the import succeeds",
+       "given": "the source has a passage that fits no section, and the passage comes before the first heading of the source",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-013"
+     },
+     {
+      "id": "AC-PRI-013.5",
+      "block_id": "5ff5b2dc43ca4caba84da1e5bf84ad92",
+      "criterion": {
+       "then": "the advisory review item is on the Meridian section that holds the content of the source section just before it",
+       "when": "the import succeeds",
+       "given": "the source has a passage that fits no section, and the content of the source section of the passage went to no section",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-013"
+     },
+     {
+      "id": "AC-PRI-014.1",
+      "block_id": "837a70b3033f4e0c86c5f00b9957f5f0",
+      "criterion": {
+       "then": "exactly one advisory review item lists the two images and the diagram, each with its location",
+       "when": "the import succeeds",
+       "given": "the source has two images and one diagram",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-014"
+     },
+     {
+      "id": "AC-PRI-014.2",
+      "block_id": "9b0a1fdf96eb4da2a93a0878121bc16a",
+      "criterion": {
+       "then": "the same advisory review item lists the table with its location, and the draft holds no content from the cells of that table",
+       "when": "the import succeeds",
+       "given": "the source has a table with merged cells, or a nested table, or a table with no header row",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-014"
+     },
+     {
+      "id": "AC-PRI-014.5",
+      "block_id": "730d1b38bb7d45239d33d703102a6e8d",
+      "criterion": {
+       "then": "the same advisory review item lists the table with its location, and the draft holds no content from the cells of that table",
+       "when": "the import succeeds",
+       "given": "the source is a PDF that has a table whose grid cannot be read as text",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-014"
+     },
+     {
+      "id": "AC-PRI-014.3",
+      "block_id": "38324d0418df41179fb7a664a83a671e",
+      "criterion": {
+       "then": "the location of each of these items is the page number for a PDF, and the nearest heading before the item for Markdown, or the start of the document when no heading comes before it",
+       "when": "the import succeeds",
+       "given": "the source is a PDF, or a Markdown file, that has an image, a diagram or a table that the import did not read",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-014"
+     },
+     {
+      "id": "AC-PRI-014.4",
+      "block_id": "a0b05a6997944a17af9d8343f0d2776a",
+      "criterion": {
+       "then": "Meridian raises no advisory review item for unread content",
+       "when": "the import succeeds",
+       "given": "the source has no image, diagram or table that the import did not read",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-014"
+     },
+     {
+      "id": "AC-PRI-015.1",
+      "block_id": "31fb7d6d3e51407fb9443b4d9a2b6263",
+      "criterion": {
+       "shape": "threshold",
+       "value": "0",
+       "metric": "number of invented items in the draft",
+       "operator": "=",
+       "conditions": "Reference set of at least 20 real-world PRDs in varied formats. The owner provides the set and audits it against the original source files (GOAL-PRI-003, NFR-PRI-002)."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-015"
+     },
+     {
+      "id": "AC-PRI-015.2",
+      "block_id": "22769b857eba4f7ea7f2aef817a32c05",
+      "criterion": {
+       "shape": "invariant",
+       "always": "Each item of the draft is copied from the source, or is derived from the source and marked as agent-proposed."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-015"
+     },
+     {
+      "id": "AC-PRI-016.1",
+      "block_id": "104a7ca1234d4b88b9bcfc64adc9f58e",
+      "criterion": {
+       "then": "the section holds agent-proposed content with its review item, and no gap review item is on the section",
+       "when": "the import succeeds",
+       "given": "the source does not cover a required section and the agent can deduce its content",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-016"
+     },
+     {
+      "id": "AC-PRI-016.2",
+      "block_id": "e3f89cd687e14dcea4203ae2a81d918a",
+      "criterion": {
+       "then": "the section is empty and one gap review item is on the section",
+       "when": "the import succeeds",
+       "given": "the source does not cover a required section and the agent cannot deduce its content",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-016"
+     },
+     {
+      "id": "AC-PRI-016.3",
+      "block_id": "757ea11771534e5e96a09390e4554013",
+      "criterion": {
+       "shape": "threshold",
+       "value": "100%",
+       "metric": "share of uncovered required sections that are either filled with agent-proposed content or left empty with a gap, and never both",
+       "operator": "=",
+       "conditions": "Reference set of at least 20 real-world PRDs in varied formats. The owner provides the set and audits it (GOAL-PRI-003)."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-016"
+     },
+     {
+      "id": "AC-PRI-017.1",
+      "block_id": "4906acd08e804178b0d41af9c8967718",
+      "criterion": {
+       "then": "Meridian refuses and names the open gap review item",
+       "when": "the operator tries to ratify the draft",
+       "given": "the draft has an open gap review item",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-017"
+     },
+     {
+      "id": "AC-PRI-017.2",
+      "block_id": "4beea6a1872748a58f1d1583c01a629d",
+      "criterion": {
+       "then": "no gap review item and no agent-proposed review item stops the ratification",
+       "when": "the operator tries to ratify the draft",
+       "given": "the operator accepted, answered or rejected each gap review item and each agent-proposed review item of the draft",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-017"
+     },
+     {
+      "id": "AC-PRI-017.3",
+      "block_id": "b5fb6ffde54b43269e274666f64f3648",
+      "criterion": {
+       "shape": "invariant",
+       "always": "The import adds no new review-item action. The operator uses only accept, answer and reject."
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-017"
+     },
+     {
+      "id": "AC-PRI-017.4",
+      "block_id": "f2e31079cc5e49c5967169ffaf2d712e",
+      "criterion": {
+       "then": "Meridian refuses and names the open agent-proposed review item",
+       "when": "the operator tries to ratify the draft",
+       "given": "the draft has an open agent-proposed review item",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-017"
+     },
+     {
+      "id": "AC-PRI-017.5",
+      "block_id": "449ad2d42079443fae62e47f3380ef6e",
+      "criterion": {
+       "then": "the unmapped-content review item does not stop the ratification",
+       "when": "the operator tries to ratify the draft",
+       "given": "the draft has an open unmapped-content review item and no open gap review item and no open agent-proposed review item",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-017"
+     },
+     {
+      "id": "AC-PRI-017.6",
+      "block_id": "88114a7a460d48a299f499a7a795898c",
+      "criterion": {
+       "then": "the existing ratification check refuses because the required section is empty, and the operator must fill the section or answer the gap before ratification",
+       "when": "the operator tries to ratify the draft",
+       "given": "the operator rejected a gap review item, which closed the item, and the required section of that gap stays empty",
+       "shape": "behavioural"
+      },
+      "authored_by": "agent:meridian",
+      "requirement": "REQ-PRI-017"
+     }
+    ],
+    "functional-requirements": [
+     {
+      "id": "REQ-PRI-001",
+      "feature": "FEAT-PRI-01",
+      "block_id": "63516135d6e14ae194e2e19719f20b21",
+      "statement": "Meridian offers Import as an alternative to a new, empty PRD when the operator starts a PRD.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-002",
+      "feature": "FEAT-PRI-01",
+      "block_id": "543c38b662904745b64ce14dd26264ba",
+      "statement": "The operator uploads one source PRD in Markdown or PDF format for each import.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-018",
+      "feature": "FEAT-PRI-01",
+      "block_id": "a293947bb1b6448891a5b868f77747d7",
+      "statement": "Meridian refuses a file that is not Markdown or PDF, and refuses more than one file. Meridian does this at upload, before the import starts, and tells the operator why.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-003",
+      "feature": "FEAT-PRI-01",
+      "block_id": "8f4c21246c00410182742cdf54e479ae",
+      "statement": "When the import succeeds, Meridian creates one draft Meridian PRD from the source PRD and shows it to the operator for review.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-019",
+      "feature": "FEAT-PRI-01",
+      "block_id": "81218697efd94a00abcb54b4c46f936c",
+      "statement": "Meridian does not check whether a file is a PRD. The PRD Non-Goal stays NOT-YET: importing documents that are not PRDs. This requirement covers only an operator who uploads a Markdown or PDF file that is not a PRD by mistake. The import treats the file as a PRD source and makes the draft. The gaps of the draft become review items. The operator rejects the draft if it is not useful. This requirement does not add support for other document types.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-004",
+      "feature": "FEAT-PRI-01",
+      "block_id": "00727e82a6cb4b4fa08f57f4c949eb02",
+      "statement": "When an import fails, Meridian tells the operator the reason and keeps no partial PRD.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-005",
+      "feature": "FEAT-PRI-01",
+      "block_id": "fc5a6172e3e142ae8c0d0e1efeec2417",
+      "statement": "After an import ends, Meridian keeps no copy of the uploaded file or its text. Meridian keeps only the imported sections and the review items that quote source passages.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-006",
+      "feature": "FEAT-PRI-02",
+      "block_id": "97663292c75345ea8028300a0bd4b3e1",
+      "statement": "The agent reads the text and the simple tables of the source PRD.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-007",
+      "feature": "FEAT-PRI-02",
+      "block_id": "9ee61d994e6e4364a3cd9e22c94373b7",
+      "statement": "The agent fills the brief of the draft, the problem and the proposal, from the problem statement and the solution statement of the source PRD.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-008",
+      "feature": "FEAT-PRI-02",
+      "block_id": "1345b6f2ffe44e77962baaca8ee6428f",
+      "statement": "The agent places the other content of the source PRD in the correct sections of the Meridian PRD skeleton, whatever the structure of the source.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-009",
+      "feature": "FEAT-PRI-02",
+      "block_id": "368cdb64f24f449a9214858859a764ac",
+      "statement": "The draft conforms to the Meridian PRD skeleton: it has the sections of the skeleton in skeleton order, with the same required and optional rules as a PRD created from scratch.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-010",
+      "feature": "FEAT-PRI-02",
+      "block_id": "8c33baec4b4848068377eea12b338754",
+      "statement": "The agent keeps the source wording where the wording fits a field. The agent rewrites the wording only to fit the shape of the field.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-011",
+      "feature": "FEAT-PRI-03",
+      "block_id": "6b71a0035aa54e749497e911d42df43f",
+      "statement": "When the source does not cover a required section, or covers it too ambiguously to map, and the agent cannot deduce content, Meridian leaves the section empty and raises one review item for the gap. The item quotes the source passage it rests on, where the source has one.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-012",
+      "feature": "FEAT-PRI-03",
+      "block_id": "5e1e2640f7ed4aa98143537d08756211",
+      "statement": "When the agent adds content that the source does not state, and the content follows by deduction and common sense from the source, Meridian marks the content as agent-proposed. Meridian raises one review item that states the deduction and quotes the source passage it relies on.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-013",
+      "feature": "FEAT-PRI-03",
+      "block_id": "f8d10d7967cb4bab936b5d23dcdecbf2",
+      "statement": "For each source passage that the agent places in no section, Meridian raises one advisory review item on the nearest section of the draft. The item quotes the passage. The nearest section is the Meridian section that holds the content of the source section that the passage sits in. A passage before the first heading goes on the first section of the draft. If the content of the source section went to no section, use the section that holds the content of the source section just before it.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-014",
+      "feature": "FEAT-PRI-03",
+      "block_id": "62fdea3c9daa465bb341d8777292549e",
+      "statement": "Meridian raises one advisory review item that lists, with their locations, each image, diagram and table that the import did not read. A table that is not a simple table is one of these. A simple table is a grid with one header row and no merged or nested cells, in Markdown or in a PDF where the grid can be read as text.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-015",
+      "feature": "FEAT-PRI-03",
+      "block_id": "31a4b3f13d2f44b2947ed917214bb866",
+      "statement": "The agent never produces content that is neither copied from the source nor derivable from the source.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-016",
+      "feature": "FEAT-PRI-03",
+      "block_id": "e8765da68e00403f87afe25597a9f4c3",
+      "statement": "For each required section that the source does not cover, Meridian does one of two things. It fills the section with agent-proposed content when the agent can deduce it. Or it leaves the section empty and flags a gap. It never does both.",
+      "authored_by": "agent:meridian"
+     },
+     {
+      "id": "REQ-PRI-017",
+      "feature": "FEAT-PRI-03",
+      "block_id": "d93b727104574a5e96e290d915d02c54",
+      "statement": "A gap review item is rated major. An agent-proposed review item is rated major. Meridian refuses to ratify the draft while one of these items is open. The operator accepts, answers or rejects each item with the existing review-item actions. An unmapped-content review item stays advisory and does not block ratification.",
+      "authored_by": "agent:meridian"
+     }
+    ]
+   },
+   "document_type": "frd",
+   "document_header": "302e2a98a7be4b119c2a3954cf45f8ec",
+   "section_headers": {
+    "features": "e6cca193f2124860a9d17ed29c75a125",
+    "dependencies": "585f11fdbc4642d5881387b36fed86dd",
+    "feature-nfrs": "0faa71b011ca4e278e53b7f7292e068a",
+    "out-of-scope": "4166421a24ac4d7d9119561f9c295861",
+    "user-stories": "8a7359c0c4e948d6ae4ff688db77fb25",
+    "open-questions": "60c39a88d0ee4b35a40cd61628bb6ff2",
+    "parent-prd-link": "9b53da7cdf0c473f8d10dfcecafdf9ce",
+    "acceptance-criteria": "69847c9a6dca4f12bb491efc915548c1",
+    "functional-requirements": "e5239ee4f04d49abaf8777d7c171d93a"
+   }
+  }
+ }
+}

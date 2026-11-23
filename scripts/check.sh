@@ -51,8 +51,8 @@ ensure_test_db() {
 run_python() {
   ensure_test_db
   echo "== meridian-core =="
-  uv run ruff format --check packages/meridian-core/src packages/meridian-core/tests
-  uv run ruff check packages/meridian-core/src packages/meridian-core/tests
+  uv run ruff format --check packages/meridian-core/src packages/meridian-core/tests packages/meridian-core/evals
+  uv run ruff check packages/meridian-core/src packages/meridian-core/tests packages/meridian-core/evals
   # `mypy src` is the strict-mode contract; tests are not otherwise type-checked.
   uv run mypy --config-file packages/meridian-core/pyproject.toml packages/meridian-core/src
   # ARCHITECTURE §3's import-linter contracts are declared in this package's
