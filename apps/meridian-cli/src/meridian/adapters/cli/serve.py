@@ -84,7 +84,9 @@ async def prepare(
     )
     stack.push_async_callback(engine.aclose)
     sweep = DecisionSweep(binnacle)
-    runner = DraftRunner(service, declaration, engine, config.sources, sweep=sweep)
+    runner = DraftRunner(
+        service, declaration, engine, config.sources, sweep=sweep, web_lookups=config.web_lookups
+    )
     # LIFO: runs finish first, then the engine closes, then the store.
 
     async def wait_for_runs() -> None:

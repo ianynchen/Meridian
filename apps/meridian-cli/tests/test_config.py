@@ -206,3 +206,11 @@ def test_missing_and_empty_key_file(tmp_path: Path) -> None:
     (tmp_path / "e").write_text("\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="l.*empty"):
         load(tmp_path, lc(tmp_path / "e"))
+
+
+def test_web_lookups_is_off_unless_true(tmp_path: Path) -> None:
+    one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+    assert load(tmp_path, one).web_lookups is False
+    assert load(tmp_path, "[agents]\nweb_lookups = true\n" + one).web_lookups is True
+    with pytest.raises(ConfigError, match=r"web_lookups: true or false"):
+        load(tmp_path, '[agents]\nweb_lookups = "yes"\n' + one)

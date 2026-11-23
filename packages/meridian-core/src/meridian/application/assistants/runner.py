@@ -16,11 +16,30 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from binnacle_core import Actor, Decision
 
-from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
+from meridian.application.assistants.engine import (
+    AgentEngine,
+    AgentSession,
+    EngineTool,
+    WebScope,
+)
+from meridian.application.assistants.lookups import (
+    LOOKUP_SCHEMA,
+    check_lookup,
+    fact_line,
+    lookup_item,
+    lookup_note,
+    lookup_prompt,
+    lookup_repair_prompt,
+    lookup_retry_prompt,
+    lookup_system,
+    unchecked_facts,
+)
 from meridian.application.assistants.prompts import (
     DECISIONS_SYSTEM,
     EXTRACT_SYSTEM,
@@ -74,11 +93,13 @@ from meridian.application.docmodel import (
     settle_section,
 )
 from meridian.application.identity import agent
+from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
     DocumentRow,
     RatificationRow,
     RevisionRow,
     RunRow,
+    SuggestionRow,
     ThreadMessageRow,
     ThreadRow,
 )
@@ -357,7 +378,9 @@ class DraftRunner:
         engine: AgentEngine,
         sources: Mapping[str, Path] | None = None,
         sweep: DecisionSweep | None = None,
+        web_lookups: bool = False,
     ) -> None:
+        self._web_lookups = web_lookups
         self._sweep = sweep
         self._service = service
         self._sources = dict(sources or {})
@@ -666,6 +689,144 @@ class DraftRunner:
         run = await self._service.start_run(document_id, "review", latest.id)
         self._schedule(self.run_review(run, sources))
         return run
+
+    async def start_lookup(
+        self,
+        document_id: UUID,
+        suggestion_id: UUID,
+        fact: str,
+        *,
+        query: str | None = None,
+        url: str | None = None,
+    ) -> RunRow:
+        """Start a web lookup of one marked `fact` of a waiting suggestion and return its
+        `running` row (web-lookups §1, §3). `url` reads that page; else the search runs,
+        with the approved `query` when the engine gates its searches, with none when the
+        engine picks its own. Raises `ValueError` (lookups off, a fact the suggestion did not
+        mark, a suggestion not waiting on this document, a wrong `query` or `url`, a scope the
+        profile does not offer), `RunInProgress` and `DocumentNotFound`; nothing is stored
+        when it raises."""
+        if not self._web_lookups:
+            raise ValueError("web lookups are off")
+        row = next(
+            (
+                v.row
+                for v in await self._service.suggestions(document_id)
+                if v.row.id == suggestion_id
+            ),
+            None,
+        )
+        if row is None or row.state != "waiting":
+            raise ValueError("the suggestion is not waiting on this document")
+        fact = " ".join(fact.split())
+        if fact not in unchecked_facts(row.reason):
+            raise ValueError("the suggestion did not mark that fact as unchecked")
+        if query is not None and url is not None:
+            raise ValueError("give either a query or a url, not both")
+        caps = self._engine.capabilities("lookup")
+        scope: WebScope
+        mode: Literal["gated", "observed", "url"]
+        if url is not None:
+            parts = urlsplit(url)
+            if parts.scheme not in ("http", "https") or not parts.netloc:
+                raise ValueError("the url must start with http:// or https://")
+            if caps.fetch_url is None:
+                raise ValueError("the lookup profile cannot read a page")
+            scope, mode = WebScope("url", url), "url"
+        elif caps.web_search == "gated":
+            if not query or not query.strip():
+                raise ValueError("a search needs a query")
+            scope, mode = WebScope("search", query.strip()), "gated"
+        elif caps.web_search == "observed":
+            if query is not None:
+                raise ValueError("this engine picks its own queries; give no query")
+            scope, mode = WebScope("search", fact), "observed"
+        else:
+            raise ValueError("the lookup profile cannot search the web")
+        run = await self._service.start_run(document_id, "lookup", None)
+        self._schedule(self.run_lookup(run, row, fact, scope, mode))
+        return run
+
+    async def run_lookup(
+        self,
+        run: RunRow,
+        suggestion: SuggestionRow,
+        fact: str,
+        scope: WebScope,
+        mode: Literal["gated", "observed", "url"],
+    ) -> RunRow:
+        """Do the work of lookup run `run`, as `run_prd_draft` does. The verdict goes on the
+        section of the suggestion's first change as one item; a URL lookup of a fact that has
+        an item from an earlier lookup replies on that item, and a `contradicted` verdict also
+        raises a new finding."""
+        verb = _Verb(lookup_system(mode), LOOKUP_SCHEMA, lookup_retry_prompt, lookup_repair_prompt)
+        use = {
+            "gated": f"Use only this approved query: {scope.value}",
+            "observed": "Pick your own queries.",
+            "url": f"Read only this page: {scope.value}",
+        }[mode]
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            return lookup_prompt(fact, suggestion.reason, use), verb
+
+        async def submit(
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
+        ) -> object:
+            if problems := check_lookup(output):
+                raise ChecksFailed(
+                    [
+                        DocFinding(
+                            code="lookup-output", section=None, item=None, field=None, message=p
+                        )
+                        for p in problems
+                    ]
+                )
+            calls = await session.web_calls()
+            section = str(suggestion.changes[0]["section"])
+            earlier = (
+                await self._earlier_item(run.document_id, fact) if scope.kind == "url" else None
+            )
+            if earlier is None:
+                await self._service.raise_items(
+                    run.document_id,
+                    [lookup_item(section, fact, output, calls)],
+                    engine_actor(),
+                    run_id=run.id,
+                )
+            else:
+                await self._service.reply(
+                    earlier, lookup_note(fact, output, calls), engine_actor(), run_id=run.id
+                )
+                if output["verdict"] == "contradicted":
+                    await self._service.raise_items(
+                        run.document_id,
+                        [lookup_item(section, fact, output, calls)],
+                        engine_actor(),
+                        run_id=run.id,
+                    )
+            await self._service.succeed_run(run.id, run.document_id, attempt, usage)
+            return None
+
+        return await self._attempts(run, first_prompt, submit, web=scope)
+
+    async def _earlier_item(self, document_id: UUID, fact: str) -> UUID | None:
+        """The newest thread that an earlier lookup of `fact` raised: its first message is the
+        engine's and has the fact's line."""
+        messages = await self._service.thread_messages(document_id)
+        first: dict[UUID, ThreadMessageRow] = {}
+        for message in messages:
+            first.setdefault(message.thread_id, message)
+        mine = [
+            t.id
+            for t in await self._service.threads(document_id)
+            if (m := first.get(t.id)) is not None
+            and m.author == engine_actor().as_str()
+            and fact_line(fact) in m.body.splitlines()
+        ]
+        return mine[-1] if mine else None  # threads come oldest first
 
     async def run_prd_draft(self, run: RunRow) -> RunRow:
         """Do the work of `run` and return its final row.
@@ -1057,13 +1218,14 @@ class DraftRunner:
         first_prompt: _First,
         submit: _Submit,
         sources: _Sources | None = None,
+        web: WebScope | None = None,
     ) -> RunRow:
         """The repair loop of every verb (journey §2): up to `MAX_ATTEMPTS` turns in one
         session, the reason or the findings of a failed turn sent back; see
         `run_prd_draft`. With read tools in `sources` the session gets them and the turns
         stop at `DESCRIBE_TIME_CAP` seconds, which fails the run."""
         tools = () if sources is None else sources.tools()
-        time_cap = DESCRIBE_TIME_CAP if tools else None
+        time_cap = DESCRIBE_TIME_CAP if tools or web else None
         usage: dict[str, object] = {}
         attempt = 0
         reason = ""
@@ -1075,6 +1237,7 @@ class DraftRunner:
                 output_schema=verb.schema,
                 tools=tools,
                 verb=run.verb,
+                web=web,
             )
             cap = asyncio.timeout(time_cap)
             try:

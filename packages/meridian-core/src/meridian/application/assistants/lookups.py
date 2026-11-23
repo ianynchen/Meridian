@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Literal
 
 from meridian.application.assistants.prompts import LOOKUP_SYSTEM
-from meridian.domain.docmodel import ReviewItem
+from meridian.domain.docmodel import DocFinding, ReviewItem
 
 #: The words a revise suggestion's `reason` uses before the facts it did not check
 #: (`revise-system.md`).
@@ -132,3 +132,25 @@ def lookup_system(mode: Literal["gated", "observed", "url"]) -> str:
     own = next(s for s in sections if s.startswith(mode + "\n"))
     shared = shared.replace(_FIRST_RULE, _MODE_RULE[mode], 1)
     return shared + "\n\n" + own.split("\n", 1)[1].strip()
+
+
+def lookup_prompt(fact: str, reason: str, scope: str) -> str:
+    """The first prompt of a lookup: the fact, the suggestion's reason and what the agent may use."""
+    return (
+        f'Check this fact: "{fact}"\n\n'
+        f"The fact is from this suggestion: {reason}\n\n"
+        f"{scope}\n\n"
+        "Give the verdict, at most 3 sources with a short quote each, and a short note."
+    )
+
+
+def lookup_retry_prompt(reason: str) -> str:
+    return (
+        f"Your last turn produced no usable output: {reason}\n\n"
+        "Give the verdict, at most 3 sources with a short quote each, and a short note."
+    )
+
+
+def lookup_repair_prompt(findings: Sequence[DocFinding]) -> str:
+    lines = "\n".join(f"- {f.message}" for f in findings)
+    return f"Your answer failed these checks:\n{lines}\n\nGive the answer again, corrected."

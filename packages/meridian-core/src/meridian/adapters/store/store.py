@@ -506,12 +506,15 @@ class MeridianStore:
     # -- threads -----------------------------------------------------------
 
     async def insert_threads(
-        self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
+        self,
+        threads: Sequence[NewThread],
+        messages: Sequence[NewThreadMessage] = (),
+        run_id: UUID | None = None,
     ) -> list[ThreadRow]:
         async with self._tx() as conn:
             for document_id in sorted({t.document_id for t in threads}):
                 await self._lock(conn, document_id)
-                await self._refuse_foreign_run(conn, document_id, None)
+                await self._refuse_foreign_run(conn, document_id, run_id)
             rows = [await self._insert_thread(conn, t) for t in threads]
             for message in messages:
                 await self._insert_message(conn, message)
@@ -540,7 +543,9 @@ class MeridianStore:
         )
         return ThreadRow(**await _one(cur))
 
-    async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow:
+    async def add_message(
+        self, message: NewThreadMessage, run_id: UUID | None = None
+    ) -> ThreadMessageRow:
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q("SELECT document_id FROM {s}.thread WHERE id = %s"), (message.thread_id,)
@@ -548,7 +553,7 @@ class MeridianStore:
             if (found := await cur.fetchone()) is None:
                 raise ThreadNotFound(str(message.thread_id))
             await self._lock(conn, found["document_id"])
-            await self._refuse_foreign_run(conn, found["document_id"], None)
+            await self._refuse_foreign_run(conn, found["document_id"], run_id)
             return await self._insert_message(conn, message)
 
     async def _insert_message(self, conn: Conn, message: NewThreadMessage) -> ThreadMessageRow:

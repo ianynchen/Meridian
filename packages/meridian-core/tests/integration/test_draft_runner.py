@@ -107,6 +107,10 @@ class FakeEngine:
     sessions: list[tuple[str, str, dict[str, object], FakeSession]] = field(default_factory=list)
     verbs: list[str | None] = field(default_factory=list)
     webs: list[WebScope | None] = field(default_factory=list)
+    caps: EngineCapabilities = field(
+        default_factory=lambda: EngineCapabilities(web_search=None, fetch_url=None)
+    )
+    web_calls: list[str] = field(default_factory=list)
 
     async def open_session(
         self,
@@ -120,12 +124,14 @@ class FakeEngine:
     ) -> FakeSession:
         self.verbs.append(verb)
         self.webs.append(web)
-        session = FakeSession(self.script, self.gate, self.turning, tools=tools)
+        session = FakeSession(
+            self.script, self.gate, self.turning, tools=tools, web_calls_result=self.web_calls
+        )
         self.sessions.append((session_id, system_prompt, output_schema, session))
         return session
 
     def capabilities(self, verb: str) -> EngineCapabilities:
-        return EngineCapabilities(web_search=None, fetch_url=None)
+        return self.caps
 
 
 @pytest.fixture
