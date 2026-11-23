@@ -34,7 +34,11 @@ file paths.
   The instruction "a short label of your own, such as G1" changes to match.
 - Meridian rewrites each `NEW-<n>` that the change list declares to its id in every place:
   `ref` fields, `text` fields and prose.
-- The check raises `ref-unresolved` (a leftover `NEW-<n>`, or an id of no item) or `id-duplicate` (a label declared in two sections and used in text).
+- A check reads only the text that the change list writes (never saved text). It fails the
+  change list with `ref-unresolved` for a `NEW-<n>` token left after the rewrite, or for an
+  id-pattern token that names no item of this document, the change or its ancestors. It fails
+  with `id-duplicate` for a label declared in two sections and used in text. The repair retry
+  then fixes it, as for other `ChecksFailed` findings.
 
 Example: a suggestion adds a requirement with label `NEW-3` and AC text "see NEW-3".
 Meridian writes "see REQ-PRI-020". If the text says "see NEW-7", or "see REQ-PRI-099", and
