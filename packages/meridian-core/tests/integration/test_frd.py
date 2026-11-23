@@ -229,6 +229,34 @@ async def test_the_frd_journey_features_coverage_details_and_ratify(
     assert row.parent_ratification_id == prd_ratification.id
 
 
+async def test_a_details_suggestion_naming_a_goal_that_does_not_exist_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    prd_id = await prd(service)
+    frd = await extract(service, meridian_store, prd_id)
+    await accept_all(service, frd.id)
+    base = await meridian_store.latest_revision(frd.id)
+    assert base is not None
+    run = await service.start_run(frd.id, "detail", base.id)
+
+    def details(goal: str) -> list[tuple[str, list[dict[str, object]]]]:
+        item = {"label": "NEW-1", "statement": f"It serves {goal}.", "feature": "FEAT-ACME-01"}
+        return [("Details.", [change("functional-requirements", item)])]
+
+    with pytest.raises(ChecksFailed) as err:
+        await service.submit_suggestions(
+            frd.id, details("GOAL-ACME-009"), [], agent(), run_id=run.id, attempts=1, usage=None
+        )
+    assert [f.code for f in err.value.findings if "GOAL-ACME-009" in f.message] == [
+        "ref-unresolved"
+    ]
+    await service.submit_suggestions(
+        frd.id, details(G1), [], agent(), run_id=run.id, attempts=1, usage=None
+    )
+    [view] = [v for v in await service.suggestions(frd.id) if v.row.state == "waiting"]
+    assert view.row.reason == "Details."
+
+
 async def test_the_operator_adds_a_feature(
     service: AuthoringService, meridian_store: MeridianStore
 ):

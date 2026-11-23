@@ -10,8 +10,9 @@ nothing here does I/O.
 """
 
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,6 +36,8 @@ from meridian.domain.docmodel import Field as DocField
 from meridian.domain.docmodel.content import NarrativeBlock
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
+#: The label form an agent is told to use; the only label form read in text (FR-1.3a).
+_NEW_LABEL: Final = r"NEW-\d+"
 
 
 class UnknownBlock(ValueError):
@@ -268,6 +271,7 @@ def build_first_draft(
     agent_payload: Mapping[str, object],
     author: str,
     mint: Callable[[], str] = mint_block_id,
+    known: frozenset[str] = frozenset(),
 ) -> tuple[StoredContent, tuple[ReviewItem, ...]]:
     """The piece-2 agent output as stored content, plus its review items apart.
 
@@ -275,7 +279,9 @@ def build_first_draft(
     sections are read from the payload (system sections are not agent content).
     Meridian assigns every item id (journey §2): the agent labels its items and
     refers to them by label, and `_assign_ids` numbers them and rewrites those
-    references. Raises `LabelsInvalid` when a label does not resolve or repeats.
+    references, in refs and in text. `known` is the item ids of the ancestors, which the
+    text may cite. Raises `LabelsInvalid` when a label does not resolve or repeats, or
+    the text cites an id of no item.
     """
     doc_type = declaration.document_type(type_id)
     rules = declaration.normalization
@@ -284,7 +290,8 @@ def build_first_draft(
     _reject_unplaceable(doc_type, payload_narrative, payload_structured)
     document_header = mint()
     section_headers = {section.id: mint() for section in doc_type.sections}
-    narrative: dict[str, tuple[NarrativeBlock, ...]] = {}
+    narrative: dict[str, list[str]] = {}
+    block_ids: dict[str, list[str]] = {}
     structured: dict[str, list[dict[str, object]]] = {}
     for section in doc_type.sections:
         if section.populated_by != "agent":
@@ -302,15 +309,8 @@ def build_first_draft(
                         f"narrative {section.id!r}: paragraph is not a string"
                     )
                 paragraphs.extend(split_paragraphs(paragraph))
-            narrative[section.id] = tuple(
-                NarrativeBlock(
-                    block_id=mint(),
-                    markdown=paragraph,
-                    text=_block_text(paragraph, rules, section.id, position, None),
-                    authored_by=author,
-                )
-                for position, paragraph in enumerate(paragraphs, 1)
-            )
+            narrative[section.id] = paragraphs
+            block_ids[section.id] = [mint() for _ in paragraphs]
         else:
             built: list[dict[str, object]] = []
             for position, item in enumerate(payload_structured.get(section.id, []), 1):
@@ -324,23 +324,41 @@ def build_first_draft(
     review_items = tuple(
         ReviewItem.model_validate(raw) for raw in (raw_items if isinstance(raw_items, list) else [])
     )
-    review_items = _assign_ids(doc_type, prefix, structured, review_items)
+    review_items = _assign_ids(
+        declaration, doc_type, prefix, structured, review_items, narrative, known
+    )
     stored = StoredContent(
         document_type=type_id,
         prefix=prefix,
         document_header=document_header,
         section_headers=section_headers,
-        narrative=narrative,
+        narrative={
+            section_id: tuple(
+                NarrativeBlock(
+                    block_id=block_id,
+                    markdown=paragraph,
+                    text=_block_text(paragraph, rules, section_id, position, None),
+                    authored_by=author,
+                )
+                for position, (block_id, paragraph) in enumerate(
+                    zip(block_ids[section_id], paragraphs, strict=True), 1
+                )
+            )
+            for section_id, paragraphs in narrative.items()
+        },
         structured={section_id: tuple(items) for section_id, items in structured.items()},
     )
     return stored, review_items
 
 
 def _assign_ids(
+    declaration: Declaration,
     doc_type: DocumentType,
     prefix: str,
     structured: dict[str, list[dict[str, object]]],
     review_items: tuple[ReviewItem, ...],
+    narrative: dict[str, list[str]],
+    known: frozenset[str],
 ) -> tuple[ReviewItem, ...]:
     """Give every item of a section with an id pattern its id, in place, and rewrite the
     labels the payload refers to; returns the review items with their anchors rewritten.
@@ -350,12 +368,20 @@ def _assign_ids(
     anchors that name a label become its id; a parent ref (`to: type.section`) and a
     `#<index>` anchor stay as written. A ref or anchor naming no label of its target
     section is `ref-unresolved`, a label used twice `id-duplicate`; all of them are
-    raised together as `LabelsInvalid`.
+    raised together as `LabelsInvalid`. The narrative paragraphs and the items' text are
+    rewritten in place as `_text_rewriter` says.
     """
     findings: list[DocFinding] = []
     labels = _number_items(doc_type, prefix, structured, findings)
     _rewrite_refs(doc_type, structured, labels, findings)
     anchored = tuple(_rewrite_anchor(doc_type, review, labels, findings) for review in review_items)
+    ids = known | {
+        i for items in structured.values() for item in items if isinstance(i := item.get("id"), str)
+    }
+    rewrite = _text_rewriter(declaration, doc_type, labels, ids, findings)
+    for section_id, paragraphs in narrative.items():
+        paragraphs[:] = [str(rewrite(p, section_id, None, None)) for p in paragraphs]
+    _rewrite_item_text(doc_type, structured, rewrite)
     if findings:
         raise LabelsInvalid(tuple(findings))
     return anchored
@@ -519,6 +545,7 @@ def to_change_ops(
     type_id: str,
     changes: Sequence[Mapping[str, object]],
     base: StoredContent,
+    known: frozenset[str] = frozenset(),
 ) -> tuple[ChangeOp, ...]:
     """One suggestion's changes, in the shape `revise_schema` gives them, as ops on `base`.
 
@@ -527,8 +554,11 @@ def to_change_ops(
     assigns the ids of inserted items as in a first draft (journey §2), counting on from
     the highest number `base` uses, and every same-document ref that names a label of
     the suggestion becomes that label's id; a replaced item keeps its id, and its label
-    names it. Raises `UnknownBlock` for a block id `base` does not hold, `IllegalOp` for
-    a change with no place, and `LabelsInvalid` for a ref naming no label and no item.
+    names it. The text the suggestion writes is rewritten and scanned as
+    `_text_rewriter` says; `known` is the item ids of the ancestors, which it may cite.
+    Raises `UnknownBlock` for a block id `base` does not hold, `IllegalOp` for a change
+    with no place, and `LabelsInvalid` for a ref or a text token naming no label and no
+    item.
     """
     doc_type = declaration.document_type(type_id)
     where: dict[str, str] = {}  # block id -> section, in document order
@@ -589,14 +619,14 @@ def to_change_ops(
                 fields.pop("id", None)  # the agent never writes an item id
                 old = next(i for i in base.structured[section_id] if i["block_id"] == block)
                 if isinstance(label, str) and isinstance(old.get("id"), str):
-                    known = labels.setdefault(section_id, {})
-                    if known.get(label, old["id"]) != old["id"]:  # it names another item
+                    named = labels.setdefault(section_id, {})
+                    if named.get(label, old["id"]) != old["id"]:  # it names another item
                         findings.append(DocFinding(
                             code="id-duplicate", section=section_id, item=str(old["id"]),
                             field="label", message=f"label {label!r} appears twice",
                         ))  # fmt: skip
                     else:
-                        known[label] = str(old["id"])
+                        named[label] = str(old["id"])
                 replaced.setdefault(section_id, []).append(fields)
         steps.append((str(action), section_id, block, markdown, fields, slot))
     _number_items(
@@ -604,6 +634,18 @@ def to_change_ops(
     )
     written = {s: [*inserted.get(s, []), *replaced.get(s, [])] for s in {*inserted, *replaced}}
     _rewrite_refs(doc_type, written, labels, findings)
+    ids = known | {
+        i
+        for items in (*base.structured.values(), *inserted.values())
+        for item in items
+        if isinstance(i := item.get("id"), str)
+    }
+    rewrite = _text_rewriter(declaration, doc_type, labels, ids, findings)
+    _rewrite_item_text(doc_type, written, rewrite)
+    steps = [
+        (a, s, b, m if m is None else str(rewrite(m, s, None, None)), f, slot)
+        for a, s, b, m, f, slot in steps
+    ]
     if findings:
         raise LabelsInvalid(tuple(findings))
     ops: list[ChangeOp] = []
@@ -629,6 +671,90 @@ def to_change_ops(
             )  # fmt: skip
             ops.insert(at, insert)
     return tuple(ops)
+
+
+def _text_rewriter(
+    declaration: Declaration,
+    doc_type: DocumentType,
+    labels: Mapping[str, Mapping[str, str]],
+    ids: frozenset[str] | set[str],
+    findings: list[DocFinding],
+) -> Callable[[object, str, str | None, str | None], object]:
+    """A function that rewrites the labels in one written value and scans its tokens.
+
+    FR-1.3a: only a whole-word `NEW-<n>` label or a token matching an id pattern of
+    the type or an ancestor type is read; no other wording. A `NEW-<n>` label of
+    `labels` becomes its id; one that two sections declare is `id-duplicate`, a leftover
+    one `ref-unresolved`, and an id-shaped token not in `ids` `ref-unresolved`. The
+    value is a string, or a list or mapping of them (a shape's clauses; its `shape` key
+    is a name, not text). The function appends findings to `findings` and takes the
+    value, then the section, item and field the findings name.
+    """
+    declared: dict[str, set[str]] = {}
+    for named in labels.values():
+        for label, item_id in named.items():
+            if re.fullmatch(_NEW_LABEL, label):
+                declared.setdefault(label, set()).add(item_id)
+    patterns: list[str] = []
+    walk: DocumentType | None = doc_type
+    while walk is not None:
+        patterns += [s.item.id_pattern for s in walk.sections if s.item and s.item.id_pattern]
+        walk = declaration.document_type(walk.parent) if walk.parent else None
+    # Dotted before undotted, longer first, so a token is never matched in part.
+    patterns.sort(key=lambda p: (not p.endswith(".N"), -len(p)))
+    alternatives = [_NEW_LABEL, *(id_regex(p, None).pattern for p in dict.fromkeys(patterns))]
+    token = re.compile(rf"(?<![\w-])(?:{'|'.join(alternatives)})(?![\w-]|\.\d)", re.ASCII)
+
+    def rewrite(value: object, section: str, item: str | None, field: str | None) -> object:
+        if isinstance(value, list):
+            return [rewrite(v, section, item, field) for v in value]
+        if isinstance(value, Mapping):
+            return {
+                k: v if k == "shape" else rewrite(v, section, item, field) for k, v in value.items()
+            }
+        if not isinstance(value, str):
+            return value
+
+        def resolve(match: re.Match[str]) -> str:
+            found = match.group()
+            named = declared.get(found)
+            if named is not None and len(named) == 1:
+                return next(iter(named))
+            if named is not None:
+                code, message = "id-duplicate", f"label {found!r} is declared in two sections"
+            elif re.fullmatch(_NEW_LABEL, found):
+                code, message = "ref-unresolved", f"the text names {found!r}, a label of no item"
+            elif found not in ids:
+                code, message = "ref-unresolved", f"the text names {found!r}, an id of no item"
+            else:
+                return found
+            findings.append(
+                DocFinding(code=code, section=section, item=item, field=field, message=message)
+            )
+            return found
+
+        return token.sub(resolve, value)
+
+    return rewrite
+
+
+def _rewrite_item_text(
+    doc_type: DocumentType,
+    structured: Mapping[str, list[dict[str, object]]],
+    rewrite: Callable[[object, str, str | None, str | None], object],
+) -> None:
+    """`rewrite` applied, in place, to every text and shape field of the items given."""
+    for section_id, items in structured.items():
+        section = doc_type.section(section_id)
+        if section.item is None:
+            continue
+        fields = [f.name for f in section.item.fields if f.type in ("text", "shape")]
+        for position, item in enumerate(items, 1):
+            own_id = item.get("id")
+            where = own_id if isinstance(own_id, str) else f"#{position}"
+            for name in fields:
+                if name in item:
+                    item[name] = rewrite(item[name], section_id, where, name)
 
 
 def _highest(doc_type: DocumentType, base: StoredContent) -> dict[tuple[str, int | None], int]:

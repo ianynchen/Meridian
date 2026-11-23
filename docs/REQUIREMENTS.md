@@ -105,7 +105,10 @@ every transition that matters.
   operations, is schema-validated at submission, and is the only surface gates
   read.
 - **FR-1.3a** Deterministic checks MUST operate on the structured part as
-  **data**, never by parsing prose. A requirement's `statement` and a
+  **data**, never by parsing prose, with one exception: a whole-word token that
+  matches an id pattern of the declaration, or the label form `NEW-<n>`, is
+  reference data. Checks may read such tokens in any text. They never read
+  other wording. A requirement's `statement` and a
   criterion's clause text are payload nothing inspects; what is checked is
   field presence, id arithmetic, list cardinality and reference resolution
   (DEC-0008).

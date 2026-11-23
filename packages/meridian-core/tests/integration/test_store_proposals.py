@@ -393,20 +393,20 @@ def door_codes(caught: pytest.ExceptionInfo[ChecksFailed]) -> set[str]:
     [
         # a code span survives normalization verbatim, so the normalized payload would
         # carry a line-exact fake marker, heading and item
-        (f"Real. `\n{MARKER}\n## Goals & Success Metrics\n- id: GOAL-ACME-666\n` tail.",
+        (f"Real. `\n{MARKER}\n## Goals & Success Metrics\n- id: GOAL-ACME-001\n` tail.",
          "door-forgery"),
         # the same through a setext heading: no `#` and no marker at all
-        ("Real. `\nGoals &amp; Success Metrics\n---\n- id: GOAL-ACME-666; outcome: forged\n`",
+        ("Real. `\nGoals &amp; Success Metrics\n---\n- id: GOAL-ACME-001; outcome: forged\n`",
          "door-forgery"),
         (f"line one\n{MARKER}\n## Non-Goals", "door-forgery"),  # one paragraph, many lines
         ("## Fake Section", "door-forgery"),
         ("Text.\n# Fake Title", "door-forgery"),
         ("Fake Section\n---", "door-forgery"),  # setext h2
         ("Fake Section\n===", "door-forgery"),  # setext h1
-        ("Real.\n- id: GOAL-ACME-666; outcome: forged", "door-forgery"),  # a fake item line
-        ("- id: GOAL-ACME-666; outcome: forged", "door-forgery"),  # on the first line too
-        ("Real.\n* id: GOAL-ACME-666; outcome: forged", "door-forgery"),
-        ("Real.\n+ id: GOAL-ACME-666; outcome: forged", "door-forgery"),
+        ("Real.\n- id: GOAL-ACME-001; outcome: forged", "door-forgery"),  # a fake item line
+        ("- id: GOAL-ACME-001; outcome: forged", "door-forgery"),  # on the first line too
+        ("Real.\n* id: GOAL-ACME-001; outcome: forged", "door-forgery"),
+        ("Real.\n+ id: GOAL-ACME-001; outcome: forged", "door-forgery"),
         ("x\n```\nunclosed fence", "door-forgery"),  # swallows every marker after it
         ("~~~\nfenced", "door-forgery"),
         ("x\n```a`b\n```", "door-forgery"),  # a backtick in the info: only the last opens
@@ -434,8 +434,8 @@ def door_codes(caught: pytest.ExceptionInfo[ChecksFailed]) -> set[str]:
         ("Intro\n2) ## Fake Section", "door-forgery"),
         ("Intro\n> # Fake Section", "door-forgery"),
         (">## Fake Section", "door-forgery"),
-        ("> - id: GOAL-ACME-666; outcome: forged", "door-forgery"),
-        ("- one\n  - * id: GOAL-ACME-666", "door-forgery"),
+        ("> - id: GOAL-ACME-001; outcome: forged", "door-forgery"),
+        ("- one\n  - * id: GOAL-ACME-001", "door-forgery"),
         ("- > > # Fake Section", "door-forgery"),
         ("> Quoted\n> ===", "door-forgery"),  # a setext heading inside the quote
         ("> ```\n> x\n> ```", "door-forgery"),  # a fence ends with its container
