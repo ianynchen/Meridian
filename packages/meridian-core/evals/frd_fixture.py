@@ -116,7 +116,7 @@ def frd_content(variant: Variant) -> dict[str, Any]:
     return content
 
 
-# shortcut: an eval loads stored content through the service's private revision builder; add a public import seam if a product feature needs one.
+# shortcut: load_prd and load_frd store content through the service's private revision builder; add a public import seam if a product feature needs one.
 async def load_prd(service: AuthoringService, store: MeridianStore) -> UUID:
     """The PRD, stored as revision 1, reviewed and ratified."""
     prd = FIXTURE["prd"]

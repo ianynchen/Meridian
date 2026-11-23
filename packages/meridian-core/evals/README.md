@@ -29,3 +29,15 @@ between two prompt versions, not an absolute grade. A few runs vary a lot: compa
 means over at least three runs. In E2 the owner answers in one revise note, not item by
 item, so the answered items stay open: the final `open_items` and `*_flagged` counts are
 high in both arms by the same amount.
+
+## Baseline (2026-11-23, before review-quality slice 2)
+
+`claude` backend, `claude-sonnet-5-5`, 3 runs each, the code at the end of slice 1.
+
+| Eval | Result (mean of 3) |
+|------|--------------------|
+| E1 `frd` | 1.0 of 7 defects found: D7 (the planted conflict) in 3 of 3 runs; D1–D6 (the real defects) in 0 runs. 7.0 findings, 1.3 other real, 4.7 noise. |
+| E1 `frd-clean` | 9.7 findings, 2.7 real, 7.0 noise. |
+| E2 `frd` | 37 ACs; 5.0 restate a PRD metric; 4.3 are slow to check. Size limit covered in 1 of 3 runs; cancel asked in 1 of 3; concurrent imports in 0 of 3. |
+
+In E1 `frd`, two runs asked for more cases of the nearest-section rule (the opposite of D6).
