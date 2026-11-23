@@ -318,7 +318,7 @@ async def one_frd_run(engine: TradewindEngine) -> dict[str, Any]:
         )
         text, _ = await document_text(service, frd_id)
         prompt = f"# PRD goals\n\n{goals}\n\n# PRD NFRs\n\n{nfrs}\n\n# FRD\n\n{text}"
-        return await ask(engine, FRD_JUDGE_SYSTEM, prompt, FRD_JUDGE_SCHEMA)
+        return {**await ask(engine, FRD_JUDGE_SYSTEM, prompt, FRD_JUDGE_SCHEMA), "frd_text": text}
 
 
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:

@@ -261,14 +261,17 @@ async def one_frd_run(engine: TradewindEngine, variant: Literal["frd", "frd-clea
         declaration = load_declaration()
         service = AuthoringService(store, declaration)
         runner = DraftRunner(service, declaration, engine)
-        frd_id = await load_frd(service, store, await load_prd(service, store), variant)
+        prd_id = await load_prd(service, store)
+        frd_id = await load_frd(service, store, prd_id, variant)
         latest = await store.latest_revision(frd_id)
         done = await runner.run_review(await service.start_run(frd_id, "review", latest.id))
         assert done.state == "succeeded", done.reason
         text, _ = await document_text(service, frd_id)
         found = [i for i in await items(service, frd_id) if i["kind"] == "finding"]
         defects = FRD_DEFECTS if variant == "frd" else {}
-        return {"round1": await judge(engine, text, found, [], defects), "round2": []}
+        prd_text, _ = await document_text(service, prd_id)
+        both = f"{text}\n\n# Parent PRD (the reviewer read it; grade each finding against both documents)\n\n{prd_text}"
+        return {"round1": await judge(engine, both, found, [], defects), "round2": []}
 
 
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:

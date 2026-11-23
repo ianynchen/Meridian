@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "evals"))
-from frd_fixture import _item, frd_content, load_frd, load_prd
+from frd_fixture import FRD_DEFECTS, _item, frd_content, load_frd, load_prd
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
@@ -58,15 +58,30 @@ def test_the_planted_conflict_is_only_in_frd():
     assert "accepts" not in then("frd-clean")
 
 
-def test_the_clean_variant_drops_the_metric_ac_and_the_nearest_section_rule():
+def test_the_clean_variant_drops_the_unmeasurable_acs_and_keeps_cancel():
     s = frd_content("frd-clean")["structured"]
-    ids = {i["id"] for i in s["acceptance-criteria"]}
-    assert not ids & {"AC-PRI-008.2", "AC-PRI-013.3", "AC-PRI-013.4", "AC-PRI-013.5"}
-    for n in ("020", "021", "022"):
-        assert any(r["id"] == f"REQ-PRI-{n}" for r in s["functional-requirements"])
-        assert [
-            a["id"] for a in s["acceptance-criteria"] if a["requirement"] == f"REQ-PRI-{n}"
-        ] == [f"AC-PRI-{n}.1"]
+    ac_ids = {i["id"] for i in s["acceptance-criteria"]}
+    req_ids = {r["id"] for r in s["functional-requirements"]}
+    assert not ac_ids & {
+        "AC-PRI-008.2", "AC-PRI-013.3", "AC-PRI-013.4", "AC-PRI-013.5",
+        "AC-PRI-011.3", "AC-PRI-012.2", "AC-PRI-015.1", "AC-PRI-016.3",
+    }  # fmt: skip
+    assert not req_ids & {"REQ-PRI-020", "REQ-PRI-022"}
+    assert "REQ-PRI-021" in req_ids
+    assert [a["id"] for a in s["acceptance-criteria"] if a["requirement"] == "REQ-PRI-021"] == [
+        "AC-PRI-021.1"
+    ]
+    for n in ("000.2", "000.3"):
+        assert (
+            "automated eval"
+            in _item(frd_content("frd-clean"), "feature-nfrs", f"NFR-PRI-{n}")["target"]
+        )
+    covered = {a["requirement"] for a in s["acceptance-criteria"]}
+    assert req_ids <= covered
+
+
+def test_the_defect_list_has_no_d1():
+    assert list(FRD_DEFECTS) == ["D2", "D3", "D4", "D5", "D6", "D7"]
 
 
 def test_a_missing_item_id_fails_loudly():

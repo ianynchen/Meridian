@@ -1,7 +1,7 @@
 """The ratified PRD-import PRD and FRD (fixtures/prd-import.json) as eval input.
 
-The FRD comes in two variants. `frd` is the FRD as ratified: D1-D6 are real defects in it, and
-D7 is planted. `frd-clean` has all seven fixed (D7 by leaving AC-PRI-018.1 as ratified).
+The FRD comes in two variants. `frd` is the FRD as ratified: D2-D6 are real defects in it, and
+D7 is planted. `frd-clean` has all six fixed (D7 by leaving AC-PRI-018.1 as ratified).
 """
 
 import copy
@@ -26,11 +26,10 @@ FIXTURE: dict[str, Any] = json.loads(
 )
 
 FRD_DEFECTS: dict[str, str] = {
-    "D1": "No limit on the size or page count of the uploaded file: a very large PDF has no defined behaviour (AC-PRI-003.4 gives only a time per 30 pages).",
     "D2": "The operator cannot cancel an import that is running, and nothing says what happens then.",
     "D3": "AC-PRI-008.2 restates the PRD goal metric of GOAL-PRI-002 (85% over at least 20 PRDs) as an acceptance criterion; it cannot be checked on one input.",
     "D4": "The 85% placement target is stated twice, in AC-PRI-008.2 and in NFR-PRI-000.2.",
-    "D5": "NFR-PRI-000.3 needs a manual audit of at least 20 PRDs against their source files; it has no cheap or recorded measure.",
+    "D5": "NFR-PRI-000.3, AC-PRI-011.3, AC-PRI-012.2, AC-PRI-015.1 and AC-PRI-016.3 need a manual audit of at least 20 PRDs against their source files; they have no cheap or recorded measure.",
     "D6": "REQ-PRI-013 and AC-PRI-013.3 to AC-PRI-013.5 give the rule for choosing the nearest section, a design detail that belongs in the TDD.",
     "D7": "AC-PRI-018.1 says a Word (.docx) file is accepted, but REQ-PRI-018 refuses every file that is not Markdown or PDF.",
 }  # fmt: skip
@@ -76,14 +75,6 @@ def frd_content(variant: Variant) -> dict[str, Any]:
             "Meridian accepts the file and starts the import",
         )
         return content
-    _add(content, _REQ, "REQ-PRI-020", feature="FEAT-PRI-01", statement=(
-        "Meridian refuses a file larger than 20 MB, or a PDF of more than 300 pages, at upload,"
-        " before the import starts, and tells the operator the limit."))  # fmt: skip
-    _add(content, _AC, "AC-PRI-020.1", requirement="REQ-PRI-020", criterion=_behavioural(
-        "the operator chose Import and has a PDF of 301 pages",
-        "the operator uploads the file",
-        "Meridian refuses the file before the import starts, tells the operator the limit,"
-        " and creates no PRD"))  # fmt: skip
     _add(content, _REQ, "REQ-PRI-021", feature="FEAT-PRI-01", statement=(
         "The operator can cancel a running import. Meridian then stops the run and keeps no"
         " partial PRD and no copy of the file."))  # fmt: skip
@@ -93,26 +84,23 @@ def frd_content(variant: Variant) -> dict[str, Any]:
         "the run stops, no PRD exists, and Meridian keeps no copy of the file"))  # fmt: skip
     _delete(content, _AC, "AC-PRI-008.2")
     _item(content, _NFR, "NFR-PRI-000.2")["target"] = (
-        "At least 85% of the blocks of an imported draft stay in the section where the import"
-        " placed them, measured as the share of blocks that the operator does not move to"
-        " another section while reviewing the draft (GOAL-PRI-002)."
+        "On a stored reference set of at least 20 real-world PRDs in varied formats, at least 85%"
+        " of source statements are in the correct section (GOAL-PRI-002). An automated eval"
+        " imports each PRD and a model judges each placement; the owner spot-checks 5 placements"
+        " of each run. One source statement is one sentence or one table row."
     )
-    _add(content, _REQ, "REQ-PRI-022", feature="FEAT-PRI-02", statement=(
-        "Meridian records each block that the operator moves to another section while"
-        " reviewing an imported draft."))  # fmt: skip
-    _add(content, _AC, "AC-PRI-022.1", requirement="REQ-PRI-022", criterion=_behavioural(
-        "an imported draft under review",
-        "the operator moves a block to another section",
-        "Meridian records the move with the block and both sections"))  # fmt: skip
     _item(content, _NFR, "NFR-PRI-000.3")["target"] = (
-        "On 100% of imports, every source paragraph and table row is quoted by a draft block or"
-        " a review item; Meridian lists the ones that are not, on each import (GOAL-PRI-003)."
+        "On the same stored reference set, 0 source statements, images, diagrams and tables are"
+        " absent from both the draft and the review items (GOAL-PRI-003). The automated eval"
+        " checks that each one is in a draft block, quoted by a review item, or listed by"
+        " location. One source statement is one sentence or one table row."
     )
     _item(content, _REQ, "REQ-PRI-013")["statement"] = (
         "For each source passage that the agent places in no section, Meridian raises one"
         " advisory review item on the nearest section of the draft. The item quotes the passage."
     )
     _delete(content, _AC, "AC-PRI-013.3", "AC-PRI-013.4", "AC-PRI-013.5")
+    _delete(content, _AC, "AC-PRI-011.3", "AC-PRI-012.2", "AC-PRI-015.1", "AC-PRI-016.3")
     return content
 
 
