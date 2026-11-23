@@ -11,7 +11,12 @@ from uuid import UUID
 import pytest
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineCapabilities, EngineTool, EngineTurn
+from meridian.application.assistants.engine import (
+    EngineCapabilities,
+    EngineTool,
+    EngineTurn,
+    WebScope,
+)
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -70,6 +75,7 @@ class FakeSession:
     closed: bool = False
     tools: Sequence[EngineTool] = ()
     tool_limit_reached: bool = False
+    web_calls_result: list[str] = field(default_factory=list)
 
     async def turn(self, prompt: str) -> EngineTurn:
         self.prompts.append(prompt)
@@ -82,6 +88,9 @@ class FakeSession:
         if isinstance(step, Exception):
             raise step
         return step
+
+    async def web_calls(self) -> list[str]:
+        return self.web_calls_result
 
     async def close(self) -> None:
         self.closed = True
@@ -97,6 +106,7 @@ class FakeEngine:
     turning: asyncio.Event = field(default_factory=asyncio.Event)
     sessions: list[tuple[str, str, dict[str, object], FakeSession]] = field(default_factory=list)
     verbs: list[str | None] = field(default_factory=list)
+    webs: list[WebScope | None] = field(default_factory=list)
 
     async def open_session(
         self,
@@ -106,8 +116,10 @@ class FakeEngine:
         output_schema: dict[str, object],
         tools: Sequence[EngineTool] = (),
         verb: str | None = None,
+        web: WebScope | None = None,
     ) -> FakeSession:
         self.verbs.append(verb)
+        self.webs.append(web)
         session = FakeSession(self.script, self.gate, self.turning, tools=tools)
         self.sessions.append((session_id, system_prompt, output_schema, session))
         return session

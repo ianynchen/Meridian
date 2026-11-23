@@ -14,13 +14,16 @@ from tradewind.domain.models import (
     SessionOptions,
     SubscriptionAuth,
     TurnResult,
+    WebAccess,
 )
+from tradewind.domain.policy import Matcher, Rule
 
 from meridian.application.assistants.engine import (
     AgentProfile,
     EngineCapabilities,
     EngineSettings,
     EngineTool,
+    WebScope,
 )
 from meridian.application.assistants.tradewind_engine import (
     TOOL_CAP,
@@ -67,12 +70,16 @@ class _FakeTradewind:
         self.outcome = outcome
         self.fail: Exception | None = None
         self.ensured: list[tuple[str, SessionOptions]] = []
+        self.stored: list[Any] = []
 
     async def ensure(self, session_id: str, options: SessionOptions) -> _FakeSession:
         self.ensured.append((session_id, options))
         if self.fail is not None:
             raise self.fail
         return _FakeSession(self.outcome)
+
+    async def history(self, session_id: str) -> list[Any]:
+        return self.stored
 
 
 def _engine(tmp_path: Path, outcome: TurnResult | Exception) -> tuple[TradewindEngine, Any]:
@@ -284,3 +291,109 @@ def test_a_cursor_profile_reports_no_capabilities() -> None:
 
 def test_the_key_is_not_in_the_repr() -> None:
     assert "secret-k" not in repr(AgentProfile("langchain", "m", "secret-k"))
+
+
+def _web_engine(tmp_path: Path, backend: str, search: str | None, fetch: str | None) -> Any:
+    settings = EngineSettings(
+        scratch_dir=tmp_path / "scratch", profiles={"default": AgentProfile(backend, "m")}
+    )
+    engine = TradewindEngine(settings)
+    engine._tw = _FakeTradewind(_result("completed", "end_turn", None))  # type: ignore[assignment]
+    engine._tw.capabilities = lambda profile: SimpleNamespace(  # type: ignore[attr-defined]
+        web_search=search, fetch_url=fetch
+    )
+    return engine
+
+
+async def _web_options(engine: Any, web: WebScope | None) -> SessionOptions:
+    await engine.open_session(
+        session_id=SID, system_prompt="sp", output_schema=SCHEMA, verb="lookup", web=web
+    )
+    return engine._tw.ensured[0][1]
+
+
+_DENY = Rule("lookup-deny", "any", {}, "deny")
+
+
+async def test_a_gated_search_allows_only_the_approved_query(tmp_path: Path) -> None:
+    engine = _web_engine(tmp_path, "claude", "gated", "gated")
+    options = await _web_options(engine, WebScope("search", "q"))
+    assert options.web == WebAccess(search=True, fetch=False)
+    assert options.policy_rules == [
+        Rule(
+            "lookup-query",
+            "web_search",
+            {"query": Matcher("equals", "q")},
+            "allow",
+            record=True,
+        ),
+        _DENY,
+    ]
+
+
+async def test_an_observed_search_records_every_search_and_page(tmp_path: Path) -> None:
+    engine = _web_engine(tmp_path, "codex", "observed", "observed")
+    options = await _web_options(engine, WebScope("search", "fact"))
+    assert options.web == WebAccess(search=True, fetch=True, observed=True)
+    assert options.policy_rules == [
+        Rule("lookup-search", "web_search", {}, "allow", record=True),
+        Rule("lookup-pages", "fetch_url", {}, "allow", record=True),
+        _DENY,
+    ]
+
+
+async def test_a_url_allows_only_that_page(tmp_path: Path) -> None:
+    engine = _web_engine(tmp_path, "langchain", None, "gated")
+    options = await _web_options(engine, WebScope("url", "https://e.com/a"))
+    assert options.web == WebAccess(search=False, fetch=True)
+    assert options.policy_rules == [
+        Rule(
+            "lookup-url",
+            "fetch_url",
+            {"url": Matcher("equals", "https://e.com/a")},
+            "allow",
+            record=True,
+        ),
+        _DENY,
+    ]
+
+
+async def test_a_scope_the_profile_does_not_offer_is_refused(tmp_path: Path) -> None:
+    engine = _web_engine(tmp_path, "langchain", None, "gated")
+    with pytest.raises(ValueError):
+        await _web_options(engine, WebScope("search", "q"))
+    assert engine._tw.ensured == []
+    assert not (tmp_path / "scratch" / SID).exists()
+
+
+async def test_no_web_scope_leaves_the_options_unchanged(tmp_path: Path) -> None:
+    engine = _web_engine(tmp_path, "claude", "gated", "gated")
+    options = await _web_options(engine, None)
+    assert options.web is None and not options.policy_rules
+
+
+def _recorded(kind: str, summary: str, outcome: str) -> Any:
+    return SimpleNamespace(
+        kind="event",
+        content={
+            "type": "policy_recorded",
+            "action_kind": kind,
+            "summary": summary,
+            "outcome": outcome,
+            "rule_ids": [],
+        },
+    )
+
+
+async def test_web_calls_are_the_recorded_allowed_searches_and_pages(tmp_path: Path) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", None))
+    fake.stored = [
+        _recorded("web_search", "q1", "allow"),
+        _recorded("web_search", "q2", "deny"),
+        _recorded("bash", "ls", "allow"),
+        SimpleNamespace(kind="event", content={"type": "other"}),
+        SimpleNamespace(kind="assistant", content={"type": "policy_recorded"}),
+        _recorded("fetch_url", "https://e.com", "allow"),
+    ]
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    assert await session.web_calls() == ["q1", "https://e.com"]

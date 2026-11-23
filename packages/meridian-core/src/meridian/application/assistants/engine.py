@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 @dataclass(frozen=True)
@@ -26,11 +26,22 @@ class EngineTool:
     handler: Callable[..., Awaitable[str]]
 
 
+@dataclass(frozen=True)
+class WebScope:
+    """The one web access a lookup gets: `search` (the approved query on a gated backend, the
+    fact on an observed one) or `url` (the page)."""
+
+    kind: Literal["search", "url"]
+    value: str
+
+
 class AgentSession(Protocol):
     @property
     def tool_limit_reached(self) -> bool: ...
 
     async def turn(self, prompt: str) -> EngineTurn: ...
+
+    async def web_calls(self) -> list[str]: ...
 
     async def close(self) -> None: ...
 
@@ -44,6 +55,7 @@ class AgentEngine(Protocol):
         output_schema: dict[str, object],
         tools: Sequence[EngineTool] = (),
         verb: str | None = None,
+        web: WebScope | None = None,
     ) -> AgentSession: ...
 
     def capabilities(self, verb: str) -> "EngineCapabilities": ...
