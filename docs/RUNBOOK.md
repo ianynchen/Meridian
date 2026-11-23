@@ -388,18 +388,22 @@ review = "codex"                          # one example verb on the Codex profil
 - `[models]` alone still works: it is one Claude profile. It does not work together with
   `[agents.profiles]`; keep one.
 - Codex always runs read-only. It can still read files on the machine.
-- Cursor works only for `draft`, `extract` and `detail`.
+- Cursor is not supported yet: Tradewind's Cursor backend gives no structured output.
 - `api_key_file` is only for a `langchain` profile, and a `langchain` profile requires it.
 - Before a verb uses a model other than Claude Sonnet, run the evals with that backend
   and model (`packages/meridian-core/evals/README.md`; web-lookups spec §0).
 
-`meridian serve` refuses to start when a `langchain` profile has no `api_key_file`, when an `api_key_file`
-is missing or empty, when `operator` is not
-`human:<id>`, when `scratch_dir` is inside a Git repository, when `[models]` and
-`[agents.profiles]` are both present, when `[agents.verbs]` names an unknown verb or
-profile, or when a verb other than `draft`, `extract` or `detail` resolves to a Cursor
-profile. Start the API and
-the web app:
+`meridian serve` refuses to start when:
+
+- a required key (`dsn`, `operator`, `scratch_dir`) is missing;
+- `operator` is not `human:<id>`;
+- `scratch_dir` is inside a Git repository;
+- `[models]` and `[agents.profiles]` are both present;
+- a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
+- a profile uses the `cursor` backend;
+- `[agents.verbs]` names an unknown verb or profile.
+
+Start the API and the web app:
 
 ```bash
 scripts/service.sh start                 # the API, then the web app (dev mode); returns

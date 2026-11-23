@@ -133,9 +133,6 @@ model = "m1"
 [agents.profiles.codex]
 backend = "codex"
 model = "m2"
-[agents.profiles.cur]
-backend = "cursor"
-model = "m3"
 """
 
 
@@ -150,11 +147,6 @@ def test_one_profile_is_default(tmp_path: Path) -> None:
     assert config.verbs == {"default": "only"}
 
 
-def test_cursor_allowed_for_tool_free_verbs(tmp_path: Path) -> None:
-    verbs = '[agents.verbs]\ndefault = "sonnet"\ndraft = "cur"\nextract = "cur"\ndetail = "cur"\n'
-    assert load(tmp_path, TWO + verbs).verbs["detail"] == "cur"
-
-
 @pytest.mark.parametrize(
     ("tail", "match"),
     [
@@ -166,15 +158,13 @@ def test_cursor_allowed_for_tool_free_verbs(tmp_path: Path) -> None:
         (TWO + '[agents.verbs]\ndefault = "sonnet"\nreveiw = "codex"\n', "reveiw"),
         (TWO + '[agents.verbs]\ndefault = "nope"\n', "nope"),
         (TWO, "default is required"),
-        (TWO + '[agents.verbs]\ndefault = "cur"\n', "cursor profile 'cur'"),
-        (TWO + '[agents.verbs]\ndefault = "sonnet"\nreview = "cur"\n', "review.*'cur'"),
         (
             '[agents.profiles.c]\nbackend = "claude"\nmodel = "m"\napi_key_file = "k"\n',
             "c.*langchain only",
         ),
         (
-            '[agents.profiles.c]\nbackend = "cursor"\nmodel = "m"\napi_key_file = "k"\n',
-            "langchain only",
+            '[agents.profiles.cur]\nbackend = "cursor"\nmodel = "m"\n',
+            r"profiles\.cur.*cursor.*not supported yet.*structured output",
         ),
         (
             '[agents.profiles.c]\nbackend = "codex"\nmodel = "m"\napi_key_file = "k"\n',

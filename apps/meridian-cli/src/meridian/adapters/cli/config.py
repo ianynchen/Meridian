@@ -10,7 +10,7 @@ from meridian.application.identity import operator as parse_operator
 
 DEFAULT_CONFIG_PATH = Path("~/.config/meridian/meridian.toml")
 DEFAULT_PORTAL_ORIGIN = "http://localhost:3000"
-BACKENDS = frozenset({"claude", "codex", "langchain", "cursor"})
+BACKENDS = frozenset({"claude", "codex", "langchain"})
 RUN_VERBS = frozenset(
     {
         "draft",
@@ -27,7 +27,6 @@ RUN_VERBS = frozenset(
         "lookup",
     }
 )
-TOOL_FREE_VERBS = frozenset({"draft", "extract", "detail"})
 
 
 class ConfigError(ValueError):
@@ -82,6 +81,11 @@ def _profiles(raw: object) -> dict[str, AgentProfile]:
             model = _text(entry, "model")
         except ConfigError as error:
             raise ConfigError(f"{where}: {error}") from error
+        if backend == "cursor":
+            raise ConfigError(
+                f"{where}: backend 'cursor' is not supported yet: "
+                "Tradewind's Cursor backend gives no structured output"
+            )
         if backend not in BACKENDS:
             raise ConfigError(f"{where}: backend {backend!r} must be one of {sorted(BACKENDS)}")
         profiles[name] = AgentProfile(backend, model, _api_key(name, entry))
@@ -102,13 +106,6 @@ def _verbs(raw: object | None, profiles: dict[str, AgentProfile]) -> dict[str, s
         if len(profiles) > 1:
             raise ConfigError("[agents.verbs]: default is required with more than one profile")
         raw = {**raw, "default": next(iter(profiles))}
-    for verb in sorted(RUN_VERBS - TOOL_FREE_VERBS):
-        target: str = raw.get(verb) or raw["default"]
-        if profiles[target].backend == "cursor":
-            raise ConfigError(
-                f"[agents.verbs]: {verb} resolves to cursor profile {target!r}; "
-                "cursor serves only draft, extract and detail"
-            )
     return dict(raw)
 
 

@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **Agent profiles** (on `feat/agent-profiles`). `[agents.profiles]` and `[agents.verbs]`
+  in `meridian.toml`: one Tradewind profile for each agent profile, and each run uses the
+  profile of its verb. Codex always runs read-only. `api_key_file` is only for LangChain.
+  `[models]` alone still works. Cursor is refused for now: Tradewind's Cursor backend
+  gives no structured output. Tradewind is pinned at v0.16.0. `MERIDIAN_EVAL_BACKEND`
+  sets the backend for the evals.
 - **FRD: user stories and real questions** (on `feat/frd-prompts`). Extract writes one
   user story for each feature, in the feature's suggestion, so accepting the feature
   brings its story. The details verb asks instead of guessing: for each fact it needs and
