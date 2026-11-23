@@ -13,11 +13,14 @@ from meridian.domain.docmodel import Declaration, DocumentType, Field
 _DISPLAY = {"tdd": "TDD (technical design document)"}
 
 
-def format_instructions(declaration: Declaration, type_id: str) -> str:
-    """The instruction text for one document type, blocks separated by blank lines."""
+def format_instructions(declaration: Declaration, type_id: str, *, reviewing: bool = False) -> str:
+    """The instruction text for one document type, blocks separated by blank lines.
+
+    `reviewing` opens with the reviewer's role instead of the writer's.
+    """
     doc_type = declaration.document_type(type_id)
     blocks = [
-        _opening(declaration, doc_type),
+        _opening(declaration, doc_type, reviewing),
         _covers(doc_type),
         _does_not_cover(declaration, doc_type),
         _sections(declaration, doc_type),
@@ -25,10 +28,9 @@ def format_instructions(declaration: Declaration, type_id: str) -> str:
         _kinds(declaration),
         _ratings(declaration, doc_type),
         (
-            "Raise a review item for each choice you made that the operator's input "
-            "does not support and that the operator should decide: its kind, its rating, "
-            "the section and item it is about, and a short note. Name the section that holds "
-            "the item, and the item by its id; "
+            "When you raise a review item, give its kind, its rating, the section and item "
+            "it is about, and a short note. Name the section that holds the item, and the "
+            "item by its id; "
             "an item with no id yet, in a first draft, by its label. In a section whose "
             "items have no id or label, name the first item #1, the second #2, and so on. "
             "For a review item about a whole section, give no item."
@@ -37,8 +39,8 @@ def format_instructions(declaration: Declaration, type_id: str) -> str:
     return "\n\n".join(block for block in blocks if block) + "\n"
 
 
-def _opening(declaration: Declaration, doc_type: DocumentType) -> str:
-    text = f"You are writing a {doc_type.title}."
+def _opening(declaration: Declaration, doc_type: DocumentType, reviewing: bool) -> str:
+    text = f"You are {'reviewing' if reviewing else 'writing'} a {doc_type.title}."
     if doc_type.parent is not None:
         parent = declaration.document_type(doc_type.parent)
         text += f" Its parent is a {parent.title}."
@@ -73,8 +75,9 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
             continue
         if section.item.id_pattern is not None:
             lines.append(
-                "  - label: a short label of your own, such as G1; refer to items of this "
-                "document by their label. Meridian assigns the real ids."
+                "  - label: NEW-1, NEW-2 and so on, each used once in your whole output. "
+                "Refer to an item of this document by its label, also inside text. "
+                "Meridian assigns the real ids and writes them in place of the labels."
             )
         for field in section.item.fields:
             lines.append(f"  - {field.name}: {_field_description(declaration, doc_type, field)}")

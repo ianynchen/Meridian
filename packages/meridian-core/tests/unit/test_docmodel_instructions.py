@@ -2,6 +2,12 @@
 
 from docmodel_fixtures import SYNTHETIC
 
+from meridian.application.assistants.prompts import (
+    EXTRACT_SYSTEM,
+    PRD_DRAFT_SYSTEM,
+    REVIEW_SYSTEM,
+    REVISE_SYSTEM,
+)
 from meridian.application.docmodel import format_instructions, load_declaration, parse_declaration
 
 D = parse_declaration(SYNTHETIC)
@@ -18,11 +24,11 @@ It does not cover:
 Sections, in this order:
 - Preface (required, narrative): Why the tale is told.
 - Heroes (required, structured): Who acts.
-  - label: a short label of your own, such as G1; refer to items of this document by their label. Meridian assigns the real ids.
+  - label: NEW-1, NEW-2 and so on, each used once in your whole output. Refer to an item of this document by its label, also inside text. Meridian assigns the real ids and writes them in place of the labels.
   - name: text
   - epithets: text (optional) (one or more)
 - Deeds (optional, structured): What was done, and how it is known.
-  - label: a short label of your own, such as G1; refer to items of this document by their label. Meridian assigns the real ids.
+  - label: NEW-1, NEW-2 and so on, each used once in your whole output. Refer to an item of this document by its label, also inside text. Meridian assigns the real ids and writes them in place of the labels.
   - hero: the label of an item in Heroes
   - proof: one of the criterion shapes
 - Fellowships (optional, structured): Who leads whom.
@@ -46,8 +52,7 @@ Ratings:
 A hunch whose weight is HEAVY is always halt.
 This also holds for one about a whole section when any of its items matches.
 
-Raise a review item for each choice you made that the operator's input does not \
-support and that the operator should decide: its kind, its rating, the section and item it \
+When you raise a review item, give its kind, its rating, the section and item it \
 is about, and a short note. Name the section that holds the item, and the item by its id; \
 an item with no id yet, in a first draft, by its label. In a section whose items have no id or label, name the first item #1, \
 the second #2, and so on. For a review item about a whole section, give no item.
@@ -69,7 +74,7 @@ def test_child_type_names_its_parent_and_marks_system_sections() -> None:
 def test_every_declared_rule_of_v1_appears() -> None:
     text = format_instructions(load_declaration(6), "frd")
     for needle in (
-        "refer to items of this document by their label. Meridian assigns the real ids.",
+        "Meridian assigns the real ids and writes them in place of the labels.",
         "behavioural: given, when, then",
         "A question whose class is ARCH-DETERMINING is always blocking.",
         "that belongs in the TDD (technical design document)",
@@ -78,3 +83,21 @@ def test_every_declared_rule_of_v1_appears() -> None:
         "a #mention: # then a lowercase letter or digit, then lowercase letters, digits and hyphens, such as #search-api",
     ):
         assert needle in text, needle
+
+
+def test_the_review_role_opens_with_reviewing() -> None:
+    text = format_instructions(D, "ballad", reviewing=True)
+    assert text.startswith("You are reviewing a Ballad. Its parent is a Saga.")
+
+
+def test_no_role_carries_the_choice_rule() -> None:
+    for reviewing in (False, True):
+        assert "for each choice you made" not in format_instructions(D, "saga", reviewing=reviewing)
+
+
+def test_the_choice_rule_is_in_the_draft_and_extract_prompts() -> None:
+    rule = "for each choice you made"
+    assert rule in PRD_DRAFT_SYSTEM.replace("\n", " ")
+    assert rule in EXTRACT_SYSTEM.replace("\n", " ")
+    assert rule not in REVIEW_SYSTEM.replace("\n", " ")
+    assert rule not in REVISE_SYSTEM.replace("\n", " ")
