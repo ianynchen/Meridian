@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   the reply on an earlier lookup item. `[agents] web_lookups` turns them on; it is off by
   default. `raise_items` and `reply` take an optional `run_id`, so a run writes under its
   own lock.
+  A refused web call shows in the item as `refused: <query or URL>`. Tradewind pin
+  `v0.16.1` (a fetch decision records its URL).
 - **Agent profiles** (on `feat/agent-profiles`). `[agents.profiles]` and `[agents.verbs]`
   in `meridian.toml`: one Tradewind profile for each agent profile, and each run uses the
   profile of its verb. Codex always runs read-only. `api_key_file` is only for LangChain.
