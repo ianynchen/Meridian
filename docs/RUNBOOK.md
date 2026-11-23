@@ -393,20 +393,6 @@ review = "codex"                          # one example verb on the Codex profil
 - Before a verb uses a model other than Claude Sonnet, run the evals with that backend
   and model (`packages/meridian-core/evals/README.md`; web-lookups spec §0).
 
-### Web lookups
-
-- `[agents] web_lookups = false` is the default. With `true`, a lookup can run. The portal
-  actions come in slice 4, so today nothing in the portal starts a lookup.
-- What a lookup sends depends on its mode:
-  - Gated search (Claude): only the query the owner approved.
-  - Observed search (Codex): Codex picks its own queries and opens its own pages. Each
-    one is recorded and listed in the item.
-  - URL: only that URL. No redirect is followed.
-- A lookup stores the URL and a short quote. It never stores a page.
-- The item: `confirmed` and `not found` give an advisory confirmation. `contradicted`
-  gives a major finding that is a conflict; the owner settles it before ratification.
-- Before a Codex profile does lookups, run the evals with it (the rule above).
-
 `meridian serve` refuses to start when:
 
 - a required key (`dsn`, `operator`, `scratch_dir`) is missing;
@@ -415,7 +401,8 @@ review = "codex"                          # one example verb on the Codex profil
 - `[models]` and `[agents.profiles]` are both present;
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
-- `[agents.verbs]` names an unknown verb or profile.
+- `[agents.verbs]` names an unknown verb or profile;
+- `[agents] web_lookups` is not `true` or `false`.
 
 Start the API and the web app:
 
@@ -457,6 +444,22 @@ stops it on exit. The core and API tests run in parallel (`pytest -n auto --maxp
 8`). Each worker migrates one scratch schema, and each test empties its tables first; a
 test marked `fresh_schema` gets a schema of its own. To run one test file alone, leave
 out `-n`.
+
+### Web lookups
+
+- `[agents] web_lookups = false` is the default. With `true`, a lookup can run. The portal
+  actions come in slice 4, so today nothing in the portal starts a lookup.
+- What a lookup sends depends on its mode:
+  - Gated search (Claude): only the query the owner approved.
+  - Observed search (Codex): Codex picks its own queries and opens its own pages. Each
+    one is recorded and listed in the item.
+  - URL: only that URL. No redirect is followed.
+- A lookup stores the URL and a short quote. It never stores a page.
+- The item: `confirmed` and `not found` give an advisory confirmation. `contradicted`
+  gives a major finding that is a conflict; the owner settles it before ratification.
+- A URL lookup of a fact that has a lookup item replies on that item and raises no new
+  item. `contradicted` also raises a new conflict finding.
+- The evals measure the other verbs. No eval measures a lookup yet.
 
 ### Working a PRD in the portal
 
