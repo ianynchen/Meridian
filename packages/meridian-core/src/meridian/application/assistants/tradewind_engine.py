@@ -17,7 +17,9 @@ from tradewind.domain.models import (
     SessionOptions,
     SubscriptionAuth,
     Tool,
+    WebAccess,
 )
+from tradewind.domain.policy import Matcher, Rule
 
 from meridian.application.assistants.engine import (
     AgentProfile,
@@ -26,6 +28,7 @@ from meridian.application.assistants.engine import (
     EngineSettings,
     EngineTool,
     EngineTurn,
+    WebScope,
 )
 
 TIER = "standard"
@@ -81,14 +84,49 @@ def build_config(settings: EngineSettings) -> TradewindConfig:
     )
 
 
+_WEB_KINDS = {"web_search", "fetch_url"}
+
+
+def _web_options(web: WebScope, caps: EngineCapabilities) -> dict[str, Any]:
+    """`SessionOptions` fields for a lookup: every allow records, everything else is denied and recorded."""
+    deny = Rule("lookup-deny", "any", {}, "deny", record=True)
+    if web.kind == "url":
+        if caps.fetch_url is None:
+            raise ValueError("this profile cannot fetch a URL")
+        rule = Rule(
+            "lookup-url", "fetch_url", {"url": Matcher("equals", web.value)}, "allow", record=True
+        )
+        return {"web": WebAccess(search=False, fetch=True), "policy_rules": [rule, deny]}
+    if caps.web_search == "observed":
+        # Codex opens pages as part of its search; they map to fetch_url.
+        return {
+            "web": WebAccess(search=True, fetch=True, observed=True),
+            "policy_rules": [
+                Rule("lookup-search", "web_search", {}, "allow", record=True),
+                Rule("lookup-pages", "fetch_url", {}, "allow", record=True),
+                deny,
+            ],
+        }
+    if caps.web_search is None:
+        raise ValueError("this profile cannot search the web")
+    rule = Rule(
+        "lookup-query", "web_search", {"query": Matcher("equals", web.value)}, "allow", record=True
+    )
+    return {"web": WebAccess(search=True, fetch=False), "policy_rules": [rule, deny]}
+
+
 class _TradewindSession:
     def __init__(
         self,
+        tw: Any,
+        session_id: str,
         session: Any,
         folder: Path,
         output_schema: dict[str, object],
         broker: AllowOnly | None,
     ) -> None:
+        self._tw = tw
+        self._session_id = session_id
         self._session = session
         self._broker = broker
         self._folder = folder
@@ -116,6 +154,24 @@ class _TradewindSession:
             )
         return EngineTurn(ok=False, structured_output=None, reason=reason, usage=usage)
 
+    async def web_calls(self) -> list[str]:
+        """The query or URL of each recorded web action, in history order: an allowed one as
+        it is, a refused one as `refused: <summary>`."""
+        calls: list[str] = []
+        for m in await self._tw.history(self._session_id):
+            c = m.content
+            if (
+                m.kind != "event"
+                or c.get("type") != "policy_recorded"
+                or c.get("action_kind") not in _WEB_KINDS
+            ):
+                continue
+            if c.get("outcome") == "allow":
+                calls.append(c["summary"])
+            elif c.get("outcome") == "deny":
+                calls.append(f"refused: {c['summary']}")
+        return calls
+
     async def close(self) -> None:
         shutil.rmtree(self._folder, ignore_errors=True)
 
@@ -133,17 +189,23 @@ class TradewindEngine:
         output_schema: dict[str, object],
         tools: Sequence[EngineTool] = (),
         verb: str | None = None,
+        web: WebScope | None = None,
     ) -> AgentSession:
         # A canonical UUID keeps the folder directly under the scratch folder.
         if str(uuid.UUID(session_id)) != session_id:
             raise ValueError(f"session_id must be a canonical UUID string: {session_id!r}")
+        web_options = _web_options(web, self.capabilities(verb or "default")) if web else {}
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
         profile = self._settings.profile_for(verb)
         broker = AllowOnly({t.name for t in tools}) if tools else None
         if broker is None:
             options = SessionOptions(
-                system_prompt=system_prompt, cwd=folder, tier=TIER, profile=profile
+                system_prompt=system_prompt,
+                cwd=folder,
+                tier=TIER,
+                profile=profile,
+                **web_options,
             )
         else:
             options = SessionOptions(
@@ -161,13 +223,14 @@ class TradewindEngine:
                     for t in tools
                 ],
                 permission_broker=broker,
+                **web_options,
             )
         try:
             session = await self._tw.ensure(session_id, options)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        return _TradewindSession(session, folder, output_schema, broker)
+        return _TradewindSession(self._tw, session_id, session, folder, output_schema, broker)
 
     def capabilities(self, verb: str) -> EngineCapabilities:
         found = self._tw.capabilities(self._settings.profile_for(verb))

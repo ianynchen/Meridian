@@ -1763,9 +1763,15 @@ class AuthoringService:
         return thread
 
     async def raise_items(
-        self, document_id: UUID, review_items: Sequence[ReviewItem], author: Actor
+        self,
+        document_id: UUID,
+        review_items: Sequence[ReviewItem],
+        author: Actor,
+        *,
+        run_id: UUID | None = None,
     ) -> list[ThreadRow]:
         """Review items raised with no content change (spec §7; piece 4's review mode).
+        `run_id` is the run making the write, exempt from its own lock.
 
         They are what the live proposal is reviewed for when one is live, else the latest
         revision: anchors resolve against that content (spec §5's translation at the
@@ -1787,7 +1793,9 @@ class AuthoringService:
         pairs = self._item_threads(
             document_id, content, review_items, author, proposal=live, revision=latest
         )
-        return await self._store.insert_threads([t for t, _ in pairs], [m for _, m in pairs])
+        return await self._store.insert_threads(
+            [t for t, _ in pairs], [m for _, m in pairs], run_id
+        )
 
     def _item_threads(
         self,
@@ -1834,15 +1842,19 @@ class AuthoringService:
         """One item. Raises `ThreadNotFound`."""
         return await self._thread(thread_id)
 
-    async def reply(self, thread_id: UUID, body: str, actor: Actor) -> ThreadMessageRow:
-        """A reply on a thread, from the operator or the agent. Raises `ThreadNotFound`
+    async def reply(
+        self, thread_id: UUID, body: str, actor: Actor, *, run_id: UUID | None = None
+    ) -> ThreadMessageRow:
+        """A reply on a thread, from the operator or the agent; `run_id` is the run making
+        the write, exempt from its own lock. Raises `ThreadNotFound`
         and `ValueError` for a blank body."""
         if not body.strip():
             raise ValueError("a reply needs text")
         _require_plain(body, "the reply")
         await self._thread(thread_id)
         return await self._store.add_message(
-            NewThreadMessage(id=uuid4(), thread_id=thread_id, body=body, author=actor.as_str())
+            NewThreadMessage(id=uuid4(), thread_id=thread_id, body=body, author=actor.as_str()),
+            run_id,
         )
 
     async def accept_item(self, thread_id: UUID, actor: Actor) -> None:

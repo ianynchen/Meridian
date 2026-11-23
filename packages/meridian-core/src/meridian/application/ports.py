@@ -499,15 +499,21 @@ class DocumentStore(Protocol):
     async def get_revision(self, revision_id: UUID) -> RevisionRow | None: ...
 
     async def insert_threads(
-        self, threads: Sequence[NewThread], messages: Sequence[NewThreadMessage] = ()
+        self,
+        threads: Sequence[NewThread],
+        messages: Sequence[NewThreadMessage] = (),
+        run_id: UUID | None = None,
     ) -> list[ThreadRow]:
         """Insert `threads`, then `messages` (their first messages, if any), in one
-        transaction. Raises `RunInProgress` while a run works on a thread's document."""
+        transaction. Raises `RunInProgress` while a run other than `run_id` works on a
+        thread's document."""
         ...
 
-    async def add_message(self, message: NewThreadMessage) -> ThreadMessageRow:
+    async def add_message(
+        self, message: NewThreadMessage, run_id: UUID | None = None
+    ) -> ThreadMessageRow:
         """A reply on a thread. Raises `ThreadNotFound`, and `RunInProgress` while a run
-        works on the thread's document."""
+        other than `run_id` works on the thread's document."""
         ...
 
     async def set_thread_state(

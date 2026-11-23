@@ -21,7 +21,12 @@ from psycopg.conninfo import conninfo_to_dict
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineCapabilities, EngineTool, EngineTurn
+from meridian.application.assistants.engine import (
+    EngineCapabilities,
+    EngineTool,
+    EngineTurn,
+    WebScope,
+)
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -73,11 +78,15 @@ class FakeSession:
     gate: asyncio.Event | None
     tools: Sequence[EngineTool] = ()
     tool_limit_reached: bool = False
+    web_calls_result: list[str] = field(default_factory=list)
 
     async def turn(self, prompt: str) -> EngineTurn:
         if self.gate is not None:
             await self.gate.wait()
         return self.script.pop(0)
+
+    async def web_calls(self) -> list[str]:
+        return self.web_calls_result
 
     async def close(self) -> None:
         pass
@@ -91,6 +100,7 @@ class FakeEngine:
     script: list[EngineTurn] = field(default_factory=list)
     gate: asyncio.Event | None = None
     verbs: list[str | None] = field(default_factory=list)
+    webs: list[WebScope | None] = field(default_factory=list)
 
     async def open_session(
         self,
@@ -100,8 +110,10 @@ class FakeEngine:
         output_schema: dict[str, object],
         tools: Sequence[EngineTool] = (),
         verb: str | None = None,
+        web: WebScope | None = None,
     ) -> FakeSession:
         self.verbs.append(verb)
+        self.webs.append(web)
         return FakeSession(self.script, self.gate, tools=tools)
 
     def capabilities(self, verb: str) -> EngineCapabilities:

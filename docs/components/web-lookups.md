@@ -1,6 +1,6 @@
 # Component: web lookups, and a model for each task
 
-**Status: design, decided by the owner (2026-11-22); slice 2 (profiles) is implemented.** It designs how an agent checks
+**Status: design, decided by the owner (2026-11-22); slice 3 (the lookup core) is implemented; slice 4, the API and the portal, is next.** It designs how an agent checks
 a public fact on the web: the agent asks, the owner approves, and the result carries its
 source. It starts from the "Ask or decide" rule (PR #54, `prompts/revise-system.md`) and
 from Tradewind's turn governance (`tradewind/docs/components/05-turn-governance.md`). It
@@ -287,6 +287,15 @@ contradiction is `major`, so the owner settles it before ratification.
   the rule asks for one fact per sentence.
 - A fact in a review run's finding (not a suggestion) has no marker, so it cannot be
   checked. The review prompt has no "unchecked fact" rule yet.
+- A URL lookup's reply, its conflict finding and the run's success are separate writes.
+  If a second write is refused after the reply, the retry gives a second reply.
+  Probability: very low.
+- A fact that has "e.g. " splits into two facts at the dot. The agents write the STE
+  "for example", so this is rare.
+- A sentence after the facts in a reason becomes a fact too. Owner decision 14 reads
+  each sentence after the marker as a fact.
+- A lookup run that fails (time cap or attempts) raises no item. The queries it sent are
+  only in Tradewind's history.
 - A page can say something false. The verdict is only as good as its sources; the owner
   sees them.
 - Search results alone can be too thin for a verdict; then the owner gives a URL.
