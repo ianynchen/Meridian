@@ -13,6 +13,7 @@ from meridian.adapters.cli import build_parser
 from meridian.adapters.cli.config import MeridianConfig
 from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import AgentProfile
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.sweep import Draft, SweepItem
@@ -30,7 +31,8 @@ async def test_prepare_migrates_and_fails_running_runs(
         dsn=test_dsn,
         operator="human:tester",
         scratch_dir=tmp_path / "scratch",
-        models={"standard": "claude-sonnet-5-5"},
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
     )
     async with AsyncExitStack() as stack:
         deps = await prepare(
@@ -116,7 +118,8 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
         dsn=test_dsn,
         operator="human:tester",
         scratch_dir=tmp_path / "scratch",
-        models={"standard": "claude-sonnet-5-5"},
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
     )
     task = asyncio.create_task(
         _serve(

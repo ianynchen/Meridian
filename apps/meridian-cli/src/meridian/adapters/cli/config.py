@@ -4,11 +4,30 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile
 from meridian.application.assistants.sources import SOURCE_NAME
 from meridian.application.identity import operator as parse_operator
 
 DEFAULT_CONFIG_PATH = Path("~/.config/meridian/meridian.toml")
 DEFAULT_PORTAL_ORIGIN = "http://localhost:3000"
+BACKENDS = frozenset({"claude", "codex", "langchain", "cursor"})
+RUN_VERBS = frozenset(
+    {
+        "draft",
+        "revise",
+        "review",
+        "extract",
+        "detail",
+        "describe",
+        "options",
+        "design",
+        "design-details",
+        "low-level-design",
+        "decisions",
+        "lookup",
+    }
+)
+TOOL_FREE_VERBS = frozenset({"draft", "extract", "detail"})
 
 
 class ConfigError(ValueError):
@@ -20,7 +39,8 @@ class MeridianConfig:
     dsn: str
     operator: str
     scratch_dir: Path
-    models: dict[str, str]
+    profiles: dict[str, AgentProfile]
+    verbs: dict[str, str]
     portal_origin: str = DEFAULT_PORTAL_ORIGIN
     sources: dict[str, Path] = field(default_factory=dict)
 
@@ -30,6 +50,87 @@ def _text(data: dict[str, object], key: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{key}: a non-empty string is required")
     return value
+
+
+def _api_key(name: str, entry: dict[str, object]) -> str | None:
+    backend = entry["backend"]
+    raw = entry.get("api_key_file")
+    if backend != "langchain":
+        if raw is not None:
+            raise ConfigError(f"[agents.profiles.{name}]: api_key_file is for langchain only")
+        return None
+    if not isinstance(raw, str) or not raw.strip():
+        raise ConfigError(f"[agents.profiles.{name}]: a langchain profile needs api_key_file")
+    path = Path(raw).expanduser()
+    try:
+        key = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as error:
+        raise ConfigError(f"[agents.profiles.{name}]: cannot read {str(path)!r}") from error
+    if not key:
+        raise ConfigError(f"[agents.profiles.{name}]: {str(path)!r} is empty")
+    return key
+
+
+def _profiles(raw: object) -> dict[str, AgentProfile]:
+    if not isinstance(raw, dict) or not raw or not all(isinstance(v, dict) for v in raw.values()):
+        raise ConfigError("[agents.profiles]: a table of named profile tables is required")
+    profiles: dict[str, AgentProfile] = {}
+    for name, entry in raw.items():
+        where = f"[agents.profiles.{name}]"
+        try:
+            backend = _text(entry, "backend")
+            model = _text(entry, "model")
+        except ConfigError as error:
+            raise ConfigError(f"{where}: {error}") from error
+        if backend not in BACKENDS:
+            raise ConfigError(f"{where}: backend {backend!r} must be one of {sorted(BACKENDS)}")
+        profiles[name] = AgentProfile(backend, model, _api_key(name, entry))
+    return profiles
+
+
+def _verbs(raw: object | None, profiles: dict[str, AgentProfile]) -> dict[str, str]:
+    if raw is None:
+        raw = {} if len(profiles) > 1 else {"default": next(iter(profiles))}
+    if not isinstance(raw, dict) or not all(isinstance(v, str) for v in raw.values()):
+        raise ConfigError("[agents.verbs]: a table of verb = profile name strings is required")
+    for verb, name in raw.items():
+        if verb != "default" and verb not in RUN_VERBS:
+            raise ConfigError(f"[agents.verbs]: unknown verb {verb!r}")
+        if name not in profiles:
+            raise ConfigError(f"[agents.verbs]: {verb} names unknown profile {name!r}")
+    if "default" not in raw:
+        if len(profiles) > 1:
+            raise ConfigError("[agents.verbs]: default is required with more than one profile")
+        raw = {**raw, "default": next(iter(profiles))}
+    for verb in sorted(RUN_VERBS - TOOL_FREE_VERBS):
+        target: str = raw.get(verb) or raw["default"]
+        if profiles[target].backend == "cursor":
+            raise ConfigError(
+                f"[agents.verbs]: {verb} resolves to cursor profile {target!r}; "
+                "cursor serves only draft, extract and detail"
+            )
+    return dict(raw)
+
+
+def _agents(data: dict[str, object]) -> tuple[dict[str, AgentProfile], dict[str, str]]:
+    agents = data.get("agents")
+    if "models" in data:
+        if isinstance(agents, dict) and "profiles" in agents:
+            raise ConfigError("[agents.profiles] replaces [models]; keep one")
+        raw_models = data["models"]
+        if not isinstance(raw_models, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in raw_models.items()
+        ):
+            raise ConfigError("[models]: a table of tier = model id strings is required")
+        if "standard" not in raw_models:
+            raise ConfigError("[models]: the key 'standard' is required")
+        return {DEFAULT_PROFILE: AgentProfile("claude", raw_models["standard"])}, {
+            "default": DEFAULT_PROFILE
+        }
+    if not isinstance(agents, dict) or "profiles" not in agents:
+        raise ConfigError("[agents.profiles]: required (or the older [models])")
+    profiles = _profiles(agents["profiles"])
+    return profiles, _verbs(agents.get("verbs"), profiles)
 
 
 def _inside_git_repository(path: Path) -> bool:
@@ -72,13 +173,7 @@ def load_config(path: Path) -> MeridianConfig:
             f"scratch_dir {str(scratch_dir)!r} is inside a Git repository; "
             "choose a folder outside every repository"
         )
-    raw_models = data.get("models")
-    if not isinstance(raw_models, dict) or not all(
-        isinstance(k, str) and isinstance(v, str) for k, v in raw_models.items()
-    ):
-        raise ConfigError("[models]: a table of tier = model id strings is required")
-    if "standard" not in raw_models:
-        raise ConfigError("[models]: the key 'standard' is required")
+    profiles, verbs = _agents(data)
     portal_origin = data.get("portal_origin", DEFAULT_PORTAL_ORIGIN)
     if not isinstance(portal_origin, str) or not portal_origin:
         raise ConfigError("portal_origin: a non-empty string is required")
@@ -86,7 +181,8 @@ def load_config(path: Path) -> MeridianConfig:
         dsn,
         operator,
         scratch_dir,
-        dict(raw_models),
+        profiles,
+        verbs,
         portal_origin,
         _sources(data.get("sources", [])),
     )
