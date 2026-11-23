@@ -28,7 +28,6 @@ from common import (
     items,
     live_engine,
 )
-
 from frd_fixture import FRD_DEFECTS, load_frd, load_prd
 
 from meridian.application.assistants.runner import DraftRunner
@@ -256,7 +255,9 @@ async def one_run(engine: TradewindEngine, clean: bool = False) -> dict[str, Any
         return {"round1": graded1, "round2": graded2}
 
 
-async def one_frd_run(engine: TradewindEngine, variant: Literal["frd", "frd-clean"]) -> dict[str, Any]:
+async def one_frd_run(
+    engine: TradewindEngine, variant: Literal["frd", "frd-clean"]
+) -> dict[str, Any]:
     async with fresh_store() as store:
         declaration = load_declaration()
         service = AuthoringService(store, declaration)

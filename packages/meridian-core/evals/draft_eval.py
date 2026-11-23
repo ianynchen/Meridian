@@ -37,7 +37,6 @@ from common import (
     items,
     live_engine,
 )
-
 from frd_fixture import load_prd
 from test_frd import accept_all  # on sys.path once frd_fixture is imported
 
@@ -296,12 +295,16 @@ async def one_frd_run(engine: TradewindEngine) -> dict[str, Any]:
         runner = DraftRunner(service, declaration, engine)
         prd_id = await load_prd(service, store)
         base = await store.latest_revision(prd_id)
-        done = await runner.run_extract(await service.start_run(prd_id, "extract", base.id), operator())
+        done = await runner.run_extract(
+            await service.start_run(prd_id, "extract", base.id), operator()
+        )
         assert done.state == "succeeded", done.reason
         frd_id = (await service.children_of(prd_id))[0].id
         await accept_all(service, frd_id)
         latest = await store.latest_revision(frd_id)
-        feature_ids = [f["id"] for f in StoredContent.model_validate(latest.content).structured["features"]]
+        feature_ids = [
+            f["id"] for f in StoredContent.model_validate(latest.content).structured["features"]
+        ]
         for feature_id in feature_ids:
             latest = await store.latest_revision(frd_id)
             run = await service.start_run(frd_id, "detail", latest.id)
