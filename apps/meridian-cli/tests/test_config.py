@@ -159,6 +159,7 @@ def test_cursor_allowed_for_tool_free_verbs(tmp_path: Path) -> None:
     ("tail", "match"),
     [
         ("", "agents.profiles"),
+        ('[models]\nstandard = "m"\n[agents.verbs]\ndefault = "x"\n', "needs .agents.profiles"),
         ('[models]\nstandard = "m"\n' + TWO, "keep one"),
         ('[agents.profiles.x]\nbackend = "gemini"\nmodel = "m"\n', "x.*gemini"),
         ('[agents.profiles.x]\nbackend = "claude"\n', r"profiles\.x.*model"),
@@ -193,10 +194,14 @@ def lc(key_path: Path) -> str:
 
 def test_langchain_key_read_and_hidden(tmp_path: Path) -> None:
     key = tmp_path / "key"
-    key.write_text("k\n", encoding="utf-8")
+    key.write_text("sekret-key-1\n", encoding="utf-8")
     config = load(tmp_path, lc(key))
-    assert config.profiles["l"].api_key == "k"
-    assert "'k'" not in repr(config)
+    assert config.profiles["l"].api_key == "sekret-key-1"
+    assert "sekret-key-1" not in repr(config)
+    wrong = lc(key).replace("langchain", "claude")
+    with pytest.raises(ConfigError, match="langchain only") as error:
+        load(tmp_path, wrong)
+    assert "sekret-key-1" not in str(error.value)
 
 
 def test_key_path_tilde_expanded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -114,6 +114,8 @@ def _verbs(raw: object | None, profiles: dict[str, AgentProfile]) -> dict[str, s
 
 def _agents(data: dict[str, object]) -> tuple[dict[str, AgentProfile], dict[str, str]]:
     agents = data.get("agents")
+    if isinstance(agents, dict) and "verbs" in agents and "profiles" not in agents:
+        raise ConfigError("[agents.verbs] needs [agents.profiles]")
     if "models" in data:
         if isinstance(agents, dict) and "profiles" in agents:
             raise ConfigError("[agents.profiles] replaces [models]; keep one")
