@@ -28,6 +28,8 @@ from meridian.application.authoring.render import render_markdown
 from meridian.application.docmodel import load_declaration
 from meridian.domain.authoring import StoredContent
 
+#: The backend of the one eval profile: `claude` or `codex` (subscription logins only).
+BACKEND = os.environ.get("MERIDIAN_EVAL_BACKEND", "claude")
 #: The model the product uses for tier "standard" (RUNBOOK); override with the variable.
 MODEL = os.environ.get("MERIDIAN_EVAL_MODEL", "claude-sonnet-5-5")
 #: One run's cap; a run that passes it is recorded as an error, the others still count.
@@ -56,7 +58,7 @@ async def live_engine() -> AsyncIterator[TradewindEngine]:
     scratch = Path(tempfile.mkdtemp(prefix="meridian-eval-"))  # outside any Git repository
     engine = TradewindEngine(
         EngineSettings(
-            scratch_dir=scratch, profiles={DEFAULT_PROFILE: AgentProfile("claude", MODEL)}
+            scratch_dir=scratch, profiles={DEFAULT_PROFILE: AgentProfile(BACKEND, MODEL)}
         )
     )
     try:

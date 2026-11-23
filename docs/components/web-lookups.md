@@ -1,6 +1,6 @@
 # Component: web lookups, and a model for each task
 
-**Status: design, decided by the owner (2026-11-22); for the owner's final approval.** It designs how an agent checks
+**Status: design, decided by the owner (2026-11-22); slice 2 (profiles) is implemented.** It designs how an agent checks
 a public fact on the web: the agent asks, the owner approves, and the result carries its
 source. It starts from the "Ask or decide" rule (PR #54, `prompts/revise-system.md`) and
 from Tradewind's turn governance (`tradewind/docs/components/05-turn-governance.md`). It
@@ -135,7 +135,8 @@ lookup = "sonnet"
   "~/.config/meridian/anthropic.key"`, which Meridian reads at start (owner decision 18)
   and gives to the backend: as the API key for LangChain, and as the environment
   variable that the backend reads for Codex (`OPENAI_API_KEY`). Subscription logins
-  (Claude, Codex) need no key.
+  (Claude, Codex) need no key. Owner ruling 2026-11-23: keys only for LangChain;
+  `api_key_file` on another backend is a config error.
 - A Cursor profile may be named only for `draft`, `extract` and `detail`, the verbs
   that never use tools; any other verb on Cursor is a config error at start, with a
   clear message (owner decision 19). Other verbs can carry tools on a design document

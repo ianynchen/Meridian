@@ -372,12 +372,32 @@ operator = "human:you"                    # who acts in the portal; must start `
 scratch_dir = "~/meridian-scratch"        # agent work folders; outside every Git repository
 portal_origin = "http://localhost:3000"   # optional; the web app's origin (CORS)
 
-[models]
-standard = "claude-sonnet-5-5"            # required; the tier the draft runner uses
+[agents.profiles.sonnet]
+backend = "claude"
+model = "claude-sonnet-5-5"
+
+[agents.profiles.codex]
+backend = "codex"
+model = "<a Codex model id>"
+
+[agents.verbs]
+default = "sonnet"                        # every verb not listed
+review = "codex"                          # one example verb on the Codex profile
 ```
 
+- `[models]` alone still works: it is one Claude profile. It does not work together with
+  `[agents.profiles]`; keep one.
+- Codex always runs read-only. It can still read files on the machine.
+- Cursor works only for `draft`, `extract` and `detail`.
+- `api_key_file` is only for a `langchain` profile, and a `langchain` profile requires it.
+- Before a verb uses a model other than Claude Sonnet, run the evals with that backend
+  and model (`packages/meridian-core/evals/README.md`; web-lookups spec §0).
+
 `meridian serve` refuses to start when a key is missing, when `operator` is not
-`human:<id>`, or when `scratch_dir` is inside a Git repository. Start the API and
+`human:<id>`, when `scratch_dir` is inside a Git repository, when `[models]` and
+`[agents.profiles]` are both present, when `[agents.verbs]` names an unknown verb or
+profile, or when a verb other than `draft`, `extract` or `detail` resolves to a Cursor
+profile. Start the API and
 the web app:
 
 ```bash
