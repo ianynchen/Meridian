@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from common import (
+    BACKEND,
     MODEL,
     RUN_CAP_SECONDS,
     ask,
@@ -278,6 +279,7 @@ async def main(runs: int, out: str, clean: bool) -> None:
         )
     report = {
         "model": MODEL,
+        "backend": BACKEND,
         "runs": [r if isinstance(r, dict) else repr(r) for r in results],
         "summary": [summary(r) for r in results],
     }

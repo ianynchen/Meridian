@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from meridian.adapters.cli.config import ConfigError, MeridianConfig, load_config
+from meridian.application.assistants.engine import AgentProfile
 
 GOOD = """
 dsn = "postgresql://localhost/meridian"
@@ -28,7 +29,8 @@ def test_happy_path(tmp_path: Path) -> None:
         dsn="postgresql://localhost/meridian",
         operator="human:yining",
         scratch_dir=tmp_path / "scratch",
-        models={"standard": "claude-sonnet-5-5"},
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
         portal_origin="http://localhost:3000",
     )
 
@@ -115,3 +117,92 @@ def test_bad_source_name_is_refused(tmp_path: Path, names: list[str]) -> None:
     entries = "".join(f'\n[[sources]]\nname = "{n}"\npath = "{repo}"\n' for n in names)
     with pytest.raises(ConfigError, match=r"must match \[a-z0-9\]\[a-z0-9-\]\* and be unique"):
         load_config(write(tmp_path, GOOD.format(scratch=tmp_path / "s") + entries))
+
+
+HEAD = GOOD.split("[models]")[0]
+
+
+def load(tmp_path: Path, tail: str) -> MeridianConfig:
+    return load_config(write(tmp_path, HEAD.format(scratch=tmp_path / "s") + tail))
+
+
+TWO = """
+[agents.profiles.sonnet]
+backend = "claude"
+model = "m1"
+[agents.profiles.codex]
+backend = "codex"
+model = "m2"
+"""
+
+
+def test_two_profiles_read_as_written(tmp_path: Path) -> None:
+    config = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nreview = "codex"\n')
+    assert config.profiles["codex"] == AgentProfile("codex", "m2")
+    assert config.verbs == {"default": "sonnet", "review": "codex"}
+
+
+def test_one_profile_is_default(tmp_path: Path) -> None:
+    config = load(tmp_path, '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n')
+    assert config.verbs == {"default": "only"}
+
+
+@pytest.mark.parametrize(
+    ("tail", "match"),
+    [
+        ("", "agents.profiles"),
+        ('[models]\nstandard = "m"\n[agents.verbs]\ndefault = "x"\n', "needs .agents.profiles"),
+        ('[models]\nstandard = "m"\n' + TWO, "keep one"),
+        ('[agents.profiles.x]\nbackend = "gemini"\nmodel = "m"\n', "x.*gemini"),
+        ('[agents.profiles.x]\nbackend = "claude"\n', r"profiles\.x.*model"),
+        (TWO + '[agents.verbs]\ndefault = "sonnet"\nreveiw = "codex"\n', "reveiw"),
+        (TWO + '[agents.verbs]\ndefault = "nope"\n', "nope"),
+        (TWO, "default is required"),
+        (
+            '[agents.profiles.c]\nbackend = "claude"\nmodel = "m"\napi_key_file = "k"\n',
+            "c.*langchain only",
+        ),
+        (
+            '[agents.profiles.cur]\nbackend = "cursor"\nmodel = "m"\n',
+            r"profiles\.cur.*cursor.*not supported yet.*structured output",
+        ),
+        (
+            '[agents.profiles.c]\nbackend = "codex"\nmodel = "m"\napi_key_file = "k"\n',
+            "langchain only",
+        ),
+        ('[agents.profiles.l]\nbackend = "langchain"\nmodel = "m"\n', "l.*needs api_key_file"),
+    ],
+)
+def test_config_errors(tmp_path: Path, tail: str, match: str) -> None:
+    with pytest.raises(ConfigError, match=match):
+        load(tmp_path, tail)
+
+
+def lc(key_path: Path) -> str:
+    return f'[agents.profiles.l]\nbackend = "langchain"\nmodel = "m"\napi_key_file = "{key_path}"\n'
+
+
+def test_langchain_key_read_and_hidden(tmp_path: Path) -> None:
+    key = tmp_path / "key"
+    key.write_text("sekret-key-1\n", encoding="utf-8")
+    config = load(tmp_path, lc(key))
+    assert config.profiles["l"].api_key == "sekret-key-1"
+    assert "sekret-key-1" not in repr(config)
+    wrong = lc(key).replace("langchain", "claude")
+    with pytest.raises(ConfigError, match="langchain only") as error:
+        load(tmp_path, wrong)
+    assert "sekret-key-1" not in str(error.value)
+
+
+def test_key_path_tilde_expanded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "key").write_text("k", encoding="utf-8")
+    assert load(tmp_path, lc(Path("~/key"))).profiles["l"].api_key == "k"
+
+
+def test_missing_and_empty_key_file(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="l.*cannot read"):
+        load(tmp_path, lc(tmp_path / "none"))
+    (tmp_path / "e").write_text("\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="l.*empty"):
+        load(tmp_path, lc(tmp_path / "e"))

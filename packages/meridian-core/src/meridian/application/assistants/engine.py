@@ -1,7 +1,7 @@
 """The agent engine protocol (DEC-0018): what the assistant runner needs from a model."""
 
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -43,12 +43,41 @@ class AgentEngine(Protocol):
         system_prompt: str,
         output_schema: dict[str, object],
         tools: Sequence[EngineTool] = (),
+        verb: str | None = None,
     ) -> AgentSession: ...
+
+    def capabilities(self, verb: str) -> "EngineCapabilities": ...
+
+
+DEFAULT_PROFILE = "default"
+
+
+@dataclass(frozen=True)
+class AgentProfile:
+    """A backend ("claude", "codex", "langchain" or "cursor") and a model; `api_key` is for
+    a backend that bills by key, and stays out of the repr."""
+
+    backend: str
+    model: str
+    api_key: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class EngineCapabilities:
+    """What a verb's profile can do on the web: "gated", "observed" or None (not at all)."""
+
+    web_search: str | None
+    fetch_url: str | None
 
 
 @dataclass(frozen=True)
 class EngineSettings:
-    """`models` maps a tier name to a model id; the runner uses tier "standard"."""
+    """`profiles` are named; `verbs` maps a verb to a profile name, and `default` is the
+    profile of every verb not listed. The runner uses tier "standard"."""
 
     scratch_dir: Path
-    models: dict[str, str]
+    profiles: dict[str, AgentProfile]
+    verbs: dict[str, str] = field(default_factory=lambda: {"default": DEFAULT_PROFILE})
+
+    def profile_for(self, verb: str | None) -> str:
+        return self.verbs.get(verb or "default", self.verbs["default"])

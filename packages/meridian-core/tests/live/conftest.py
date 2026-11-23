@@ -16,7 +16,7 @@ from dsn_guard import require_test_dsn
 from psycopg import sql
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineSettings
+from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile, EngineSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 
 #: The cheapest model; `MERIDIAN_LIVE_MODEL` overrides it.
@@ -53,7 +53,9 @@ def live_model() -> str:
 @pytest.fixture
 async def engine(scratch_dir: Path, live_model: str) -> AsyncIterator[TradewindEngine]:
     engine = TradewindEngine(
-        EngineSettings(scratch_dir=scratch_dir, models={"standard": live_model})
+        EngineSettings(
+            scratch_dir=scratch_dir, profiles={DEFAULT_PROFILE: AgentProfile("claude", live_model)}
+        )
     )
     try:
         yield engine

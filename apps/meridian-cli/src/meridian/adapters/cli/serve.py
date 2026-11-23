@@ -75,7 +75,13 @@ async def prepare(
     service = AuthoringService(store, declaration)
     failed = await service.fail_running_runs(RESTART_REASON)
     logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
-    engine = TradewindEngine(EngineSettings(scratch_dir=config.scratch_dir, models=config.models))
+    engine = TradewindEngine(
+        EngineSettings(
+            scratch_dir=config.scratch_dir,
+            profiles=config.profiles,
+            verbs=config.verbs,
+        )
+    )
     stack.push_async_callback(engine.aclose)
     sweep = DecisionSweep(binnacle)
     runner = DraftRunner(service, declaration, engine, config.sources, sweep=sweep)

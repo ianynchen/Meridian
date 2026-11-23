@@ -1,6 +1,6 @@
 # Component: web lookups, and a model for each task
 
-**Status: design, decided by the owner (2026-11-22); for the owner's final approval.** It designs how an agent checks
+**Status: design, decided by the owner (2026-11-22); slice 2 (profiles) is implemented.** It designs how an agent checks
 a public fact on the web: the agent asks, the owner approves, and the result carries its
 source. It starts from the "Ask or decide" rule (PR #54, `prompts/revise-system.md`) and
 from Tradewind's turn governance (`tradewind/docs/components/05-turn-governance.md`). It
@@ -87,10 +87,10 @@ Tradewind connects to:
 18. **A profile names its key by a file path** (`api_key_file`), read at start
     (re-review finding 1). Usability counts as much as security for this single-user
     MVP.
-19. **Cursor only for the tool-free verbs** (`draft`, `extract`, `detail`); any other
+19. ~~**Cursor only for the tool-free verbs** (`draft`, `extract`, `detail`); any other
     verb on a Cursor profile is a config error at start (re-review finding 2, final
     finding: whether a run uses tools depends on the document and the sources, not only
-    on the verb).
+    on the verb).~~ Superseded by the owner ruling of 2026-11-23: see section 0, Cursor.
 20. **Meridian always starts a Codex profile read-only** (re-review finding 3).
 21. **Two web modes** (owner, after the spike, 2026-11-22; Tradewind 07 decision 10): a
     backend offers search gated before it runs (Claude) or observed, with every query
@@ -131,18 +131,17 @@ lookup = "sonnet"
   `sandbox = "read-only"`**, whatever the profile says (owner decision 20), because Codex
   has its own shell and file tools that run inside its sandbox without asking.
   Read-only stops writes, not reads: a Codex run can still read files on the machine.
-- A backend that needs a key: the profile names a file, `api_key_file =
-  "~/.config/meridian/anthropic.key"`, which Meridian reads at start (owner decision 18)
-  and gives to the backend: as the API key for LangChain, and as the environment
-  variable that the backend reads for Codex (`OPENAI_API_KEY`). Subscription logins
-  (Claude, Codex) need no key.
-- A Cursor profile may be named only for `draft`, `extract` and `detail`, the verbs
-  that never use tools; any other verb on Cursor is a config error at start, with a
-  clear message (owner decision 19). Other verbs can carry tools on a design document
-  when `[[sources]]` holds a commit, and Cursor cannot run tool rules.
+- A key (owner decision 18; owner ruling 2026-11-23: keys only for LangChain): a
+  `langchain` profile names a file, `api_key_file = "~/.config/meridian/anthropic.key"`,
+  which Meridian reads at start and gives to LangChain as its API key. Only a `langchain`
+  profile takes a key, and it needs one; `api_key_file` on another backend is a config
+  error. Subscription logins (Claude, Codex) need no key.
+- Owner ruling 2026-11-23: no Cursor profile until Tradewind's Cursor backend gives
+  structured output; a cursor profile is a config error.
 - The run takes its profile from `run.verb`. The engine port: `AgentEngine.open_session`
-  takes the profile name, and a new `capabilities(profile)` returns what that profile's
-  backend supports, from a Tradewind call of the same name.
+  takes the verb (`verb=`), and a new `capabilities(verb)` returns what the backend of
+  that verb's profile supports, from a Tradewind call of the same name. The engine looks
+  up the profile of the verb.
 - The keys a verb can name are the run verbs (`draft`, `revise`, `review`, `extract`,
   `detail`, `describe`, `options`, `design`, `design-details`, `low-level-design`,
   `decisions`, `lookup`). An unknown verb or profile is a config error at start.
@@ -263,7 +262,7 @@ contradiction is `major`, so the owner settles it before ratification.
 - **Tradewind:** a version with the web setting and the two capability flags.
 - **Engine port:** `AgentEngine.open_session` gains the verb's profile, the web setting
   and the caller rules, which `TradewindEngine` passes to `SessionOptions` (`profile`,
-  `web`, `policy_rules`); a new `capabilities(profile)`.
+  `web`, `policy_rules`); a new `capabilities(verb)`.
 
 ## Slices
 
@@ -302,6 +301,8 @@ contradiction is `major`, so the owner settles it before ratification.
   would carry source tools, so on a Cursor profile it would fail mid-run. Probability:
   low; the portal and the prompt use `detail` only on an FRD. A cheap fix, if it ever
   happens: refuse `detail` on a design-stream document.
+- Cursor cannot run any Meridian verb until Tradewind's Cursor backend gives structured
+  output.
 
 ## Left to the builder
 

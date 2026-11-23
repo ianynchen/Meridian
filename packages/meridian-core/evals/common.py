@@ -21,13 +21,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from dsn_guard import require_test_dsn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineSettings
+from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile, EngineSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.render import render_markdown
 from meridian.application.docmodel import load_declaration
 from meridian.domain.authoring import StoredContent
 
+#: The backend of the one eval profile: `claude` or `codex` (subscription logins only).
+BACKEND = os.environ.get("MERIDIAN_EVAL_BACKEND", "claude")
 #: The model the product uses for tier "standard" (RUNBOOK); override with the variable.
 MODEL = os.environ.get("MERIDIAN_EVAL_MODEL", "claude-sonnet-5-5")
 #: One run's cap; a run that passes it is recorded as an error, the others still count.
@@ -54,7 +56,11 @@ async def fresh_store() -> AsyncIterator[MeridianStore]:
 @asynccontextmanager
 async def live_engine() -> AsyncIterator[TradewindEngine]:
     scratch = Path(tempfile.mkdtemp(prefix="meridian-eval-"))  # outside any Git repository
-    engine = TradewindEngine(EngineSettings(scratch_dir=scratch, models={"standard": MODEL}))
+    engine = TradewindEngine(
+        EngineSettings(
+            scratch_dir=scratch, profiles={DEFAULT_PROFILE: AgentProfile(BACKEND, MODEL)}
+        )
+    )
     try:
         yield engine
     finally:

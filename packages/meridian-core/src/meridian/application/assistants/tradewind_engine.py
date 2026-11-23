@@ -9,6 +9,7 @@ from typing import Any
 from tradewind import Tradewind, TradewindConfig
 from tradewind.domain.errors import TurnExecutionFailed
 from tradewind.domain.models import (
+    ApiKeyAuth,
     BrokerDecision,
     Denial,
     ModelSpec,
@@ -19,13 +20,14 @@ from tradewind.domain.models import (
 )
 
 from meridian.application.assistants.engine import (
+    AgentProfile,
     AgentSession,
+    EngineCapabilities,
     EngineSettings,
     EngineTool,
     EngineTurn,
 )
 
-PROFILE = "meridian"
 TIER = "standard"
 TOOL_CAP = 60
 
@@ -55,15 +57,27 @@ class AllowOnly:
         return "allow"
 
 
-def build_config(settings: EngineSettings) -> TradewindConfig:
-    profile = Profile(
-        backend="claude",
-        auth=SubscriptionAuth(),
-        models={tier: ModelSpec(model=model) for tier, model in settings.models.items()},
-        backend_options={"isolated": True},
+_BACKEND_OPTIONS: dict[str, dict[str, object]] = {
+    "claude": {"isolated": True},
+    "codex": {"sandbox": "read-only"},
+}
+
+
+def _profile(p: AgentProfile) -> Profile:
+    auth = ApiKeyAuth(api_key=p.api_key) if p.api_key else SubscriptionAuth()
+    return Profile(
+        backend=p.backend,
+        auth=auth,
+        models={TIER: ModelSpec(model=p.model)},
+        backend_options=dict(_BACKEND_OPTIONS.get(p.backend, {})),
     )
+
+
+def build_config(settings: EngineSettings) -> TradewindConfig:
     return TradewindConfig(
-        profiles={PROFILE: profile}, default_profile=PROFILE, permission_broker=DenyAll()
+        profiles={name: _profile(p) for name, p in settings.profiles.items()},
+        default_profile=settings.profile_for(None),
+        permission_broker=DenyAll(),
     )
 
 
@@ -118,20 +132,25 @@ class TradewindEngine:
         system_prompt: str,
         output_schema: dict[str, object],
         tools: Sequence[EngineTool] = (),
+        verb: str | None = None,
     ) -> AgentSession:
         # A canonical UUID keeps the folder directly under the scratch folder.
         if str(uuid.UUID(session_id)) != session_id:
             raise ValueError(f"session_id must be a canonical UUID string: {session_id!r}")
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
+        profile = self._settings.profile_for(verb)
         broker = AllowOnly({t.name for t in tools}) if tools else None
         if broker is None:
-            options = SessionOptions(system_prompt=system_prompt, cwd=folder, tier=TIER)
+            options = SessionOptions(
+                system_prompt=system_prompt, cwd=folder, tier=TIER, profile=profile
+            )
         else:
             options = SessionOptions(
                 system_prompt=system_prompt,
                 cwd=folder,
                 tier=TIER,
+                profile=profile,
                 tools=[
                     Tool(
                         name=t.name,
@@ -149,6 +168,10 @@ class TradewindEngine:
             shutil.rmtree(folder, ignore_errors=True)
             raise
         return _TradewindSession(session, folder, output_schema, broker)
+
+    def capabilities(self, verb: str) -> EngineCapabilities:
+        found = self._tw.capabilities(self._settings.profile_for(verb))
+        return EngineCapabilities(web_search=found.web_search, fetch_url=found.fetch_url)
 
     async def aclose(self) -> None:
         await self._tw.aclose()
