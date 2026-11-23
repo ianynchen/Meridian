@@ -144,3 +144,27 @@ def test_narrative_markdown_is_rewritten_and_scanned() -> None:
         build_first_draft(
             V, "prd", "ACME", {**payload, "narrative": {"business-problem": ["NEW-4"]}}, "agent:x"
         )
+
+
+def test_a_replaced_item_text_is_rewritten_and_scanned() -> None:
+    saved = BASE.structured["functional-requirements"][0]
+    assert saved["id"] == "REQ-ACME-001"
+
+    def replace(statement: str) -> list[dict[str, object]]:
+        change = {
+            "section": "functional-requirements",
+            "action": "replace",
+            "block_id": saved["block_id"],
+            "item": requirement("NEW-4", statement),
+        }
+        return [change, *insert("Ranks.")]
+
+    # The insert is numbered after REQ-ACME-001, so NEW-9 becomes REQ-ACME-002.
+    ops = to_change_ops(V, "frd", replace("see NEW-9"), BASE)
+    assert "see REQ-ACME-002" in [op.fields["statement"] for op in ops if op.fields]  # type: ignore[union-attr]
+    with pytest.raises(LabelsInvalid) as err:
+        to_change_ops(V, "frd", replace("see REQ-ACME-099"), BASE)
+    (found,) = err.value.findings
+    assert found.item == "REQ-ACME-001"
+    assert "REQ-ACME-099" in found.message
+    assert "REQ-{prefix}-NNN" in found.message

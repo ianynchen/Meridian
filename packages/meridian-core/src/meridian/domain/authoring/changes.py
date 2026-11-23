@@ -573,6 +573,7 @@ def to_change_ops(
     }
     inserted: dict[str, list[dict[str, object]]] = {}
     replaced: dict[str, list[dict[str, object]]] = {}
+    saved: dict[int, str] = {}  # id() of a replaced item's fields -> the saved id it keeps
     # action, section, block, markdown, fields, slot of an inserted item
     steps: list[tuple[str, str, str | None, str | None, dict[str, object] | None, int]] = []
     # An insert at the end must not anchor to a block that this suggestion deletes.
@@ -628,6 +629,8 @@ def to_change_ops(
                     else:
                         named[label] = str(old["id"])
                 replaced.setdefault(section_id, []).append(fields)
+                if isinstance(old.get("id"), str):
+                    saved[id(fields)] = str(old["id"])
         steps.append((str(action), section_id, block, markdown, fields, slot))
     _number_items(
         doc_type, base.prefix, inserted, findings, counters=_highest(doc_type, base), labels=labels
@@ -641,7 +644,7 @@ def to_change_ops(
         if isinstance(i := item.get("id"), str)
     }
     rewrite = _text_rewriter(declaration, doc_type, labels, ids, findings)
-    _rewrite_item_text(doc_type, written, rewrite)
+    _rewrite_item_text(doc_type, written, rewrite, saved)
     steps = [
         (a, s, b, m if m is None else str(rewrite(m, s, None, None)), f, slot)
         for a, s, b, m, f, slot in steps
@@ -702,7 +705,8 @@ def _text_rewriter(
         walk = declaration.document_type(walk.parent) if walk.parent else None
     # Dotted before undotted, longer first, so a token is never matched in part.
     patterns.sort(key=lambda p: (not p.endswith(".N"), -len(p)))
-    alternatives = [_NEW_LABEL, *(id_regex(p, None).pattern for p in dict.fromkeys(patterns))]
+    patterns = list(dict.fromkeys(patterns))
+    alternatives = [_NEW_LABEL, *(id_regex(p, None).pattern for p in patterns)]
     token = re.compile(rf"(?<![\w-])(?:{'|'.join(alternatives)})(?![\w-]|\.\d)", re.ASCII)
 
     def rewrite(value: object, section: str, item: str | None, field: str | None) -> object:
@@ -723,9 +727,22 @@ def _text_rewriter(
             if named is not None:
                 code, message = "id-duplicate", f"label {found!r} is declared in two sections"
             elif re.fullmatch(_NEW_LABEL, found):
-                code, message = "ref-unresolved", f"the text names {found!r}, a label of no item"
+                code, message = (
+                    "ref-unresolved",
+                    (
+                        f"the text names {found!r}, a label of no item."
+                        " Use a label that this change list declares."
+                    ),
+                )
             elif found not in ids:
-                code, message = "ref-unresolved", f"the text names {found!r}, an id of no item"
+                own = next(p for p in patterns if id_regex(p, None).fullmatch(found))
+                code, message = (
+                    "ref-unresolved",
+                    (
+                        f"the text names {found!r}, an id of no item."
+                        f" To write an example id, use the pattern form, for example {own}."
+                    ),
+                )
             else:
                 return found
             findings.append(
@@ -742,15 +759,19 @@ def _rewrite_item_text(
     doc_type: DocumentType,
     structured: Mapping[str, list[dict[str, object]]],
     rewrite: Callable[[object, str, str | None, str | None], object],
+    saved: Mapping[int, str] = {},
 ) -> None:
-    """`rewrite` applied, in place, to every text and shape field of the items given."""
+    """`rewrite` applied, in place, to every text and shape field of the items given.
+
+    A finding names an item by its own id, else by `saved` (the id a replaced item
+    keeps), else by its position."""
     for section_id, items in structured.items():
         section = doc_type.section(section_id)
         if section.item is None:
             continue
         fields = [f.name for f in section.item.fields if f.type in ("text", "shape")]
         for position, item in enumerate(items, 1):
-            own_id = item.get("id")
+            own_id = item.get("id", saved.get(id(item)))
             where = own_id if isinstance(own_id, str) else f"#{position}"
             for name in fields:
                 if name in item:
