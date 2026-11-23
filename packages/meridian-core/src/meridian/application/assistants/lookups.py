@@ -46,7 +46,8 @@ def unchecked_facts(reason: str) -> list[str]:
     if not marker:
         return []
     sentences = re.split(r"(?<=[.!?])\s+", tail.strip())
-    return [s.rstrip(".!?").strip() for s in sentences if s.rstrip(".!?").strip()]
+    facts = [_line(s).rstrip(".!?").strip() for s in sentences]
+    return [f for f in facts if f]
 
 
 def check_lookup(output: Mapping[str, object]) -> list[str]:
@@ -74,6 +75,11 @@ def check_lookup(output: Mapping[str, object]) -> list[str]:
     return problems
 
 
+def _line(text: object) -> str:
+    """`text` on one line: a part of the note cannot start a line of its own."""
+    return " ".join(str(text).split())
+
+
 def fact_line(fact: str) -> str:
     """The line of an item's note that names its fact; a later lookup finds the item by it."""
     return f'Fact: "{fact}"'
@@ -87,9 +93,9 @@ def lookup_note(fact: str, output: Mapping[str, object], web_calls: Sequence[str
     used = "; ".join(web_calls) or "none"
     return "\n".join(
         [
-            f"{_WORDS[str(output['verdict'])]}: {output['note']}",
+            f"{_WORDS[str(output['verdict'])]}: {_line(output['note'])}",
             fact_line(fact),
-            *(f"{s['url']} '{s['quote']}'" for s in sources),
+            *(f"{_line(s['url'])} '{_line(s['quote'])}'" for s in sources),
             f"Queries and URLs used: {used}",
         ]
     )
