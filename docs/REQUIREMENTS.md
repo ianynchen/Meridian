@@ -108,7 +108,7 @@ every transition that matters.
   **data**, never by parsing prose, with one exception: a whole-word token that
   matches an id pattern of the declaration, or the label form `NEW-<n>`, is
   reference data. Checks may read such tokens in any text. They never read
-  other wording. A requirement's `statement` and a
+  other wording. Apart from those id tokens, a requirement's `statement` and a
   criterion's clause text are payload nothing inspects; what is checked is
   field presence, id arithmetic, list cardinality and reference resolution
   (DEC-0008).
