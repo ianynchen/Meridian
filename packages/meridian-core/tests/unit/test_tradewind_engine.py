@@ -1,15 +1,28 @@
 """The isolated Tradewind engine (DEC-0018), driven without a network."""
 
+import os
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from tradewind.domain.errors import TurnExecutionFailed
-from tradewind.domain.models import Denial, SessionOptions, SubscriptionAuth, TurnResult
+from tradewind.domain.models import (
+    ApiKeyAuth,
+    Denial,
+    SessionOptions,
+    SubscriptionAuth,
+    TurnResult,
+)
 
-from meridian.application.assistants.engine import EngineSettings, EngineTool
+from meridian.application.assistants.engine import (
+    AgentProfile,
+    EngineCapabilities,
+    EngineSettings,
+    EngineTool,
+)
 from meridian.application.assistants.tradewind_engine import (
     TOOL_CAP,
     AllowOnly,
@@ -23,7 +36,9 @@ SID = str(uuid.uuid4())
 
 
 def _settings(tmp_path: Path) -> EngineSettings:
-    return EngineSettings(scratch_dir=tmp_path / "scratch", models={"standard": "claude-x"})
+    return EngineSettings(
+        scratch_dir=tmp_path / "scratch", profiles={"default": AgentProfile("claude", "claude-x")}
+    )
 
 
 def _result(status: str, end_reason: str, output: dict[str, object] | None) -> TurnResult:
@@ -70,7 +85,7 @@ def _engine(tmp_path: Path, outcome: TurnResult | Exception) -> tuple[TradewindE
 
 def test_the_profile_is_isolated_claude_on_the_subscription(tmp_path: Path) -> None:
     config = build_config(_settings(tmp_path))
-    profile = config.profiles["meridian"]
+    profile = config.profiles["default"]
     assert profile.backend == "claude"
     assert profile.backend_options == {"isolated": True}
     assert isinstance(profile.auth, SubscriptionAuth)
@@ -205,3 +220,94 @@ async def test_tool_limit_reached_flag(tmp_path: Path) -> None:
     assert session.tool_limit_reached is False
     await broker.decide("list_files", {})
     assert session.tool_limit_reached is True
+
+
+def _profile_config(backend: str, key: str | None = None) -> Any:
+    settings = EngineSettings(
+        scratch_dir=Path("s"), profiles={"default": AgentProfile(backend, "m", key)}
+    )
+    return build_config(settings).profiles["default"]
+
+
+def test_a_codex_profile_is_read_only() -> None:
+    profile = _profile_config("codex")
+    assert profile.backend == "codex" and profile.backend_options == {"sandbox": "read-only"}
+
+
+def test_a_langchain_profile_carries_its_key() -> None:
+    profile = _profile_config("langchain", "k")
+    assert isinstance(profile.auth, ApiKeyAuth)
+    assert profile.auth.api_key.get_secret_value() == "k"
+    assert profile.backend_options == {}
+
+
+def test_a_cursor_profile_has_no_options() -> None:
+    assert _profile_config("cursor").backend_options == {}
+
+
+async def test_the_verb_picks_the_profile(tmp_path: Path) -> None:
+    settings = EngineSettings(
+        scratch_dir=tmp_path / "scratch",
+        profiles={"a": AgentProfile("claude", "m"), "b": AgentProfile("claude", "m")},
+        verbs={"default": "a", "review": "b"},
+    )
+    engine = TradewindEngine(settings)
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    for verb, name in [("review", "b"), (None, "a"), ("draft", "a")]:
+        await engine.open_session(
+            session_id=str(uuid.uuid4()), system_prompt="sp", output_schema=SCHEMA, verb=verb
+        )
+        assert fake.ensured[-1][1].profile == name
+
+
+def test_capabilities_map_what_tradewind_reports(tmp_path: Path) -> None:
+    engine, _ = _engine(tmp_path, _result("completed", "end_turn", None))
+    seen: list[str | None] = []
+
+    def capabilities(profile: str | None) -> Any:
+        seen.append(profile)
+        return SimpleNamespace(web_search="observed", fetch_url="gated")
+
+    engine._tw.capabilities = capabilities  # type: ignore[attr-defined]
+    assert engine.capabilities("lookup") == EngineCapabilities("observed", "gated")
+    assert seen == ["default"]
+
+
+def test_a_cursor_profile_reports_no_capabilities() -> None:
+    # Tradewind's cursor backend may not build here; the mapping is Meridian's.
+    engine = TradewindEngine(
+        EngineSettings(scratch_dir=Path("s"), profiles={"default": AgentProfile("cursor", "m")})
+    )
+    engine._tw.capabilities = lambda profile: SimpleNamespace(web_search=None, fetch_url=None)  # type: ignore[method-assign]
+    assert engine.capabilities("lookup") == EngineCapabilities(None, None)
+
+
+def test_a_key_profile_sets_the_backend_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    TradewindEngine(
+        EngineSettings(scratch_dir=Path("s"), profiles={"default": AgentProfile("codex", "m", "k")})
+    )
+    assert os.environ["OPENAI_API_KEY"] == "k"
+    monkeypatch.delenv("OPENAI_API_KEY")
+    TradewindEngine(
+        EngineSettings(
+            scratch_dir=Path("s"), profiles={"default": AgentProfile("claude", "m", "c")}
+        )
+    )
+    assert os.environ["ANTHROPIC_API_KEY"] == "c"
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+
+
+def test_a_subscription_profile_sets_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    TradewindEngine(
+        EngineSettings(scratch_dir=Path("s"), profiles={"default": AgentProfile("codex", "m")})
+    )
+    assert "OPENAI_API_KEY" not in os.environ and "ANTHROPIC_API_KEY" not in os.environ
+
+
+def test_the_key_is_not_in_the_repr() -> None:
+    assert "secret-k" not in repr(AgentProfile("langchain", "m", "secret-k"))

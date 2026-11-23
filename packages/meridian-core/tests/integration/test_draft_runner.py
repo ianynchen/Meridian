@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineTool, EngineTurn
+from meridian.application.assistants.engine import EngineCapabilities, EngineTool, EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -96,6 +96,7 @@ class FakeEngine:
     gate: asyncio.Event | None = None
     turning: asyncio.Event = field(default_factory=asyncio.Event)
     sessions: list[tuple[str, str, dict[str, object], FakeSession]] = field(default_factory=list)
+    verbs: list[str | None] = field(default_factory=list)
 
     async def open_session(
         self,
@@ -104,10 +105,15 @@ class FakeEngine:
         system_prompt: str,
         output_schema: dict[str, object],
         tools: Sequence[EngineTool] = (),
+        verb: str | None = None,
     ) -> FakeSession:
+        self.verbs.append(verb)
         session = FakeSession(self.script, self.gate, self.turning, tools=tools)
         self.sessions.append((session_id, system_prompt, output_schema, session))
         return session
+
+    def capabilities(self, verb: str) -> EngineCapabilities:
+        return EngineCapabilities(web_search=None, fetch_url=None)
 
 
 @pytest.fixture
@@ -147,6 +153,7 @@ async def test_a_good_first_turn_stores_one_suggestion(service: AuthoringService
     assert view.live_proposal.authored_by == agent().as_str()
     ((session_id, system, schema, session),) = engine.sessions
     assert session_id == str(run.id)
+    assert engine.verbs == ["draft"]
     assert "complete PRD" in system
     assert schema["type"] == "object"
     (prompt,) = session.prompts

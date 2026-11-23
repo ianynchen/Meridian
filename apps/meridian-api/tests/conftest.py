@@ -21,7 +21,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineTool, EngineTurn
+from meridian.application.assistants.engine import EngineCapabilities, EngineTool, EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -90,6 +90,7 @@ class FakeEngine:
 
     script: list[EngineTurn] = field(default_factory=list)
     gate: asyncio.Event | None = None
+    verbs: list[str | None] = field(default_factory=list)
 
     async def open_session(
         self,
@@ -98,8 +99,13 @@ class FakeEngine:
         system_prompt: str,
         output_schema: dict[str, object],
         tools: Sequence[EngineTool] = (),
+        verb: str | None = None,
     ) -> FakeSession:
+        self.verbs.append(verb)
         return FakeSession(self.script, self.gate, tools=tools)
+
+    def capabilities(self, verb: str) -> EngineCapabilities:
+        return EngineCapabilities(web_search=None, fetch_url=None)
 
 
 def _test_dsn() -> str:

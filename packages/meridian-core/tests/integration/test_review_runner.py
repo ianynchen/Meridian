@@ -81,6 +81,7 @@ async def test_a_review_raises_replies_closes_and_completes_every_request(
 
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("review", "succeeded", 1)
+    assert fake.verbs == ["review"]
     latest = (await service.document_view(doc_id)).latest_revision
     assert latest is not None and done.base_revision_id == latest.id
     threads = {str(t.id): t for t in await service.threads(doc_id)}

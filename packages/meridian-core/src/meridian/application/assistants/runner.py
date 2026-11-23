@@ -1074,6 +1074,7 @@ class DraftRunner:
                 system_prompt=STE_SYSTEM + "\n\n" + verb.system,
                 output_schema=verb.schema,
                 tools=tools,
+                verb=run.verb,
             )
             cap = asyncio.timeout(time_cap)
             try:

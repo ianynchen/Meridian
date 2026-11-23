@@ -21,7 +21,7 @@ from meridian.adapters.cli.config import MeridianConfig
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineSettings
+from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile, EngineSettings
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.service import AuthoringService
@@ -75,7 +75,12 @@ async def prepare(
     service = AuthoringService(store, declaration)
     failed = await service.fail_running_runs(RESTART_REASON)
     logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
-    engine = TradewindEngine(EngineSettings(scratch_dir=config.scratch_dir, models=config.models))
+    engine = TradewindEngine(
+        EngineSettings(
+            scratch_dir=config.scratch_dir,
+            profiles={DEFAULT_PROFILE: AgentProfile("claude", config.models["standard"])},
+        )
+    )
     stack.push_async_callback(engine.aclose)
     sweep = DecisionSweep(binnacle)
     runner = DraftRunner(service, declaration, engine, config.sources, sweep=sweep)
