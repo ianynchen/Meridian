@@ -20,22 +20,27 @@ Tradewind's own design, `tradewind/docs/components/07-web-access.md` (owner deci
 
 ## Purpose
 
-The owner gets public facts checked against a real source without typing an answer, and
-every query and URL that leaves the machine is one the owner approved.
+The owner gets public facts checked against a real source without typing an answer. A
+lookup leaves the machine only after the owner's approval: on a gated backend with the
+exact query, on an observed backend with the fact, and the item shows every query and
+URL that it used.
 
 ### Success
 
 On the owner's machine, with web lookups on in `meridian.toml`, on any backend that
 Tradewind connects to:
 1. A waiting suggestion's reason holds an unchecked fact. The portal shows "Check on the
-   web" for it, with the query, when the backend supports a gated search; it always
-   shows "Check this URL".
-2. The owner approves the query, or edits it and then approves it.
-3. A lookup run makes that one search and raises one item on the suggestion's section:
-   the verdict, the sources and the fact.
-4. When the search does not settle it, or the backend has no gated search, the owner
-   can give a URL; a lookup reads that page only.
-5. With web lookups off (the default), nothing changes from today.
+   web" for it when the `lookup` verb's profile offers search, and always "Check this
+   URL" where fetch is offered.
+2. On a gated backend (Claude) the owner approves the query, or edits it and then
+   approves it. On an observed backend (Codex) the owner approves the fact.
+3. A lookup run searches (gated: that one query; observed: the engine's own queries) and
+   raises one item on the suggestion's section: the verdict, the sources, the fact, and
+   every query and URL the run used.
+4. When the search does not settle it, the owner can give a URL; a lookup reads that
+   page only.
+5. With web lookups off (the default), nothing changes from today (Codex keeps its own
+   search, recorded; see the known issues).
 
 ## Owner decisions (2026-11-22)
 
@@ -44,7 +49,8 @@ Tradewind connects to:
 2. A public fact that is specific or can change goes in the suggestion's reason, marked
    "From general knowledge, not checked against a source:" (PR #54).
 3. The order: the prompt rules first (done, PR #54), then this design.
-4. **Search only; the owner gives URLs.** A lookup may make only the approved search,
+4. **Search only; the owner gives URLs.** On a gated backend, a lookup may make only the
+   approved search (decision 21 for an observed one),
    and gives its verdict from the search results. It may read a page only when the owner
    gives that URL. (Review finding 1: a broker sees each call's input, never the search
    results, so "read only the pages the search returned" cannot be enforced.)
@@ -59,8 +65,8 @@ Tradewind connects to:
    other runs on that document wait, as for every run today.
 9. **The lookup item comes from `engine()`**, as the other items that Meridian raises by
    itself (re-review finding 1).
-10. **Any backend that Tradewind connects to** (owner, 2026-11-22). A backend offers the
-    search only when it can stop a search before it runs. Every backend offers the URL
+10. **Any backend that Tradewind connects to** (owner, 2026-11-22). ~~A backend offers the
+    search only when it can stop a search before it runs.~~ Superseded by decision 21. Every backend offers the URL
     path, through one fetch tool that Tradewind provides (re-review finding 2).
 11. **Two designs:** Meridian's product part here, and Tradewind's backend part in its
     own design.
@@ -68,6 +74,7 @@ Tradewind connects to:
     the owner's approval; nothing waits for the owner.
 13. **D2: the owner approves the exact query**, and can edit it. Only that query leaves
     the machine.
+    On a gated backend; on an observed backend, decision 21.
 14. **D3: Meridian reads the marker** in the reason, one fact for each sentence after it.
     No storage change. The marker is the agent's request.
 15. **Every backend, a model for each task** (owner, 2026-11-22, review finding 5):
@@ -85,6 +92,11 @@ Tradewind connects to:
     finding: whether a run uses tools depends on the document and the sources, not only
     on the verb).
 20. **Meridian always starts a Codex profile read-only** (re-review finding 3).
+21. **Two web modes** (owner, after the spike, 2026-11-22; Tradewind 07 decision 10): a
+    backend offers search gated before it runs (Claude) or observed, with every query
+    and result recorded (Codex). On an observed backend the owner approves the fact, not
+    the exact query, and the item lists every query and URL the run used. Meridian
+    accepts both modes.
 
 ## Design
 
@@ -153,10 +165,12 @@ verb's profile supports (`capabilities`), and the portal shows only those.
 
 ### 2. The request
 
-On a waiting suggestion, Meridian reads each sentence that follows the marker (owner decision 14) and
-shows it with a "Check on the web" action and the query. The query starts as the fact
-text, and the owner can edit it (owner decision 13). Example: fact "HealthRoster exports a nightly
-CSV"; query "HealthRoster nightly CSV export".
+On a waiting suggestion, Meridian reads each sentence that follows the marker (owner
+decision 14) and shows it with a "Check on the web" action. On a gated backend the
+action shows the query, which starts as the fact text and which the owner can edit
+(owner decision 13). Example: fact "HealthRoster exports a nightly CSV"; query
+"HealthRoster nightly CSV export". On an observed backend the action shows the fact
+only, because the engine picks its own queries (owner decision 21).
 
 ### 3. The lookup run
 
@@ -179,8 +193,15 @@ lock holds as for every verb (owner decision 8). The run has:
   the broker, so the tool cap does not count these calls; the model can repeat the
   approved query, which sends nothing new, and the run's time cap bounds it.
 
-**Owner-given URL.** When the verdict is `not_found`, when the backend has no gated
-search, or when the owner wants a page read, the owner gives a URL ("Check this URL").
+**Observed backend (Codex).** The session's web setting is `WebAccess(search=True,
+observed=True)`, and the prompt asks for few searches. The engine picks its queries and
+may open the pages it found; Tradewind records each one, and the caller rules see each
+one right after it runs (07 §4: `web_search` and `fetch_url` on the observe path). The
+rules allow both kinds and deny every other kind. The item lists every query and URL from
+the recorded calls, so the owner sees all that left the machine.
+
+**Owner-given URL.** When the verdict is `not_found`, or when the owner wants a page
+read, the owner gives a URL ("Check this URL").
 That lookup run turns on only `web.fetch`, and may fetch only that URL: the rules allow
 `kind="fetch_url"` only when `url` equals the given URL, and deny everything else. A
 redirect is not followed; the item says where it points, so the owner can check that URL
@@ -193,9 +214,9 @@ finding, so that it blocks ratification.
 Tradewind's design (`07-web-access.md`) owns how each backend does it. Meridian needs:
 
 - **One session setting** that turns on web search, web fetch or both, off by default.
-- **Two capability flags**, `supports_web_search` and `supports_fetch_url`, true only
-  when the backend can stop the call before it runs. Meridian reads them for the
-  `lookup` verb's profile and shows only what is supported.
+- **Two capability modes**, `web_search` and `fetch_url`, each `gated`, `observed` or
+  `None`. Meridian reads them for the `lookup` verb's profile and shows only what is
+  offered.
 - **The shared kinds** `web_search` (field `query`) and `fetch_url` (field `url`) in the
   broker's copy of each call, on every backend.
 - **One fetch tool that Tradewind provides**, which does not follow redirects. Claude,
@@ -203,14 +224,17 @@ Tradewind's design (`07-web-access.md`) owns how each backend does it. Meridian 
   cannot run caller rules.
 - **Recording** of the calls and their results in the mirror, as for any tool.
 
-What is known today: the Claude backend starts with its built-in tools off
-(`tools=[]`); Codex's own search has no approval before it runs, so it likely has fetch
-only; LangChain has no built-in web tool, so fetch only; Cursor has none.
+What the spike found (07 §4a): Claude's search is gated (its `WebSearch` passes
+`can_use_tool` with the query first); Codex's search is observed (no approval comes,
+and the query is known only when the search completes), and Codex returns the lookup's
+structured output with search on, also through Tradewind; LangChain has fetch only;
+Cursor has none.
 
 ### 5. The result
 
 Meridian raises one item on the section of the suggestion, as `engine()` (owner decision
-9), with the fact, the verdict, the sources and the note (owner decision 6). A
+9), with the fact, the verdict, the sources and the note (owner decision 6), and the queries
+and URLs that the run used, from the recorded calls (owner decision 21). A
 `confirmation` item here means "checked: please confirm"; its text says the verdict, so
 it does not read as an open question. The item stays
 when the suggestion is accepted or rejected, because the section header block stays.
@@ -220,10 +244,11 @@ contradiction is `major`, so the owner settles it before ratification.
 
 ### 6. Safety
 
-- Every query and URL that leaves the machine is one the owner approved (owner decisions 4
-  and 13).
+- On a gated backend, every query and URL that leaves the machine is one the owner
+  approved (owner decisions 4 and 13). On an observed backend, the owner approves the
+  fact, and the item shows every query and URL that left (owner decision 21).
 - Text from the web is untrusted data. The prompt says so, the output has no action
-  field, and the run has no other tool than the approved one.
+  field, and the run has no other tool than its web tool.
 - Meridian stores only the URL and the quote, never a whole page.
 - Off by default (owner decision 7).
 
@@ -266,6 +291,11 @@ contradiction is `major`, so the owner settles it before ratification.
 - A page can say something false. The verdict is only as good as its sources; the owner
   sees them.
 - Search results alone can be too thin for a verdict; then the owner gives a URL.
+- On an observed backend, nothing caps the number of queries in one lookup; only the
+  run's time cap bounds them. Probability of a long run: low; the prompt asks for few
+  searches, and the item shows every query.
+- With no web setting, a Codex run of any verb can use Codex's own search, recorded, as
+  today (Tradewind 07 decision 11).
 - A verb on a model that the evals never measured can fail its checks more often; the
   evals, run per profile, show it before use.
 - `detail` on a design-stream document (a TDD with an item whose id matches a feature)
