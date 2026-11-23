@@ -292,6 +292,10 @@ contradiction is `major`, so the owner settles it before ratification.
   Probability: very low.
 - A fact that has "e.g. " splits into two facts at the dot. The agents write the STE
   "for example", so this is rare.
+- A sentence after the facts in a reason becomes a fact too. Owner decision 14 reads
+  each sentence after the marker as a fact.
+- A lookup run that fails (time cap or attempts) raises no item. The queries it sent are
+  only in Tradewind's history.
 - A page can say something false. The verdict is only as good as its sources; the owner
   sees them.
 - Search results alone can be too thin for a verdict; then the owner gives a URL.

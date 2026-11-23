@@ -454,7 +454,7 @@ out `-n`.
   - Observed search (Codex): Codex picks its own queries and opens its own pages. Each
     one is recorded and listed in the item.
   - URL: only that URL. No redirect is followed.
-- A lookup stores the URL and a short quote. It never stores a page.
+- A lookup stores the URL and a short quote. It never stores a page in Meridian's database. Tradewind's session history (a SQLite store in the scratch folder) keeps the tool results.
 - The item: `confirmed` and `not found` give an advisory confirmation. `contradicted`
   gives a major finding that is a conflict; the owner settles it before ratification.
 - A URL lookup of a fact that has a lookup item replies on that item and raises no new

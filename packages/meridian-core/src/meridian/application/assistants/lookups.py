@@ -40,13 +40,12 @@ _WORDS = {"confirmed": "Confirmed", "contradicted": "Contradicted", "not_found":
 
 
 def unchecked_facts(reason: str) -> list[str]:
-    """The facts after the marker: one for each sentence. A sentence ends at `.`, `!` or `?`
+    """The facts after each marker: one for each sentence. A sentence ends at `.`, `!` or `?`
     followed by white space or the end of the text; a fact keeps no final punctuation."""
-    _, marker, tail = reason.partition(MARKER)
-    if not marker:
-        return []
-    sentences = re.split(r"(?<=[.!?])\s+", tail.strip())
-    facts = [_line(s).rstrip(".!?").strip() for s in sentences]
+    facts: list[str] = []
+    for tail in reason.split(MARKER)[1:]:
+        sentences = re.split(r"(?<=[.!?])\s+", tail.strip())
+        facts += [_line(s).rstrip(".!?").strip() for s in sentences]
     return [f for f in facts if f]
 
 

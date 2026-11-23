@@ -88,8 +88,8 @@ _WEB_KINDS = {"web_search", "fetch_url"}
 
 
 def _web_options(web: WebScope, caps: EngineCapabilities) -> dict[str, Any]:
-    """`SessionOptions` fields for a lookup: every allow records, everything else is denied."""
-    deny = Rule("lookup-deny", "any", {}, "deny")
+    """`SessionOptions` fields for a lookup: every allow records, everything else is denied and recorded."""
+    deny = Rule("lookup-deny", "any", {}, "deny", record=True)
     if web.kind == "url":
         if caps.fetch_url is None:
             raise ValueError("this profile cannot fetch a URL")
@@ -155,15 +155,22 @@ class _TradewindSession:
         return EngineTurn(ok=False, structured_output=None, reason=reason, usage=usage)
 
     async def web_calls(self) -> list[str]:
-        """The query or URL of each recorded, allowed web action, in history order."""
-        return [
-            m.content["summary"]
-            for m in await self._tw.history(self._session_id)
-            if m.kind == "event"
-            and m.content.get("type") == "policy_recorded"
-            and m.content.get("outcome") == "allow"
-            and m.content.get("action_kind") in _WEB_KINDS
-        ]
+        """The query or URL of each recorded web action, in history order: an allowed one as
+        it is, a refused one as `refused: <summary>`."""
+        calls: list[str] = []
+        for m in await self._tw.history(self._session_id):
+            c = m.content
+            if (
+                m.kind != "event"
+                or c.get("type") != "policy_recorded"
+                or c.get("action_kind") not in _WEB_KINDS
+            ):
+                continue
+            if c.get("outcome") == "allow":
+                calls.append(c["summary"])
+            elif c.get("outcome") == "deny":
+                calls.append(f"refused: {c['summary']}")
+        return calls
 
     async def close(self) -> None:
         shutil.rmtree(self._folder, ignore_errors=True)

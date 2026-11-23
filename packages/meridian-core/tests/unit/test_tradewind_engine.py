@@ -312,7 +312,7 @@ async def _web_options(engine: Any, web: WebScope | None) -> SessionOptions:
     return engine._tw.ensured[0][1]
 
 
-_DENY = Rule("lookup-deny", "any", {}, "deny")
+_DENY = Rule("lookup-deny", "any", {}, "deny", record=True)
 
 
 async def test_a_gated_search_allows_only_the_approved_query(tmp_path: Path) -> None:
@@ -385,15 +385,16 @@ def _recorded(kind: str, summary: str, outcome: str) -> Any:
     )
 
 
-async def test_web_calls_are_the_recorded_allowed_searches_and_pages(tmp_path: Path) -> None:
+async def test_web_calls_are_the_recorded_searches_and_pages_with_refusals(tmp_path: Path) -> None:
     engine, fake = _engine(tmp_path, _result("completed", "end_turn", None))
     fake.stored = [
         _recorded("web_search", "q1", "allow"),
         _recorded("web_search", "q2", "deny"),
         _recorded("bash", "ls", "allow"),
+        _recorded("bash", "rm", "deny"),
         SimpleNamespace(kind="event", content={"type": "other"}),
         SimpleNamespace(kind="assistant", content={"type": "policy_recorded"}),
         _recorded("fetch_url", "https://e.com", "allow"),
     ]
     session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
-    assert await session.web_calls() == ["q1", "https://e.com"]
+    assert await session.web_calls() == ["q1", "refused: q2", "https://e.com"]

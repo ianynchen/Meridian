@@ -22,6 +22,10 @@ def test_unchecked_facts_splits_after_the_marker() -> None:
     assert unchecked_facts(reason) == ["HealthRoster exports a nightly CSV", "It runs at 02:00"]
 
 
+def test_unchecked_facts_reads_every_marker() -> None:
+    assert unchecked_facts(f"{MARKER} A. {MARKER} B.") == ["A", "B"]
+
+
 @pytest.mark.parametrize("reason", ["No marker here.", f"Text. {MARKER}", f"{MARKER}  "])
 def test_unchecked_facts_is_empty_without_facts(reason: str) -> None:
     assert unchecked_facts(reason) == []
