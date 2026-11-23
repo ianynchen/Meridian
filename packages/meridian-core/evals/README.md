@@ -41,3 +41,15 @@ high in both arms by the same amount.
 | E2 `frd` | 37 ACs; 5.0 restate a PRD metric; 4.3 are slow to check. Size limit covered in 1 of 3 runs; cancel asked in 1 of 3; concurrent imports in 0 of 3. |
 
 E2 ran before the fix wave of slice 1; that wave added only `frd_text` to its report.
+
+## After review-quality slice 2 (2026-11-23)
+
+Same setup and fixtures. Slice 2 adds the ids-in-text check and the review prompt's own role; it does not target the measured defects.
+
+| Eval | Result (mean of 3) |
+|------|--------------------|
+| E1 `frd` | 1.3 of 6 defects found: D7 in 3 of 3 runs, D2 (no cancel) in 1 run. 8.7 findings, 4.7 other real, 2.7 noise. |
+| E1 `frd-clean` | 7.3 findings, 4.0 real, 3.3 noise. |
+| E2 `frd` | 34 ACs; 8.3 restate a PRD metric; 4.3 are slow to check. Size limit covered in 1 of 3 runs; cancel and concurrent imports in 0 of 3. |
+
+The changes from the baseline are within the spread of 3 runs.

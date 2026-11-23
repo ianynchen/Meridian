@@ -359,3 +359,4 @@ about what the sections are.
   `statement` is prose, and FR-1.3a forbids a check from parsing prose. It is
   judged by model review under the lane rubric (§2.3) until a structured form
   of it exists. FR-1.13 says so.
+  Still holds after the FR-1.3a amendment of 2026-11-23: a file path is not an id token.

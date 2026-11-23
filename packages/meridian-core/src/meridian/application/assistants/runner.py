@@ -416,7 +416,9 @@ class DraftRunner:
     def _verb(self, verb: str, doc_type: str) -> _Verb:
         """The `revise` or `review` verb for `doc_type`, built once."""
         if (verb, doc_type) not in self._typed:
-            instructions = format_instructions(self._declaration, doc_type) + "\n"
+            instructions = (
+                format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
+            )
             self._typed[verb, doc_type] = (
                 _Verb(
                     instructions + REVISE_SYSTEM,

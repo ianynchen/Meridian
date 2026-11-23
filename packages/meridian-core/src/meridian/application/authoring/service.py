@@ -369,10 +369,16 @@ class AuthoringService:
         latest = await self._store.latest_revision(document_id)
         if latest is not None:
             raise ValueError("the document has a revision; submit a change list, not a draft")
+        known = _item_ids(await self._ancestors(doc))
         with _nesting_as_finding():
             try:
                 content, items = build_first_draft(
-                    self._declaration, doc.doc_type, doc.prefix, agent_payload, author.as_str()
+                    self._declaration,
+                    doc.doc_type,
+                    doc.prefix,
+                    agent_payload,
+                    author.as_str(),
+                    known=known,
                 )
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
@@ -550,14 +556,20 @@ class AuthoringService:
                 " the run made it; ask again with Revise"
             )
         rules = self._declaration.normalization
+        ancestors = await self._ancestors(doc)
         with _nesting_as_finding():
             before = self._current(stored, latest)
             try:
-                ops = to_change_ops(self._declaration, doc.doc_type, suggestion.changes, before)
+                ops = to_change_ops(
+                    self._declaration,
+                    doc.doc_type,
+                    suggestion.changes,
+                    before,
+                    _item_ids(ancestors),
+                )
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
-        ancestors = await self._ancestors(doc)
         findings = _door_findings(final, rules) + self._new_failures(final, before, ancestors)
         if findings:
             raise ChecksFailed(findings)
@@ -645,7 +657,9 @@ class AuthoringService:
                     raise IllegalOp("it has no changes")
                 with _nesting_as_finding():
                     try:
-                        ops = to_change_ops(self._declaration, doc_type, changes, before)
+                        ops = to_change_ops(
+                            self._declaration, doc_type, changes, before, _item_ids(ancestors)
+                        )
                     except LabelsInvalid as exc:
                         raise ChecksFailed(list(exc.findings)) from exc
                     final = apply_changes(
@@ -979,15 +993,18 @@ class AuthoringService:
         if base_seq != latest.seq:
             raise StaleBase(f"base_seq {base_seq} is not the latest revision")
         insert = {"section": section_id, "action": "insert", "after": None, "item": dict(fields)}
+        ancestors = await self._ancestors(doc)
         with _nesting_as_finding():
             before = self._current(StoredContent.model_validate(latest.content), latest)
             try:
-                ops = to_change_ops(self._declaration, doc.doc_type, [insert], before)
+                ops = to_change_ops(
+                    self._declaration, doc.doc_type, [insert], before, _item_ids(ancestors)
+                )
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
         findings = _door_findings(final, self._declaration.normalization) + self._new_failures(
-            final, before, await self._ancestors(doc)
+            final, before, ancestors
         )
         if findings:
             raise ChecksFailed(findings)
@@ -2271,6 +2288,17 @@ def _note_findings(items: Iterable[ReviewItem]) -> list[DocFinding]:
         for item in items
         if _CONTROL.search(item.note)
     ]
+
+
+def _item_ids(ancestors: Mapping[str, StoredContent]) -> frozenset[str]:
+    """Every item id the ancestors hold: the ids the document's text may cite of them."""
+    return frozenset(
+        i
+        for content in ancestors.values()
+        for items in content.structured.values()
+        for item in items
+        if isinstance(i := item.get("id"), str)
+    )
 
 
 def _door_findings(content: StoredContent, rules: Normalization) -> list[DocFinding]:
