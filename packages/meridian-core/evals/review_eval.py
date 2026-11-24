@@ -7,7 +7,8 @@ change (neither the edited item nor its section heading) is churn. A judge maps 
 finding to a defect, or says whether it is a real problem. `clean` reviews CLEAN, the
 same PRD with the five defects fixed, in round 1 only: every finding there is noise or a
 real gap. `frd` and `frd-clean` review the ratified PRD-import FRD (see frd_fixture.py), in
-round 1 only. Usage: `review_eval.py RUNS OUT.json [clean|frd|frd-clean]`.
+round 1 only, as do `prd-import` and `prd-import-clean` for the PRD-import PRD.
+Usage: `review_eval.py RUNS OUT.json [clean|frd|frd-clean|prd-import|prd-import-clean]`.
 """
 
 import asyncio
@@ -28,7 +29,7 @@ from common import (
     items,
     live_engine,
 )
-from frd_fixture import FRD_DEFECTS, load_frd, load_prd
+from frd_fixture import FRD_DEFECTS, PRD_DEFECTS, load_frd, load_prd, prd_content
 
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -160,7 +161,10 @@ JUDGE_SYSTEM = (
     "For each finding, say which planted defect it reports (null if none). For a finding "
     "that reports no planted defect, say if it is a real problem: true only when a careful "
     "reader agrees the text has this problem and the owner's answer would change the "
-    "document. Be strict. For round 2, also say which round-1 finding a new finding repeats."
+    "document. Be strict. For round 2, also say which round-1 finding a new finding repeats. "
+    "Set `questions_given` to true when the finding questions given input: a context section "
+    "of a PRD (Business Problem, Current State, Product Description), or the parent document "
+    "of an FRD."
 )
 JUDGE_SCHEMA = {
     "type": "object",
@@ -174,8 +178,9 @@ JUDGE_SCHEMA = {
                     "defect": {"enum": [*DEFECTS, None]},
                     "real_problem": {"type": "boolean"},
                     "repeats": {"type": ["integer", "null"]},
+                    "questions_given": {"type": "boolean"},
                 },
-                "required": ["n", "defect", "real_problem", "repeats"],
+                "required": ["n", "defect", "real_problem", "repeats", "questions_given"],
             },
         }
     },
@@ -275,6 +280,23 @@ async def one_frd_run(
         return {"round1": await judge(engine, both, found, [], defects), "round2": []}
 
 
+async def one_prd_run(
+    engine: TradewindEngine, variant: Literal["prd-import", "prd-import-clean"]
+) -> dict[str, Any]:
+    async with fresh_store() as store:
+        declaration = load_declaration()
+        service = AuthoringService(store, declaration)
+        runner = DraftRunner(service, declaration, engine)
+        prd_id = await load_prd(service, store, prd_content(variant))
+        latest = await store.latest_revision(prd_id)
+        done = await runner.run_review(await service.start_run(prd_id, "review", latest.id))
+        assert done.state == "succeeded", done.reason
+        text, _ = await document_text(service, prd_id)
+        found = [i for i in await items(service, prd_id) if i["kind"] == "finding"]
+        defects = PRD_DEFECTS if variant == "prd-import" else {}
+        return {"round1": await judge(engine, text, found, [], defects), "round2": []}
+
+
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     if isinstance(run, BaseException):
         return {"error": f"{type(run).__name__}: {run}"}
@@ -286,6 +308,7 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
         "findings": len(r1),
         "other_real": sum(1 for f in r1 if not f["defect"] and f["real_problem"]),
         "other_noise": sum(1 for f in r1 if not f["defect"] and not f["real_problem"]),
+        "questions_given": sum(1 for f in r1 if f["questions_given"]),
         "round2_new": len(r2),
         "round2_unchanged_block": sum(1 for f in r2 if not f["on_changed_block"]),
         "round2_repeats": sum(1 for f in r2 if f["repeats"] is not None),
@@ -293,11 +316,13 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     }
 
 
-MODES = ("clean", "frd", "frd-clean")
-USAGE = "usage: review_eval.py RUNS OUT.json [clean|frd|frd-clean]"
+MODES = ("clean", "frd", "frd-clean", "prd-import", "prd-import-clean")
+USAGE = f"usage: review_eval.py RUNS OUT.json [{'|'.join(MODES)}]"
 
 
 async def one_mode(engine: TradewindEngine, mode: str) -> dict[str, Any]:
+    if mode.startswith("prd-import"):
+        return await one_prd_run(engine, mode)  # type: ignore[arg-type]
     if mode.startswith("frd"):
         return await one_frd_run(engine, mode)  # type: ignore[arg-type]
     return await one_run(engine, mode == "clean")
