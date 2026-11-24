@@ -17,6 +17,15 @@ have, the Open Questions section.
   The options must meet the NFRs and the constraints of the PRD and the FRD.
 - For each fact or choice that you need, ask or decide as the section "Ask or decide"
   says. Do not guess a fact.
+- Check each option before you suggest it. For each NFR of the PRD and the FRD, say in
+  `nfr_fit` whether the option meets its target and why, in one sentence each.
+- Check each option against the Current Architecture section. Say in `risks` where the
+  option conflicts with an entry.
+- Do not suggest an option that cannot meet an NFR target. When no option can meet a
+  target, say so in `nfr_fit` of each option, keep the state `candidate`, and ask the
+  owner in Open Questions.
+- When a fact that the check needs is missing, ask the owner in Open Questions. Do not
+  guess it.
 
 Examples of three options that differ in kind:
 
