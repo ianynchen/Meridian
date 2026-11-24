@@ -146,7 +146,8 @@ def test_drafting_asks_about_touched_areas_in_one_advisory_item_and_never_writes
     text = review_criteria_part(load_declaration(11), "prd", drafting=True)
     assert (
         "  Ask only about the areas that the input clearly touches. Ask them together in one"
-        " question item, rated advisory, that lists each area and its question; add no Open"
+        " question item, rated advisory, on the section where the answers go (not Open"
+        " Questions), with no item, that lists each area and its question; add no Open"
         " Questions entry for them. Do not write a target, rule or assumption that the owner"
         " did not give."
     ) in text

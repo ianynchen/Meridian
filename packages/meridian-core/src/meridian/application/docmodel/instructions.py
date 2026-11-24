@@ -204,7 +204,8 @@ def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bo
             if drafting:
                 lines.append(
                     "  Ask only about the areas that the input clearly touches. Ask them"
-                    " together in one question item, rated advisory, that lists each area and"
+                    " together in one question item, rated advisory, on the section where the"
+                    " answers go (not Open Questions), with no item, that lists each area and"
                     " its question; add no Open Questions entry for them. Do not write a"
                     " target, rule or assumption that the owner did not give."
                 )
