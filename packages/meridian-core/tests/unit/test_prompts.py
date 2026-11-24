@@ -315,3 +315,18 @@ def test_options_say_what_to_do_when_few_options_meet_the_targets() -> None:
         "When at least one, but fewer than 3, options meet the targets, suggest only those" in text
     )
     assert "say in the reason of the suggestion why there are not more" in text
+
+
+def test_the_review_system_prompt_has_the_given_input_rule() -> None:
+    for needle in (
+        "judge what is built on it, never the input itself",
+        "only the owner can settle them",
+        "[testable]",
+        "- ambiguous:",
+        "- conflict:",
+        "- missing:",
+        "- weak:",
+        "- redundant:",
+        "- out-of-lane:",
+    ):
+        assert needle in " ".join(REVIEW_SYSTEM.split()), needle

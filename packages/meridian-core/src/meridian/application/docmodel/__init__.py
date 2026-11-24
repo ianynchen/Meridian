@@ -15,7 +15,7 @@ from meridian.application.docmodel.checks import (
     describe_checks,
     settle_section,
 )
-from meridian.application.docmodel.instructions import format_instructions
+from meridian.application.docmodel.instructions import format_instructions, review_criteria_part
 from meridian.application.docmodel.loader import (
     DeclarationError,
     available_versions,
@@ -39,6 +39,7 @@ __all__ = [
     "output_schema",
     "parse_declaration",
     "render_template",
+    "review_criteria_part",
     "review_schema",
     "revise_schema",
     "settle_section",

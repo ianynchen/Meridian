@@ -342,6 +342,7 @@ async def test_an_frd_review_reads_the_prd_diff_on_parent_changed(
     await reviews.start_review(frd_id)
     await reviews.wait_idle()
 
+    assert "Review criteria:" in fake.sessions[0][1] and "- testable:" in fake.sessions[0][1]
     prompt = fake.sessions[0][3].prompts[0]
     assert "--- PRD revision 1" in prompt and "+++ PRD revision 2" in prompt
     assert any(l.startswith("-") and "GOAL-ACME-002" in l for l in prompt.splitlines())

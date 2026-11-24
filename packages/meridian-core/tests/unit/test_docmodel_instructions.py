@@ -8,7 +8,12 @@ from meridian.application.assistants.prompts import (
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
 )
-from meridian.application.docmodel import format_instructions, load_declaration, parse_declaration
+from meridian.application.docmodel import (
+    format_instructions,
+    load_declaration,
+    parse_declaration,
+    review_criteria_part,
+)
 
 D = parse_declaration(SYNTHETIC)
 
@@ -101,3 +106,23 @@ def test_the_choice_rule_is_in_the_draft_and_extract_prompts() -> None:
     assert rule in EXTRACT_SYSTEM.replace("\n", " ")
     assert rule not in REVIEW_SYSTEM.replace("\n", " ")
     assert rule not in REVISE_SYSTEM.replace("\n", " ")
+
+
+def test_the_prd_criteria_part() -> None:
+    text = review_criteria_part(load_declaration(11), "prd")
+    assert text.startswith("Review criteria:\n- goals-fit:")
+    assert "  - security:" in text and "  - cost:" in text and "  - observability:" not in text
+    assert text.endswith(
+        "Given in this document (never questioned): "
+        "Business Problem, Current State, Product Description."
+    )
+
+
+def test_the_frd_criteria_part_lists_no_areas() -> None:
+    text = review_criteria_part(load_declaration(11), "frd")
+    assert "- testable:" in text
+    assert not any(line.startswith("  - ") for line in text.splitlines())
+
+
+def test_a_type_without_criteria_has_no_part() -> None:
+    assert review_criteria_part(load_declaration(11), "low-level-tdd") == ""

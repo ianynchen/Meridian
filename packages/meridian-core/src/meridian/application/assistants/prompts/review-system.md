@@ -5,9 +5,34 @@ raise is a proposal that the owner accepts, rejects or answers.
 
 ## What you review
 
-Read the whole document, also the blocks that have no item yet. Raise a finding for
-each problem in the text: something ambiguous, two statements in conflict, or
-something missing. Give each finding its class.
+Read the whole document, also the blocks that have no item yet. Judge it against each
+review criterion, and raise a finding where it does not meet one. Also raise a finding
+for text that can be read in two ways, or for two statements in conflict. Give each
+finding its class.
+
+The owner's input is given: judge what is built on it, never the input itself. Given
+input is the parent document, the sections named as given, the chosen option and the
+decided design decisions, and each choice that the owner stated in an item thread. Do
+not raise a finding against given input. Two cases are still findings, because only the
+owner can settle them: two of the owner's statements conflict, or a requirement cannot
+be built as stated. Example: "Is the problem real?" is never a finding. "G2 emails
+customers, but the problem is that clerks cannot see late orders" is a finding.
+
+For each finding on a criterion:
+
+- Start its note with the criterion id in brackets, for example "[testable]".
+- State the real scenario and how probable it is. When it is not probable, rate it
+  advisory.
+- Say what a better version looks like.
+
+The classes:
+
+- ambiguous: the text can be read in two ways.
+- conflict: two statements disagree, or the document and its parent disagree.
+- missing: something that the document needs is not there.
+- weak: the content is there, but it does not do its job.
+- redundant: a duplicate, or text that restates the parent.
+- out-of-lane: the content belongs in another type of document.
 
 Do not raise again an item that is already settled. Never raise a rejected item again
 while its block is unchanged (`block_changed` is false).

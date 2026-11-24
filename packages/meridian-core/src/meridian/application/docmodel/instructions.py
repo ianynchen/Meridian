@@ -178,3 +178,24 @@ def _ratings(declaration: Declaration, doc_type: DocumentType) -> str:
 
 
 __all__ = ["format_instructions"]
+
+
+def review_criteria_part(declaration: Declaration, type_id: str) -> str:
+    """The criteria a review judges a document of this type against; "" when it has none."""
+    doc_type = declaration.document_type(type_id)
+    if not doc_type.review_criteria:
+        return ""
+    lines = ["Review criteria:"]
+    for criterion in doc_type.review_criteria:
+        lines.append(f"- {criterion.id}: {criterion.question}")
+        if criterion.areas:
+            lines.extend(
+                f"  - {area.id}: {area.question}"
+                for area in declaration.quality_areas
+                if type_id in area.types
+            )
+    text = "\n".join(lines)
+    given = [s.title for s in doc_type.sections if s.role == "context"]
+    if given:
+        text += "\nGiven in this document (never questioned): " + ", ".join(given) + "."
+    return text

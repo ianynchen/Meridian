@@ -88,6 +88,7 @@ from meridian.application.docmodel import (
     choice_section,
     format_instructions,
     output_schema,
+    review_criteria_part,
     review_schema,
     revise_schema,
     settle_section,
@@ -419,6 +420,8 @@ class DraftRunner:
             instructions = (
                 format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
             )
+            criteria = review_criteria_part(self._declaration, doc_type)
+            review_head = instructions + (criteria + "\n" if criteria else "")
             self._typed[verb, doc_type] = (
                 _Verb(
                     instructions + REVISE_SYSTEM,
@@ -428,7 +431,7 @@ class DraftRunner:
                 )
                 if verb == "revise"
                 else _Verb(
-                    instructions + REVIEW_SYSTEM,
+                    review_head + REVIEW_SYSTEM,
                     review_schema(self._declaration, doc_type),
                     review_retry_prompt,
                     review_repair_prompt,
