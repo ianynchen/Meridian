@@ -216,9 +216,14 @@ async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
                 text, _ = await document_text(service, doc_id)
                 listed = "\n".join(f"{k}. {f['text']}" for k, f in enumerate(new, 1))
                 prompt = f"# Document\n\n{text}\n\n# Intent\n\n{intent}\n\n# Findings\n\n{listed}"
-                got = await ask(engine, RELEVANCE_SYSTEM, prompt, RELEVANCE_SCHEMA)
-                for f, g in zip(new, numbered(got["findings"], len(new)), strict=True):
-                    f |= {"relevant": g["relevant"], "why": g["why"]}
+                try:
+                    got = await ask(engine, RELEVANCE_SYSTEM, prompt, RELEVANCE_SCHEMA)
+                    for f, g in zip(new, numbered(got["findings"], len(new)), strict=True):
+                        f |= {"relevant": g["relevant"], "why": g["why"]}
+                except Exception as exc:  # noqa: BLE001 -- one bad judge turn must not lose the drive
+                    print(f"relevance judge failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+                    for f in new:
+                        f |= {"relevant": None, "why": f"judge failed: {type(exc).__name__}"}
             was_open = {i["id"] for i in before if i["state"] == "open"}
             round_ = {
                 "n": n,
@@ -226,7 +231,7 @@ async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
                 "new_findings": new,
                 "by_class": dict(Counter(str(f["class"]) for f in new)),
                 "by_rating": dict(Counter(str(f["rating"]) for f in new)),
-                "relevant": sum(f["relevant"] for f in new),
+                "relevant": sum(f["relevant"] is True for f in new),
                 "closed": len(was_open - {i["id"] for i in after if i["state"] == "open"}),
                 "answers": 0,
                 "rejects": 0,
