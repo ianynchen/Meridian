@@ -40,6 +40,7 @@ from common import (
 from frd_fixture import load_prd
 from test_frd import accept_all  # on sys.path once frd_fixture is imported
 
+from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.prompts import details_note
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -347,35 +348,48 @@ async def one_frd_run(engine: TradewindEngine) -> dict[str, Any]:
         declaration = load_declaration()
         service = AuthoringService(store, declaration)
         runner = DraftRunner(service, declaration, engine)
-        prd_id = await load_prd(service, store)
-        base = await store.latest_revision(prd_id)
-        done = await runner.run_extract(
-            await service.start_run(prd_id, "extract", base.id), operator()
-        )
-        assert done.state == "succeeded", done.reason
-        frd_id = (await service.children_of(prd_id))[0].id
-        await accept_all(service, frd_id)
+        prd_id, frd_id = await frd_draft(service, store, runner)
+        return await frd_grade(engine, service, prd_id, frd_id)
+
+
+async def frd_draft(
+    service: AuthoringService, store: MeridianStore, runner: DraftRunner
+) -> tuple[UUID, UUID]:
+    """The ratified PRD-import PRD, its extracted FRD and each feature's details, every
+    suggestion accepted: the PRD's and the FRD's ids."""
+    prd_id = await load_prd(service, store)
+    base = await store.latest_revision(prd_id)
+    done = await runner.run_extract(await service.start_run(prd_id, "extract", base.id), operator())
+    assert done.state == "succeeded", done.reason
+    frd_id = (await service.children_of(prd_id))[0].id
+    await accept_all(service, frd_id)
+    latest = await store.latest_revision(frd_id)
+    feature_ids = [
+        f["id"] for f in StoredContent.model_validate(latest.content).structured["features"]
+    ]
+    for feature_id in feature_ids:
         latest = await store.latest_revision(frd_id)
-        feature_ids = [
-            f["id"] for f in StoredContent.model_validate(latest.content).structured["features"]
-        ]
-        for feature_id in feature_ids:
-            latest = await store.latest_revision(frd_id)
-            run = await service.start_run(frd_id, "detail", latest.id)
-            done = await runner.run_revise(run, details_note(feature_id))
-            assert done.state == "succeeded", f"{feature_id}: {done.reason}"
-            await accept_all(service, frd_id)
-        _, prd = await document_text(service, prd_id)
-        goals = "\n".join(
-            f"- {g['id']}: {g['outcome']} (metric: {g['success_metric']})"
-            for g in prd.structured["goals"]
-        )
-        nfrs = "\n".join(
-            f"- {n['id']}: {n['statement']} (target: {n['target']})" for n in prd.structured["nfrs"]
-        )
-        text, _ = await document_text(service, frd_id)
-        prompt = f"# PRD goals\n\n{goals}\n\n# PRD NFRs\n\n{nfrs}\n\n# FRD\n\n{text}"
-        return {**await ask(engine, FRD_JUDGE_SYSTEM, prompt, FRD_JUDGE_SCHEMA), "frd_text": text}
+        run = await service.start_run(frd_id, "detail", latest.id)
+        done = await runner.run_revise(run, details_note(feature_id))
+        assert done.state == "succeeded", f"{feature_id}: {done.reason}"
+        await accept_all(service, frd_id)
+    return prd_id, frd_id
+
+
+async def frd_grade(
+    engine: TradewindEngine, service: AuthoringService, prd_id: UUID, frd_id: UUID
+) -> dict[str, Any]:
+    _, prd = await document_text(service, prd_id)
+    goals = "\n".join(
+        f"- {g['id']}: {g['outcome']} (metric: {g['success_metric']})"
+        for g in prd.structured["goals"]
+    )
+    nfrs = "\n".join(
+        f"- {n['id']}: {n['statement']} (target: {n['target']})" for n in prd.structured["nfrs"]
+    )
+    text, _ = await document_text(service, frd_id)
+    prompt = f"# PRD goals\n\n{goals}\n\n# PRD NFRs\n\n{nfrs}\n\n# FRD\n\n{text}"
+    return {**await ask(engine, FRD_JUDGE_SYSTEM, prompt, FRD_JUDGE_SCHEMA), "frd_text": text}
 
 
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
