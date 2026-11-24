@@ -53,3 +53,14 @@ Same setup and fixtures. Slice 2 adds the ids-in-text check and the review promp
 | E2 `frd` | 34 ACs; 8.3 restate a PRD metric; 4.3 are slow to check. Size limit covered in 1 of 3 runs; cancel and concurrent imports in 0 of 3. |
 
 The changes from the baseline are within the spread of 3 runs.
+
+## After review-fitness slice 3a (2026-11-23)
+
+Same setup. Slice 3a changes only the `details.md` and `options.md` prompts. The AC example in
+`details.md` comes from another domain (shift swaps), so it does not give the answer to D3.
+
+| Eval | Result (mean of 3) |
+|------|--------------------|
+| E2 `frd` | 54 ACs (was 34); 4.0 restate a PRD metric (runs 2, 1, 9; was 8.3); 2.7 are slow to check (was 4.3). Size limit covered in 1 of 3 runs; cancel asked in 3 of 3 (was 0); concurrent imports covered in 3 of 3 (was 0). |
+
+The options rule has no eval yet: it needs the TDD fixture (`docs/components/review-fitness.md` §6 step 4). The FRD grows by about 60%; slice 3b's `lane` and `simplest` criteria must push back on that.
