@@ -203,8 +203,10 @@ def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bo
             )
             if drafting:
                 lines.append(
-                    "  For an area that the input does not cover, raise a question item. Do"
-                    " not write a target, rule or assumption that the owner did not give."
+                    "  Ask only about the areas that the input clearly touches. Ask them"
+                    " together in one question item, rated advisory, that lists each area and"
+                    " its question; add no Open Questions entry for them. Do not write a"
+                    " target, rule or assumption that the owner did not give."
                 )
     text = "\n".join(lines)
     given = [s.title for s in doc_type.sections if s.role == "context"]

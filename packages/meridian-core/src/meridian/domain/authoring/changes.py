@@ -369,7 +369,7 @@ def _assign_ids(
     `#<index>` anchor stay as written. A ref or anchor naming no label of its target
     section is `ref-unresolved`, a label used twice `id-duplicate`; all of them are
     raised together as `LabelsInvalid`. The narrative paragraphs and the items' text are
-    rewritten in place as `_text_rewriter` says.
+    rewritten in place as `_text_rewriter` says, and each review item's note likewise.
     """
     findings: list[DocFinding] = []
     labels = _number_items(doc_type, prefix, structured, findings)
@@ -382,9 +382,12 @@ def _assign_ids(
     for section_id, paragraphs in narrative.items():
         paragraphs[:] = [str(rewrite(p, section_id, None, None)) for p in paragraphs]
     _rewrite_item_text(doc_type, structured, rewrite)
+    noted = tuple(
+        r.model_copy(update={"note": rewrite(r.note, r.section, r.item, "note")}) for r in anchored
+    )
     if findings:
         raise LabelsInvalid(tuple(findings))
-    return anchored
+    return noted
 
 
 def _number_items(

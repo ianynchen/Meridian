@@ -47,6 +47,12 @@ def test_the_revise_prompt_says_when_to_ask_and_when_to_decide() -> None:
     assert "When you are not sure which kind it is, ask." in text
     assert "For an ARCH-DETERMINING question, give at least two options" in text
     assert "A fact: no preference does not give the fact." in text
+    assert (
+        "- A quality area (security, privacy and the others): write the shortest cover at this"
+        " document's level: the need, a non-goal, or a line that says the design decides it."
+        " Do not write a mechanism, such as how accounts work, retention periods or timeouts,"
+        " unless this document's lane holds it."
+    ) in text
 
 
 def test_the_revise_prompt_keeps_owner_decisions_and_closes_delegated_choices() -> None:
@@ -125,9 +131,16 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
     assert note.startswith("The owner answered item 1b6f in its replies")
     assert "with\nevery change it needs" in note
     assert "If the replies ask a question\nand give no answer, suggest nothing." in note
-    assert "Raise no new items, except the question item for each entry that you add" in " ".join(
-        note.split()
+    flat = " ".join(note.split())
+    assert (
+        "Raise no new items, except the question item for each entry that you add to Open"
+        " Questions, and the conflict finding above."
+    ) in flat
+    assert (
+        "Before you suggest, check the change against the parent document (its non-goals,"
+        " constraints and NFRs) and against the rest of this document." in flat
     )
+    assert "raise one finding of class `conflict` that quotes both texts." in flat
 
 
 def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:

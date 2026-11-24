@@ -4,6 +4,12 @@ answer into the document, with
 every change it needs and only those. Put each change in the block where it belongs:
 the item's block, or another block. Example: to resolve a conflict between two
 statements, the suggestion replaces one statement and changes or deletes the other.
-Use the owner's words where you can. Raise no new items, except the question item for
-each entry that you add to Open Questions. If the replies ask a question
+Use the owner's words where you can.
+Before you suggest, check the change against the parent document (its non-goals,
+constraints and NFRs) and against the rest of this document. Write the owner's answer so
+that it does not conflict with them. When it cannot be written without a conflict, make
+no change for that part, and raise one finding of class `conflict` that quotes both
+texts.
+Raise no new items, except the question item for each entry that you add to Open
+Questions, and the conflict finding above. If the replies ask a question
 and give no answer, suggest nothing.

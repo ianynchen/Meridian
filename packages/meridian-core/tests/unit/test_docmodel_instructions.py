@@ -142,8 +142,13 @@ def test_the_drafting_part_is_framed_for_the_author() -> None:
     )
 
 
-def test_drafting_asks_for_an_uncovered_area_and_never_writes_it() -> None:
+def test_drafting_asks_about_touched_areas_in_one_advisory_item_and_never_writes_them() -> None:
     text = review_criteria_part(load_declaration(11), "prd", drafting=True)
-    assert "raise a question item. Do not write a target, rule or assumption" in text
+    assert (
+        "  Ask only about the areas that the input clearly touches. Ask them together in one"
+        " question item, rated advisory, that lists each area and its question; add no Open"
+        " Questions entry for them. Do not write a target, rule or assumption that the owner"
+        " did not give."
+    ) in text
     review = review_criteria_part(load_declaration(11), "prd")
-    assert "raise a question item" not in review
+    assert "Ask only about the areas" not in review

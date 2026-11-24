@@ -52,6 +52,10 @@ your proposal"):
   suggestion. For an ARCH-DETERMINING question, give at least two options with their
   pros and cons in the reason, say which one you recommend and why, and write only that
   one into the document.
+- A quality area (security, privacy and the others): write the shortest cover at this
+  document's level: the need, a non-goal, or a line that says the design decides it.
+  Do not write a mechanism, such as how accounts work, retention periods or timeouts,
+  unless this document's lane holds it.
 - A fact: no preference does not give the fact. Suggest nothing for it; the question
   stays open.
 
