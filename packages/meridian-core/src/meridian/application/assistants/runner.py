@@ -345,7 +345,9 @@ _DECISIONS_SCHEMA: dict[str, object] = {
 def _head(declaration: Declaration, doc_type: str) -> str:
     """The format instructions and the drafting criteria that open a write verb's prompt."""
     criteria = review_criteria_part(declaration, doc_type, drafting=True)
-    return format_instructions(declaration, doc_type) + "\n" + (criteria + "\n" if criteria else "")
+    return (
+        format_instructions(declaration, doc_type) + "\n" + (criteria + "\n\n" if criteria else "")
+    )
 
 
 @dataclass(frozen=True)

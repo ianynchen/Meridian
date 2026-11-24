@@ -347,6 +347,14 @@ def test_the_review_raises_material_findings_once_per_cause() -> None:
 
 
 def test_the_prd_draft_prompt_carries_the_brief_and_wants_checkable_metrics() -> None:
-    assert "It is not a manual audit." in PRD_DRAFT_SYSTEM
+    assert "It is not a manual audit, or a person's judgement over many cases." in " ".join(
+        PRD_DRAFT_SYSTEM.split()
+    )
     assert "Do not drop a point." in PRD_DRAFT_SYSTEM
     assert "a person can check" not in PRD_DRAFT_SYSTEM
+
+
+def test_a_grouped_finding_closes_only_when_each_block_answers_it() -> None:
+    assert "close it only when the text answers it in each of them" in " ".join(
+        REVIEW_SYSTEM.split()
+    )

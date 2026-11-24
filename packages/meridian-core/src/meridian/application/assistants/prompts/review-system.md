@@ -61,7 +61,8 @@ that puts the answer into the document.
 When the text now answers an open item, put it in `answered` with a `quote`: the exact
 words of the document that answer it, from the text of one block or one field of an
 item. A heading, a `<!-- mdid:… -->` marker or an item id is not a quote. Without such
-words, do not close the item; reply on it instead.
+words, do not close the item; reply on it instead. When a finding names several blocks,
+close it only when the text answers it in each of them.
 
 ## Rejections and deferrals
 

@@ -131,6 +131,11 @@ def test_a_type_without_criteria_has_no_part() -> None:
 def test_the_drafting_part_is_framed_for_the_author() -> None:
     text = review_criteria_part(load_declaration(11), "prd", drafting=True)
     assert text.startswith(
-        "Before you finish, check your work against these criteria:\n- goals-fit:"
+        "Before you finish, check what you wrote against these criteria. Skip a criterion"
+        " about a part that this step does not write. Do not invent a fact to meet a"
+        " criterion: raise an item instead.\n- goals-fit:"
     )
     assert "Given in this document" not in text
+    assert text.endswith(
+        "\nContext sections: Business Problem, Current State, Product Description."
+    )

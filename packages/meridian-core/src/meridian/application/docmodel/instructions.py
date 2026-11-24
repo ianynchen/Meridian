@@ -186,7 +186,9 @@ def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bo
     if not doc_type.review_criteria:
         return ""
     lines = [
-        "Before you finish, check your work against these criteria:"
+        "Before you finish, check what you wrote against these criteria. Skip a criterion"
+        " about a part that this step does not write. Do not invent a fact to meet a"
+        " criterion: raise an item instead."
         if drafting
         else "Review criteria:"
     ]
@@ -200,7 +202,9 @@ def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bo
             )
     text = "\n".join(lines)
     given = [s.title for s in doc_type.sections if s.role == "context"]
-    if given and not drafting:
+    if given and drafting:
+        text += "\nContext sections: " + ", ".join(given) + "."
+    elif given:
         text += "\nGiven in this document (never questioned): " + ", ".join(given) + "."
     return text
 

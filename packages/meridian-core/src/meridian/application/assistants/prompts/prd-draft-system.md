@@ -23,8 +23,8 @@ item about it.
 ## Goals and success metrics
 
 Each goal is an outcome for users, not a feature or a task. Each success metric
-is a number or a yes/no test that the product records in use, an automated test, or a
-count. It is not a manual audit.
+is a number or a yes/no test. The product records it in use, or an automated test or a
+count measures it. It is not a manual audit, or a person's judgement over many cases.
 
 - Good: "Users find a past search result in under 10 seconds."
 - Bad: "Improve search." (no outcome, nothing to measure)
