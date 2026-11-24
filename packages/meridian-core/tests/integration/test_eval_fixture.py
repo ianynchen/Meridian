@@ -123,7 +123,8 @@ def test_prd_import_adds_the_off_topic_goal_and_the_reviewer_nfr():
 def test_prd_import_clean_fixes_p3_and_p4_and_adds_nothing_else():
     assert "GOAL-PRI-005" not in _ids("prd-import-clean", "goals")
     assert "NFR-PRI-005" not in _ids("prd-import-clean", "nfrs")
-    assert {"NFR-PRI-006", "NFR-PRI-007"} <= _ids("prd-import-clean", "nfrs")
+    assert "NFR-PRI-006" in _ids("prd-import-clean", "nfrs")
+    assert "NFR-PRI-007" not in _ids("prd-import-clean", "nfrs")
     metric = _item(prd_content("prd-import-clean"), "goals", "GOAL-PRI-002")["success_metric"]
     assert "automated eval" in metric
 

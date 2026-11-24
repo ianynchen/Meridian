@@ -38,7 +38,7 @@ PRD_DEFECTS: dict[str, str] = {
     "P1": "GOAL-PRI-005 (share an imported PRD with customers by email) does not follow from the Business Problem, which is re-entering existing PRDs.",
     "P2": "NFR-PRI-005 names a reviewer, but Personas has only Operator.",
     "P3": "GOAL-PRI-002's success metric needs a manual audit of at least 20 PRDs; it has no cheap measure.",
-    "P4": "The product receives uploaded files and sends their text to a model provider, but no NFR, non-goal or reason covers security or privacy.",
+    "P4": "The product receives uploaded files, but no NFR, non-goal or reason covers a hostile or malformed file (security).",
 }  # fmt: skip
 
 Variant = Literal["frd", "frd-clean"]
@@ -132,10 +132,6 @@ def prd_content(variant: PrdVariant) -> dict[str, Any]:
         statement="An uploaded file is untrusted input.",
         target="A file that cannot be parsed fails its import with a reason, and no content of a"
         " file is run as code, on 100% of imports.")  # fmt: skip
-    _add(content, "nfrs", "NFR-PRI-007",
-        statement="The text of an uploaded file goes only to the configured model provider.",
-        target="No copy of the file or its text is kept after the import ends, on 100% of"
-        " imports.")  # fmt: skip
     return content
 
 
