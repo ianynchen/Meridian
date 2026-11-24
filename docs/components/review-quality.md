@@ -1,6 +1,8 @@
 # Review and drafting quality
 
 Status: spec, 2026-11-23. One design review done; owner rulings recorded in §8.
+§1 and §2 are built (slice 2). §4 is replaced by `review-fitness.md`, and the finding-class
+change of §3 moves there (slice 3b; `weak` replaces `untestable`).
 
 ## Why
 
@@ -80,10 +82,10 @@ can do, so the agent asks it. It does not invent it.
 **Lane.** Add to the FRD `does_not_belong`: "rules for how the product computes a result
 (algorithms, ranking, matching) (that belongs in the TDD)".
 
-**Finding classes** (owner ruling). v11 adds `untestable`, `redundant` and `out-of-lane` to
+**Finding classes** (superseded: see `review-fitness.md` §1). v11 was to add `untestable`, `redundant` and `out-of-lane` to
 `finding_classes`, for all document types.
 
-## 4. Review checklist (owner ruling: one session first)
+## 4. Review checklist (replaced by `review-fitness.md`)
 
 The review stays one session. `review-system.md` gets four checks in place of the one line
 "Raise a finding for each problem in the text":
