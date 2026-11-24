@@ -67,8 +67,10 @@ or a small fixed set, by an automated test or by one person in a few minutes."
 - "Do not restate a PRD goal metric or a PRD NFR as an acceptance criterion. Name it by its
   id."
 - "When the product cannot measure that metric yet, write a requirement that it records
-  the data." Example: "Meridian records each block that the operator moves to another
-  section while reviewing an imported draft." The 85% target then comes from real use,
+  the data." Example in the prompt: "The product records each swap that a manager approves
+  late." (For the PRD-import FRD, the fix is to record each block that the operator moves to
+  another section; the prompt does not use it, because the eval fixture tests it.) The 85%
+  target then comes from real use,
   with no audit.
 
 **Scenario walk.** New step in `details.md`: "Walk the path of a real user of this feature,
@@ -142,7 +144,7 @@ they need: one session id per check, repair per check, profile fallback from
 
 1. The eval fixtures and the baseline.
 2. §1 the ids in text (with the FR-1.3a amendment), and §2 one role per prompt.
-3. §3 the drafting rules and §4 the review checklist (declaration v11).
+3. Replaced: see `review-fitness.md` §6 (slices 3a, 3b, 3c).
 
 Each slice is one PR to `main`, with the eval result in the PR body.
 
