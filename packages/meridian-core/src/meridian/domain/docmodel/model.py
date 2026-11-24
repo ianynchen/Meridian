@@ -233,6 +233,27 @@ class Lane(BaseModel):
     does_not_belong: tuple[Elsewhere, ...] = ()
 
 
+class ReviewCriterion(BaseModel):
+    """One question the review asks of a document type (review-fitness §1)."""
+
+    model_config = _STRICT
+
+    id: str
+    question: str
+    areas: bool = False  # the question reads the quality areas that apply to the type
+
+
+class QualityArea(BaseModel):
+    """One quality area, declared once; `types` names the types whose criteria read it."""
+
+    model_config = _STRICT
+
+    id: str
+    title: str
+    question: str
+    types: tuple[str, ...]
+
+
 class DocumentType(BaseModel):
     """One declared document type: its provenance, lane and sections."""
 
@@ -244,6 +265,7 @@ class DocumentType(BaseModel):
     created_from: CreatedFrom
     lane: Lane
     sections: tuple[Section, ...]
+    review_criteria: tuple[ReviewCriterion, ...] = ()
 
     @model_validator(mode="after")
     def _unique_section_ids(self) -> "DocumentType":
@@ -252,6 +274,11 @@ class DocumentType(BaseModel):
             if section.id in seen:
                 raise ValueError(f"duplicate section id '{section.id}'")
             seen.add(section.id)
+        criteria: set[str] = set()
+        for criterion in self.review_criteria:
+            if criterion.id in criteria:
+                raise ValueError(f"duplicate criterion id '{criterion.id}'")
+            criteria.add(criterion.id)
         return self
 
     def section(self, section_id: str) -> Section:
@@ -329,6 +356,7 @@ class Declaration(BaseModel):
     forced_ratings: tuple[ForcedRating, ...] = ()
     finding_classes: tuple[str, ...] = ()
     classed_kind: str | None = None
+    quality_areas: tuple[QualityArea, ...] = ()
     document_types: tuple[DocumentType, ...]
 
     @field_validator("version", mode="before")
@@ -345,6 +373,7 @@ class Declaration(BaseModel):
             (self.criterion_shapes, "criterion shape"),
             (self.item_kinds, "item kind"),
             (self.ratings, "rating"),
+            (self.quality_areas, "quality area"),
         ):
             seen: set[str] = set()
             for entry in collection:
@@ -372,6 +401,12 @@ class Declaration(BaseModel):
     @model_validator(mode="after")
     def _cross_references(self) -> "Declaration":
         types = {t.id: t for t in self.document_types}
+        for area in self.quality_areas:
+            for type_id in area.types:
+                if type_id not in types:
+                    raise ValueError(
+                        f"quality area '{area.id}': '{type_id}' is not a document type"
+                    )
         for doc_type in self.document_types:
             if doc_type.parent is not None and doc_type.parent not in types:
                 raise ValueError(f"unknown parent '{doc_type.parent}'")

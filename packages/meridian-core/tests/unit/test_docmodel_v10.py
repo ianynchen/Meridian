@@ -12,7 +12,7 @@ from meridian.application.docmodel import (
 )
 from meridian.domain.docmodel.content import DocumentContent
 
-D = load_declaration()
+D = load_declaration(10)
 
 
 def test_v10_is_the_default() -> None:

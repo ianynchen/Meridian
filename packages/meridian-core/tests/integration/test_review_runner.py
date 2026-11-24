@@ -105,7 +105,9 @@ async def test_a_review_raises_replies_closes_and_completes_every_request(
     assert "Reopen an item at most once" in system
     new_item = schema["properties"]["new_items"]["items"]  # type: ignore[index]
     assert new_item["properties"]["kind"] == {"const": "finding"}
-    assert new_item["properties"]["class"] == {"enum": ["ambiguous", "conflict", "missing"]}
+    assert new_item["properties"]["class"] == {
+        "enum": ["ambiguous", "conflict", "missing", "weak", "redundant", "out-of-lane"]
+    }
     (prompt,) = session.prompts
     assert f"<!-- mdid:{header} -->" in prompt
     open_requests = json.loads(prompt.split("# The open review requests")[1].split("\n\n", 2)[2])

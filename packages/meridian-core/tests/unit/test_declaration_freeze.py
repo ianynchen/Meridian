@@ -23,6 +23,7 @@ PINS: dict[int, str] = {
     8: "09312845ca9be22dd1e4eeec62e6dae16d34b630d1dfd6a49765c8bb3279e66e",
     9: "b06f49361d4a5229eee17b58bca16b6193b8eef17bb42c979dcdfb2840ccf598",
     10: "4f8e22c194094dd2f37a59b6c05b0ecfba8e2751a19e79ae14d41bdccd908478",
+    11: "eb845a8c4e064219d2b2ec0d09d15e34f20ea03abaf59eacc30487619bfcede0",
 }
 
 

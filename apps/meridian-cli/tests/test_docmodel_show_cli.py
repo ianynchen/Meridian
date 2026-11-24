@@ -57,10 +57,10 @@ def test_unknown_type_is_exit_two(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_absent_version_is_exit_two(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["docmodel", "show", "prd", "--template", "--declaration-version", "11"]) == 2
+    assert main(["docmodel", "show", "prd", "--template", "--declaration-version", "12"]) == 2
     out, err = capsys.readouterr()
     assert out == ""
-    assert "version 11: not found" in err
+    assert "version 12: not found" in err
 
 
 def test_one_artifact_flag_is_required() -> None:
