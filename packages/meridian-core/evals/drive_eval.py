@@ -4,7 +4,8 @@ Each round is the owner's real path on the web page: request a review when none 
 it, read the gate; ratify when it is open. Else a simulated owner, who holds the intent,
 decides each open item: `answer` (a reply and the answer run, its suggestion accepted) or
 `reject` (with a reason; a reopened item is overruled, the only way left to hold a reason).
-At most MAX_ROUNDS rounds. A judge then grades the final document.
+At most MAX_ROUNDS owner rounds, then one more review and gate (`final_review`). A judge then
+grades the final document.
 
 - `prd`: draft_eval's thin Shift Swap brief, drafted and saved; the intent is draft_eval's INTENT.
 - `frd`: the FRD of the ratified PRD-import PRD, extracted and detailed as draft_eval's `frd`
@@ -121,9 +122,10 @@ async def one_run(engine: TradewindEngine, mode: str) -> dict[str, Any]:
             )
         owner = OWNER_SYSTEM.format(intent=intent)
         counts = {"rounds": 0, "answers": 0, "rejects": 0, "answer_runs_failed": 0}
-        ratified, gate = False, None
-        for _ in range(MAX_ROUNDS):
-            counts["rounds"] += 1
+        ratified, final_review, gate = False, False, None
+        for n in range(MAX_ROUNDS + 1):  # the last pass only reviews, so last-round answers count
+            final_review = n == MAX_ROUNDS
+            counts["rounds"] += not final_review
             if all(r.completed_at is not None for r in await service.review_requests(doc_id)):
                 await service.request_review(doc_id, operator())
             latest = await store.latest_revision(doc_id)
@@ -134,6 +136,8 @@ async def one_run(engine: TradewindEngine, mode: str) -> dict[str, Any]:
             if gate.can_ratify:
                 await service.ratify(doc_id, revision_seq=gate.revision_seq, actor=operator())
                 ratified = True
+                break
+            if final_review:
                 break
             open_items = [i for i in await items(service, doc_id) if i["state"] == "open"]
             if not open_items:
@@ -175,6 +179,7 @@ async def one_run(engine: TradewindEngine, mode: str) -> dict[str, Any]:
         return {
             "mode": mode,
             "ratified": ratified,
+            "final_review": final_review,
             **counts,
             "agent_runs": len(await service.runs_for(doc_id)),
             "wall_seconds": round(time.monotonic() - started),
@@ -196,8 +201,8 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
         if run["mode"] == "frd"
         else {k: v for k, v in final.items() if k not in ("detail", "items")}
     )
-    keys = ["ratified", "rounds", "answers", "rejects", "answer_runs_failed", "agent_runs",
-            "wall_seconds", "final_reasons"]  # fmt: skip
+    keys = ["ratified", "final_review", "rounds", "answers", "rejects", "answer_runs_failed",
+            "agent_runs", "wall_seconds", "final_reasons"]  # fmt: skip
     return {**{k: run[k] for k in keys}, "final": judged}
 
 
