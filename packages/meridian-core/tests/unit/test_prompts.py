@@ -179,6 +179,34 @@ def test_the_details_note_names_the_feature_verbatim() -> None:
     )
 
 
+def _details() -> str:
+    return " ".join(details_note("FEAT-ACME-01").split())
+
+
+def test_details_note_merges_requirements_without_a_behaviour() -> None:
+    assert "Each requirement has a behaviour of its own" in _details()
+    assert "merge it into that requirement" in _details()
+
+
+def test_details_note_has_the_direct_outcome_test() -> None:
+    for text in (
+        "checks a direct outcome of its requirement",
+        "would the requirement still be met?",
+        "Leave it to the design",
+    ):
+        assert text in _details()
+
+
+def test_details_note_merges_twin_criteria() -> None:
+    assert "one acceptance criterion for each distinct behaviour" in _details()
+    assert "cover them in one criterion" in _details()
+
+
+def test_details_examples_avoid_the_import_domain() -> None:
+    note = details_note("FEAT-ACME-01").lower()
+    assert not [w for w in ("import", "upload", "pdf", "markdown") if w in note]
+
+
 def test_the_sources_part_names_the_skipped_sources_with_or_without_tools() -> None:
     with_tools = sources_part("- app@abc", "empty", review=False, current_architecture=True)
     assert "- app@abc" in with_tools and "no commit, so you cannot read them: empty." in with_tools
