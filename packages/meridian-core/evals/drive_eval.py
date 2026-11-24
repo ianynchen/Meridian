@@ -108,7 +108,12 @@ async def capped(engine: TradewindEngine, mode: str) -> dict[str, Any]:
     try:
         await asyncio.wait_for(one_run(engine, record), RUN_CAP_SECONDS)
     except TimeoutError:
-        record |= {"timed_out": True, "wall_seconds": RUN_CAP_SECONDS, "final": None}
+        # A timeout in the judge keeps the drive's own time; one in the drive takes the cap.
+        record |= {
+            "timed_out": True,
+            "wall_seconds": record.get("wall_seconds") or RUN_CAP_SECONDS,
+            "final": None,
+        }
     return record
 
 
