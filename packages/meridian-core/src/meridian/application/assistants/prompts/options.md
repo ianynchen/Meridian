@@ -1,6 +1,6 @@
 Propose the solution options: 3 to 5 approaches to the design. Make one suggestion
-that changes only the Solution Options section and, for the facts that you do not
-have, the Open Questions section.
+that changes only the Solution Options section and, for what you must ask the owner,
+the Open Questions section.
 
 ## What you must do
 
@@ -20,11 +20,12 @@ have, the Open Questions section.
 - Check each option before you suggest it. For each NFR of the PRD and the FRD, say in
   `nfr_fit` whether the option meets its target and why, in one sentence each.
 - Check each option against the Current Architecture section. Say in `risks` where the
-  option conflicts with an entry.
+  option conflicts with an entry (not only where it changes one).
 - Do not suggest an option that cannot meet an NFR target. When no option can meet a
   target, say so in `nfr_fit` of each option, keep the state `candidate`, and ask the
-  owner in Open Questions. When fewer than 3 options meet the targets, suggest only
-  those, and say in Open Questions why there are not more.
+  owner in Open Questions. When at least one, but fewer than 3, options meet the
+  targets, suggest only those, and say in the reason of the suggestion why there are
+  not more.
 - When a fact that the check needs is missing, ask the owner in Open Questions. Do not
   guess it.
 

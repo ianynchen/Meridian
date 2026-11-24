@@ -282,4 +282,7 @@ def test_options_still_leave_the_choice_to_the_owner() -> None:
 
 def test_options_say_what_to_do_when_few_options_meet_the_targets() -> None:
     text = " ".join(prompts.options_note().split())
-    assert "When fewer than 3 options meet the targets, suggest only those" in text
+    assert (
+        "When at least one, but fewer than 3, options meet the targets, suggest only those" in text
+    )
+    assert "say in the reason of the suggestion why there are not more" in text

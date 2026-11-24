@@ -15,8 +15,7 @@ Draft the requirements, acceptance criteria and NFRs of $feature.
 - Do not restate a PRD goal metric or a PRD NFR as an acceptance criterion. Name it by
   its id.
 - When the product cannot measure that metric yet, write a requirement that it records
-  the data. Example: "Meridian records each block that the operator moves to another
-  section while reviewing an imported draft."
+  the data. Example: "The product records each swap that a manager approves late."
 
 ## Walk each user path
 

@@ -2,7 +2,8 @@
 
 Status: spec, 2026-11-23. One design review done; owner rulings in §7. It replaces §4 of
 `review-quality.md`. §1 and §2 of that spec are built (slice 2). Its §3 (the FRD drafting
-rules) is slice 3a, without the finding-class change, which moves to slice 3b here.
+rules) is slice 3a for its prompt rules; the declaration changes of §3 (the AC guidance, the
+FRD lane line and the classes) move to slice 3b here.
 
 ## Why
 
@@ -173,12 +174,14 @@ area. The TDD section always lists all 12.
 
 ## 6. Order
 
-1. **Slice 3a**: the FRD drafting rules (`review-quality.md` §3), with no finding-class change.
-   The options-step verification rule (§7 ruling 2) also goes here: the options prompt checks
-   each option against each NFR target and Current Architecture, and drops or marks an option
-   that fails. Evals before and after.
+1. **Slice 3a**: the prompt rules of `review-quality.md` §3 in `details.md`, with no declaration
+   change. The options-step verification rule (§7 ruling 2) also goes here: the options prompt
+   checks each option against each NFR target and Current Architecture, and drops or marks an
+   option that fails. (The options run does not receive Binnacle's promoted decisions; the
+   review's `options` criterion checks them.) Evals before and after.
 2. **Slice 3b**: v11 with `quality_areas`, `review_criteria` for all three types (without
-   `cross-cutting`), the classes, the kind meaning, the given-input rule, and the generated
+   `cross-cutting`), the classes, the kind meaning, the given-input rule, the AC guidance and the FRD lane line of
+   `review-quality.md` §3, and the generated
    criteria part of the review prompt. The PRD fixture. Evals on PRD and FRD.
 3. **A new drive from the same problem statement** (the PRD-import brief): a new PRD and FRD
    to ratified, with the fitness review; the controller gives the owner answers. Compare with

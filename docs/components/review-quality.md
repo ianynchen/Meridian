@@ -1,8 +1,9 @@
 # Review and drafting quality
 
 Status: spec, 2026-11-23. One design review done; owner rulings recorded in §8.
-§1 and §2 are built (slice 2). §4 is replaced by `review-fitness.md`, and the finding-class
-change of §3 moves there (slice 3b; `weak` replaces `untestable`).
+§1 and §2 are built (slice 2). §4 is replaced by `review-fitness.md`, and the declaration
+changes of §3 (AC guidance, lane line, classes) move there (slice 3b; `weak` replaces
+`untestable`). The prompt rules of §3 are slice 3a.
 
 ## Why
 
