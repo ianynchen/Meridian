@@ -59,7 +59,7 @@ document_types:
     review_criteria:
       - {id: goals-fit, question: "Does each goal solve part of the problem in the context sections, as an outcome and not a feature? Does each success metric measure that outcome, at a cost the team can carry (recorded in use, an automated eval, or a count), not a manual audit?"}
       - {id: scope, question: "Do the non-goals bound the scope where a reader would assume more? Does a goal conflict with a non-goal?"}
-      - {id: quality-areas, question: "For each area that applies to PRDs (§3) and that the product clearly touches, is there an NFR with a target, a non-goal, or a stated reason? Example: a product that receives uploaded files touches security and privacy.", areas: true}
+      - {id: quality-areas, question: "For each area that applies to PRDs and that the product clearly touches, is there an NFR with a target, a non-goal, or a stated reason? Example: a product that receives uploaded files touches security and privacy.", areas: true}
       - {id: roles, question: "Is every role that a goal or NFR names a persona?"}
       - {id: assumptions, question: "Is each assumption that would change the product if false stated, as an assumption or an open question?"}
     sections:

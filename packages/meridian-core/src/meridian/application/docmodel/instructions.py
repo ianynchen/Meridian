@@ -177,9 +177,6 @@ def _ratings(declaration: Declaration, doc_type: DocumentType) -> str:
     return "Ratings:\n" + "\n".join(lines)
 
 
-__all__ = ["format_instructions"]
-
-
 def review_criteria_part(declaration: Declaration, type_id: str) -> str:
     """The criteria a review judges a document of this type against; "" when it has none."""
     doc_type = declaration.document_type(type_id)
@@ -199,3 +196,6 @@ def review_criteria_part(declaration: Declaration, type_id: str) -> str:
     if given:
         text += "\nGiven in this document (never questioned): " + ", ".join(given) + "."
     return text
+
+
+__all__ = ["format_instructions", "review_criteria_part"]

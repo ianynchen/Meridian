@@ -13,14 +13,12 @@ finding its class.
 The owner's input is given: judge what is built on it, never the input itself. Given
 input is the parent document, the sections named as given, the chosen option and the
 decided design decisions, and each choice that the owner stated in an item thread. Do
-not raise a finding against given input. Two cases are still findings, because only the
-owner can settle them: two of the owner's statements conflict, or a requirement cannot
-be built as stated. Example: "Is the problem real?" is never a finding. "G2 emails
+not raise a finding against given input. Three cases are still findings, because only the owner can settle them: two of the owner's statements conflict, a requirement cannot be built as stated, or a change to the parent document affects given input. A finding about later text that does not fit given input may sit on the given item; it questions the later text, not the given input. Example: "Is the problem real?" is never a finding. "G2 emails
 customers, but the problem is that clerks cannot see late orders" is a finding.
 
 For each finding on a criterion:
 
-- Start its note with the criterion id in brackets, for example "[testable]".
+- Start its note with the criterion id in brackets, for example "[testable]". For a quality area, give the criterion and the area, for example "[quality-areas: privacy]".
 - State the real scenario and how probable it is. When it is not probable, rate it
   advisory.
 - Say what a better version looks like.

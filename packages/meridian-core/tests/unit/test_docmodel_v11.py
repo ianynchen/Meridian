@@ -1,5 +1,7 @@
 """Version 11 of the declaration: quality areas, review criteria and the fitness classes."""
 
+import json
+
 import pytest
 
 from meridian.application.docmodel import DeclarationError, load_declaration, parse_declaration
@@ -33,6 +35,13 @@ def test_v11_differs_from_v10_only_by_the_listed_changes() -> None:
     assert ac11["guidance"].startswith(ac10["guidance"] + " Each one checks a direct outcome")
     ac11["guidance"] = ac10["guidance"]
     assert v10 == v11
+    meaning = next(
+        k["meaning"] for k in D.model_dump(mode="json")["item_kinds"] if k["id"] == "finding"
+    )
+    assert (
+        meaning
+        == "A problem in the document: in its text, or in how well it does its job (FR-2.2)."
+    )
 
 
 def test_the_quality_areas() -> None:
@@ -93,6 +102,4 @@ def test_a_duplicate_area_id_is_refused() -> None:
 
 
 def _yaml(data: dict) -> str:
-    import json
-
     return json.dumps(data)  # JSON is YAML
