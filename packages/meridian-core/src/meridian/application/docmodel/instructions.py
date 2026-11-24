@@ -188,7 +188,8 @@ def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bo
     lines = [
         "Before you finish, check what you wrote against these criteria. Skip a criterion"
         " about a part that this step does not write. Do not invent a fact to meet a"
-        " criterion: raise an item instead."
+        " criterion: raise an item instead. Keep what the owner stated; do not replace it"
+        " to meet a criterion."
         if drafting
         else "Review criteria:"
     ]
@@ -200,6 +201,11 @@ def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bo
                 for area in declaration.quality_areas
                 if type_id in area.types
             )
+            if drafting:
+                lines.append(
+                    "  For an area that the input does not cover, raise a question item. Do"
+                    " not write a target, rule or assumption that the owner did not give."
+                )
     text = "\n".join(lines)
     given = [s.title for s in doc_type.sections if s.role == "context"]
     if given and drafting:

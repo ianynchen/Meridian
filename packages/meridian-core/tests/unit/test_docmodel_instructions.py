@@ -133,9 +133,17 @@ def test_the_drafting_part_is_framed_for_the_author() -> None:
     assert text.startswith(
         "Before you finish, check what you wrote against these criteria. Skip a criterion"
         " about a part that this step does not write. Do not invent a fact to meet a"
-        " criterion: raise an item instead.\n- goals-fit:"
+        " criterion: raise an item instead. Keep what the owner stated; do not replace it"
+        " to meet a criterion.\n- goals-fit:"
     )
     assert "Given in this document" not in text
     assert text.endswith(
         "\nContext sections: Business Problem, Current State, Product Description."
     )
+
+
+def test_drafting_asks_for_an_uncovered_area_and_never_writes_it() -> None:
+    text = review_criteria_part(load_declaration(11), "prd", drafting=True)
+    assert "raise a question item. Do not write a target, rule or assumption" in text
+    review = review_criteria_part(load_declaration(11), "prd")
+    assert "raise a question item" not in review
