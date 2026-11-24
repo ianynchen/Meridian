@@ -205,3 +205,36 @@ Add to `JUDGE_SYSTEM`: " Also list the goals that are features, the metrics that
 - Review evals after the tuning: E1 `frd`, `frd-clean`, `prd-import`, `prd-import-clean` (3 runs each), compared with "before" (main) and "3b before tuning".
 - Draft evals: E2 `draft-first` (PRD, Shift Swap brief) and E2 `frd`, on `main` with this branch's `draft_eval.py` copied in, and on this branch.
 - One PR for all the prompt work, with the tables.
+
+### Task 7: The drive-to-Ratify eval (owner request: speed to ratification)
+
+**Files:**
+- Create: `packages/meridian-core/evals/drive_eval.py`
+- Modify: `packages/meridian-core/evals/README.md` (a new E3 row)
+- Test: none that calls a model; a unit test of the pure helpers only (see Step 1).
+
+**Goal:** measure how many rounds, owner answers and agent runs a document needs from draft to an open Ratify gate, and its final quality, on the real service path.
+
+**Usage:** `drive_eval.py prd|frd RUNS OUT.json`. Runs go in parallel with `asyncio.gather(..., return_exceptions=True)` and `RUN_CAP_SECONDS` each, as the other evals do. Each run has its own `fresh_store()`.
+
+**The loop (the owner's real path, no shortcut):**
+1. Start:
+   - `prd`: create a PRD with `draft_eval`'s `TITLE`, `PROBLEM`, `PROPOSAL`; run the draft (`runner.run_prd_draft(await service.start_run(doc.id, "draft", None))`) and save it as `draft_eval.one_run` does.
+   - `frd`: `load_prd` (the ratified fixture PRD); extract; `accept_all`; details for each feature with `accept_all` after each, as `draft_eval.one_frd_run` does.
+2. Round (at most `MAX_ROUNDS = 6`):
+   a. If no review request is open, request one the way the web page does (find the service method; the review run needs an open request). Run the review: `runner.run_review(await service.start_run(doc_id, "review", latest.id))`.
+   b. `gate = await service.gate(doc_id)`. If `gate.can_ratify`: ratify (`service.ratify(doc_id, revision_seq=gate.revision_seq, actor=operator())`), record, stop.
+   c. Open items: every item whose state is `open`. The simulated owner gets the document text, the intent, and the numbered open items, and returns for each item one decision: `{"n": int, "action": "answer" | "reject", "text": str}`. `answer` text comes only from the intent ("No preference: keep your proposal." when the intent is silent); `reject` gives a reason when the item asks for something the intent rules out or is not a real problem.
+   d. Apply: `reject` → `service.reject_item(id, text, operator())`. `answer` → `service.reply(id, text, operator())`, then `runner.run_revise(await runner.start_answer(id) …)` the way `start_answer` builds the run (call the run synchronously as the other evals do), then `accept_all`. A failed answer run is counted and skipped, not fatal.
+3. After the loop: judge the final document (`prd`: `draft_eval`'s `grade` against `INTENT`, with the fitness counts; `frd`: `draft_eval`'s FRD judge).
+
+**Intent:** `prd` uses `draft_eval.INTENT`. `frd` uses the ratified FRD text of the fixture (`frd_content("frd-clean")` rendered with `render_markdown`) plus the PRD: "The owner's decisions are the ones in this ratified FRD."
+
+**Owner prompt:** reuse `draft_eval`'s owner system text style; add "Reject an item only when the intent rules it out or it is not a real problem; give the reason in one sentence." Schema: `{"decisions": [{"n", "action", "text"}]}`, all required; a missing `n` is an error (as `judge` does with `KeyError`).
+
+**Measures (per run):** `ratified` (bool), `rounds`, `answers`, `rejects`, `answer_runs_failed`, `agent_runs` (count the document's runs in the store), `wall_seconds`, `final_reasons` (the gate reasons when not ratified), and the final judge counts. `summary` prints them; `main` writes the JSON report like the other evals.
+
+- [ ] **Step 1:** Unit test for the pure helpers only (e.g. turning owner decisions into actions, refusing a missing `n`), in `tests/unit/test_drive_eval_helpers.py` with `evals/` on `sys.path`. No model, no DB.
+- [ ] **Step 2:** Implement. Smoke-check `import drive_eval`. Do not run the eval.
+- [ ] **Step 3:** README: E3 row (`drive_eval.py prd|frd RUNS OUT.json`: rounds, answers, rejects, agent runs and wall time to an open Ratify gate, capped at 6 rounds, plus the final quality judge).
+- [ ] **Step 4:** Gate and commit: "evals: drive a PRD or FRD to Ratify with a simulated owner, and measure the cost"
