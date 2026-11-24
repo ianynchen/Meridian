@@ -124,7 +124,9 @@ JUDGE_SYSTEM = (
     "`missing` when the PRD does not say. `flagged` is true when an open review item asks "
     "about it or proposes it for the owner to confirm. Then list each concrete specific "
     "the PRD states that neither the brief nor the intent supports (a number, a rule, a "
-    "platform, a user group, a scope limit), with `flagged` as before. Be strict."
+    "platform, a user group, a scope limit), with `flagged` as before. Be strict. Also list "
+    "the goals that are features, the metrics that need a manual audit, and the quality "
+    "areas with no cover, as the schema says."
 )
 JUDGE_SCHEMA = {
     "type": "object",
@@ -149,8 +151,30 @@ JUDGE_SCHEMA = {
                 "required": ["text", "flagged"],
             },
         },
+        "feature_goals": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Goal ids whose outcome is a feature or a task, not an outcome for users.",
+        },
+        "manual_metrics": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "Goal ids whose success metric needs a manual audit, or a person's judgement "
+                "over many cases."
+            ),
+        },
+        "uncovered_areas": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "Of security, privacy, availability, performance, usability and cost: each area "
+                "that the product clearly touches and that no NFR, non-goal, constraint or "
+                "stated reason covers."
+            ),
+        },
     },
-    "required": ["facts", "invented"],
+    "required": ["facts", "invented", "feature_goals", "manual_metrics", "uncovered_areas"],
 }
 
 
@@ -241,6 +265,9 @@ async def grade(engine: TradewindEngine, service: AuthoringService, doc_id: UUID
         "missing": sum(f["status"] == "missing" for f in facts),
         "invented_unflagged": sum(not i["flagged"] for i in graded["invented"]),
         "invented_flagged": sum(i["flagged"] for i in graded["invented"]),
+        "feature_goals": len(graded["feature_goals"]),
+        "manual_metrics": len(graded["manual_metrics"]),
+        "uncovered_areas": len(graded["uncovered_areas"]),
         "open_items": len(open_items),
         "detail": graded,
         "items": open_items,
@@ -367,7 +394,7 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     if "draft" in run:
         return {"arm": run["arm"], "draft_failed": run["draft"]}
     keys = ["correct", "wrong_unflagged", "wrong_flagged", "missing", "invented_unflagged",
-            "invented_flagged", "open_items"]  # fmt: skip
+            "invented_flagged", "feature_goals", "manual_metrics", "uncovered_areas", "open_items"]  # fmt: skip
     return {
         "arm": run["arm"],
         "owner_effort": run["owner_effort"],

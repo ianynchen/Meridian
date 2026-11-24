@@ -126,3 +126,11 @@ def test_the_frd_criteria_part_lists_no_areas() -> None:
 
 def test_a_type_without_criteria_has_no_part() -> None:
     assert review_criteria_part(load_declaration(11), "low-level-tdd") == ""
+
+
+def test_the_drafting_part_is_framed_for_the_author() -> None:
+    text = review_criteria_part(load_declaration(11), "prd", drafting=True)
+    assert text.startswith(
+        "Before you finish, check your work against these criteria:\n- goals-fit:"
+    )
+    assert "Given in this document" not in text

@@ -342,6 +342,12 @@ _DECISIONS_SCHEMA: dict[str, object] = {
 }
 
 
+def _head(declaration: Declaration, doc_type: str) -> str:
+    """The format instructions and the drafting criteria that open a write verb's prompt."""
+    criteria = review_criteria_part(declaration, doc_type, drafting=True)
+    return format_instructions(declaration, doc_type) + "\n" + (criteria + "\n" if criteria else "")
+
+
 @dataclass(frozen=True)
 class _Verb:
     """What a verb's session and repair turns need."""
@@ -388,13 +394,13 @@ class DraftRunner:
         self._engine = engine
         self._declaration = declaration
         self._draft = _Verb(
-            format_instructions(declaration, "prd") + "\n" + PRD_DRAFT_SYSTEM,
+            _head(declaration, "prd") + PRD_DRAFT_SYSTEM,
             output_schema(declaration, "prd"),
             retry_prompt,
             repair_prompt,
         )
         self._extract = _Verb(
-            format_instructions(declaration, "frd") + "\n" + EXTRACT_SYSTEM,
+            _head(declaration, "frd") + EXTRACT_SYSTEM,
             revise_schema(declaration, "frd"),
             revise_retry_prompt,
             revise_repair_prompt,
@@ -424,7 +430,7 @@ class DraftRunner:
             review_head = instructions + (criteria + "\n" if criteria else "")
             self._typed[verb, doc_type] = (
                 _Verb(
-                    instructions + REVISE_SYSTEM,
+                    _head(self._declaration, doc_type) + REVISE_SYSTEM,
                     revise_schema(self._declaration, doc_type),
                     revise_retry_prompt,
                     revise_repair_prompt,

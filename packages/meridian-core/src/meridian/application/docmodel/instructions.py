@@ -177,12 +177,19 @@ def _ratings(declaration: Declaration, doc_type: DocumentType) -> str:
     return "Ratings:\n" + "\n".join(lines)
 
 
-def review_criteria_part(declaration: Declaration, type_id: str) -> str:
-    """The criteria a review judges a document of this type against; "" when it has none."""
+def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bool = False) -> str:
+    """The criteria a review judges a document of this type against; "" when it has none.
+
+    With `drafting`, the same criteria are framed for the author to check its work.
+    """
     doc_type = declaration.document_type(type_id)
     if not doc_type.review_criteria:
         return ""
-    lines = ["Review criteria:"]
+    lines = [
+        "Before you finish, check your work against these criteria:"
+        if drafting
+        else "Review criteria:"
+    ]
     for criterion in doc_type.review_criteria:
         lines.append(f"- {criterion.id}: {criterion.question}")
         if criterion.areas:
@@ -193,7 +200,7 @@ def review_criteria_part(declaration: Declaration, type_id: str) -> str:
             )
     text = "\n".join(lines)
     given = [s.title for s in doc_type.sections if s.role == "context"]
-    if given:
+    if given and not drafting:
         text += "\nGiven in this document (never questioned): " + ", ".join(given) + "."
     return text
 

@@ -344,3 +344,9 @@ def test_the_review_raises_material_findings_once_per_cause() -> None:
         "When the document has no review criteria, also raise a finding for something",
     ):
         assert needle in text
+
+
+def test_the_prd_draft_prompt_carries_the_brief_and_wants_checkable_metrics() -> None:
+    assert "It is not a manual audit." in PRD_DRAFT_SYSTEM
+    assert "Do not drop a point." in PRD_DRAFT_SYSTEM
+    assert "a person can check" not in PRD_DRAFT_SYSTEM
