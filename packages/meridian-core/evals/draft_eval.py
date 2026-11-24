@@ -172,6 +172,25 @@ FRD_JUDGE_SCHEMA = {
             "description": "AC ids that one person cannot check on one input, or a small "
             "fixed set, within a few minutes.",
         },
+        "non_outcome_acs": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "AC ids where the requirement would still be met if the AC failed "
+            "(for example a display detail).",
+        },
+        "twin_acs": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "AC ids that repeat the behaviour of another AC of the same "
+            "requirement with a different input and the same result (not a repeat, a second run "
+            "at the same time, or a cancel); list only the extra ones, not the first.",
+        },
+        "merge_reqs": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Requirement ids that have no behaviour of their own and only add "
+            "a detail to another requirement.",
+        },
         "scenarios": {
             "type": "object",
             "description": "`asked` means an Open Questions entry asks it.",
@@ -183,7 +202,15 @@ FRD_JUDGE_SCHEMA = {
         },
         "ac_count": {"type": "integer"},
     },
-    "required": ["metric_acs", "slow_acs", "scenarios", "ac_count"],
+    "required": [
+        "metric_acs",
+        "slow_acs",
+        "non_outcome_acs",
+        "twin_acs",
+        "merge_reqs",
+        "scenarios",
+        "ac_count",
+    ],
 }
 
 
@@ -332,6 +359,9 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
             "ac_count": run["ac_count"],
             "metric_acs": len(run["metric_acs"]),
             "slow_acs": len(run["slow_acs"]),
+            "non_outcome_acs": len(run["non_outcome_acs"]),
+            "twin_acs": len(run["twin_acs"]),
+            "merge_reqs": len(run["merge_reqs"]),
             "scenarios": run["scenarios"],
         }
     if "draft" in run:

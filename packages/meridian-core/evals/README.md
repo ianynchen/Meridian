@@ -8,7 +8,7 @@ compare the numbers.
 | Script | What it measures |
 |--------|------------------|
 | `review_eval.py RUNS OUT.json [clean|frd|frd-clean]` | E1. A review of a PRD with five planted defects: which defects it finds, the other findings (real or noise, by a judge), and in a second round after one fix, the new findings on blocks that did not change. `clean` reviews the same PRD with the five defects fixed, round 1 only: does the review stay quiet on a good document? `frd` reviews the ratified PRD-import FRD (five real defects (D2–D6) and one planted conflict (D7)); `frd-clean` reviews it with all six fixed. Both are round 1 only. |
-| `draft_eval.py ARM RUNS OUT.json` | E2. A PRD from a thin brief, against a simulated owner's hidden intent. `ARM` is `draft-first` (today, DEC-0011 ruling 5), `ask-first` (one ranked round of questions before the draft) or `interview` (one question at a time, each after the earlier answers, at most 10). Both arms end after the owner answers the draft's items and one revise. A judge counts facts correct, wrong and missing, and invented specifics, flagged by an item or not. `frd` extracts the FRD of the ratified PRD-import PRD, drafts each feature's details and accepts every suggestion; a judge counts the ACs that restate a PRD metric, the ACs that are slow to check, and whether size limit, cancel and concurrent imports are covered, asked or absent. |
+| `draft_eval.py ARM RUNS OUT.json` | E2. A PRD from a thin brief, against a simulated owner's hidden intent. `ARM` is `draft-first` (today, DEC-0011 ruling 5), `ask-first` (one ranked round of questions before the draft) or `interview` (one question at a time, each after the earlier answers, at most 10). Both arms end after the owner answers the draft's items and one revise. A judge counts facts correct, wrong and missing, and invented specifics, flagged by an item or not. `frd` extracts the FRD of the ratified PRD-import PRD, drafts each feature's details and accepts every suggestion; a judge counts the ACs that restate a PRD metric, the ACs that are slow to check, the ACs that are not a direct outcome of their requirement, twin ACs, the requirements to merge, and whether size limit, cancel and concurrent imports are covered, asked or absent. |
 
 Run from the repository root, with the `agents` extra installed
 (`uv sync --all-packages --extra agents`) and the test database:
@@ -64,3 +64,25 @@ Same setup. Slice 3a changes only the `details.md` and `options.md` prompts. The
 | E2 `frd` | 54 ACs (was 34); 4.0 restate a PRD metric (runs 2, 1, 9; was 8.3); 2.7 are slow to check (was 4.3). Size limit covered in 1 of 3 runs; cancel asked in 3 of 3 (was 0); concurrent imports covered in 3 of 3 (was 0). |
 
 The options rule has no eval yet: it needs the TDD fixture (`docs/components/review-fitness.md` §6 step 4). The FRD grows by about 60%; slice 3b's `lane` and `simplest` criteria must push back on that.
+
+## After review-fitness slice 3a.1 (2026-11-23)
+
+Same setup. The three new counts (not a direct outcome, twin ACs, requirements to merge) had no
+earlier value, so "before" is the slice-3a prompts graded by the new judge.
+
+| E2 `frd` (mean of 3) | Before (3a prompts) | After (3a.1 rules) |
+|---|---|---|
+| ACs | 60 | 33 |
+| Restate a PRD metric | 1.0 | 0 |
+| Slow to check | 3.7 | 1.0 |
+| Not a direct outcome | 1.0 | 0 |
+| Twin ACs | 3.7 | 1.0 |
+| Requirements to merge | 3.3 | 1.3 |
+| Cancel covered or asked | 3 of 3 | 3 of 3 |
+| Concurrent imports covered or asked | 3 of 3 | 3 of 3 |
+| Size limit covered or asked | 1 of 3 | 1 of 3 |
+
+The "after" runs used the first 3a.1 text. The final text adds that a display detail always goes
+to the design, and the judge no longer counts a repeat as a twin. One run of the final text
+(the other two stopped at the subscription's session limit): 29 ACs, 1 metric, 0 slow,
+0 non-outcome, 0 twins, 2 to merge; cancel asked, concurrent covered, size limit absent.
