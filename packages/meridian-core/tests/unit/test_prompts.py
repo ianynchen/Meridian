@@ -246,3 +246,43 @@ def test_a_type_without_current_architecture_gets_no_sentence_about_it() -> None
     none = sources_part("", "", review=True, current_architecture=False)
     assert none == _NONE.rstrip("\n")
     assert "Current Architecture" not in none
+
+
+def test_details_note_has_the_ac_rules() -> None:
+    text = " ".join(details_note("FEAT-ACME-01").split())
+    assert "one input, or a small fixed set" in text
+    assert "Name it by its id." in text
+    assert "records the data." in text
+
+
+def test_details_note_walks_each_user_path_without_ghosts() -> None:
+    text = " ".join(details_note("FEAT-ACME-01").split())
+    assert "Walk the path of a real user of FEAT-ACME-01" in text
+    assert "Consider only what a real user of this product can do" in text
+    assert "Do not invent a limit: ask for it." in text
+
+
+def test_details_note_substitutes_every_placeholder() -> None:
+    assert "$" not in details_note("FEAT-ACME-01")
+
+
+def test_options_check_each_option_before_suggesting() -> None:
+    text = " ".join(prompts.options_note().split())
+    assert "Check each option before you suggest it" in text
+    assert "nfr_fit" in text
+    assert "Current Architecture section" in text
+    assert "ask the owner in Open Questions" in text
+
+
+def test_options_still_leave_the_choice_to_the_owner() -> None:
+    text = " ".join(prompts.options_note().split())
+    assert "Do not choose an option, and do not reject one" in text
+    assert "keep the state `candidate`" in text
+
+
+def test_options_say_what_to_do_when_few_options_meet_the_targets() -> None:
+    text = " ".join(prompts.options_note().split())
+    assert (
+        "When at least one, but fewer than 3, options meet the targets, suggest only those" in text
+    )
+    assert "say in the reason of the suggestion why there are not more" in text

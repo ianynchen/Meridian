@@ -1,6 +1,9 @@
 # Review and drafting quality
 
 Status: spec, 2026-11-23. One design review done; owner rulings recorded in §8.
+§1 and §2 are built (slice 2). §4 is replaced by `review-fitness.md`, and the declaration
+changes of §3 (AC guidance, lane line, classes) move there (slice 3b; `weak` replaces
+`untestable`). The prompt rules of §3 are slice 3a.
 
 ## Why
 
@@ -64,8 +67,10 @@ or a small fixed set, by an automated test or by one person in a few minutes."
 - "Do not restate a PRD goal metric or a PRD NFR as an acceptance criterion. Name it by its
   id."
 - "When the product cannot measure that metric yet, write a requirement that it records
-  the data." Example: "Meridian records each block that the operator moves to another
-  section while reviewing an imported draft." The 85% target then comes from real use,
+  the data." Example in the prompt: "The product records each swap that a manager approves
+  late." (For the PRD-import FRD, the fix is to record each block that the operator moves to
+  another section; the prompt does not use it, because the eval fixture tests it.) The 85%
+  target then comes from real use,
   with no audit.
 
 **Scenario walk.** New step in `details.md`: "Walk the path of a real user of this feature,
@@ -80,10 +85,10 @@ can do, so the agent asks it. It does not invent it.
 **Lane.** Add to the FRD `does_not_belong`: "rules for how the product computes a result
 (algorithms, ranking, matching) (that belongs in the TDD)".
 
-**Finding classes** (owner ruling). v11 adds `untestable`, `redundant` and `out-of-lane` to
+**Finding classes** (superseded: see `review-fitness.md` §1). v11 was to add `untestable`, `redundant` and `out-of-lane` to
 `finding_classes`, for all document types.
 
-## 4. Review checklist (owner ruling: one session first)
+## 4. Review checklist (replaced by `review-fitness.md`)
 
 The review stays one session. `review-system.md` gets four checks in place of the one line
 "Raise a finding for each problem in the text":
@@ -139,7 +144,7 @@ they need: one session id per check, repair per check, profile fallback from
 
 1. The eval fixtures and the baseline.
 2. §1 the ids in text (with the FR-1.3a amendment), and §2 one role per prompt.
-3. §3 the drafting rules and §4 the review checklist (declaration v11).
+3. Replaced: see `review-fitness.md` §6 (slices 3a, 3b, 3c).
 
 Each slice is one PR to `main`, with the eval result in the PR body.
 
