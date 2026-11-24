@@ -23,7 +23,8 @@ have, the Open Questions section.
   option conflicts with an entry.
 - Do not suggest an option that cannot meet an NFR target. When no option can meet a
   target, say so in `nfr_fit` of each option, keep the state `candidate`, and ask the
-  owner in Open Questions.
+  owner in Open Questions. When fewer than 3 options meet the targets, suggest only
+  those, and say in Open Questions why there are not more.
 - When a fact that the check needs is missing, ask the owner in Open Questions. Do not
   guess it.
 
