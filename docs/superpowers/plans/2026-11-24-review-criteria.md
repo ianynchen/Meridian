@@ -156,3 +156,52 @@ Keep the paragraph "Do not raise again an item that is already settled. …" and
 - [ ] **Before:** a temporary worktree at `origin/main` with this branch's `evals/frd_fixture.py`, `evals/review_eval.py` copied in. Run E1 `frd`, `frd-clean`, `prd-import`, `prd-import-clean` (3 runs each). Run only after the subscription's session limit has reset; stop and record when it is hit.
 - [ ] **After:** the same four on this branch, plus E2 `frd` (3 runs).
 - [ ] Record "After review-fitness slice 3b" in the README: defects found (FRD of 6, PRD of 4), noise, `questions_given`, and the E2 counts. Gate, commit, push, PR.
+
+---
+
+## Added 2026-11-24 (owner): tune the review, then the draft prompts, one PR
+
+**Review tuning (done by the controller, commit 8d2dfed):** owner levers "material findings only" and "one finding per cause", plus the final review's Minors (missing content when a type has no criteria; wrapped lines; a test for `[quality-areas: privacy]`).
+
+### Task 5: The draft prompts read the same criteria
+
+**Files:**
+- Modify: `application/docmodel/instructions.py` (`review_criteria_part` gets `drafting: bool = False`), `application/assistants/runner.py` (the `_draft`, `_extract` and `revise` system prompts), `application/assistants/prompts/prd-draft-system.md`
+- Modify: `evals/draft_eval.py` (PRD judge fitness counts), `evals/README.md` (E2 row)
+- Test: `tests/unit/test_docmodel_instructions.py`, `tests/unit/test_prompts.py`, a runner test that inspects the system prompt
+
+**Interfaces:**
+- `review_criteria_part(declaration, type_id, *, drafting: bool = False) -> str`. With `drafting=True`: the first line is "Before you finish, check your work against these criteria:" (in place of "Review criteria:"), and there is no "Given in this document …" line. Everything else is the same.
+- The PRD draft system prompt becomes `format_instructions(decl, "prd") + "\n" + review_criteria_part(decl, "prd", drafting=True) + "\n" + PRD_DRAFT_SYSTEM`. The extract system prompt does the same with "frd". The `revise` verb (all types) puts `review_criteria_part(decl, doc_type, drafting=True)` between its format instructions and `REVISE_SYSTEM`. Skip the part and its newline when it is "".
+
+**Exact texts in `prd-draft-system.md`:**
+- Replace "Each success metric
+is a number or a yes/no test that a person can check." with: "Each success metric
+is a number or a yes/no test that the product records in use, an automated test, or a
+count. It is not a manual audit."
+- Add a new section after "## How to draft":
+
+```
+## Carry the brief
+
+Carry every point of the brief into the PRD, keeping its meaning. The problem goes into
+Business Problem, and the proposal into Product Description. Change the wording only to
+fit the section. Do not drop a point. When a point fits no section, raise a question
+item about it.
+```
+
+**PRD judge fitness counts (`draft_eval.py`):** add three required arrays to `JUDGE_SCHEMA`, and their counts to `grade`'s result and `summary`'s keys:
+- `feature_goals`: "Goal ids whose outcome is a feature or a task, not an outcome for users."
+- `manual_metrics`: "Goal ids whose success metric needs a manual audit, or a person's judgement over many cases."
+- `uncovered_areas`: "Of security, privacy, availability, performance, usability and cost: each area that the product clearly touches and that no NFR, non-goal, constraint or stated reason covers."
+Add to `JUDGE_SYSTEM`: " Also list the goals that are features, the metrics that need a manual audit, and the quality areas with no cover, as the schema says."
+
+- [ ] **Step 1: Failing tests:** the drafting part starts with "Before you finish, check your work against these criteria:" and has no "Given in this document"; the PRD draft verb's system prompt contains "- goals-fit:" and "  - security:"; the revise verb's system prompt for an FRD contains "- testable:"; `PRD_DRAFT_SYSTEM` contains "It is not a manual audit." and "Do not drop a point." and no longer contains "a person can check".
+- [ ] **Step 2: Run; expect FAIL.** **Step 3: Implement.** **Step 4: Run; expect PASS**, plus `test_review_runner.py`, `test_extract_runner.py`, `test_revise_runner.py` (MERIDIAN_TEST_DSN as usual). Smoke-check `import draft_eval`; do not run the evals.
+- [ ] **Step 5: Gate and commit:** "feat(prompts): the PRD draft, extract and revise steps check their work against the declared criteria; the draft carries the whole brief"
+
+### Task 6 (controller): evals for the whole PR
+
+- Review evals after the tuning: E1 `frd`, `frd-clean`, `prd-import`, `prd-import-clean` (3 runs each), compared with "before" (main) and "3b before tuning".
+- Draft evals: E2 `draft-first` (PRD, Shift Swap brief) and E2 `frd`, on `main` with this branch's `draft_eval.py` copied in, and on this branch.
+- One PR for all the prompt work, with the tables.
