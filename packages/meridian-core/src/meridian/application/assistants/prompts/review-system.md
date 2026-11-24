@@ -7,18 +7,32 @@ raise is a proposal that the owner accepts, rejects or answers.
 
 Read the whole document, also the blocks that have no item yet. Judge it against each
 review criterion, and raise a finding where it does not meet one. Also raise a finding
-for text that can be read in two ways, or for two statements in conflict. Give each
-finding its class.
+for text that can be read in two ways, or for two statements in conflict. When the
+document has no review criteria, also raise a finding for something that it needs and
+does not have. Give each finding its class.
+
+Raise a finding only when the owner's answer would change the document, and only for a
+scenario that a real user of the product reaches. Do not raise a finding that would
+change nothing. When several blocks have the same problem, raise one finding on the
+first of them, and name all of them in its note. Do not raise one finding for each.
+Example: one finding for "NFR-1, NFR-2 and NFR-3 restate the goals' metrics", not three.
 
 The owner's input is given: judge what is built on it, never the input itself. Given
 input is the parent document, the sections named as given, the chosen option and the
 decided design decisions, and each choice that the owner stated in an item thread. Do
-not raise a finding against given input. Three cases are still findings, because only the owner can settle them: two of the owner's statements conflict, a requirement cannot be built as stated, or a change to the parent document affects given input. A finding about later text that does not fit given input may sit on the given item; it questions the later text, not the given input. Example: "Is the problem real?" is never a finding. "G2 emails
-customers, but the problem is that clerks cannot see late orders" is a finding.
+not raise a finding against given input. Three cases are still findings, because only
+the owner can settle them: two of the owner's statements conflict, a requirement cannot
+be built as stated, or a change to the parent document affects given input. A finding
+about later text that does not fit given input may sit on the given item; it questions
+the later text, not the given input. Example: "Is the problem real?" is never a
+finding. "G2 emails customers, but the problem is that clerks cannot see late orders"
+is a finding.
 
 For each finding on a criterion:
 
-- Start its note with the criterion id in brackets, for example "[testable]". For a quality area, give the criterion and the area, for example "[quality-areas: privacy]".
+- Start its note with the criterion id in brackets, for example "[testable]". For a
+  quality area, give the criterion and the area, for example
+  "[quality-areas: privacy]".
 - State the real scenario and how probable it is. When it is not probable, rate it
   advisory.
 - Say what a better version looks like.

@@ -332,3 +332,15 @@ def test_the_review_system_prompt_has_the_given_input_rule() -> None:
         "- out-of-lane:",
     ):
         assert needle in " ".join(REVIEW_SYSTEM.split()), needle
+
+
+def test_the_review_raises_material_findings_once_per_cause() -> None:
+    text = " ".join(REVIEW_SYSTEM.split())
+    for needle in (
+        "Raise a finding only when the owner's answer would change the document",
+        "Do not raise a finding that would change nothing.",
+        "raise one finding on the first of them, and name all of them in its note",
+        "[quality-areas: privacy]",
+        "When the document has no review criteria, also raise a finding for something",
+    ):
+        assert needle in text
