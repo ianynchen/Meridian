@@ -5,7 +5,8 @@ it, read the gate; ratify when it is open. Else a simulated owner, who holds the
 decides each open item: `answer` (a reply and the answer run, its suggestion accepted) or
 `reject` (with a reason; a reopened item is overruled, the only way left to hold a reason).
 At most MAX_ROUNDS owner rounds, then one more review and gate (`final_review`). A judge then
-grades the final document.
+grades the final document. A run that passes RUN_CAP_SECONDS reports its record so far,
+with `timed_out` true and no judge.
 
 - `prd`: draft_eval's thin Shift Swap brief, drafted and saved; the intent is draft_eval's INTENT.
 - `frd`: the FRD of the ratified PRD-import PRD, extracted and detailed as draft_eval's `frd`
@@ -80,8 +81,10 @@ def decided(
     open_items: list[dict[str, Any]], decisions: list[dict[str, Any]]
 ) -> list[tuple[dict[str, Any], str, str]]:
     """Each open item with the owner's action and text; `KeyError` when an item has no
-    decision, `ValueError` for an unknown action or a blank text."""
+    decision, `ValueError` for a repeated `n`, an unknown action or a blank text."""
     by_n = {d["n"]: d for d in decisions}
+    if len(by_n) != len(decisions):
+        raise ValueError(f"a repeated n in {[d['n'] for d in decisions]}")
     out = []
     for n, item in enumerate(open_items, 1):
         d = by_n[n]
@@ -91,7 +94,26 @@ def decided(
     return out
 
 
-async def one_run(engine: TradewindEngine, mode: str) -> dict[str, Any]:
+def new_record(mode: str) -> dict[str, Any]:
+    """A run's record, filled as the run goes, so a run that hits the cap still reports."""
+    return {
+        "mode": mode, "timed_out": False, "ratified": False, "final_review": False,
+        "review_rounds": 0, "answers": 0, "rejects": 0, "answer_runs_failed": 0,
+        "agent_runs": 0, "wall_seconds": None, "final_reasons": [], "final": None,
+    }  # fmt: skip
+
+
+async def capped(engine: TradewindEngine, mode: str) -> dict[str, Any]:
+    record = new_record(mode)
+    try:
+        await asyncio.wait_for(one_run(engine, record), RUN_CAP_SECONDS)
+    except TimeoutError:
+        record |= {"timed_out": True, "wall_seconds": RUN_CAP_SECONDS, "final": None}
+    return record
+
+
+async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
+    mode = record["mode"]
     async with fresh_store() as store:
         started = time.monotonic()
         declaration = load_declaration()
@@ -121,11 +143,9 @@ async def one_run(engine: TradewindEngine, mode: str) -> dict[str, Any]:
                 f"{frd_text}"
             )
         owner = OWNER_SYSTEM.format(intent=intent)
-        counts = {"rounds": 0, "answers": 0, "rejects": 0, "answer_runs_failed": 0}
-        ratified, final_review, gate = False, False, None
         for n in range(MAX_ROUNDS + 1):  # the last pass only reviews, so last-round answers count
-            final_review = n == MAX_ROUNDS
-            counts["rounds"] += not final_review
+            final_review = record["final_review"] = n == MAX_ROUNDS
+            record["review_rounds"] += not final_review
             if all(r.completed_at is not None for r in await service.review_requests(doc_id)):
                 await service.request_review(doc_id, operator())
             latest = await store.latest_revision(doc_id)
@@ -133,9 +153,11 @@ async def one_run(engine: TradewindEngine, mode: str) -> dict[str, Any]:
             if done.state != "succeeded":
                 print(f"review failed: {done.reason}", file=sys.stderr)
             gate = await service.gate(doc_id)
+            record["agent_runs"] = len(await service.runs_for(doc_id))
+            record["final_reasons"] = [] if gate.can_ratify else list(gate.reasons)
             if gate.can_ratify:
                 await service.ratify(doc_id, revision_seq=gate.revision_seq, actor=operator())
-                ratified = True
+                record["ratified"] = True
                 break
             if final_review:
                 break
@@ -148,13 +170,13 @@ async def one_run(engine: TradewindEngine, mode: str) -> dict[str, Any]:
             for item, action, reply in decided(open_items, got["decisions"]):
                 item_id = UUID(item["id"])
                 if action == "reject":
-                    counts["rejects"] += 1
+                    record["rejects"] += 1
                     if (await service.thread(item_id)).reopened_at is not None:
                         await service.overrule_item(item_id, reply, operator())
                     else:
                         await service.reject_item(item_id, reply, operator())
                     continue
-                counts["answers"] += 1
+                record["answers"] += 1
                 await service.reply(item_id, reply, operator())
                 latest = await store.latest_revision(doc_id)
                 run = await service.start_run(doc_id, "revise", latest.id)
@@ -163,29 +185,20 @@ async def one_run(engine: TradewindEngine, mode: str) -> dict[str, Any]:
                     assert done.state == "succeeded", done.reason
                     await accept_all(service, doc_id)
                 except Exception as exc:  # noqa: BLE001 -- a failed answer run is data here
-                    counts["answer_runs_failed"] += 1
+                    record["answer_runs_failed"] += 1
                     print(f"answer failed: {type(exc).__name__}: {exc}", file=sys.stderr)
                     for s in await service.suggestions(doc_id):
                         if s.row.state == "waiting":  # the owner turns down what it cannot take
                             await service.reject_suggestion(
                                 s.row.id, "It cannot be accepted.", operator()
                             )
-        assert gate is not None
-        final = (
+        record["agent_runs"] = len(await service.runs_for(doc_id))
+        record["wall_seconds"] = round(time.monotonic() - started)  # the drive only, not the judge
+        record["final"] = (
             await grade(engine, service, doc_id)
             if prd_id is None
             else await frd_grade(engine, service, prd_id, doc_id)
         )
-        return {
-            "mode": mode,
-            "ratified": ratified,
-            "final_review": final_review,
-            **counts,
-            "agent_runs": len(await service.runs_for(doc_id)),
-            "wall_seconds": round(time.monotonic() - started),
-            "final_reasons": [] if ratified else list(gate.reasons),
-            "final": final,
-        }
 
 
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
@@ -193,16 +206,20 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
         return {"error": f"{type(run).__name__}: {run}"}
     final = run["final"]
     judged = (
-        {
-            k: len(final[k])
-            for k in ("metric_acs", "slow_acs", "non_outcome_acs", "twin_acs", "merge_reqs")
-        }
-        | {"ac_count": final["ac_count"], "scenarios": final["scenarios"]}
-        if run["mode"] == "frd"
-        else {k: v for k, v in final.items() if k not in ("detail", "items")}
+        None
+        if final is None
+        else (
+            {
+                k: len(final[k])
+                for k in ("metric_acs", "slow_acs", "non_outcome_acs", "twin_acs", "merge_reqs")
+            }
+            | {"ac_count": final["ac_count"], "scenarios": final["scenarios"]}
+            if run["mode"] == "frd"
+            else {k: v for k, v in final.items() if k not in ("detail", "items")}
+        )
     )
-    keys = ["ratified", "final_review", "rounds", "answers", "rejects", "answer_runs_failed",
-            "agent_runs", "wall_seconds", "final_reasons"]  # fmt: skip
+    keys = ["timed_out", "ratified", "final_review", "review_rounds", "answers", "rejects",
+            "answer_runs_failed", "agent_runs", "wall_seconds", "final_reasons"]  # fmt: skip
     return {**{k: run[k] for k in keys}, "final": judged}
 
 
@@ -210,7 +227,7 @@ async def main(mode: str, runs: int, out: str) -> None:
     assert mode in ("prd", "frd"), mode
     async with live_engine() as engine:
         results = await asyncio.gather(
-            *(asyncio.wait_for(one_run(engine, mode), RUN_CAP_SECONDS) for _ in range(runs)),
+            *(capped(engine, mode) for _ in range(runs)),
             return_exceptions=True,
         )
     report = {

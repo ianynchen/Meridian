@@ -29,3 +29,14 @@ def test_an_unknown_action_or_a_blank_text_is_an_error() -> None:
         decided([{"id": "a"}], [{"n": 1, "action": "defer", "text": "Later."}])
     with pytest.raises(ValueError):
         decided([{"id": "a"}], [{"n": 1, "action": "reject", "text": " "}])
+
+
+def test_a_repeated_n_is_an_error() -> None:
+    with pytest.raises(ValueError, match="repeated n"):
+        decided(
+            [{"id": "a"}],
+            [
+                {"n": 1, "action": "answer", "text": "Yes."},
+                {"n": 1, "action": "reject", "text": "No."},
+            ],
+        )
