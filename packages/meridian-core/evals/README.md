@@ -64,3 +64,25 @@ Same setup. Slice 3a changes only the `details.md` and `options.md` prompts. The
 | E2 `frd` | 54 ACs (was 34); 4.0 restate a PRD metric (runs 2, 1, 9; was 8.3); 2.7 are slow to check (was 4.3). Size limit covered in 1 of 3 runs; cancel asked in 3 of 3 (was 0); concurrent imports covered in 3 of 3 (was 0). |
 
 The options rule has no eval yet: it needs the TDD fixture (`docs/components/review-fitness.md` §6 step 4). The FRD grows by about 60%; slice 3b's `lane` and `simplest` criteria must push back on that.
+
+## After review-fitness slice 3a.1 (2026-11-23)
+
+Same setup. The three new counts (not a direct outcome, twin ACs, requirements to merge) had no
+earlier value, so "before" is the slice-3a prompts graded by the new judge.
+
+| E2 `frd` (mean of 3) | Before (3a prompts) | After (3a.1 rules) |
+|---|---|---|
+| ACs | 60 | 33 |
+| Restate a PRD metric | 1.0 | 0 |
+| Slow to check | 3.7 | 1.0 |
+| Not a direct outcome | 1.0 | 0 |
+| Twin ACs | 3.7 | 1.0 |
+| Requirements to merge | 3.3 | 1.3 |
+| Cancel covered or asked | 3 of 3 | 3 of 3 |
+| Concurrent imports covered or asked | 3 of 3 | 3 of 3 |
+| Size limit covered or asked | 1 of 3 | 1 of 3 |
+
+The "after" runs used the first 3a.1 text. The final text adds that a display detail always goes
+to the design, and the judge no longer counts a repeat as a twin. One run of the final text
+(the other two stopped at the subscription's session limit): 29 ACs, 1 metric, 0 slow,
+0 non-outcome, 0 twins, 2 to merge; cancel asked, concurrent covered, size limit absent.
