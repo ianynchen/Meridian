@@ -14,10 +14,11 @@ Draft the requirements, acceptance criteria and NFRs of $feature.
 
 - Each acceptance criterion checks a direct outcome of its requirement. Test it: if the
   criterion failed, would the requirement still be met? If yes, it is not a criterion of
-  this requirement. Make it a requirement of its own when a user needs it. Leave it to
-  the design when it is a choice of how the product shows something. Example: "a spinner
-  shows while the swap is saved" is not an outcome of "a nurse requests a swap, and the
-  ward manager sees the request".
+  this requirement. How the product shows something (a spinner, a progress bar, the
+  layout of a message) always goes to the design, even when a user needs it: leave it to
+  the design. Another behaviour that a user needs becomes a requirement of its own.
+  Example: "a spinner shows while the swap is saved" is not an outcome of "a nurse
+  requests a swap, and the ward manager sees the request"; leave it to the design.
 - Write one acceptance criterion for each distinct behaviour. When input variants give
   the same result, cover them in one criterion. Example: "given a swap request made on
   the phone or on the ward PC".

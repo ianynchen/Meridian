@@ -182,8 +182,8 @@ FRD_JUDGE_SCHEMA = {
             "type": "array",
             "items": {"type": "string"},
             "description": "AC ids that repeat the behaviour of another AC of the same "
-            "requirement with a different input and the same result; list only the extra "
-            "ones, not the first.",
+            "requirement with a different input and the same result (not a repeat, a second run "
+            "at the same time, or a cancel); list only the extra ones, not the first.",
         },
         "merge_reqs": {
             "type": "array",
