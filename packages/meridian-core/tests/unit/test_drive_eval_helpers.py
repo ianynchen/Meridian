@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "evals"))
-from drive_eval import decided
+from drive_eval import decided, numbered
 
 
 def test_each_open_item_gets_the_owners_decision_by_number() -> None:
@@ -40,3 +40,12 @@ def test_a_repeated_n_is_an_error() -> None:
                 {"n": 1, "action": "reject", "text": "No."},
             ],
         )
+
+
+def test_numbered_gives_the_entries_in_order_and_refuses_a_missing_or_repeated_n() -> None:
+    a, b = {"n": 1, "relevant": True}, {"n": 2, "relevant": False}
+    assert numbered([b, a], 2) == [a, b]
+    with pytest.raises(KeyError):
+        numbered([a], 2)
+    with pytest.raises(ValueError, match="repeated n"):
+        numbered([a, a, b], 2)

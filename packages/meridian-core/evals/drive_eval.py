@@ -5,7 +5,7 @@ it, read the gate; ratify when it is open. Else a simulated owner, who holds the
 decides each open item: `answer` (a reply and the answer run, its suggestion accepted) or
 `reject` (with a reason; a reopened item is overruled, the only way left to hold a reason).
 At most MAX_ROUNDS owner rounds, then one more review and gate (`final_review`). A judge then
-grades the final document. A run that passes RUN_CAP_SECONDS reports its record so far,
+grades the final document. A run that passes DRIVE_CAP_SECONDS reports its record so far,
 with `timed_out` true and no judge.
 
 - `prd`: draft_eval's thin Shift Swap brief, drafted and saved; the intent is draft_eval's INTENT.
@@ -19,6 +19,7 @@ import asyncio
 import json
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -26,7 +27,6 @@ from uuid import UUID
 from common import (
     BACKEND,
     MODEL,
-    RUN_CAP_SECONDS,
     ask,
     document_text,
     fresh_store,
@@ -43,11 +43,16 @@ from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.render import render_markdown
+
+# shortcut: the product's own block-content rule (`changed_blocks`) is private; make it public if a second caller needs it.
+from meridian.application.authoring.service import _block_contents
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.domain.authoring import StoredContent
 
-MAX_ROUNDS = 6
+MAX_ROUNDS = 20
+#: 20 rounds of review, answers and answer runs take more than an hour.
+DRIVE_CAP_SECONDS = 3 * 3600
 
 OWNER_SYSTEM = (
     "You are the owner of the document below. Your true intent is below. For each numbered "
@@ -75,6 +80,39 @@ DECISIONS_SCHEMA = {
     },
     "required": ["decisions"],
 }
+RELEVANCE_SYSTEM = (
+    "You grade review findings on a document. For each finding, `relevant` is true when it "
+    "names a real problem in the document that a careful owner would want fixed before "
+    "ratifying. It is false when it is not a problem, repeats a point already settled, or "
+    "questions what the owner already decided. Be fair, not strict. Give `why` in one sentence."
+)
+RELEVANCE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "findings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "n": {"type": "integer"},
+                    "relevant": {"type": "boolean"},
+                    "why": {"type": "string"},
+                },
+                "required": ["n", "relevant", "why"],
+            },
+        }
+    },
+    "required": ["findings"],
+}
+
+
+def numbered(entries: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
+    """The model's entries for items 1..count, in order; `KeyError` when one has no entry,
+    `ValueError` for a repeated `n`."""
+    by_n = {e["n"]: e for e in entries}
+    if len(by_n) != len(entries):
+        raise ValueError(f"a repeated n in {[e['n'] for e in entries]}")
+    return [by_n[n] for n in range(1, count + 1)]
 
 
 def decided(
@@ -82,12 +120,8 @@ def decided(
 ) -> list[tuple[dict[str, Any], str, str]]:
     """Each open item with the owner's action and text; `KeyError` when an item has no
     decision, `ValueError` for a repeated `n`, an unknown action or a blank text."""
-    by_n = {d["n"]: d for d in decisions}
-    if len(by_n) != len(decisions):
-        raise ValueError(f"a repeated n in {[d['n'] for d in decisions]}")
     out = []
-    for n, item in enumerate(open_items, 1):
-        d = by_n[n]
+    for n, (item, d) in enumerate(zip(open_items, numbered(decisions, len(open_items))), 1):
         if d["action"] not in ("answer", "reject") or not d["text"].strip():
             raise ValueError(f"decision {n}: {d}")
         out.append((item, d["action"], d["text"]))
@@ -100,18 +134,19 @@ def new_record(mode: str) -> dict[str, Any]:
         "mode": mode, "timed_out": False, "ratified": False, "final_review": False,
         "review_rounds": 0, "answers": 0, "rejects": 0, "answer_runs_failed": 0,
         "agent_runs": 0, "wall_seconds": None, "final_reasons": [], "final": None,
+        "rounds": [],
     }  # fmt: skip
 
 
 async def capped(engine: TradewindEngine, mode: str) -> dict[str, Any]:
     record = new_record(mode)
     try:
-        await asyncio.wait_for(one_run(engine, record), RUN_CAP_SECONDS)
+        await asyncio.wait_for(one_run(engine, record), DRIVE_CAP_SECONDS)
     except TimeoutError:
         # A timeout in the judge keeps the drive's own time; one in the drive takes the cap.
         record |= {
             "timed_out": True,
-            "wall_seconds": record.get("wall_seconds") or RUN_CAP_SECONDS,
+            "wall_seconds": record.get("wall_seconds") or DRIVE_CAP_SECONDS,
             "final": None,
         }
     return record
@@ -148,11 +183,13 @@ async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
                 f"{frd_text}"
             )
         owner = OWNER_SYSTEM.format(intent=intent)
+        previous: dict[str, object] | None = None  # the blocks the previous review read
         for n in range(MAX_ROUNDS + 1):  # the last pass only reviews, so last-round answers count
             final_review = record["final_review"] = n == MAX_ROUNDS
             record["review_rounds"] += not final_review
             if all(r.completed_at is not None for r in await service.review_requests(doc_id)):
                 await service.request_review(doc_id, operator())
+            before = await items(service, doc_id)
             latest = await store.latest_revision(doc_id)
             done = await runner.run_review(await service.start_run(doc_id, "review", latest.id))
             if done.state != "succeeded":
@@ -160,6 +197,43 @@ async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
             gate = await service.gate(doc_id)
             record["agent_runs"] = len(await service.runs_for(doc_id))
             record["final_reasons"] = [] if gate.can_ratify else list(gate.reasons)
+            after = await items(service, doc_id)
+            blocks = _block_contents(latest)
+            seen = {i["id"] for i in before}
+            new = [
+                {
+                    "text": i["text"],
+                    "class": i["class"],
+                    "rating": i["rating"],
+                    "unchanged_block": previous is not None
+                    and i["block"] in previous
+                    and previous[i["block"]] == blocks.get(i["block"]),
+                }
+                for i in after
+                if i["kind"] == "finding" and i["id"] not in seen
+            ]
+            if new:
+                text, _ = await document_text(service, doc_id)
+                listed = "\n".join(f"{k}. {f['text']}" for k, f in enumerate(new, 1))
+                prompt = f"# Document\n\n{text}\n\n# Intent\n\n{intent}\n\n# Findings\n\n{listed}"
+                got = await ask(engine, RELEVANCE_SYSTEM, prompt, RELEVANCE_SCHEMA)
+                for f, g in zip(new, numbered(got["findings"], len(new)), strict=True):
+                    f |= {"relevant": g["relevant"], "why": g["why"]}
+            was_open = {i["id"] for i in before if i["state"] == "open"}
+            round_ = {
+                "n": n,
+                "final_review": final_review,
+                "new_findings": new,
+                "by_class": dict(Counter(str(f["class"]) for f in new)),
+                "by_rating": dict(Counter(str(f["rating"]) for f in new)),
+                "relevant": sum(f["relevant"] for f in new),
+                "closed": len(was_open - {i["id"] for i in after if i["state"] == "open"}),
+                "answers": 0,
+                "rejects": 0,
+                "gate_reasons": list(gate.reasons),
+            }
+            record["rounds"].append(round_)
+            previous = blocks
             if gate.can_ratify:
                 await service.ratify(doc_id, revision_seq=gate.revision_seq, actor=operator())
                 record["ratified"] = True
@@ -176,12 +250,14 @@ async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
                 item_id = UUID(item["id"])
                 if action == "reject":
                     record["rejects"] += 1
+                    round_["rejects"] += 1
                     if (await service.thread(item_id)).reopened_at is not None:
                         await service.overrule_item(item_id, reply, operator())
                     else:
                         await service.reject_item(item_id, reply, operator())
                     continue
                 record["answers"] += 1
+                round_["answers"] += 1
                 await service.reply(item_id, reply, operator())
                 latest = await store.latest_revision(doc_id)
                 run = await service.start_run(doc_id, "revise", latest.id)
@@ -225,7 +301,18 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     )
     keys = ["timed_out", "ratified", "final_review", "review_rounds", "answers", "rejects",
             "answer_runs_failed", "agent_runs", "wall_seconds", "final_reasons"]  # fmt: skip
-    return {**{k: run[k] for k in keys}, "final": judged}
+    rounds = run["rounds"]
+    per_round = [
+        [r["n"], len(r["new_findings"]), r["relevant"],
+         sum(f["unchanged_block"] for f in r["new_findings"]), r["closed"], r["gate_reasons"]]
+        for r in rounds
+    ]  # fmt: skip
+    totals = {
+        "new_findings": sum(p[1] for p in per_round),
+        "relevant": sum(p[2] for p in per_round),
+        "unchanged_block": sum(p[3] for p in per_round),
+    }
+    return {**{k: run[k] for k in keys}, "per_round": per_round, **totals, "final": judged}
 
 
 async def main(mode: str, runs: int, out: str) -> None:
