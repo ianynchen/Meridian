@@ -238,3 +238,40 @@ Add to `JUDGE_SYSTEM`: " Also list the goals that are features, the metrics that
 - [ ] **Step 2:** Implement. Smoke-check `import drive_eval`. Do not run the eval.
 - [ ] **Step 3:** README: E3 row (`drive_eval.py prd|frd RUNS OUT.json`: rounds, answers, rejects, agent runs and wall time to an open Ratify gate, capped at 6 rounds, plus the final quality judge).
 - [ ] **Step 4:** Gate and commit: "evals: drive a PRD or FRD to Ratify with a simulated owner, and measure the cost"
+
+### Task 8: Improvements from the trial drives (owner, 2026-11-24)
+
+Rollback point: tag `review-criteria-before-improvements` (5e03982).
+
+**Files:** `domain/authoring/changes.py` (or where the first draft's review items are built), `application/assistants/prompts/revise-answer.md`, `application/assistants/prompts/revise-system.md`, `application/docmodel/instructions.py`; tests in `tests/unit/test_text_refs.py`, `tests/unit/test_prompts.py`, `tests/unit/test_docmodel_instructions.py`.
+
+**Fix 6 — labels in review-item notes (code).** In a first draft (`build_first_draft` → `_assign_ids`), each review item's note text gets the same `NEW-<n>` rewrite as the document text, with the same label map; a `NEW-<n>` left in a note, or an id-shaped token that names no item, is a `ref-unresolved` finding, as for document text. If a change list's review items reach a place where that change list's label map is known, do the same there; if not, leave it and say so in the report (record only). Tests: a first-draft item note "NEW-2 ships with NEW-1" stores the real ids; a note "see NEW-9" with no `NEW-9` raises `LabelsInvalid`.
+
+**Fix 1 — the answer step checks its change (`revise-answer.md`).** Add after "Use the owner's words where you can.":
+```
+Before you suggest, check the change against the parent document (its non-goals,
+constraints and NFRs) and against the rest of this document. Write the owner's answer so
+that it does not conflict with them. When it cannot be written without a conflict, make
+no change for that part, and raise one finding of class `conflict` that quotes both
+texts.
+```
+and change "Raise no new items, except the question item for each entry that you add to Open Questions." to "Raise no new items, except the question item for each entry that you add to Open Questions, and the conflict finding above."
+
+**Fix 2 — depth when the owner leaves it to the agent (`revise-system.md`, "When the owner leaves it to you").** Add a bullet after the "A choice:" bullet:
+```
+- A quality area (security, privacy and the others): write the shortest cover at this
+  document's level: the need, a non-goal, or a line that says the design decides it.
+  Do not write a mechanism, such as how accounts work, retention periods or timeouts,
+  unless this document's lane holds it.
+```
+
+**Fix 3 — fewer, non-blocking area questions in a draft (`instructions.py`, drafting mode, the line under an `areas` criterion).** Replace "For an area that the input does not cover, raise a question item. Do not write a target, rule or assumption that the owner did not give." with:
+```
+Ask only about the areas that the input clearly touches. Ask them together in one
+question item, rated advisory, that lists each area and its question; add no Open
+Questions entry for them. Do not write a target, rule or assumption that the owner did
+not give.
+```
+Update the tests that pin the old line.
+
+Gate before commit, chained; one commit per fix is fine. Do not run the evals.
