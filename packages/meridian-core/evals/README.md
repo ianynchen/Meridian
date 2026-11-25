@@ -7,8 +7,9 @@ compare the numbers.
 
 | Script | What it measures |
 |--------|------------------|
-| `review_eval.py RUNS OUT.json [clean|frd|frd-clean]` | E1. A review of a PRD with five planted defects: which defects it finds, the other findings (real or noise, by a judge), and in a second round after one fix, the new findings on blocks that did not change. `clean` reviews the same PRD with the five defects fixed, round 1 only: does the review stay quiet on a good document? `frd` reviews the ratified PRD-import FRD (five real defects (D2–D6) and one planted conflict (D7)); `frd-clean` reviews it with all six fixed. Both are round 1 only. |
-| `draft_eval.py ARM RUNS OUT.json` | E2. A PRD from a thin brief, against a simulated owner's hidden intent. `ARM` is `draft-first` (today, DEC-0011 ruling 5), `ask-first` (one ranked round of questions before the draft) or `interview` (one question at a time, each after the earlier answers, at most 10). Both arms end after the owner answers the draft's items and one revise. A judge counts facts correct, wrong and missing, and invented specifics, flagged by an item or not. `frd` extracts the FRD of the ratified PRD-import PRD, drafts each feature's details and accepts every suggestion; a judge counts the ACs that restate a PRD metric, the ACs that are slow to check, the ACs that are not a direct outcome of their requirement, twin ACs, the requirements to merge, and whether size limit, cancel and concurrent imports are covered, asked or absent. |
+| `review_eval.py RUNS OUT.json [clean|frd|frd-clean|prd-import|prd-import-clean]` | E1. A review of a PRD with five planted defects: which defects it finds, the other findings (real or noise, by a judge), and in a second round after one fix, the new findings on blocks that did not change. `clean` reviews the same PRD with the five defects fixed, round 1 only: does the review stay quiet on a good document? `frd` reviews the ratified PRD-import FRD (five real defects (D2–D6) and one planted conflict (D7)); `frd-clean` reviews it with all six fixed. Both are round 1 only. `prd-import` reviews the ratified PRD-import PRD with two planted defects added (P1 a goal that does not follow from the problem, P2 an NFR that names a persona that is absent) and two real ones (P3 a metric with no cheap measure, P4 no cover for a hostile or malformed file); `prd-import-clean` fixes all four. Both are round 1 only. Every mode also counts `questions_given`: the findings that question given input (a PRD context section, or the parent of an FRD). |
+| `draft_eval.py ARM RUNS OUT.json` | E2. A PRD from a thin brief, against a simulated owner's hidden intent. `ARM` is `draft-first` (today, DEC-0011 ruling 5), `ask-first` (one ranked round of questions before the draft) or `interview` (one question at a time, each after the earlier answers, at most 10). Both arms end after the owner answers the draft's items and one revise. A judge counts facts correct, wrong and missing, and invented specifics, flagged by an item or not. It also counts the goals that are features, the metrics that need a manual audit, and the quality areas with no cover. `frd` extracts the FRD of the ratified PRD-import PRD, drafts each feature's details and accepts every suggestion; a judge counts the ACs that restate a PRD metric, the ACs that are slow to check, the ACs that are not a direct outcome of their requirement, twin ACs, the requirements to merge, and whether size limit, cancel and concurrent imports are covered, asked or absent. |
+| `drive_eval.py prd\|frd RUNS OUT.json` | E3. The cost to an open Ratify gate, on the owner's real path. Each round requests a review when none is open, runs it and reads the gate; when it is closed, a simulated owner answers each open item from its intent (a reply, then the answer run, its suggestion accepted) or rejects it with a reason. At most 20 rounds, then one more review and gate, so the answers of round 20 count (`final_review`). The drive has its own cap of 3 hours. A run whose gate stays closed with no open item (for example a completeness reason) reviews again each round until the cap, then ends without Ratify; `final_reasons` shows why. A failed owner turn ends the drive with an error and loses its record; rerun it (a known limit of this by-hand tool). It counts `review_rounds` (every review round with an owner turn, also one where the owner had nothing to answer; the last review and gate is `final_review`, not a round), answers, rejects, failed answer runs, `agent_runs` (the document's runs: `prd` the draft, the reviews and the answer runs; `frd` the detail runs, the reviews and the answer runs; the extract run is on the PRD and is not counted) and the wall time of the drive (not of the judge), and whether the document was ratified (else the gate's reasons). Each pass (the last review included) adds a record to `rounds`: the new findings of its review (each with its class, rating, whether its block is unchanged since the previous review read it, and whether a relevance judge finds it a real problem, with the reason), their counts by class and rating, the relevant ones, the items its review closed, the owner's answers and rejects, and the gate's reasons. The summary gives `per_round` (`[n, new findings, relevant, on an unchanged block, closed, gate reasons]`) and the totals. A run that passes the 3-hour cap reports what it has so far with `timed_out` true and no judge. A judge then grades the final document: `prd` (the Shift Swap brief of E2, against its intent) with E2's PRD judge, `frd` (the extracted and detailed PRD-import FRD, against the ratified FRD) with E2's FRD judge. |
 
 Run from the repository root, with the `agents` extra installed
 (`uv sync --all-packages --extra agents`) and the test database:
@@ -86,3 +87,32 @@ The "after" runs used the first 3a.1 text. The final text adds that a display de
 to the design, and the judge no longer counts a repeat as a twin. One run of the final text
 (the other two stopped at the subscription's session limit): 29 ACs, 1 metric, 0 slow,
 0 non-outcome, 0 twins, 2 to merge; cancel asked, concurrent covered, size limit absent.
+
+## Trial drives on the PRD-import brief (2026-11-24, slice 3b)
+
+By hand (not with `drive_eval.py`, whose `prd` mode uses the Shift Swap brief), on separate trial instances and databases (never the owner's server), with the controller as the
+owner and the same owner intent for every drive (the decisions of the ratified PRD-import PRD and FRD).
+Every FRD drive starts from the identical ratified PRD. One drive each, so small differences are noise.
+
+| PRD drive | `main` | new prompts (v2) | + fixes (v3) | + neutral examples (v4) |
+|---|---|---|---|---|
+| First-draft items | 14 | 21 | 16 | 15 |
+| Review rounds to Ratify | 3 | 2 | 2 | 3 |
+| Owner decisions | 19 | 27 | 25 | 24 |
+| Agent runs | 17 | 25 | 21 | 21 |
+| Open at Ratify | 5 advisory | 1 | 0 | 1 advisory |
+
+| FRD drive | `main` | v2 | v3 | v4 |
+|---|---|---|---|---|
+| Review rounds to Ratify | 3 | 4 | 3 | 3 |
+| Owner decisions | 20 | 21 | 14 | 23 |
+| ACs | 27 | 27 | 22 | 30 |
+| ACs that copy a PRD metric | 4 | 2 | 0 | 1 |
+| ACs slow to check | 4 | 0 | 0 | 0 |
+| Twin ACs | 2 | 0 | 0 | 0 |
+
+v3's FRD had 2 features (the others 3). The `main` review asked to copy PRD metrics into threshold ACs;
+the new review found substance problems the old one did not (a retention conflict, a Markdown "page"
+unit, images that drop points, prompt injection in a source PRD). Known limits: the answer step's
+conflict check held in 1 of 2 FRD drives; `NEW-<n>` labels stay in extract and change-list item notes;
+one combined area answer can make other suggestions out of date; no hold-out brief yet.

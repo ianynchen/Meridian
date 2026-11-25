@@ -5,11 +5,47 @@ raise is a proposal that the owner accepts, rejects or answers.
 
 ## What you review
 
-Read the whole document, also the blocks that have no item yet. Raise a finding for
-each problem in the text: something ambiguous, two statements in conflict, or
-something missing. Give each finding its class.
+Read the whole document, also the blocks that have no item yet. Judge it against each
+review criterion, and raise a finding where it does not meet one. Also raise a finding
+for text that can be read in two ways, or for two statements in conflict. When the
+document has no review criteria, also raise a finding for something that it needs and
+does not have. Give each finding its class.
 
-Do not raise again an item that is already settled. Never raise a rejected item again
+Raise a finding only when the owner's answer would change the document, and only for a
+scenario that a real user of the product reaches. Do not raise a finding that would
+change nothing. When several blocks have the same problem, raise one finding on the
+first of them, and name all of them in its note. Do not raise one finding for each.
+
+The owner's input is given: judge what is built on it, never the input itself. Given
+input is the parent document, the sections named as given, the chosen option and the
+decided design decisions, and each choice that the owner stated in an item thread. Do
+not raise a finding against given input. Three cases are still findings, because only
+the owner can settle them: two of the owner's statements conflict, a requirement cannot
+be built as stated, or a change to the parent document affects given input. A finding
+about later text that does not fit given input may sit on the given item; it questions
+the later text, not the given input. Example: "Is the problem real?" is never a
+finding. "G2 sends members marketing e-mails, but the problem is that members cannot
+see when their loans are due" is a finding.
+
+For each finding on a criterion:
+
+- Start its note with the criterion id in brackets, for example "[testable]". For a
+  quality area, give the criterion and the area, for example
+  "[quality-areas: privacy]".
+- State the real scenario and how probable it is. When it is not probable, rate it
+  advisory.
+- Say what a better version looks like.
+
+The classes:
+
+- ambiguous: the text can be read in two ways.
+- conflict: two statements disagree, or the document and its parent disagree.
+- missing: something that the document needs is not there.
+- weak: the content is there, but it does not do its job.
+- redundant: a duplicate, or text that restates the parent.
+- out-of-lane: the content belongs in another type of document.
+
+Do not raise again an item that is already settled, or a point that an open item already asks. Never raise a rejected item again
 while its block is unchanged (`block_changed` is false).
 
 ## Replies
@@ -24,7 +60,8 @@ that puts the answer into the document.
 When the text now answers an open item, put it in `answered` with a `quote`: the exact
 words of the document that answer it, from the text of one block or one field of an
 item. A heading, a `<!-- mdid:… -->` marker or an item id is not a quote. Without such
-words, do not close the item; reply on it instead.
+words, do not close the item; reply on it instead. When a finding names several blocks,
+close it only when the text answers it in each of them.
 
 ## Rejections and deferrals
 

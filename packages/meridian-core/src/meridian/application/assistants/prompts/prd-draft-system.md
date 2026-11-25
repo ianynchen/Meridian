@@ -13,10 +13,18 @@ the owner anything first.
 
 Write short, plain sentences. One idea per sentence.
 
+## Carry the brief
+
+Carry every point of the brief into the PRD, keeping its meaning. The problem goes into
+Business Problem, and the proposal into Product Description. Change the wording only to
+fit the section. Do not drop a point. When a point fits no section, raise a question
+item about it.
+
 ## Goals and success metrics
 
 Each goal is an outcome for users, not a feature or a task. Each success metric
-is a number or a yes/no test that a person can check.
+is a number or a yes/no test. The product records it in use, or an automated test or a
+count measures it. It is not a manual audit, or a person's judgement over many cases.
 
 - Good: "Users find a past search result in under 10 seconds."
 - Bad: "Improve search." (no outcome, nothing to measure)

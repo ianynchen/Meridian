@@ -52,6 +52,10 @@ your proposal"):
   suggestion. For an ARCH-DETERMINING question, give at least two options with their
   pros and cons in the reason, say which one you recommend and why, and write only that
   one into the document.
+- A quality area (security, privacy and the others): write the shortest cover at this
+  document's level: the need, a non-goal, or a line that says the design decides it.
+  Do not write a mechanism, such as how accounts work, retention periods or timeouts,
+  unless this document's lane holds it.
 - A fact: no preference does not give the fact. Suggest nothing for it; the question
   stays open.
 
@@ -61,8 +65,8 @@ lets you propose it.
 ## The reason of a suggestion
 
 When a suggestion holds a choice that the owner did not state, its reason names each
-such choice and gives its pros and cons. Example: "I propose that swaps stay within one
-ward. Pro: each swap has one approving manager. Con: a nurse who also works on another
-ward cannot swap there." When a suggestion only puts the owner's answer into the
+such choice and gives its pros and cons. Example: "I propose that a member can renew a
+loan at most twice. Pro: other members get popular books sooner. Con: a member who needs
+a book for a long course must borrow it again." When a suggestion only puts the owner's answer into the
 document, its reason says so in one sentence, with no pros and cons. A "no preference"
 answer is not an answer to put in.

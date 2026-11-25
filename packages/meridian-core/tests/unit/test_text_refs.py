@@ -168,3 +168,17 @@ def test_a_replaced_item_text_is_rewritten_and_scanned() -> None:
     assert found.item == "REQ-ACME-001"
     assert "REQ-ACME-099" in found.message
     assert "REQ-{prefix}-NNN" in found.message
+
+
+def test_a_review_item_note_is_rewritten_and_scanned() -> None:
+    note = {"kind": "question", "rating": "advisory", "section": "functional-requirements"}
+    payload = frd([requirement("NEW-1", "Returns."), requirement("NEW-2", "Ranks.")])
+    payload["review_items"] = [{**note, "note": "NEW-2 ships with NEW-1"}]
+    _, (item,) = build_first_draft(V, "frd", "ACME", payload, "agent:x")
+    assert item.note == "REQ-ACME-002 ships with REQ-ACME-001"
+    payload["review_items"] = [{**note, "note": "see NEW-9"}]
+    with pytest.raises(LabelsInvalid) as err:
+        build_first_draft(V, "frd", "ACME", payload, "agent:x")
+    assert [(f.code, f.field) for f in err.value.findings] == [
+        ("ref-unresolved", "review item note")
+    ]

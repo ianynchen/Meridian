@@ -105,7 +105,9 @@ async def test_a_review_raises_replies_closes_and_completes_every_request(
     assert "Reopen an item at most once" in system
     new_item = schema["properties"]["new_items"]["items"]  # type: ignore[index]
     assert new_item["properties"]["kind"] == {"const": "finding"}
-    assert new_item["properties"]["class"] == {"enum": ["ambiguous", "conflict", "missing"]}
+    assert new_item["properties"]["class"] == {
+        "enum": ["ambiguous", "conflict", "missing", "weak", "redundant", "out-of-lane"]
+    }
     (prompt,) = session.prompts
     assert f"<!-- mdid:{header} -->" in prompt
     open_requests = json.loads(prompt.split("# The open review requests")[1].split("\n\n", 2)[2])
@@ -340,6 +342,7 @@ async def test_an_frd_review_reads_the_prd_diff_on_parent_changed(
     await reviews.start_review(frd_id)
     await reviews.wait_idle()
 
+    assert "Review criteria:" in fake.sessions[0][1] and "- testable:" in fake.sessions[0][1]
     prompt = fake.sessions[0][3].prompts[0]
     assert "--- PRD revision 1" in prompt and "+++ PRD revision 2" in prompt
     assert any(l.startswith("-") and "GOAL-ACME-002" in l for l in prompt.splitlines())

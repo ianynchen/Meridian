@@ -47,6 +47,12 @@ def test_the_revise_prompt_says_when_to_ask_and_when_to_decide() -> None:
     assert "When you are not sure which kind it is, ask." in text
     assert "For an ARCH-DETERMINING question, give at least two options" in text
     assert "A fact: no preference does not give the fact." in text
+    assert (
+        "- A quality area (security, privacy and the others): write the shortest cover at this"
+        " document's level: the need, a non-goal, or a line that says the design decides it."
+        " Do not write a mechanism, such as how accounts work, retention periods or timeouts,"
+        " unless this document's lane holds it."
+    ) in text
 
 
 def test_the_revise_prompt_keeps_owner_decisions_and_closes_delegated_choices() -> None:
@@ -125,9 +131,16 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
     assert note.startswith("The owner answered item 1b6f in its replies")
     assert "with\nevery change it needs" in note
     assert "If the replies ask a question\nand give no answer, suggest nothing." in note
-    assert "Raise no new items, except the question item for each entry that you add" in " ".join(
-        note.split()
+    flat = " ".join(note.split())
+    assert (
+        "Raise no new items, except the question item for each entry that you add to Open"
+        " Questions, and the conflict finding above."
+    ) in flat
+    assert (
+        "Before you suggest, check the change against the parent document (its non-goals,"
+        " constraints and NFRs) and against the rest of this document." in flat
     )
+    assert "raise one finding of class `conflict` that quotes both texts." in flat
 
 
 def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:
@@ -193,7 +206,7 @@ def test_details_note_has_the_direct_outcome_test() -> None:
         "checks a direct outcome of its requirement",
         "would the requirement still be met?",
         "always goes to the design, even when a user needs it",
-        'the ward manager sees the request"; leave it to the design.',
+        "the new due date shows on the member's loans\"; leave it to the design.",
     ):
         assert text in _details()
 
@@ -315,3 +328,46 @@ def test_options_say_what_to_do_when_few_options_meet_the_targets() -> None:
         "When at least one, but fewer than 3, options meet the targets, suggest only those" in text
     )
     assert "say in the reason of the suggestion why there are not more" in text
+
+
+def test_the_review_system_prompt_has_the_given_input_rule() -> None:
+    for needle in (
+        "judge what is built on it, never the input itself",
+        "Three cases are still findings",
+        "a change to the parent document affects given input",
+        "it questions the later text, not the given input",
+        "[testable]",
+        "- ambiguous:",
+        "- conflict:",
+        "- missing:",
+        "- weak:",
+        "- redundant:",
+        "- out-of-lane:",
+    ):
+        assert needle in " ".join(REVIEW_SYSTEM.split()), needle
+
+
+def test_the_review_raises_material_findings_once_per_cause() -> None:
+    text = " ".join(REVIEW_SYSTEM.split())
+    for needle in (
+        "Raise a finding only when the owner's answer would change the document",
+        "Do not raise a finding that would change nothing.",
+        "raise one finding on the first of them, and name all of them in its note",
+        "[quality-areas: privacy]",
+        "When the document has no review criteria, also raise a finding for something",
+    ):
+        assert needle in text
+
+
+def test_the_prd_draft_prompt_carries_the_brief_and_wants_checkable_metrics() -> None:
+    assert "It is not a manual audit, or a person's judgement over many cases." in " ".join(
+        PRD_DRAFT_SYSTEM.split()
+    )
+    assert "Do not drop a point." in PRD_DRAFT_SYSTEM
+    assert "a person can check" not in PRD_DRAFT_SYSTEM
+
+
+def test_a_grouped_finding_closes_only_when_each_block_answers_it() -> None:
+    assert "close it only when the text answers it in each of them" in " ".join(
+        REVIEW_SYSTEM.split()
+    )

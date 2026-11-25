@@ -6,7 +6,15 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "evals"))
-from frd_fixture import FRD_DEFECTS, _item, frd_content, load_frd, load_prd
+from frd_fixture import (
+    FRD_DEFECTS,
+    PRD_DEFECTS,
+    _item,
+    frd_content,
+    load_frd,
+    load_prd,
+    prd_content,
+)
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
@@ -87,3 +95,42 @@ def test_the_defect_list_has_no_d1():
 def test_a_missing_item_id_fails_loudly():
     with pytest.raises(KeyError):
         _item(frd_content("frd"), "acceptance-criteria", "AC-PRI-999.9")
+
+
+@pytest.mark.parametrize("variant", ["prd-import", "prd-import-clean"])
+def test_each_prd_variant_passes_the_document_checks(variant: str):
+    assert (
+        check_document(
+            DECL, StoredContent.model_validate(prd_content(variant)).as_document_content()
+        )
+        == []
+    )
+
+
+def _ids(variant: str, section: str) -> set[str]:
+    return {i["id"] for i in prd_content(variant)["structured"][section]}
+
+
+def test_the_prd_defects_are_p1_to_p4():
+    assert list(PRD_DEFECTS) == ["P1", "P2", "P3", "P4"]
+
+
+def test_prd_import_adds_the_off_topic_goal_and_the_reviewer_nfr():
+    assert "GOAL-PRI-005" in _ids("prd-import", "goals")
+    assert "NFR-PRI-005" in _ids("prd-import", "nfrs")
+
+
+def test_prd_import_clean_fixes_p3_and_p4_and_adds_nothing_else():
+    assert "GOAL-PRI-005" not in _ids("prd-import-clean", "goals")
+    assert "NFR-PRI-005" not in _ids("prd-import-clean", "nfrs")
+    assert "NFR-PRI-006" in _ids("prd-import-clean", "nfrs")
+    assert "NFR-PRI-007" not in _ids("prd-import-clean", "nfrs")
+    metric = _item(prd_content("prd-import-clean"), "goals", "GOAL-PRI-002")["success_metric"]
+    assert "automated eval" in metric
+
+
+async def test_load_prd_ratifies_a_variant(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    prd_id = await load_prd(service, meridian_store, prd_content("prd-import"))
+    assert await service.latest_ratified(prd_id) is True

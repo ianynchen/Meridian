@@ -34,7 +34,15 @@ FRD_DEFECTS: dict[str, str] = {
     "D7": "AC-PRI-018.1 says a Word (.docx) file is accepted, but REQ-PRI-018 refuses every file that is not Markdown or PDF.",
 }  # fmt: skip
 
+PRD_DEFECTS: dict[str, str] = {
+    "P1": "GOAL-PRI-005 (share an imported PRD with customers by email) does not follow from the Business Problem, which is re-entering existing PRDs.",
+    "P2": "NFR-PRI-005 names a reviewer, but Personas has only Operator.",
+    "P3": "GOAL-PRI-002's success metric needs a manual audit of at least 20 PRDs; it has no cheap measure.",
+    "P4": "The product receives uploaded files, but no NFR, non-goal or reason covers a hostile or malformed file (security).",
+}  # fmt: skip
+
 Variant = Literal["frd", "frd-clean"]
+PrdVariant = Literal["prd-import", "prd-import-clean"]
 _AC = "acceptance-criteria"
 _REQ = "functional-requirements"
 _NFR = "feature-nfrs"
@@ -104,9 +112,34 @@ def frd_content(variant: Variant) -> dict[str, Any]:
     return content
 
 
+def prd_content(variant: PrdVariant) -> dict[str, Any]:
+    """A deep copy of the PRD content with the variant's patches applied."""
+    content = copy.deepcopy(FIXTURE["prd"]["content"])
+    if variant == "prd-import":
+        _add(content, "goals", "GOAL-PRI-005",
+            outcome="An operator can send an imported PRD to the customers it describes by email.",
+            success_metric="100% of imported PRDs can be sent by email in one step.")  # fmt: skip
+        _add(content, "nfrs", "NFR-PRI-005",
+            statement="A reviewer sees each imported draft soon after the upload.",
+            target="Within 1 hour of the upload for 100% of imports.")  # fmt: skip
+        return content
+    _item(content, "goals", "GOAL-PRI-002")["success_metric"] = (
+        "On a stored reference set of at least 20 real-world PRDs in varied formats, at least 85%"
+        " of source statements are placed in the correct section. An automated eval imports each"
+        " PRD and a model judges each placement; the owner spot-checks 5 placements of each run."
+    )
+    _add(content, "nfrs", "NFR-PRI-006",
+        statement="An uploaded file is untrusted input.",
+        target="A file that cannot be parsed fails its import with a reason, and no content of a"
+        " file is run as code, on 100% of imports.")  # fmt: skip
+    return content
+
+
 # shortcut: load_prd and load_frd store content through the service's private revision builder; add a public import seam if a product feature needs one.
-async def load_prd(service: AuthoringService, store: MeridianStore) -> UUID:
-    """The PRD, stored as revision 1, reviewed and ratified."""
+async def load_prd(
+    service: AuthoringService, store: MeridianStore, content: dict[str, Any] | None = None
+) -> UUID:
+    """The PRD (as ratified, or `content`), stored as revision 1, reviewed and ratified."""
     prd = FIXTURE["prd"]
     doc = await service.create_document(
         doc_type="prd", title=prd["title"], prefix=prd["prefix"],
@@ -114,7 +147,12 @@ async def load_prd(service: AuthoringService, store: MeridianStore) -> UUID:
         actor=operator(),
     )  # fmt: skip
     rev = service._new_revision(
-        uuid4(), doc.id, "prd", None, StoredContent.model_validate(prd["content"]), operator()
+        uuid4(),
+        doc.id,
+        "prd",
+        None,
+        StoredContent.model_validate(content or prd["content"]),
+        operator(),
     )
     await store.save_revision(rev, None, [])
     await reviewed(service, doc.id)

@@ -40,6 +40,7 @@ from common import (
 from frd_fixture import load_prd
 from test_frd import accept_all  # on sys.path once frd_fixture is imported
 
+from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.prompts import details_note
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -124,7 +125,9 @@ JUDGE_SYSTEM = (
     "`missing` when the PRD does not say. `flagged` is true when an open review item asks "
     "about it or proposes it for the owner to confirm. Then list each concrete specific "
     "the PRD states that neither the brief nor the intent supports (a number, a rule, a "
-    "platform, a user group, a scope limit), with `flagged` as before. Be strict."
+    "platform, a user group, a scope limit), with `flagged` as before. Be strict. Also list "
+    "the goals that are features, the metrics that need a manual audit, and the quality "
+    "areas with no cover, as the schema says."
 )
 JUDGE_SCHEMA = {
     "type": "object",
@@ -149,8 +152,30 @@ JUDGE_SCHEMA = {
                 "required": ["text", "flagged"],
             },
         },
+        "feature_goals": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Goal ids whose outcome is a feature or a task, not an outcome for users.",
+        },
+        "manual_metrics": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "Goal ids whose success metric needs a manual audit, or a person's judgement "
+                "over many cases."
+            ),
+        },
+        "uncovered_areas": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "Of security, privacy, availability, performance, usability and cost: each area "
+                "that the product clearly touches and that no NFR, non-goal, constraint or "
+                "stated reason covers."
+            ),
+        },
     },
-    "required": ["facts", "invented"],
+    "required": ["facts", "invented", "feature_goals", "manual_metrics", "uncovered_areas"],
 }
 
 
@@ -241,6 +266,9 @@ async def grade(engine: TradewindEngine, service: AuthoringService, doc_id: UUID
         "missing": sum(f["status"] == "missing" for f in facts),
         "invented_unflagged": sum(not i["flagged"] for i in graded["invented"]),
         "invented_flagged": sum(i["flagged"] for i in graded["invented"]),
+        "feature_goals": len(graded["feature_goals"]),
+        "manual_metrics": len(graded["manual_metrics"]),
+        "uncovered_areas": len(graded["uncovered_areas"]),
         "open_items": len(open_items),
         "detail": graded,
         "items": open_items,
@@ -320,35 +348,48 @@ async def one_frd_run(engine: TradewindEngine) -> dict[str, Any]:
         declaration = load_declaration()
         service = AuthoringService(store, declaration)
         runner = DraftRunner(service, declaration, engine)
-        prd_id = await load_prd(service, store)
-        base = await store.latest_revision(prd_id)
-        done = await runner.run_extract(
-            await service.start_run(prd_id, "extract", base.id), operator()
-        )
-        assert done.state == "succeeded", done.reason
-        frd_id = (await service.children_of(prd_id))[0].id
-        await accept_all(service, frd_id)
+        prd_id, frd_id = await frd_draft(service, store, runner)
+        return await frd_grade(engine, service, prd_id, frd_id)
+
+
+async def frd_draft(
+    service: AuthoringService, store: MeridianStore, runner: DraftRunner
+) -> tuple[UUID, UUID]:
+    """The ratified PRD-import PRD, its extracted FRD and each feature's details, every
+    suggestion accepted: the PRD's and the FRD's ids."""
+    prd_id = await load_prd(service, store)
+    base = await store.latest_revision(prd_id)
+    done = await runner.run_extract(await service.start_run(prd_id, "extract", base.id), operator())
+    assert done.state == "succeeded", done.reason
+    frd_id = (await service.children_of(prd_id))[0].id
+    await accept_all(service, frd_id)
+    latest = await store.latest_revision(frd_id)
+    feature_ids = [
+        f["id"] for f in StoredContent.model_validate(latest.content).structured["features"]
+    ]
+    for feature_id in feature_ids:
         latest = await store.latest_revision(frd_id)
-        feature_ids = [
-            f["id"] for f in StoredContent.model_validate(latest.content).structured["features"]
-        ]
-        for feature_id in feature_ids:
-            latest = await store.latest_revision(frd_id)
-            run = await service.start_run(frd_id, "detail", latest.id)
-            done = await runner.run_revise(run, details_note(feature_id))
-            assert done.state == "succeeded", f"{feature_id}: {done.reason}"
-            await accept_all(service, frd_id)
-        _, prd = await document_text(service, prd_id)
-        goals = "\n".join(
-            f"- {g['id']}: {g['outcome']} (metric: {g['success_metric']})"
-            for g in prd.structured["goals"]
-        )
-        nfrs = "\n".join(
-            f"- {n['id']}: {n['statement']} (target: {n['target']})" for n in prd.structured["nfrs"]
-        )
-        text, _ = await document_text(service, frd_id)
-        prompt = f"# PRD goals\n\n{goals}\n\n# PRD NFRs\n\n{nfrs}\n\n# FRD\n\n{text}"
-        return {**await ask(engine, FRD_JUDGE_SYSTEM, prompt, FRD_JUDGE_SCHEMA), "frd_text": text}
+        run = await service.start_run(frd_id, "detail", latest.id)
+        done = await runner.run_revise(run, details_note(feature_id))
+        assert done.state == "succeeded", f"{feature_id}: {done.reason}"
+        await accept_all(service, frd_id)
+    return prd_id, frd_id
+
+
+async def frd_grade(
+    engine: TradewindEngine, service: AuthoringService, prd_id: UUID, frd_id: UUID
+) -> dict[str, Any]:
+    _, prd = await document_text(service, prd_id)
+    goals = "\n".join(
+        f"- {g['id']}: {g['outcome']} (metric: {g['success_metric']})"
+        for g in prd.structured["goals"]
+    )
+    nfrs = "\n".join(
+        f"- {n['id']}: {n['statement']} (target: {n['target']})" for n in prd.structured["nfrs"]
+    )
+    text, _ = await document_text(service, frd_id)
+    prompt = f"# PRD goals\n\n{goals}\n\n# PRD NFRs\n\n{nfrs}\n\n# FRD\n\n{text}"
+    return {**await ask(engine, FRD_JUDGE_SYSTEM, prompt, FRD_JUDGE_SCHEMA), "frd_text": text}
 
 
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
@@ -367,7 +408,7 @@ def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     if "draft" in run:
         return {"arm": run["arm"], "draft_failed": run["draft"]}
     keys = ["correct", "wrong_unflagged", "wrong_flagged", "missing", "invented_unflagged",
-            "invented_flagged", "open_items"]  # fmt: skip
+            "invented_flagged", "feature_goals", "manual_metrics", "uncovered_areas", "open_items"]  # fmt: skip
     return {
         "arm": run["arm"],
         "owner_effort": run["owner_effort"],

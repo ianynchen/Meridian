@@ -177,4 +177,45 @@ def _ratings(declaration: Declaration, doc_type: DocumentType) -> str:
     return "Ratings:\n" + "\n".join(lines)
 
 
-__all__ = ["format_instructions"]
+def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bool = False) -> str:
+    """The criteria a review judges a document of this type against; "" when it has none.
+
+    With `drafting`, the same criteria are framed for the author to check its work.
+    """
+    doc_type = declaration.document_type(type_id)
+    if not doc_type.review_criteria:
+        return ""
+    lines = [
+        "Before you finish, check what you wrote against these criteria. Skip a criterion"
+        " about a part that this step does not write. Do not invent a fact to meet a"
+        " criterion: raise an item instead. Keep what the owner stated; do not replace it"
+        " to meet a criterion."
+        if drafting
+        else "Review criteria:"
+    ]
+    for criterion in doc_type.review_criteria:
+        lines.append(f"- {criterion.id}: {criterion.question}")
+        if criterion.areas:
+            lines.extend(
+                f"  - {area.id}: {area.question}"
+                for area in declaration.quality_areas
+                if type_id in area.types
+            )
+            if drafting:
+                lines.append(
+                    "  Ask only about the areas that the input clearly touches. Ask them"
+                    " together in one question item, rated advisory, on the section where the"
+                    " answers go (not Open Questions), with no item, that lists each area and"
+                    " its question; add no Open Questions entry for them. Do not write a"
+                    " target, rule or assumption that the owner did not give."
+                )
+    text = "\n".join(lines)
+    given = [s.title for s in doc_type.sections if s.role == "context"]
+    if given and drafting:
+        text += "\nContext sections: " + ", ".join(given) + "."
+    elif given:
+        text += "\nGiven in this document (never questioned): " + ", ".join(given) + "."
+    return text
+
+
+__all__ = ["format_instructions", "review_criteria_part"]

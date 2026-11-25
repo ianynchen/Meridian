@@ -352,3 +352,9 @@ async def test_the_end_of_a_run_is_logged_with_its_ids_in_the_message(
     assert str(run.id) in message
     assert str(doc_id) in message
     assert "state=succeeded" in message
+
+
+async def test_the_write_verbs_read_the_drafting_criteria(service: AuthoringService):
+    drafts = runner(service, FakeEngine([]))
+    assert "- goals-fit:" in drafts._draft.system and "  - security:" in drafts._draft.system
+    assert "- testable:" in drafts._verb("revise", "frd").system

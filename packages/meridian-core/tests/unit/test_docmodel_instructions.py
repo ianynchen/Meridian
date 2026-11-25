@@ -8,7 +8,12 @@ from meridian.application.assistants.prompts import (
     REVIEW_SYSTEM,
     REVISE_SYSTEM,
 )
-from meridian.application.docmodel import format_instructions, load_declaration, parse_declaration
+from meridian.application.docmodel import (
+    format_instructions,
+    load_declaration,
+    parse_declaration,
+    review_criteria_part,
+)
 
 D = parse_declaration(SYNTHETIC)
 
@@ -101,3 +106,50 @@ def test_the_choice_rule_is_in_the_draft_and_extract_prompts() -> None:
     assert rule in EXTRACT_SYSTEM.replace("\n", " ")
     assert rule not in REVIEW_SYSTEM.replace("\n", " ")
     assert rule not in REVISE_SYSTEM.replace("\n", " ")
+
+
+def test_the_prd_criteria_part() -> None:
+    text = review_criteria_part(load_declaration(11), "prd")
+    assert text.startswith("Review criteria:\n- goals-fit:")
+    assert "  - security:" in text and "  - cost:" in text and "  - observability:" not in text
+    assert text.endswith(
+        "Given in this document (never questioned): "
+        "Business Problem, Current State, Product Description."
+    )
+
+
+def test_the_frd_criteria_part_lists_no_areas() -> None:
+    text = review_criteria_part(load_declaration(11), "frd")
+    assert "- testable:" in text
+    assert not any(line.startswith("  - ") for line in text.splitlines())
+
+
+def test_a_type_without_criteria_has_no_part() -> None:
+    assert review_criteria_part(load_declaration(11), "low-level-tdd") == ""
+
+
+def test_the_drafting_part_is_framed_for_the_author() -> None:
+    text = review_criteria_part(load_declaration(11), "prd", drafting=True)
+    assert text.startswith(
+        "Before you finish, check what you wrote against these criteria. Skip a criterion"
+        " about a part that this step does not write. Do not invent a fact to meet a"
+        " criterion: raise an item instead. Keep what the owner stated; do not replace it"
+        " to meet a criterion.\n- goals-fit:"
+    )
+    assert "Given in this document" not in text
+    assert text.endswith(
+        "\nContext sections: Business Problem, Current State, Product Description."
+    )
+
+
+def test_drafting_asks_about_touched_areas_in_one_advisory_item_and_never_writes_them() -> None:
+    text = review_criteria_part(load_declaration(11), "prd", drafting=True)
+    assert (
+        "  Ask only about the areas that the input clearly touches. Ask them together in one"
+        " question item, rated advisory, on the section where the answers go (not Open"
+        " Questions), with no item, that lists each area and its question; add no Open"
+        " Questions entry for them. Do not write a target, rule or assumption that the owner"
+        " did not give."
+    ) in text
+    review = review_criteria_part(load_declaration(11), "prd")
+    assert "Ask only about the areas" not in review
