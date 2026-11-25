@@ -31,6 +31,7 @@ from common import (
 )
 from frd_fixture import FRD_DEFECTS, PRD_DEFECTS, load_frd, load_prd, prd_content
 
+from meridian.application.assistants.prompts import open_prompt_record
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
@@ -229,6 +230,7 @@ async def one_run(engine: TradewindEngine, clean: bool = False) -> dict[str, Any
         )
         proposal = await service.submit_draft(doc.id, CLEAN if clean else PRD, agent())
         first = await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
+        open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(doc.id, "review", first.id))
         assert done.state == "succeeded", done.reason
         text1, stored = await document_text(service, doc.id)
@@ -243,6 +245,7 @@ async def one_run(engine: TradewindEngine, clean: bool = False) -> dict[str, Any
             edits=[BlockEdit(block_id=n2, fields=fix)], actor=operator(),
         )  # fmt: skip
         after_save = {i["id"]: i["state"] for i in await items(service, doc.id)}
+        open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(doc.id, "review", second.id))
         assert done.state == "succeeded", done.reason
         text2, _ = await document_text(service, doc.id)
@@ -270,6 +273,7 @@ async def one_frd_run(
         prd_id = await load_prd(service, store)
         frd_id = await load_frd(service, store, prd_id, variant)
         latest = await store.latest_revision(frd_id)
+        open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(frd_id, "review", latest.id))
         assert done.state == "succeeded", done.reason
         text, _ = await document_text(service, frd_id)
@@ -289,6 +293,7 @@ async def one_prd_run(
         runner = DraftRunner(service, declaration, engine)
         prd_id = await load_prd(service, store, prd_content(variant))
         latest = await store.latest_revision(prd_id)
+        open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(prd_id, "review", latest.id))
         assert done.state == "succeeded", done.reason
         text, _ = await document_text(service, prd_id)

@@ -136,8 +136,10 @@ async def test_two_design_runs_on_one_runner_each_record_the_prompt_files(
         await runs.wait_idle()
     for run in done:
         assert (await service.get_run(run.id)).state == "succeeded"
-        used = await prompts_used(service, run.id)
-        assert {"ste.md", "revise-system.md", "revise.md", "design.md"} <= used
+        assert await prompts_used(service, run.id) == {
+            "ste.md", "revise-system.md", "revise.md", "design.md",
+            "no-sources.md", "no-sources-evidence.md",
+        }  # fmt: skip
 
 
 async def test_a_design_run_is_a_round_that_replies_and_skips_a_bad_close(
