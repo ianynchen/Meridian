@@ -280,6 +280,12 @@ def test_values_and_values_from_together() -> None:
         parse_declaration(both)
 
 
+def test_values_from_on_a_text_is_an_error() -> None:
+    text = _from_areas().replace("type: tag, values_from", "type: text, values_from")
+    with pytest.raises(DeclarationError, match="'values_from' is only for tags"):
+        parse_declaration(text)
+
+
 def test_covers_on_a_text_is_an_error() -> None:
     mutated = SYNTHETIC.replace(
         "{name: riddle, type: text,", "{name: riddle, type: text, covers: true,"

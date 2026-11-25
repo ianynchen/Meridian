@@ -134,7 +134,11 @@ def _fill_tag_values(data: dict[Any, Any]) -> None:
             item = section.get("item") if isinstance(section, dict) else None
             fields = item.get("fields") if isinstance(item, dict) else None
             for field in fields if isinstance(fields, list) else ():
-                if not isinstance(field, dict) or field.get("values_from") != "quality_areas":
+                if (
+                    not isinstance(field, dict)
+                    or field.get("type") != "tag"
+                    or field.get("values_from") != "quality_areas"
+                ):
                     continue
                 where = f"document_types.{doc_type['id']}.sections.{section.get('id')}.{field.get('name')}"
                 if field.get("values"):
