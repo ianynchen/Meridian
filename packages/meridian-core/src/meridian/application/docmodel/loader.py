@@ -45,6 +45,7 @@ def parse_declaration(text: str) -> Declaration:
     if not isinstance(data, dict):
         raise DeclarationError("declaration: must be a mapping")
     prepared, names = _inject_ids(data)
+    _fill_tag_values(prepared)
     try:
         return Declaration.model_validate(_tuples(prepared))
     except ValidationError as error:
@@ -113,6 +114,36 @@ def _inject_ids(data: dict[Any, Any]) -> tuple[dict[Any, Any], dict[str, list[st
                 entries.append({"id": entry_id, "value": value})
         out[key] = entries
     return out, names
+
+
+def _fill_tag_values(data: dict[Any, Any]) -> None:
+    """Fill each tag with `values_from` from the declared areas, in their order.
+
+    Runs on the raw data because the models are frozen and a tag needs its values
+    at construction; the model never sees `values_from` without `values`.
+    """
+    areas = data.get("quality_areas")
+    ids = (
+        [a["id"] for a in areas if isinstance(a, dict) and "id" in a]
+        if isinstance(areas, list)
+        else []
+    )
+    for doc_type in data.get("document_types") or ():
+        sections = doc_type.get("sections") if isinstance(doc_type, dict) else None
+        for section in sections if isinstance(sections, list) else ():
+            item = section.get("item") if isinstance(section, dict) else None
+            fields = item.get("fields") if isinstance(item, dict) else None
+            for field in fields if isinstance(fields, list) else ():
+                if not isinstance(field, dict) or field.get("values_from") != "quality_areas":
+                    continue
+                where = f"document_types.{doc_type['id']}.sections.{section.get('id')}.{field.get('name')}"
+                if field.get("values"):
+                    raise DeclarationError(
+                        f"{where}: a tag has 'values' or 'values_from', not both"
+                    )
+                if not ids:
+                    raise DeclarationError(f"{where}: 'values_from' needs quality_areas")
+                field["values"] = list(ids)
 
 
 def _tuples(value: Any) -> Any:

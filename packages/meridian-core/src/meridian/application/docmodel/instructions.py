@@ -108,6 +108,8 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
         description = "text"
     elif field.type == "tag":
         description = f"one of {', '.join(field.values)}"
+        if field.covers:
+            description += "; every value appears in exactly one item"
     elif field.type == "mention":
         description = (  # the form of checks.py `_MENTION`
             "a #mention: # then a lowercase letter or digit, then lowercase letters, digits "

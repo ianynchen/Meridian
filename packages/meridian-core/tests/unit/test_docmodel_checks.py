@@ -415,3 +415,48 @@ def test_describe_checks_names_every_target_of_a_covering_list_ref() -> None:
         "Product-wide NFRs is named by nfr" in lines
     )
     assert "contracts: every item is named by an architecture-delta.contract" in lines
+
+
+_COVERING = (
+    SYNTHETIC.replace("equals: HEAVY", "equals: cost")
+    .replace(
+        "document_types:\n",
+        (
+            "quality_areas:\n"
+            "  - {id: cost, title: Cost, types: [saga], question: q}\n"
+            "  - {id: speed, title: Speed, types: [saga], question: q}\n"
+            "document_types:\n"
+        ),
+        1,
+    )
+    .replace(
+        "type: tag, values: [HEAVY, LIGHT], required: true",
+        "type: tag, values_from: quality_areas, required: true, covers: true",
+    )
+)
+C = parse_declaration(_COVERING)
+
+
+def _riddles(*weights: str) -> DocumentContent:
+    return saga(riddles=[{"riddle": "Who?", "weight": w} for w in weights])
+
+
+def test_tag_uncovered() -> None:
+    findings = check_document(C, _riddles("cost"))
+    assert tuples(findings) == [("tag-uncovered", "riddles", None, None)]
+    assert findings[0].message == "weight 'speed' has no entry"
+    assert check_document(C, _riddles("cost", "speed")) == []
+
+
+def test_tag_uncovered_is_a_completeness_finding_and_runs_without_a_prefix() -> None:
+    from meridian.application.docmodel.checks import COMPLETENESS_CODES
+
+    assert "tag-uncovered" in COMPLETENESS_CODES
+    assert "tag-duplicate" not in COMPLETENESS_CODES
+    findings = check_document(C, saga(prefix="bad", riddles=[{"riddle": "Who?", "weight": "cost"}]))
+    assert ("tag-uncovered", "riddles", None, None) in tuples(findings)
+
+
+def test_tag_duplicate() -> None:
+    findings = check_document(C, _riddles("cost", "speed", "cost"))
+    assert tuples(findings) == [("tag-duplicate", "riddles", "#3", "weight")]
