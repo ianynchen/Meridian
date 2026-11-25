@@ -418,6 +418,7 @@ async def test_a_details_run_may_write_the_twelve_area_entries(
         change("cross-cutting-concerns", {"area": a.id, "entry": "Not affected: test"})
         for a in load_declaration().quality_areas
     ]
+    assert len(areas) == 12
     _, runs = runner(service, answer(RISK_CHANGE, *areas))
     run = await runs.start_design_details(tdd_id)
     await runs.wait_idle()
