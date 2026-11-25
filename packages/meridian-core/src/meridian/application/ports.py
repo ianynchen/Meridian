@@ -671,6 +671,8 @@ class DocumentStore(Protocol):
         base_revision_id: UUID,
         suggestions: Sequence[NewSuggestion],
         threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        closes: Sequence[ThreadClose] = (),
+        replies: Sequence[NewThreadMessage] = (),
         *,
         run_id: UUID,
         attempts: int,
@@ -678,7 +680,8 @@ class DocumentStore(Protocol):
     ) -> list[SuggestionRow]:
         """A revise run's result, in one transaction under the document lock and the run
         lock (`run_id` passes it): insert `suggestions` on `base_revision_id`, insert
-        `threads` (each with its first message), and mark the run `succeeded` with
+        `threads` (each with its first message) and `replies`, apply `closes` (a thread
+        settled meanwhile keeps its settlement), and mark the run `succeeded` with
         `attempts` and `usage` (journey §2). Returns the suggestions by ordinal. Raises
         `DocumentNotFound`, `RunInProgress` while another run works on the document,
         `StaleBase` unless `base_revision_id` is the latest revision, and `ValueError`

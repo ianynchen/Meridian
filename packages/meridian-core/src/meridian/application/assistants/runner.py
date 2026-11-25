@@ -423,7 +423,8 @@ class DraftRunner:
         return sorted(self._sources)
 
     def _verb(self, verb: str, doc_type: str) -> _Verb:
-        """The `revise` or `review` verb for `doc_type`, built once."""
+        """The `revise`, `design` (a revise with the round fields) or `review` verb for
+        `doc_type`, built once."""
         if (verb, doc_type) not in self._typed:
             instructions = (
                 format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
@@ -433,11 +434,11 @@ class DraftRunner:
             self._typed[verb, doc_type] = (
                 _Verb(
                     _head(self._declaration, doc_type) + REVISE_SYSTEM,
-                    revise_schema(self._declaration, doc_type),
+                    revise_schema(self._declaration, doc_type, rounds=verb == "design"),
                     revise_retry_prompt,
                     revise_repair_prompt,
                 )
-                if verb == "revise"
+                if verb in ("revise", "design")
                 else _Verb(
                     review_head + REVIEW_SYSTEM,
                     review_schema(self._declaration, doc_type),
@@ -910,7 +911,8 @@ class DraftRunner:
             )
             if sources is not None and run.verb != "describe":  # the describe note says it
                 prompt += "\n\n" + sources.part(review=False)
-            return prompt, self._verb("revise", view.document.doc_type)
+            verb = "design" if run.verb == "design" else "revise"
+            return prompt, self._verb(verb, view.document.doc_type)
 
         async def submit(
             output: Mapping[str, object],
@@ -937,6 +939,20 @@ class DraftRunner:
                     doc = (await self._service.document_view(run.document_id)).document
                     doc_type = self._declaration.document_type(doc.doc_type)
                     items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
+            if run.verb == "design":
+                answered, replies = output["answered"], output["replies"]
+                assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
+                return await self._service.submit_round(
+                    run.document_id,
+                    suggestions,
+                    items,
+                    answered,
+                    replies,
+                    agent(),
+                    run_id=run.id,
+                    attempts=attempt,
+                    usage=usage,
+                )
             return await self._service.submit_suggestions(
                 run.document_id,
                 suggestions,

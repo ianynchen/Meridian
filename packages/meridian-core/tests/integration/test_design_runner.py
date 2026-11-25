@@ -20,6 +20,8 @@ from meridian.application.assistants.runner import (
 )
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
+from meridian.application.identity import agent
+from meridian.domain.docmodel import ReviewItem
 
 
 @pytest.fixture
@@ -58,9 +60,15 @@ def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, 
     return fake, DraftRunner(service, load_declaration(), fake)
 
 
-def answer(*changes: dict[str, object]) -> EngineTurn:
+def answer(*changes: dict[str, object], **round_: object) -> EngineTurn:
     return turn(
-        {"suggestions": [{"reason": "The design.", "changes": list(changes)}], "review_items": []}
+        {
+            "suggestions": [{"reason": "The design.", "changes": list(changes)}],
+            "review_items": [],
+            "answered": [],
+            "replies": [],
+            **round_,
+        }
     )
 
 
@@ -108,6 +116,37 @@ async def test_start_design_starts_a_design_run(
     await runs.wait_idle()
     assert run.verb == "design"
     assert (await service.get_run(run.id)).state == "succeeded"
+
+
+async def test_a_design_run_is_a_round_that_replies_and_skips_a_bad_close(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    (q,) = await service.raise_items(
+        tdd_id,
+        [ReviewItem(kind="question", rating="blocking", section="design-decisions", note="Q?")],
+        agent(),
+    )
+    fake, runs = runner(
+        service,
+        answer(
+            SUMMARY_CHANGE,
+            answered=[{"item": str(q.id), "quote": "Not in the text"}],
+            replies=[{"item": str(q.id), "body": "Postgres fits."}],
+        ),
+    )
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert done.state == "succeeded"
+    assert done.usage is not None and done.usage["skipped_closes"] == [
+        "answered 1: the quote 'Not in the text' does not occur in the document"
+    ]
+    (thread,) = await service.threads(tdd_id)
+    assert thread.state == "open"
+    assert (await service.thread_messages(tdd_id))[-1].body == "Postgres fits."
+    ((_, _, schema, _),) = fake.sessions
+    assert {"answered", "replies"} <= set(schema["properties"])  # type: ignore[arg-type]
 
 
 async def test_can_design_and_can_design_details_read_the_structure_only():

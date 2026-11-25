@@ -618,6 +618,38 @@ class AuthoringService:
         `UnknownBlock`, `IllegalOp` (a suggestion with no changes, too) -- nothing stored,
         the run stays running -- and `ValueError` (no revision yet), `DocumentNotFound`,
         `StaleBase`, `RunInProgress`."""
+        return await self.submit_round(
+            document_id,
+            suggestions,
+            review_items,
+            (),
+            (),
+            author,
+            run_id=run_id,
+            attempts=attempts,
+            usage=usage,
+        )
+
+    async def submit_round(
+        self,
+        document_id: UUID,
+        suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
+        review_items: Sequence[ReviewItem],
+        answered: Sequence[Mapping[str, object]],
+        replies: Sequence[Mapping[str, object]],
+        author: Actor,
+        *,
+        run_id: UUID,
+        attempts: int,
+        usage: dict[str, object] | None,
+    ) -> list[SuggestionRow]:
+        """A design round's result (TDD decide-first §2), stored as `submit_suggestions`
+        stores a revise run's, in the same transaction with its `answered` closes and its
+        `replies` (`review_schema`'s shapes, checked as `apply_review` checks them). A round
+        may have no suggestion. A close `apply_review` refuses is skipped, not failed (a
+        wrong close only leaves an item open): its finding's message goes in the run's
+        `usage["skipped_closes"]`. A bad reply raises `ChecksFailed`; otherwise raises as
+        `submit_suggestions`."""
         doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is None:
@@ -630,8 +662,31 @@ class AuthoringService:
         )
         rows = [row for row, _ in checked]
         threads = self._item_threads(document_id, stored, review_items, author, revision=latest)
+        known = {str(t.id): t for t in await self._store.threads(document_id)}
+        messages, bad_replies = _reply_messages(
+            known, [_Reply.model_validate(r) for r in replies], author
+        )
+        if bad_replies:
+            raise ChecksFailed(bad_replies)
+        closes, skipped = _answered_closes(
+            load_declaration(latest.declaration_version),
+            stored,
+            latest,
+            known,
+            [_Answered.model_validate(a) for a in answered],
+        )
+        if skipped:
+            usage = {**(usage or {}), "skipped_closes": [f.message for f in skipped]}
         return await self._store.insert_suggestions(
-            document_id, latest.id, rows, threads, run_id=run_id, attempts=attempts, usage=usage
+            document_id,
+            latest.id,
+            rows,
+            threads,
+            closes,
+            messages,
+            run_id=run_id,
+            attempts=attempts,
+            usage=usage,
         )
 
     def _checked_suggestions(
@@ -1049,7 +1104,6 @@ class AuthoringService:
         review = _ReviewOutput.model_validate(output)
         stored = StoredContent.model_validate(latest.content)
         decl = load_declaration(latest.declaration_version)
-        texts = quotable_texts(decl, stored)
         threads = {str(t.id): t for t in await self._store.threads(document_id)}
         judged = {
             str(r.thread_id)
@@ -1059,44 +1113,14 @@ class AuthoringService:
         findings: list[DocFinding] = []
 
         def problem(code: str, where: str, message: str) -> None:
-            findings.append(
-                DocFinding(
-                    code=code, section=None, item=None, field=None, message=f"{where}: {message}"
-                )
-            )
+            findings.append(_finding(code, where, message))
 
         def message(thread: ThreadRow, body: str) -> NewThreadMessage:
             return NewThreadMessage(uuid4(), thread.id, body, author.as_str())
 
-        replies = []
-        for n, r in enumerate(review.replies, 1):
-            if (thread := threads.get(r.item)) is None:
-                problem("review-target-unknown", f"reply {n}", f"no item {r.item!r}")
-            elif (bad := _text_problem(r.body)) is not None:
-                problem(bad[0], f"reply {n}", f"the body {bad[1]}")
-            else:
-                replies.append(message(thread, r.body))
-        closes: list[ThreadClose] = []
-        for n, a in enumerate(review.answered, 1):
-            thread = threads.get(a.item)
-            if thread is None:
-                problem("review-target-unknown", f"answered {n}", f"no item {a.item!r}")
-            elif thread.kind == "comment":
-                problem(
-                    "review-target-illegal", f"answered {n}", "a comment is closed by the operator"
-                )
-            elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
-                problem("review-target-illegal", f"answered {n}", f"item {a.item} is not open")
-            elif not _quoted(a.quote, texts, decl.normalization):
-                problem(
-                    "review-quote-missing",
-                    f"answered {n}",
-                    f"the quote {a.quote!r} does not occur in the document",
-                )
-            else:
-                closes.append(
-                    ThreadClose(thread.id, "answered", f"Answered by: “{a.quote}”", latest.id)
-                )
+        replies, bad_replies = _reply_messages(threads, review.replies, author)
+        closes, bad_closes = _answered_closes(decl, stored, latest, threads, review.answered)
+        findings += bad_replies + bad_closes
         reopens: list[NewThreadMessage] = []
         seen: set[str] = set()
         for n, j in enumerate(review.judgements, 1):
@@ -2155,6 +2179,68 @@ def _block_contents(revision: RevisionRow) -> dict[str, object]:
             ],
         )
     return found
+
+
+def _reply_messages(
+    threads: Mapping[str, ThreadRow], replies: Sequence[_Reply], author: Actor
+) -> tuple[list[NewThreadMessage], list[DocFinding]]:
+    """Each reply as a message on its thread, and a finding ("reply 2: ...") for each reply
+    to an unknown item or with a blank or control character in its body."""
+    messages: list[NewThreadMessage] = []
+    problems: list[DocFinding] = []
+    for n, r in enumerate(replies, 1):
+        if (thread := threads.get(r.item)) is None:
+            problems.append(_finding("review-target-unknown", f"reply {n}", f"no item {r.item!r}"))
+        elif (bad := _text_problem(r.body)) is not None:
+            problems.append(_finding(bad[0], f"reply {n}", f"the body {bad[1]}"))
+        else:
+            messages.append(NewThreadMessage(uuid4(), thread.id, r.body, author.as_str()))
+    return messages, problems
+
+
+def _answered_closes(
+    decl: Declaration,
+    stored: StoredContent,
+    latest: RevisionRow,
+    threads: Mapping[str, ThreadRow],
+    answered: Sequence[_Answered],
+) -> tuple[list[ThreadClose], list[DocFinding]]:
+    """Each answered item closed `answered` on `latest` with its quote as the reason, and a
+    finding ("answered 2: ...") for each that is skipped: an unknown item, a comment, an
+    item that is not open (or is closed twice), a quote not in the normalized text of a
+    narrative block or an item's field of `stored`."""
+    texts = quotable_texts(decl, stored)
+    closes: list[ThreadClose] = []
+    problems: list[DocFinding] = []
+    for n, a in enumerate(answered, 1):
+        where = f"answered {n}"
+        thread = threads.get(a.item)
+        if thread is None:
+            problems.append(_finding("review-target-unknown", where, f"no item {a.item!r}"))
+        elif thread.kind == "comment":
+            problems.append(
+                _finding("review-target-illegal", where, "a comment is closed by the operator")
+            )
+        elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
+            problems.append(_finding("review-target-illegal", where, f"item {a.item} is not open"))
+        elif not _quoted(a.quote, texts, decl.normalization):
+            problems.append(
+                _finding(
+                    "review-quote-missing",
+                    where,
+                    f"the quote {a.quote!r} does not occur in the document",
+                )
+            )
+        else:
+            closes.append(
+                ThreadClose(thread.id, "answered", f"Answered by: “{a.quote}”", latest.id)
+            )
+    return closes, problems
+
+
+def _finding(code: str, where: str, message: str) -> DocFinding:
+    """A finding on a part of an agent's output, named by `where` ("answered 2")."""
+    return DocFinding(code=code, section=None, item=None, field=None, message=f"{where}: {message}")
 
 
 def _text_problem(text: str) -> tuple[str, str] | None:

@@ -1095,6 +1095,8 @@ class MeridianStore:
         base_revision_id: UUID,
         suggestions: Sequence[NewSuggestion],
         threads: Sequence[tuple[NewThread, NewThreadMessage]],
+        closes: Sequence[ThreadClose] = (),
+        replies: Sequence[NewThreadMessage] = (),
         *,
         run_id: UUID,
         attempts: int,
@@ -1112,6 +1114,10 @@ class MeridianStore:
             for thread, first_message in threads:
                 await self._insert_thread(conn, thread)
                 await self._insert_message(conn, first_message)
+            for reply in replies:
+                await self._insert_message(conn, reply)
+            for close in closes:  # computed before the transaction, as a composite's are
+                await self._close(conn, close, settled_is_done=True)
             await self._succeed_run(conn, run_id, document_id, attempts, usage)
             return rows
 

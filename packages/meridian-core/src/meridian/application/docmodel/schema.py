@@ -53,9 +53,12 @@ def output_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
     return _object(properties)
 
 
-def revise_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
+def revise_schema(
+    declaration: Declaration, type_id: str, *, rounds: bool = False
+) -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for a revise run's output on `type_id`: each
-    suggestion a reason and its changes, one `anyOf` variant per agent-populated section."""
+    suggestion a reason and its changes, one `anyOf` variant per agent-populated section.
+    With `rounds` (a design round) it also has the review's `answered` and `replies`."""
     doc_type = declaration.document_type(type_id)
     variants = [
         _object(
@@ -78,12 +81,16 @@ def revise_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
     suggestion = _object(
         {"reason": dict(_STRING), "changes": {"type": "array", "items": {"anyOf": variants}}}
     )
-    return _object(
-        {
-            "suggestions": {"type": "array", "items": suggestion},
-            "review_items": {"type": "array", "items": _review_item_schema(declaration, doc_type)},
-        }
-    )
+    properties: dict[str, object] = {
+        "suggestions": {"type": "array", "items": suggestion},
+        "review_items": {"type": "array", "items": _review_item_schema(declaration, doc_type)},
+    }
+    if rounds:
+        answered = _object({"item": dict(_STRING), "quote": dict(_STRING)})
+        properties["answered"] = {"type": "array", "items": answered}
+        reply = _object({"item": dict(_STRING), "body": dict(_STRING)})
+        properties["replies"] = {"type": "array", "items": reply}
+    return _object(properties)
 
 
 def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
