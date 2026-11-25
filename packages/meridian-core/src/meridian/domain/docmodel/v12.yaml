@@ -179,7 +179,7 @@ document_types:
     review_criteria:
       - {id: delivers, question: "Does each feature really deliver the PRD goals it claims? (Code already checks that every goal is claimed.) Does a requirement narrow what the PRD asks, with a delay, a gate, a cap or a skip that the PRD does not state? Is there a mechanism that no PRD goal or NFR needs?"}
       - {id: paths, question: "Walk each user path step by step: start, success, failure, cancel or interruption, input limits, a repeat or a second run at the same time. Is each step a real user reaches covered? When the PRD names more than one role, does each requirement that changes data or settings name the role that may do it? When work goes on after the user leaves, does a requirement say where the user finds its state and its result?"}
-      - {id: testable, question: "Can each AC be checked on one input, or a small fixed set, in a few minutes? Is a PRD metric named by its id and not copied? Is each term that decides a block, a rating or a target defined, with one example on each side of the line?"}
+      - {id: testable, question: "Can each AC be checked on one input, or a small fixed set, in a few minutes? Is a PRD metric named by its id and not copied? Is each term that decides whether an action is refused or stopped, a rating or a target defined, with one example on each side of the line?"}
       - {id: lane, question: "Is there design (algorithms, components), restated PRD text, or a duplicate?"}
     sections:
       - id: features

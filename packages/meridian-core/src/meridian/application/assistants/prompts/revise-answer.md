@@ -8,8 +8,9 @@ Use the owner's words where you can.
 Change what exists before you add. When the answer adds a case to an outcome that an item
 already checks, extend that item: for example, add the new input to the `given` of the
 acceptance criterion that has the same `when` and `then`. Add a new item only for a new
-outcome. When the answer replaces what an item says, replace that item; do not add a second
-one beside it.
+outcome. When the answer replaces what an item says, change only the text that the answer
+changes; keep the item's id and every field that the answer does not touch, and do not add a
+second item beside it.
 Before you suggest, check the change against the parent document (its non-goals,
 constraints and NFRs) and against the rest of this document. Write the owner's answer so
 that it does not conflict with them. When it cannot be written without a conflict, make
