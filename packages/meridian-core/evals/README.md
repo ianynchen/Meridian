@@ -160,3 +160,24 @@ gap field; listing every PDF page with vector graphics). Of the baseline's four 
 left to the low-level TDD (ruling 5); the session retention was missed. The new criteria fired: split ownership
 (component-cut), an unbounded parallel-session failure (failure). No decide-round question was outside the lane;
 no circularity. The acceptance "not rated worse" is not met on meets and failure.
+
+Drive 2 (same day, after the retention check: the round and the `meets` criterion ask what each
+reused component stores, logs or sends, and for how long). Same fixture FRD, a fresh copy.
+
+| TDD drive | baseline | drive 1 | drive 2 |
+|---|---|---|---|
+| Decide round runs (questions) | — | 3 (9) | 5 (11), one round empty |
+| Reviews to Ratify | 8 | 3 | 3 |
+| Owner answers | 45 | 21 | 25 |
+| Agent runs | 59 | 26 | 29 |
+| Agent minutes | 43 | 31 | 43 |
+
+The options step found the retention fact before any design: the Claude backend writes a transcript
+of each session to disk (kept 30 days by default), and `CLAUDE_CODE_SKIP_PROMPT_HISTORY` stops it. It
+drove three decide questions (how the import session gets the variable, which backends may serve the
+import, how the in-memory copy is removed). One judge scored the three ratified TDDs (meets, simplest,
+component-cut, failure, fits): baseline 3/3/4/5/4, drive 1 2/3/2/4/4, drive 2 4/3/4/5/4, and ranked
+drive 2 first; it is the only TDD that covers every no-copy path. The same judge scored the baseline
+differently from the drive-1 judge (meets 4→3, component-cut 3→4): one judge run is noisy. Issue: the
+first decide round of drive 2 returned no suggestion and no item after four web searches; a second press
+worked (an empty round is accepted, ruling 3).
