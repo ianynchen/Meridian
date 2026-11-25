@@ -129,6 +129,32 @@ for each quality area:
   the design-details step or the owner fills it.
 - The low-level TDD is not changed now.
 
+### 2a. Update for decide-first (2026-11-25; owner ruling B)
+
+The section above was written before `tdd-decide-first.md`. These rules change it; the rest
+of §2 stands. Declaration **v14**.
+
+- **The decide rounds ask the areas (ruling B).** At level 4 of the question order, a round
+  walks the 12 areas. An area with a real choice (two reasonable owners could pick
+  differently, and the size test says it matters) is a normal question, with options, pros,
+  cons and a recommendation. Example: "How long are uploaded files kept after the import?"
+  An area with one clear answer is one of the agent's calls. An area that the design does
+  not touch is not asked.
+- **Design details writes the entries from the decisions.** Each entry cites the decided
+  Design Decision or component that carries it, or says "Not affected: <reason>". When
+  design details finds an area choice that no decision answers, it raises a question item
+  on Design Decisions (not an Open Question entry), and writes no entry for that area yet.
+- **The tag's values come from the areas.** The `area` field declares
+  `values_from: quality_areas` in place of a hand-written list, so the two lists cannot
+  drift. This replaces the load-time check of §2 above.
+- **The `cross-cutting` criterion** (`areas: true`): "Is each area's entry sound for this
+  design: does the named decision or component really carry it, and is each 'Not affected'
+  reason true?" A finding on an area that another criterion already raised (for example
+  `meets` on what a reused component keeps) is not raised again.
+- **Drafting text.** The criteria part in drafting mode tells a TDD step: the rounds ask an
+  area with a real choice as a normal question; design details writes one entry for each
+  area. The PRD text ("one advisory question item") stays for the PRD.
+
 ## 3. The quality areas
 
 Declared once, at the top of the declaration (`quality_areas`: `{id, title, question, types}`,
