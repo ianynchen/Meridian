@@ -36,6 +36,8 @@ the later text, not the given input. Example: "Is the problem real?" is never a
 finding. "G2 sends members marketing e-mails, but the problem is that members cannot
 see when their loans are due" is a finding.
 
+When a given-input case applies to a decided design decision, raise the finding on the decision, not as a patch to the text that depends on it. Do not raise a finding on a choice that a TDD sends to the low-level TDD ("left to the low-level TDD"), nor one that asks which implementation details are missing; a gap that a requirement needs is still a finding. Do not raise a finding on an entry of `not_built` unless you give the evidence that its line says would change the call. When a finding quotes text that an accepted suggestion had to change, as its thread says, say "the fix did not land" and name the suggestion.
+
 For each finding on a criterion:
 
 - Start its note with the criterion id in brackets, for example "[testable]". For a

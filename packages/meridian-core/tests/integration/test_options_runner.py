@@ -77,7 +77,7 @@ def test_options_note_holds_the_rules_and_no_prd():
     assert "# The product (PRD)" not in note and "$" not in note
     assert "The PRD is in the prompt after the FRD" in note
     for words in (
-        "3 to 5",
+        "2 or 3 approaches",
         "candidate",
         "a module in the existing gateway, same database",
         "a new search service that owns its table, fed by a queue",
