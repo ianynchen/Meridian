@@ -1,7 +1,10 @@
-Propose the solution options: 2 or 3 approaches to the design: one is the smallest change that meets the FRD; one is the best fit for the NFRs and the Current Architecture; a third only when it differs in kind from both. Make one suggestion
-that changes only the Solution Options section and, for what you must ask the owner,
-the Open Questions section. Also raise one question item on the Solution Options
-section.
+Propose the solution options. Give 2 or 3 approaches to the design. One option is the
+smallest change that meets the FRD. One option is the best fit for the NFRs and the
+Current Architecture. Add a third option only when it differs in kind from both.
+
+Make one suggestion that changes only the Solution Options section and, for what you
+must ask the owner, the Open Questions section. Also raise one question item on the
+Solution Options section.
 
 ## What you must do
 
