@@ -66,6 +66,7 @@ from meridian.application.assistants.prompts import (
     review_prompt,
     review_repair_prompt,
     review_retry_prompt,
+    review_web_note,
     revise_prompt,
     revise_repair_prompt,
     revise_retry_prompt,
@@ -697,13 +698,11 @@ class DraftRunner:
             r.completed_at is not None for r in await self._service.review_requests(document_id)
         ):
             raise ValueError("no review request is open; request a review first")
-        view = await self._service.document_view(document_id)
-        latest = view.latest_revision
+        latest = (await self._service.document_view(document_id)).latest_revision
         assert latest is not None  # a review request names a revision
         sources = await self._sources_for(document_id)
-        web = self._open_web("review") if view.document.doc_type == "tdd" else None
         run = await self._service.start_run(document_id, "review", latest.id)
-        self._schedule(self.run_review(run, sources, web))
+        self._schedule(self.run_review(run, sources))
         return run
 
     def _open_web(self, verb: str) -> WebScope | None:
@@ -953,8 +952,6 @@ class DraftRunner:
             if run.verb == "design":
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
-                if web is not None:
-                    usage["web_calls"] = await session.web_calls()
                 return await self._service.submit_round(
                     run.document_id,
                     suggestions,
@@ -1034,16 +1031,16 @@ class DraftRunner:
 
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 
-    async def run_review(
-        self, run: RunRow, sources: _Sources | None = None, web: WebScope | None = None
-    ) -> RunRow:
+    async def run_review(self, run: RunRow, sources: _Sources | None = None) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
         document's type. Attempt 1 sends the latest revision with its block markers, its
         parent's, every item with its state, reason, replies and reopen, and the open
         review requests (journey §3, full context); an illegal target or a quote not in
         the text goes back as a finding, as failed checks do. With `sources`, as
-        `run_revise`: the read tools, the time cap and the tool-limit finding. With `web`
-        (a TDD), the session searches the web and the run records its calls."""
+        `run_revise`: the read tools, the time cap and the tool-limit finding. A TDD review
+        gets the web search of `_open_web`."""
+        doc = (await self._service.document_view(run.document_id)).document
+        web = self._open_web("review") if doc.doc_type == "tdd" else None
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -1072,6 +1069,8 @@ class DraftRunner:
                 prompt += "\n\n" + sources.part(review=True)
             if is_deciding(self._declaration.document_type(view.document.doc_type)):
                 prompt += "\n\n" + await self._decisions_part()
+            if web is not None:
+                prompt += "\n\n" + review_web_note()
             return prompt, self._verb("review", view.document.doc_type)
 
         async def submit(
@@ -1086,8 +1085,6 @@ class DraftRunner:
                 doc = (await self._service.document_view(run.document_id)).document
                 doc_type = self._declaration.document_type(doc.doc_type)
                 output = {**output, "new_items": [*new, _tool_limit_item(doc_type)]}
-            if web is not None:
-                usage["web_calls"] = await session.web_calls()
             await self._service.apply_review(
                 run.document_id,
                 output,
@@ -1270,7 +1267,8 @@ class DraftRunner:
         """The repair loop of every verb (journey §2): up to `MAX_ATTEMPTS` turns in one
         session, the reason or the findings of a failed turn sent back; see
         `run_prd_draft`. With read tools in `sources` the session gets them and the turns
-        stop at `DESCRIBE_TIME_CAP` seconds, which fails the run."""
+        stop at `DESCRIBE_TIME_CAP` seconds, which fails the run. With `web` the usage holds
+        the session's `web_calls`, on a failed run too."""
         tools = () if sources is None else sources.tools()
         time_cap = DESCRIBE_TIME_CAP if tools or web else None
         usage: dict[str, object] = {}
@@ -1292,6 +1290,8 @@ class DraftRunner:
                     for attempt in range(1, MAX_ATTEMPTS + 1):
                         turn = await session.turn(prompt)
                         _add_usage(usage, turn.usage)
+                        if web is not None:  # every query and URL is recorded with the run
+                            usage["web_calls"] = await session.web_calls()
                         if not turn.ok or turn.structured_output is None:
                             reason = turn.reason or "no structured output"
                             prompt = verb.retry(reason)
@@ -1313,6 +1313,8 @@ class DraftRunner:
                 if not cap.expired():
                     raise
                 reason = f"The {run.verb} stopped at its time cap of {time_cap:g} seconds"
+                if web is not None:  # the calls of the turn that the cap stopped
+                    usage["web_calls"] = await session.web_calls()
             finally:
                 await session.close()
         except Exception as exc:  # noqa: BLE001 - any error fails the run; _fail logs it

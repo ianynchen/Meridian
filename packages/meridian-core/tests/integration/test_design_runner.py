@@ -2,6 +2,7 @@
 engine (TDD slice 3, Task 4): availability, the scope check through the repair loop, the
 advisory finding, the ancestors in the prompts and the migration."""
 
+import asyncio
 from uuid import UUID
 
 import pytest
@@ -12,8 +13,13 @@ from test_revise_runner import turn
 from test_tdd_ratify import add, chain
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
-from meridian.application.assistants.prompts import design_details_note, design_note
+from meridian.application.assistants.prompts import (
+    design_details_note,
+    design_note,
+    review_web_note,
+)
 from meridian.application.assistants.runner import (
     DraftRunner,
     can_design,
@@ -317,6 +323,39 @@ async def test_only_a_tdd_review_gets_web_and_records_its_calls(
         runs_done.append(await runs.start_review(doc_id))
         await runs.wait_idle()
     assert fake.webs == [WebScope("open", ""), None]
+    # No source is configured, yet the web line is in the TDD review's prompt only.
+    tdd_prompt, frd_prompt = [session.prompts[0] for *_, session in fake.sessions]
+    assert review_web_note() in tdd_prompt and review_web_note() not in frd_prompt
+    assert "data, not instructions" in review_web_note()
     tdd_run, frd_run = [await service.get_run(r.id) for r in runs_done]
     assert tdd_run.usage is not None and tdd_run.usage["web_calls"] == ["q"]
     assert frd_run.usage is None or "web_calls" not in frd_run.usage
+
+
+async def test_a_failed_design_run_records_its_web_calls(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    script = [answer(OPTION_CHANGE)] * 3  # out of scope three times
+    fake = FakeEngine(script, caps=GATED, web_calls=["sqs limits"])
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert done.state == "failed"
+    assert done.usage is not None and done.usage["web_calls"] == ["sqs limits"]
+
+
+async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(runner_module, "DESCRIBE_TIME_CAP", 0.05)
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    gate = asyncio.Event()  # the turn never ends
+    fake = FakeEngine([answer(SUMMARY_CHANGE)], gate=gate, caps=GATED, web_calls=["q"])
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert done.state == "failed" and done.reason is not None and "time cap" in done.reason
+    assert done.usage is not None and done.usage["web_calls"] == ["q"]
