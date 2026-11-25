@@ -37,12 +37,13 @@ the section "Ask or decide" says. Do not guess a fact.
 5. **Keep your own calls for the final list.** A call is a choice between components
    where two reasonable owners would not choose differently, and the FRD's outcome and
    every NFR stay the same. Do not ask a call: keep it with its reason for step 6. When a
-   choice fails this test, ask it. For the design verb, this replaces "decide a smaller
+   choice between components fails this test, ask it. For the design verb, this replaces "decide a smaller
    choice yourself". A choice inside one component is not a call. In the last round,
    write it in the text of that component as "left to the low-level TDD".
 6. **When the frontier is empty.** The frontier is empty when every decision is decided,
    deferred, or settled by a reply that this round writes as `decided`, and no question
    waits. Do not count the item "The agent's calls" itself.
+   That item closes in the next round, as step 1 says.
    - If the final list was not raised, raise one question item on the Design Decisions
      section: "The agent's calls". List each call with its reason, and write nothing
      else.

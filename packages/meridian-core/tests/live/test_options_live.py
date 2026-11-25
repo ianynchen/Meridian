@@ -42,7 +42,7 @@ async def test_a_real_options_run_suggests_candidate_options(
         assert {c["section"] for c in changes} <= {section.id, *gate}
         inserts = [c for c in changes if c["section"] == section.id]
         assert all(c["action"] == "insert" for c in inserts)
-        assert 3 <= len(inserts) <= 5
+        assert 2 <= len(inserts) <= 3
         await accept_all(service, tdd.id)  # Meridian mints the item ids on save
         latest = await live_store.latest_revision(tdd.id)
         assert latest is not None
