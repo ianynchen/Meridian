@@ -84,7 +84,7 @@ OPTION_CHANGE = change(
 
 def test_the_notes_are_fixed_text():
     for note, words in (
-        (design_note(), ("`pending`", "alternatives", "realizes", "polling")),
+        (design_note(), ("`pending`", "alternatives", "realizes", "frontier")),
         (design_details_note(), ("Architecture Delta", "driven_by", "review-only", "conflict")),
     ):
         assert "$" not in note
