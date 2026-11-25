@@ -206,7 +206,7 @@ def test_details_note_has_the_direct_outcome_test() -> None:
         "checks a direct outcome of its requirement",
         "would the requirement still be met?",
         "always goes to the design, even when a user needs it",
-        'the ward manager sees the request"; leave it to the design.',
+        "the new due date shows on the member's loans\"; leave it to the design.",
     ):
         assert text in _details()
 

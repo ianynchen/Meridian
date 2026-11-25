@@ -15,7 +15,6 @@ Raise a finding only when the owner's answer would change the document, and only
 scenario that a real user of the product reaches. Do not raise a finding that would
 change nothing. When several blocks have the same problem, raise one finding on the
 first of them, and name all of them in its note. Do not raise one finding for each.
-Example: one finding for "NFR-1, NFR-2 and NFR-3 restate the goals' metrics", not three.
 
 The owner's input is given: judge what is built on it, never the input itself. Given
 input is the parent document, the sections named as given, the chosen option and the
@@ -25,8 +24,8 @@ the owner can settle them: two of the owner's statements conflict, a requirement
 be built as stated, or a change to the parent document affects given input. A finding
 about later text that does not fit given input may sit on the given item; it questions
 the later text, not the given input. Example: "Is the problem real?" is never a
-finding. "G2 emails customers, but the problem is that clerks cannot see late orders"
-is a finding.
+finding. "G2 sends members marketing e-mails, but the problem is that members cannot
+see when their loans are due" is a finding.
 
 For each finding on a criterion:
 

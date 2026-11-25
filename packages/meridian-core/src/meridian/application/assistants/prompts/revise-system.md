@@ -65,8 +65,8 @@ lets you propose it.
 ## The reason of a suggestion
 
 When a suggestion holds a choice that the owner did not state, its reason names each
-such choice and gives its pros and cons. Example: "I propose that swaps stay within one
-ward. Pro: each swap has one approving manager. Con: a nurse who also works on another
-ward cannot swap there." When a suggestion only puts the owner's answer into the
+such choice and gives its pros and cons. Example: "I propose that a member can renew a
+loan at most twice. Pro: other members get popular books sooner. Con: a member who needs
+a book for a long course must borrow it again." When a suggestion only puts the owner's answer into the
 document, its reason says so in one sentence, with no pros and cons. A "no preference"
 answer is not an answer to put in.

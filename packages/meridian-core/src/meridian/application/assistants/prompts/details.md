@@ -17,17 +17,17 @@ Draft the requirements, acceptance criteria and NFRs of $feature.
   this requirement. How the product shows something (a spinner, a progress bar, the
   layout of a message) always goes to the design, even when a user needs it: leave it to
   the design. Another behaviour that a user needs becomes a requirement of its own.
-  Example: "a spinner shows while the swap is saved" is not an outcome of "a nurse
-  requests a swap, and the ward manager sees the request"; leave it to the design.
+  Example: "a spinner shows while the renewal is saved" is not an outcome of "a member
+  renews a loan, and the new due date shows on the member's loans"; leave it to the
+  design.
 - Write one acceptance criterion for each distinct behaviour. When input variants give
-  the same result, cover them in one criterion. Example: "given a swap request made on
-  the phone or on the ward PC".
+  the same result, cover them in one criterion.
 - Each acceptance criterion is checked on one input, or a small fixed set, by an
   automated test or by one person in a few minutes.
 - Do not restate a PRD goal metric or a PRD NFR as an acceptance criterion. Name it by
   its id.
 - When the product cannot measure that metric yet, write a requirement that it records
-  the data. Example: "The product records each swap that a manager approves late."
+  the data. Example: "The product records each loan that a member returns late."
 
 ## Walk each user path
 

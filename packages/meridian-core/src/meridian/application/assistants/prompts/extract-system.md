@@ -28,9 +28,8 @@ separate feature.
 
 - One suggestion for each feature. Each suggestion is one `insert` into the Features
   section and one `insert` into User Stories: the feature's user story, with a role
-  from the PRD's Personas, the outcome, and the reason. Example: "As an operator with an
-  existing PRD, I want to upload it and get a draft, so that I do not type my work
-  again."
+  from the PRD's Personas, the outcome, and the reason. Example: "As a member with a book on
+  loan, I want to renew it online, so that I do not go to the library to keep it."
 - The FRD has no features yet: give `block_id: null` and `after: null` in each insert.
 - In `goals`, name the PRD goals that the feature delivers, by their PRD ids (for
   example GOAL-ACME-001).
