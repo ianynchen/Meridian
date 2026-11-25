@@ -87,3 +87,32 @@ The "after" runs used the first 3a.1 text. The final text adds that a display de
 to the design, and the judge no longer counts a repeat as a twin. One run of the final text
 (the other two stopped at the subscription's session limit): 29 ACs, 1 metric, 0 slow,
 0 non-outcome, 0 twins, 2 to merge; cancel asked, concurrent covered, size limit absent.
+
+## Trial drives on the PRD-import brief (2026-11-24, slice 3b)
+
+By hand, on separate trial instances and databases (never the owner's server), with the controller as the
+owner and the same owner intent for every drive (the decisions of the ratified PRD-import PRD and FRD).
+Every FRD drive starts from the identical ratified PRD. One drive each, so small differences are noise.
+
+| PRD drive | `main` | new prompts (v2) | + fixes (v3) | + neutral examples (v4) |
+|---|---|---|---|---|
+| First-draft items | 14 | 21 | 16 | 15 |
+| Review rounds to Ratify | 3 | 2 | 2 | 3 |
+| Owner decisions | 19 | 27 | 25 | 24 |
+| Agent runs | 17 | 25 | 21 | 21 |
+| Open at Ratify | 5 advisory | 1 | 0 | 1 advisory |
+
+| FRD drive | `main` | v2 | v3 | v4 |
+|---|---|---|---|---|
+| Review rounds to Ratify | 3 | 4 | 3 | 3 |
+| Owner decisions | 20 | 21 | 14 | 23 |
+| ACs | 27 | 27 | 22 | 30 |
+| ACs that copy a PRD metric | 4 | 2 | 0 | 1 |
+| ACs slow to check | 4 | 0 | 0 | 0 |
+| Twin ACs | 2 | 0 | 0 | 0 |
+
+v3's FRD had 2 features (the others 3). The `main` review asked to copy PRD metrics into threshold ACs;
+the new review found substance problems the old one did not (a retention conflict, a Markdown "page"
+unit, images that drop points, prompt injection in a source PRD). Known limits: the answer step's
+conflict check held in 1 of 2 FRD drives; `NEW-<n>` labels stay in extract and change-list item notes;
+one combined area answer can make other suggestions out of date; no hold-out brief yet.
