@@ -1,4 +1,4 @@
-"""A real options run suggests 3 to 5 candidate options for Solution Options, each with
+"""A real options run suggests 2 or 3 candidate options for Solution Options, each with
 every required field filled; it may also add Open Questions entries, and nothing else
 changes (high-level TDD §3; owner ruling 2026-11-17)."""
 

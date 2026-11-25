@@ -59,7 +59,7 @@ On the owner's machine:
 2. The agent reads the source repositories that the operator chooses and
    suggests the Current Architecture entries, each with the commit and the
    files it read. The operator accepts, edits or adds entries.
-3. The agent suggests 3 to 5 solution options. The operator sees them side
+3. The agent suggests 2 or 3 solution options. The operator sees them side
    by side, removes, adds and questions them, and chooses one. The rejected
    options stay, each with its reason.
 4. The agent drafts the component cut and the load-bearing decisions of the
@@ -304,7 +304,7 @@ any item:
 **Propose options.** The TDD page gets a button, "Propose options", enabled
 when the Solution Options section has no `chosen` option, the document has a
 revision, and no run works. A run of the new
-verb `options` suggests 3 to 5 options, each with state `candidate`. The
+verb `options` suggests 2 or 3 options, each with state `candidate`. The
 agent gets the ratified FRD, the whole ratified PRD, and the Current
 Architecture entries. The rule is declared in v8 as `choice` on the section. In `options.md`:
 - Each option is a complete approach, not one decision. Example: "A: a module
@@ -668,7 +668,7 @@ PR #36 (DEC-0022 and the research) merges first: this design cites both.
    outside the source. DEC-0023 is recorded.
 2. **Slice 2:** a comment on any block of any document starts a thread that
    Review replies in and "Answer and suggest" works on; it never gates
-   Ratify. Propose options suggests 3 to 5 complete options; the page
+   Ratify. Propose options suggests 2 or 3 complete options; the page
    shows them side by side; reject and choose work through answer-and-suggest;
    the checks refuse two chosen options and a rejection with no reason.
 3. **Slice 3:** Draft the design gives the components and decisions of the

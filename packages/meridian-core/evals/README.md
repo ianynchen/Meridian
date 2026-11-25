@@ -180,4 +180,4 @@ component-cut, failure, fits): baseline 3/3/4/5/4, drive 1 2/3/2/4/4, drive 2 4/
 drive 2 first; it is the only TDD that covers every no-copy path. The same judge scored the baseline
 differently from the drive-1 judge (meets 4→3, component-cut 3→4): one judge run is noisy. Issue: the
 first decide round of drive 2 returned no suggestion and no item after four web searches; a second press
-worked (an empty round is accepted, ruling 3).
+worked. Fixed: an empty round now fails its checks and the repair loop asks again.

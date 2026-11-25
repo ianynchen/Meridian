@@ -221,6 +221,51 @@ async def test_a_design_run_that_changes_the_options_is_repaired(
     )
 
 
+async def test_an_empty_design_round_is_repaired(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    nothing = turn({"suggestions": [], "review_items": [], "answered": [], "replies": []})
+    fake, runs = runner(service, nothing, answer(SUMMARY_CHANGE))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    ((_, _, _, session),) = fake.sessions
+    assert "A design round has no suggestion, item, close or reply" in session.prompts[1]
+
+
+async def test_a_design_round_with_only_an_item_is_not_empty(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    item = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}
+    only = turn({"suggestions": [], "review_items": [item], "answered": [], "replies": []})
+    _, runs = runner(service, only)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+
+
+async def test_a_review_run_whose_document_read_fails_is_failed(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    _, _, tdd_id = await chain(service, meridian_store)
+    await service.request_review(tdd_id, operator())
+    fake = FakeEngine([turn(review())])
+    runs = DraftRunner(service, load_declaration(), fake)
+
+    async def broken(document_id: UUID) -> object:
+        raise RuntimeError("store down")
+
+    run = await runs.start_review(tdd_id)  # its own read runs; the scheduled run's read fails
+    monkeypatch.setattr(service, "document_view", broken)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.reason) == ("failed", "RuntimeError: store down")
+    assert fake.sessions == []
+
+
 async def test_a_details_run_that_changes_the_components_is_repaired(
     service: AuthoringService, meridian_store: MeridianStore
 ):

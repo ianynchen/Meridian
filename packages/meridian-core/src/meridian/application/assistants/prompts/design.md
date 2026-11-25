@@ -55,6 +55,9 @@ the section "Ask or decide" says. Do not guess a fact.
      decided now, also write the design (below) in the same suggestion. Close the
      earlier questions as step 1 says.
 
+A round always ends with at least one of: a question, the list "The agent's calls", a
+Design Decision, a close, a reply, or the design. A round with none of these fails.
+
 Do not write a Design Decision with the state `pending`. An open decision is a question
 item, not a Design Decision.
 
