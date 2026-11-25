@@ -286,9 +286,9 @@ DEC-0022's consequence: "A new high-level item that a component must take up
    TDD; the unclaimed list.
 2. **Draft the design.** The `low-level-design` verb, its prompts and a live
    test (A part of LIVE-TESTING.md).
-3. **Review and Decisions** on the new type, the `parent_changed` request
-   limited to the affected low-level TDDs, and the B part of
-   LIVE-TESTING.md (a low-level TDD for the sample shop).
+3. **Decide first, plannable** (replaced 2026-11-25; see "Slice 3" at the end): the
+   rounds, Integration Scenarios, NFR `verification`, the low-level review criteria and
+   the gate. The `parent_changed` limit was built in slice 1.
 
 ## Known issues, recorded and not designed for
 
@@ -433,3 +433,243 @@ Recorded, not designed for:
   (decision 6).
 - **The one-suggestion check raises before the other checks.** A split answer that also
   has another error needs two repair turns.
+
+## Slice 3: decide first, plannable (design, 2026-11-25)
+
+**Status: design, for the owner's approval.** It replaces slice 3 of "Slices" above. The
+review and decisions acts of §4 stay; this slice gives them low-level criteria.
+
+### Why
+
+A low-level TDD is the last document before the code. **A planner (a person or a coding
+agent) must be able to write the implementation plan from it alone, with no question about
+a choice, a data shape, an error rule, a contract or a check.** Today one
+`low-level-design` run writes the whole design at once and leaves each unclear choice as a
+`pending` Design Decision with alternatives and no recommendation. The rest of the design
+is then written around an open choice, and a later answer run must change it again. The
+high-level TDD had the same problem; decide-first fixed it (drive 1: 59 agent runs became
+26, 45 owner answers became 21; `tdd-decide-first.md`). The `low-level-tdd` type also has
+no review criteria in v14, so a review does not check a low-level design.
+
+### Goals
+
+1. The agent asks the local choices first, and writes the design from the answers.
+2. When the rounds end, no choice is open: each one is decided by the owner or is an
+   agent's call that the owner kept.
+3. The design gives each integration test scenario (input and expected output), and the
+   measured check of each NFR.
+4. The review checks that a plan can be written with no question.
+
+### Non-goals and anti-goals
+
+- **No unit tests in the document.** The coding agent writes unit tests and a reasonable
+  number of integration tests; the document gives the integration scenarios it must cover.
+- **No file list and no function bodies.** The planner reads the repository and finds the
+  files (GSD, Compound Engineering and superpowers all put paths in the plan, not the
+  design). Internal Structure names the units and their interfaces.
+- **No end-to-end tests across components.** They come from the TDD's Key Flows, and no
+  document holds them today (a known issue below).
+- **No work-order type.** The plan is written from the low-level TDD by the planner.
+- **Anti-goal:** a round that asks again a decision of the TDD. The TDD's Design Decisions,
+  contracts and chosen option are given; a disagreement is a finding on the TDD.
+
+### Research behind the test shape (owner's request, 2026-11-25)
+
+| Framework | Tests in the plan |
+|---|---|
+| superpowers `writing-plans` | each test as code, before the code |
+| GSD `gsd-planner` | a `<behavior>` list of cases; the executor writes the tests |
+| gstack `plan-eng-review` | a review that lists the tests each code path needs ("do not build the proposed tests") |
+| Compound Engineering `ce-plan` | test scenarios with inputs and expected outcomes, "without becoming test code" |
+| Matt Pocock `to-tickets`, `tdd` | acceptance criteria only; tests one at a time |
+
+Owner ruling: follow GSD and gstack: scenarios with input and expected output, for
+integration tests only.
+
+### Approaches (owner picked A)
+
+- **A. The `low-level-design` run becomes rounds** (same button "Draft the design", same
+  verb, no migration). Each press is one round; the last round writes the design. This is
+  the high-level `design` verb's pattern, with its empty-round guard and its agent's-calls
+  list.
+- B. A new verb `low-level-decide` for the rounds, then today's run writes the design.
+  Rejected: a new verb, migration and button, and a second copy of the round logic.
+
+### 1. The rounds (verb `low-level-design`)
+
+Each run is one round and one suggestion, as `tdd-decide-first.md` §2 for the `design`
+verb:
+
+1. **Closes** each question whose decision is in the latest revision, as `answered`.
+2. **Reads the replies** and writes each answered choice as a `decided` Design Decision
+   (choice, alternatives with the reason for each rejection, rationale quoting the reply).
+3. **Looks up the facts** the next questions need, in the sources (the code of an
+   `op: change` component), the TDD and the web. **Owner ruling (2026-11-25):** the open
+   web search of the high-level `design` rounds and `tdd` review (`tdd-decide-first.md`
+   ruling 3) also applies to `low-level-design` and to the `low-level-tdd` review, under
+   the same `[agents] web_lookups` switch.
+4. **Asks the frontier** of local choices, each as one question item on Design Decisions,
+   rated `blocking`, in the form of `tdd-decide-first.md` §2.1: 2 or 3 options with pros
+   and cons, stakes and the cost to reverse, a recommendation with its reason and what it
+   gives up.
+5. **Keeps its own calls** for the agent's-calls list (§2.3 there). At the low level the
+   test is stricter: **every** open local choice is either a question or a call. A call is
+   a choice with one clear answer that changes no FR, AC or NFR outcome. Example: "the log
+   field is named `import_id`" is a call; "retry a failed part in the same session or in a
+   new one" is a question.
+
+**What a round walks** (the low-level area walk):
+- the TDD items this component takes up: its COMP item, each contract whose `parties` name
+  it, each delta entry about it, each TDD Design Decision that binds it;
+- each quality area whose TDD Cross-cutting Concerns entry names this component in
+  `components` (v14). The area question, applied to this component. Example: the
+  `performance` entry names COMP-PRI-04, so a round asks "where is the limit of a part"
+  if it is not decided;
+- **each extension seam** that the TDD's `extensibility` entry gives to this component
+  (owner ruling A): Internal Structure must name the seam (the interface and where it
+  sits). Example: "the extractor is a port; a new format is one adapter with
+  `extract(bytes) -> list[Block]`".
+- each NFR that the TDD's NFR Conformance gives to this component: the open NFR choices
+  (a cap, a timeout, a pool size, where a check runs).
+
+**When the rounds end:** a round that finds the frontier empty raises the agent's-calls
+list. The round after the owner keeps it writes the whole design: every section except the
+Parent TDD link, in one suggestion, from the decided decisions only. It adds no decision.
+The rounds write no `pending` Design Decision.
+
+**Checks:** the empty-round guard (`_EMPTY_ROUND`, today on the `design` path) applies to
+`low-level-design`. The one-suggestion check `low-level-design-one` stays (each round has
+at most one suggestion); a round with only items and no suggestion is valid.
+
+**Gate of the button** (my call, from the builder check): "Draft the design" is offered
+while the document is per-item and its Design Summary has no item, as `_design_refusal`
+does for `design`. After the design is written, changes go through the review and Answer
+and suggest, as at the high level. There is no new "a suggestion waits" refusal (neither
+`design` nor this verb has one today).
+
+**A round that asks writes only Design Decisions** (my call, a program check): a
+`low-level-design` suggestion that raises a question item, or the agent's-calls list,
+may change only Design Decisions (and the gate section, Open Questions). Only a round that
+asks nothing writes the other sections. This stops an early round from writing the design
+around an open choice.
+
+### 2. Integration Scenarios (new section, declaration v15)
+
+A list section after Error Handling. Fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text, required | one line |
+| `kind` | tag: `positive`, `negative`, `boundary`; required | |
+| `given` | text, required | the state before |
+| `input` | text, required | the call or event |
+| `expected` | text, required | the exact result and the state after |
+| `covers` | ref, many, required | to `frd.functional-requirements`, `frd.acceptance-criteria`, `contract-details`, `error-handling`, `nfr-conformance` |
+
+Example (ImportRunner):
+```
+name:     A cancel races the success write
+kind:     boundary
+given:    an import_run row in state running; the last part has ended
+input:    POST /imports/{id}/cancel, while the success write runs
+expected: the write refuses (row not running); no PRD exists; the answer is 204
+covers:   AC-PRI-021.2, CD-PRI-03, EH-PRI-02
+```
+
+**Owner rulings on what needs a scenario:**
+- **Each FR the component realizes** (the Design Summary's `realizes`) has at least one
+  `positive` and one `negative` scenario, and a `boundary` scenario where the FR, its ACs
+  or the design have a limit (a size, a count, a time, a state edge). Example of a
+  boundary: "a part of exactly the configured size is not split; one character more makes
+  two parts".
+- **Each AC of those FRs** is covered by a scenario. An AC always belongs to an FR (the FRD
+  `acceptance-criteria.requirement` ref goes only to Functional Requirements), so no NFR
+  comes in this way.
+- **Each contract detail and each error item** is covered.
+- **Each pass/fail NFR** (most security, privacy and data-integrity rules) is covered,
+  mostly by `negative` scenarios. Example: "the upload holds an instruction to the agent ->
+  the session has no tools; no action runs; the text stays plain text".
+- **A measured NFR** (performance, scalability, cost) has no scenario; its check is the
+  `verification` of its NFR Conformance entry (§3).
+
+**The save check** (mechanical, a completeness finding so a draft can save): each FR in
+`realizes`, each AC of those FRs, each contract detail, each error item is named by the
+`covers` of at least one scenario. This is a coverage **relative to `realizes`**, not
+`covers: true` on the FRD section (§1 above: that would ask every low-level TDD to name
+every FR). How the declaration says it is left to the builder.
+
+**The review** (`plannable`, §4) checks the kinds (positive and negative for each FR,
+boundary where a limit exists), which NFRs are pass/fail, and that each `expected` is
+exact. The agent decides whether an NFR is pass/fail or measured; there is no field for it.
+
+### 3. NFR Conformance gets `verification`
+
+The low-level NFR Conformance item gets one required field, `verification` (text): the
+method (scenario, load test, eval, benchmark), the load or data size, and the threshold.
+`how` gives the component-level mechanism with exact values, not the target again.
+
+Example (scalability, under the `performance` area): `how`: "parts run one after another;
+one import at a time for each operator, a second one gets 409; a part holds at most
+100,000 characters". `verification`: "load test: 20 imports of a 30-page PDF, one at a
+time; p95 <= 2 min; peak memory <= 500 MB".
+
+### 4. Review criteria for `low-level-tdd` (v15)
+
+| id | Question |
+|---|---|
+| `plannable` | Could a planner write the implementation plan from this document, with no question about a choice, a data shape, an error rule, a contract or a check? Does each unit in Internal Structure give its job and its interface? Does each realized FR have a positive and a negative scenario, and a boundary scenario where a limit exists? Does each pass/fail NFR have a scenario? Is each `expected` exact (the result and the state after)? |
+| `fits` | Does the design keep the TDD's contracts, Design Decisions and chosen option, and take up each delta entry, contract and extension seam that the TDD gives to this component? |
+| `failure` | Does each failure of this component (a dependency down, a refused write, a timeout, bad input) have its handling and a visible result? A failure with no handling is blocking. |
+| `meets` | Does the design realize each FR in `realizes`? Does each NFR entry give a mechanism and a `verification` that can show the target? |
+
+`simplest` and `component-cut` are not used: the TDD review checks the size and the cut.
+The high-level TDD's `quality-areas` criterion is not used either: the area walk enters
+through the TDD's Cross-cutting entries (§1).
+
+### 5. The gate (owner ruling, 2026-11-25)
+
+- **A blocking item on a low-level TDD cannot be deferred.** It is answered, or rejected
+  with a reason. Defer is refused for it (the service and the API; the page hides the
+  action). A low-level TDD with an open blocking item is not ready to plan from.
+- **An advisory item can still be deferred** ("unless the question is unblocking"). It is
+  a known gap the planner sees, and it does not stop the plan.
+- The round questions are `blocking` (§1), as at the high level. The forced ratings of
+  v10–v14 stay (an `ARCH-DETERMINING` open question is `blocking`); a `DEFERRABLE` one
+  keeps its own rating.
+
+### 6. Prompts
+
+- `low-level-design.md` becomes the round note (the `design.md` pattern), with the
+  low-level walk, the "every choice is a question or a call" rule, and the last round that
+  writes the design. The example stays in another domain (the prompt-domain guard).
+- The draft instructions for the new section and field come from the declaration
+  (`format_instructions`), as today.
+- The review gets the criteria of §4 from the declaration, as for the other types.
+
+### 7. Evals (by hand, not CI; cap 10 model runs)
+
+A trial drive on the trial instance (its own config, database and scratch folder; the
+transcripts are deleted): rebuild drive 2's TDD from
+`~/meridian-backups/trial-docs-2026-11-25.json` under v15, run design-details, review, settle
+the TDD items by reject-with-reason (no runs), ratify, start the low-level TDD of one
+component (ImportRunner), then the rounds, the design and one review. Record in
+`evals/README.md`: rounds, questions, calls, scenarios (by kind), uncovered items, review
+findings by criterion, owner answers, agent runs, and a planner check: a fresh agent reads
+only the ratified low-level TDD and lists the questions it would need to ask before it
+could write a plan (the target is 0).
+
+### Known issues, recorded and not designed for
+
+- **End-to-end tests across components** have no home. Example: the import flow from the
+  upload to the PRD crosses five components; each low-level TDD tests only its part.
+- **A document drafted under an earlier declaration** has no header for a section that a
+  later declaration adds (found in slice 3c). A low-level TDD started before v15 cannot get
+  Integration Scenarios. Today none exists outside test data.
+- **The pass/fail versus measured split of an NFR is the agent's call**, checked only by
+  the review.
+
+### Left to the builder
+
+- How the declaration says coverage relative to `realizes` (and to the ACs of those FRs).
+- The id prefix of a scenario item (for example `IS-{prefix}-NN`).
+- The prompt text.
