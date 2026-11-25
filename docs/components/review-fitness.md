@@ -203,3 +203,41 @@ area. The TDD section always lists all 12.
 5. The noise fixes: areas carry `types`; PRD reads six areas; no FRD quality-areas criterion;
    extensibility only for named NOT-YET features; no "single point of failure"; `failure` and
    `fits` do not repeat the areas; `cross-cutting` moves to slice 3c.
+
+## 8. Slice 3d: sharper PRD and FRD reviews (2026-11-25)
+
+From compound engineering's document-review personas (`skills/ce-doc-review`: security-lens,
+product-lens, scope-guardian, coherence, adversarial, feasibility; read 2026-11-25). The
+criteria change in v12, the same version as `tdd-decide-first.md` §4a. Owner rulings A to D
+of 2026-11-25.
+
+**A. Noise rules, for every type** (in `review-system.md`):
+- The review walks every quality area that applies, and reports only a real gap: "Enumerating
+  the inventory is analysis; it is not a finding list."
+- A concern with no realistic path in the real use of the product, and no evidence, is not a
+  finding, not even an advisory one.
+- A plain word that is vague but not unclear in its context is not `ambiguous` ("'fast' is
+  vague but not incoherent").
+- A fact about the code that is out of date is a `fits` finding (TDD), not a finding
+  against a given decision.
+
+**B. Size in both directions** (FRD `delivers`, TDD `simplest` and `meets`): a mechanism that
+no requirement needs is a finding, and so is a requested behavior that the document narrows
+(a delay, a gate, a cap or a skip that the parent does not state). Example: the PRD says
+"whatever the length", and a requirement adds "up to 50 pages". The size test is the one in
+`tdd-decide-first.md` §4a.
+
+**C. Who does it** (FRD, new line in `paths`): when the PRD names more than one role, each
+requirement that changes data or settings names the role that may do it. Example: "the
+system allows editing settings": who? With one role, the criterion does not apply.
+
+**D. Inversion** (PRD `goals-fit`, rated `advisory`): for each goal, the one most likely way
+that the product ships as written and still does not reach the goal. Example: "GOAL-2 counts
+imports; a user can import and never read the result."
+
+**Eval.** After the prompts change: a new drive from the upload brief (the PRD-import brief)
+to a ratified PRD, then from that PRD to a ratified FRD, with `drive_eval.py` on a trial
+instance. Compare with the earlier runs in `packages/meridian-core/evals/README.md` (main,
+branch, and v4): rounds to Ratify, owner answers, agent runs, minutes, the per-round
+relevance of findings, the planted-defect count and the clean noise. Acceptance: not more
+rounds than v4; less noise; no planted defect lost; 0 findings that question given input.
