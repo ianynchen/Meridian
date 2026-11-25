@@ -54,7 +54,9 @@ def live_model() -> str:
 async def engine(scratch_dir: Path, live_model: str) -> AsyncIterator[TradewindEngine]:
     engine = TradewindEngine(
         EngineSettings(
-            scratch_dir=scratch_dir, profiles={DEFAULT_PROFILE: AgentProfile("claude", live_model)}
+            scratch_dir=scratch_dir,
+            profiles={DEFAULT_PROFILE: AgentProfile("claude", live_model)},
+            delete_transcripts=True,
         )
     )
     try:

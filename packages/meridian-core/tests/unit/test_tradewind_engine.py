@@ -1,5 +1,7 @@
 """The isolated Tradewind engine (DEC-0018), driven without a network."""
 
+import dataclasses
+import re
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -114,6 +116,22 @@ async def test_each_session_runs_in_its_own_empty_folder(tmp_path: Path) -> None
     assert folder.is_dir() and list(folder.iterdir()) == []
     await session.close()
     assert not folder.exists()
+
+
+@pytest.mark.parametrize("delete", [True, False])
+async def test_a_test_run_deletes_the_claude_transcript_at_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delete: bool
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    engine, _ = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
+    engine._settings = dataclasses.replace(engine._settings, delete_transcripts=delete)
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    folder = str((tmp_path / "scratch" / SID).resolve())
+    transcripts = tmp_path / "claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", folder)
+    transcripts.mkdir(parents=True)
+    (transcripts / f"{SID}.jsonl").write_text("{}")
+    await session.close()
+    assert transcripts.exists() is not delete
 
 
 @pytest.mark.parametrize(

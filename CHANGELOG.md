@@ -24,6 +24,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   after an edit. Each run saves `usage["prompts"]`: for each prompt file it used, the file
   name and its `hash`. The eval scripts open one
   record for each direct run. See `docs/components/prompt-versions.md`.
+- `[agents] delete_transcripts`: a test or trial instance deletes the Claude transcript of each
+  session when the session closes. The evals and the live tests always do this, so test runs
+  leave no prompt text on disk. Off by default.
 - **TDD decide-first** (on `feat/tdd-decide-first`). Declaration v13: a TDD option has
   `reuses`, the Design Summary has `not_built`, and the `simplest`, `component-cut` and
   `failure` criteria are sharper. Options: 2 or 3, with one decision question item. The

@@ -80,6 +80,7 @@ async def prepare(
             scratch_dir=config.scratch_dir,
             profiles=config.profiles,
             verbs=config.verbs,
+            delete_transcripts=config.delete_transcripts,
         )
     )
     stack.push_async_callback(engine.aclose)

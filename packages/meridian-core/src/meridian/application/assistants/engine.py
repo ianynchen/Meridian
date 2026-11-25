@@ -91,6 +91,9 @@ class EngineSettings:
     scratch_dir: Path
     profiles: dict[str, AgentProfile]
     verbs: dict[str, str] = field(default_factory=lambda: {"default": DEFAULT_PROFILE})
+    #: Test runs only (evals, live tests, trial instances): delete each session's Claude
+    #: transcript when the session closes, so test runs leave no prompt text on disk.
+    delete_transcripts: bool = False
 
     def profile_for(self, verb: str | None) -> str:
         return self.verbs.get(verb or "default", self.verbs["default"])

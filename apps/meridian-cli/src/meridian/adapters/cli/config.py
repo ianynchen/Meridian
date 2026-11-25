@@ -43,6 +43,7 @@ class MeridianConfig:
     portal_origin: str = DEFAULT_PORTAL_ORIGIN
     sources: dict[str, Path] = field(default_factory=dict)
     web_lookups: bool = False
+    delete_transcripts: bool = False
 
 
 def _text(data: dict[str, object], key: str) -> str:
@@ -178,6 +179,11 @@ def load_config(path: Path) -> MeridianConfig:
     web_lookups = agents.get("web_lookups", False) if isinstance(agents, dict) else False
     if not isinstance(web_lookups, bool):
         raise ConfigError("[agents] web_lookups: true or false is required")
+    delete_transcripts = (
+        agents.get("delete_transcripts", False) if isinstance(agents, dict) else False
+    )
+    if not isinstance(delete_transcripts, bool):
+        raise ConfigError("[agents] delete_transcripts: true or false is required")
     portal_origin = data.get("portal_origin", DEFAULT_PORTAL_ORIGIN)
     if not isinstance(portal_origin, str) or not portal_origin:
         raise ConfigError("portal_origin: a non-empty string is required")
@@ -190,4 +196,5 @@ def load_config(path: Path) -> MeridianConfig:
         portal_origin,
         _sources(data.get("sources", [])),
         web_lookups,
+        delete_transcripts,
     )
