@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 from psycopg.types.json import Jsonb
-from test_draft_runner import FakeEngine, payload
+from test_draft_runner import FakeEngine, payload, prompts_used, tokens
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
@@ -110,9 +110,10 @@ async def test_a_good_revise_stores_the_suggestions_and_the_item(service: Author
     await revises.wait_idle()
 
     done = await service.get_run(run.id)
-    assert (done.verb, done.state, done.attempts, done.usage) == (
+    assert (done.verb, done.state, done.attempts, tokens(done.usage)) == (
         "revise", "succeeded", 1, {"input_tokens": 9}
     )  # fmt: skip
+    assert {"ste.md", "revise-system.md", "revise.md"} <= await prompts_used(service, run.id)
     latest = (await service.document_view(doc_id)).latest_revision
     assert latest is not None and done.base_revision_id == latest.id
     rows = [view.row for view in await service.suggestions(doc_id)]
@@ -163,6 +164,8 @@ async def test_an_answer_starts_a_revise_whose_note_names_the_item(service: Auth
     assert (done.document_id, done.verb, done.state) == (doc_id, "revise", "succeeded")
     prompt = fake.sessions[0][3].prompts[0]
     assert f"The owner answered item {thread.id} in its replies" in prompt
+    used = await prompts_used(service, run.id)
+    assert {"ste.md", "revise-system.md", "revise.md", "revise-answer.md"} <= used
 
 
 async def test_the_waiting_suggestions_reach_the_prompt(service: AuthoringService):

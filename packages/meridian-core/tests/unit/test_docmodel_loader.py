@@ -242,3 +242,53 @@ def test_models_are_frozen() -> None:
     section = parse_declaration(SYNTHETIC).document_type("saga").sections[0]
     with pytest.raises(pydantic.ValidationError):
         section.title = "Renamed"  # type: ignore[misc]
+
+
+_AREAS = (
+    "quality_areas:\n"
+    "  - {id: cost, title: Cost, types: [saga], question: q}\n"
+    "  - {id: speed, title: Speed, types: [saga], question: q}\n"
+    "document_types:\n"
+)
+_FROM = "type: tag, values_from: quality_areas, required: true"
+_WEIGHT = "type: tag, values: [HEAVY, LIGHT], required: true"
+
+
+def _from_areas(text: str = SYNTHETIC, *, areas: str = _AREAS) -> str:
+    return (
+        text.replace("document_types:\n", areas, 1)
+        .replace(_WEIGHT, _FROM)
+        .replace("equals: HEAVY", "equals: cost")
+    )
+
+
+def test_tag_values_come_from_the_areas_in_order() -> None:
+    field = parse_declaration(_from_areas()).document_type("saga").section("riddles").item.fields[1]  # type: ignore[union-attr]
+    assert (field.values_from, field.values) == ("quality_areas", ("cost", "speed"))
+
+
+def test_values_from_needs_areas() -> None:
+    with pytest.raises(DeclarationError, match="riddles.weight: 'values_from' needs quality_areas"):
+        parse_declaration(_from_areas(areas="document_types:\n"))
+
+
+def test_values_and_values_from_together() -> None:
+    both = _from_areas().replace(
+        "values_from: quality_areas", "values_from: quality_areas, values: [A]"
+    )
+    with pytest.raises(DeclarationError, match="not both"):
+        parse_declaration(both)
+
+
+def test_values_from_on_a_text_is_an_error() -> None:
+    text = _from_areas().replace("type: tag, values_from", "type: text, values_from")
+    with pytest.raises(DeclarationError, match="'values_from' is only for tags"):
+        parse_declaration(text)
+
+
+def test_covers_on_a_text_is_an_error() -> None:
+    mutated = SYNTHETIC.replace(
+        "{name: riddle, type: text,", "{name: riddle, type: text, covers: true,"
+    )
+    with pytest.raises(DeclarationError, match="'covers' is only for refs and tags"):
+        parse_declaration(mutated)

@@ -38,7 +38,7 @@ from draft_eval import INTENT_TEXT, PROBLEM, PROPOSAL, TITLE, frd_draft, frd_gra
 from frd_fixture import FIXTURE, frd_content
 from test_frd import accept_all  # on sys.path once frd_fixture is imported
 
-from meridian.application.assistants.prompts import answer_note
+from meridian.application.assistants.prompts import answer_note, open_prompt_record
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
@@ -165,6 +165,7 @@ async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
                 doc_type="prd", title=TITLE, prefix="SWAP", brief_problem=PROBLEM,
                 brief_proposal=PROPOSAL, actor=operator(),
             )  # fmt: skip
+            open_prompt_record()  # each direct run gets its own record
             done = await runner.run_prd_draft(await service.start_run(doc.id, "draft", None))
             assert done.state == "succeeded", done.reason
             view = await service.document_view(doc.id)
@@ -191,6 +192,7 @@ async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
                 await service.request_review(doc_id, operator())
             before = await items(service, doc_id)
             latest = await store.latest_revision(doc_id)
+            open_prompt_record()  # each direct run gets its own record
             done = await runner.run_review(await service.start_run(doc_id, "review", latest.id))
             if done.state != "succeeded":
                 print(f"review failed: {done.reason}", file=sys.stderr)
@@ -267,6 +269,7 @@ async def one_run(engine: TradewindEngine, record: dict[str, Any]) -> None:
                 latest = await store.latest_revision(doc_id)
                 run = await service.start_run(doc_id, "revise", latest.id)
                 try:
+                    open_prompt_record()  # each direct run gets its own record
                     done = await runner.run_revise(run, answer_note(str(item_id)))
                     assert done.state == "succeeded", done.reason
                     await accept_all(service, doc_id)

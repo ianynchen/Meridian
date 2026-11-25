@@ -315,7 +315,7 @@ Acceptance:
 1. Slice 3d (`review-fitness.md` §8): the PRD and FRD review changes in v12, then a drive
    from the upload brief to a ratified PRD and FRD, compared with the earlier runs.
 2. This slice (§1–§5), with the eval before and after (the baseline is the "before").
-3. Slice 3c, with the TDD from this slice's drive as its fixture.
+3. Slice 3c (done: declaration v14), with the TDD from this slice's drive as its fixture.
 
 ## Left to the builder
 

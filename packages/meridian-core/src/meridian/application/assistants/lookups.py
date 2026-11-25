@@ -7,7 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
-from meridian.application.assistants.prompts import LOOKUP_SYSTEM
+from meridian.application.assistants import prompts
 from meridian.domain.docmodel import DocFinding, ReviewItem
 
 #: The words a revise suggestion's `reason` uses before the facts it did not check
@@ -127,7 +127,7 @@ _MODE_RULE = {
 def lookup_system(mode: Literal["gated", "observed", "url"]) -> str:
     """The system prompt of a lookup in `mode`: the shared rules, the mode's first rule in
     place of the approved-query rule, and the mode's section."""
-    shared, *sections = LOOKUP_SYSTEM.split("\n## ")
+    shared, *sections = prompts.lookup_system().split("\n## ")
     own = next(s for s in sections if s.startswith(mode + "\n"))
     shared = shared.replace(_FIRST_RULE, _MODE_RULE[mode], 1)
     return shared + "\n\n" + own.split("\n", 1)[1].strip()

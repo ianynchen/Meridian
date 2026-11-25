@@ -34,7 +34,14 @@ _MENTION_FORM = (
 
 #: Findings read at the ratification gate, not at a save (journey §2: a draft may be incomplete).
 COMPLETENESS_CODES: frozenset[str] = frozenset(
-    {"section-missing", "ref-uncovered", "choice-none", "choice-open", "settle-open"}
+    {
+        "section-missing",
+        "ref-uncovered",
+        "tag-uncovered",
+        "choice-none",
+        "choice-open",
+        "settle-open",
+    }
 )
 #: The only findings a review item raise cares about; the content was checked when it was saved.
 ITEM_CODES: frozenset[str] = frozenset(
@@ -296,8 +303,46 @@ class _Checker:
             assert section.item is not None  # structured sections carry an item (model rule)
             for field in section.item.fields:
                 self._check_field(section, item, label, field)
+        self._check_tag_coverage(section, items)
         self._check_choice(section, items)
         self._check_settle(section, items)
+
+    def _check_tag_coverage(self, section: Section, items: tuple[object, ...]) -> None:
+        """A `covers` tag: every value is named by an item, and by one item only."""
+        assert section.item is not None
+        for field in section.item.fields:
+            if field.type != "tag" or not field.covers:
+                continue
+            named: dict[str, str] = {}
+            for label, item in zip(self.labels[section.id], items, strict=True):
+                if not isinstance(item, Mapping):
+                    continue
+                value = item.get(field.name)
+                for entry in [value] if isinstance(value, str) else value or ():
+                    if entry not in field.values:
+                        continue  # tag-invalid says so
+                    if entry in named:
+                        self.findings.append(
+                            _finding(
+                                "tag-duplicate",
+                                section.id,
+                                label,
+                                field.name,
+                                f"{field.name} '{entry}' is already named by {named[entry]}",
+                            )
+                        )
+                    named.setdefault(entry, label)
+            self.findings.extend(
+                _finding(
+                    "tag-uncovered",
+                    section.id,
+                    None,
+                    None,
+                    f"{field.name} '{missing}' has no entry",
+                )
+                for missing in field.values
+                if missing not in named
+            )
 
     def _check_choice(self, section: Section, items: tuple[object, ...]) -> None:
         rule = section.choice

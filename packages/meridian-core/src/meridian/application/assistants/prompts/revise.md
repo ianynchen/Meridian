@@ -1,3 +1,9 @@
+---
+description: The first prompt of a revise run. It gives the document, the parent, the items and the note of the owner.
+version: 1
+updated: 2026-11-17
+hash: 8827fbf2f578
+---
 # The document
 
 Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id.

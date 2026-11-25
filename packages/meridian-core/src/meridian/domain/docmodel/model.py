@@ -53,9 +53,10 @@ class Field(BaseModel):
     required: bool
     many: bool = False
     values: tuple[str, ...] = ()  # tag only
+    values_from: Literal["quality_areas"] | None = None  # tag only: the loader fills `values`
     # ref: "section", "ancestor_type.section" or a list of two or more of those; block: the parent type
     to: str | tuple[str, ...] | None = None
-    covers: bool = False  # ref only: every target item must be referenced
+    covers: bool = False  # ref or tag: every target item or value must be named
     stem: bool = False  # ref only: the item's dotted id is numbered under this ref's target
     claims: bool = False  # ref only: a value takes a parent item
 
@@ -69,8 +70,12 @@ class Field(BaseModel):
             raise ValueError(f"{self.type} needs 'to'")
         if self.type not in ("ref", "block") and self.to is not None:
             raise ValueError("'to' is only for refs and blocks")
-        if self.type != "ref" and (self.covers or self.stem or self.claims):
-            raise ValueError("'covers', 'stem' and 'claims' are only for refs")
+        if self.values_from is not None and self.type != "tag":
+            raise ValueError("'values_from' is only for tags")
+        if self.type not in ("ref", "tag") and self.covers:
+            raise ValueError("'covers' is only for refs and tags")
+        if self.type != "ref" and (self.stem or self.claims):
+            raise ValueError("'stem' and 'claims' are only for refs")
         if self.stem and self.many:
             raise ValueError("'stem' needs a single ref")
         if isinstance(self.to, tuple):

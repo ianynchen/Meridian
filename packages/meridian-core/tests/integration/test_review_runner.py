@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from test_draft_runner import FakeEngine
+from test_draft_runner import FakeEngine, prompts_used
 from test_frd import latest, reviewed
 from test_parent_changes import delete_g2, ratify_prd
 from test_revise_runner import saved_prd, turn
@@ -82,6 +82,7 @@ async def test_a_review_raises_replies_closes_and_completes_every_request(
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("review", "succeeded", 1)
     assert fake.verbs == ["review"]
+    assert {"ste.md", "review-system.md", "review.md"} <= await prompts_used(service, run.id)
     latest = (await service.document_view(doc_id)).latest_revision
     assert latest is not None and done.base_revision_id == latest.id
     threads = {str(t.id): t for t in await service.threads(doc_id)}

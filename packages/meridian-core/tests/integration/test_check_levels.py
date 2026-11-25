@@ -56,6 +56,7 @@ def test_levels_are_disjoint():
     assert COMPLETENESS_CODES == {
         "section-missing",
         "ref-uncovered",
+        "tag-uncovered",
         "choice-none",
         "choice-open",
         "settle-open",

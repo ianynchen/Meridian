@@ -41,7 +41,7 @@ from frd_fixture import load_prd
 from test_frd import accept_all  # on sys.path once frd_fixture is imported
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.prompts import details_note
+from meridian.application.assistants.prompts import details_note, open_prompt_record
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
@@ -304,6 +304,7 @@ async def one_run(engine: TradewindEngine, arm: str) -> dict[str, Any]:
             doc_type="prd", title=TITLE, prefix="SWAP", brief_problem=PROBLEM,
             brief_proposal=proposal, actor=operator(),
         )  # fmt: skip
+        open_prompt_record()  # each direct run gets its own record
         done = await runner.run_prd_draft(await service.start_run(doc.id, "draft", None))
         if done.state != "succeeded":
             return {"arm": arm, "questions": questions, "draft": done.reason}
@@ -320,6 +321,7 @@ async def one_run(engine: TradewindEngine, arm: str) -> dict[str, Any]:
             f"{n}. {i['text']} Answer: {a}"
             for n, (i, a) in enumerate(zip(open_items, replies, strict=True), 1)
         )
+        open_prompt_record()  # each direct run gets its own record
         done = await runner.run_revise(await service.start_run(doc.id, "revise", first.id), note)
         accepted = 0
         waiting = [s for s in await service.suggestions(doc.id) if s.row.state == "waiting"]
@@ -359,6 +361,7 @@ async def frd_draft(
     suggestion accepted: the PRD's and the FRD's ids."""
     prd_id = await load_prd(service, store)
     base = await store.latest_revision(prd_id)
+    open_prompt_record()  # each direct run gets its own record
     done = await runner.run_extract(await service.start_run(prd_id, "extract", base.id), operator())
     assert done.state == "succeeded", done.reason
     frd_id = (await service.children_of(prd_id))[0].id
@@ -370,6 +373,7 @@ async def frd_draft(
     for feature_id in feature_ids:
         latest = await store.latest_revision(frd_id)
         run = await service.start_run(frd_id, "detail", latest.id)
+        open_prompt_record()  # each direct run gets its own record
         done = await runner.run_revise(run, details_note(feature_id))
         assert done.state == "succeeded", f"{feature_id}: {done.reason}"
         await accept_all(service, frd_id)

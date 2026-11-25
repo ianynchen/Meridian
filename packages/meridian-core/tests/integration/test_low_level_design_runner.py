@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from test_draft_runner import FakeEngine
+from test_draft_runner import FakeEngine, prompts_used
 from test_frd import change
 from test_low_level_start import C1, ratified_tdd
 from test_revise_runner import turn
@@ -92,6 +92,8 @@ async def test_a_run_fills_the_sections_in_one_suggestion(
     await runs.wait_idle()
     assert run.verb == "low-level-design"
     assert (await service.get_run(run.id)).state == "succeeded"
+    used = await prompts_used(service, run.id)
+    assert {"ste.md", "revise-system.md", "revise.md", "low-level-design.md"} <= used
     [waiting] = [s for s in await service.suggestions(low_id) if s.row.state == "waiting"]
     await service.accept_suggestion(waiting.row.id, operator())
     assert await service.unclaimed(tdd_id) == ["COMP-ACME-02"]

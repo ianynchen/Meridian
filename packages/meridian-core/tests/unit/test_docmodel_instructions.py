@@ -3,10 +3,10 @@
 from docmodel_fixtures import SYNTHETIC
 
 from meridian.application.assistants.prompts import (
-    EXTRACT_SYSTEM,
-    PRD_DRAFT_SYSTEM,
-    REVIEW_SYSTEM,
-    REVISE_SYSTEM,
+    extract_system,
+    prd_draft_system,
+    review_system,
+    revise_system,
 )
 from meridian.application.docmodel import (
     format_instructions,
@@ -102,10 +102,10 @@ def test_no_role_carries_the_choice_rule() -> None:
 
 def test_the_choice_rule_is_in_the_draft_and_extract_prompts() -> None:
     rule = "for each choice you made"
-    assert rule in PRD_DRAFT_SYSTEM.replace("\n", " ")
-    assert rule in EXTRACT_SYSTEM.replace("\n", " ")
-    assert rule not in REVIEW_SYSTEM.replace("\n", " ")
-    assert rule not in REVISE_SYSTEM.replace("\n", " ")
+    assert rule in prd_draft_system().replace("\n", " ")
+    assert rule in extract_system().replace("\n", " ")
+    assert rule not in review_system().replace("\n", " ")
+    assert rule not in revise_system().replace("\n", " ")
 
 
 def test_the_prd_criteria_part() -> None:
@@ -153,3 +153,15 @@ def test_drafting_asks_about_touched_areas_in_one_advisory_item_and_never_writes
     ) in text
     review = review_criteria_part(load_declaration(11), "prd")
     assert "Ask only about the areas" not in review
+
+
+def test_drafting_tells_the_rounds_ask_an_area_and_details_writes_it_for_a_covering_type():
+    text = review_criteria_part(load_declaration(), "tdd", drafting=True)
+    assert (
+        "The decide rounds ask an area with a real choice as a normal question. Design details"
+        " writes one entry for each area."
+    ) in text
+    assert "Ask only about the areas that the input clearly touches" not in text
+    prd = review_criteria_part(load_declaration(), "prd", drafting=True)
+    assert "Ask only about the areas that the input clearly touches" in prd
+    assert "The decide rounds ask" not in prd

@@ -1,47 +1,51 @@
 """The prompts load from their Markdown files and fill their placeholders verbatim."""
 
+import contextvars
+import hashlib
+from datetime import date
 from importlib.resources import files
 
 import pytest
+import yaml
 
 from meridian.application.assistants import prompts
 from meridian.application.assistants.prompts import (
-    EXTRACT_SYSTEM,
-    PRD_DRAFT_SYSTEM,
-    REVIEW_SYSTEM,
-    REVISE_SYSTEM,
-    STE_SYSTEM,
     answer_note,
     details_note,
     extract_prompt,
+    extract_system,
     prd_draft_prompt,
+    prd_draft_system,
     review_prompt,
+    review_system,
     revise_prompt,
+    revise_system,
     sources_part,
+    ste_system,
 )
 
 
 def test_the_system_prompt_says_who_decides() -> None:
-    assert "You draft. The owner decides." in PRD_DRAFT_SYSTEM
+    assert "You draft. The owner decides." in prd_draft_system()
 
 
 def test_the_revise_prompt_says_how_to_name_blocks_and_items() -> None:
-    assert "a split or merge is one suggestion" in REVISE_SYSTEM
-    assert "Refer to existing blocks by their block id; give new items a label." in REVISE_SYSTEM
-    assert "the payload (`markdown` or `item`) is null" in REVISE_SYSTEM
-    assert "goes to the end of its section" in REVISE_SYSTEM
+    assert "a split or merge is one suggestion" in revise_system()
+    assert "Refer to existing blocks by their block id; give new items a label." in revise_system()
+    assert "the payload (`markdown` or `item`) is null" in revise_system()
+    assert "goes to the end of its section" in revise_system()
 
 
 def test_the_revise_prompt_keeps_items_off_its_own_text() -> None:
-    assert "Raise no review item about text that your suggestions add or change." in REVISE_SYSTEM
+    assert "Raise no review item about text that your suggestions add or change." in revise_system()
     assert "raise one `question` item on the Open Questions section, with no item." in " ".join(
-        REVISE_SYSTEM.split()
+        revise_system().split()
     )
-    assert "gives its pros and cons" in REVISE_SYSTEM
+    assert "gives its pros and cons" in revise_system()
 
 
 def test_the_revise_prompt_says_when_to_ask_and_when_to_decide() -> None:
-    text = " ".join(REVISE_SYSTEM.split())
+    text = " ".join(revise_system().split())
     assert "never write it unless the parent or the owner's own words state it." in text
     assert '"From general knowledge, not checked against a source:"' in text
     assert "When you are not sure which kind it is, ask." in text
@@ -56,9 +60,9 @@ def test_the_revise_prompt_says_when_to_ask_and_when_to_decide() -> None:
 
 
 def test_the_revise_prompt_keeps_owner_decisions_and_closes_delegated_choices() -> None:
-    text = " ".join(REVISE_SYSTEM.split())
-    assert "## Ask or decide" in REVISE_SYSTEM
-    assert "## When the owner leaves it to you" in REVISE_SYSTEM
+    text = " ".join(revise_system().split())
+    assert "## Ask or decide" in revise_system()
+    assert "## When the owner leaves it to you" in revise_system()
     assert "When your task says that the owner decides a thing" in text
     assert "delete its Open Questions entry in the same suggestion" in text
     assert "in the reason, say which one you recommend and why, and write only that one" in text
@@ -76,8 +80,8 @@ def test_each_verb_asks_or_decides_by_the_shared_rule(name: str) -> None:
 
 
 def test_every_verb_writes_in_ste() -> None:
-    assert "ASD-STE100 Simplified Technical English" in STE_SYSTEM
-    assert "Do not change a quote, the owner's own words" in STE_SYSTEM
+    assert "ASD-STE100 Simplified Technical English" in ste_system()
+    assert "Do not change a quote, the owner's own words" in ste_system()
 
 
 def test_brief_text_with_dollars_and_braces_reaches_the_prompt_verbatim() -> None:
@@ -115,15 +119,17 @@ def test_the_review_prompt_carries_the_parent_diff_or_says_there_is_none() -> No
 
 
 def test_the_review_system_prompt_states_the_parent_changed_rule() -> None:
-    assert "A request of reason `parent_changed` means the parent changed." in REVIEW_SYSTEM
-    assert "Do not raise a finding that an open `engine:` finding already states." in REVIEW_SYSTEM
+    assert "A request of reason `parent_changed` means the parent changed." in review_system()
+    assert (
+        "Do not raise a finding that an open `engine:` finding already states." in review_system()
+    )
 
 
 def test_the_review_system_prompt_states_the_rules_of_piece_4() -> None:
-    assert "Never raise a rejected item again\nwhile its block is unchanged" in REVIEW_SYSTEM
-    assert "Reopen an item at most once." in REVIEW_SYSTEM
-    assert "Give one judgement, and only one" in REVIEW_SYSTEM
-    assert "A heading, a `<!-- mdid:… -->` marker or an item id is not a quote." in REVIEW_SYSTEM
+    assert "Never raise a rejected item again\nwhile its block is unchanged" in review_system()
+    assert "Reopen an item at most once." in review_system()
+    assert "Give one judgement, and only one" in review_system()
+    assert "A heading, a `<!-- mdid:… -->` marker or an item id is not a quote." in review_system()
 
 
 def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
@@ -144,7 +150,7 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
 
 
 def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:
-    assert "you do not ask the owner\nto edit it" in REVIEW_SYSTEM
+    assert "you do not ask the owner\nto edit it" in review_system()
 
 
 def test_the_revise_and_review_prompts_carry_the_parent_before_the_items() -> None:
@@ -164,7 +170,7 @@ def test_the_revise_and_review_prompts_carry_the_parent_before_the_items() -> No
 
 
 def test_the_extract_system_prompt_states_the_feature_rules() -> None:
-    text = " ".join(EXTRACT_SYSTEM.split())  # the file wraps its lines
+    text = " ".join(extract_system().split())  # the file wraps its lines
     assert "You propose features. The owner decides." in text
     assert "its own acceptance criteria (FR-1.14a)" in text
     assert "each feature delivers value independently, or different roles own the work" in text
@@ -344,11 +350,11 @@ def test_the_review_system_prompt_has_the_given_input_rule() -> None:
         "- redundant:",
         "- out-of-lane:",
     ):
-        assert needle in " ".join(REVIEW_SYSTEM.split()), needle
+        assert needle in " ".join(review_system().split()), needle
 
 
 def test_the_review_raises_material_findings_once_per_cause() -> None:
-    text = " ".join(REVIEW_SYSTEM.split())
+    text = " ".join(review_system().split())
     for needle in (
         "Raise a finding only when the owner's answer would change the document",
         "Do not raise a finding that would change nothing.",
@@ -361,13 +367,54 @@ def test_the_review_raises_material_findings_once_per_cause() -> None:
 
 def test_the_prd_draft_prompt_carries_the_brief_and_wants_checkable_metrics() -> None:
     assert "It is not a manual audit, or a person's judgement over many cases." in " ".join(
-        PRD_DRAFT_SYSTEM.split()
+        prd_draft_system().split()
     )
-    assert "Do not drop a point." in PRD_DRAFT_SYSTEM
-    assert "a person can check" not in PRD_DRAFT_SYSTEM
+    assert "Do not drop a point." in prd_draft_system()
+    assert "a person can check" not in prd_draft_system()
 
 
 def test_a_grouped_finding_closes_only_when_each_block_answers_it() -> None:
     assert "close it only when the text answers it in each of them" in " ".join(
-        REVIEW_SYSTEM.split()
+        review_system().split()
     )
+
+
+PROMPT_FILES = sorted(p.name for p in files(prompts).iterdir() if p.name.endswith(".md"))
+
+
+@pytest.mark.parametrize("name", PROMPT_FILES)
+def test_each_prompt_file_has_its_frontmatter_and_the_model_does_not_see_it(name: str) -> None:
+    raw = files(prompts).joinpath(name).read_text(encoding="utf-8")
+    head, end, body = raw.removeprefix("---\n").partition("\n---\n")
+    assert raw.startswith("---\n") and end
+    meta = yaml.safe_load(head)
+    assert set(meta) == {"description", "version", "updated", "hash"}
+    assert isinstance(meta["description"], str) and meta["description"].strip()
+    assert meta["version"] == 1 and isinstance(meta["updated"], date)
+    expected = hashlib.sha256(body.rstrip("\n").encode()).hexdigest()[:12]
+    # The loader's value: YAML would read a hash of 12 digits as a number.
+    _, stored = prompts._parse(name, raw)
+    assert stored == expected, f"{name}: the body changed; set `hash: {expected}`"
+    assert prompts._text(name) == body.rstrip("\n")
+
+
+def test_the_loader_reads_the_hash_from_the_frontmatter() -> None:
+    raw = "---\ndescription: A.\nversion: 1\nupdated: 2026-11-01\nhash: 0123456789ab\n---\nBody.\n"
+    assert prompts._parse("a.md", raw) == ("Body.", "0123456789ab")
+    with pytest.raises(ValueError, match="^prompt file b.md has no `hash:` in its frontmatter$"):
+        prompts._parse("b.md", "---\ndescription: A.\nversion: 1\n---\nBody.\n")
+
+
+def test_each_read_records_the_file_and_its_hash_cached_or_not() -> None:
+    def read_twice() -> list[dict[str, str]]:
+        records = []
+        for _ in range(2):  # the second read comes from the cache
+            records.append(prompts.open_prompt_record())
+            prompts.design_note()
+            prompts.ste_system()
+        return records
+
+    first, second = contextvars.copy_context().run(read_twice)
+    expected = {name: prompts._parse(name, files(prompts).joinpath(name).read_text())[1]
+                for name in ("design.md", "ste.md")}  # fmt: skip
+    assert first == second == expected

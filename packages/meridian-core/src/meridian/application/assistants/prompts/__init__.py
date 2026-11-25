@@ -2,41 +2,91 @@
 owner can read and edit it without reading Python; this module only loads and fills it
 (`$name` placeholders, `string.Template`)."""
 
+from contextvars import ContextVar
+from functools import cache
 from importlib.resources import files
 from string import Template
 
 from meridian.domain.docmodel import DocFinding
 
+#: The prompt files of the current run, `{file: hash}` (prompt-versions §3); None outside a run.
+_record: ContextVar[dict[str, str] | None] = ContextVar("prompt_record", default=None)
+
+
+def open_prompt_record() -> dict[str, str]:
+    """Open a new, empty record in the current context and return it; each prompt file
+    read after this in the context (and in the tasks it starts) is added to it."""
+    record: dict[str, str] = {}
+    _record.set(record)
+    return record
+
+
+def prompt_record() -> dict[str, str]:
+    """The record open in the current context; a new one when none is open."""
+    record = _record.get()
+    return open_prompt_record() if record is None else record
+
+
+def _parse(name: str, raw: str) -> tuple[str, str]:
+    """Prompt file `name`'s body, without its frontmatter, and the frontmatter's `hash` (the
+    body's sha256, first 12 hex characters; a test checks it against the body)."""
+    head, _, body = raw.partition("\n---\n") if raw.startswith("---\n") else ("", "", raw)
+    digest = next((line[6:] for line in head.splitlines() if line.startswith("hash: ")), None)
+    if digest is None:
+        raise ValueError(f"prompt file {name} has no `hash:` in its frontmatter")
+    return body.rstrip("\n"), digest
+
+
+@cache
+def _load(name: str) -> tuple[str, str]:
+    return _parse(name, files(__package__).joinpath(name).read_text(encoding="utf-8"))
+
 
 def _text(name: str) -> str:
-    return files(__package__).joinpath(name).read_text(encoding="utf-8").rstrip("\n")
+    body, digest = _load(name)
+    if (record := _record.get()) is not None:
+        record[name] = digest
+    return body
 
 
-#: The first block of every verb's system prompt: the agent writes in ASD-STE100.
-STE_SYSTEM = _text("ste.md")
+def ste_system() -> str:
+    """The first block of every verb's system prompt: the agent writes in ASD-STE100."""
+    return _text("ste.md")
 
-#: The draft verb's block of the system prompt, after `format_instructions(declaration,
-#: "prd")` (authoring-pipeline piece 4, decisions 1 and 2).
-PRD_DRAFT_SYSTEM = _text("prd-draft-system.md")
 
-#: The revise verb's block of the system prompt, after `format_instructions(declaration,
-#: type_id)` (DEC-0020 rule 2; journey §2).
-REVISE_SYSTEM = _text("revise-system.md")
+def prd_draft_system() -> str:
+    """The draft verb's block of the system prompt, after `format_instructions(declaration,
+    "prd")` (authoring-pipeline piece 4, decisions 1 and 2)."""
+    return _text("prd-draft-system.md")
 
-#: The review verb's block of the system prompt, after `format_instructions(declaration,
-#: type_id)`: the rules of piece 4 and the balance (journey §3, §4; DEC-0019).
-REVIEW_SYSTEM = _text("review-system.md")
 
-#: The extract verb's block of the system prompt, after `format_instructions(declaration,
-#: "frd")`: the feature test of FR-1.14a and DEC-0014's split and merge rules.
-EXTRACT_SYSTEM = _text("extract-system.md")
+def revise_system() -> str:
+    """The revise verb's block of the system prompt, after `format_instructions(declaration,
+    type_id)` (DEC-0020 rule 2; journey §2)."""
+    return _text("revise-system.md")
 
-#: The decisions verb's system prompt: what a decision record is.
-DECISIONS_SYSTEM = _text("decisions-system.md")
 
-#: The lookup verb's system prompt: the shared rules and one section for each mode (see
-#: `lookups.lookup_system`).
-LOOKUP_SYSTEM = _text("lookup-system.md")
+def review_system() -> str:
+    """The review verb's block of the system prompt, after `format_instructions(declaration,
+    type_id)`: the rules of piece 4 and the balance (journey §3, §4; DEC-0019)."""
+    return _text("review-system.md")
+
+
+def extract_system() -> str:
+    """The extract verb's block of the system prompt, after `format_instructions(declaration,
+    "frd")`: the feature test of FR-1.14a and DEC-0014's split and merge rules."""
+    return _text("extract-system.md")
+
+
+def decisions_system() -> str:
+    """The decisions verb's system prompt: what a decision record is."""
+    return _text("decisions-system.md")
+
+
+def lookup_system() -> str:
+    """The lookup verb's system prompt: the shared rules and one section for each mode (see
+    `lookups.lookup_system`)."""
+    return _text("lookup-system.md")
 
 
 def prd_draft_prompt(title: str, brief_problem: str, brief_proposal: str) -> str:

@@ -1,4 +1,4 @@
-from meridian.application.assistants.prompts import REVIEW_SYSTEM, design_note, options_note
+from meridian.application.assistants.prompts import design_note, options_note, review_system
 
 
 def test_options_asks_two_or_three():
@@ -9,7 +9,7 @@ def test_options_asks_two_or_three():
 
 
 def test_review_system_has_the_decide_first_rules():
-    t = REVIEW_SYSTEM
+    t = review_system()
     assert "on the decision, not as a patch to the text that depends on it" in t
     assert "left to the low-level TDD" in t
     assert "the fix did not land" in t
@@ -49,3 +49,33 @@ def test_design_prompt_orders_the_levels():
 
 def test_design_prompt_checks_what_reused_components_keep():
     assert "what it stores, logs or sends" in " ".join(design_note().split())
+
+
+def test_design_prompt_walks_the_quality_areas_at_level_4():
+    t = " ".join(design_note().split())
+    assert (
+        "At level 4, walk the quality areas of the criteria. Ask an area as a normal question"
+        " only when two reasonable owners could pick differently and the size test says it"
+        ' matters. Example: "How long are the records kept after a loan is closed?" An area with'
+        " one clear answer is one of your calls. Do not ask an area that the design does not"
+        " touch."
+    ) in t
+
+
+def test_design_details_prompt_writes_the_area_entries():
+    from meridian.application.assistants.prompts import design_details_note
+
+    t = " ".join(design_details_note().split())
+    assert t.startswith(
+        "Draft the details of the design. Make one suggestion that changes only the Key Flows,"
+        " Contracts, NFR Conformance, Cross-cutting Concerns,"
+    )
+    assert (
+        "In Cross-cutting Concerns, add one entry for each quality area. Take the mechanism"
+        " from the decided Design Decisions and the components, and name the components that"
+        " carry it. When the design does not touch an area, write 'Not affected: <reason>'."
+        " When an area needs a choice that no decision answers, raise a question item on"
+        " Design Decisions and write no entry for that area. The owner's answer to that item"
+        " starts an answer run, which writes the Design Decision and the area's entry."
+    ) in t
+    assert "An area entry does not repeat an NFR Conformance 'how'." in t

@@ -6,7 +6,7 @@ import asyncio
 from uuid import UUID
 
 import pytest
-from test_draft_runner import FakeEngine
+from test_draft_runner import FakeEngine, prompts_used
 from test_frd import change
 from test_review_runner import review
 from test_revise_runner import turn
@@ -125,6 +125,23 @@ async def test_start_design_starts_a_design_run(
     assert (await service.get_run(run.id)).state == "succeeded"
 
 
+async def test_two_design_runs_on_one_runner_each_record_the_prompt_files(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    _, runs = runner(service, answer(SUMMARY_CHANGE), answer(SUMMARY_CHANGE))
+    done = []
+    for _ in range(2):  # the second run takes the verb from the runner's cache
+        done.append(await runs.start_design(tdd_id))
+        await runs.wait_idle()
+    for run in done:
+        assert (await service.get_run(run.id)).state == "succeeded"
+        assert await prompts_used(service, run.id) == {
+            "ste.md", "revise-system.md", "revise.md", "design.md",
+            "no-sources.md", "no-sources-evidence.md",
+        }  # fmt: skip
+
+
 async def test_a_design_run_is_a_round_that_replies_and_skips_a_bad_close(
     service: AuthoringService, meridian_store: MeridianStore
 ):
@@ -195,6 +212,8 @@ async def test_start_design_details_starts_a_design_details_run_with_the_advisor
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("design-details", "succeeded", 1)
+    used = await prompts_used(service, run.id)
+    assert {"ste.md", "revise-system.md", "revise.md", "design-details.md"} <= used
     [thread] = await service.threads(tdd_id)
     assert (thread.kind, thread.class_, thread.severity) == ("finding", "missing", "advisory")
     header = (await meridian_store.latest_revision(tdd_id)).content["section_headers"]  # type: ignore[union-attr]
@@ -278,8 +297,8 @@ async def test_a_details_run_that_changes_the_components_is_repaired(
     ((_, _, _, session),) = fake.sessions
     assert (
         "design-details-scope — components/-/- — a design-details run changes only Key Flows,"
-        " Contracts, NFR Conformance, Rollout & Migration, Risks, Open Questions and"
-        " Architecture Delta" in session.prompts[1]
+        " Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks, Open"
+        " Questions and Architecture Delta" in session.prompts[1]
     )
 
 
@@ -404,3 +423,59 @@ async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
     done = await service.get_run(run.id)
     assert done.state == "failed" and done.reason is not None and "time cap" in done.reason
     assert done.usage is not None and done.usage["web_calls"] == ["q"]
+
+
+AREA = {"area": "security", "entry": "Not affected: test"}
+
+
+async def test_a_details_run_may_write_the_twelve_area_entries(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    await with_decision(service, meridian_store, tdd_id, "decided")
+    areas = [
+        change("cross-cutting-concerns", {"area": a.id, "entry": "Not affected: test"})
+        for a in load_declaration().quality_areas
+    ]
+    assert len(areas) == 12
+    _, runs = runner(service, answer(RISK_CHANGE, *areas))
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
+
+
+async def test_a_design_run_that_writes_an_area_entry_is_repaired(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    area = change("cross-cutting-concerns", {"area": "security", "entry": "Not affected: test"})
+    fake, runs = runner(service, answer(SUMMARY_CHANGE, area), answer(SUMMARY_CHANGE))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    ((_, _, _, session),) = fake.sessions
+    assert "design-scope — cross-cutting-concerns/-/-" in session.prompts[1]
+
+
+async def test_an_answer_run_writes_the_decision_and_the_area_entry_in_one_suggestion(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    await add(service, meridian_store, tdd_id, "design-summary", SUMMARY)
+    (q,) = await service.raise_items(
+        tdd_id,
+        [ReviewItem(kind="question", rating="blocking", section="design-decisions", note="Q?")],
+        agent(),
+    )
+    decision = change(
+        "design-decisions",
+        {"label": "D1", "question": "How long are files kept?", "state": "decided",
+         "choice": "30 days", "rationale": "Policy.", "alternatives": "None."},
+    )  # fmt: skip
+    _, runs = runner(service, answer(decision, change("cross-cutting-concerns", AREA)))
+    run = await runs.start_answer(q.id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+    (row,) = await service.suggestions(tdd_id)
+    assert [c["section"] for c in row.row.changes] == ["design-decisions", "cross-cutting-concerns"]

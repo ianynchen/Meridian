@@ -1,3 +1,9 @@
+---
+description: The note of a detail run. It tells the agent to draft the requirements, acceptance criteria and NFRs of one feature.
+version: 1
+updated: 2026-11-24
+hash: 3009a787df4a
+---
 Draft the requirements, acceptance criteria and NFRs of $feature.
 
 - Each suggestion is one requirement with its acceptance criteria.

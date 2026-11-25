@@ -108,6 +108,8 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
         description = "text"
     elif field.type == "tag":
         description = f"one of {', '.join(field.values)}"
+        if field.covers:
+            description += "; every value appears in exactly one item"
     elif field.type == "mention":
         description = (  # the form of checks.py `_MENTION`
             "a #mention: # then a lowercase letter or digit, then lowercase letters, digits "
@@ -177,6 +179,16 @@ def _ratings(declaration: Declaration, doc_type: DocumentType) -> str:
     return "Ratings:\n" + "\n".join(lines)
 
 
+def _covers_areas(doc_type: DocumentType) -> bool:
+    """True when a section holds a `covers` tag of the quality areas."""
+    return any(
+        f.type == "tag" and f.covers and f.values_from == "quality_areas"
+        for s in doc_type.sections
+        if s.item
+        for f in s.item.fields
+    )
+
+
 def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bool = False) -> str:
     """The criteria a review judges a document of this type against; "" when it has none.
 
@@ -201,7 +213,12 @@ def review_criteria_part(declaration: Declaration, type_id: str, *, drafting: bo
                 for area in declaration.quality_areas
                 if type_id in area.types
             )
-            if drafting:
+            if drafting and _covers_areas(doc_type):
+                lines.append(
+                    "  The decide rounds ask an area with a real choice as a normal question."
+                    " Design details writes one entry for each area."
+                )
+            elif drafting:
                 lines.append(
                     "  Ask only about the areas that the input clearly touches. Ask them"
                     " together in one question item, rated advisory, on the section where the"

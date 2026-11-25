@@ -1,5 +1,11 @@
+---
+description: The note of a design-details run. It tells the agent to draft the flows, contracts, areas, rollout, risks and delta of the design.
+version: 1
+updated: 2026-11-25
+hash: 270ddb07eac4
+---
 Draft the details of the design. Make one suggestion that changes only the Key Flows,
-Contracts, NFR Conformance, Rollout & Migration, Risks and Architecture Delta
+Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks and Architecture Delta
 sections and, for the facts that you do not have, the Open Questions section.
 
 ## What you must do
@@ -9,6 +15,13 @@ sections and, for the facts that you do not have, the Open Questions section.
 - Add each Contract between two components.
 - In NFR Conformance, add one entry for each NFR of the PRD and one entry for each
   feature NFR of the FRD. Tell how the design meets it.
+- In Cross-cutting Concerns, add one entry for each quality area. Take the mechanism
+  from the decided Design Decisions and the components, and name the components that
+  carry it. When the design does not touch an area, write 'Not affected: <reason>'.
+  When an area needs a choice that no decision answers, raise a question item on
+  Design Decisions and write no entry for that area. The owner's answer to that item
+  starts an answer run, which writes the Design Decision and the area's entry. An area
+  entry does not repeat an NFR Conformance 'how'.
 - Write the Rollout & Migration and the Risks sections.
 - Add each change to the system as an Architecture Delta entry. Each entry has
   `driven_by`: the ids of the REQs and the NFRs that cause it. Each contract is the

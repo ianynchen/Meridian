@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from test_draft_runner import FakeEngine, payload
+from test_draft_runner import FakeEngine, payload, prompts_used
 from test_revise_runner import change, turn
 
 from meridian.adapters.store import MeridianStore
@@ -124,6 +124,7 @@ async def test_a_gated_search_raises_one_item(service: AuthoringService):
     await drafts.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
+    assert await prompts_used(service, run.id) == {"ste.md", "lookup-system.md"}
     assert (run.verb, fake.verbs, fake.webs) == (
         "lookup",
         ["lookup"],

@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 from test_describe_runner import tdd
-from test_draft_runner import FakeEngine
+from test_draft_runner import FakeEngine, prompts_used
 from test_frd import change
 from test_revise_runner import turn
 
@@ -93,6 +93,8 @@ async def test_options_run_sends_the_prd_and_suggests_the_options(
     doc_id = await tdd(service, meridian_store)
     fake, run = await options_run(service, doc_id, THREE)
     assert (run.verb, run.state, run.attempts) == ("options", "succeeded", 1)  # type: ignore[attr-defined]
+    used = await prompts_used(service, run.id)  # type: ignore[attr-defined]
+    assert {"ste.md", "revise-system.md", "revise.md", "options.md"} <= used
     ((_, _, _, session),) = fake.sessions
     assert "# The product (PRD)" not in session.prompts[0]
     prd = session.prompts[0].split("## The PRD, the parent's parent")[1]

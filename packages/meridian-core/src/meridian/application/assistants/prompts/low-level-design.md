@@ -1,3 +1,9 @@
+---
+description: The note of a low-level-design run. It tells the agent to draft the design of one component in one suggestion.
+version: 1
+updated: 2026-11-22
+hash: 64e66d7e5ccc
+---
 Draft the low-level design of one component. The Parent TDD link names the component
 in its `component` field. The parent document is the TDD. Make exactly one suggestion
 that fills the sections of this document. Put every change in it, also the changes to

@@ -1,3 +1,9 @@
+---
+description: The first block of each system prompt. It tells the agent to write in ASD-STE100.
+version: 1
+updated: 2026-11-22
+hash: 0468b019306b
+---
 ## Language
 
 Write in ASD-STE100 Simplified Technical English: the document text, notes, replies and

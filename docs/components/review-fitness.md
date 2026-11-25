@@ -1,6 +1,7 @@
 # The review judges fitness
 
-Status: spec, 2026-11-23. One design review done; owner rulings in §7. It replaces §4 of
+Status: spec, 2026-11-23. One design review done; owner rulings in §7. Slice 3c is built
+(2026-11-25). It replaces §4 of
 `review-quality.md`. §1 and §2 of that spec are built (slice 2). Its §3 (the FRD drafting
 rules) is slice 3a for its prompt rules; the declaration changes of §3 (the AC guidance, the
 FRD lane line and the classes) move to slice 3b here.
@@ -81,7 +82,7 @@ criteria part from it, as `format_instructions` builds the format part today.
 - `failure`: Does each flow say what happens when a step fails, where no area entry already
   says it?
 - `fits`: Is the design consistent with Current Architecture and the promoted decisions?
-- `cross-cutting` (slice 3c, with its section): Is each area's entry (§2) sound for this
+- `cross-cutting` (added in slice 3c, with its section): Is each area's entry (§2) sound for this
   design, or is its "Not affected" reason true?
 
 **Rules for every criterion finding** (in the generated prompt):
@@ -128,6 +129,32 @@ for each quality area:
   first v11 review raises a `missing` finding on the section, which blocks ratification until
   the design-details step or the owner fills it.
 - The low-level TDD is not changed now.
+
+### 2a. Update for decide-first (2026-11-25; owner ruling B)
+
+The section above was written before `tdd-decide-first.md`. These rules change it; the rest
+of §2 stands. Declaration **v14**.
+
+- **The decide rounds ask the areas (ruling B).** At level 4 of the question order, a round
+  walks the 12 areas. An area with a real choice (two reasonable owners could pick
+  differently, and the size test says it matters) is a normal question, with options, pros,
+  cons and a recommendation. Example: "How long are uploaded files kept after the import?"
+  An area with one clear answer is one of the agent's calls. An area that the design does
+  not touch is not asked.
+- **Design details writes the entries from the decisions.** Each entry cites the decided
+  Design Decision or component that carries it, or says "Not affected: <reason>". When
+  design details finds an area choice that no decision answers, it raises a question item
+  on Design Decisions (not an Open Question entry), and writes no entry for that area yet.
+- **The tag's values come from the areas.** The `area` field declares
+  `values_from: quality_areas` in place of a hand-written list, so the two lists cannot
+  drift. This replaces the load-time check of §2 above.
+- **The `cross-cutting` criterion** (`areas: true`): "Is each area's entry sound for this
+  design: does the named decision or component really carry it, and is each 'Not affected'
+  reason true?" A finding on an area that another criterion already raised (for example
+  `meets` on what a reused component keeps) is not raised again.
+- **Drafting text.** The criteria part in drafting mode tells a TDD step: the rounds ask an
+  area with a real choice as a normal question; design details writes one entry for each
+  area. The PRD text ("one advisory question item") stays for the PRD.
 
 ## 3. The quality areas
 
@@ -187,7 +214,7 @@ area. The TDD section always lists all 12.
    to ratified, with the fitness review; the controller gives the owner answers. Compare with
    the old ones.
 4. **The high-level TDD drive** from the new FRD. Its TDD becomes the TDD fixture.
-5. **Slice 3c**: the TDD Cross-cutting Concerns section, `covers` on tags, the `cross-cutting`
+5. **Slice 3c** (built, declaration v14): the TDD Cross-cutting Concerns section, `covers` on tags, the `cross-cutting`
    criterion, and its place in the design-details prompt. The TDD eval before and after.
 
 ## 7. Owner rulings (2026-11-23)
@@ -202,7 +229,7 @@ area. The TDD section always lists all 12.
    `covers` on a tag), written only by design details.
 5. The noise fixes: areas carry `types`; PRD reads six areas; no FRD quality-areas criterion;
    extensibility only for named NOT-YET features; no "single point of failure"; `failure` and
-   `fits` do not repeat the areas; `cross-cutting` moves to slice 3c.
+   `fits` do not repeat the areas; `cross-cutting` moved to slice 3c.
 
 ## 8. Slice 3d: sharper PRD and FRD reviews (2026-11-25)
 

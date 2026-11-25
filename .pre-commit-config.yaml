@@ -36,6 +36,14 @@ repos:
         files: ^apps/meridian-web/
         types_or: [ts, tsx, json]
         pass_filenames: false
+      # A prompt edit must also change its `hash:` (prompt-versions §1); the gate test
+      # checks it, so a commit fails here at once, with the new value.
+      - id: prompt-hashes
+        name: prompt hashes match their bodies
+        entry: uv run --all-packages pytest -c packages/meridian-core/pyproject.toml -q packages/meridian-core/tests/unit/test_prompts.py::test_each_prompt_file_has_its_frontmatter_and_the_model_does_not_see_it
+        language: system
+        files: ^packages/meridian-core/src/meridian/application/assistants/prompts/.*\.md$
+        pass_filenames: false
       - id: full-check
         name: full check (mypy, import-linter, all tests, ui + web builds) -- the script CI runs
         entry: bash scripts/check.sh
