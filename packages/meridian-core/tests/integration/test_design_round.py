@@ -7,9 +7,10 @@ import pytest
 from test_design_runner import COMPONENT_CHANGE, tdd_with_choice, with_decision
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, ChecksFailed
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import agent
+from meridian.application.identity import agent, operator
+from meridian.application.ports import ThreadClose
 from meridian.domain.docmodel import ReviewItem
 
 
@@ -115,3 +116,41 @@ async def test_a_round_reply_is_stored_on_its_thread(
     assert (messages[-1].body, messages[-1].author) == ("Postgres fits; see O2.", "agent:meridian")
     (thread,) = await service.threads(tdd_id)
     assert thread.state == "open"
+
+
+async def test_a_round_close_on_a_thread_the_owner_settled_meanwhile_keeps_the_settlement(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    # The store gets a close computed before its transaction, of a thread settled since.
+    # (The run lock refuses an owner's settle while the run works, so the store is called
+    # directly here.)
+    tdd_id, (q,) = await decided_tdd(service, meridian_store, "Which queue?")
+    await service.defer_item(UUID(q), "Later.", operator())
+    latest = await meridian_store.latest_revision(tdd_id)
+    assert latest is not None
+    run = await service.start_run(tdd_id, "design", latest.id)
+    close = ThreadClose(UUID(q), "answered", "Answered by: “SQS”", latest.id)
+    await meridian_store.insert_suggestions(
+        tdd_id, latest.id, [], [], [close], run_id=run.id, attempts=1, usage=None
+    )
+    (thread,) = await service.threads(tdd_id)
+    assert (thread.state, thread.state_reason) == ("deferred", "Later.")
+    assert (await service.get_run(run.id)).state == "succeeded"
+
+
+async def test_a_round_reply_to_an_unknown_item_fails_and_stores_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, (q,) = await decided_tdd(service, meridian_store, "Which queue?")
+    with pytest.raises(ChecksFailed) as failed:
+        await round_(
+            service,
+            tdd_id,
+            answered=[{"item": q, "quote": "SQS"}],
+            replies=[{"item": "nope", "body": "Hi."}],
+        )
+    assert [f.message for f in failed.value.findings] == ["reply 1: no item 'nope'"]
+    (thread,) = await service.threads(tdd_id)
+    assert thread.state == "open"
+    (run,) = await service.runs_for(tdd_id)
+    assert run.state == "running"
