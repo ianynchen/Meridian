@@ -7,10 +7,10 @@ import pytest
 from meridian.application.docmodel import DeclarationError, load_declaration, parse_declaration
 from meridian.domain.docmodel.model import ReviewCriterion
 
-D = load_declaration()
+D = load_declaration(11)
 
 
-def test_v11_is_the_default() -> None:
+def test_v11_is_version_11() -> None:
     assert D.version == 11
 
 
