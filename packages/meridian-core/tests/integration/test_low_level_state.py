@@ -174,3 +174,21 @@ async def test_backfill_fills_old_revisions(meridian_store: MeridianStore, desig
     assert any(cites for _, _, cites in saved)
     assert any(hashes for _, hashes, _ in saved)
     assert filled == saved
+
+
+async def test_a_prd_save_gives_every_document_below_the_frd_a_notice(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+) -> None:
+    frd = await meridian_store.get_document(design.frd)
+    assert frd is not None and frd.parent_id is not None
+    await edit(service, meridian_store, frd.parent_id, "goals", 0, outcome="Changed.")
+    notice = (
+        "The FRD is draft until a change above it is ratified; this document may be out of date"
+    )
+    assert await state(meridian_store, design.frd) == "draft"
+    for doc_id in (design.tdd, *design.low.values()):
+        assert await service.parent_notice(doc_id) == notice
+        assert notice in (await service.gate(doc_id)).reasons
+    # The notice only warns: the TDD and the low-level TDDs keep their state.
+    assert await state(meridian_store, design.tdd) == "ratified"
+    assert set((await states(meridian_store, design)).values()) == {"ratified"}

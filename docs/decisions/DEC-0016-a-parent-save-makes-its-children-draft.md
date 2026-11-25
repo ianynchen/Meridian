@@ -66,3 +66,20 @@ disagree with the data.
 ## Revisit triggers
 
 - Parent saves that change nothing of substance often stop work downstream.
+
+## Amendment (2026-11-25): the upstream notice
+
+The owner's ruling (2026-11-25), after the gap was found: the state is computed one level at
+a time (the `document_state` view compares a document only with its direct parent), so a
+PRD save made the FRD draft while the TDD and its low-level TDDs still showed "ratified",
+with no warning.
+
+4. **A document below a draft document gets a notice**, and its Ratify is refused, while any
+   document above it is draft. The notice names the nearest draft ancestor. Example: after a
+   PRD save, the TDD and each low-level TDD show "The FRD is draft until a change above it is
+   ratified; this document may be out of date". The state of those documents does not change,
+   and no review starts early: the `parent_changed` reviews still run one level at a time, at
+   each Ratify (rule 3).
+5. **Later, with work items** (owner, 2026-11-25): once work items exist for a document, a
+   change to that document or to a document above it is locked. Not designed until work items
+   are designed.
