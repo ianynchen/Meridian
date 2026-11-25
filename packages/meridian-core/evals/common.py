@@ -58,7 +58,9 @@ async def live_engine() -> AsyncIterator[TradewindEngine]:
     scratch = Path(tempfile.mkdtemp(prefix="meridian-eval-"))  # outside any Git repository
     engine = TradewindEngine(
         EngineSettings(
-            scratch_dir=scratch, profiles={DEFAULT_PROFILE: AgentProfile(BACKEND, MODEL)}
+            scratch_dir=scratch,
+            profiles={DEFAULT_PROFILE: AgentProfile(BACKEND, MODEL)},
+            delete_transcripts=True,
         )
     )
     try:

@@ -214,3 +214,11 @@ def test_web_lookups_is_off_unless_true(tmp_path: Path) -> None:
     assert load(tmp_path, "[agents]\nweb_lookups = true\n" + one).web_lookups is True
     with pytest.raises(ConfigError, match=r"web_lookups: true or false"):
         load(tmp_path, '[agents]\nweb_lookups = "yes"\n' + one)
+
+
+def test_delete_transcripts_is_off_unless_true(tmp_path: Path) -> None:
+    one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+    assert load(tmp_path, one).delete_transcripts is False
+    assert load(tmp_path, "[agents]\ndelete_transcripts = true\n" + one).delete_transcripts
+    with pytest.raises(ConfigError, match=r"delete_transcripts: true or false"):
+        load(tmp_path, '[agents]\ndelete_transcripts = "yes"\n' + one)

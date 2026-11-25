@@ -402,7 +402,7 @@ review = "codex"                          # one example verb on the Codex profil
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
-- `[agents] web_lookups` is not `true` or `false`.
+- `[agents] web_lookups` or `[agents] delete_transcripts` is not `true` or `false`.
 
 Start the API and the web app:
 
@@ -444,6 +444,15 @@ stops it on exit. The core and API tests run in parallel (`pytest -n auto --maxp
 8`). Each worker migrates one scratch schema, and each test empties its tables first; a
 test marked `fresh_schema` gets a schema of its own. To run one test file alone, leave
 out `-n`.
+
+### Transcripts of test runs
+
+- The Claude backend writes a transcript of each session under `~/.claude/projects/` (or
+  `$CLAUDE_CONFIG_DIR/projects/`) and keeps it 30 days by default. A transcript holds the
+  prompt text.
+- `[agents] delete_transcripts = true` deletes the transcript of each session when the session
+  closes. Set it only on a test or trial instance. The default is `false`: the server keeps
+  the transcripts. The evals and the live tests always delete them.
 
 ### Web lookups
 

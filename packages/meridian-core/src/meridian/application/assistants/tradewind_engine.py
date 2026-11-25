@@ -1,5 +1,7 @@
 """The Tradewind engine: an isolated, tool-less Claude session per run (DEC-0018)."""
 
+import os
+import re
 import shutil
 import uuid
 from collections.abc import Sequence
@@ -142,6 +144,7 @@ class _TradewindSession:
         folder: Path,
         output_schema: dict[str, object],
         broker: AllowOnly | None,
+        transcripts: Path | None = None,
     ) -> None:
         self._tw = tw
         self._session_id = session_id
@@ -149,6 +152,7 @@ class _TradewindSession:
         self._broker = broker
         self._folder = folder
         self._output_schema = output_schema
+        self._transcripts = transcripts
 
     @property
     def tool_limit_reached(self) -> bool:
@@ -192,6 +196,16 @@ class _TradewindSession:
 
     async def close(self) -> None:
         shutil.rmtree(self._folder, ignore_errors=True)
+        if self._transcripts is not None:
+            shutil.rmtree(self._transcripts, ignore_errors=True)
+
+
+def _transcripts(folder: Path) -> Path:
+    """The Claude CLI's transcript folder of the sessions run in `folder`."""
+    # shortcut: mirrors the CLI's layout (projects/<cwd, each non-alphanumeric as "-">);
+    # test runs only. Upgrade to a Tradewind delete-session if production needs it.
+    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(folder.resolve()))
 
 
 class TradewindEngine:
@@ -252,7 +266,10 @@ class TradewindEngine:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        return _TradewindSession(self._tw, session_id, session, folder, output_schema, broker)
+        transcripts = _transcripts(folder) if self._settings.delete_transcripts else None
+        return _TradewindSession(
+            self._tw, session_id, session, folder, output_schema, broker, transcripts
+        )
 
     def capabilities(self, verb: str) -> EngineCapabilities:
         found = self._tw.capabilities(self._settings.profile_for(verb))
