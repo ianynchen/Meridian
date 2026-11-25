@@ -153,3 +153,15 @@ def test_drafting_asks_about_touched_areas_in_one_advisory_item_and_never_writes
     ) in text
     review = review_criteria_part(load_declaration(11), "prd")
     assert "Ask only about the areas" not in review
+
+
+def test_drafting_tells_the_rounds_ask_an_area_and_details_writes_it_for_a_covering_type():
+    text = review_criteria_part(load_declaration(), "tdd", drafting=True)
+    assert (
+        "The decide rounds ask an area with a real choice as a normal question. Design details"
+        " writes one entry for each area."
+    ) in text
+    assert "Ask only about the areas that the input clearly touches" not in text
+    prd = review_criteria_part(load_declaration(), "prd", drafting=True)
+    assert "Ask only about the areas that the input clearly touches" in prd
+    assert "The decide rounds ask" not in prd

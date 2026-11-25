@@ -80,7 +80,11 @@ item, not a Design Decision.
   data; (2) the contracts between components; (3) the decisions that two components
   could make incompatibly; (4) how each NFR is allocated, and the rollout. Ask the
   questions of the frontier in that order. A question waits while an open question of a
-  higher level can change it.
+  higher level can change it. At level 4, walk the quality areas of the criteria. Ask an
+  area as a normal question only when two reasonable owners could pick differently and
+  the size test says it matters. Example: "How long are the records kept after a loan
+  is closed?" An area with one clear answer is one of your calls. Do not ask an area that
+  the design does not touch.
 - **High level only.** Each question names its `belongs` entry of the TDD lane and its
   level, for example "level 2: the contract between the loan service and the store". Do
   not ask a choice that fits no `belongs` entry. Write it in the component text as

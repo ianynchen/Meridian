@@ -155,6 +155,7 @@ _VERB_SECTIONS = {
         "key-flows",
         "contracts",
         "nfr-conformance",
+        "cross-cutting-concerns",
         "rollout",
         "risks",
         "architecture-delta",
