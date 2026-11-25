@@ -134,3 +134,29 @@ state is found, who may act on it, whether a record holds source text, an undefi
 "instruction-like" term, an empty section in the retype ratio); the answer step's conflict
 check held. A fresh read of v6 found 6 gaps that the design can assume (v5: 10), none that
 block design. The AC count rose to 36.
+
+## TDD decide-first drive (2026-11-25)
+
+By hand on a trial instance, from the PRD-import fixture FRD (a fresh copy), with web lookups on, against the
+baseline drive of the same FRD (before decide-first). One drive each.
+
+| TDD drive | baseline | decide-first |
+|---|---|---|
+| Describe runs (tool cap) | 2 (60 calls) | 1 (150 calls) |
+| Options proposed | 3 | 2, with one decision question |
+| Decide rounds | — | 3 (9 questions, then the agent's calls list of 5) |
+| Reviews to Ratify | 8 | 3 |
+| Owner answers (replies + answers) | 45 | 21 |
+| Agent runs | 59 | 26 |
+| Wall time | 54 min | 35 min |
+| Components / Design Decisions / contracts / delta | 9 / 12 / 8 / 21 | 7 / 14 / 9 / 21 |
+
+Judge (one model, both ratified TDDs, scores 1-5): meets 4 vs 3, simplest 3 vs 3, component-cut 3 vs 3,
+failure 5 vs 4, fits 4 vs 4 (baseline first). The decide-first TDD misses one fact the baseline review found by
+reading the code: Tradewind keeps each session's messages, so the source text outlives the import (against the
+FRD's no-copy rule). Two of its other defects come from the controller's owner answers (a placeholder text in a
+gap field; listing every PDF page with vector graphics). Of the baseline's four late facts, the part size
+(characters, no token API) and the sentence-boundary cut were settled in the decide rounds; the PDF library is
+left to the low-level TDD (ruling 5); the session retention was missed. The new criteria fired: split ownership
+(component-cut), an unbounded parallel-session failure (failure). No decide-round question was outside the lane;
+no circularity. The acceptance "not rated worse" is not met on meets and failure.
