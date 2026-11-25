@@ -29,9 +29,10 @@ class EngineTool:
 @dataclass(frozen=True)
 class WebScope:
     """The one web access a lookup gets: `search` (the approved query on a gated backend, the
-    fact on an observed one) or `url` (the page)."""
+    fact on an observed one) or `url` (the page); or `open` (any search and page, every one
+    recorded) for a design round and a TDD review (tdd-decide-first §2.2)."""
 
-    kind: Literal["search", "url"]
+    kind: Literal["search", "url", "open"]
     value: str
 
 

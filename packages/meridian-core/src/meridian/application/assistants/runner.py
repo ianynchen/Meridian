@@ -697,12 +697,21 @@ class DraftRunner:
             r.completed_at is not None for r in await self._service.review_requests(document_id)
         ):
             raise ValueError("no review request is open; request a review first")
-        latest = (await self._service.document_view(document_id)).latest_revision
+        view = await self._service.document_view(document_id)
+        latest = view.latest_revision
         assert latest is not None  # a review request names a revision
         sources = await self._sources_for(document_id)
+        web = self._open_web("review") if view.document.doc_type == "tdd" else None
         run = await self._service.start_run(document_id, "review", latest.id)
-        self._schedule(self.run_review(run, sources))
+        self._schedule(self.run_review(run, sources, web))
         return run
+
+    def _open_web(self, verb: str) -> WebScope | None:
+        """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
+        when web lookups are on and the verb's profile can search; else None."""
+        if self._web_lookups and self._engine.capabilities(verb).web_search is not None:
+            return WebScope("open", "")
+        return None
 
     async def start_lookup(
         self,
@@ -884,7 +893,9 @@ class DraftRunner:
         runner adds its finding to the review items. An options, design or design-details run may
         change only the sections of its verb and the gate sections; the runner adds its
         finding to an options run without Current Architecture entries and to every
-        design-details run. A low-level-design run's output holds exactly one suggestion."""
+        design-details run. A low-level-design run's output holds exactly one suggestion. A
+        design run gets the web search of `_open_web` and records its calls."""
+        web = self._open_web("design") if run.verb == "design" else None
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -942,6 +953,8 @@ class DraftRunner:
             if run.verb == "design":
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
+                if web is not None:
+                    usage["web_calls"] = await session.web_calls()
                 return await self._service.submit_round(
                     run.document_id,
                     suggestions,
@@ -963,7 +976,7 @@ class DraftRunner:
                 usage=usage,
             )
 
-        return await self._attempts(run, first_prompt, submit, sources)
+        return await self._attempts(run, first_prompt, submit, sources, web)
 
     async def _check_scope(
         self,
@@ -1021,13 +1034,16 @@ class DraftRunner:
 
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 
-    async def run_review(self, run: RunRow, sources: _Sources | None = None) -> RunRow:
+    async def run_review(
+        self, run: RunRow, sources: _Sources | None = None, web: WebScope | None = None
+    ) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
         document's type. Attempt 1 sends the latest revision with its block markers, its
         parent's, every item with its state, reason, replies and reopen, and the open
         review requests (journey §3, full context); an illegal target or a quote not in
         the text goes back as a finding, as failed checks do. With `sources`, as
-        `run_revise`: the read tools, the time cap and the tool-limit finding."""
+        `run_revise`: the read tools, the time cap and the tool-limit finding. With `web`
+        (a TDD), the session searches the web and the run records its calls."""
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -1070,6 +1086,8 @@ class DraftRunner:
                 doc = (await self._service.document_view(run.document_id)).document
                 doc_type = self._declaration.document_type(doc.doc_type)
                 output = {**output, "new_items": [*new, _tool_limit_item(doc_type)]}
+            if web is not None:
+                usage["web_calls"] = await session.web_calls()
             await self._service.apply_review(
                 run.document_id,
                 output,
@@ -1080,7 +1098,7 @@ class DraftRunner:
                 started_at=run.started_at,
             )
 
-        return await self._attempts(run, first_prompt, submit, sources)
+        return await self._attempts(run, first_prompt, submit, sources, web)
 
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
         """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1

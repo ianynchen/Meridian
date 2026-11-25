@@ -90,7 +90,23 @@ _WEB_KINDS = {"web_search", "fetch_url"}
 
 
 def _web_options(web: WebScope, caps: EngineCapabilities) -> dict[str, Any]:
-    """`SessionOptions` fields for a lookup: every allow records, everything else is denied and recorded."""
+    """`SessionOptions` fields for a web scope: every allow records; for a lookup everything
+    else is denied and recorded, for `open` the broker decides the rest."""
+    if web.kind == "open":
+        if caps.web_search is None:
+            raise ValueError("this profile cannot search the web")
+        # No deny-all rule: the run's source tools still go to its broker.
+        rules = [Rule("open-search", "web_search", {}, "allow", record=True)]
+        if caps.fetch_url is not None:
+            rules.append(Rule("open-pages", "fetch_url", {}, "allow", record=True))
+        return {
+            "web": WebAccess(
+                search=True,
+                fetch=caps.fetch_url is not None,
+                observed=caps.web_search == "observed",
+            ),
+            "policy_rules": rules,
+        }
     deny = Rule("lookup-deny", "any", {}, "deny", record=True)
     if web.kind == "url":
         if caps.fetch_url is None:

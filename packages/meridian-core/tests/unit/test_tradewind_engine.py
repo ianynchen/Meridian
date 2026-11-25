@@ -408,3 +408,18 @@ async def test_web_calls_are_the_recorded_searches_and_pages_with_refusals(tmp_p
     ]
     session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
     assert await session.web_calls() == ["q1", "refused: q2", "https://e.com"]
+
+
+async def test_open_scope_allows_search_and_records(tmp_path: Path) -> None:
+    engine = _web_engine(tmp_path, "claude", "gated", "gated")
+    options = await _web_options(engine, WebScope("open", ""))
+    assert options.web == WebAccess(search=True, fetch=True)
+    # No deny-all rule: the source tools still go to the broker.
+    assert options.policy_rules == [
+        Rule("open-search", "web_search", {}, "allow", record=True),
+        Rule("open-pages", "fetch_url", {}, "allow", record=True),
+    ]
+    engine = _web_engine(tmp_path / "observed", "codex", "observed", None)
+    options = await _web_options(engine, WebScope("open", ""))
+    assert options.web == WebAccess(search=True, fetch=False, observed=True)
+    assert options.policy_rules == [Rule("open-search", "web_search", {}, "allow", record=True)]
