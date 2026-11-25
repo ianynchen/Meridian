@@ -26,6 +26,7 @@ def test_v12_differs_from_v11_only_by_four_criteria() -> None:
         ("prd", "goals-fit"),
         ("frd", "delivers"),
         ("frd", "paths"),
+        ("frd", "testable"),
         ("tdd", "meets"),
     }
     for t in v12.document_types:
@@ -45,4 +46,6 @@ def test_the_new_questions() -> None:
     assert "a delay, a gate, a cap or a skip" in _criteria(D, "frd")["delivers"]
     assert "no PRD goal or NFR needs" in _criteria(D, "frd")["delivers"]
     assert "more than one role" in _criteria(D, "frd")["paths"]
+    assert "after the user leaves" in _criteria(D, "frd")["paths"]
+    assert "one example on each side of the line" in _criteria(D, "frd")["testable"]
     assert "a delay, a gate, a cap or a skip" in _criteria(D, "tdd")["meets"]

@@ -5,6 +5,11 @@ every change it needs and only those. Put each change in the block where it belo
 the item's block, or another block. Example: to resolve a conflict between two
 statements, the suggestion replaces one statement and changes or deletes the other.
 Use the owner's words where you can.
+Change what exists before you add. When the answer adds a case to an outcome that an item
+already checks, extend that item: for example, add the new input to the `given` of the
+acceptance criterion that has the same `when` and `then`. Add a new item only for a new
+outcome. When the answer replaces what an item says, replace that item; do not add a second
+one beside it.
 Before you suggest, check the change against the parent document (its non-goals,
 constraints and NFRs) and against the rest of this document. Write the owner's answer so
 that it does not conflict with them. When it cannot be written without a conflict, make
