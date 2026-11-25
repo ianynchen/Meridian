@@ -2,6 +2,7 @@
 description: The system prompt of the extract verb. It tells what a feature is and how to split and merge features.
 version: 1
 updated: 2026-11-24
+hash: 41ff59caa663
 ---
 ## Your role
 

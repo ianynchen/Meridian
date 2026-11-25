@@ -4,7 +4,6 @@ owner can read and edit it without reading Python; this module only loads and fi
 
 from contextvars import ContextVar
 from functools import cache
-from hashlib import sha256
 from importlib.resources import files
 from string import Template
 
@@ -28,16 +27,19 @@ def prompt_record() -> dict[str, str]:
     return open_prompt_record() if record is None else record
 
 
-def _parse(raw: str) -> tuple[str, str]:
-    """A prompt file's body, without its frontmatter, and the body's sha256 (first 12 hex
-    characters)."""
-    body = raw.split("\n---\n", 1)[1].rstrip("\n")
-    return body, sha256(body.encode()).hexdigest()[:12]
+def _parse(name: str, raw: str) -> tuple[str, str]:
+    """Prompt file `name`'s body, without its frontmatter, and the frontmatter's `hash` (the
+    body's sha256, first 12 hex characters; a test checks it against the body)."""
+    head, _, body = raw.removeprefix("---\n").partition("\n---\n")
+    digest = next((line[6:] for line in head.splitlines() if line.startswith("hash: ")), None)
+    if not raw.startswith("---\n") or digest is None:
+        raise ValueError(f"prompt file {name} has no `hash:` in its frontmatter")
+    return body.rstrip("\n"), digest
 
 
 @cache
 def _load(name: str) -> tuple[str, str]:
-    return _parse(files(__package__).joinpath(name).read_text(encoding="utf-8"))
+    return _parse(name, files(__package__).joinpath(name).read_text(encoding="utf-8"))
 
 
 def _text(name: str) -> str:

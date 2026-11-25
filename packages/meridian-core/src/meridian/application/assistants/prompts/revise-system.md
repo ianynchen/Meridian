@@ -2,6 +2,7 @@
 description: The system prompt of the revise verb. It tells how to write suggestions and when to ask or decide.
 version: 1
 updated: 2026-11-24
+hash: 61f1fae1cb2b
 ---
 Each suggestion is one item with the items that belong to it; a split or merge is one suggestion. Refer to existing blocks by their block id; give new items a label.
 

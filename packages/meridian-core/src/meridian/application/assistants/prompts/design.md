@@ -2,6 +2,7 @@
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave.
 version: 1
 updated: 2026-11-25
+hash: 8dc625dcc59b
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It

@@ -2,6 +2,7 @@
 description: The part of the first prompt that gives the read tools and the sources, each at one commit.
 version: 1
 updated: 2026-11-18
+hash: 65a623bf0bd8
 ---
 # The source repositories
 

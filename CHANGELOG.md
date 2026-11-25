@@ -19,8 +19,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   about an area that has a real choice. The design-details run writes one entry for each
   area; an open area choice becomes a question item on Design Decisions.
 - **Prompt record**. Each prompt file has a frontmatter (`description`, `version`,
-  `updated`). Each run saves `usage["prompts"]`: for each prompt file it used, the file
-  name and the first 12 characters of the sha256 of its body. The eval scripts open one
+  `updated`, `hash`). `hash` is the first 12 characters of the sha256 of the body; the
+  loader reads it, and a gate test checks it against the body and gives the new value
+  after an edit. Each run saves `usage["prompts"]`: for each prompt file it used, the file
+  name and its `hash`. The eval scripts open one
   record for each direct run. See `docs/components/prompt-versions.md`.
 - **TDD decide-first** (on `feat/tdd-decide-first`). Declaration v13: a TDD option has
   `reuses`, the Design Summary has `not_built`, and the `simplest`, `component-cut` and

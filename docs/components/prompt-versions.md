@@ -18,6 +18,7 @@ so the record starts now.
    description: One decide round of the TDD design. It asks the frontier and writes the decided ones.
    version: 1
    updated: 2026-11-25
+   hash: 9f3c0a1b2c3d
    ---
    ```
 
@@ -26,10 +27,16 @@ so the record starts now.
    - `updated`: the date of the last change to the text. Start: the date of the file's last
      commit.
    - These are labels for people. Nothing depends on them, so a forgotten bump does no harm.
+   - `hash`: the sha256 of the body (the text after the frontmatter, with no newline at
+     the end), first 12 hex characters. The loader reads it and does not calculate it. A
+     test of the gate calculates it again and compares it to the body. When you edit the
+     body of a prompt, you must also change `hash:`. The test fails and gives the new value.
+     The pre-commit hook `prompt-hashes` runs this test when a commit changes a prompt file.
 2. **The loader removes the frontmatter** (`_text`), so the model never sees it.
 3. **Each run records the prompt files it used** (owner design, 2026-11-25). `_text` caches
-   each file once: its body and the sha256 of the body (first 12 hex characters). Each call
-   adds `{file: hash}` to the record of the current run, a context variable.
+   each file once: its body and the `hash` of its frontmatter. A file with no `hash:` stops
+   the load with an error that names the file. Each call adds `{file: hash}` to the record
+   of the current run, a context variable.
    - Each `start_*` opens the run's record on its first line, so the prompts read when the
      operator presses the button are recorded. The run's task copies the context and writes
      to the same record.

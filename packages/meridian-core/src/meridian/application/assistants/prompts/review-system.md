@@ -2,6 +2,7 @@
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
 version: 1
 updated: 2026-11-25
+hash: 38300bf97ee6
 ---
 ## Your role
 

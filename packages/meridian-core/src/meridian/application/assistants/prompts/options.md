@@ -2,6 +2,7 @@
 description: The note of an options run. It tells the agent to propose 2 or 3 solution options.
 version: 1
 updated: 2026-11-25
+hash: dfd7d0a926c4
 ---
 Propose the solution options. Give 2 or 3 approaches to the design. One option is the
 smallest change that meets the FRD. One option is the best fit for the NFRs and the

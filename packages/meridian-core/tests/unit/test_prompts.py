@@ -1,6 +1,7 @@
 """The prompts load from their Markdown files and fill their placeholders verbatim."""
 
 import contextvars
+import hashlib
 from datetime import date
 from importlib.resources import files
 
@@ -384,22 +385,25 @@ PROMPT_FILES = sorted(p.name for p in files(prompts).iterdir() if p.name.endswit
 @pytest.mark.parametrize("name", PROMPT_FILES)
 def test_each_prompt_file_has_its_frontmatter_and_the_model_does_not_see_it(name: str) -> None:
     raw = files(prompts).joinpath(name).read_text(encoding="utf-8")
-    head, end, _ = raw.removeprefix("---\n").partition("\n---\n")
+    head, end, body = raw.removeprefix("---\n").partition("\n---\n")
     assert raw.startswith("---\n") and end
     meta = yaml.safe_load(head)
-    assert set(meta) == {"description", "version", "updated"}
+    assert set(meta) == {"description", "version", "updated", "hash"}
     assert isinstance(meta["description"], str) and meta["description"].strip()
     assert meta["version"] == 1 and isinstance(meta["updated"], date)
-    assert not prompts._text(name).startswith("---")
+    expected = hashlib.sha256(body.rstrip("\n").encode()).hexdigest()[:12]
+    stored = prompts._parse(name, raw)[
+        1
+    ]  # the loader's value: YAML would read 12 digits as a number
+    assert stored == expected, f"{name}: the body changed; set `hash: {expected}`"
+    assert prompts._text(name) == body.rstrip("\n")
 
 
-def test_a_change_to_the_frontmatter_only_keeps_the_hash() -> None:
-    body = "Write the design.\n"
-    first = prompts._parse(f"---\ndescription: A.\nversion: 1\nupdated: 2026-11-01\n---\n{body}")
-    second = prompts._parse(f"---\ndescription: B.\nversion: 2\nupdated: 2026-11-25\n---\n{body}")
-    changed = prompts._parse("---\ndescription: A.\nversion: 1\nupdated: 2026-11-01\n---\nX\n")
-    assert first == second == ("Write the design.", first[1])
-    assert len(first[1]) == 12 and changed[1] != first[1]
+def test_the_loader_reads_the_hash_from_the_frontmatter() -> None:
+    raw = "---\ndescription: A.\nversion: 1\nupdated: 2026-11-01\nhash: 0123456789ab\n---\nBody.\n"
+    assert prompts._parse("a.md", raw) == ("Body.", "0123456789ab")
+    with pytest.raises(ValueError, match="^prompt file b.md has no `hash:` in its frontmatter$"):
+        prompts._parse("b.md", "---\ndescription: A.\nversion: 1\n---\nBody.\n")
 
 
 def test_each_read_records_the_file_and_its_hash_cached_or_not() -> None:
@@ -412,6 +416,6 @@ def test_each_read_records_the_file_and_its_hash_cached_or_not() -> None:
         return records
 
     first, second = contextvars.copy_context().run(read_twice)
-    expected = {name: prompts._parse(files(prompts).joinpath(name).read_text())[1]
+    expected = {name: prompts._parse(name, files(prompts).joinpath(name).read_text())[1]
                 for name in ("design.md", "ste.md")}  # fmt: skip
     assert first == second == expected

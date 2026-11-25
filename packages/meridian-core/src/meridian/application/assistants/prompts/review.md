@@ -2,6 +2,7 @@
 description: The first prompt of a review run. It gives the document, the parent, the items and the review requests.
 version: 1
 updated: 2026-11-17
+hash: bf94017ba008
 ---
 # The document
 

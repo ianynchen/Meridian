@@ -2,6 +2,7 @@
 description: The first prompt of an extract run. It gives the ratified PRD and asks for its features.
 version: 1
 updated: 2026-11-16
+hash: 7a0d32de43e2
 ---
 # The PRD
 

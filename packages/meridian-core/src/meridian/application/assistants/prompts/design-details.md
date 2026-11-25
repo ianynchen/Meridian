@@ -2,6 +2,7 @@
 description: The note of a design-details run. It tells the agent to draft the flows, contracts, areas, rollout, risks and delta of the design.
 version: 1
 updated: 2026-11-25
+hash: 270ddb07eac4
 ---
 Draft the details of the design. Make one suggestion that changes only the Key Flows,
 Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks and Architecture Delta

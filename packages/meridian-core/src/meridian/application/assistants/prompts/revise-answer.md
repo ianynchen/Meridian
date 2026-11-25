@@ -2,6 +2,7 @@
 description: The note of a revise run that puts the answer of the owner on one item into the document.
 version: 1
 updated: 2026-11-25
+hash: f8d191d244db
 ---
 The owner answered item $item in its replies: the answer to a question, how to
 resolve a finding, or what a comment asks for. Make one suggestion that puts this

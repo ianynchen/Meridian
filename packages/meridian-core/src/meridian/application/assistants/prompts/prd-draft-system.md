@@ -2,6 +2,7 @@
 description: The system prompt of the PRD draft verb. It tells how to write the complete PRD from the brief.
 version: 1
 updated: 2026-11-24
+hash: a54b8c822dc3
 ---
 ## Your role
 
