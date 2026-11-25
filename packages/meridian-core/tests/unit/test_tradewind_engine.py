@@ -208,6 +208,16 @@ async def test_allow_only_counts_and_refuses_at_the_cap() -> None:
     assert TOOL_CAP == 60
 
 
+async def test_the_broker_denies_after_its_own_limit() -> None:
+    broker = AllowOnly({"read_file"}, limit=2)
+    assert await broker.decide("read_file", {}) == "allow"
+    assert await broker.decide("read_file", {}) == "allow"
+    denial = await broker.decide("read_file", {})
+    assert isinstance(denial, Denial)
+    assert denial.reason == "tool limit reached; write your answer now"
+    assert broker.limit_reached is True
+
+
 async def test_allow_only_refuses_other_names() -> None:
     broker = AllowOnly({"list_files"})
     denial = await broker.decide("Bash", {})
