@@ -216,10 +216,10 @@ No new rule. The chosen option and each decided Design Decision are given
   (added to the given-input cases that `review-system.md` already has). Example: "DD-PRI-02
   keeps the extracted text in the store; NFR-PRI-002 says the source text is not kept."
 
-## 4a. Sharper TDD criteria (v12; owner ruling 7)
+## 4a. Sharper TDD criteria (v13; owner ruling 7)
 
 From gstack's `plan-eng-review` (read 2026-11-25). The criteria of the TDD in the
-declaration change; a new declaration version v12, pinned in `test_declaration_freeze.py`:
+declaration change; a new declaration version v13, pinned in `test_declaration_freeze.py`:
 
 - **`component-cut`** gets the eight red flags. A flag is a finding that names a component,
   contract or decision and the reason to change the cut, not a request for care:
@@ -317,10 +317,13 @@ Acceptance:
 ## Left to the builder
 
 - The button label for the next round, and whether a question item gets a one-click pick
-  of an option.
+  of an option. Answer: the label is "Next design round" (TDD only; the low-level TDD keeps
+  "Draft the design"). No one-click pick.
 - How the design run marks a question `answered`: the review's output, reused.
-- The describe tool cap value.
-- Whether the decide rounds reuse the `design` verb or get a new verb.
+  Answer: the run's `answered` list closes a question, and `replies` replies in its thread.
+- The describe tool cap value. Answer: 150 for describe and 150 for design.
+- Whether the decide rounds reuse the `design` verb or get a new verb. Answer: they reuse
+  the `design` verb.
 
 ## Known issues, recorded and not designed for
 

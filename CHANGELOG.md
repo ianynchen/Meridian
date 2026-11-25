@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **TDD decide-first** (on `feat/tdd-decide-first`). Declaration v13: a TDD option has
+  `reuses`, the Design Summary has `not_built`, and the `simplest`, `component-cut` and
+  `failure` criteria are sharper. Options: 2 or 3, with one decision question item. The
+  `design` verb runs decide rounds: a round closes the questions it settled (`answered`)
+  and replies in their threads (`replies`). The button is **Next design round** (a
+  low-level TDD keeps **Draft the design**); the run status says "running a design round".
+  Tool caps for each verb: describe 150, design 150, others 60. With `[agents]
+  web_lookups` on, design rounds and TDD reviews can search the web; the queries and URLs
+  go in the run's `usage["web_calls"]`, also on a failed run.
 - **Web lookups, core** (on `feat/web-lookups`). The `lookup` verb (migration 0013), the
   marker reader, the gated, observed and URL modes with their caller rules, the item, and
   the reply on an earlier lookup item. `[agents] web_lookups` turns them on; it is off by

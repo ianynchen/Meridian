@@ -634,21 +634,17 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 After you pull this change, restart `meridian serve`. The start applies migration 0009
 (the verbs `design` and `design-details` for runs).
 
-- **Draft the design.** On a TDD, press **Draft the design**. The button shows when the
-  TDD has a revision, no run works, Solution Options has exactly one `chosen` option, and
-  Design Summary has no item. The run suggests the Design Summary, the New & Changed
-  Components, and the Design Decisions. A decision that the chosen option does not settle
-  has the state `pending`. Its alternatives field lists every alternative the agent can find.
-  A design run changes only those sections (and the review sections). Meridian refuses any
-  other change (`design-scope`).
-- **Settle a pending decision (walk 2).** Do these steps on the decision:
-  1. Press **Comment** on the pending decision. Remove or add alternatives in the thread.
-  2. Press **Review**. The agent compares each alternative with the REQs and NFRs. It
-     recommends one.
-  3. Reply with your choice. Example: "Use SQS."
-  4. Press **Answer and suggest the edit**. The suggestion fills `choice`, the alternatives
-     with the reason for each rejection, and `rationale`, and sets the state to `decided`.
-     Check it, then **Accept**.
+- **Decide rounds.** On a TDD, press **Draft the design** for the first round. The button
+  shows when the TDD has a revision, no run works, and Solution Options has exactly one
+  `chosen` option. A round raises the open decisions as question items in the item list.
+  Answer them there. Then press **Next design round** (a low-level TDD keeps the label
+  **Draft the design**). A round can close the questions you answered (`answered`) and reply
+  in their threads (`replies`). The run status shows "running a design round". When a round
+  has no open question left, it writes the Design Summary, the New & Changed Components and
+  the Design Decisions. When `[agents] web_lookups` is true and the profile offers search, a
+  round and a TDD review can search the web. The run shows the agent's calls: a list of its
+  queries and URLs (also on a failed run). A design run changes only those sections (and the
+  review sections). Meridian refuses any other change (`design-scope`).
 - **Draft the details.** Press **Draft the details**. The button shows when the TDD has a
   revision, no run works, Design Summary has an item, and no Design Decision is `pending`.
   The run suggests Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks, and
