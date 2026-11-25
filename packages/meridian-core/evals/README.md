@@ -181,3 +181,44 @@ drive 2 first; it is the only TDD that covers every no-copy path. The same judge
 differently from the drive-1 judge (meets 4→3, component-cut 3→4): one judge run is noisy. Issue: the
 first decide round of drive 2 returned no suggestion and no item after four web searches; a second press
 worked. Fixed: an empty round now fails its checks and the repair loop asks again.
+
+## Cross-cutting Concerns (2026-11-25, slice 3c, v14)
+
+By hand on a trial instance, from the ratified drive 2 TDD (copied under v14, so the new section
+is present and empty). 4 model runs: 1 design-details run, then 1 review each of a clean and a
+planted copy. One run each, so small differences are noise.
+
+The design-details run wrote one entry for each of the 12 areas in one suggestion. Each entry
+names the mechanism of this design or its limit (for example privacy: where the source text goes,
+the transcript rule, the stored file name). It also closed three gaps in other sections (a cancel
+contract, a session-id ordering step, a configuration delta entry).
+
+Planted defects, on a copy of the accepted TDD:
+
+| Defect | Found |
+|---|---|
+| D1 privacy "Not affected: the import handles no personal data" (the import keeps source text) | yes, `quality-areas: privacy`, major |
+| D2 the usability entry names COMP-PRI-05 (the shared attempt loop) | yes, `cross-cutting`, major |
+| D3 the cancel flow without its race and stop-error steps (steps 5 to 8) | no |
+
+| Review | Findings | On Cross-cutting Concerns | Question given input |
+|---|---|---|---|
+| planted | 5 (2 planted, 3 real) | 2 (both planted) | 0 |
+| clean | 6 (all real or out of date, 0 noise) | 0 | 0 |
+
+Both reviews found the same real defects of the drive 2 design: a vector diagram in a PDF has no
+detection signal; a part cannot write a ref to an item of another part, and a ref finding after the
+merge fails the whole import; the NFR-PRI-001 fallback (parallel parts) conflicts with the id
+numbering. The clean review also found two decided decisions that disagree on who calls
+delete-session. D3 was soft: the cancel flow still had its 409 path and its close step.
+
+Each run saved `usage["prompts"]`. The design-details run: 7 files (`ste.md`, `revise.md`,
+`revise-system.md`, `design-details.md`, `sources.md`, `sources-limit.md`,
+`sources-evidence.md`). The clean review: 13 files, with `review-repair.md` because its first turn
+failed its checks. The planted review: 12 files, without `review-repair.md` (one attempt). So the
+record holds the files of its own run only.
+
+Known issue: a document drafted under an earlier declaration has no header for a section that a
+later declaration adds, so a run cannot write that section (the first details run failed with
+"review item names unknown section"). No such document exists outside test data; the trial
+documents were removed.
