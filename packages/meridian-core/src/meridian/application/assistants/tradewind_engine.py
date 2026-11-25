@@ -204,7 +204,7 @@ def _transcripts(folder: Path) -> Path:
     """The Claude CLI's transcript folder of the sessions run in `folder`."""
     # shortcut: mirrors the CLI's layout (projects/<cwd, each non-alphanumeric as "-">);
     # test runs only. Upgrade to a Tradewind delete-session if production needs it.
-    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
     return root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(folder.resolve()))
 
 
