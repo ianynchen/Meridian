@@ -179,4 +179,6 @@ def test_a_review_item_note_is_rewritten_and_scanned() -> None:
     payload["review_items"] = [{**note, "note": "see NEW-9"}]
     with pytest.raises(LabelsInvalid) as err:
         build_first_draft(V, "frd", "ACME", payload, "agent:x")
-    assert [(f.code, f.field) for f in err.value.findings] == [("ref-unresolved", "note")]
+    assert [(f.code, f.field) for f in err.value.findings] == [
+        ("ref-unresolved", "review item note")
+    ]

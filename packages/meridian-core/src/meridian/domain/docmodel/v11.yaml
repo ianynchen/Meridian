@@ -10,7 +10,7 @@ criterion_shapes:
 
 item_kinds:
   recommendation: "The agent proposed this content; the operator's input did not state it."
-  question: "The agent could not know this and wrote an entry in Open Questions."
+  question: "The agent could not know this. It wrote an entry in Open Questions, or it asks on the section where the answer goes."
   assumption: "The agent took this to be true and wrote an entry in Constraints & Assumptions."
   confirmation: "An assumption the agent is less sure of; it asks the operator to confirm it."
   finding: "A problem in the document: in its text, or in how well it does its job (FR-2.2)."

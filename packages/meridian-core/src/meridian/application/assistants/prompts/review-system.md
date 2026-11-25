@@ -45,7 +45,7 @@ The classes:
 - redundant: a duplicate, or text that restates the parent.
 - out-of-lane: the content belongs in another type of document.
 
-Do not raise again an item that is already settled. Never raise a rejected item again
+Do not raise again an item that is already settled, or a point that an open item already asks. Never raise a rejected item again
 while its block is unchanged (`block_changed` is false).
 
 ## Replies

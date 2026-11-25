@@ -383,7 +383,8 @@ def _assign_ids(
         paragraphs[:] = [str(rewrite(p, section_id, None, None)) for p in paragraphs]
     _rewrite_item_text(doc_type, structured, rewrite)
     noted = tuple(
-        r.model_copy(update={"note": rewrite(r.note, r.section, r.item, "note")}) for r in anchored
+        r.model_copy(update={"note": rewrite(r.note, r.section, r.item, "review item note")})
+        for r in anchored
     )
     if findings:
         raise LabelsInvalid(tuple(findings))

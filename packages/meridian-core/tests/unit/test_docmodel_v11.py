@@ -18,8 +18,10 @@ def test_v11_differs_from_v10_only_by_the_listed_changes() -> None:
     v10, v11 = load_declaration(10).model_dump(mode="json"), D.model_dump(mode="json")
     assert (v10.pop("version"), v11.pop("version")) == (10, 11)
     assert (v10.pop("quality_areas"), bool(v11.pop("quality_areas"))) == ([], True)
-    v10["item_kinds"] = [k for k in v10["item_kinds"] if k["id"] != "finding"]
-    v11["item_kinds"] = [k for k in v11["item_kinds"] if k["id"] != "finding"]
+    question = next(k["meaning"] for k in v11["item_kinds"] if k["id"] == "question")
+    assert question.endswith("or it asks on the section where the answer goes.")
+    v10["item_kinds"] = [k for k in v10["item_kinds"] if k["id"] not in ("finding", "question")]
+    v11["item_kinds"] = [k for k in v11["item_kinds"] if k["id"] not in ("finding", "question")]
     assert v10.pop("finding_classes") == ["ambiguous", "conflict", "missing"]
     assert v11.pop("finding_classes") == [
         "ambiguous", "conflict", "missing", "weak", "redundant", "out-of-lane"

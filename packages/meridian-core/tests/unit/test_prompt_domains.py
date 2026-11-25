@@ -2,6 +2,9 @@
 
 An example taken from a fixture gives the eval its answer, so the eval measures the
 example, not the rule (evals/README.md). Examples use a neutral domain instead.
+
+Limits: a word list. It checks the `.md` prompts and the text generated from the latest
+declaration; it does not catch the shape of a fixture defect, only its words.
 """
 
 import re
