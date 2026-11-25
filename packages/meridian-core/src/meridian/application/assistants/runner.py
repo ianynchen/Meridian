@@ -160,6 +160,14 @@ _VERB_SECTIONS = {
         "architecture-delta",
     ),
 }
+#: The check of a design round: it holds a suggestion, an item, a close or a reply.
+_EMPTY_ROUND = DocFinding(
+    code="empty-round",
+    section=None,
+    item=None,
+    field=None,
+    message="A design round has no suggestion, item, close or reply",
+)
 #: The check of a low-level-design run: its output holds exactly one suggestion.
 _ONE_SUGGESTION = DocFinding(
     code="low-level-design-one",
@@ -952,6 +960,9 @@ class DraftRunner:
             if run.verb == "design":
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
+                if not (suggestions or items or answered or replies):
+                    # moves nothing (drive 2); ask again. A tool-limit item counts: it tells the owner
+                    raise ChecksFailed([_EMPTY_ROUND])
                 return await self._service.submit_round(
                     run.document_id,
                     suggestions,
@@ -1039,7 +1050,10 @@ class DraftRunner:
         the text goes back as a finding, as failed checks do. With `sources`, as
         `run_revise`: the read tools, the time cap and the tool-limit finding. A TDD review
         gets the web search of `_open_web`."""
-        doc = (await self._service.document_view(run.document_id)).document
+        try:  # outside `_attempts`, so a failed read must fail the run here
+            doc = (await self._service.document_view(run.document_id)).document
+        except Exception as exc:  # noqa: BLE001 - as in `_attempts`
+            return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         web = self._open_web("review") if doc.doc_type == "tdd" else None
 
         async def first_prompt() -> tuple[str, _Verb]:

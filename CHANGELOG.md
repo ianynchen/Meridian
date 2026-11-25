@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+- A design round with no suggestion, item, close or reply now fails its checks, so the
+  repair loop asks again (drive 2 had one empty round). A review run whose document read
+  fails is now marked failed, not left running.
+
 ### Added
 - **TDD decide-first** (on `feat/tdd-decide-first`). Declaration v13: a TDD option has
   `reuses`, the Design Summary has `not_built`, and the `simplest`, `component-cut` and

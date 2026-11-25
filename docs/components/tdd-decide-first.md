@@ -196,6 +196,9 @@ A round that finds an empty frontier (every decision is decided or deferred) rai
 final list (§2.3). The round after the owner keeps the list writes the Design Summary and
 the New & Changed Components (§3).
 
+A round with no suggestion, no item, no close and no reply fails its checks, and the run
+asks again.
+
 There is no round cap in code. The eval measures the number of rounds (§6).
 
 ## 3. Design: written from the decisions
