@@ -1,6 +1,7 @@
 # The review judges fitness
 
-Status: spec, 2026-11-23. Slice 3c is built (2026-11-25). One design review done; owner rulings in §7. It replaces §4 of
+Status: spec, 2026-11-23. One design review done; owner rulings in §7. Slice 3c is built
+(2026-11-25). It replaces §4 of
 `review-quality.md`. §1 and §2 of that spec are built (slice 2). Its §3 (the FRD drafting
 rules) is slice 3a for its prompt rules; the declaration changes of §3 (the AC guidance, the
 FRD lane line and the classes) move to slice 3b here.
@@ -81,7 +82,7 @@ criteria part from it, as `format_instructions` builds the format part today.
 - `failure`: Does each flow say what happens when a step fails, where no area entry already
   says it?
 - `fits`: Is the design consistent with Current Architecture and the promoted decisions?
-- `cross-cutting` (slice 3c, with its section): Is each area's entry (§2) sound for this
+- `cross-cutting` (added in slice 3c, with its section): Is each area's entry (§2) sound for this
   design, or is its "Not affected" reason true?
 
 **Rules for every criterion finding** (in the generated prompt):
@@ -228,7 +229,7 @@ area. The TDD section always lists all 12.
    `covers` on a tag), written only by design details.
 5. The noise fixes: areas carry `types`; PRD reads six areas; no FRD quality-areas criterion;
    extensibility only for named NOT-YET features; no "single point of failure"; `failure` and
-   `fits` do not repeat the areas; `cross-cutting` moves to slice 3c.
+   `fits` do not repeat the areas; `cross-cutting` moved to slice 3c.
 
 ## 8. Slice 3d: sharper PRD and FRD reviews (2026-11-25)
 
