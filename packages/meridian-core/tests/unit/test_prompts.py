@@ -392,9 +392,8 @@ def test_each_prompt_file_has_its_frontmatter_and_the_model_does_not_see_it(name
     assert isinstance(meta["description"], str) and meta["description"].strip()
     assert meta["version"] == 1 and isinstance(meta["updated"], date)
     expected = hashlib.sha256(body.rstrip("\n").encode()).hexdigest()[:12]
-    stored = prompts._parse(name, raw)[
-        1
-    ]  # the loader's value: YAML would read 12 digits as a number
+    # The loader's value: YAML would read a hash of 12 digits as a number.
+    _, stored = prompts._parse(name, raw)
     assert stored == expected, f"{name}: the body changed; set `hash: {expected}`"
     assert prompts._text(name) == body.rstrip("\n")
 

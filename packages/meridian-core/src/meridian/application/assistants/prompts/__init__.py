@@ -30,9 +30,9 @@ def prompt_record() -> dict[str, str]:
 def _parse(name: str, raw: str) -> tuple[str, str]:
     """Prompt file `name`'s body, without its frontmatter, and the frontmatter's `hash` (the
     body's sha256, first 12 hex characters; a test checks it against the body)."""
-    head, _, body = raw.removeprefix("---\n").partition("\n---\n")
+    head, _, body = raw.partition("\n---\n") if raw.startswith("---\n") else ("", "", raw)
     digest = next((line[6:] for line in head.splitlines() if line.startswith("hash: ")), None)
-    if not raw.startswith("---\n") or digest is None:
+    if digest is None:
         raise ValueError(f"prompt file {name} has no `hash:` in its frontmatter")
     return body.rstrip("\n"), digest
 
