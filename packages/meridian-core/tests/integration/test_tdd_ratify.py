@@ -31,6 +31,13 @@ async def add(service: AuthoringService, store: MeridianStore, doc_id: UUID, sec
     await service.add_item(doc_id, section, item, base_seq=seq, actor=operator())
 
 
+async def add_cross_cutting(service: AuthoringService, store: MeridianStore, doc_id: UUID) -> None:
+    """One entry for each quality area, as a complete TDD needs."""
+    for area in load_declaration().quality_areas:
+        await add(service, store, doc_id, "cross-cutting-concerns",
+                  {"area": area.id, "entry": "Not affected: test fixture"})  # fmt: skip
+
+
 async def ratify(service: AuthoringService, store: MeridianStore, doc_id: UUID) -> None:
     await reviewed(service, doc_id)
     seq = (await store.latest_revision(doc_id)).seq  # type: ignore[union-attr]
@@ -104,6 +111,7 @@ async def complete_tdd(
     for nfr in nfrs:
         await add(service, store, tdd_id, "nfr-conformance",
                   {"nfr": nfr, "how": "By design.", "components": "Api"})  # fmt: skip
+    await add_cross_cutting(service, store, tdd_id)
     delta = {"label": "X1", "op": "add", "kind": "component", "subject": "Api",
              "driven_by": REQS[:1], "verification": "review-only"}  # fmt: skip
     if contract:

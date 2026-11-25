@@ -2,12 +2,12 @@
 
 from meridian.application.docmodel import load_declaration
 
-D = load_declaration()
+D = load_declaration(13)
 NEW_FIELDS = (("solution-options", "reuses"), ("design-summary", "not_built"))
 TDD_CRITERIA = {"simplest", "component-cut", "failure", "meets"}
 
 
-def test_v13_is_the_default() -> None:
+def test_v13_is_version_13() -> None:
     assert D.version == 13
 
 

@@ -97,6 +97,12 @@ async def add(client: httpx.AsyncClient, tdd_id: str, section: str, fields: dict
     assert added.status_code == 201, added.text
 
 
+async def add_cross_cutting(client: httpx.AsyncClient, tdd_id: str) -> None:
+    """One entry for each quality area, as a complete TDD needs."""
+    for area in load_declaration().quality_areas:
+        await add(client, tdd_id, "cross-cutting-concerns", {"area": area.id, "entry": "Not affected: test fixture"})  # fmt: skip
+
+
 async def complete(client: httpx.AsyncClient, tdd_id: str) -> None:
     option = {"summary": "S.", "components": "C.", "decisions": "D.", "nfr_fit": "F.",
               "risks": "R.", "current_cost": "None."}  # fmt: skip
@@ -107,6 +113,7 @@ async def complete(client: httpx.AsyncClient, tdd_id: str) -> None:
     await add(client, tdd_id, "components", {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
     await add(client, tdd_id, "contracts", {"label": "K1", "name": "Orders API", "kind": "api", "parties": "Api, Web", "description": "Reads."})  # fmt: skip
     await add(client, tdd_id, "design-decisions", {"label": "D1", "question": "Which queue?", "state": "decided", "alternatives": "None.", "choice": "SQS", "rationale": "Managed."})  # fmt: skip
+    await add_cross_cutting(client, tdd_id)
     await add(client, tdd_id, "architecture-delta", {"label": "X1", "op": "add", "kind": "component", "subject": "Api", "driven_by": reqs[:1], "verification": "review-only", "contract": "CON-ACME-01"})  # fmt: skip
 
 
