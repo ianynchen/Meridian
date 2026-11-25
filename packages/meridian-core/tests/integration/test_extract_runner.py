@@ -6,12 +6,12 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from test_draft_runner import FakeEngine
+from test_draft_runner import FakeEngine, prompts_used
 from test_frd import G1, G2, accept_all, change, feature, latest, prd
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.prompts import STE_SYSTEM
+from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -62,13 +62,14 @@ async def test_extract_creates_the_frd(service: AuthoringService, meridian_store
     assert (done.document_id, done.verb, done.state, done.attempts) == (
         prd_id, "extract", "succeeded", 1
     )  # fmt: skip
+    assert {"ste.md", "extract-system.md", "extract.md"} <= await prompts_used(service, run.id)
     base = await meridian_store.latest_revision(prd_id)
     assert base is not None and done.base_revision_id == base.id
     [frd] = await meridian_store.children_of(prd_id)
     assert frd is not None and frd.created_by == operator().as_str()
     assert [v.row.reason for v in await service.suggestions(frd.id)] == [f"Per {G1}.", f"Per {G2}."]
     ((_, system, schema, session),) = fake.sessions
-    assert system.removeprefix(STE_SYSTEM + "\n\n").startswith(
+    assert system.removeprefix(ste_system() + "\n\n").startswith(
         "You are writing a Feature Requirements Document."
     )
     assert "You propose features. The owner decides." in system
@@ -139,8 +140,10 @@ async def test_draft_details_reads_the_prd(
 
     done = await service.get_run(run.id)
     assert (done.verb, done.state) == ("detail", "succeeded")
+    used = await prompts_used(service, run.id)
+    assert {"ste.md", "revise-system.md", "revise.md", "details.md"} <= used
     ((_, system, _, session),) = fake.sessions
-    assert system.removeprefix(STE_SYSTEM + "\n\n").startswith(
+    assert system.removeprefix(ste_system() + "\n\n").startswith(
         "You are writing a Feature Requirements Document."
     )
     (prompt,) = session.prompts

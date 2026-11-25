@@ -9,13 +9,13 @@ from uuid import UUID
 import pytest
 from binnacle_core import Binnacle
 from test_describe_runner import repo
-from test_draft_runner import FakeEngine
+from test_draft_runner import FakeEngine, prompts_used
 from test_revise_runner import turn
 from test_tdd_ratify import add, chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.prompts import STE_SYSTEM
+from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -79,6 +79,8 @@ async def test_a_run_records_both_drafts_and_succeeds(
     assert run is not None and run.verb == "decisions"
     await runs.wait_idle()
     assert (await service.get_run(run.id)).state == "succeeded"
+    used = await prompts_used(service, run.id)
+    assert {"ste.md", "decisions-system.md", "decisions.md"} <= used
     assert sorted((d.item, d.status) for d in await sweep.listing(tdd_id)) == [
         (SETTLED, "waiting"),
         (CHOSEN, "waiting"),
@@ -88,7 +90,7 @@ async def test_a_run_records_both_drafts_and_succeeds(
     assert await runs.start_decisions(tdd_id) is None
     (_, system, schema, _) = fake.sessions[0]
     assert "decision record" in system
-    assert system.startswith(STE_SYSTEM)  # every verb's system prompt starts with it
+    assert system.startswith(ste_system())  # every verb's system prompt starts with it
     assert schema["required"] == ["records"]
 
 

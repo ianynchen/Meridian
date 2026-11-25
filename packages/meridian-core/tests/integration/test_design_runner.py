@@ -6,7 +6,7 @@ import asyncio
 from uuid import UUID
 
 import pytest
-from test_draft_runner import FakeEngine
+from test_draft_runner import FakeEngine, prompts_used
 from test_frd import change
 from test_review_runner import review
 from test_revise_runner import turn
@@ -125,6 +125,21 @@ async def test_start_design_starts_a_design_run(
     assert (await service.get_run(run.id)).state == "succeeded"
 
 
+async def test_two_design_runs_on_one_runner_each_record_the_prompt_files(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    _, runs = runner(service, answer(SUMMARY_CHANGE), answer(SUMMARY_CHANGE))
+    done = []
+    for _ in range(2):  # the second run takes the verb from the runner's cache
+        done.append(await runs.start_design(tdd_id))
+        await runs.wait_idle()
+    for run in done:
+        assert (await service.get_run(run.id)).state == "succeeded"
+        used = await prompts_used(service, run.id)
+        assert {"ste.md", "revise-system.md", "revise.md", "design.md"} <= used
+
+
 async def test_a_design_run_is_a_round_that_replies_and_skips_a_bad_close(
     service: AuthoringService, meridian_store: MeridianStore
 ):
@@ -195,6 +210,8 @@ async def test_start_design_details_starts_a_design_details_run_with_the_advisor
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("design-details", "succeeded", 1)
+    used = await prompts_used(service, run.id)
+    assert {"ste.md", "revise-system.md", "revise.md", "design-details.md"} <= used
     [thread] = await service.threads(tdd_id)
     assert (thread.kind, thread.class_, thread.severity) == ("finding", "missing", "advisory")
     header = (await meridian_store.latest_revision(tdd_id)).content["section_headers"]  # type: ignore[union-attr]

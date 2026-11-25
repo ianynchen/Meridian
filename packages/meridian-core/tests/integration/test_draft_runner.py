@@ -139,6 +139,18 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
     return AuthoringService(meridian_store, load_declaration())
 
 
+async def prompts_used(service: AuthoringService, run_id: UUID) -> set[str]:
+    """The prompt files that the saved run `run_id` records (`usage["prompts"]`)."""
+    used = ((await service.get_run(run_id)).usage or {}).get("prompts", {})
+    assert isinstance(used, dict)
+    return set(used)
+
+
+def tokens(usage: dict[str, object] | None) -> dict[str, object]:
+    """`usage` without the prompt record."""
+    return {k: v for k, v in (usage or {}).items() if k != "prompts"}
+
+
 def runner(service: AuthoringService, engine: FakeEngine) -> DraftRunner:
     return DraftRunner(service, load_declaration(), engine)
 
@@ -165,7 +177,7 @@ async def test_a_good_first_turn_stores_one_suggestion(service: AuthoringService
 
     assert done.state == "succeeded"
     assert done.attempts == 1
-    assert done.usage == {"input_tokens": 10, "output_tokens": 5}
+    assert tokens(done.usage) == {"input_tokens": 10, "output_tokens": 5}
     view = await service.document_view(doc_id)
     assert view.live_proposal is not None
     assert view.live_proposal.authored_by == agent().as_str()
@@ -190,7 +202,7 @@ async def test_findings_go_back_in_the_same_session(service: AuthoringService):
 
     assert done.state == "succeeded"
     assert done.attempts == 2
-    assert done.usage == {"input_tokens": 17, "cost": 0.5}
+    assert tokens(done.usage) == {"input_tokens": 17, "cost": 0.5}
     ((_, _, _, session),) = engine.sessions
     assert len(session.prompts) == 2
     assert "id-duplicate" in session.prompts[1]
@@ -358,3 +370,25 @@ async def test_the_write_verbs_read_the_drafting_criteria(service: AuthoringServ
     drafts = runner(service, FakeEngine([]))
     assert "- goals-fit:" in drafts._draft.system and "  - security:" in drafts._draft.system
     assert "- testable:" in drafts._verb("revise", "frd").system
+
+
+async def test_a_run_records_each_prompt_file_it_used_repair_included(service: AuthoringService):
+    doc_id = await new_prd(service)
+    drafts = runner(service, FakeEngine([bad(), good()]))
+    run = await drafts.start_prd_draft(doc_id)
+    await drafts.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+    assert await prompts_used(service, run.id) == {
+        "ste.md", "prd-draft-system.md", "prd-draft.md", "repair.md"
+    }  # fmt: skip
+
+
+async def test_a_failed_run_records_each_prompt_file_it_used(service: AuthoringService):
+    doc_id = await new_prd(service)
+    drafts = runner(service, FakeEngine([nothing()] * 3))
+    run = await drafts.start_prd_draft(doc_id)
+    await drafts.wait_idle()
+    assert (await service.get_run(run.id)).state == "failed"
+    assert await prompts_used(service, run.id) == {
+        "ste.md", "prd-draft-system.md", "prd-draft.md", "retry.md"
+    }  # fmt: skip

@@ -3,10 +3,10 @@
 from docmodel_fixtures import SYNTHETIC
 
 from meridian.application.assistants.prompts import (
-    EXTRACT_SYSTEM,
-    PRD_DRAFT_SYSTEM,
-    REVIEW_SYSTEM,
-    REVISE_SYSTEM,
+    extract_system,
+    prd_draft_system,
+    review_system,
+    revise_system,
 )
 from meridian.application.docmodel import (
     format_instructions,
@@ -102,10 +102,10 @@ def test_no_role_carries_the_choice_rule() -> None:
 
 def test_the_choice_rule_is_in_the_draft_and_extract_prompts() -> None:
     rule = "for each choice you made"
-    assert rule in PRD_DRAFT_SYSTEM.replace("\n", " ")
-    assert rule in EXTRACT_SYSTEM.replace("\n", " ")
-    assert rule not in REVIEW_SYSTEM.replace("\n", " ")
-    assert rule not in REVISE_SYSTEM.replace("\n", " ")
+    assert rule in prd_draft_system().replace("\n", " ")
+    assert rule in extract_system().replace("\n", " ")
+    assert rule not in review_system().replace("\n", " ")
+    assert rule not in revise_system().replace("\n", " ")
 
 
 def test_the_prd_criteria_part() -> None:

@@ -9,11 +9,12 @@ its result is stored and the run `succeeded` in one transaction (`submit_draft`,
 """
 
 import asyncio
+import contextvars
 import difflib
 import json
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -41,24 +42,23 @@ from meridian.application.assistants.lookups import (
     unchecked_facts,
 )
 from meridian.application.assistants.prompts import (
-    DECISIONS_SYSTEM,
-    EXTRACT_SYSTEM,
-    PRD_DRAFT_SYSTEM,
-    REVIEW_SYSTEM,
-    REVISE_SYSTEM,
-    STE_SYSTEM,
     answer_note,
     decisions_prompt,
     decisions_repair_prompt,
     decisions_retry_prompt,
+    decisions_system,
     describe_note,
     design_details_note,
     design_note,
     details_note,
     extract_prompt,
+    extract_system,
     low_level_design_note,
+    open_prompt_record,
     options_note,
     prd_draft_prompt,
+    prd_draft_system,
+    prompt_record,
     repair_prompt,
     retry_prompt,
     review_decisions_part,
@@ -66,11 +66,14 @@ from meridian.application.assistants.prompts import (
     review_prompt,
     review_repair_prompt,
     review_retry_prompt,
+    review_system,
     review_web_note,
     revise_prompt,
     revise_repair_prompt,
     revise_retry_prompt,
+    revise_system,
     sources_part,
+    ste_system,
 )
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
@@ -368,6 +371,19 @@ class _Verb:
     schema: dict[str, object]
     retry: Callable[[str], str]
     repair: Callable[[list[DocFinding]], str]
+    #: The prompt files read to build the verb, `{file: hash}`; each run of it records them.
+    prompts: Mapping[str, str] = field(default_factory=dict)
+
+
+def _built(make: Callable[[], _Verb]) -> _Verb:
+    """`make()` with the prompt files it read, read in a copy of the context so that the
+    caller's record (a run's) is not replaced."""
+
+    def build() -> _Verb:
+        record = open_prompt_record()
+        return replace(make(), prompts=dict(record))
+
+    return contextvars.copy_context().run(build)
 
 
 #: The first turn: its prompt and the verb whose session it opens (revise and review read
@@ -405,23 +421,29 @@ class DraftRunner:
         self._sources = dict(sources or {})
         self._engine = engine
         self._declaration = declaration
-        self._draft = _Verb(
-            _head(declaration, "prd") + PRD_DRAFT_SYSTEM,
-            output_schema(declaration, "prd"),
-            retry_prompt,
-            repair_prompt,
+        self._draft = _built(
+            lambda: _Verb(
+                _head(declaration, "prd") + prd_draft_system(),
+                output_schema(declaration, "prd"),
+                retry_prompt,
+                repair_prompt,
+            )
         )
-        self._extract = _Verb(
-            _head(declaration, "frd") + EXTRACT_SYSTEM,
-            revise_schema(declaration, "frd"),
-            revise_retry_prompt,
-            revise_repair_prompt,
+        self._extract = _built(
+            lambda: _Verb(
+                _head(declaration, "frd") + extract_system(),
+                revise_schema(declaration, "frd"),
+                revise_retry_prompt,
+                revise_repair_prompt,
+            )
         )
-        self._decisions = _Verb(
-            DECISIONS_SYSTEM,
-            _DECISIONS_SCHEMA,
-            decisions_retry_prompt,
-            decisions_repair_prompt,
+        self._decisions = _built(
+            lambda: _Verb(
+                decisions_system(),
+                _DECISIONS_SCHEMA,
+                decisions_retry_prompt,
+                decisions_repair_prompt,
+            )
         )
         #: The revise and review verbs of each document type, built on first use.
         self._typed: dict[tuple[str, str], _Verb] = {}
@@ -441,19 +463,21 @@ class DraftRunner:
             )
             criteria = review_criteria_part(self._declaration, doc_type)
             review_head = instructions + (criteria + "\n" if criteria else "")
-            self._typed[verb, doc_type] = (
-                _Verb(
-                    _head(self._declaration, doc_type) + REVISE_SYSTEM,
-                    revise_schema(self._declaration, doc_type, rounds=verb == "design"),
-                    revise_retry_prompt,
-                    revise_repair_prompt,
-                )
-                if verb in ("revise", "design")
-                else _Verb(
-                    review_head + REVIEW_SYSTEM,
-                    review_schema(self._declaration, doc_type),
-                    review_retry_prompt,
-                    review_repair_prompt,
+            self._typed[verb, doc_type] = _built(
+                lambda: (
+                    _Verb(
+                        _head(self._declaration, doc_type) + revise_system(),
+                        revise_schema(self._declaration, doc_type, rounds=verb == "design"),
+                        revise_retry_prompt,
+                        revise_repair_prompt,
+                    )
+                    if verb in ("revise", "design")
+                    else _Verb(
+                        review_head + review_system(),
+                        review_schema(self._declaration, doc_type),
+                        review_retry_prompt,
+                        review_repair_prompt,
+                    )
                 )
             )
         return self._typed[verb, doc_type]
@@ -465,6 +489,7 @@ class DraftRunner:
         waits (a draft is only ever the first content), `RunInProgress` when another run
         works on the document, and `DocumentNotFound`. Nothing is started when it raises.
         """
+        open_prompt_record()
         view = await self._service.document_view(document_id)
         if view.latest_revision is not None:
             raise ValueError("the document has a revision; a first draft is not possible")
@@ -479,12 +504,14 @@ class DraftRunner:
         reads the latest revision. Raises `ValueError` when the document has no revision
         or the note is blank, `RunInProgress` and `DocumentNotFound`. Nothing is started
         when it raises."""
+        open_prompt_record()
         return await self._start_revise(document_id, note, "revise")
 
     async def start_details(self, document_id: UUID, feature_id: str) -> RunRow:
         """Start a revise run of verb `detail` that drafts the requirements, acceptance
         criteria and NFRs of feature `feature_id` (journey §6). Raises `ValueError` when
         no item of the document's features section has that id, else as `start_revise`."""
+        open_prompt_record()
         view = await self._service.document_view(document_id)
         doc_type = self._declaration.document_type(view.document.doc_type)
         stored = (
@@ -506,6 +533,7 @@ class DraftRunner:
         source's commit is recorded first. Raises `ValueError` (no source, an unknown
         source, a source with no commit, a type without the section), else as
         `start_revise`."""
+        open_prompt_record()
         if not sources:
             raise ValueError("Choose at least one source")
         for name in sources:
@@ -539,6 +567,7 @@ class DraftRunner:
         document's choice section (high-level TDD §3); the PRD, the document's grandparent,
         comes with the parent in its prompt. Raises `ValueError` when the type has no choice section
         or that section has a chosen item, else as `start_revise`."""
+        open_prompt_record()
         view = await self._service.document_view(document_id)
         section = choice_section(self._declaration.document_type(view.document.doc_type))
         if section is None or section.choice is None:
@@ -557,12 +586,14 @@ class DraftRunner:
         """Start a revise run of verb `design` (high-level TDD §4). Raises `ValueError` with
         the reason when the document has no one chosen option or has a Design Summary item,
         else as `start_revise`."""
+        open_prompt_record()
         return await self._start_verb(document_id, _design_refusal, design_note(), "design")
 
     async def start_design_details(self, document_id: UUID) -> RunRow:
         """Start a revise run of verb `design-details` (high-level TDD §4). Raises
         `ValueError` with the reason when the document has no Design Summary item or has an
         pending decision, else as `start_revise`."""
+        open_prompt_record()
         return await self._start_verb(
             document_id, _details_refusal, design_details_note(), "design-details"
         )
@@ -571,6 +602,7 @@ class DraftRunner:
         """Start a revise run of verb `low-level-design` (low-level TDD §3). Raises
         `ValueError` when the document's type does not design one item of its parent, else
         as `start_revise`."""
+        open_prompt_record()
 
         def refusal(doc_type: DocumentType, _: object) -> str | None:
             if can_low_level_design(self._service, doc_type):
@@ -645,6 +677,7 @@ class DraftRunner:
         and return its `running` row; None when the type is not deciding or nothing is left
         to record. Raises `ValueError("The document is not ratified")`, `RunInProgress`
         and `DocumentNotFound`."""
+        open_prompt_record()
         doc = (await self._service.document_view(document_id)).document
         if not is_deciding(self._declaration.document_type(doc.doc_type)):
             return None
@@ -684,6 +717,7 @@ class DraftRunner:
         revision. Raises `ValueError` when the PRD's latest revision is not ratified or
         the PRD has an FRD, `RunInProgress` and `DocumentNotFound`. Nothing is started
         when it raises."""
+        open_prompt_record()
         base = await self._service.extract_base(prd_id)
         if await self._service.children_of(prd_id):
             raise ValueError("This PRD already has an FRD")
@@ -695,14 +729,16 @@ class DraftRunner:
         """Start a revise run that turns the owner's answer in item `item_id`'s replies
         into a suggestion, as `start_revise` does. Raises as `start_revise` does, and
         `ThreadNotFound`."""
+        open_prompt_record()
         thread = await self._service.thread(item_id)
-        return await self.start_revise(thread.document_id, answer_note(str(item_id)))
+        return await self._start_revise(thread.document_id, answer_note(str(item_id)), "revise")
 
     async def start_review(self, document_id: UUID) -> RunRow:
         """Start a review run of the latest revision in the background and return its
         `running` row (journey §3: the operator's Review writes a request first). Raises
         `ValueError` when no review request is open, `RunInProgress` and
         `DocumentNotFound`. Nothing is started when it raises."""
+        open_prompt_record()
         if all(
             r.completed_at is not None for r in await self._service.review_requests(document_id)
         ):
@@ -737,6 +773,7 @@ class DraftRunner:
         mark, a suggestion not waiting on this document, a wrong `query` or `url`, a scope the
         profile does not offer), `RunInProgress` and `DocumentNotFound`; nothing is stored
         when it raises."""
+        open_prompt_record()
         if not self._web_lookups:
             raise ValueError("web lookups are off")
         row = next(
@@ -1286,14 +1323,16 @@ class DraftRunner:
         the session's `web_calls`, on a failed run too."""
         tools = () if sources is None else sources.tools()
         time_cap = DESCRIBE_TIME_CAP if tools or web else None
-        usage: dict[str, object] = {}
+        record = prompt_record()  # opened by `start_*`; the live dict, so later reads land in it
+        usage: dict[str, object] = {"prompts": record}
         attempt = 0
         reason = ""
         try:
             prompt, verb = await first_prompt()
+            record.update(verb.prompts)
             session = await self._engine.open_session(
                 session_id=str(run.id),
-                system_prompt=STE_SYSTEM + "\n\n" + verb.system,
+                system_prompt=ste_system() + "\n\n" + verb.system,
                 output_schema=verb.schema,
                 tools=tools,
                 verb=run.verb,

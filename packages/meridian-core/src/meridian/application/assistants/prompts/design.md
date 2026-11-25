@@ -1,3 +1,8 @@
+---
+description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave.
+version: 1
+updated: 2026-11-25
+---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
 changes only the Design Decisions section and, for a fact that only the owner can give,

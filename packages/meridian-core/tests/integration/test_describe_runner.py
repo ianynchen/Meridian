@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from test_draft_runner import FakeEngine, FakeSession
+from test_draft_runner import FakeEngine, FakeSession, prompts_used
 from test_frd import change
 from test_revise_runner import turn
 from test_store_parent_state import ratified_frd
@@ -17,7 +17,7 @@ from test_store_parent_state import ratified_frd
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.prompts import STE_SYSTEM
+from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -125,8 +125,10 @@ async def test_describe_passes_the_three_tools_and_the_note_names_each_source_at
 
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("describe", "succeeded", 1)
+    used = await prompts_used(service, run.id)
+    assert {"ste.md", "revise-system.md", "revise.md", "describe.md"} <= used
     ((_, system, _, session),) = fake.sessions
-    assert system.removeprefix(STE_SYSTEM + "\n\n").startswith(
+    assert system.removeprefix(ste_system() + "\n\n").startswith(
         "You are writing a Technical Design Document."
     )
     assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]

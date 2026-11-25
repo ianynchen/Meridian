@@ -1,3 +1,8 @@
+---
+description: The system prompt of the PRD draft verb. It tells how to write the complete PRD from the brief.
+version: 1
+updated: 2026-11-24
+---
 ## Your role
 
 You draft. The owner decides. Every review item you raise is a proposal that the

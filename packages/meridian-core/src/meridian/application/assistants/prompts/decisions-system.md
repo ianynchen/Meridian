@@ -1,3 +1,8 @@
+---
+description: The system prompt of the decisions verb. It tells what a decision record holds and how to write it.
+version: 1
+updated: 2026-11-17
+---
 ## Your role
 
 You write decision records. A decision record keeps one design decision of a ratified

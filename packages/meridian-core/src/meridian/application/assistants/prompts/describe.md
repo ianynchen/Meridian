@@ -1,3 +1,8 @@
+---
+description: The note of a describe run. It tells the agent to read the sources and write the Current Architecture entries.
+version: 1
+updated: 2026-11-17
+---
 Describe the current architecture: the parts of the system as they are today. Read the
 source repositories with your three tools, then make one suggestion that changes only the
 Current Architecture section. Add, change or delete its entries.
