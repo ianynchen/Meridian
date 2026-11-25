@@ -94,25 +94,43 @@ By hand (not with `drive_eval.py`, whose `prd` mode uses the Shift Swap brief), 
 owner and the same owner intent for every drive (the decisions of the ratified PRD-import PRD and FRD).
 Every FRD drive starts from the identical ratified PRD. One drive each, so small differences are noise.
 
-| PRD drive | `main` | new prompts (v2) | + fixes (v3) | + neutral examples (v4) |
-|---|---|---|---|---|
-| First-draft items | 14 | 21 | 16 | 15 |
-| Review rounds to Ratify | 3 | 2 | 2 | 3 |
-| Owner decisions | 19 | 27 | 25 | 24 |
-| Agent runs | 17 | 25 | 21 | 21 |
-| Open at Ratify | 5 advisory | 1 | 0 | 1 advisory |
+| PRD drive | `main` | new prompts (v2) | + fixes (v3) | + neutral examples (v4) | slice 3d (v5) | + answer merge (v6) |
+|---|---|---|---|---|---|---|
+| First-draft items | 14 | 21 | 16 | 15 | 13 | 13 |
+| Review rounds to Ratify | 3 | 2 | 2 | 3 | 2 | 2 |
+| Owner decisions | 19 | 27 | 25 | 24 | 19 | 17 |
+| Agent runs | 17 | 25 | 21 | 21 | 16 | 15 |
+| Open at Ratify | 5 advisory | 1 | 0 | 1 advisory | 0 | 1 advisory |
 
-| FRD drive | `main` | v2 | v3 | v4 |
-|---|---|---|---|---|
-| Review rounds to Ratify | 3 | 4 | 3 | 3 |
-| Owner decisions | 20 | 21 | 14 | 23 |
-| ACs | 27 | 27 | 22 | 30 |
-| ACs that copy a PRD metric | 4 | 2 | 0 | 1 |
-| ACs slow to check | 4 | 0 | 0 | 0 |
-| Twin ACs | 2 | 0 | 0 | 0 |
+| FRD drive | `main` | v2 | v3 | v4 | v5 | v6 |
+|---|---|---|---|---|---|---|
+| Review rounds to Ratify | 3 | 4 | 3 | 3 | 2 | 3 |
+| Owner decisions | 20 | 21 | 14 | 23 | 16 | 17 |
+| ACs | 27 | 27 | 22 | 30 | 23 | 36 |
+| ACs that copy a PRD metric | 4 | 2 | 0 | 1 | 0 | 0 |
+| ACs slow to check | 4 | 0 | 0 | 0 | 0 | 0 |
+| Twin ACs | 2 | 0 | 0 | 0 | 2 | 1 |
 
 v3's FRD had 2 features (the others 3). The `main` review asked to copy PRD metrics into threshold ACs;
 the new review found substance problems the old one did not (a retention conflict, a Markdown "page"
 unit, images that drop points, prompt injection in a source PRD). Known limits: the answer step's
 conflict check held in 1 of 2 FRD drives; `NEW-<n>` labels stay in extract and change-list item notes;
 one combined area answer can make other suggestions out of date; no hold-out brief yet.
+
+v5 (2026-11-25, slice 3d, v12): the PRD drive from the same brief, then its own FRD (not the
+identical PRD of the earlier FRD drives, so the FRD column is less comparable). Each answer's
+suggestion was accepted at once: 0 out of date. Agent runs: PRD 16 (the extract not counted),
+FRD 17 (3 detail, 12 answer, 2 review). New review findings per round: PRD 6, 0; FRD 2, 2
+(advisory). The controller judged every new finding a real problem; one PRD inversion finding
+(D) was rejected by the owner intent. The actor check (C) did not apply: one role. One answered
+FRD finding stayed open after its suggestion was accepted (the "fix did not land" case).
+
+v6 (2026-11-25): v12 plus the answer step's "extend before you add" rule and two FRD criteria
+lines (where the user finds the state of work that goes on after leaving; a term that decides
+a refusal, a rating or a target is defined with an example on each side). Agent runs: PRD 15,
+FRD 21. New review findings per round: PRD 4, 1; FRD 3, 4, 0. The FRD steps raised, by
+themselves, the gaps that an independent design-readiness read found in v5 (where an import's
+state is found, who may act on it, whether a record holds source text, an undefined
+"instruction-like" term, an empty section in the retype ratio); the answer step's conflict
+check held. A fresh read of v6 found 6 gaps that the design can assume (v5: 10), none that
+block design. The AC count rose to 36.
