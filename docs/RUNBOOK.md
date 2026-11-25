@@ -634,10 +634,10 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 After you pull this change, restart `meridian serve`. The start applies migration 0009
 (the verbs `design` and `design-details` for runs).
 
-- **Decide rounds.** On a TDD, press **Draft the design** for the first round. The button
+- **Decide rounds.** On a TDD, press **Next design round**; it is the label from the first round. The button
   shows when the TDD has a revision, no run works, and Solution Options has exactly one
   `chosen` option. A round raises the open decisions as question items in the item list.
-  Answer them there. Then press **Next design round** (a low-level TDD keeps the label
+  Answer them there. Then press **Next design round** again (a low-level TDD keeps the label
   **Draft the design**). A round can close the questions you answered (`answered`) and reply
   in their threads (`replies`). The run status shows "running a design round". When a round
   has no open question left, it writes the Design Summary, the New & Changed Components and

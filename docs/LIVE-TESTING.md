@@ -164,9 +164,9 @@ path = "~/meridian-sample/shop"
 
 | Step | Do this | Sample input | You must see |
 |------|---------|--------------|--------------|
-| B5.1 | **Draft the design** | — | A round: question items in the item list, each with options (2 or 3) and a decision question. Run status: "running a design round". |
+| B5.1 | **Next design round** | — | A round: question items in the item list, each with options (2 or 3) and a decision question. Run status: "running a design round". |
 | B5.2 | Answer the questions in the item list, then **Next design round** | `Use the recommended one.` | The answered questions close; the round shows the agent's calls (queries and URLs) when web lookups are on. |
-| B5.3 | Repeat **Next design round** until no question is open | — | The Design Summary, New & Changed Components and Design Decisions are suggested, then **Draft the details** shows. |
+| B5.3 | Repeat **Next design round** until no question is open | — | The Design Summary, New & Changed Components and Design Decisions are suggested. |
 | B5.4 | Accept the suggestions | — | Each decision is `decided` with a `choice`, a `rationale` and the reasons for each rejected alternative. |
 | B5.5 | Look at the buttons | — | **Draft the details** shows. |
 | B5.6 | **Draft the details** | — | Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks and the Architecture Delta. Each delta entry is `review-only`. One advisory finding: "Sextant is absent: …". |
