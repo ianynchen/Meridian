@@ -179,6 +179,7 @@ an act on it; every section can be edited by hand from slice 1.
 | Contracts | list `CON-{prefix}-NN` | no | name, kind (`api`, `event`, `schema`), parties, description | 3 |
 | Design Decisions | list `DD-{prefix}-NN` | no | question, state (`pending`, `decided`), choice, alternatives with why rejected, rationale | 3 |
 | NFR Conformance | list | no | the NFR (a PRD NFR or an FRD feature NFR), how it is met, the components | 3 |
+| Cross-cutting Concerns | list | yes | area (tag of the 12 quality areas, `covers`), entry, components; written by `design-details` (slice 3c, v14) | 3 |
 | Rollout & Migration | narrative | no | the order of the change, data migration, how to go back | 3 |
 | Risks | list | no | risk, mitigation | 3 |
 | Open Questions | list, gate | no | question, class (`ARCH-DETERMINING`, `DEFERRABLE`); ARCH-DETERMINING is forced `blocking`, as in the PRD and FRD | 3 |
@@ -563,7 +564,7 @@ The rulings made while building:
   |---|---|
   | `options` | Solution Options, Open Questions |
   | `design` | Design Summary, New & Changed Components, Design Decisions |
-  | `design-details` | Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks, Architecture Delta |
+  | `design-details` | Key Flows, Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks, Architecture Delta |
 
 - **The ancestors in a prompt.** The parent's markdown stays as before. A higher ancestor
   follows under the heading `## The {TYPE}, the parent's parent`. Example: `## The PRD, the

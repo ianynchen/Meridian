@@ -1,6 +1,6 @@
 # The review judges fitness
 
-Status: spec, 2026-11-23. One design review done; owner rulings in §7. It replaces §4 of
+Status: spec, 2026-11-23. Slice 3c is built (2026-11-25). One design review done; owner rulings in §7. It replaces §4 of
 `review-quality.md`. §1 and §2 of that spec are built (slice 2). Its §3 (the FRD drafting
 rules) is slice 3a for its prompt rules; the declaration changes of §3 (the AC guidance, the
 FRD lane line and the classes) move to slice 3b here.
@@ -213,7 +213,7 @@ area. The TDD section always lists all 12.
    to ratified, with the fitness review; the controller gives the owner answers. Compare with
    the old ones.
 4. **The high-level TDD drive** from the new FRD. Its TDD becomes the TDD fixture.
-5. **Slice 3c**: the TDD Cross-cutting Concerns section, `covers` on tags, the `cross-cutting`
+5. **Slice 3c** (built, declaration v14): the TDD Cross-cutting Concerns section, `covers` on tags, the `cross-cutting`
    criterion, and its place in the design-details prompt. The TDD eval before and after.
 
 ## 7. Owner rulings (2026-11-23)

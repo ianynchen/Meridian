@@ -644,12 +644,12 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   calls". Keep all of them, or name the ones to change. The next round writes the kept
   calls, then the Design Summary and the New & Changed Components. When `[agents] web_lookups` is true and the profile offers search, a
   round and a TDD review can search the web. The web queries and URLs of a run are in the run's
-  `usage["web_calls"]` (API only; also on a failed run). A design run changes only those sections (and the
+  `usage["web_calls"]` (API only; also on a failed run). Each run also saves `usage["prompts"]`: the prompt files it used, each with a 12-character hash of its text. A design run changes only those sections (and the
   review sections). Meridian refuses any other change (`design-scope`).
 - **Draft the details.** Press **Draft the details**. The button shows when the TDD has a
   revision, no run works, Design Summary has an item, and no Design Decision is `pending`.
-  The run suggests Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks, and
-  the Architecture Delta. Every delta entry has `verification: review-only`. The run adds
+  The run suggests Key Flows, Contracts, NFR Conformance, Cross-cutting Concerns (one entry for each of the
+  12 quality areas), Rollout & Migration, Risks, and the Architecture Delta. Every delta entry has `verification: review-only`. The run adds
   one advisory finding on the Architecture Delta: "Sextant is absent: every delta entry
   is review-only, and no entry is checked against the code (FR-2.1, FR-3.5)." Meridian
   refuses any change outside those sections (`design-details-scope`).

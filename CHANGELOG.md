@@ -10,6 +10,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   fails is now marked failed, not left running.
 
 ### Added
+- **Cross-cutting Concerns** (slice 3c, on `feat/cross-cutting`). Declaration v14: a new
+  required TDD section after NFR Conformance, with `area` (a tag of the 12 quality areas,
+  `covers: true`), `entry` and `components`. The review has a new criterion,
+  `cross-cutting`. A tag field can have `covers`: every value must appear, and the finding
+  `tag-uncovered` is a completeness code, so Ratify needs every area. The loader fills
+  `values_from` for tag fields. The design decide rounds walk the 12 quality areas and ask
+  about an area that has a real choice. The design-details run writes one entry for each
+  area; an open area choice becomes a question item on Design Decisions.
+- **Prompt record**. Each prompt file has a frontmatter (`description`, `version`,
+  `updated`). Each run saves `usage["prompts"]`: for each prompt file it used, the file
+  name and the first 12 characters of the sha256 of its body. The eval scripts open one
+  record for each direct run. See `docs/components/prompt-versions.md`.
 - **TDD decide-first** (on `feat/tdd-decide-first`). Declaration v13: a TDD option has
   `reuses`, the Design Summary has `not_built`, and the `simplest`, `component-cut` and
   `failure` criteria are sharper. Options: 2 or 3, with one decision question item. The
