@@ -31,7 +31,7 @@ forced_ratings:
 
 quality_areas:
   - {id: security, title: "Security", types: [prd, tdd], question: "Where are the trust boundaries, who may do what, and what stops hostile input?"}
-  - {id: privacy, title: "Privacy", types: [prd, tdd], question: "Which personal data is received, stored or sent, to whom, and for how long?"}
+  - {id: privacy, title: "Privacy", types: [prd, tdd], question: "Which personal data, or data that a requirement limits, is received, stored or sent, to whom, and for how long?"}
   - {id: availability, title: "Availability", types: [prd, tdd], question: "What does a user see while a part is down or restarting?"}
   - {id: reliability, title: "Reliability", types: [tdd], question: "When work fails part way, what is cleaned up, and can it be retried or resumed?"}
   - {id: performance, title: "Performance", types: [prd, tdd], question: "Which step grows with the input or the users, and where is the limit?"}
@@ -289,7 +289,7 @@ document_types:
         - {what: "per-ticket steps and file hints", goes_to: work-order}
     review_criteria:
       - {id: options, question: "Before the owner chooses (no option is chosen yet): is each option's `nfr_fit` true for each NFR target, and is each option consistent with Current Architecture and the promoted decisions? After the choice, this criterion does not apply."}
-      - {id: meets, question: "Is each requirement realized by a component or flow that can do it? Can each NFR's conformance approach meet its target? Does the design narrow a requirement, with a delay, a gate, a cap or a skip that the FRD does not state?"}
+      - {id: meets, question: "Is each requirement realized by a component or flow that can do it? Can each NFR's conformance approach meet its target? Does the design narrow a requirement, with a delay, a gate, a cap or a skip that the FRD does not state? For each component that the design reuses, what does it store, log or send of the data in the flow, and for how long? Does that meet each constraint and NFR?"}
       - {id: simplest, question: "What in the Current Architecture already does each part? Is there a component, contract or mechanism that no requirement or area needs? Add a guard, retry or mode only when leaving it out causes harm that nobody would catch in time, or when adding it later is expensive: stored data or its format, a contract between components, money, or security. Making the work more thorough, robust, or explicit is not a consequence."}
       - {id: component-cut, question: "Does each component have one responsibility and own its data? Do two components write the same data without a stated rule? Check the eight red flags, and name the component and the reason for each: a shallow component (a large contract over little hidden work); one decision in two components; a split by execution order instead of by what each one owns; a pass-through component; two components that write the same data; two ways to do one task; internals that another component can reach past the contract; a list kept by hand in two places."}
       - {id: failure, question: "For each new flow or integration, name one realistic failure in production. Does the design say what happens? A failure with no handling and no visible result is blocking."}

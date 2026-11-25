@@ -45,3 +45,7 @@ def test_design_prompt_orders_the_levels():
     ]
     positions = [t.find(level) for level in levels]
     assert -1 not in positions and positions == sorted(positions), positions
+
+
+def test_design_prompt_checks_what_reused_components_keep():
+    assert "what it stores, logs or sends" in " ".join(design_note().split())
