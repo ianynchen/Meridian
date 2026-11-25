@@ -153,6 +153,11 @@ def design_note() -> str:
     return _text("design.md")
 
 
+def review_web_note() -> str:
+    """The part a review with web search adds to its first prompt (tdd-decide-first §2.2)."""
+    return _text("review-web.md")
+
+
 def design_details_note() -> str:
     """The note of a design-details run: the rules of the design-details verb."""
     return _text("design-details.md")

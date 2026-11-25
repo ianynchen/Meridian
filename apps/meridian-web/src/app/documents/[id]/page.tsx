@@ -573,7 +573,7 @@ export default function DocumentPage() {
             )
           }
         >
-          Draft the design
+          Next design round
         </button>
       )}
       {detail.can_low_level_design && (

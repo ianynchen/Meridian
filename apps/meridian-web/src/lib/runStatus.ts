@@ -10,7 +10,7 @@ const WORDS: Record<string, [string, string]> = {
   detail: ["drafting details", "details draft"],
   describe: ["describing the current architecture", "description"],
   options: ["proposing options", "options"],
-  design: ["drafting the design", "design draft"],
+  design: ["running a design round", "design round"],
   "design-details": ["drafting the details", "details draft"],
   decisions: ["recording the decisions", "decision records"],
   "low-level-design": ["drafting the design", "design draft"],

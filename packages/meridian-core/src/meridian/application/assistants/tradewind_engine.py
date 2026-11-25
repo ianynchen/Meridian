@@ -33,6 +33,7 @@ from meridian.application.assistants.engine import (
 
 TIER = "standard"
 TOOL_CAP = 60
+TOOL_CAPS: dict[str, int] = {"describe": 150, "design": 150}
 
 
 class DenyAll:
@@ -43,17 +44,18 @@ class DenyAll:
 
 
 class AllowOnly:
-    """Allows the named tools up to TOOL_CAP calls; refuses every call after that."""
+    """Allows the named tools up to `limit` calls; refuses every call after that."""
 
-    def __init__(self, names: set[str]) -> None:
+    def __init__(self, names: set[str], limit: int = TOOL_CAP) -> None:
         self._names = names
+        self._limit = limit
         self._count = 0
         self.limit_reached = False
 
     async def decide(self, tool_name: str, tool_input: dict[str, Any]) -> BrokerDecision:
         if tool_name not in self._names:
             return Denial(reason="Meridian agents have no tools.")
-        if self._count >= TOOL_CAP:
+        if self._count >= self._limit:
             self.limit_reached = True
             return Denial(reason="tool limit reached; write your answer now")
         self._count += 1
@@ -88,7 +90,23 @@ _WEB_KINDS = {"web_search", "fetch_url"}
 
 
 def _web_options(web: WebScope, caps: EngineCapabilities) -> dict[str, Any]:
-    """`SessionOptions` fields for a lookup: every allow records, everything else is denied and recorded."""
+    """`SessionOptions` fields for a web scope: every allow records; for a lookup everything
+    else is denied and recorded, for `open` the broker decides the rest."""
+    if web.kind == "open":
+        if caps.web_search is None:
+            raise ValueError("this profile cannot search the web")
+        # No deny-all rule: the run's source tools still go to its broker.
+        rules = [Rule("open-search", "web_search", {}, "allow", record=True)]
+        if caps.fetch_url is not None:
+            rules.append(Rule("open-pages", "fetch_url", {}, "allow", record=True))
+        return {
+            "web": WebAccess(
+                search=True,
+                fetch=caps.fetch_url is not None,
+                observed=caps.web_search == "observed",
+            ),
+            "policy_rules": rules,
+        }
     deny = Rule("lookup-deny", "any", {}, "deny", record=True)
     if web.kind == "url":
         if caps.fetch_url is None:
@@ -198,7 +216,11 @@ class TradewindEngine:
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
         profile = self._settings.profile_for(verb)
-        broker = AllowOnly({t.name for t in tools}) if tools else None
+        broker = (
+            AllowOnly({t.name for t in tools}, TOOL_CAPS.get(verb or "default", TOOL_CAP))
+            if tools
+            else None
+        )
         if broker is None:
             options = SessionOptions(
                 system_prompt=system_prompt,

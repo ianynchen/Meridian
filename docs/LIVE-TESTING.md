@@ -48,7 +48,7 @@ variables in front). The default model is `claude-haiku-5-5`. To use another one
 | A4 | `test_review_live.py` | A review run completes every open review request, and raises only findings with a declared class. | 300 s |
 | A5 | `test_extract_live.py` | An extract run creates the FRD, and its features claim every PRD goal. | 300 s |
 | A6 | `test_describe_live.py` (2 tests) | A describe run suggests Current Architecture entries with checked evidence. The tools refuse an untracked `.env` and a file outside the repository. | 900 s and 300 s |
-| A7 | `test_options_live.py` | An options run suggests 3 to 5 `candidate` options with every required field, and changes only Solution Options and Open Questions. | 900 s |
+| A7 | `test_options_live.py` | An options run suggests 2 or 3 `candidate` options with every required field, and changes only Solution Options and Open Questions. | 900 s |
 | A8 | `test_design_live.py` (2 tests) | A design run realizes every REQ and gives at least one component. A details run gives delta entries with `driven_by` and `review-only`, and the Sextant finding. | 900 s each |
 | A9 | `test_decisions_live.py` | A decisions run on a ratified TDD records one `waiting` decision for the chosen option and one for each decided design decision in Binnacle, each with three evidence refs. | 900 s |
 | A10 | `test_low_level_design_live.py` | A low-level design run on one component of a ratified TDD succeeds. After Accept, the low-level TDD has a Design Summary, an Internal Structure item, a `contract-details` item for `CON-ACME-01` and an Architecture Delta entry with `parent_entry` `DELTA-ACME-001`. The Parent TDD link is unchanged. | 900 s |
@@ -154,7 +154,7 @@ path = "~/meridian-sample/shop"
 | B4.3 | Accept the entries | — | A new revision. |
 | B4.4 | **Comment** on any block | `Is SQLite enough for 50 clerks?` | A thread on that block. It does not stop Ratify. |
 | B4.5 | **Review** | — | The agent answers in the comment thread. |
-| B4.6 | **Propose options** | — | 3 to 5 options, each `candidate`. Solution Options shows one column for each option. |
+| B4.6 | **Propose options** | — | 2 or 3 options, each `candidate`. Solution Options shows one column for each option. |
 | B4.7 | Comment on one option, then **Answer and suggest the edit** | `choose B` | One suggestion: B is `chosen`, each other option is `rejected` with a reason. |
 | B4.8 | Accept it | — | Rejected options are grey and last. **Propose options** is gone. |
 
@@ -164,11 +164,11 @@ path = "~/meridian-sample/shop"
 
 | Step | Do this | Sample input | You must see |
 |------|---------|--------------|--------------|
-| B5.1 | **Draft the design** | — | Suggestions for Design Summary, New & Changed Components and Design Decisions. At least one decision is `pending`, with alternatives. |
-| B5.2 | Accept them | — | **Draft the details** is not shown while a decision is `pending`. |
-| B5.3 | Comment on the pending decision, then **Review** | `Compare the alternatives for the 50-clerk load.` | The agent compares each alternative with the REQs and NFRs, and recommends one. |
-| B5.4 | Reply, then **Answer and suggest the edit** | `Use the recommended one.` | One suggestion: `choice`, `rationale`, the reasons for each rejected alternative, and the state `decided`. |
-| B5.5 | Accept it | — | **Draft the details** shows. |
+| B5.1 | **Next design round** | — | A round: question items in the item list, each with options (2 or 3) and a decision question. Run status: "running a design round". |
+| B5.2 | Answer the questions in the item list, then **Next design round** | `Use the recommended one.` | A question closes in the round after you accept its decision. The web queries and URLs of a run are in the run's `usage["web_calls"]` (API only). |
+| B5.3 | Repeat **Next design round** until the frontier is empty (every decision is decided or deferred). The round then raises one item "The agent's calls". Keep all, or name the ones to change, then press **Next design round** again | `Keep all.` | The next round writes the kept calls as decisions, then the Design Summary and New & Changed Components. |
+| B5.4 | Accept the suggestions | — | Each decision is `decided` with a `choice`, a `rationale` and the reasons for each rejected alternative. |
+| B5.5 | Look at the buttons | — | **Draft the details** shows. |
 | B5.6 | **Draft the details** | — | Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks and the Architecture Delta. Each delta entry is `review-only`. One advisory finding: "Sextant is absent: …". |
 | B5.7 | Accept, then look at the coverage lists | — | `Coverage of Functional Requirements`, `Coverage of Product-wide NFRs` and `Coverage of Feature-specific NFRs`. A gap shows `nothing names it (gap)`. |
 | B5.8 | Fix each gate reason, **Review**, then **Ratify** | — | The TDD is ratified. |

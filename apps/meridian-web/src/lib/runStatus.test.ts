@@ -66,11 +66,11 @@ describe("runStatusText", () => {
   });
   it("names the design and details runs", () => {
     expect(runStatusText(run("running", { verb: "design" }))).toBe(
-      "The agent is drafting the design…",
+      "The agent is running a design round…",
     );
     expect(
       runStatusText(run("failed", { verb: "design", reason: "timeout" })),
-    ).toBe("The design draft failed: timeout");
+    ).toBe("The design round failed: timeout");
     expect(runStatusText(run("running", { verb: "design-details" }))).toBe(
       "The agent is drafting the details…",
     );

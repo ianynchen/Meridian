@@ -208,6 +208,16 @@ async def test_allow_only_counts_and_refuses_at_the_cap() -> None:
     assert TOOL_CAP == 60
 
 
+async def test_the_broker_denies_after_its_own_limit() -> None:
+    broker = AllowOnly({"read_file"}, limit=2)
+    assert await broker.decide("read_file", {}) == "allow"
+    assert await broker.decide("read_file", {}) == "allow"
+    denial = await broker.decide("read_file", {})
+    assert isinstance(denial, Denial)
+    assert denial.reason == "tool limit reached; write your answer now"
+    assert broker.limit_reached is True
+
+
 async def test_allow_only_refuses_other_names() -> None:
     broker = AllowOnly({"list_files"})
     denial = await broker.decide("Bash", {})
@@ -398,3 +408,18 @@ async def test_web_calls_are_the_recorded_searches_and_pages_with_refusals(tmp_p
     ]
     session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
     assert await session.web_calls() == ["q1", "refused: q2", "https://e.com"]
+
+
+async def test_open_scope_allows_search_and_records(tmp_path: Path) -> None:
+    engine = _web_engine(tmp_path, "claude", "gated", "gated")
+    options = await _web_options(engine, WebScope("open", ""))
+    assert options.web == WebAccess(search=True, fetch=True)
+    # No deny-all rule: the source tools still go to the broker.
+    assert options.policy_rules == [
+        Rule("open-search", "web_search", {}, "allow", record=True),
+        Rule("open-pages", "fetch_url", {}, "allow", record=True),
+    ]
+    engine = _web_engine(tmp_path / "observed", "codex", "observed", None)
+    options = await _web_options(engine, WebScope("open", ""))
+    assert options.web == WebAccess(search=True, fetch=False, observed=True)
+    assert options.policy_rules == [Rule("open-search", "web_search", {}, "allow", record=True)]

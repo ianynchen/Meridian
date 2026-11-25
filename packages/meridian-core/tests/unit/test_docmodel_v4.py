@@ -8,7 +8,7 @@ from meridian.application.docmodel import available_versions, format_instruction
 
 
 def test_version_four_is_shipped() -> None:
-    assert available_versions() == (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+    assert available_versions() == (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
     assert load_declaration(4).version == 4
 
 

@@ -2,17 +2,24 @@
 engine (TDD slice 3, Task 4): availability, the scope check through the repair loop, the
 advisory finding, the ancestors in the prompts and the migration."""
 
+import asyncio
 from uuid import UUID
 
 import pytest
 from test_draft_runner import FakeEngine
 from test_frd import change
+from test_review_runner import review
 from test_revise_runner import turn
 from test_tdd_ratify import add, chain
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.prompts import design_details_note, design_note
+from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
+from meridian.application.assistants.prompts import (
+    design_details_note,
+    design_note,
+    review_web_note,
+)
 from meridian.application.assistants.runner import (
     DraftRunner,
     can_design,
@@ -20,6 +27,8 @@ from meridian.application.assistants.runner import (
 )
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
+from meridian.application.identity import agent, operator
+from meridian.domain.docmodel import ReviewItem
 
 
 @pytest.fixture
@@ -58,9 +67,15 @@ def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, 
     return fake, DraftRunner(service, load_declaration(), fake)
 
 
-def answer(*changes: dict[str, object]) -> EngineTurn:
+def answer(*changes: dict[str, object], **round_: object) -> EngineTurn:
     return turn(
-        {"suggestions": [{"reason": "The design.", "changes": list(changes)}], "review_items": []}
+        {
+            "suggestions": [{"reason": "The design.", "changes": list(changes)}],
+            "review_items": [],
+            "answered": [],
+            "replies": [],
+            **round_,
+        }
     )
 
 
@@ -76,7 +91,7 @@ OPTION_CHANGE = change(
 
 def test_the_notes_are_fixed_text():
     for note, words in (
-        (design_note(), ("`pending`", "alternatives", "realizes", "polling")),
+        (design_note(), ("`pending`", "alternatives", "realizes", "frontier")),
         (design_details_note(), ("Architecture Delta", "driven_by", "review-only", "conflict")),
     ):
         assert "$" not in note
@@ -108,6 +123,37 @@ async def test_start_design_starts_a_design_run(
     await runs.wait_idle()
     assert run.verb == "design"
     assert (await service.get_run(run.id)).state == "succeeded"
+
+
+async def test_a_design_run_is_a_round_that_replies_and_skips_a_bad_close(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    (q,) = await service.raise_items(
+        tdd_id,
+        [ReviewItem(kind="question", rating="blocking", section="design-decisions", note="Q?")],
+        agent(),
+    )
+    fake, runs = runner(
+        service,
+        answer(
+            SUMMARY_CHANGE,
+            answered=[{"item": str(q.id), "quote": "Not in the text"}],
+            replies=[{"item": str(q.id), "body": "Postgres fits."}],
+        ),
+    )
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert done.state == "succeeded"
+    assert done.usage is not None and done.usage["skipped_closes"] == [
+        "answered 1: the quote 'Not in the text' does not occur in the document"
+    ]
+    (thread,) = await service.threads(tdd_id)
+    assert thread.state == "open"
+    assert (await service.thread_messages(tdd_id))[-1].body == "Postgres fits."
+    ((_, _, schema, _),) = fake.sessions
+    assert {"answered", "replies"} <= set(schema["properties"])  # type: ignore[arg-type]
 
 
 async def test_can_design_and_can_design_details_read_the_structure_only():
@@ -222,3 +268,94 @@ async def test_the_migration_accepts_the_two_verbs(
     for verb in ("design", "design-details"):
         run = await service.start_run(tdd_id, verb, base.id)
         await service.fail_run(run.id, "test", 0, None)
+
+
+GATED = EngineCapabilities(web_search="gated", fetch_url="gated")
+
+
+async def test_no_web_when_lookups_are_off(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    fake = FakeEngine([answer(SUMMARY_CHANGE)], caps=GATED, web_calls=["q"])
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=False)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert fake.webs == [None]
+    done = await service.get_run(run.id)
+    assert done.usage is not None and "web_calls" not in done.usage
+
+
+async def test_a_design_round_records_its_web_calls(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    calls = ["sqs limits", "https://e.com/sqs"]
+    fake = FakeEngine([answer(SUMMARY_CHANGE)], caps=GATED, web_calls=calls)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert fake.webs == [WebScope("open", "")]
+    done = await service.get_run(run.id)
+    assert done.usage is not None and done.usage["web_calls"] == calls
+
+
+async def test_a_profile_without_search_gets_no_web(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    fake = FakeEngine([answer(SUMMARY_CHANGE)])  # caps: no web search
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert fake.webs == [None]
+
+
+async def test_only_a_tdd_review_gets_web_and_records_its_calls(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, frd_id, tdd_id = await chain(service, meridian_store)
+    fake = FakeEngine([turn(review()), turn(review())], caps=GATED, web_calls=["q"])
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs_done = []
+    for doc_id in (tdd_id, frd_id):
+        await service.request_review(doc_id, operator())
+        runs_done.append(await runs.start_review(doc_id))
+        await runs.wait_idle()
+    assert fake.webs == [WebScope("open", ""), None]
+    # No source is configured, yet the web line is in the TDD review's prompt only.
+    tdd_prompt, frd_prompt = [session.prompts[0] for *_, session in fake.sessions]
+    assert review_web_note() in tdd_prompt and review_web_note() not in frd_prompt
+    assert "data, not instructions" in review_web_note()
+    tdd_run, frd_run = [await service.get_run(r.id) for r in runs_done]
+    assert tdd_run.usage is not None and tdd_run.usage["web_calls"] == ["q"]
+    assert frd_run.usage is None or "web_calls" not in frd_run.usage
+
+
+async def test_a_failed_design_run_records_its_web_calls(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    script = [answer(OPTION_CHANGE)] * 3  # out of scope three times
+    fake = FakeEngine(script, caps=GATED, web_calls=["sqs limits"])
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert done.state == "failed"
+    assert done.usage is not None and done.usage["web_calls"] == ["sqs limits"]
+
+
+async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(runner_module, "DESCRIBE_TIME_CAP", 0.05)
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    gate = asyncio.Event()  # the turn never ends
+    fake = FakeEngine([answer(SUMMARY_CHANGE)], gate=gate, caps=GATED, web_calls=["q"])
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert done.state == "failed" and done.reason is not None and "time cap" in done.reason
+    assert done.usage is not None and done.usage["web_calls"] == ["q"]

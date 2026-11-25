@@ -610,7 +610,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   document, a comment is refused (409).
 - **Propose options.** On a TDD, press **Propose options**. The button shows when the
   Solution Options section has no `chosen` option, the TDD has a revision, and no run
-  works. The run suggests 3 to 5 options, each with the state `candidate`. It reads the
+  works. The run suggests 2 or 3 options, each with the state `candidate`. It reads the
   whole ratified PRD, the FRD and the Current Architecture entries.
 - **The run can also write Open Questions.** When the agent lacks a fact, it adds an
   entry to Open Questions. An options run changes only Solution Options and Open
@@ -634,21 +634,18 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 After you pull this change, restart `meridian serve`. The start applies migration 0009
 (the verbs `design` and `design-details` for runs).
 
-- **Draft the design.** On a TDD, press **Draft the design**. The button shows when the
-  TDD has a revision, no run works, Solution Options has exactly one `chosen` option, and
-  Design Summary has no item. The run suggests the Design Summary, the New & Changed
-  Components, and the Design Decisions. A decision that the chosen option does not settle
-  has the state `pending`. Its alternatives field lists every alternative the agent can find.
-  A design run changes only those sections (and the review sections). Meridian refuses any
-  other change (`design-scope`).
-- **Settle a pending decision (walk 2).** Do these steps on the decision:
-  1. Press **Comment** on the pending decision. Remove or add alternatives in the thread.
-  2. Press **Review**. The agent compares each alternative with the REQs and NFRs. It
-     recommends one.
-  3. Reply with your choice. Example: "Use SQS."
-  4. Press **Answer and suggest the edit**. The suggestion fills `choice`, the alternatives
-     with the reason for each rejection, and `rationale`, and sets the state to `decided`.
-     Check it, then **Accept**.
+- **Decide rounds.** On a TDD, press **Next design round**; it is the label from the first round. The button
+  shows when the TDD has a revision, no run works, Solution Options has exactly one
+  `chosen` option, and no Design Summary item exists yet. A round raises the open decisions as question items in the item list.
+  Answer them there. Then press **Next design round** again (a low-level TDD keeps the label
+  **Draft the design**). A question closes in the round after you accept its decision. A round can reply
+  in the threads (`replies`). The run status shows "running a design round". When the frontier is
+  empty (every decision is decided or deferred), the round raises one item "The agent's
+  calls". Keep all of them, or name the ones to change. The next round writes the kept
+  calls, then the Design Summary and the New & Changed Components. When `[agents] web_lookups` is true and the profile offers search, a
+  round and a TDD review can search the web. The web queries and URLs of a run are in the run's
+  `usage["web_calls"]` (API only; also on a failed run). A design run changes only those sections (and the
+  review sections). Meridian refuses any other change (`design-scope`).
 - **Draft the details.** Press **Draft the details**. The button shows when the TDD has a
   revision, no run works, Design Summary has an item, and no Design Decision is `pending`.
   The run suggests Key Flows, Contracts, NFR Conformance, Rollout & Migration, Risks, and

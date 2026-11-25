@@ -1,6 +1,10 @@
-Propose the solution options: 3 to 5 approaches to the design. Make one suggestion
-that changes only the Solution Options section and, for what you must ask the owner,
-the Open Questions section.
+Propose the solution options. Give 2 or 3 approaches to the design. One option is the
+smallest change that meets the FRD. One option is the best fit for the NFRs and the
+Current Architecture. Add a third option only when it differs in kind from both.
+
+Make one suggestion that changes only the Solution Options section and, for what you
+must ask the owner, the Open Questions section. Also raise one question item on the
+Solution Options section.
 
 ## What you must do
 
@@ -11,6 +15,15 @@ the Open Questions section.
 - In "cost on the current system" (`current_cost`), name the entries of the Current
   Architecture section that the option changes. When that section has no entries, say
   that there are none.
+- In `reuses`, name the entries of the Current Architecture section that the option
+  builds on. When that section has no entries, say that there are none.
+- The question item names the decision (which approach), not a yes-or-no answer. It has
+  this format:
+  - The options (2 or 3, and "do nothing" when it is reasonable), each with its pros and
+    its cons from its fields.
+  - "Stakes if we pick wrong": one sentence, with the cost to reverse the choice later.
+  - A recommendation with its reason (tied to an FRD requirement, an NFR or a Current
+    Architecture entry) and what it gives up.
 - The options differ in kind, not only in detail. Two options that differ only in one
   choice are one option.
 - Use the FRD (the parent document) and the PRD. The PRD is in the prompt after the FRD.

@@ -108,6 +108,7 @@ On the owner's machine:
    save makes the TDD draft.
 6. **Draft in steps** (Q6), now three steps: approach (walk 1), then the
    component cut and the load-bearing decisions (walk 2), then the details.
+   Walk 2 is replaced by the decide rounds of `tdd-decide-first.md` (owner ruling 1).
 7. **Walk 1, the options walk, comes before everything else**, and the
    Solution Options section at the top of the high-level TDD keeps the
    rejected options with their reasons. Walk 2 runs in item threads inside

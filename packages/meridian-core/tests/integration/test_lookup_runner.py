@@ -1,6 +1,7 @@
 """The web lookup run against the real scratch store, with the scripted fake engine
 (web-lookups §1, §3, §5, §6)."""
 
+import asyncio
 from typing import Any
 from uuid import UUID
 
@@ -211,10 +212,12 @@ async def test_a_contradicting_url_lookup_replies_and_raises_a_finding(service: 
 
 async def test_a_second_lookup_while_one_runs_is_refused(service: AuthoringService):
     doc_id, suggestion = await waiting(service)
-    drafts = lookups(service, FakeEngine([result()], caps=GATED))
+    gate = asyncio.Event()  # the first run holds its turn: no race with the second start
+    drafts = lookups(service, FakeEngine([result()], gate=gate, caps=GATED))
     await drafts.start_lookup(doc_id, suggestion, FACT, query="q")
     with pytest.raises(RunInProgress):
         await drafts.start_lookup(doc_id, suggestion, FACT, query="q")
+    gate.set()
     await drafts.wait_idle()
 
 

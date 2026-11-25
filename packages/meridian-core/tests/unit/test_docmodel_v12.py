@@ -3,10 +3,10 @@
 from meridian.application.docmodel import load_declaration
 from meridian.domain.docmodel.model import Declaration
 
-D = load_declaration()
+D = load_declaration(12)
 
 
-def test_v12_is_the_default() -> None:
+def test_v12_is_version_12() -> None:
     assert D.version == 12
 
 

@@ -36,7 +36,7 @@ async def tdd_with_chosen_option(service: AuthoringService, store: MeridianStore
     return tdd.id
 
 
-async def test_a_real_design_run_suggests_a_summary_that_realizes_every_requirement(
+async def test_a_real_first_design_round_asks_blocking_questions_and_writes_no_summary(
     live_store: MeridianStore, engine: TradewindEngine
 ) -> None:
     async with asyncio.timeout(DESIGN_TIME_CAP_SECONDS):
@@ -50,13 +50,15 @@ async def test_a_real_design_run_suggests_a_summary_that_realizes_every_requirem
 
         done = await service.get_run(run.id)
         assert done.state == "succeeded", done.reason
+        questions = [t for t in await service.threads(tdd_id) if t.kind == "question"]
+        assert questions
+        assert all(t.severity == "blocking" for t in questions)
         await accept_all(service, tdd_id)
         latest = await live_store.latest_revision(tdd_id)
         assert latest is not None
         structured = StoredContent.model_validate(latest.content).structured
-        [summary] = structured["design-summary"]
-        assert set(REQS) <= set(summary["realizes"])
-        assert structured["components"]
+        assert not structured.get("design-summary")  # the first round only asks
+        assert not [d for d in structured.get("design-decisions", []) if d["state"] == "pending"]
 
 
 async def test_a_real_details_run_suggests_delta_entries_and_the_sextant_finding(
