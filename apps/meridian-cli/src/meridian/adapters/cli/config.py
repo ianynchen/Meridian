@@ -128,6 +128,9 @@ def _verbs(
         raise ConfigError(
             "[agents.verbs]: a table of verb = profile name strings (or verb tables) is required"
         )
+    for verb in raw:
+        if verb != "default" and verb not in RUN_VERBS:
+            raise ConfigError(f"[agents.verbs]: unknown verb {verb!r}")
     tables = {verb: v for verb, v in raw.items() if isinstance(v, dict)}
     for verb, table in tables.items():
         where = f"[agents.verbs.{verb}]"
@@ -142,8 +145,6 @@ def _verbs(
     raw = {v: (t.get("profile") if isinstance(t, dict) else t) for v, t in raw.items()}
     raw = {v: name for v, name in raw.items() if name is not None}
     for verb, name in raw.items():
-        if verb != "default" and verb not in RUN_VERBS:
-            raise ConfigError(f"[agents.verbs]: unknown verb {verb!r}")
         if name not in profiles:
             raise ConfigError(f"[agents.verbs]: {verb} names unknown profile {name!r}")
     if "default" not in raw:

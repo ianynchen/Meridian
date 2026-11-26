@@ -470,23 +470,24 @@ async def test_an_answer_run_that_keeps_a_stored_marker_reads_nothing_and_saves(
     assert (done.state, done.attempts) == ("succeeded", 1)
 
 
-async def test_a_describe_run_with_no_time_cap_outlasts_a_short_cap(
+async def test_a_describe_run_with_no_time_cap_sets_no_timeout(
     service: AuthoringService,
     meridian_store: MeridianStore,
     sources: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr(runner_module, "_today", lambda: "2031-02-03")
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
     doc_id = await tdd(service, meridian_store)
-    gate = asyncio.Event()
-    fake = FakeEngine([reading("app.py", answer(entry([cite(sources, "app.py")])))], gate=gate)
+    fake = FakeEngine([reading("app.py", answer(entry([cite(sources, "app.py")])))])
     describes = runner(service, fake, sources, {"describe": Limits(time_cap_seconds=None)})
 
     run = await describes.start_describe(doc_id, ["app"])
-    await fake.turning.wait()
-    await asyncio.sleep(0.2)  # a cap of 0.05 s would have failed the run by now
-    assert (await service.get_run(run.id)).state == "running"
-    gate.set()
     await describes.wait_idle()
 
+    assert delays == [None]
     assert (await service.get_run(run.id)).state == "succeeded"

@@ -390,7 +390,7 @@ Every agent limit is set in the file. Each value is a positive integer or the st
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `time_cap_seconds` | 1800 | Time cap of a run that has read tools or web access |
+| `time_cap_seconds` | 1800 | Time cap of every run |
 | `tool_calls` | 60 (150 for `describe`, `design`, `low-level-design`) | Tool calls in one session |
 | `max_attempts` | 3 | Turns in one run, the first included |
 | `prompt_chars` | 300000 | Size of the prompt; over it, parts are reduced |
@@ -410,11 +410,13 @@ tool_calls = "none"
 time_cap_seconds = 3600
 ```
 
-`"none"` means: no timeout; no tool-call cap; no attempt limit (a run ends only on success,
-the time cap, or cancel); the prompt is never reduced; no read is refused.
+`"none"` means: no timeout; no tool-call cap; no attempt limit (a run ends only on success
+or the time cap); the prompt is never reduced; no read is refused.
 
-Risk: with `max_attempts = "none"` and `time_cap_seconds = "none"`, a run whose output never
-passes repeats until cancelled.
+Risk: with `max_attempts = "none"`, a run whose output never passes repeats until its time
+cap. With `time_cap_seconds = "none"` too, it repeats until the API stops. The product has no
+run cancel. Stop it with `scripts/service.sh restart api`; the run is marked failed at the next
+start.
 
 - `[models]` alone still works: it is one Claude profile. It does not work together with
   `[agents.profiles]`; keep one.

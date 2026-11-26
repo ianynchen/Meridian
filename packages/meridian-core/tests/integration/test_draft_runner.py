@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
     EngineCapabilities,
@@ -224,6 +225,21 @@ async def test_no_structured_output_counts_as_an_attempt(service: AuthoringServi
     ((_, _, _, session),) = engine.sessions
     assert "no structured output" in session.prompts[1]
     assert "Return the whole document" in session.prompts[1]
+
+
+async def test_a_run_without_tools_has_the_time_cap(
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch
+):
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
+    for limits, expected in ((None, 1800.0), ({"draft": Limits(time_cap_seconds=None)}, None)):
+        doc_id = await new_prd(service)
+        run = await service.start_run(doc_id, "draft", None)
+        await runner(service, FakeEngine([good()]), limits).run_prd_draft(run)
+        assert delays[-1] == expected
 
 
 async def test_no_attempt_limit_repairs_until_the_turn_passes(service: AuthoringService):

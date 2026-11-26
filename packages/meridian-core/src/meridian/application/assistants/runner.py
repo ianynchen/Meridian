@@ -1446,7 +1446,7 @@ class DraftRunner:
 
         Attempt 1 sends the title and brief. A turn with no structured output, or output
         that fails the checks, is an attempt; the reason or the findings go back in the
-        same session, up to `MAX_ATTEMPTS`. Any other error fails the run with
+        same session, up to the verb's `max_attempts`. Any other error fails the run with
         `"<type>: <message>"`. The session is always closed. Does not raise for a failed
         run; a run already ended elsewhere (failed at restart) is logged and left as is.
         """
@@ -2254,13 +2254,13 @@ class DraftRunner:
         extra_tools: Sequence[EngineTool] = (),
     ) -> RunRow:
         """The repair loop of every verb (journey §2): up to the verb's `max_attempts` turns
-        (None: until a turn passes) in one session, the reason or the findings of a failed turn sent back; see
-        `run_prd_draft`. With read tools in `sources` the session gets them and the turns
-        stop at the verb's `time_cap_seconds`, which fails the run. With `web` the usage holds the session's `web_calls`, on a failed run
-        too."""
+        (None: until a turn passes) in one session, the reason or the findings of a failed turn
+        sent back; see `run_prd_draft`. The turns stop at the verb's `time_cap_seconds`, which
+        fails the run. With read tools in `sources` the session gets them. With `web` the usage
+        holds the session's `web_calls`, on a failed run too."""
         tools = () if sources is None else sources.tools()
         limits = limits_for(self._limits, run.verb)
-        time_cap = limits.time_cap_seconds if tools or web else None
+        time_cap = limits.time_cap_seconds
         if sources is not None and sources.items is not None:  # every design-stream run
             extra_tools = (*extra_tools, sources.items.tool())
         tools = (*tools, *extra_tools)

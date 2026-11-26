@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from meridian.adapters.cli.config import ConfigError, MeridianConfig, load_config
+from meridian.adapters.cli.config import RUN_VERBS, ConfigError, MeridianConfig, load_config
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
@@ -37,7 +37,12 @@ def test_happy_path(tmp_path: Path) -> None:
         profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
         verbs={"default": "default"},
         portal_origin="http://localhost:3000",
-        limits=config.limits,  # the shipped limits are asserted below
+        limits={
+            verb: Limits(
+                1800.0, 150 if verb in ("describe", "design", "low-level-design") else 60, 3
+            )
+            for verb in RUN_VERBS | {"default"}
+        },
     )
 
 
@@ -314,3 +319,8 @@ def test_a_verb_table_refuses_an_unknown_key_and_a_default_table(tmp_path: Path)
         load(tmp_path, ONE + "[agents.verbs.describe]\ntool_call = 3\n")
     with pytest.raises(ConfigError, match="default"):
         load(tmp_path, ONE + "[agents.verbs.default]\ntool_calls = 3\n")
+
+
+def test_a_verb_table_for_an_unknown_verb_refuses_the_start(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="unknown verb 'descibe'"):
+        load(tmp_path, ONE + "[agents.verbs.descibe]\ntool_calls = 3\n")
