@@ -1050,13 +1050,14 @@ class DraftRunner:
         titles = [s.title for s in allowed]
         scope = " and ".join([", ".join(titles[:-1]), titles[-1]] if len(titles) > 1 else titles)
         article = "an" if verb[0] in "aeiou" else "a"
+        who = "a round that asks" if verb == "low-level-round" else f"{article} {verb} run"
         outside = [
             DocFinding(
                 code=f"{verb}-scope",
                 section=str(change.get("section")),
                 item=None,
                 field=None,
-                message=f"{article} {verb} run changes only {scope}",
+                message=f"{who} changes only {scope}",
             )
             for _, changes in suggestions
             for change in changes

@@ -35,7 +35,7 @@ from meridian.application.assistants.engine import (
 
 TIER = "standard"
 TOOL_CAP = 60
-TOOL_CAPS: dict[str, int] = {"describe": 150, "design": 150}
+TOOL_CAPS: dict[str, int] = {"describe": 150, "design": 150, "low-level-design": 150}
 
 
 class DenyAll:

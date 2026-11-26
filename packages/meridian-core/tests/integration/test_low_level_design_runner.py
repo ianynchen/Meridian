@@ -151,7 +151,24 @@ async def test_an_asking_round_that_writes_the_design_is_refused(
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
     ((_, _, _, session),) = fake.sessions
-    assert "low-level-round-scope" in session.prompts[1]
+    assert (
+        "low-level-round-scope — internal-structure/-/- — a round that asks" in (session.prompts[1])
+    )
+
+
+async def test_an_asking_round_may_write_design_decisions(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    decision = change(
+        "design-decisions",
+        {"label": "D1", "question": "Cache?", "state": "pending", "alternatives": "None."},
+    )
+    _, runs = runner(service, suggest([decision], items=[QUESTION]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
 
 
 async def test_an_empty_low_level_round_is_repaired(
