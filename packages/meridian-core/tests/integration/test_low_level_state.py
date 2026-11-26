@@ -8,7 +8,7 @@ from uuid import UUID
 
 import psycopg
 import pytest
-from test_frd import accept_all, latest
+from test_frd import accept_all, latest, reviewed
 from test_tdd_ratify import add, chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore
@@ -223,3 +223,28 @@ async def test_a_prd_save_gives_every_document_below_the_frd_a_notice(
     # Step 4: the TDD is ratified again; no cited item changed, so the notice is gone.
     await ratify(service, meridian_store, design.tdd)
     assert await service.parent_notice(c3) is None
+
+
+async def test_an_uncovered_contract_detail_saves_and_blocks_ratify(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """v15: a contract detail with no Integration Scenario is a gap at the gate, not at save."""
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    await ratify(service, meridian_store, tdd_id)
+    doc = await service.start_child(tdd_id, operator(), C1)
+    await add(service, meridian_store, doc.id, "contract-details", {"contract": K1, "detail": "F."})
+    await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
+    await reviewed(service, doc.id)
+    gaps = (
+        "Contracts (detail): no integration-scenarios.contracts names CD-ACME-01",
+        "Integration Scenarios: required section has no items",
+    )
+    reasons = (await service.gate(doc.id)).reasons
+    assert set(gaps) <= set(reasons), reasons
+    seq = (await meridian_store.latest_revision(doc.id)).seq  # type: ignore[union-attr]
+    with pytest.raises(RatificationRefused):
+        await service.ratify(doc.id, revision_seq=seq, actor=operator())
+    await add_scenarios(service, meridian_store, doc.id)
+    await reviewed(service, doc.id)
+    assert not set(gaps) & set((await service.gate(doc.id)).reasons)

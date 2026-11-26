@@ -97,5 +97,10 @@ def test_the_instructions_and_checks_say_the_relative_coverage() -> None:
     ) in text
     assert (
         "integration-scenarios: requirements names each id that design-summary.realizes "
-        "names, and each item there that refers to one of them"
+        "names, and each item of the FRD's Functional Requirements or of the FRD's "
+        "Acceptance Criteria that refers to one of them"
     ) in describe_checks(D, "low-level-tdd")
+
+
+def test_no_frd_among_the_ancestors_skips_the_relative_coverage() -> None:
+    assert check_against_parent(D, _low(["REQ-ACME-01"]), {}) == []

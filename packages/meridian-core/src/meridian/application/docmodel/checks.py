@@ -1056,7 +1056,7 @@ def _field_lines(
             if field.covers_from is not None:
                 lines.append(
                     f"{section.id}: {field.name} names each id that {field.covers_from} names, "
-                    "and each item there that refers to one of them"
+                    f"and each item of {' or of '.join(places)} that refers to one of them"
                 )
         else:
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")
