@@ -79,7 +79,7 @@ from meridian.application.assistants.sources import (
     TOOL_SPECS,
     SourceReads,
     check_evidence,
-    head_commit,
+    remote_commit,
 )
 from meridian.application.authoring import (
     AuthoringService,
@@ -207,7 +207,7 @@ def _tool_limit_item(doc_type: DocumentType) -> dict[str, object]:
 class _Sources:
     """What a run on a document of the `design` stream reads: `reads`, each source at its
     recorded commit (None: the run has no read tools), the configured sources skipped
-    because they have no commit and whether the type has `DESCRIBE_SECTION` (the prompt
+    because they have no origin commit and whether the type has `DESCRIBE_SECTION` (the prompt
     says so only then)."""
 
     reads: SourceReads | None
@@ -223,13 +223,21 @@ class _Sources:
 
     def part(self, *, review: bool) -> str:
         """The `sources_part` of the run's first prompt."""
-        reads = {} if self.reads is None else self.reads.sources
         return sources_part(
-            "\n".join(f"- {name}@{commit}" for name, (_, commit) in reads.items()),
+            "" if self.reads is None else _source_lines(self.reads),
             ", ".join(self.skipped),
             review=review,
             current_architecture=self.current_architecture,
         )
+
+
+def _source_lines(reads: SourceReads) -> str:
+    """One line per source: `name@commit`, its remote and, after a failed fetch, the caveat."""
+    return "\n".join(
+        f"- {name}@{commit} ({reads.remotes[name]}"
+        + (", as of the last fetch)" if name in reads.stale else ")")
+        for name, (_, commit) in reads.sources.items()
+    )
 
 
 def _design_refusal(
@@ -418,7 +426,9 @@ class DraftRunner:
         sources: Mapping[str, Path] | None = None,
         sweep: DecisionSweep | None = None,
         web_lookups: bool = False,
+        source_refs: Mapping[str, str] | None = None,
     ) -> None:
+        self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
         self._web_lookups = web_lookups
         self._sweep = sweep
         self._service = service
@@ -547,20 +557,18 @@ class DraftRunner:
         doc_type = self._declaration.document_type(doc.doc_type)
         if all(section.id != DESCRIBE_SECTION for section in doc_type.sections):
             raise ValueError("Only a document with a Current Architecture section can be described")
-        commits = {}
-        for name in sorted(set(sources)):
-            try:
-                commits[name] = (self._sources[name], await head_commit(self._sources[name]))
-            except ValueError:
-                raise ValueError(f"source {name!r} has no commit") from None  # no path out
-        chosen = _Sources(SourceReads(commits))
+        reads = await self._read_sources(sorted(set(sources)))
+        if len(reads.sources) < len(set(sources)):
+            missing = sorted(set(sources) - set(reads.sources))
+            raise ValueError(f"source {missing[0]!r} has no commit")  # no path out
+        chosen = _Sources(reads)
         # The PRD is the parent's parent: what the parent reads of its own parent.
         prd = None if doc.parent_id is None else await self._service.parent_content(doc.parent_id)
         current = "\n\n".join(
             block.markdown for block in (prd.narrative if prd else {}).get(_PRD_CURRENT_STATE, ())
         )
         note = describe_note(
-            "\n".join(f"- {name}@{commit}" for name, (_, commit) in commits.items()),
+            _source_lines(reads),
             current or "none",
             _today(),
         )
@@ -702,6 +710,23 @@ class DraftRunner:
         self._schedule(self.run_decisions(run, items, sources))
         return run
 
+    async def _read_sources(self, names: Sequence[str]) -> SourceReads:
+        """The sources `names` at `origin/<ref>` (default `main`), recorded now; a source with
+        no `origin` or no `origin/<ref>` is left out."""
+        commits, remotes, stale = {}, {}, []
+        for name in names:
+            path = self._sources[name]
+            try:
+                remote, commit, fetched = await remote_commit(
+                    path, self._source_refs.get(name, "main")
+                )
+            except ValueError:
+                continue
+            commits[name], remotes[name] = (path, commit), remote
+            if not fetched:
+                stale.append(name)
+        return SourceReads(commits, remotes, stale)
+
     async def _sources_for(self, document_id: UUID) -> _Sources | None:
         """Every configured source at its commit, recorded now, for a document of the
         `design` stream (a source with no commit is skipped and named in the prompt);
@@ -709,15 +734,10 @@ class DraftRunner:
         doc = (await self._service.document_view(document_id)).document
         if doc.stream != "design":
             return None
-        commits, skipped = {}, []
-        for name, path in sorted(self._sources.items()):
-            try:
-                commits[name] = (path, await head_commit(path))
-            except ValueError:
-                skipped.append(name)
+        reads = await self._read_sources(sorted(self._sources))
         return _Sources(
-            SourceReads(commits) if commits else None,
-            tuple(skipped),
+            reads if reads.sources else None,
+            tuple(name for name in sorted(self._sources) if name not in reads.sources),
             _has_describe_section(self._declaration.document_type(doc.doc_type)),
         )
 

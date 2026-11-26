@@ -5,11 +5,14 @@ from pathlib import Path
 
 import pytest
 
+from meridian.application.assistants.runner import _source_lines
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
     SourceReads,
     check_evidence,
     head_commit,
+    normalize_remote,
+    remote_commit,
 )
 
 
@@ -254,3 +257,81 @@ def test_check_evidence_without_read_tools_refuses_an_entry_and_allows_a_delete(
             "Current Architecture changes only through a run that reads the sources, or by hand",
         )
     ]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/IanYnChen/Meridian.git",
+        "git@github.com:ianynchen/meridian.git",
+        "ssh://git@github.com/ianynchen/meridian",
+        "https://x-access-token:secret@github.com/ianynchen/meridian.git/",
+    ],
+)
+def test_normalize_remote(url: str) -> None:
+    assert normalize_remote(url) == "github.com/ianynchen/meridian"
+
+
+def clone_pair(tmp_path: Path) -> tuple[Path, Path]:
+    """A working repository with one pushed commit, and its bare origin."""
+    origin, work = tmp_path / "origin.git", tmp_path / "work"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    work.mkdir()
+    git(work, "init", "-q", "-b", "main")
+    (work / "a.py").write_text("x = 1\n")
+    git(work, "add", "a.py")
+    git(work, "commit", "-qm", "first")
+    git(work, "remote", "add", "origin", str(origin))
+    git(work, "push", "-q", "origin", "main")
+    return work, origin
+
+
+async def test_remote_commit_is_the_origin_commit_not_the_local_head(tmp_path: Path) -> None:
+    work, _ = clone_pair(tmp_path)
+    pushed = git(work, "rev-parse", "HEAD")
+    (work / "a.py").write_text("x = 2\n")
+    git(work, "commit", "-qam", "local only")
+    remote, commit, fetched = await remote_commit(work, "main")
+    assert (commit, fetched) == (pushed, True)
+    assert remote.endswith("/origin") and "://" not in remote  # a local path, no .git
+
+
+async def test_remote_commit_fetches_a_newer_origin_commit(tmp_path: Path) -> None:
+    work, origin = clone_pair(tmp_path)
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(origin), str(other))
+    (other / "a.py").write_text("x = 3\n")
+    git(other, "commit", "-qam", "newer")
+    git(other, "push", "-q", "origin", "main")
+    _, commit, fetched = await remote_commit(work, "main")
+    assert (commit, fetched) == (git(other, "rev-parse", "HEAD"), True)
+
+
+async def test_remote_commit_offline_uses_the_last_fetch(tmp_path: Path) -> None:
+    work, origin = clone_pair(tmp_path)
+    first = (await remote_commit(work, "main"))[1]
+    origin.rename(tmp_path / "gone.git")
+    _, commit, fetched = await remote_commit(work, "main")
+    assert (commit, fetched) == (first, False)
+
+
+async def test_remote_commit_without_origin_or_ref_raises(tmp_path: Path) -> None:
+    work, _ = clone_pair(tmp_path)
+    with pytest.raises(ValueError, match="no origin/dev"):
+        await remote_commit(work, "dev")
+    with pytest.raises(ValueError, match="not a branch name"):
+        await remote_commit(work, "--upload-pack=x")
+    git(work, "remote", "remove", "origin")
+    with pytest.raises(ValueError, match="no origin remote"):
+        await remote_commit(work, "main")
+
+
+def test_source_lines_name_the_remote_and_the_stale_fetch() -> None:
+    reads = SourceReads(
+        {"a": (Path("/a"), "c1"), "b": (Path("/b"), "c2")},
+        {"a": "github.com/o/a", "b": "github.com/o/b"},
+        ["b"],
+    )
+    assert _source_lines(reads) == (
+        "- a@c1 (github.com/o/a)\n- b@c2 (github.com/o/b, as of the last fetch)"
+    )

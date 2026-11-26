@@ -83,10 +83,14 @@ async def test_second_start_is_400(
 def make_repo(root: Path) -> Path:
     root.mkdir()
     run = ["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t"]
-    subprocess.run([*run, "init", "-q"], check=True)
+    subprocess.run([*run, "init", "-q", "-b", "main"], check=True)
     (root / "a.py").write_text("x = 1\n")
     subprocess.run([*run, "add", "a.py"], check=True)
     subprocess.run([*run, "commit", "-qm", "first"], check=True)
+    origin = root.with_name(root.name + ".git")
+    subprocess.run([*run, "init", "-q", "--bare", str(origin)], check=True)
+    subprocess.run([*run, "remote", "add", "origin", str(origin)], check=True)
+    subprocess.run([*run, "push", "-q", "origin", "main"], check=True)
     return root
 
 

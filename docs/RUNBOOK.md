@@ -574,19 +574,25 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   [[sources]]
   name = "shop"
   path = "~/programming/shop"
+  ref = "main"   # optional; the branch the agent reads, default "main"
   ```
+
+  The agent reads each source at `origin/<ref>`, never at your local `HEAD`: at the start of
+  a run Meridian runs `git fetch origin <ref>`. A commit you did not push is not read. When
+  the fetch fails (offline), the run uses the last fetched commit and its prompt says "as of
+  the last fetch". A source with no `origin` remote or no `origin/<ref>` is skipped.
 
 - **Start the TDD.** A ratified FRD shows **Start the TDD**. It makes the TDD with a link
   to the FRD. An FRD has one TDD; after it exists, the FRD shows **Open the TDD**.
 - **Describe the current architecture.** On the TDD, choose one or more sources and press
-  **Describe**. The run reads the files of each source at its latest commit, and suggests
+  **Describe**. The run reads the files of each source at `origin/<ref>`, and suggests
   entries for Current Architecture. Each entry has evidence: `<source>@<commit>:<path>`.
   **Accept** saves an entry. With no `[[sources]]`, Describe is off and says "No source
   repositories in meridian.toml".
 - **Every agent run on the TDD reads the sources.** Describe, Revise, the answer to an
   item and Review all get the three read tools. They read every source in
-  `meridian.toml` at its latest commit (Describe reads the sources you choose). A source
-  with no commit is skipped, and the prompt says so. A Review checks the Current
+  `meridian.toml` at `origin/<ref>` (Describe reads the sources you choose). A source
+  with no origin commit is skipped, and the prompt says so. A Review checks the Current
   Architecture entries against the code, and its findings cite files. PRD and FRD runs
   do not read the sources (DEC-0023).
 - **The agent reads only tracked files.** The tools cannot read a file that Git does not

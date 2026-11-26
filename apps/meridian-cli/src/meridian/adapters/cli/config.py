@@ -44,6 +44,7 @@ class MeridianConfig:
     sources: dict[str, Path] = field(default_factory=dict)
     web_lookups: bool = False
     delete_transcripts: bool = False
+    source_refs: dict[str, str] = field(default_factory=dict)  # name -> branch read
 
 
 def _text(data: dict[str, object], key: str) -> str:
@@ -138,10 +139,11 @@ def _inside_git_repository(path: Path) -> bool:
     return any((parent / ".git").exists() for parent in (path, *path.parents))
 
 
-def _sources(raw: object) -> dict[str, Path]:
+def _sources(raw: object) -> tuple[dict[str, Path], dict[str, str]]:
     if not isinstance(raw, list) or not all(isinstance(entry, dict) for entry in raw):
         raise ConfigError("[[sources]]: an array of tables with name and path is required")
     sources: dict[str, Path] = {}
+    refs: dict[str, str] = {}
     for entry in raw:
         name = entry.get("name")
         if not isinstance(name, str) or not SOURCE_NAME.fullmatch(name) or name in sources:
@@ -149,8 +151,11 @@ def _sources(raw: object) -> dict[str, Path]:
         path = Path(_text(entry, "path")).expanduser()
         if not (path / ".git").exists():
             raise ConfigError(f"source {name!r}: {str(path)!r} is not the top of a Git repository")
-        sources[name] = path
-    return sources
+        ref = entry.get("ref", "main")
+        if not isinstance(ref, str) or not ref or ref.startswith("-") or "\0" in ref:
+            raise ConfigError(f"source {name!r}: ref must be a branch name")
+        sources[name], refs[name] = path, ref
+    return sources, refs
 
 
 def load_config(path: Path) -> MeridianConfig:
@@ -187,6 +192,7 @@ def load_config(path: Path) -> MeridianConfig:
     portal_origin = data.get("portal_origin", DEFAULT_PORTAL_ORIGIN)
     if not isinstance(portal_origin, str) or not portal_origin:
         raise ConfigError("portal_origin: a non-empty string is required")
+    sources, source_refs = _sources(data.get("sources", []))
     return MeridianConfig(
         dsn,
         operator,
@@ -194,7 +200,8 @@ def load_config(path: Path) -> MeridianConfig:
         profiles,
         verbs,
         portal_origin,
-        _sources(data.get("sources", [])),
+        sources,
         web_lookups,
         delete_transcripts,
+        source_refs,
     )

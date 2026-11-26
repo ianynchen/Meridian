@@ -97,6 +97,24 @@ def test_sources_parse(tmp_path: Path) -> None:
     assert load_config(write(tmp_path, text)).sources == {"api": a, "web-2": b}
 
 
+def test_source_ref_defaults_to_main_and_is_read(tmp_path: Path) -> None:
+    a, b = _repo(tmp_path, "a"), _repo(tmp_path, "b")
+    text = GOOD.format(scratch=tmp_path / "s") + (
+        f'\n[[sources]]\nname = "api"\npath = "{a}"\n'
+        f'[[sources]]\nname = "web"\npath = "{b}"\nref = "release"\n'
+    )
+    assert load_config(write(tmp_path, text)).source_refs == {"api": "main", "web": "release"}
+
+
+@pytest.mark.parametrize("ref", ["3", "true", '""', '"-x"'])
+def test_bad_source_ref_is_refused(tmp_path: Path, ref: str) -> None:
+    text = GOOD.format(scratch=tmp_path / "s") + (
+        f'\n[[sources]]\nname = "api"\npath = "{_repo(tmp_path)}"\nref = {ref}\n'
+    )
+    with pytest.raises(ConfigError, match="ref must be a branch name"):
+        load_config(write(tmp_path, text))
+
+
 def test_no_sources_is_allowed(tmp_path: Path) -> None:
     assert load_config(write(tmp_path, GOOD.format(scratch=tmp_path / "s"))).sources == {}
 

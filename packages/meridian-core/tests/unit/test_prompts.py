@@ -240,7 +240,8 @@ def test_the_sources_part_names_the_skipped_sources_with_or_without_tools() -> N
 _HEAD = (
     "# The source repositories\n\nYou have three tools that read the source repositories:"
     " `list_files`, `read_file` and\n`search`. Each tool reads a source at one commit,"
-    " `name@commit`:\n\n"
+    ' `name@commit (remote)`. A source marked "as of the last fetch" could not be\n'
+    "fetched, so it may be behind its remote:\n\n"
 )
 _EVIDENCE = (
     "When you add or change an entry of the Current Architecture section, its `evidence`\n"

@@ -46,12 +46,16 @@ def git(root: Path, *args: str) -> str:
 
 def repo(root: Path, files: dict[str, str]) -> str:
     root.mkdir()
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     for name, text in files.items():
         (root / name).write_text(text)
     if files:
         git(root, "add", *files)
         git(root, "commit", "-qm", "first")
+        origin = root.with_name(root.name + ".git")  # the remote the run reads at origin/main
+        git(root, "init", "-q", "--bare", str(origin))
+        git(root, "remote", "add", "origin", str(origin))
+        git(root, "push", "-q", "origin", "main")
         return git(root, "rev-parse", "HEAD")
     return ""
 

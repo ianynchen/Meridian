@@ -8,10 +8,12 @@ goes only inside `<commit>:<path>`, after `--`, or after `-e`.
 """
 
 import asyncio
+import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from meridian.domain.docmodel import DocFinding
 
@@ -35,6 +37,7 @@ async def _git(path: Path, *args: str) -> str:
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},  # a fetch never waits for a password
     )
     out, err = await process.communicate()
     if process.returncode not in ((0, 1) if args[0] == "grep" else (0,)):  # grep: 1 = no match
@@ -48,6 +51,43 @@ async def head_commit(path: Path) -> str:
         return (await _git(path, "rev-parse", "--verify", "HEAD")).strip()
     except ValueError:
         raise ValueError(f"source at {path} has no commit") from None
+
+
+def normalize_remote(url: str) -> str:
+    """The cite form of a remote URL: `host/owner/repo`, lower case, no scheme, user, token
+    or `.git` (`git@github.com:a/b.git` and `https://x:t@github.com/A/B` both give
+    `github.com/a/b`)."""
+    url = url.strip()
+    if "://" in url:
+        parts = urlsplit(url)
+        host, path = parts.hostname or "", parts.path
+    elif ":" in url and not url.startswith("/"):  # scp-like: [user@]host:path
+        host, _, path = url.rpartition("@")[2].partition(":")
+    else:  # a local path
+        host, path = "", url
+    return f"{host}/{path.strip('/').removesuffix('.git')}".lower().lstrip("/")
+
+
+async def remote_commit(path: Path, ref: str) -> tuple[str, str, bool]:
+    """(normalized remote, commit of `origin/<ref>`, fetched) for the source at `path`.
+    `fetched` is False when `git fetch origin <ref>` failed (offline): the commit is then the
+    last fetched one. Raises ValueError with no `origin` remote or no `origin/<ref>`."""
+    if not ref or ref.startswith("-"):
+        raise ValueError(f"ref {ref!r} is not a branch name")
+    try:
+        url = (await _git(path, "remote", "get-url", "origin")).strip()
+    except ValueError:
+        raise ValueError(f"source at {path} has no origin remote") from None
+    try:
+        await _git(path, "fetch", "origin", ref)
+        fetched = True
+    except ValueError:  # the reason can hold the URL with its credentials: drop it
+        fetched = False
+    try:
+        commit = (await _git(path, "rev-parse", "--verify", f"origin/{ref}")).strip()
+    except ValueError:
+        raise ValueError(f"source at {path} has no origin/{ref}") from None
+    return normalize_remote(url), commit, fetched
 
 
 def _clean(path: str, *, what: str = "path") -> str:
@@ -64,8 +104,15 @@ def _cut(text: str) -> str:
 class SourceReads:
     """The sources chosen for one run, each at its recorded commit, and what the tools returned."""
 
-    def __init__(self, sources: Mapping[str, tuple[Path, str]]) -> None:
+    def __init__(
+        self,
+        sources: Mapping[str, tuple[Path, str]],
+        remotes: Mapping[str, str] | None = None,
+        stale: Collection[str] = (),
+    ) -> None:
         self.sources = dict(sources)
+        self.remotes = dict(remotes or {})  # name -> normalized remote, for the evidence check
+        self.stale = frozenset(stale)  # names whose fetch failed: read as of the last fetch
         self.read_paths: set[tuple[str, str]] = set()
         self.calls = 0
 
