@@ -1,0 +1,99 @@
+"""The ref graph of a document and its ancestors.
+
+Nodes are block ids. An edge `a -> b` means block `a` names block `b`: a `ref`
+field of an item holds `b`'s id, or an id appears in the text of `a`. Later
+steps (slices, coherence groups, narrow re-checks) read this one graph.
+"""
+
+import re
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass
+
+from meridian.domain.authoring import StoredContent
+from meridian.domain.docmodel import Declaration
+
+_META = frozenset({"id", "block_id", "authored_by"})
+
+
+@dataclass(frozen=True)
+class ItemGraph:
+    """`names[b]`: the blocks `b` names. `named_by[b]`: the blocks that name `b`.
+    `ids` maps an item id to its block id, the ancestors' items included."""
+
+    names: Mapping[str, frozenset[str]]
+    named_by: Mapping[str, frozenset[str]]
+    ids: Mapping[str, str]
+
+    def hop(self, blocks: Collection[str]) -> frozenset[str]:
+        """The blocks, plus each block they name and each block that names them."""
+        out = set(blocks)
+        for block in blocks:
+            out |= self.names.get(block, frozenset()) | self.named_by.get(block, frozenset())
+        return frozenset(out)
+
+
+def _strings(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list | tuple):
+        for entry in value:
+            yield from _strings(entry)
+
+
+def item_graph(
+    declaration: Declaration,
+    stored: StoredContent,
+    ancestors: Mapping[str, StoredContent] | None = None,
+) -> ItemGraph:
+    """The graph of `stored`; `ancestors` only add nodes the document can name."""
+    ids: dict[str, str] = {}
+    for doc in (*(ancestors or {}).values(), stored):
+        for items in doc.structured.values():
+            for item in items:
+                if isinstance(item_id := item.get("id"), str):
+                    ids[item_id] = str(item["block_id"])
+    # Longest id first, and no id letter, digit or ".N" after it: CON-PRI-0 and CON-PRI-05x name nothing.
+    found = (
+        re.compile(
+            r"(?<![\w-])(?:"
+            + "|".join(map(re.escape, sorted(ids, key=len, reverse=True)))
+            + r")(?!\w|\.\d)",
+            re.ASCII,
+        )
+        if ids
+        else None
+    )
+    doc_type = declaration.document_type(stored.document_type)
+    names: dict[str, set[str]] = {block: set() for block in (*stored.block_ids(), *ids.values())}
+
+    def link(source: str, text: str) -> None:
+        if found is not None:
+            names[source].update(ids[m] for m in found.findall(text))
+
+    for section_id, blocks in stored.narrative.items():
+        for block in blocks:
+            link(str(block.block_id), str(block.text))
+    for section_id, items in stored.structured.items():
+        section = doc_type.section(section_id)
+        refs = {f.name for f in section.item.fields if f.type == "ref"} if section.item else set()
+        for item in items:
+            source = str(item["block_id"])
+            for key, value in item.items():
+                if key in _META:
+                    continue
+                for text in _strings(value):
+                    if key in refs and text in ids:
+                        names[source].add(ids[text])
+                    else:
+                        link(source, text)
+    for source, targets in names.items():
+        targets.discard(source)
+    named_by: dict[str, set[str]] = {block: set() for block in names}
+    for source, targets in names.items():
+        for target in targets:
+            named_by[target].add(source)
+    return ItemGraph(
+        {b: frozenset(t) for b, t in names.items()},
+        {b: frozenset(t) for b, t in named_by.items()},
+        ids,
+    )

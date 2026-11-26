@@ -109,3 +109,97 @@ document_types:
           fields:
             - {name: line, type: text, required: true}
 """
+
+
+def _stored(document_type: str, prefix: str, structured: dict, narrative: dict | None = None):  # type: ignore[no-untyped-def]
+    """A stored content for graph tests: every item gets `block_id` `blk-<id or name>`."""
+    from meridian.domain.authoring import StoredContent
+    from meridian.domain.docmodel.content import NarrativeBlock
+
+    return StoredContent(
+        document_type=document_type,
+        prefix=prefix,
+        document_header="h",
+        section_headers={},
+        narrative={
+            s: tuple(
+                NarrativeBlock(block_id=b, markdown=t, text=t, authored_by="agent:x")
+                for b, t in blocks
+            )
+            for s, blocks in (narrative or {}).items()
+        },
+        structured={
+            s: tuple(
+                {
+                    **item,
+                    "block_id": f"blk-{item.get('id') or item['name']}",
+                    "authored_by": "agent:x",
+                }
+                for item in items
+            )
+            for s, items in structured.items()
+        },
+    )
+
+
+def tdd_fixture():  # type: ignore[no-untyped-def]
+    """A TDD (prefix PRI) with two contracts and one flow (no id) that uses an operation."""
+    contract = {"kind": "api", "parties": "A and B", "description": "d"}
+    return _stored(
+        "tdd",
+        "PRI",
+        {
+            "contracts": [
+                {"id": "CON-PRI-05", "name": "c5", **contract},
+                {"id": "CON-PRI-06", "name": "c6", **contract},
+            ],
+            "key-flows": [
+                {"name": "cleanup", "steps": "1. call CON-PRI-06.add_failed_cleanups. 2. stop."}
+            ],
+        },
+    )
+
+
+def lltdd_fixture():  # type: ignore[no-untyped-def]
+    """A low-level TDD (prefix PRI4) whose items name each other by ref field and by text."""
+    return _stored(
+        "low-level-tdd",
+        "PRI4",
+        {
+            "contract-details": [
+                {"id": "CD-PRI4-02", "name": "cd", "contract": "CON-PRI-05", "detail": "d"}
+            ],
+            "error-handling": [{"id": "EH-PRI4-17", "name": "eh", "failure": "f", "handling": "h"}],
+            "integration-scenarios": [
+                {
+                    "id": "IS-PRI4-53",
+                    "name": "is",
+                    "kind": "negative",
+                    "given": "g",
+                    "input": "i",
+                    "expected": "the error of EH-PRI4-17 is shown",
+                    "contracts": ["CD-PRI4-02"],
+                }
+            ],
+        },
+    )
+
+
+def content_with_text(text: str):  # type: ignore[no-untyped-def]
+    """A TDD with the contract CON-PRI-05 and one Rollout block (`blk-text`) holding `text`."""
+    return _stored(
+        "tdd",
+        "PRI",
+        {
+            "contracts": [
+                {
+                    "id": "CON-PRI-05",
+                    "name": "c5",
+                    "kind": "api",
+                    "parties": "p",
+                    "description": "d",
+                }
+            ]
+        },
+        {"rollout": [("blk-text", text)]},
+    )
