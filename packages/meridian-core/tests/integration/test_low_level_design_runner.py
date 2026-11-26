@@ -2,6 +2,7 @@
 (low-level TDD slice 2, Task 2): the note, the refusal, the one-suggestion check through the
 repair loop, the system section and the migration."""
 
+import asyncio
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import low_level_design_note
 from meridian.application.assistants.runner import DraftRunner, can_low_level_design
@@ -242,3 +244,19 @@ async def test_the_migration_accepts_the_verb(
     assert base is not None
     run = await service.start_run(low_id, "low-level-design", base.id)
     await service.fail_run(run.id, "test", 0, None)
+
+
+async def test_a_low_level_design_run_has_a_1800_second_time_cap(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
+    _, low_id = await low_level(service, meridian_store)
+    fake = FakeEngine([suggest([SUMMARY])], caps=GATED)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert delays == [1800.0]

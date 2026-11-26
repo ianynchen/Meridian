@@ -425,6 +425,22 @@ async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
     assert done.usage is not None and done.usage["web_calls"] == ["q"]
 
 
+async def test_a_design_run_has_a_600_second_time_cap(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    fake = FakeEngine([answer(SUMMARY_CHANGE)], caps=GATED)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert delays == [600.0]
+
+
 AREA = {"area": "security", "entry": "Not affected: test"}
 
 
