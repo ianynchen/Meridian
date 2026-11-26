@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
     EngineCapabilities,
     EngineTool,
@@ -151,8 +152,10 @@ def tokens(usage: dict[str, object] | None) -> dict[str, object]:
     return {k: v for k, v in (usage or {}).items() if k != "prompts"}
 
 
-def runner(service: AuthoringService, engine: FakeEngine) -> DraftRunner:
-    return DraftRunner(service, load_declaration(), engine)
+def runner(
+    service: AuthoringService, engine: FakeEngine, limits: dict[str, Limits] | None = None
+) -> DraftRunner:
+    return DraftRunner(service, load_declaration(), engine, limits=limits)
 
 
 async def new_prd(service: AuthoringService) -> UUID:
@@ -221,6 +224,26 @@ async def test_no_structured_output_counts_as_an_attempt(service: AuthoringServi
     ((_, _, _, session),) = engine.sessions
     assert "no structured output" in session.prompts[1]
     assert "Return the whole document" in session.prompts[1]
+
+
+async def test_no_attempt_limit_repairs_until_the_turn_passes(service: AuthoringService):
+    doc_id = await new_prd(service)
+    engine = FakeEngine([bad(), nothing(), bad(), nothing(), bad(), good()])  # 5 bad turns
+    run = await service.start_run(doc_id, "draft", None)
+
+    done = await runner(service, engine, {"draft": Limits(max_attempts=None)}).run_prd_draft(run)
+
+    assert (done.state, done.attempts) == ("succeeded", 6)
+
+
+async def test_a_set_attempt_limit_replaces_the_default(service: AuthoringService):
+    doc_id = await new_prd(service)
+    engine = FakeEngine([bad(), bad(), bad(), bad(), good()])
+    run = await service.start_run(doc_id, "draft", None)
+
+    done = await runner(service, engine, {"draft": Limits(max_attempts=5)}).run_prd_draft(run)
+
+    assert (done.state, done.attempts) == ("succeeded", 5)
 
 
 async def test_three_failures_fail_the_run_and_store_nothing(service: AuthoringService):

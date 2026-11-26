@@ -12,10 +12,19 @@ import asyncio
 import contextvars
 import difflib
 import hashlib
+import itertools
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Coroutine,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -28,8 +37,10 @@ from binnacle_core import Actor, Decision
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
+    Limits,
     ReadBudget,
     fit,
+    limits_for,
 )
 from meridian.application.assistants.engine import (
     AgentEngine,
@@ -133,9 +144,6 @@ from meridian.domain.docmodel import Declaration, DocFinding, DocumentType, Revi
 
 logger = logging.getLogger(__name__)
 
-#: FR-1.15's cap on attempts per run, the first included (journey §2).
-MAX_ATTEMPTS = 3
-
 #: The section a describe run changes, and the only one (high-level TDD §2). Every run on a
 #: document of the `design` stream reads the sources (owner decision 6, 2026-11-18); this
 #: section is the high-level TDD's, and only a type that has it gets the prompt sentences and
@@ -143,8 +151,6 @@ MAX_ATTEMPTS = 3
 DESCRIBE_SECTION = "current-architecture"
 #: The PRD section whose text a describe run reads.
 _PRD_CURRENT_STATE = "current-state"
-#: The time cap in seconds of every run with the read tools (owner ruling: 1800 s for all verbs).
-DESCRIBE_TIME_CAP = 1800.0
 #: The runner's finding when the broker refused a tool call at its cap (global constraints),
 #: for a type with `DESCRIBE_SECTION`; `_tool_limit_item` gives the other types' form.
 _TOOL_LIMIT_ITEM: dict[str, object] = {
@@ -872,6 +878,11 @@ type _Submit = Callable[
 ]
 
 
+def _attempts(limit: int | None) -> Iterable[int]:
+    """The attempt numbers of a run: 1 to `limit`, or without end when `limit` is None."""
+    return itertools.count(1) if limit is None else range(1, limit + 1)
+
+
 def _log_failed_turn(run: RunRow, attempt: int, kind: str, detail: str) -> None:
     """One WARNING per failed turn (design-evidence §4): `kind` is `no-output`,
     `checks-failed` (detail: the finding codes) or `time-cap`."""
@@ -898,9 +909,11 @@ class DraftRunner:
         sweep: DecisionSweep | None = None,
         web_lookups: bool = False,
         source_refs: Mapping[str, str] | None = None,
-        prompt_chars: int = DEFAULT_PROMPT_CHARS,
-        read_chars: int = DEFAULT_READ_CHARS,
+        prompt_chars: int | None = DEFAULT_PROMPT_CHARS,
+        read_chars: int | None = DEFAULT_READ_CHARS,
+        limits: Mapping[str, Limits] | None = None,
     ) -> None:
+        self._limits = limits or {}
         self._prompt_chars = prompt_chars
         self._read_chars = read_chars
         self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
@@ -1470,7 +1483,7 @@ class DraftRunner:
         back as a finding, as failed checks do.
 
         With `sources` (a document of the `design` stream) the session has the three read
-        tools over them and `DESCRIBE_TIME_CAP`; a new or changed evidence cite in any change
+        tools over them and the time cap; a new or changed evidence cite in any change
         that `check_evidence` refuses (a cite of what the run did not read, a bad form, an
         unknown Binnacle record, a Sextant cite), or any agent entry in `DESCRIBE_SECTION`
         from a run without tools, goes back as a finding, as does, for a describe run, a
@@ -2240,13 +2253,14 @@ class DraftRunner:
         web: WebScope | None = None,
         extra_tools: Sequence[EngineTool] = (),
     ) -> RunRow:
-        """The repair loop of every verb (journey §2): up to `MAX_ATTEMPTS` turns in one
-        session, the reason or the findings of a failed turn sent back; see
+        """The repair loop of every verb (journey §2): up to the verb's `max_attempts` turns
+        (None: until a turn passes) in one session, the reason or the findings of a failed turn sent back; see
         `run_prd_draft`. With read tools in `sources` the session gets them and the turns
-        stop at `DESCRIBE_TIME_CAP` seconds, which fails the run. With `web` the usage holds the session's `web_calls`, on a failed run
+        stop at the verb's `time_cap_seconds`, which fails the run. With `web` the usage holds the session's `web_calls`, on a failed run
         too."""
         tools = () if sources is None else sources.tools()
-        time_cap = DESCRIBE_TIME_CAP if tools or web else None
+        limits = limits_for(self._limits, run.verb)
+        time_cap = limits.time_cap_seconds if tools or web else None
         if sources is not None and sources.items is not None:  # every design-stream run
             extra_tools = (*extra_tools, sources.items.tool())
         tools = (*tools, *extra_tools)
@@ -2269,7 +2283,7 @@ class DraftRunner:
             cap = asyncio.timeout(time_cap)
             try:
                 async with cap:
-                    for attempt in range(1, MAX_ATTEMPTS + 1):
+                    for attempt in _attempts(limits.max_attempts):
                         turn = await session.turn(prompt)
                         _add_usage(usage, turn.usage)
                         if web is not None:  # every query and URL is recorded with the run
@@ -2285,7 +2299,7 @@ class DraftRunner:
                         except (ChecksFailed, UnknownBlock, IllegalOp) as exc:
                             findings = _findings(exc)
                             reason = (
-                                f"The {run.verb} failed after {MAX_ATTEMPTS} attempts. Last problem: "
+                                f"The {run.verb} failed after {attempt} attempts. Last problem: "
                                 + ("; ".join(f.message for f in findings[:3]))
                             )
                             _log_failed_turn(

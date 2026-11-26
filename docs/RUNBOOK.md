@@ -385,6 +385,37 @@ default = "sonnet"                        # every verb not listed
 review = "codex"                          # one example verb on the Codex profile
 ```
 
+Every agent limit is set in the file. Each value is a positive integer or the string
+`"none"` (no limit). A key that is absent keeps its default.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `time_cap_seconds` | 1800 | Time cap of a run that has read tools or web access |
+| `tool_calls` | 60 (150 for `describe`, `design`, `low-level-design`) | Tool calls in one session |
+| `max_attempts` | 3 | Turns in one run, the first included |
+| `prompt_chars` | 300000 | Size of the prompt; over it, parts are reduced |
+| `read_chars` | 300000 | Size of all tool results in one run |
+
+The first three keys go in `[agents]` (all verbs) or in a verb table, which wins over
+`[agents]`. A verb table can also name the profile:
+
+```toml
+[agents]
+max_attempts = 5
+prompt_chars = "none"
+
+[agents.verbs.describe]
+profile = "codex"            # optional; `describe = "codex"` still works
+tool_calls = "none"
+time_cap_seconds = 3600
+```
+
+`"none"` means: no timeout; no tool-call cap; no attempt limit (a run ends only on success,
+the time cap, or cancel); the prompt is never reduced; no read is refused.
+
+Risk: with `max_attempts = "none"` and `time_cap_seconds = "none"`, a run whose output never
+passes repeats until cancelled.
+
 - `[models]` alone still works: it is one Claude profile. It does not work together with
   `[agents.profiles]`; keep one.
 - Codex always runs read-only. It can still read files on the machine.
@@ -402,7 +433,9 @@ review = "codex"                          # one example verb on the Codex profil
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
-- `[agents] web_lookups` or `[agents] delete_transcripts` is not `true` or `false`.
+- `[agents] web_lookups` or `[agents] delete_transcripts` is not `true` or `false`;
+- a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
+  not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
 Start the API and the web app:
 

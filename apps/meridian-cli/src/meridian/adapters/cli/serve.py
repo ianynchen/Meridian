@@ -81,6 +81,7 @@ async def prepare(
             profiles=config.profiles,
             verbs=config.verbs,
             delete_transcripts=config.delete_transcripts,
+            limits=config.limits,
         )
     )
     stack.push_async_callback(engine.aclose)
@@ -95,6 +96,7 @@ async def prepare(
         source_refs=config.source_refs,
         prompt_chars=config.prompt_chars,
         read_chars=config.read_chars,
+        limits=config.limits,
     )
     # LIFO: runs finish first, then the engine closes, then the store.
 

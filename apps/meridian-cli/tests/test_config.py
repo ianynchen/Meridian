@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 
 from meridian.adapters.cli.config import ConfigError, MeridianConfig, load_config
-from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, DEFAULT_READ_CHARS
+from meridian.application.assistants.budget import (
+    DEFAULT_PROMPT_CHARS,
+    DEFAULT_READ_CHARS,
+    Limits,
+)
 from meridian.application.assistants.engine import AgentProfile
 
 GOOD = """
@@ -33,6 +37,7 @@ def test_happy_path(tmp_path: Path) -> None:
         profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
         verbs={"default": "default"},
         portal_origin="http://localhost:3000",
+        limits=config.limits,  # the shipped limits are asserted below
     )
 
 
@@ -252,3 +257,60 @@ def test_prompt_and_read_chars_default_and_need_a_positive_integer(tmp_path: Pat
     for bad in ("0", "-1", '"x"', "true"):
         with pytest.raises(ConfigError, match=r"\[agents\] prompt_chars: a positive integer"):
             load(tmp_path, f"[agents]\nprompt_chars = {bad}\n" + one)
+
+
+ONE = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+LIMIT_KEYS = ("time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars")
+
+
+def test_limits_default_to_the_shipped_values(tmp_path: Path) -> None:
+    cfg = load(tmp_path, ONE)
+    assert cfg.limits["draft"] == Limits(1800.0, 60, 3)
+    for verb in ("describe", "design", "low-level-design"):
+        assert cfg.limits[verb] == Limits(1800.0, 150, 3)
+
+
+@pytest.mark.parametrize("key", LIMIT_KEYS)
+def test_every_limit_accepts_an_integer_none_or_nothing(tmp_path: Path, key: str) -> None:
+    for text, expected in (("5", 5), ('"none"', None)):
+        cfg = load(tmp_path, f"[agents]\n{key} = {text}\n" + ONE)
+        if key in ("prompt_chars", "read_chars"):
+            assert getattr(cfg, key) == expected
+        else:
+            assert getattr(cfg.limits["draft"], key) == expected
+
+
+@pytest.mark.parametrize("key", LIMIT_KEYS)
+@pytest.mark.parametrize("bad", ["0", "-1", "true", '"fast"', "1.5"])
+def test_every_limit_refuses_anything_else(tmp_path: Path, key: str, bad: str) -> None:
+    with pytest.raises(ConfigError, match=rf'\[agents\] {key}: a positive integer or "none" is'):
+        load(tmp_path, f"[agents]\n{key} = {bad}\n" + ONE)
+
+
+def test_a_verb_table_overrides_agents_and_keeps_its_profile(tmp_path: Path) -> None:
+    text = (
+        "[agents]\ntool_calls = 40\nmax_attempts = 4\n"
+        + TWO
+        + '[agents.verbs]\ndefault = "sonnet"\nreview = "codex"\n'
+        + '[agents.verbs.describe]\ntool_calls = "none"\nmax_attempts = 9\nprofile = "codex"\n'
+        + "[agents.verbs.design]\ntime_cap_seconds = 60\n"
+    )
+    cfg = load(tmp_path, text)
+    assert cfg.verbs == {"default": "sonnet", "review": "codex", "describe": "codex"}
+    assert cfg.limits["describe"] == Limits(1800.0, None, 9)
+    assert cfg.limits["design"] == Limits(60, 40, 4)  # [agents] beats the shipped 150
+    assert cfg.limits["draft"] == Limits(1800.0, 40, 4)
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "true", '"fast"'])
+def test_a_verb_limit_refuses_a_bad_value(tmp_path: Path, bad: str) -> None:
+    text = ONE + f"[agents.verbs.describe]\nmax_attempts = {bad}\n"
+    with pytest.raises(ConfigError, match=r'describe\] max_attempts: a positive integer or "none"'):
+        load(tmp_path, text)
+
+
+def test_a_verb_table_refuses_an_unknown_key_and_a_default_table(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="describe.*tool_call"):
+        load(tmp_path, ONE + "[agents.verbs.describe]\ntool_call = 3\n")
+    with pytest.raises(ConfigError, match="default"):
+        load(tmp_path, ONE + "[agents.verbs.default]\ntool_calls = 3\n")

@@ -16,6 +16,7 @@ from test_tdd_ratify import add, chain
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import (
     design_details_note,
@@ -402,6 +403,23 @@ async def test_a_design_run_has_a_1800_second_time_cap(
     assert delays == [1800.0]
 
 
+async def test_a_design_run_with_no_time_cap_sets_no_timeout(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
+    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
+    limits = {"design": Limits(time_cap_seconds=None)}
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=limits)
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert delays == [None]
+
+
 async def test_a_design_details_run_has_a_1800_second_time_cap(
     service: AuthoringService,
     meridian_store: MeridianStore,
@@ -496,13 +514,18 @@ async def test_a_failed_design_run_records_its_web_calls(
 
 
 async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
-    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+    service: AuthoringService, meridian_store: MeridianStore
 ):
-    monkeypatch.setattr(runner_module, "DESCRIBE_TIME_CAP", 0.05)
     tdd_id = await tdd_with_choice(service, meridian_store)
     gate = asyncio.Event()  # the turn never ends
     fake = FakeEngine([answer(DECISION_CHANGE)], gate=gate, caps=GATED, web_calls=["q"])
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(
+        service,
+        load_declaration(),
+        fake,
+        web_lookups=True,
+        limits={"design": Limits(time_cap_seconds=0.05)},
+    )
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     done = await service.get_run(run.id)
