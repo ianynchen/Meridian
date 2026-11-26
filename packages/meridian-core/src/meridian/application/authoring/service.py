@@ -1934,9 +1934,9 @@ class AuthoringService:
         await self._settle(thread_id, "rejected", reason, actor)
 
     async def defer_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
-        """Defer an open item of any kind, a blocking one included: the recorded lowering
-        that takes it out of the ratification gate (`ValueError` when the reason is blank).
-        A blocking or major deferral requests a review like a rejection (reason
+        """Defer an open item, a blocking one included except in a low-level TDD: the
+        recorded lowering that takes it out of the ratification gate (`ValueError` when the
+        reason is blank). A blocking or major deferral requests a review like a rejection (reason
         'deferral'; DEC-0019), and a reopened item cannot be deferred again. A blocking item
         of a low-level TDD is not deferred (`can_defer`): it is answered or rejected."""
         await self._settle(thread_id, "deferred", reason, actor)

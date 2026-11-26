@@ -1,6 +1,9 @@
 """A blocking item of a low-level TDD is answered or rejected, never deferred (slice 3)."""
 
+from uuid import UUID
+
 import pytest
+from test_design_round import decided_tdd
 from test_low_level_design_runner import QUESTION, low_level, runner, suggest
 
 from meridian.adapters.store import MeridianStore
@@ -36,3 +39,12 @@ async def test_a_blocking_low_level_item_is_not_deferred_but_an_advisory_one_is(
     await service.defer_item(by_rating["advisory"].id, "Later.", operator())
     states = {t.severity: t.state for t in await service.threads(low_id)}
     assert states == {"blocking": "open", "advisory": "deferred"}
+
+
+async def test_a_blocking_tdd_item_can_still_be_deferred(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, (q,) = await decided_tdd(service, meridian_store, "Which queue?")
+    await service.defer_item(UUID(q), "Later.", operator())
+    (thread,) = await service.threads(tdd_id)
+    assert (thread.severity, thread.state) == ("blocking", "deferred")
