@@ -2,7 +2,7 @@
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the last round writes the design.
 version: 2
 updated: 2026-11-25
-hash: 83ba21c6aacd
+hash: 81e353f8b560
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -50,7 +50,8 @@ as the section "Ask or decide" says. Do not guess a fact.
 5. **Keep your own calls for the final list.** Every open local choice is a question or a
    call. A call is a choice with one clear answer that changes no FR, AC or NFR outcome.
    Do not ask a call: keep it with its reason for step 6. When a choice fails this test,
-   ask it. Example: "the log field of a query is named `query_id`" is a call; "retry a
+   ask it. For the low-level-design verb, this replaces "decide a smaller choice
+   yourself". Example: "the log field of a query is named `query_id`" is a call; "retry a
    failed index write in the same request or in a background job" is a question, because
    the answer changes what the caller sees when the index is down.
 6. **When the frontier is empty.** The frontier is empty when every local choice is
@@ -88,6 +89,9 @@ Walk these parts of the TDD, and find the local choices that each one leaves ope
 - each extension seam that the TDD's `extensibility` entry gives to this component: the
   interface and where it sits. Example: "the ranker is a port; a new ranking rule is one
   adapter with `rank(query, hits) -> list[Hit]`";
+- the data that the component stores: its fields, their types, the keys and the unique
+  rules;
+- the error rules: each failure of the component, and what the component does;
 - each NFR that the TDD's NFR Conformance gives to this component: the open values, such
   as a cap, a timeout, a pool size, or where a check runs.
 

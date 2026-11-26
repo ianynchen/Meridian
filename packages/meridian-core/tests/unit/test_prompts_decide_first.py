@@ -97,6 +97,9 @@ def test_low_level_design_prompt_is_a_round_that_writes_no_pending_decision():
         "`parent_entry`",
         "`extensibility`",
         "`components`",
+        'For the low-level-design verb, this replaces "decide a smaller choice yourself".',
+        "the data that the component stores: its fields, their types, the keys",
+        "the error rules: each failure of the component, and what the component does;",
     ):
         assert words in t, words
     # `pending` appears only in the rule that forbids it.

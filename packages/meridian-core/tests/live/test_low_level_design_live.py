@@ -22,17 +22,22 @@ ROUNDS = 4  # the most rounds the test runs before it stops
 LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 900 * ROUNDS  # each run's own cap is 600 s
 
 
-async def answer_as_the_owner(service: AuthoringService, doc_id: UUID, replied: set[UUID]) -> None:
-    """Reply once to each open question: keep the list of the agent's calls, else take the
+async def answer_as_the_owner(service: AuthoringService, doc_id: UUID) -> None:
+    """Reply to each open question whose last message is the agent's: keep the list of the
+    agent's calls (named so, or a question with no recommendation), else take the
     recommended option."""
+    me = operator().as_str()
     messages = await service.thread_messages(doc_id)
     for thread in await service.threads(doc_id):
-        if thread.kind != "question" or thread.state != "open" or thread.id in replied:
+        own = [m for m in messages if m.thread_id == thread.id]
+        if thread.kind != "question" or thread.state != "open" or not own:
             continue
-        calls = any(m.thread_id == thread.id and "The agent's calls" in m.body for m in messages)
+        if own[-1].author == me:
+            continue
+        text = own[0].body.casefold()
+        calls = "agent's calls" in text or "recommend" not in text
         body = "I keep the list." if calls else "I pick your recommended option."
         await service.reply(thread.id, body, operator())
-        replied.add(thread.id)
 
 
 async def test_low_level_design_rounds_design_their_component(
@@ -71,7 +76,6 @@ async def test_low_level_design_rounds_design_their_component(
         await service.ratify(tdd.id, revision_seq=latest.seq, actor=operator())
         low = await service.start_child(tdd.id, operator(), "COMP-ACME-01")
 
-        replied: set[UUID] = set()
         for _ in range(ROUNDS):
             run = await runner.start_low_level_design(low.id)
             await runner.wait_idle()
@@ -83,7 +87,7 @@ async def test_low_level_design_rounds_design_their_component(
             structured = StoredContent.model_validate(final.content).structured
             if structured.get("design-summary"):
                 break
-            await answer_as_the_owner(service, low.id, replied)
+            await answer_as_the_owner(service, low.id)
 
         assert structured["design-summary"]
         assert structured["internal-structure"]
