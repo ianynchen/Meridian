@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   fails is now marked failed, not left running.
 
 ### Added
+- **The upstream notice** (DEC-0016 amendment). While any document above is draft, a document
+  shows a notice that names the nearest draft ancestor, and its Ratify is refused. Example:
+  after a PRD save, the TDD and each low-level TDD say "The FRD is draft until a change above
+  it is ratified; this document may be out of date". Before, only the direct child knew.
 - **Cross-cutting Concerns** (slice 3c, on `feat/cross-cutting`). Declaration v14: a new
   required TDD section after NFR Conformance, with `area` (a tag of the 12 quality areas,
   `covers: true`), `entry` and `components`. The review has a new criterion,

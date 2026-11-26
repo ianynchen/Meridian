@@ -161,7 +161,7 @@ class DocumentDetail(BaseModel):
     can_record_decisions: bool  # ratified, something not yet in Binnacle, idle
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
-    parent_notice: str | None  # the gate reason while the parent is draft
+    parent_notice: str | None  # the gate reason while a document above is draft
 
 
 class StartChildIn(BaseModel):

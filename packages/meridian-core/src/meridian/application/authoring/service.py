@@ -1317,17 +1317,28 @@ class AuthoringService:
         return ParentStatus(doc.parent_id, latest.seq, covered)
 
     async def parent_notice(self, document_id: UUID) -> str | None:
-        """The gate reason while the parent is draft, else None (the FRD page's notice).
-        Raises `DocumentNotFound`."""
+        """The gate reason while the parent, or any document above it, is draft, else None
+        (the page's notice; DEC-0016 rules 3 and 4). Raises `DocumentNotFound`."""
         return await self._parent_changed(await self._document(document_id))
 
     async def _parent_changed(self, doc: DocumentRow) -> str | None:
-        """The gate reason while the parent is draft (journey §7), else None."""
+        """The gate reason while the parent is draft (journey §7), or while a document
+        further up is draft (DEC-0016, upstream notice), else None."""
         status = await self._parent_status(doc)
-        if status is None or status.ratified:
+        if status is None:
             return None
         parent = await self._document(status.parent_id)
-        return f"The {parent.doc_type.upper()} changed (revision {status.latest_seq}, not ratified)"
+        if not status.ratified:
+            return f"The {parent.doc_type.upper()} changed (revision {status.latest_seq}, not ratified)"
+        # The state is computed one level at a time, so walk up to the nearest draft ancestor.
+        while parent.state != "draft":
+            if parent.parent_id is None:
+                return None
+            parent = await self._document(parent.parent_id)
+        return (
+            f"The {parent.doc_type.upper()} is draft until a change above it is ratified;"
+            " this document may be out of date"
+        )
 
     async def parent_diff_base(self, document_id: UUID) -> UUID | None:
         """The parent revision a `parent_changed` review's diff starts from (journey §7):
