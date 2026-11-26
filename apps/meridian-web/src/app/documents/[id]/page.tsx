@@ -132,6 +132,7 @@ function ItemRow({
   const open = item.state === "open";
   const noReason = reason.trim() === "";
   const isComment = item.kind === "comment"; // never accepted, rejected or deferred
+  // A question is accepted only when it is the list "The agent's calls": Accept keeps it.
   const byReason = (kind: "reject" | "defer" | "overrule") => () =>
     void act(
       () => api.POST(`/items/{item_id}/${kind}`, { ...path, body: { reason } }),
@@ -161,17 +162,20 @@ function ItemRow({
       ))}
       {open && (
         <div>
-          {!isComment && (item.kind !== "question" || item.reopened) && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void act(() => api.POST("/items/{item_id}/accept", path))
-              }
-            >
-              {item.reopened ? "Accept the point" : "Accept"}
-            </button>
-          )}
+          {!isComment &&
+            (item.kind !== "question" ||
+              item.reopened ||
+              item.item_class === "agent-calls") && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void act(() => api.POST("/items/{item_id}/accept", path))
+                }
+              >
+                {item.reopened ? "Accept the point" : "Accept"}
+              </button>
+            )}
           {!isComment && (
             <label>
               Reason

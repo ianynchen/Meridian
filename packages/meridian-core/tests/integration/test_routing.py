@@ -121,6 +121,23 @@ async def test_a_low_level_review_routes_a_finding_and_gets_the_open_ones(
     assert len(await service.raised_on_parent(low_id)) == 2
 
 
+async def test_a_review_returns_its_item_ids_in_the_order_given(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The evidence rows link a finding by this order (`DraftRunner._evidence_output`)."""
+    tdd_id, low_id = await cited(service, meridian_store)
+    base = await meridian_store.latest_revision(low_id)
+    assert base is not None
+    run = await service.start_run(low_id, "review", base.id)
+    local = {"kind": "finding", "rating": "advisory", "section": "design-decisions",
+             "class": "conflict", "note": "Local."}  # fmt: skip
+    output = review(new_items=[routed("CON-ACME-01"), local])
+    ids = await service.apply_review(
+        low_id, output, agent(), run_id=run.id, attempts=1, usage=None, started_at=run.started_at
+    )
+    assert [(await service.thread(i)).document_id for i in ids] == [tdd_id, low_id]
+
+
 async def test_the_child_gate_waits_for_the_parent_item(
     service: AuthoringService, meridian_store: MeridianStore
 ):

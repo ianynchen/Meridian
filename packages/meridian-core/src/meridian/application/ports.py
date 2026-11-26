@@ -343,7 +343,8 @@ class RunRow:
 class EvidenceCheck:
     """One evidence marker as a review run checked it (design-evidence §1.4 rule 4):
     `result` is `current` (verified before, unchanged), `verified`, `changed-true` or
-    `finding` (`thread_id`, the finding's item).
+    `finding` (`thread_id`, the finding's item). `block_hash` is the hash of the text of the
+    block that holds the marker: a verified cite is skipped only while it is the same.
     `checked_at` is the store's time of the insert; None before it."""
 
     id: UUID
@@ -360,6 +361,7 @@ class EvidenceCheck:
     commit_checked: str | None
     result: str
     thread_id: UUID | None = None
+    block_hash: str | None = None
     checked_at: datetime | None = None
 
 
@@ -691,9 +693,17 @@ class DocumentStore(Protocol):
         """Store a review run's evidence rows, `checked_at` now."""
         ...
 
-    async def verified_evidence(self, document_id: UUID) -> dict[str, str | None]:
-        """Each cite of the document that a review run read and found true (`verified` or
-        `changed-true`), with the source commit of its latest such row (None: Binnacle)."""
+    async def verified_evidence(
+        self, document_id: UUID
+    ) -> dict[tuple[str, str | None], str | None]:
+        """Each (cite, block hash) of the document that a review run read and found true
+        (`verified` or `changed-true`), with the source commit of its latest such row (None:
+        Binnacle)."""
+        ...
+
+    async def open_evidence_findings(self, document_id: UUID) -> dict[tuple[str, str | None], UUID]:
+        """Each (cite, block hash) of the document whose finding row names an item that is
+        still open, with that item (the latest such row)."""
         ...
 
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:

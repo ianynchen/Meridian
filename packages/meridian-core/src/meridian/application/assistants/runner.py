@@ -11,6 +11,7 @@ its result is stored and the run `succeeded` in one transaction (`submit_draft`,
 import asyncio
 import contextvars
 import difflib
+import hashlib
 import json
 import logging
 import re
@@ -89,6 +90,7 @@ from meridian.application.assistants.sources import (
     remote_commit,
 )
 from meridian.application.authoring import (
+    CALLS_CLASS,
     AuthoringService,
     ChecksFailed,
     parent_covers,
@@ -272,14 +274,17 @@ def _stored_evidence(content: StoredContent) -> dict[str, set[str]]:
 @dataclass(frozen=True)
 class _Marker:
     """One evidence marker of a `verified` review's revision, at its first place (`section`,
-    `item`: the anchor of a finding on it; None: the section header), with the code's
-    result: `current`, or `note` when the code cannot check it (a finding), or neither when
-    the review reads it (never verified, or `changed` since its commit). `commit` is the
-    source commit checked."""
+    `item`: the anchor of a finding on it; None: the section header; `block_hash`: the hash
+    of that block's text), with the code's result: `current`; `finding` with `thread`, the
+    open item of an earlier finding; `note` when the code cannot check it (a finding); or
+    none when the review reads it (never verified, or `changed` since its commit). `commit`
+    is the source commit checked."""
 
     cite: Evidence
     section: str
     item: str | None
+    block_hash: str
+    thread: UUID | None = None
     commit: str | None = None
     result: str | None = None
     note: str | None = None
@@ -287,17 +292,27 @@ class _Marker:
     record: str | None = None  # a Binnacle cite's record text, for the review to read
 
 
-def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None]]:
-    """Each evidence cite of `content`, once, with the place where it first occurs."""
-    places: dict[str, tuple[str, str | None]] = {}
+def _text_hash(text: object) -> str:
+    """The hash of a block's text: an item's fields without its block id, or a narrative
+    block's markdown."""
+    if isinstance(text, Mapping):
+        text = json.dumps({k: v for k, v in text.items() if k != "block_id"}, sort_keys=True)
+    return hashlib.sha256(str(text).encode()).hexdigest()
+
+
+def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None, str]]:
+    """Each evidence cite of `content`, once, with the place where it first occurs and the
+    hash of that block's text."""
+    places: dict[str, tuple[str, str | None, str]] = {}
     for section, items in content.structured.items():
         for position, item in enumerate(items, 1):
             for raw in evidence_in(item):
-                places.setdefault(raw, (section, str(item.get("id") or f"#{position}")))
+                where = str(item.get("id") or f"#{position}")
+                places.setdefault(raw, (section, where, _text_hash(item)))
     for section, blocks in content.narrative.items():
         for block in blocks:
             for raw in evidence_in(block.markdown):
-                places.setdefault(raw, (section, None))
+                places.setdefault(raw, (section, None, _text_hash(block.markdown)))
     return places
 
 
@@ -392,34 +407,53 @@ def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> b
     return service.item_section(doc_type) is not None
 
 
-#: The first words of the question item that lists the agent's calls (`low-level-design.md`).
-_CALLS_ITEM = "the agent's calls"
+#: The question item that lists the agent's calls (`low-level-design.md` step 6) starts with
+#: these words, after Markdown marks and a label such as "Q4.".
+_CALLS_START = re.compile(r"[\s*#_>]*(?:Q\d+[.:)]?[\s*_]*)?the agent['’]s calls", re.IGNORECASE)
+_CALLS_WORDS = re.compile(r"agent['’]s calls", re.IGNORECASE)
+
+
+def _calls_item(items: Sequence[ReviewItem]) -> ReviewItem | None:
+    """The question item of `items` that is the list "The agent's calls", or None. Raises
+    `ChecksFailed` (`low-level-calls`) for a question whose first line names the calls but
+    does not start with them: the code marks the list by its start (`CALLS_CLASS`)."""
+    questions = [i for i in items if i.kind == "question"]
+    bad = [
+        i
+        for i in questions
+        if _CALLS_WORDS.search(i.note.split("\n", 1)[0]) and not _CALLS_START.match(i.note)
+    ]
+    if bad:
+        raise ChecksFailed(
+            [
+                DocFinding(
+                    code="low-level-calls",
+                    section=i.section,
+                    item=i.item,
+                    field="note",
+                    message="start the text of the list with the words: The agent's calls",
+                )
+                for i in bad
+            ]
+        )
+    return next((i for i in questions if _CALLS_START.match(i.note)), None)
 
 
 def _design_phase(
-    structured: Mapping[str, Sequence[Mapping[str, object]]],
-    threads: Sequence[ThreadRow],
-    messages: Sequence[ThreadMessageRow],
+    structured: Mapping[str, Sequence[Mapping[str, object]]], threads: Sequence[ThreadRow]
 ) -> str:
     """The phase of a low-level-design run, from the document state (design-evidence §3):
     "design-2" when Design Summary has an item; "rounds" while a question item other than
     the calls list is open, or the owner has not kept the calls list; else "design-1". The
-    calls list (the question item "The agent's calls") is kept when a human actor replied on it
-    or it is closed: the round that writes the design closes it (step 6 of the note)."""
+    calls list is the question item that the code marked `CALLS_CLASS`; the owner keeps it
+    by Accept (state `accepted`, a human act). A reply alone, or a close by an agent, does
+    not keep it (owner ruling, 2026-11-26)."""
     if structured.get(_SUMMARY_SECTION):
         return "design-2"
-
-    def calls_kept(thread: ThreadRow) -> bool | None:
-        """None for a thread that is not the calls list."""
-        mine = [m for m in messages if m.thread_id == thread.id]
-        if not mine or not mine[0].body.lstrip("*# ").lower().startswith(_CALLS_ITEM):
-            return None
-        return thread.state != "open" or any(m.author.startswith("human:") for m in mine)
-
     questions = [t for t in threads if t.kind == "question"]
-    kept = [calls_kept(t) for t in questions]
-    others_open = any(t.state == "open" for t, k in zip(questions, kept, strict=True) if k is None)
-    return "design-1" if any(kept) and not others_open else "rounds"
+    kept = any(t.class_ == CALLS_CLASS and t.state == "accepted" for t in questions)
+    others_open = any(t.state == "open" for t in questions if t.class_ != CALLS_CLASS)
+    return "design-1" if kept and not others_open else "rounds"
 
 
 def _phase_asks(phase: str) -> DocFinding:
@@ -1116,12 +1150,15 @@ class DraftRunner:
         finding to an options run without Current Architecture entries and to every
         design-details run. A low-level-design round makes at most one suggestion; one that
         asks changes only Design Decisions, and a design run changes the sections of its
-        phase (`_design_phase`). A design or low-level-design round gets the web
-        search of `_open_web` and records its calls."""
+        phase (`_design_phase`, read once with the first prompt); the round's list "The
+        agent's calls" is marked by `_calls_item`. A design or low-level-design round gets
+        the web search of `_open_web` and records its calls."""
         rounds = run.verb in ("design", "low-level-design")
         web = self._open_web(run.verb) if rounds else None
+        phase = "rounds"  # of a low-level-design run: `first_prompt` sets it, `submit` reads it
 
         async def first_prompt() -> tuple[str, _Verb]:
+            nonlocal phase
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
@@ -1149,9 +1186,7 @@ class DraftRunner:
             if run.verb == "low-level-design":
                 prompt += "\n\n" + await self._parent_items(run.document_id)
                 phase = _design_phase(
-                    stored.structured,
-                    await self._service.threads(run.document_id),
-                    await self._service.thread_messages(run.document_id),
+                    stored.structured, await self._service.threads(run.document_id)
                 )
                 prompt += "\n\nPhase: " + phase.replace("-", " ")
             verb = "design" if rounds else "revise"
@@ -1164,16 +1199,11 @@ class DraftRunner:
             session: AgentSession,
         ) -> object:
             suggestions, items = _suggestions(output)
+            calls = None
             if run.verb == "low-level-design":
                 if len(suggestions) > 1:
                     raise ChecksFailed([_ONE_SUGGESTION])
-                view = await self._service.document_view(run.document_id)
-                assert view.latest_revision is not None  # the run lock keeps the revision
-                phase = _design_phase(
-                    StoredContent.model_validate(view.latest_revision.content).structured,
-                    await self._service.threads(run.document_id),
-                    await self._service.thread_messages(run.document_id),
-                )
+                calls = _calls_item(items)
                 asks = any(item.kind == "question" for item in items)
                 if phase != "rounds" and asks:
                     raise ChecksFailed([_phase_asks(phase)])
@@ -1221,6 +1251,7 @@ class DraftRunner:
                     run_id=run.id,
                     attempts=attempt,
                     usage=usage,
+                    calls=calls,
                 )
             return await self._service.submit_suggestions(
                 run.document_id,
@@ -1292,27 +1323,37 @@ class DraftRunner:
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 
     async def _markers(
-        self, content: StoredContent, reads: SourceReads | None, verified: Mapping[str, str | None]
+        self,
+        content: StoredContent,
+        reads: SourceReads | None,
+        verified: Mapping[tuple[str, str | None], str | None],
+        open_findings: Mapping[tuple[str, str | None], UUID],
     ) -> list[_Marker]:
         """The evidence markers of `content` with the code's result (design-evidence §1.4
-        rule 2; owner ruling 2026-11-26, verify each cite once): a cite in `verified` (a
-        review found it true, at the commit given) is `current` while its place is unchanged
-        since that commit at the run's commit of its source (a Binnacle record does not
-        change); any other cite goes to the review, a Binnacle cite with its record text. A
-        cite the code cannot check gets `note`, the text of its blocking finding. Left out: a
-        cite that does not parse (an old form) and a Sextant cite."""
+        rule 2; owner ruling 2026-11-26, verify each cite once), each keyed on (cite, hash of
+        the text of its block): a key in `verified` (a review found it true, at the commit
+        given) is `current` while its place is unchanged since that commit at the run's
+        commit of its source (a Binnacle record does not change); a key in `open_findings`
+        is `finding` on that open item, not read again; any other cite goes to the review, a
+        Binnacle cite with its record text. A cite the code cannot check gets `note`, the
+        text of its blocking finding. Left out: a cite that does not parse (an old form) and
+        a Sextant cite."""
         markers = []
-        for raw, (section, item) in _marker_places(content).items():
+        for raw, (section, item, block_hash) in _marker_places(content).items():
             try:
                 cite = parse_cite(raw)
             except ValueError:
                 continue
-            marker = _Marker(cite, section, item)
+            marker = _Marker(cite, section, item, block_hash)
+            key = (raw, block_hash)
+            if (thread := open_findings.get(key)) is not None:
+                markers.append(replace(marker, result="finding", thread=thread))
+                continue
             if cite.kind == "binnacle":
                 if self._sweep is None:
                     note = f"{raw}: Binnacle is not connected, so the record is not checked."
                 elif (text := await self._sweep.record_text(str(cite.record_id))) is not None:
-                    result = "current" if raw in verified else None
+                    result = "current" if key in verified else None
                     markers.append(replace(marker, result=result, record=text))
                     continue
                 else:
@@ -1328,11 +1369,11 @@ class DraftRunner:
                     continue
                 path, commit = reads.sources[names[0]]
                 try:
-                    changed = await evidence_changed(path, cite, commit, verified.get(raw))
+                    changed = await evidence_changed(path, cite, commit, verified.get(key))
                 except ValueError as exc:
                     markers.append(replace(marker, commit=commit, note=f"{raw}: {exc}."))
                     continue
-                skip = raw in verified and not changed
+                skip = key in verified and not changed
                 markers.append(
                     replace(
                         marker, commit=commit, result="current" if skip else None, changed=changed
@@ -1344,8 +1385,9 @@ class DraftRunner:
         self, run: RunRow, output: Mapping[str, object], markers: Sequence[_Marker]
     ) -> tuple[dict[str, object], Callable[[list[UUID]], list[EvidenceCheck]]]:
         """The review output with the code's findings added and `evidence_checks` taken out,
-        and the rows of `markers` given the new items' thread ids. Raises `ChecksFailed` when
-        a changed marker has no answer, or the answer `finding` and no new item that cites it."""
+        and the rows of `markers` given the new items' thread ids. A marker with an open
+        finding item links to it. Raises `ChecksFailed` when a listed marker has no answer, or
+        the answer `finding` and no new item that cites it."""
         given = output.get("evidence_checks", [])
         assert isinstance(given, list)  # the schema's shape
         answers = {str(a["evidence"]): str(a["result"]) for a in given}
@@ -1373,7 +1415,11 @@ class DraftRunner:
                 )
             elif result == "verified" and m.changed:
                 result = "changed-true"  # true again after its place changed
-            elif result == "finding" and not any(_names(i["note"], raw) for i in new):
+            elif (
+                result == "finding"
+                and m.thread is None
+                and not any(_names(i["note"], raw) for i in new)
+            ):
                 problems.append(
                     f"{raw} has the answer finding, but no new item cites it in its note"
                 )
@@ -1390,7 +1436,10 @@ class DraftRunner:
         out = {k: v for k, v in output.items() if k != "evidence_checks"}
 
         def rows(threads: list[UUID]) -> list[EvidenceCheck]:
-            def thread(raw: str) -> UUID:
+            def thread(m: _Marker) -> UUID:
+                if m.thread is not None:
+                    return m.thread
+                raw = m.cite.raw
                 return next(t for i, t in zip(new, threads, strict=True) if _names(i["note"], raw))
 
             return [
@@ -1408,7 +1457,8 @@ class DraftRunner:
                     record_id=m.cite.record_id,
                     commit_checked=m.commit,
                     result=str(result),
-                    thread_id=thread(m.cite.raw) if result == "finding" else None,
+                    thread_id=thread(m) if result == "finding" else None,
+                    block_hash=m.block_hash,
                 )
                 for m, result in zip(markers, results, strict=True)
             ]
@@ -1464,6 +1514,7 @@ class DraftRunner:
                     stored,
                     None if sources is None else sources.reads,
                     await self._service.verified_evidence(run.document_id),
+                    await self._service.open_evidence_findings(run.document_id),
                 )
                 if to_read := _to_read(markers):
                     prompt += "\n\n" + review_evidence_part(to_read)

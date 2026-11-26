@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import test_describe_runner
-from psycopg.errors import UndefinedTable
+from psycopg.errors import UndefinedColumn, UndefinedTable
 from test_describe_runner import cite, git, runner, tdd
 from test_draft_runner import FakeEngine, FakeSession
 from test_frd import change
@@ -19,9 +19,10 @@ from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DESCRIBE_SECTION
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, BlockEdit
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
+from meridian.domain.authoring import StoredContent
 
 sources = test_describe_runner.sources  # app.py and db.py in source `app`
 
@@ -182,10 +183,42 @@ async def test_a_listed_cite_needs_an_answer_and_a_finding_is_read_again(
     assert (rows[on_db].result, rows[on_db].thread_id) == ("finding", thread.id)
     assert rows[on_app].result == "verified"
 
-    # the cite with a finding was never verified: the next review reads it again
+    # the finding is open: the next review does not read the cite and raises no second item
+    _, prompts = await reviewed(service, doc_id, sources, turn(review()))
+    assert TO_READ not in prompts[0]
+    rows = {r.evidence: r for r in await service.latest_evidence_checks(doc_id)}
+    assert (rows[on_db].result, rows[on_db].thread_id) == ("finding", thread.id)
+    assert [t.id for t in await service.threads(doc_id)] == [thread.id]
+
+    # the owner closed the finding: the cite was never verified, so it is read again
+    await service.reject_item(thread.id, "It retries.", operator())
     _, prompts = await reviewed(service, doc_id, sources, answers(**{on_db: "verified"}))
     assert on_db in listed(prompts[0]) and on_app not in listed(prompts[0])
     assert await results(service, doc_id) == {on_app: "current", on_db: "verified"}
+
+
+async def test_a_rewritten_statement_that_keeps_its_cite_is_read_again(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id, on_app, on_db = await described(service, meridian_store, sources)
+    await reviewed(service, doc_id, sources, answers(**{on_app: "verified", on_db: "verified"}))
+    revision = await meridian_store.latest_revision(doc_id)
+    assert revision is not None
+    [app] = [
+        i
+        for i in StoredContent.model_validate(revision.content).structured[DESCRIBE_SECTION]
+        if on_app in i["evidence"]
+    ]
+    fields = {k: v for k, v in app.items() if k not in ("id", "block_id")}
+    edit = BlockEdit(block_id=str(app["block_id"]), fields={**fields, "description": "Two."})
+    await service.save(
+        doc_id, base_seq=revision.seq, proposal_id=None, edits=[edit], actor=operator()
+    )
+
+    _, prompts = await reviewed(service, doc_id, sources, answers(**{on_app: "verified"}))
+
+    assert on_app in listed(prompts[0]) and on_db not in listed(prompts[0])
+    assert await results(service, doc_id) == {on_app: "verified", on_db: "current"}
 
 
 async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
@@ -193,7 +226,8 @@ async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
 ):
     doc_id, on_app, _ = await described(service, meridian_store, sources)
     await service.request_review(doc_id, operator())
-    runs = runner(service, FakeEngine([turn(review())]), {"lib": sources["lib"]})  # no `app`
+    lib = {"lib": sources["lib"]}  # no `app`
+    runs = runner(service, FakeEngine([turn(review()), turn(review())]), lib)
 
     run = await runs.start_review(doc_id)
     await runs.wait_idle()
@@ -207,12 +241,21 @@ async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
     notes = [m.body for m in await service.thread_messages(doc_id)]
     assert any(on_app in n and "did not read" in n for n in notes)
 
+    # the code's findings are open: a second review links them and raises no new item
+    await service.request_review(doc_id, operator())
+    run = await runs.start_review(doc_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+    assert {t.id for t in await service.threads(doc_id)} == threads
+    assert {r.thread_id for r in await service.latest_evidence_checks(doc_id)} == threads
+
 
 @pytest.mark.fresh_schema
 async def test_migration_0016_creates_and_drops_the_table(meridian_store: MeridianStore):
     def run(action: str) -> None:
         backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
-        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0016-evidence-check")
+        ids = ("0016-evidence-check", "0017-evidence-block-hash")
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id in ids)
         with backend.lock():
             if action == "rollback":
                 backend.rollback_migrations(backend.to_rollback(last))
@@ -231,3 +274,30 @@ async def test_migration_0016_creates_and_drops_the_table(meridian_store: Meridi
     assert not await exists()
     await asyncio.to_thread(run, "apply")
     assert await exists()
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0017_adds_the_block_hash_and_rolls_back(meridian_store: MeridianStore):
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(
+            lambda m: m.id == "0017-evidence-block-hash"
+        )
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    async def has_column() -> bool:
+        try:
+            await meridian_store.latest_evidence_checks(uuid4())
+        except UndefinedColumn:
+            return False
+        return True
+
+    assert await has_column()
+    await asyncio.to_thread(run, "rollback")
+    assert not await has_column()
+    await asyncio.to_thread(run, "apply")
+    assert await has_column()

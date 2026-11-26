@@ -12,8 +12,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Added
 - **The design in two phases.** After the rounds, `low-level-design` runs design 1 and then
   design 2. The code chooses the phase from the document state. Rounds run while a question
-  is open or the calls are not kept. The calls are kept by an owner reply on "The agent's
-  calls", or when that item is closed. The design phases ask no question. `covers_from`
+  is open or the calls are not kept. The calls are kept only when the owner presses
+  **Accept** on the item "The agent's calls"; a reply alone keeps the rounds, and the next
+  round asks the calls that the reply names. The code marks that item (class
+  `agent-calls`) when a round raises it, and no run can close it. The design phases ask no question. `covers_from`
   coverage is a Ratify check, not a save check. A retry after a lost turn resends the first
   prompt. Each failed turn logs a WARNING. A Binnacle cite is `binnacle:<source>:<id>`, for example `binnacle:meridian:DEC-0016`.
 - **A child's finding on its parent goes to the parent.** A review item may name a parent
@@ -39,7 +41,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   becomes a blocking finding. Migration 0016 adds the table
   `evidence_check` (one row per marker per review run); the document read gives
   `evidence_summary` and the page shows one line. The read tools take an optional `commit`
-  on the source's remote, so a run can read the cited version.
+  on the source's remote, so a run can read the cited version. Migration 0017 adds
+  `evidence_check.block_hash`: a verified cite is skipped only while the text of its
+  statement is the same, so a rewritten claim that keeps its cite is read again. A cite with
+  an open finding item is not read again and gets no second item; its row links to that item.
+  A review's new items come back in the order given, so each evidence row links to its own
+  item.
 - **Two ratings.** `major` is removed: an item is `blocking` or `advisory`, by one test
   question ("If this item stays as it is, would someone who builds from this document build
   the wrong thing, or be unable to build it?"). Declaration v15 and the prompts say it;

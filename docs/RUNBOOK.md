@@ -814,7 +814,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 ### Low-level TDD (slice 3)
 
 After you pull this change, restart `meridian serve`. The start applies migrations 0014 to
-0016. For the design, see `docs/components/design-evidence.md`.
+0017. For the design, see `docs/components/design-evidence.md`.
 
 - **Two ratings.** An item is `blocking` or `advisory`. Test: "If this item stays as it is,
   would someone who builds from this document build the wrong thing, or be unable to build
@@ -826,7 +826,9 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   `verified`) reads each cite once and records the result. The document shows one line. Example:
   "Evidence checked at c3d4e5f on 2026-11-26: 3 verified, 14 current, 2 changed and still
   true, 1 finding". A cite that the code cannot check is a blocking finding. A cite is read
-  again only when its place changed since the last check.
+  again only when its place changed since the last check, or when the text of its statement
+  changed. A cite with an open finding item is not read again, and no second item is raised:
+  close the item, and the next review reads the cite again.
 - **Routing.** When a low-level run finds a defect in a TDD item, the item is raised on the
   TDD, with the line "From the low-level TDD of <title>". It is blocking when the low-level
   TDD cites that item. The low-level TDD cannot be ratified while such an item is open: "The
@@ -835,8 +837,8 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   removed)".
 - **Two design phases.** Press **Draft the design** again for each phase. Meridian chooses
   the phase from the document. First come rounds: they run while a question is open or the
-  calls are not kept. The calls are kept when the owner replies on "The agent's calls", or the
-  item is closed. Then design 1 writes Design Decisions, Design Summary, Internal Structure,
+  calls are not kept. To keep the calls, press **Accept** on the item "The agent's calls". A
+  reply alone does not keep them: the next round asks each call that you name in the reply. Then design 1 writes Design Decisions, Design Summary, Internal Structure,
   Data Model, Contracts and Error Handling. Then design 2 writes Integration Scenarios, NFR
   Conformance, Risks and the Architecture Delta. The design phases ask no question. Once Integration Scenarios has an item, the button is refused: "the design is
   drafted".
@@ -849,8 +851,9 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   Each round walks the component's parts and asks the choices that are ready. A round makes at
   most one suggestion. A round that asks changes only Design Decisions and Open Questions.
   Press the button again after you answer.
-- **The calls list.** A question item can be "The agent's calls". Read it, and correct a
-  call you do not agree with.
+- **The calls list.** A question item can be "The agent's calls" (class `agent-calls`).
+  Read it. To change a call, name it in a reply and press **Draft the design**: the next
+  round asks it. To keep the list, press **Accept** on the item. Only you close this item.
 - **The review** closes the open round questions ("Items now answered") after the last round.
 - **No Defer for a blocking item.** On a low-level TDD, a blocking item has no Defer
   button. The API answers 400. An advisory item can be deferred.

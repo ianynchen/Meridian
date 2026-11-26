@@ -13,7 +13,7 @@ from test_design_live import OPTION, REQS, add
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.domain.authoring import StoredContent
@@ -23,21 +23,18 @@ LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 900 * ROUNDS  # each run's own cap is 600 s
 
 
 async def answer_as_the_owner(service: AuthoringService, doc_id: UUID) -> None:
-    """Reply to each open question whose last message is the agent's: keep the list of the
-    agent's calls (named so, or a question with no recommendation), else take the
-    recommended option."""
+    """Act on each open question whose last message is the agent's: accept the list of the
+    agent's calls (the item marked `CALLS_CLASS`), else take the recommended option."""
     me = operator().as_str()
     messages = await service.thread_messages(doc_id)
     for thread in await service.threads(doc_id):
         own = [m for m in messages if m.thread_id == thread.id]
         if thread.kind != "question" or thread.state != "open" or not own:
             continue
-        if own[-1].author == me:
-            continue
-        text = own[0].body.casefold()
-        calls = "agent's calls" in text or "recommend" not in text
-        body = "I keep the list." if calls else "I pick your recommended option."
-        await service.reply(thread.id, body, operator())
+        if thread.class_ == CALLS_CLASS:
+            await service.accept_item(thread.id, operator())
+        elif own[-1].author != me:
+            await service.reply(thread.id, "I pick your recommended option.", operator())
 
 
 async def test_low_level_design_rounds_design_their_component(

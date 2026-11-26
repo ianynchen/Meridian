@@ -172,6 +172,10 @@ _BLOCK_PREFIX, _FIELD_PREFIX = (
 )
 
 
+#: The class the code sets on the question item "The agent's calls" of a low-level-design
+#: round (design-evidence §3). Only the owner closes that item, with Accept.
+CALLS_CLASS: Final = "agent-calls"
+
 #: What the gate of a deciding document type cannot check (FR-2.1, FR-3.5).
 NOT_CHECKED: Final = (
     "The architecture delta against the code: Sextant is absent (FR-2.1, FR-3.5).",
@@ -643,14 +647,16 @@ class AuthoringService:
         run_id: UUID,
         attempts: int,
         usage: dict[str, object] | None,
+        calls: ReviewItem | None = None,
     ) -> list[SuggestionRow]:
         """A design round's result (TDD decide-first §2), stored as `submit_suggestions`
         stores a revise run's, in the same transaction with its `answered` closes and its
         `replies` (`review_schema`'s shapes, checked as `apply_review` checks them). A round
         may have no suggestion. A close `apply_review` refuses is skipped, not failed (a
         wrong close only leaves an item open): its finding's message goes in the run's
-        `usage["skipped_closes"]`. A bad reply raises `ChecksFailed`; otherwise raises as
-        `submit_suggestions`."""
+        `usage["skipped_closes"]`. `calls`, one of `review_items`, is the list "The agent's
+        calls": its thread gets `CALLS_CLASS`. A bad reply raises `ChecksFailed`; otherwise
+        raises as `submit_suggestions`."""
         doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is None:
@@ -663,7 +669,12 @@ class AuthoringService:
         )
         rows = [row for row, _ in checked]
         local, threads = await self._routed(doc, review_items, author)
-        threads = self._item_threads(document_id, stored, local, author, revision=latest) + threads
+        mine = self._item_threads(document_id, stored, local, author, revision=latest)
+        mine = [
+            (replace(t, class_=CALLS_CLASS) if item is calls else t, m)
+            for item, (t, m) in zip(local, mine, strict=True)
+        ]
+        threads = mine + threads
         known = {str(t.id): t for t in await self._store.threads(document_id)}
         messages, bad_replies = _reply_messages(
             known, [_Reply.model_validate(r) for r in replies], author
@@ -1167,9 +1178,11 @@ class AuthoringService:
         ]
         pairs: list[tuple[NewThread, NewThreadMessage]] = []
         try:
-            items, routed = await self._routed(doc, items, author)
-            pairs = self._item_threads(document_id, stored, items, author, revision=latest)
-            pairs += routed
+            local, routed = await self._routed(doc, items, author)
+            here = iter(self._item_threads(document_id, stored, local, author, revision=latest))
+            there = iter(routed)
+            # in the order of `new_items`: the runner links its evidence rows by it
+            pairs = [next(there if i.parent_item is not None else here) for i in items]
         except ChecksFailed as exc:
             findings = exc.findings + findings
         if findings:
@@ -1709,9 +1722,16 @@ class AuthoringService:
         """Store a review run's evidence rows (design-evidence §1.4 rule 4)."""
         await self._store.insert_evidence_checks(rows)
 
-    async def verified_evidence(self, document_id: UUID) -> dict[str, str | None]:
-        """Each cite that a review read and found true, with the commit it was read at."""
+    async def verified_evidence(
+        self, document_id: UUID
+    ) -> dict[tuple[str, str | None], str | None]:
+        """Each (cite, block hash) that a review read and found true, with the commit it was
+        read at."""
         return await self._store.verified_evidence(document_id)
+
+    async def open_evidence_findings(self, document_id: UUID) -> dict[tuple[str, str | None], UUID]:
+        """Each (cite, block hash) with an open finding item, and that item."""
+        return await self._store.open_evidence_findings(document_id)
 
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
         """The evidence rows of the document's latest succeeded review run ([] for none)."""
@@ -2040,9 +2060,14 @@ class AuthoringService:
     async def accept_item(self, thread_id: UUID, actor: Actor) -> None:
         """Accept an open review item. A question is answered, rejected or deferred
         (spec §5) and a comment is closed, so both raise `ValueError`; a reopened item of
-        any kind is accepted ("Accept the point", DEC-0019)."""
+        any kind is accepted ("Accept the point", DEC-0019), and so is the list "The agent's
+        calls" (`CALLS_CLASS`): the owner keeps the list (design-evidence §3)."""
         thread = await self._open_thread(thread_id, actor, "accept")
-        if thread.kind == "question" and thread.reopened_at is None:
+        if (
+            thread.kind == "question"
+            and thread.reopened_at is None
+            and thread.class_ != CALLS_CLASS
+        ):
             raise ValueError("a question is answered, rejected or deferred, not accepted")
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment, not accepted")
@@ -2379,9 +2404,10 @@ def _answered_closes(
     answered: Sequence[_Answered],
 ) -> tuple[list[ThreadClose], list[DocFinding]]:
     """Each answered item closed `answered` on `latest` with its quote as the reason, and a
-    finding ("answered 2: ...") for each that is skipped: an unknown item, a comment, an
-    item that is not open (or is closed twice), a quote not in the normalized text of a
-    narrative block or an item's field of `stored`."""
+    finding ("answered 2: ...") for each that is skipped: an unknown item, a comment, the
+    list "The agent's calls" (`CALLS_CLASS`: only the owner closes it), an item that is not
+    open (or is closed twice), a quote not in the normalized text of a narrative block or an
+    item's field of `stored`."""
     texts = quotable_texts(decl, stored)
     closes: list[ThreadClose] = []
     problems: list[DocFinding] = []
@@ -2393,6 +2419,14 @@ def _answered_closes(
         elif thread.kind == "comment":
             problems.append(
                 _finding("review-target-illegal", where, "a comment is closed by the operator")
+            )
+        elif thread.class_ == CALLS_CLASS:
+            problems.append(
+                _finding(
+                    "review-target-illegal",
+                    where,
+                    "only the owner closes The agent's calls, with Accept",
+                )
             )
         elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
             problems.append(_finding("review-target-illegal", where, f"item {a.item} is not open"))

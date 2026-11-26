@@ -86,7 +86,7 @@ _SUGGESTION = (
 )
 _EVIDENCE = (
     "id, document_id, revision_id, run_id, evidence, kind, remote, commit_cited, path, lines,"
-    " record_id, commit_checked, result, thread_id, checked_at"
+    " record_id, commit_checked, result, thread_id, block_hash, checked_at"
 )
 _RUN = (
     "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at"
@@ -1084,29 +1084,47 @@ class MeridianStore:
                     self._q(
                         "INSERT INTO {s}.evidence_check (id, document_id, revision_id, run_id,"
                         " evidence, kind, remote, commit_cited, path, lines, record_id,"
-                        " commit_checked, result, thread_id)"
-                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                        " commit_checked, result, thread_id, block_hash)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                     ),
                     (
                         r.id, r.document_id, r.revision_id, r.run_id, r.evidence, r.kind,
                         r.remote, r.commit_cited, r.path,
                         None if r.lines is None else list(r.lines),
-                        r.record_id, r.commit_checked, r.result, r.thread_id,
+                        r.record_id, r.commit_checked, r.result, r.thread_id, r.block_hash,
                     ),
                 )  # fmt: skip
 
-    async def verified_evidence(self, document_id: UUID) -> dict[str, str | None]:
+    async def verified_evidence(
+        self, document_id: UUID
+    ) -> dict[tuple[str, str | None], str | None]:
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
-                    "SELECT DISTINCT ON (evidence) evidence, commit_checked"
-                    " FROM {s}.evidence_check WHERE document_id = %s"
+                    "SELECT DISTINCT ON (evidence, block_hash) evidence, block_hash,"
+                    " commit_checked FROM {s}.evidence_check WHERE document_id = %s"
                     " AND result IN ('verified', 'changed-true')"
-                    " ORDER BY evidence, checked_at DESC, id"
+                    " ORDER BY evidence, block_hash, checked_at DESC, id"
                 ),
                 (document_id,),
             )
-            return {r["evidence"]: r["commit_checked"] for r in await cur.fetchall()}
+            return {
+                (r["evidence"], r["block_hash"]): r["commit_checked"] for r in await cur.fetchall()
+            }
+
+    async def open_evidence_findings(self, document_id: UUID) -> dict[tuple[str, str | None], UUID]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT DISTINCT ON (e.evidence, e.block_hash) e.evidence, e.block_hash,"
+                    " e.thread_id FROM {s}.evidence_check e"
+                    " JOIN {s}.thread t ON t.id = e.thread_id"
+                    " WHERE e.document_id = %s AND e.result = 'finding' AND t.state = 'open'"
+                    " ORDER BY e.evidence, e.block_hash, e.checked_at DESC, e.id"
+                ),
+                (document_id,),
+            )
+            return {(r["evidence"], r["block_hash"]): r["thread_id"] for r in await cur.fetchall()}
 
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
         async with self._tx() as conn:

@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 5
+version: 6
 updated: 2026-11-26
-hash: ae00be9595dc
+hash: cac6e32ed780
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -21,9 +21,12 @@ The run ends with one line: "Phase: rounds", "Phase: design 1" or "Phase: design
 Meridian sets the phase from the document. Follow it.
 
 - **Rounds.** A question is open, or the owner has not kept the list "The agent's calls".
+  The owner keeps the list when they accept that item. A reply alone does not keep it.
   Run the steps below. Change only Design Decisions and Open Questions. Write no design.
 - **Design 1.** No question is open, the owner kept the list, and Design Summary has no
-  item. Write the kept calls as Design Decisions, and write Design Summary, Internal
+  item. Write each kept call as a `decided` Design Decision. Its `rationale` says "agent's
+  call, kept by the owner". A call that the owner named in a reply was asked in the rounds:
+  write it from its question, not as a kept call. Then write Design Summary, Internal
   Structure, Data Model, Contracts (detail) and Error Handling. Write no other section.
   Ask no question.
 - **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask no
@@ -80,16 +83,15 @@ path of a TDD item impossible.
    the answer changes what the caller sees when the index is down.
 6. **When the frontier is empty.** The frontier is empty when every local choice is
    decided, or settled by a reply that this round writes as `decided`, and no question
-   waits. Do not count the item "The agent's calls" itself. That item closes in the next
-   round, as step 1 says.
+   waits. Do not count the item "The agent's calls" itself. Do not close that item, and do
+   not put it in `answered`: only the owner closes it.
    - If the final list was not raised, raise one question item on the Design Decisions
-     section: "The agent's calls". List each call with its reason, and write nothing
-     else.
-   - If the owner kept the list, write each kept call as a `decided` Design Decision.
-     Its `rationale` says "agent's call, kept by the owner". Ask each call that the owner
-     named as a normal question. When the owner named no call, or each named call is
-     decided now, also write the design (below) in the same suggestion. Close the
-     earlier questions as step 1 says.
+     section. Start its text with the words "The agent's calls". List each call with its
+     reason, and write nothing else. Meridian marks this item as the list.
+   - If the owner replied on the list and named calls, ask each named call as a normal
+     question. Do not raise the list again.
+   - When the list waits for the owner and no question is open, reply on the list: "To
+     keep the list, accept this item. To ask a call, name it in a reply."
 
 A round always ends with at least one of: a question, the list "The agent's calls", a
 Design Decision, a close, a reply, or the design. A round with none of these fails.
@@ -162,9 +164,8 @@ illustrative):
 
 ## The design phases: write the design
 
-Write the design 1 sections in the round that finds the frontier empty (step 6) after the
-owner kept the final list. Write the design 2 sections in design 2. A section of the other
-phase is refused. Use only the decided Design Decisions and the ones that this round
+Write the design 1 sections in design 1, after the owner kept the final list. Write the
+design 2 sections in design 2. A section of the other phase is refused. Use only the decided Design Decisions and the ones that this round
 writes. Add no new decision. When you need a choice that is not decided, ask it, and
 write nothing else. Fill the sections of the phase. When this document
 already has items, change them. Do not add a second item for the same thing.

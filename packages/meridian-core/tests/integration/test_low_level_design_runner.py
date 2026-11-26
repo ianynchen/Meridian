@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from test_draft_runner import FakeEngine, prompts_used
+from test_draft_runner import FakeEngine, nothing, prompts_used
 from test_frd import change
 from test_low_level_start import C1, ratified_tdd
 from test_review_runner import review
@@ -18,9 +18,9 @@ from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import low_level_design_note
 from meridian.application.assistants.runner import DraftRunner, can_low_level_design
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import agent, operator
+from meridian.application.identity import agent, engine, operator
 from meridian.domain.docmodel import ReviewItem
 
 GATED = EngineCapabilities(web_search="gated", fetch_url="gated")
@@ -42,6 +42,7 @@ SCENARIO = change(
     {"name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E."},
 )
 QUESTION = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}
+CALLS = {**QUESTION, "note": "The agent's calls: a, b."}
 
 
 @pytest.fixture
@@ -73,15 +74,36 @@ async def low_level(service: AuthoringService, store: MeridianStore) -> tuple[UU
     return tdd_id, (await service.start_child(tdd_id, operator(), C1)).id
 
 
-async def designing(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
-    """(tdd_id, low_id) as `low_level`, with the agent's calls item raised and the owner's reply on it: no
-    question is open, so a run is in phase design 1."""
-    tdd_id, low_id = await low_level(service, store)
-    calls = ReviewItem.model_validate({**QUESTION, "note": "The agent's calls: a, b."})
-    await service.raise_items(low_id, [calls], agent())
+async def calls_raised(
+    service: AuthoringService, store: MeridianStore, note: str = CALLS["note"]
+) -> tuple[UUID, UUID]:
+    """(low_id, calls_id): as `low_level`, and a round raised the item "The agent's calls"
+    with `note`; nobody acted on it yet."""
+    _, low_id = await low_level(service, store)
+    _, runs = runner(service, suggest(items=[{**CALLS, "note": note}]))
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
     [thread] = await service.threads(low_id)
-    await service.reply(thread.id, "Keep them.", operator())
-    return tdd_id, low_id
+    return low_id, thread.id
+
+
+async def designing(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
+    """(tdd_id, low_id) as `low_level`, with the agent's calls item raised and accepted by the
+    owner: no question is open, so a run is in phase design 1."""
+    low_id, calls = await calls_raised(service, store)
+    await service.accept_item(calls, operator())
+    doc = (await service.document_view(low_id)).document
+    assert doc.parent_id is not None
+    return doc.parent_id, low_id
+
+
+async def phase(service: AuthoringService, low_id: UUID) -> str:
+    """The phase line of the next run's first prompt; the run fails, so the state stays."""
+    fake, runs = runner(service, nothing())
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    return prompt[prompt.rindex("Phase: ") :].splitlines()[0]
 
 
 def test_the_note_is_fixed_text():
@@ -269,12 +291,12 @@ async def test_the_migration_accepts_the_verb(
 async def test_a_low_level_design_run_has_a_1800_second_time_cap(
     service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
 ):
+    _, low_id = await designing(service, meridian_store)
     delays: list[float | None] = []
     timeout = asyncio.timeout
     monkeypatch.setattr(
         runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
     )
-    _, low_id = await designing(service, meridian_store)
     fake = FakeEngine([suggest([SUMMARY])], caps=GATED)
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     await runs.start_low_level_design(low_id)
@@ -348,9 +370,7 @@ async def test_an_open_question_keeps_the_run_in_the_rounds(
 async def test_unkept_calls_keep_the_run_in_the_rounds(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    _, low_id = await low_level(service, meridian_store)
-    calls = ReviewItem.model_validate({**QUESTION, "note": "The agent's calls: a, b."})
-    await service.raise_items(low_id, [calls], agent())  # raised, no reply
+    low_id, _ = await calls_raised(service, meridian_store)  # raised, no reply
     fake, runs = runner(service, suggest([SUMMARY]), suggest(items=[QUESTION]))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
@@ -394,15 +414,90 @@ async def test_phase_2_scenarios_are_checked_against_the_summary(
     assert "ref-unresolved" in fake.sessions[0][3].prompts[1]
 
 
+async def test_an_owner_accept_of_the_calls_starts_design_1(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    low_id, calls = await calls_raised(service, meridian_store)
+    assert await phase(service, low_id) == "Phase: rounds"
+    await service.accept_item(calls, operator())
+    assert await phase(service, low_id) == "Phase: design 1"
+
+
+async def test_an_owner_reply_alone_keeps_the_rounds(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The owner names a call to ask in a reply; the next round asks it (owner ruling I-2)."""
+    low_id, calls = await calls_raised(service, meridian_store)
+    await service.reply(calls, "Keep all but b; ask b.", operator())
+    assert await phase(service, low_id) == "Phase: rounds"
+
+
 async def test_an_agent_reply_does_not_keep_the_calls(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    _, low_id = await low_level(service, meridian_store)
-    calls = ReviewItem.model_validate({**QUESTION, "note": "The agent's calls: a, b."})
-    await service.raise_items(low_id, [calls], agent())
-    [thread] = await service.threads(low_id)
-    await service.reply(thread.id, "Keep them.", agent())  # not the owner
-    fake, runs = runner(service, suggest([SUMMARY]), suggest(items=[QUESTION]))
+    """The reply is not from the actor that raised the item: a rule of "any later author
+    keeps the list" would count it."""
+    low_id, calls = await calls_raised(service, meridian_store)
+    await service.reply(calls, "Keep them.", engine())
+    assert await phase(service, low_id) == "Phase: rounds"
+
+
+async def test_a_round_does_not_close_the_calls(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    low_id, calls = await calls_raised(service, meridian_store)
+    decision = change(
+        "design-decisions",
+        {"label": "D1", "question": "Cache?", "state": "decided", "choice": "Use a cache.",
+         "alternatives": "None.", "rationale": "Fast reads."},
+    )  # fmt: skip
+    _, runs = runner(service, suggest([decision]))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
-    assert "Phase: rounds" in fake.sessions[0][3].prompts[0]
+    [waiting] = await service.suggestions(low_id)
+    await service.accept_suggestion(waiting.row.id, operator())
+    close = {"item": str(calls), "quote": "Use a cache."}
+    round_ = turn(
+        {"suggestions": [], "review_items": [QUESTION], "answered": [close], "replies": []}
+    )
+    _, runs = runner(service, round_)
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.thread(calls)).state == "open"
+    usage = (await service.get_run(run.id)).usage or {}
+    assert any("only the owner" in m for m in usage["skipped_closes"])  # type: ignore[union-attr]
+    assert await phase(service, low_id) == "Phase: rounds"
+
+
+@pytest.mark.parametrize("note", ["**Q4. The agent's calls** a, b.", "## The agent’s calls\na."])
+async def test_the_code_marks_the_calls_item_whatever_its_label(
+    service: AuthoringService, meridian_store: MeridianStore, note: str
+):
+    low_id, calls = await calls_raised(service, meridian_store, note)
+    assert (await service.thread(calls)).class_ == CALLS_CLASS
+    await service.accept_item(calls, operator())
+    assert await phase(service, low_id) == "Phase: design 1"
+
+
+async def test_a_calls_list_that_does_not_start_the_item_is_repaired(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    bad = {**CALLS, "note": "Q4. Keep the agent's calls: a, b."}
+    fake, runs = runner(service, suggest(items=[bad]), suggest(items=[CALLS]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    assert "low-level-calls" in fake.sessions[0][3].prompts[1]
+    [thread] = await service.threads(low_id)
+    assert thread.class_ == CALLS_CLASS
+
+
+async def test_a_question_is_still_not_accepted(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    await service.raise_items(low_id, [ReviewItem.model_validate(CALLS)], agent())
+    [thread] = await service.threads(low_id)  # raised outside a round: not the marked list
+    with pytest.raises(ValueError, match="a question is answered"):
+        await service.accept_item(thread.id, operator())

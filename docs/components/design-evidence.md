@@ -114,8 +114,8 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
      a hunk that touches the cited lines means changed, and the cited lines are carried to the
      new commit by the hunks; a whole-file cite compares the blob). `git log -L` is not used:
      it reads line numbers of the new file.
-  3. The first review reads each cite once. A later review skips it only while it is verified
-     and unchanged since that check. Unchanged: recorded as "still current at `c3d4e5f`". Changed: the review reads the new
+  3. The first review reads each cite once. A later review skips it only while it is verified,
+     unchanged since that check, and the text of the block that holds it is the same. Unchanged: recorded as "still current at `c3d4e5f`". Changed: the review reads the new
      text; still true is recorded as "still true at `c3d4e5f`"; no longer true is a finding,
      "the evidence changed since the cite", with both cites.
   4. The results go in a **verification record** per piece of evidence, not in the document
@@ -126,7 +126,8 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
      review run), `evidence` (the marker text), `kind` (`git`, `binnacle`, `sextant`),
      `remote`, `commit_cited`, `path`, `lines` (nullable), `record_id` (Binnacle, nullable),
      `commit_checked` (nullable), `result` (`current`, `verified`, `changed-true`, `finding`), `thread_id`
-     (the finding's item, nullable), `checked_at`. Indexes: (`document_id`, `checked_at`) for
+     (the finding's item, nullable), `block_hash` (the hash of the text of the block that holds
+     the marker; migration 0017), `checked_at`. Indexes: (`document_id`, `checked_at`) for
      the page; (`remote`, `path`) for the cross-document question. The page shows a summary of
      the latest review run per document, for example "Evidence checked at c3d4e5f on
      2026-11-26: 3 verified, 14 current, 2 changed and still true, 1 finding". The cite text is never
@@ -218,13 +219,16 @@ Examples: "CON-PRI-03 says ids, the code writes labels" (blocking); "two NFRs co
 
 | Phase | When | Writes | Scope check |
 |---|---|---|---|
-| Rounds | a question is open, or the calls are not kept (kept = an owner reply on "The agent's calls", or that item closed) | Design Decisions, Open Questions | as today (`low-level-round`) |
+| Rounds | a question is open, or the calls are not kept (kept = the owner accepted the item "The agent's calls") | Design Decisions, Open Questions | as today (`low-level-round`) |
 | Design 1 | the frontier is empty, the calls are kept, Design Summary has no item | the kept calls as decisions, Design Summary, Internal Structure, Data Model, Contracts (detail), Error Handling | these sections and the gate section |
 | Design 2 | Design Summary has an item, Integration Scenarios has none | Integration Scenarios, NFR Conformance, Risks, Architecture Delta | these sections and the gate section |
 | — | Integration Scenarios has an item | refused: "the design is drafted" | |
 
-The code chooses the phase from the document state; the model does not. The design phases ask
-no question. The prompt tells the run its phase. Design 2 reads the saved Design 1 text, so the
+The code chooses the phase from the document state; the model does not. The code also marks
+the item "The agent's calls" (class `agent-calls`) when a round raises it, so the wording of
+the item cannot change the phase. Only the owner closes that item, with **Accept**; a reply
+alone does not keep the list, and the next round asks each call that the reply names. The
+design phases ask no question. The prompt tells the run its phase. Design 2 reads the saved Design 1 text, so the
 scenarios cover the saved contract details and error items, and the save check of
 `covers` (slice 3) applies to its output. `covers_from` coverage is a Ratify gate check
 (`ref-uncovered`), not a save check.
@@ -246,10 +250,10 @@ for each phase.
 - v15 is not merged yet, so this slice changes `v15.yaml` itself (the freeze rule is for
   merged files): the criterion `verified` for `tdd` and `low-level-tdd`; the review-item
   field `parent_item`; the two ratings (§2a).
-- Three migrations (yoyo, the `meridian` set, with rollback steps; DEC-0004 rule 5): `0014`
+- Four migrations (yoyo, the `meridian` set, with rollback steps; DEC-0004 rule 5): `0014`
   (`major` threads to `blocking`, and `major` dropped from the allowed severities), `0015`
   (`thread.origin_document_id`, nullable, a document id), `0016` (the table `evidence_check`,
-  §1.4).
+  §1.4), `0017` (`evidence_check.block_hash`).
 - Config: `[[sources]] ref` (optional, default `main`).
 
 ## 6. Evals (by hand, not CI; cap 10 model runs)
@@ -271,7 +275,10 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
   cited claim is true; the rating of a new non-routed finding). When unsure, ask the owner.
 - Each cite is verified once (result `verified` in `evidence_check`). A later review skips a
   cite only while the place is unchanged since the latest `verified` or `changed-true` check
-  of that cite; the first review reads every new cite.
+  of that cite, and the text of the block that holds the cite is the same; the first review
+  reads every new cite. Example: "The agent writes labels [evidence: X]" is verified. An edit
+  makes it "The agent writes labels and ids [evidence: X]". X is unchanged, but the next
+  review reads X again, because the claim changed (final review I-5).
 
 **Evidence**
 
@@ -285,6 +292,12 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
   remote, the file is missing at the commit, the Binnacle record is missing) is a **blocking**
   finding raised by the code. An unverifiable fact can make someone build the wrong thing.
 - Migration 0016 allows the result values `current`, `verified`, `changed-true`, `finding`.
+- Migration 0017 adds `evidence_check.block_hash` (nullable text): the hash of the text of the
+  block that holds the marker. A verified row counts only for the same (cite, block hash). Old
+  rows have none, so their cites are read once more.
+- A cite with an open finding item (raised by the model or by the code) is not read again and
+  gets no second item: its row links to the open item. When the item closes, the next review
+  reads the cite again.
 - The migration ids 0015 (routing) and 0016 (evidence) are only names. Both depend on 0014 and
   are independent, so their run order does not matter.
 
@@ -298,9 +311,18 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 
 **Split design**
 
-- The phase comes from the document state. Rounds run while a question is open or the calls
-  are not kept. "Kept" is an owner reply on "The agent's calls", or that item closed; an
-  agent reply does not keep it. Then design 1, then design 2. Design phases ask no question.
+- The phase comes from the document state, read once per run with the first prompt. Rounds
+  run while a question is open or the calls are not kept. "Kept" is the owner's **Accept** on
+  the item "The agent's calls" (owner ruling, 2026-11-26, replaces "an owner reply, or the
+  item closed"). A reply alone does not keep the list: the next round asks each call that the
+  reply names. A close by the agent does not keep it either: a run cannot close the item
+  (its `answered` entry is skipped or refused). Reject or Defer by the owner closes the item
+  but does not keep the list; the next round raises the list again. Then design 1, then
+  design 2. Design phases ask no question.
+- The code marks the item: a round's question whose text starts with "The agent's calls"
+  (after Markdown marks and a label such as "Q4.") gets the class `agent-calls`. A question
+  whose first line names the agent's calls but does not start with them goes back to the
+  model (`low-level-calls`). Accept is open to a question only for this class.
 - `covers_from` coverage is a ratification-gate check (`ref-uncovered`), not a save check; the
   save-time ref check runs on phase 2. Ratify still blocks a missing scenario.
 
@@ -325,8 +347,12 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
   routed write does not lock the parent; Ratify re-check reads only child threads.
 - A deferred advisory routed item is not re-rated when the child later cites it; the re-rate
   writes no note; the first-message lookup can tie on `created_at`.
-- Two test gaps: the agent-reply test uses the same actor for raise and reply; no test pins
-  the wording of the retry prompt.
+- A test gap: no test pins the wording of the retry prompt.
+- A normal question whose first line names "the agent's calls" goes back to the model once
+  (`low-level-calls`), even when it is not the list (low probability).
+- Each design-stream run fetches its sources at its start, inside the HTTP request of the
+  button, one after the other (up to 30 s each). A slow remote delays the answer, and a
+  `RunInProgress` refusal comes only after the fetch (final review M-3).
 - The retry sentence in the prompts reads as one long sentence.
 - `scripts/check.sh` uses the fixed container name `meridian-check-pg`; two parallel runs
   clash.

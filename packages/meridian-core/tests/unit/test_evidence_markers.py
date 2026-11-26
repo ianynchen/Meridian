@@ -46,7 +46,7 @@ def content() -> StoredContent:
 
 async def test_with_no_sources_and_no_binnacle_each_cite_is_a_blocking_finding() -> None:
     runner = DraftRunner(None, load_declaration(), None)  # type: ignore[arg-type]
-    markers = await runner._markers(content(), None, {})
+    markers = await runner._markers(content(), None, {}, {})
     assert [(m.cite.raw, m.result) for m in markers] == [(GIT, None), (BINNACLE, None)]
     assert "did not read" in str(markers[0].note)
     assert "Binnacle is not connected" in str(markers[1].note)
@@ -67,8 +67,10 @@ async def test_with_no_sources_and_no_binnacle_each_cite_is_a_blocking_finding()
 
 async def test_a_finding_answer_must_name_the_whole_cite() -> None:
     runner = DraftRunner(None, load_declaration(), None)  # type: ignore[arg-type]
-    [marker] = [m for m in await runner._markers(content(), None, {}) if m.cite.raw == GIT]
-    changed = marker.__class__(marker.cite, marker.section, marker.item, "c" * 40)
+    [marker] = [m for m in await runner._markers(content(), None, {}, {}) if m.cite.raw == GIT]
+    changed = marker.__class__(
+        marker.cite, marker.section, marker.item, marker.block_hash, commit="c" * 40
+    )
     run = RunRow(
         uuid4(), uuid4(), "review", uuid4(), "running", None, 0, None, datetime.now(UTC), None
     )
@@ -97,7 +99,9 @@ class FakeSweep:
 
 async def test_a_binnacle_cite_is_read_with_its_record_text_until_verified() -> None:
     runner = DraftRunner(None, load_declaration(), None, sweep=FakeSweep())  # type: ignore[arg-type]
-    markers = [m for m in await runner._markers(content(), None, {}) if m.cite.kind == "binnacle"]
+    markers = [
+        m for m in await runner._markers(content(), None, {}, {}) if m.cite.kind == "binnacle"
+    ]
     assert [(m.result, m.note) for m in markers] == [(None, None)]
     assert _to_read(markers) == (
         f"- {BINNACLE}, the record as Binnacle holds it:\n"
@@ -111,6 +115,6 @@ async def test_a_binnacle_cite_is_read_with_its_record_text_until_verified() -> 
     _, rows = runner._evidence_output(run, output, markers)
     assert [(r.result, r.record_id) for r in rows([])] == [("verified", "shop:DEC-0007")]
 
-    again = await runner._markers(content(), None, {BINNACLE: None})
+    again = await runner._markers(content(), None, {(BINNACLE, markers[0].block_hash): None}, {})
     [binnacle] = [m for m in again if m.cite.kind == "binnacle"]
     assert binnacle.result == "current" and _to_read([binnacle]) == ""
