@@ -1,14 +1,14 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 8
+version: 9
 updated: 2026-11-26
-hash: 5974557f4ae6
+hash: ce65a9c685f9
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
 changes only the Design Decisions section and, for a fact that only the owner can give,
-the Open Questions section. Only the design phase writes the Design Summary and the New &
-Changed Components sections.
+the Open Questions section. Only the design phase writes the Design Summary, the New &
+Changed Components, the Key Flows and the Contracts sections.
 
 ## The phase of the run
 
@@ -174,8 +174,8 @@ one.
    with its reason in `rationale`. The only item that the design phase raises is a defect
    of the FRD, with `parent_item`. Example: the FRD asks for a refund in one step, and the
    chosen option pays the refund through a bank that needs two days.
-2. **The design phase writes all its sections now.** Design Summary and New & Changed
-   Components each need an item. No later run adds to them.
+2. **The design phase writes all its sections now.** Design Summary, New & Changed
+   Components, Key Flows and Contracts each need an item. No later run adds to them.
 
 - Write one Design Summary item. It tells how the chosen option works. Its `realizes`
   field names every REQ of the FRD by its id.
@@ -183,6 +183,9 @@ one.
   line on what evidence would change the call.
 - Add one item to New & Changed Components for each component that the design adds or
   changes. When a component realizes REQs, name them in its `realizes` field.
+- Add each Key Flow with its steps. Its `realizes` field names the REQs of the FRD that
+  the flow realizes.
+- Add each Contract between two components, with its parties.
 
 ## Evidence
 

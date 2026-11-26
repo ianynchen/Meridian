@@ -34,3 +34,24 @@ def test_a_contract_whose_parties_name_the_component_needs_a_detail(parties: str
 def test_a_contract_whose_parties_do_not_name_the_component_needs_none(parties: str):
     """ "ReIndexer" holds the name inside a longer word: it is another component."""
     assert missing(parties) == []
+
+
+def test_the_details_phase_comes_from_the_content():
+    """Design-review-loop §2: details 1 while Cross-cutting Concerns has no item, details 2
+    while Architecture Delta has no item, else none (the details are drafted)."""
+    from meridian.application.assistants.runner import _details_phase
+
+    assert _details_phase({"risks": [{}]}) == "details-1"
+    assert _details_phase({"cross-cutting-concerns": [{}]}) == "details-2"
+    assert _details_phase({"cross-cutting-concerns": [{}], "architecture-delta": [{}]}) is None
+
+
+def test_a_details_2_rollout_counts_by_its_narrative_blocks():
+    doc_type = load_declaration().document_type("tdd")
+    delta = {"architecture-delta": [{"op": "add"}]}
+
+    def sections(after: dict[str, list[dict[str, object]]]) -> list[str | None]:
+        return [f.section for f in _phase_missing("design-details-2", doc_type, after, {}, {})]
+
+    assert sections(delta) == ["rollout"]
+    assert sections({**delta, "rollout": [{"markdown": "Ship x first."}]}) == []

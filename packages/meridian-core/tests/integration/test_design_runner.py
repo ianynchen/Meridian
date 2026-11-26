@@ -12,7 +12,7 @@ from test_draft_runner import FakeEngine, nothing, prompts_used
 from test_frd import change
 from test_review_runner import review
 from test_revise_runner import turn
-from test_tdd_ratify import add, chain
+from test_tdd_ratify import NFR_IDS, add, chain
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
@@ -65,6 +65,15 @@ async def with_decision(
     await add(service, store, tdd_id, "design-decisions", decision)
 
 
+async def detailing(service: AuthoringService, store: MeridianStore) -> UUID:
+    """A TDD with its design drafted (a decided decision and a Key Flow): a Details press
+    runs details 1."""
+    tdd_id = await tdd_with_choice(service, store)
+    await with_decision(service, store, tdd_id, "decided")
+    await add(service, store, tdd_id, "key-flows", FLOW)
+    return tdd_id
+
+
 def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, DraftRunner]:
     fake = FakeEngine(list(script))
     return fake, DraftRunner(service, load_declaration(), fake)
@@ -95,9 +104,33 @@ DECISION_CHANGE = change(
     {"label": "D1", "question": "Which queue?", "state": "decided", "choice": "SQS",
      "alternatives": "None.", "rationale": "Managed."},
 )  # fmt: skip
+FLOW = {"name": "Place an order", "steps": "1. The web calls x."}
+FLOW_CHANGE = change("key-flows", FLOW)
+CONTRACT_CHANGE = change(
+    "contracts",
+    {"label": "C1", "name": "orders", "kind": "api", "parties": "web, x", "description": "D."},
+)
 #: A complete design run: the sections that the design phase must write.
-DESIGN = [SUMMARY_CHANGE, COMPONENT_CHANGE]
+DESIGN = [SUMMARY_CHANGE, COMPONENT_CHANGE, FLOW_CHANGE, CONTRACT_CHANGE]
 QUESTION = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}
+NFR_CHANGES = [
+    change("nfr-conformance", {"nfr": n, "how": "One pool.", "components": "x"}) for n in NFR_IDS
+]
+AREAS = [
+    change("cross-cutting-concerns", {"area": a.id, "entry": "Not affected: test"})
+    for a in load_declaration().quality_areas
+]
+#: A complete details 1 run: NFR Conformance (each NFR), Cross-cutting Concerns, Risks.
+DETAILS_1 = [*NFR_CHANGES, *AREAS, RISK_CHANGE]
+ROLLOUT_CHANGE = {"section": "rollout", "action": "insert", "block_id": None, "after": None,
+                  "markdown": "Ship x first, then the web."}  # fmt: skip
+DELTA_CHANGE = change(
+    "architecture-delta",
+    {"op": "add", "kind": "component", "subject": "x", "driven_by": ["REQ-ACME-001"],
+     "verification": "review-only", "downgrade_reason": "no coverage map: Sextant is absent"},
+)  # fmt: skip
+#: A complete details 2 run: Rollout & Migration and Architecture Delta.
+DETAILS_2 = [ROLLOUT_CHANGE, DELTA_CHANGE]
 CALLS = {**QUESTION, "note": "The agent's calls: a, b."}
 
 
@@ -229,11 +262,16 @@ async def test_can_design_and_can_design_details_read_the_structure_only():
     assert not can_design(tdd, {})
     assert not can_design(tdd, {**chosen, "design-summary": [{}]})
     assert not can_design(prd, chosen)
-    summary = {"design-summary": [{}]}
+    summary = {"design-summary": [{}], "key-flows": [{}]}
     assert can_design_details(tdd, {**summary, "design-decisions": [{"state": "decided"}]})
     assert can_design_details(tdd, summary)
+    assert can_design_details(tdd, {**summary, "cross-cutting-concerns": [{}]})
     assert not can_design_details(tdd, {**summary, "design-decisions": [{"state": "pending"}]})
     assert not can_design_details(tdd, {})
+    assert not can_design_details(tdd, {"design-summary": [{}]})
+    assert not can_design_details(
+        tdd, {**summary, "cross-cutting-concerns": [{}], "architecture-delta": [{}]}
+    )
     assert not can_design_details(prd, summary)
 
 
@@ -250,24 +288,134 @@ async def test_start_design_details_refuses_no_summary_and_a_pending_decision(
     assert await service.runs_for(tdd_id) == []
 
 
-async def test_start_design_details_starts_a_design_details_run_with_the_advisory_finding(
+async def test_details_refused_without_key_flows(
     service: AuthoringService, meridian_store: MeridianStore
 ):
+    """An old TDD with a design but no Key Flows (spec §2, edge case)."""
     tdd_id = await tdd_with_choice(service, meridian_store)
     await with_decision(service, meridian_store, tdd_id, "decided")
-    _, runs = runner(service, answer(RISK_CHANGE))
+    _, runs = runner(service)
+    with pytest.raises(ValueError, match="^Key Flows has no item$"):
+        await runs.start_design_details(tdd_id)
+
+
+async def test_details_on_empty_cross_cutting_is_phase_1(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await detailing(service, meridian_store)
+    fake, runs = runner(service, answer(*DETAILS_1))
     run = await runs.start_design_details(tdd_id)
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("design-details", "succeeded", 1)
     used = await prompts_used(service, run.id)
     assert {"ste.md", "revise-system.md", "revise.md", "design-details.md"} <= used
+    assert "\n\nPhase: details 1" in fake.sessions[0][3].prompts[0]
+    assert await service.threads(tdd_id) == []  # no Sextant finding in details 1
+
+
+async def details_done(
+    service: AuthoringService, tdd_id: UUID, *changes: dict[str, object]
+) -> None:
+    """Run one details phase that writes `changes`, and accept its suggestion."""
+    _, runs = runner(service, answer(*changes))
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+    [waiting] = [x for x in await service.suggestions(tdd_id) if x.row.state == "waiting"]
+    await service.accept_suggestion(waiting.row.id, operator())
+
+
+async def test_phase_2_after_phase_1(service: AuthoringService, meridian_store: MeridianStore):
+    tdd_id = await detailing(service, meridian_store)
+    await details_done(service, tdd_id, *DETAILS_1)
+    fake, runs = runner(service, answer(*DETAILS_2))
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    assert ((await service.get_run(run.id)).state, (await service.get_run(run.id)).attempts) == (
+        "succeeded",
+        1,
+    )
+    assert "\n\nPhase: details 2" in fake.sessions[0][3].prompts[0]
+
+
+async def test_sextant_finding_only_in_phase_2(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await detailing(service, meridian_store)
+    await details_done(service, tdd_id, *DETAILS_1)
+    assert await service.threads(tdd_id) == []
+    await details_done(service, tdd_id, *DETAILS_2)
     [thread] = await service.threads(tdd_id)
     assert (thread.kind, thread.class_, thread.severity) == ("finding", "missing", "advisory")
     header = (await meridian_store.latest_revision(tdd_id)).content["section_headers"]  # type: ignore[union-attr]
     assert thread.block_id == header["architecture-delta"]
     [message] = await service.thread_messages(tdd_id)
     assert message.body == SEXTANT
+
+
+async def test_details_refused_after_phase_2(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await detailing(service, meridian_store)
+    await details_done(service, tdd_id, *DETAILS_1)
+    await details_done(service, tdd_id, *DETAILS_2)
+    _, runs = runner(service)
+    with pytest.raises(ValueError, match="the details are drafted$"):
+        await runs.start_design_details(tdd_id)
+
+
+async def test_phase_2_without_rollout_is_missing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Rollout & Migration is a narrative section: code counts its blocks."""
+    tdd_id = await detailing(service, meridian_store)
+    await details_done(service, tdd_id, *DETAILS_1)
+    fake, runs = runner(service, answer(DELTA_CHANGE), answer(*DETAILS_2))
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    assert ((await service.get_run(run.id)).state, (await service.get_run(run.id)).attempts) == (
+        "succeeded",
+        2,
+    )
+    repair = fake.sessions[0][3].prompts[1]
+    assert "design-details-2-missing — rollout/-/-" in repair
+    assert "architecture-delta/-/-" not in repair
+
+
+async def test_phase_1_with_an_uncovered_nfr_is_missing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Pre-flight D14: one NFR Conformance item for each PRD NFR and FRD feature NFR."""
+    tdd_id = await detailing(service, meridian_store)
+    short = [c for c in DETAILS_1 if c is not NFR_CHANGES[-1]]
+    fake, runs = runner(service, answer(*short), answer(*DETAILS_1))
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    repair = fake.sessions[0][3].prompts[1]
+    assert f"design-details-1-missing — nfr-conformance/{NFR_IDS[-1]}/-" in repair
+    assert NFR_IDS[1] not in repair
+
+
+async def test_phase_1_asks_only_the_area_question(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Details 1 may raise a question item on Design Decisions (an area with no decision);
+    any other local item goes back."""
+    tdd_id = await detailing(service, meridian_store)
+    fake, runs = runner(
+        service,
+        answer(*DETAILS_1, review_items=[RECOMMENDATION]),
+        answer(*DETAILS_1, review_items=[QUESTION]),
+    )
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    assert ((await service.get_run(run.id)).state, (await service.get_run(run.id)).attempts) == (
+        "succeeded",
+        2,
+    )
+    assert "design-details-1-scope — -/-/-" in fake.sessions[0][3].prompts[1]
 
 
 async def test_a_design_run_that_changes_the_options_is_repaired(
@@ -284,7 +432,8 @@ async def test_a_design_run_that_changes_the_options_is_repaired(
     ((_, _, _, session),) = fake.sessions
     assert (
         "design-scope — solution-options/-/- — a design run changes only Design Summary,"
-        " New & Changed Components, Design Decisions and Open Questions" in session.prompts[1]
+        " New & Changed Components, Key Flows, Contracts, Design Decisions and Open Questions"
+        in session.prompts[1]
     )
 
 
@@ -333,20 +482,18 @@ async def test_a_review_run_whose_document_read_fails_is_failed(
     assert fake.sessions == []
 
 
-async def test_a_details_run_that_changes_the_components_is_repaired(
+async def test_phase_1_change_in_delta_is_design_details_1_scope(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await tdd_with_choice(service, meridian_store)
-    await with_decision(service, meridian_store, tdd_id, "decided")
-    fake, runs = runner(service, answer(RISK_CHANGE, COMPONENT_CHANGE), answer(RISK_CHANGE))
+    tdd_id = await detailing(service, meridian_store)
+    fake, runs = runner(service, answer(*DETAILS_1, DELTA_CHANGE), answer(*DETAILS_1))
     run = await runs.start_design_details(tdd_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
     ((_, _, _, session),) = fake.sessions
     assert (
-        "design-details-scope — components/-/- — a design-details run changes only Key Flows,"
-        " Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks, Open"
-        " Questions and Architecture Delta" in session.prompts[1]
+        "design-details-1-scope — architecture-delta/-/- — a design-details-1 run changes only"
+        " NFR Conformance, Cross-cutting Concerns, Risks and Open Questions" in session.prompts[1]
     )
 
 
@@ -426,14 +573,13 @@ async def test_a_design_details_run_has_a_1800_second_time_cap(
     sources: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    tdd_id = await tdd_with_choice(service, meridian_store)
-    await with_decision(service, meridian_store, tdd_id, "decided")
+    tdd_id = await detailing(service, meridian_store)
     delays: list[float | None] = []
     timeout = asyncio.timeout
     monkeypatch.setattr(
         runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
     )
-    fake = FakeEngine([answer(RISK_CHANGE)])
+    fake = FakeEngine([answer(*DETAILS_1)])
     runs = test_describe_runner.runner(service, fake, sources)
     await runs.start_design_details(tdd_id)
     await runs.wait_idle()
@@ -539,14 +685,9 @@ AREA = {"area": "security", "entry": "Not affected: test"}
 async def test_a_details_run_may_write_the_twelve_area_entries(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await tdd_with_choice(service, meridian_store)
-    await with_decision(service, meridian_store, tdd_id, "decided")
-    areas = [
-        change("cross-cutting-concerns", {"area": a.id, "entry": "Not affected: test"})
-        for a in load_declaration().quality_areas
-    ]
-    assert len(areas) == 12
-    _, runs = runner(service, answer(RISK_CHANGE, *areas))
+    tdd_id = await detailing(service, meridian_store)
+    assert len(AREAS) == 12
+    _, runs = runner(service, answer(RISK_CHANGE, *NFR_CHANGES, *AREAS))
     run = await runs.start_design_details(tdd_id)
     await runs.wait_idle()
     done = await service.get_run(run.id)
@@ -756,6 +897,19 @@ async def test_a_design_without_its_sections_is_refused(
     assert (done.state, done.attempts) == ("succeeded", 2)
     assert "design-missing — components/-/-" in fake.sessions[0][3].prompts[1]
     assert "design-summary/-/-" not in fake.sessions[0][3].prompts[1]
+
+
+async def test_design_without_contracts_is_design_missing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await designing(service, meridian_store)
+    fake, runs = runner(service, answer(*DESIGN[:-1]), answer(*DESIGN))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    repair = fake.sessions[0][3].prompts[1]
+    assert "design-missing — contracts/-/-" in repair
+    assert "key-flows/-/-" not in repair
 
 
 async def test_the_design_makes_one_suggestion(

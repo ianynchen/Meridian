@@ -47,6 +47,7 @@ async def test_can_design_details_after_the_decisions_only(
         client, tdd_id, "design-summary", {"summary": "A queue.", "realizes": ["REQ-ACME-001"]}
     )
     await add(client, tdd_id, "design-decisions", DECISION)
+    await add(client, tdd_id, "key-flows", {"name": "Order", "steps": "1. Queue it."})
     assert (await detail(client, tdd_id))["can_design_details"] is False
     refused = await client.post(f"/documents/{tdd_id}/design-details")
     assert refused.status_code == 400

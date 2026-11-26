@@ -1,18 +1,29 @@
 ---
-description: The note of a design-details run. It tells the agent to draft the flows, contracts, areas, rollout, risks and delta of the design.
-version: 2
+description: The note of a design-details run. It tells the agent to draft the details in two phases set by code - the NFRs, areas and risks, then the rollout and the delta.
+version: 3
 updated: 2026-11-26
-hash: d3310b1842b9
+hash: c551c97f7707
 ---
-Draft the details of the design. Make one suggestion that changes only the Key Flows,
-Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks and Architecture Delta
-sections and, for the facts that you do not have, the Open Questions section.
+Draft the details of the design in two phases. Make one suggestion that changes only
+the sections of the phase and, for the facts that you do not have, the Open Questions
+section.
 
-## What you must do
+## The phase of the run
 
-- Add each Key Flow with its steps. Its `realizes` field names the REQs of the FRD
-  that the flow realizes.
-- Add each Contract between two components.
+The prompt has one line "Phase: details 1" or "Phase: details 2". Meridian sets the phase
+from the document. Follow it. Meridian refuses an output that changes a section of the
+other phase, or that leaves a section of its phase with no entry.
+
+- Phase details 1: NFR Conformance, Cross-cutting Concerns and Risks.
+- Phase details 2: Rollout & Migration and Architecture Delta.
+
+Do not change the Solution Options, the Design Summary, the New & Changed Components, the
+Key Flows, the Contracts or the Design Decisions. Use them, the FRD and the PRD in the
+prompt. For each fact or choice that you need, ask or decide as the section "Ask or
+decide" says. Do not guess a fact.
+
+## Phase details 1
+
 - In NFR Conformance, add one entry for each NFR of the PRD and one entry for each
   feature NFR of the FRD. Tell how the design meets it.
 - In Cross-cutting Concerns, add one entry for each quality area. Take the mechanism
@@ -22,20 +33,24 @@ sections and, for the facts that you do not have, the Open Questions section.
   Design Decisions and write no entry for that area. The owner's answer to that item
   starts an answer run, which writes the Design Decision and the area's entry. An area
   entry does not repeat an NFR Conformance 'how'.
-- Write the Rollout & Migration and the Risks sections.
+- Write the Risks section.
+- When a detail cannot work with the chosen option, raise a question item on Design
+  Decisions that names the conflict. Do not change the detail or the design to hide it.
+- Raise no other item on this document. A defect of the FRD or the PRD is a finding of
+  class `conflict` with `parent_item`.
+
+## Phase details 2
+
+- Write the Rollout & Migration section: the order of the change, the data migration,
+  and how to go back.
 - Add each change to the system as an Architecture Delta entry. Each entry has
   `driven_by`: the ids of the REQs and the NFRs that cause it. Each contract is the
   subject of one delta entry. Put the contract's label in that entry's `contract`
   field.
 - Give each delta entry `verification: review-only` and `downgrade_reason: no coverage
   map: Sextant is absent`.
-- Do not change the Solution Options, the Design Summary, the New & Changed Components
-  or the Design Decisions.
-- When a detail cannot work with the chosen option, raise a finding of class
-  `conflict` on the chosen option. Do not change the detail or the design to hide it.
-- For each fact or choice that you need, ask or decide as the section "Ask or decide"
-  says. Do not guess a fact.
-- Use the FRD and the PRD in the prompt.
+- Raise no item on this document. A defect of the FRD or the PRD is a finding of class
+  `conflict` with `parent_item`.
 
 Example of one delta entry:
 
