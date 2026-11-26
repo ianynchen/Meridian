@@ -5,8 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
-- The TDD design run has a 1800-second time cap, as the low-level design run. Before, it had
-  600 seconds and failed in a live trial, as it now writes the whole design in one run.
+- The TDD design run and the TDD details run have a 1800-second time cap, as the low-level
+  design run. Before, they had 600 seconds and failed in live trials, as the design run now
+  writes the whole design in one run and the details run writes the cross-cutting concerns
+  and the Architecture Delta over a large design.
 - The TDD design rounds end by code, as on a low-level TDD. Before, the model ended the
   rounds and wrote the design when it judged the frontier empty. Now the phase comes from
   the document: rounds while a question is open or the owner has not accepted the item

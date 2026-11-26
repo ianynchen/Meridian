@@ -3,9 +3,11 @@ engine (TDD slice 3, Task 4): availability, the scope check through the repair l
 advisory finding, the ancestors in the prompts and the migration."""
 
 import asyncio
+from typing import Any
 from uuid import UUID
 
 import pytest
+import test_describe_runner
 from test_draft_runner import FakeEngine, nothing, prompts_used
 from test_frd import change
 from test_review_runner import review
@@ -381,6 +383,8 @@ async def test_the_migration_accepts_the_two_verbs(
 
 GATED = EngineCapabilities(web_search="gated", fetch_url="gated")
 
+sources = test_describe_runner.sources  # the fixture of two Git sources, shared
+
 
 async def test_a_design_run_has_a_1800_second_time_cap(
     service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
@@ -394,6 +398,26 @@ async def test_a_design_run_has_a_1800_second_time_cap(
     fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert delays == [1800.0]
+
+
+async def test_a_design_details_run_has_a_1800_second_time_cap(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    await with_decision(service, meridian_store, tdd_id, "decided")
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
+    fake = FakeEngine([answer(RISK_CHANGE)])
+    runs = test_describe_runner.runner(service, fake, sources)
+    await runs.start_design_details(tdd_id)
     await runs.wait_idle()
     assert delays == [1800.0]
 

@@ -808,7 +808,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **The run reads the sources.** Every run on a TDD or a low-level TDD gets the
   configured sources. When a source has a commit, the run reads it with the three read
   tools and has a time cap of 600 seconds. This includes the low-level review and decisions
-  runs. A low-level design run and a TDD design run have a time cap of 1800 seconds. Example: a component with
+  runs. A low-level design run, a TDD design run and a TDD details run have a time cap of 1800 seconds. Example: a component with
   `op: change` is read in the code before the agent designs it. Without a source, the prompt
   says the code cannot be read.
 - **The tool limit.** When the agent reaches the tool limit, the run still succeeds. The

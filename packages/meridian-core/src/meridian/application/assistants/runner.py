@@ -138,7 +138,7 @@ _PRD_CURRENT_STATE = "current-state"
 DESCRIBE_TIME_CAP = 600.0
 #: The time cap of a verb that has its own: a low-level design round reads the component's
 #: code and the web, and the trial drive hit 600 s (owner ruling).
-_TIME_CAPS = {"low-level-design": 1800.0, "design": 1800.0}
+_TIME_CAPS = {"low-level-design": 1800.0, "design": 1800.0, "design-details": 1800.0}
 #: The runner's finding when the broker refused a tool call at its cap (global constraints),
 #: for a type with `DESCRIBE_SECTION`; `_tool_limit_item` gives the other types' form.
 _TOOL_LIMIT_ITEM: dict[str, object] = {
