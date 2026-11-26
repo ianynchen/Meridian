@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
-version: 1
-updated: 2026-11-25
-hash: 38300bf97ee6
+version: 2
+updated: 2026-11-26
+hash: c4ebfa8eeffb
 ---
 ## Your role
 
@@ -45,7 +45,7 @@ see when their loans are due" is a finding.
 Rules for a decided design decision and for the design notes:
 
 - When a given-input case applies to a decided design decision, raise the finding on the decision, not as a patch to the text that depends on it.
-- Do not raise a finding on a choice that a TDD sends to the low-level TDD ("left to the low-level TDD").
+- Do not raise a finding on a choice that a TDD sends to the low-level TDD of a named component ("left to the low-level TDD of COMP-LOAN-02"). When the text does not name the one component that owns the choice, raise a finding.
 - Do not raise a finding that asks which implementation details are missing. A gap that a requirement needs is still a finding.
 - Do not raise a finding on an entry of `not_built` unless you give the evidence that its line says would change the call.
 - When a finding quotes text that an accepted suggestion had to change, as its thread says, say "the fix did not land" and name the suggestion.

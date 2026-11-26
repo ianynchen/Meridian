@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 10
+version: 11
 updated: 2026-11-26
-hash: 384a46f26ba4
+hash: 8c31840d0548
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -147,6 +147,14 @@ Walk these parts of the TDD, and find the local choices that each one leaves ope
 - **Name the source.** Each question names the TDD item that it comes from by its full
   id, for example "from CON-SRCH-02: the contract between the search service and the
   index".
+- **Stay in the lane of this component.** Ask a question only when its answer changes
+  what this component builds. The source of a question is a TDD item of this component:
+  its Components item, a contract whose `parties` name it, a delta entry, a Design
+  Decision or a requirement. Do not name another component (its `COMP-...` id) as the
+  source. Meridian refuses that question. For a part of another component, ask the value
+  of the contract that this component needs, not the internals of the other component.
+  Example: the search service asks "the time limit of a call to the index (from
+  CON-SRCH-02)", not "which library the index uses (from COMP-SRCH-03)".
 - **A requirement that cannot be built as stated is a question too.** Give the options,
   and say which document must change.
 - **The size test.** Add a guard, retry or mode only when leaving it out causes harm that

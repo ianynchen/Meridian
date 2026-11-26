@@ -213,6 +213,19 @@ _ONE_SUGGESTION = DocFinding(
     field=None,
     message="A low-level-design round makes at most one suggestion",
 )
+#: The check of a TDD's design phase: its output holds one suggestion.
+_DESIGN_ONE = DocFinding(
+    code="design-one",
+    section=None,
+    item=None,
+    field=None,
+    message="A design run makes one suggestion",
+)
+#: The source of a question: the ids after "from", up to the first word that is not an id
+#: ("from COMP-PRI-03 and DELTA-PRI-015: ..."); `low-level-design.md` asks for this form.
+#: shortcut: a source named without "from" is not seen; widen it if a trial shows one.
+_SOURCE = re.compile(r"\b(?i:from)\s+((?:[A-Z]+-[A-Z0-9]+-[\d.]+(?:[\s,;&]+(?:and\s+)?)?)+)")
+_COMP_ID = re.compile(r"\bCOMP-[A-Z][A-Z0-9]{1,7}-\d{2}\b")
 #: The section a design-details run's finding is on.
 _DELTA_SECTION = "architecture-delta"
 #: The section whose item a design run needs none of, and a design-details run needs one of.
@@ -439,6 +452,29 @@ def _calls_item(items: Sequence[ReviewItem]) -> ReviewItem | None:
             ]
         )
     return next((i for i in questions if _CALLS_START.match(i.note)), None)
+
+
+def _off_lane(items: Sequence[ReviewItem], component: str | None) -> list[DocFinding]:
+    """The findings (`low-level-round-lane`) of the question items of a low-level round that
+    name another component than `component` as their source (`_SOURCE`). A question stays
+    in its component's lane (owner ruling, 2026-11-26): a contract, a requirement or the
+    component itself as the source passes, and an item with `parent_item` is not checked."""
+    return [
+        DocFinding(
+            code="low-level-round-lane",
+            section=i.section,
+            item=i.item,
+            field="note",
+            message=f"a question of {component} names {other} as its source: ask only what"
+            f" changes what {component} builds; for a part of another component, ask the"
+            " value of the contract (CON-...), not its internals",
+        )
+        for i in items
+        if i.kind == "question" and i.parent_item is None
+        for other in sorted(
+            {c for s in _SOURCE.findall(i.note) for c in _COMP_ID.findall(s)} - {component}
+        )
+    ]
 
 
 def _design_phase(
@@ -1314,7 +1350,9 @@ class DraftRunner:
         a design phase changes the sections of its phase, raises no item on its own document
         (`_phase_asks`) and leaves each section of its phase with an item (`_check_phase`);
         the round's list "The agent's calls" is marked by `_calls_item`. A low-level-design
-        round makes at most one suggestion. A design or low-level-design round gets the web
+        round makes at most one suggestion, and its questions stay in the component's lane
+        (`_off_lane`); a design phase of a TDD makes one suggestion. A design or
+        low-level-design round gets the web
         search of `_open_web` and records its calls."""
         rounds = run.verb in ("design", "low-level-design")
         web = self._open_web(run.verb) if rounds else None
@@ -1397,7 +1435,13 @@ class DraftRunner:
             if rounds:
                 if run.verb == "low-level-design" and len(suggestions) > 1:
                     raise ChecksFailed([_ONE_SUGGESTION])
+                if run.verb == "design" and phase != "rounds" and len(suggestions) > 1:
+                    raise ChecksFailed([_DESIGN_ONE])
                 calls = _calls_item(items)
+                if run.verb == "low-level-design" and phase == "rounds":
+                    view = await self._service.document_view(run.document_id)
+                    if lane := _off_lane(items, view.document.component):
+                        raise ChecksFailed(lane)
                 key = _phase_verb(run.verb, phase)
                 if phase != "rounds" and any(item.parent_item is None for item in items):
                     raise ChecksFailed([_phase_asks(key)])

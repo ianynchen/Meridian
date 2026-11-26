@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 5
+version: 6
 updated: 2026-11-26
-hash: be0af8318298
+hash: 43e2281f4700
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -67,7 +67,9 @@ the section "Ask or decide" says. Do not guess a fact.
    every NFR stay the same. Do not ask a call: keep it with its reason for step 6. When a
    choice between components fails this test, ask it. For the design verb, this replaces "decide a smaller
    choice yourself". A choice inside one component is not a call. In the design phase,
-   write it in the text of that component as "left to the low-level TDD".
+   write it in the text of the component that owns it as "left to the low-level TDD of
+   <its COMP id>", for example "the retry count of the mailer: left to the low-level TDD
+   of COMP-LOAN-02". Name the one component that owns the choice.
 6. **When the frontier is empty.** The frontier is empty when every decision is decided,
    deferred, or settled by a reply that this round writes as `decided`, and no question
    waits. Do not count the item "The agent's calls" itself.
@@ -111,8 +113,8 @@ item, not a Design Decision.
   the design does not touch.
 - **High level only.** Each question names its `belongs` entry of the TDD lane and its
   level, for example "level 2: the contract between the loan service and the store". Do
-  not ask a choice that fits no `belongs` entry. Write it in the component text as
-  "left to the low-level TDD".
+  not ask a choice that fits no `belongs` entry. Write it in the text of the component
+  that owns it as "left to the low-level TDD of <its COMP id>".
 - **A requirement that cannot be built as stated is a question too.** Give the options,
   and say which document must change.
 - **The size test.** Add a guard, retry or mode only when leaving it out causes harm that
@@ -159,6 +161,7 @@ part. That question waits for round 2.
 Write the design in one suggestion. First write each kept call as a `decided` Design
 Decision. Its `rationale` says "agent's call, kept by the owner". A call that the owner
 named in a reply was asked in the rounds: write it from its question, not as a kept call.
+Also write each item of the list "Accepted questions with no Design Decision" as step 2 says.
 Then use the decided Design Decisions and the ones that this run writes.
 
 Two rules of the design phase. Meridian checks both, and refuses an output that breaks

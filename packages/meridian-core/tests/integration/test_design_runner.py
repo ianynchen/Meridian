@@ -709,3 +709,28 @@ async def test_a_design_without_its_sections_is_refused(
     assert (done.state, done.attempts) == ("succeeded", 2)
     assert "design-missing — components/-/-" in fake.sessions[0][3].prompts[1]
     assert "design-summary/-/-" not in fake.sessions[0][3].prompts[1]
+
+
+async def test_the_design_makes_one_suggestion(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await designing(service, meridian_store)
+    two = turn(
+        {
+            "suggestions": [
+                {"reason": "The summary.", "changes": [SUMMARY_CHANGE]},
+                {"reason": "The component.", "changes": [COMPONENT_CHANGE]},
+            ],
+            "review_items": [],
+            "answered": [],
+            "replies": [],
+        }
+    )
+    fake, runs = runner(service, two, answer(*DESIGN))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert (
+        "design-one — -/-/- — A design run makes one suggestion" in (fake.sessions[0][3].prompts[1])
+    )

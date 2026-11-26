@@ -732,3 +732,44 @@ async def test_a_design_phase_routes_a_parent_finding(
     assert (done.state, done.attempts) == ("succeeded", 1)
     assert tdd_id is not None
     assert any(t.origin_document_id == low_id for t in await service.threads(tdd_id))
+
+
+#: A question of C1's round whose source is C2, another component (trial: ImportRunner
+#: asked which PDF library the Text extractor uses).
+OFF_LANE = {**QUESTION, "note": "Which parser C2 uses (from COMP-ACME-02 and DELTA-ACME-001)."}
+
+
+async def test_a_question_from_another_component_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    fake, runs = runner(service, suggest(items=[OFF_LANE]), suggest(items=[QUESTION]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert (
+        "low-level-round-lane — design-decisions/-/note — a question of COMP-ACME-01"
+        in (fake.sessions[0][3].prompts[1])
+    )
+    assert "COMP-ACME-02" in fake.sessions[0][3].prompts[1]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {**QUESTION, "note": "The time limit of a call (from CON-ACME-01 and REQ-ACME-001)."},
+        {**QUESTION, "note": "The page size (from COMP-ACME-01: this component)."},
+        {**QUESTION, "note": "The limit (from CON-ACME-01: the contract of COMP-ACME-02)."},
+        {**ROUTED, "note": "COMP-ACME-02 breaks CON-ACME-01 (from COMP-ACME-02)."},
+    ],
+)
+async def test_a_question_in_its_lane_passes(
+    service: AuthoringService, meridian_store: MeridianStore, item: dict[str, Any]
+):
+    _, low_id = await low_level(service, meridian_store)
+    _, runs = runner(service, suggest(items=[item]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1), done.reason
