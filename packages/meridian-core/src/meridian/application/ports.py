@@ -205,11 +205,14 @@ class ThreadClose:
 class ThreadReanchor:
     """Move an open thread to `block_id`: the successor carrying its deleted block's
     normalized content (document-storage §5). `note` is the engine's message naming the
-    old and new block ids, written with the move so the original anchor is never lost."""
+    old and new block ids, written with the move so the original anchor is never lost.
+    `text_prefix` goes before the item's own text (its first message): "<id> (now removed): "
+    for a routed item whose parent item was deleted (design-evidence §2)."""
 
     thread_id: UUID
     block_id: str
     note: "NewThreadMessage"
+    text_prefix: str = ""
 
 
 @dataclass(frozen=True)

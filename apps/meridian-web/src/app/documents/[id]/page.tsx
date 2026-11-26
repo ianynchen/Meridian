@@ -9,7 +9,7 @@ import { fieldsToText, idsOf, textToFields, toggled } from "@/lib/edits";
 import { evidenceLine } from "@/lib/evidence";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
-import { cited, readable } from "@/lib/readable";
+import { cited, readable, typeName } from "@/lib/readable";
 import { runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
@@ -144,7 +144,8 @@ function ItemRow({
       {item.reopened && " (reopened by a review)"}
       {item.origin && (
         <p>
-          From the {childType?.toUpperCase()} of {item.origin}
+          From the {childType ? typeName(childType) : "child document"} of{" "}
+          {item.origin}
         </p>
       )}
       {open && item.reason && <> — reason: {item.reason}</>}

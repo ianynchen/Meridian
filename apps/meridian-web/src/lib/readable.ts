@@ -16,3 +16,11 @@ export function cited(
   const text = p.text.replace(/\s+/g, " ").trim();
   return `${p.section}: ${text.length > max ? `${text.slice(0, max).trimEnd()}…` : text}`;
 }
+
+// A document type id as a reader names it: the last part is the abbreviation
+// ("frd" -> "FRD", "low-level-tdd" -> "low-level TDD").
+export function typeName(id: string): string {
+  const parts = id.split("-");
+  const last = (parts.pop() ?? "").toUpperCase();
+  return parts.length ? `${parts.join("-")} ${last}` : last;
+}

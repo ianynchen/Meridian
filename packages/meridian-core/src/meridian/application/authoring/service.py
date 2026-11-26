@@ -1795,8 +1795,8 @@ class AuthoringService:
         block newly minted in its section with the same normalized content), noted on the
         thread, and is judged there; with none, it is withdrawn -- except an item a child
         raised on a deleted item of `old` (the latest revision before the save), which moves
-        to its section header with "<id> (now removed)" in its note and stays open
-        (design-evidence §2)."""
+        to its section header with "<id> (now removed)" before its text and in its note, and
+        stays open (design-evidence §2)."""
         cited = {
             str(ref)
             for op in (live.change_list or [] if live is not None else [])
@@ -1817,7 +1817,8 @@ class AuthoringService:
                         f" Re-anchored from block {thread.block_id} to the section header."
                     )
                     note = NewThreadMessage(uuid4(), thread.id, body, _ENGINE)
-                    reanchors.append(ThreadReanchor(thread.id, anchor, note))
+                    prefix = f"{item_id} (now removed): "
+                    reanchors.append(ThreadReanchor(thread.id, anchor, note, prefix))
                     continue
             if anchor is not None and anchor != thread.block_id:
                 reanchors.append(_reanchor(thread, anchor, f"revision {seq}"))

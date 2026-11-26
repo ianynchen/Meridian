@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cited, readable } from "./readable";
+import { cited, readable, typeName } from "./readable";
 
 describe("readable", () => {
   it("drops the block-id markers and keeps the text", () => {
@@ -21,5 +21,12 @@ describe("readable", () => {
   });
   it("cited falls back to the id", () => {
     expect(cited("b9", passages)).toBe("b9");
+  });
+});
+
+describe("typeName", () => {
+  it("names a type as the page does", () => {
+    expect(typeName("low-level-tdd")).toBe("low-level TDD");
+    expect(typeName("frd")).toBe("FRD");
   });
 });

@@ -14,11 +14,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   item (`parent_item`, in the schema of each type with a parent). Meridian raises it on the
   parent, anchored on that item, with the child as its origin (migration 0015 adds
   `thread.origin_document_id`); nothing is raised on the child. Its rating is `blocking`
-  when a child of the parent cites the item, else as given; a routed blocking item cannot be
+  when a child of the parent cites the item, else as given, and an open routed item becomes
+  `blocking` when a child's new revision cites its item; a routed blocking item cannot be
   deferred. The child's Ratify waits: "The TDD has N open items from this document". When
-  the parent item is deleted, the item moves to its section header with "<id> (now
-  removed)" and stays open. The low-level rounds check the TDD first, and the low-level
-  rounds and review get the open routed items; the page shows "From the LOW-LEVEL-TDD of
+  the parent item is deleted, the item moves to its section header, its text starts with
+  "<id> (now removed)", and it stays open. The low-level rounds check the TDD first, and the low-level
+  rounds and review get the open routed items; the page shows "From the low-level TDD of
   <title>".
 - **The `verified` review and the evidence record.** Declaration v15 adds the criterion
   `verified` to `tdd` and `low-level-tdd`. Each cite is verified once: the review reads

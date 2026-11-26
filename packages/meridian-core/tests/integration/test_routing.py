@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_frd import accept_all, latest, reviewed
-from test_low_level_design_runner import CONTRACT, low_level, runner, suggest
+from test_low_level_design_runner import CONTRACT, DELTA, low_level, runner, suggest
 from test_review_runner import review
 from test_revise_runner import turn
 from test_tdd_ratify import chain
@@ -140,6 +140,24 @@ async def test_an_uncited_parent_item_keeps_the_given_rating_and_defers(
     assert (await service.thread(thread.id)).state == "deferred"
 
 
+async def test_a_routed_item_becomes_blocking_when_the_child_cites_its_parent_item(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, low_id = await cited(service, meridian_store)
+    for _ in range(2):
+        await raise_on_parent(service, low_id, **routed("DELTA-ACME-001", "advisory"))
+    first, second = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
+    assert (first.severity, second.severity) == ("advisory", "advisory")
+    await service.defer_item(first.id, "Later.", operator())  # uncited: it defers
+    _, runs = runner(service, suggest([DELTA]))
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    await accept_all(service, low_id)  # the child's new revision cites DELTA-ACME-001
+    assert (await service.thread(second.id)).severity == "blocking"
+    with pytest.raises(ValueError, match="not deferred"):
+        await service.defer_item(second.id, "Later.", operator())
+
+
 async def test_a_routed_blocking_item_is_not_deferred_on_the_tdd(
     service: AuthoringService, meridian_store: MeridianStore
 ):
@@ -169,7 +187,9 @@ async def test_a_deleted_parent_item_moves_the_routed_item_to_the_section_header
     header = (await latest(meridian_store, tdd_id)).section_headers[section]
     assert (thread.block_id, thread.state) == (header, "open")
     bodies = [m.body for m in await service.thread_messages(tdd_id) if m.thread_id == thread.id]
-    assert any("DELTA-ACME-001 (now removed)" in body for body in bodies)
+    # The first message is the item's own text (the page's `text`).
+    assert bodies[0] == "DELTA-ACME-001 (now removed): DELTA-ACME-001 does not match the code."
+    assert any("DELTA-ACME-001 (now removed)" in body for body in bodies[1:])  # the move note
 
 
 async def test_parent_item_on_a_document_without_a_parent_is_refused(
