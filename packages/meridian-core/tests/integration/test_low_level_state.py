@@ -25,6 +25,17 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
     return AuthoringService(meridian_store, load_declaration())
 
 
+async def add_scenarios(service: AuthoringService, store: MeridianStore, doc_id: UUID) -> None:
+    """One integration scenario that covers each contract detail and error item, as a
+    complete low-level TDD needs (v15)."""
+    content = await latest(store, doc_id)
+    await add(service, store, doc_id, "integration-scenarios", {
+        "name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E.",
+        "contracts": [i["id"] for i in content.structured.get("contract-details", ())],
+        "errors": [i["id"] for i in content.structured.get("error-handling", ())],
+    })  # fmt: skip
+
+
 @dataclass
 class Design:
     frd: UUID
@@ -50,6 +61,7 @@ async def design(service: AuthoringService, meridian_store: MeridianStore) -> De
             await add(service, meridian_store, doc.id, "contract-details",
                       {"contract": K1, "detail": "Fields."})  # fmt: skip
         await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
+        await add_scenarios(service, meridian_store, doc.id)
         await ratify(service, meridian_store, doc.id)
         low[component] = doc.id
     return Design(frd_id, tdd_id, low)

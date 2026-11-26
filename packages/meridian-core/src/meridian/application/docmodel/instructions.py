@@ -134,6 +134,16 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
                     else f"the {type_id.upper()}'s {title}"
                 )
             description = "the id of an item in " + " or ".join(places)
+            if field.covers_from is not None:
+                others = [p for to, p in zip(field.targets, places, strict=True)
+                          if to not in _source(doc_type, field.covers_from).targets]  # fmt: skip
+                section_id, _, name = field.covers_from.partition(".")
+                description += (
+                    f"; name each item that the {doc_type.section(section_id).title}'s "
+                    f"`{name}` names"
+                )
+                if others:
+                    description += f", and each item of {' and '.join(others)} that refers to one"
         else:
             description = f"the label of an item in {doc_type.section(field.targets[0]).title}"
     if not field.required:
@@ -141,6 +151,14 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
     if field.many:
         description += " (one or more)"
     return description
+
+
+def _source(doc_type: DocumentType, covers_from: str) -> Field:
+    """The field that a `covers_from` names ("section.field" of the same type)."""
+    section_id, _, name = covers_from.partition(".")
+    item = doc_type.section(section_id).item
+    assert item is not None
+    return next(f for f in item.fields if f.name == name)
 
 
 def _shapes(declaration: Declaration, doc_type: DocumentType) -> str:

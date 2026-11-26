@@ -146,17 +146,56 @@ def check_against_parent(
                             )
                         )
             if dotted and field.covers:
-                findings.extend(
-                    _finding(
-                        "ref-uncovered",
-                        section.id,
-                        None,
-                        None,
-                        f"no {section.id}.{field.name} names {missing}",
-                    )
-                    for missing in sorted(known - named)
+                required = known
+            elif dotted and field.covers_from is not None:
+                required = _required_from(declaration, content, field, ancestors)
+            else:
+                continue
+            findings.extend(
+                _finding(
+                    "ref-uncovered",
+                    section.id,
+                    None,
+                    None,
+                    f"no {section.id}.{field.name} names {missing}",
                 )
+                for missing in sorted(required - named)
+            )
     return findings
+
+
+def _ref_values(item: Mapping[str, object], name: str) -> list[str]:
+    value = item.get(name)
+    values = [value] if isinstance(value, str) else value
+    return [v for v in values if isinstance(v, str)] if isinstance(values, Sequence) else []
+
+
+def _required_from(
+    declaration: Declaration,
+    content: DocumentContent,
+    field: Field,
+    ancestors: Mapping[str, StoredContent],
+) -> set[str]:
+    """The ids a `covers_from` ref must name: each id its source field names, and each
+    target item with a ref that names one of those ids."""
+    assert field.covers_from is not None
+    source, _, source_field = field.covers_from.partition(".")
+    roots = {
+        v
+        for item in content.structured.get(source, ())
+        if isinstance(item, Mapping)
+        for v in _ref_values(item, source_field)
+    }
+    required = set(roots)
+    for type_id, _, section_id in (t.partition(".") for t in field.targets):
+        item_decl = declaration.document_type(type_id).section(section_id).item
+        assert item_decl is not None  # a ref target has an id_pattern (model rule)
+        refs = [f.name for f in item_decl.fields if f.type == "ref"]
+        for item in ancestors[type_id].structured.get(section_id, ()):
+            item_id = item.get("id")
+            if isinstance(item_id, str) and any(roots & set(_ref_values(item, r)) for r in refs):
+                required.add(item_id)
+    return required
 
 
 def cite_ids(declaration: Declaration, doc_type: DocumentType, content: StoredContent) -> list[str]:
@@ -1013,6 +1052,11 @@ def _field_lines(
                 lines.append(
                     f"{section.id}: every item of {' and of '.join(places)} is named by "
                     f"{field.name}"
+                )
+            if field.covers_from is not None:
+                lines.append(
+                    f"{section.id}: {field.name} names each id that {field.covers_from} names, "
+                    "and each item there that refers to one of them"
                 )
         else:
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")

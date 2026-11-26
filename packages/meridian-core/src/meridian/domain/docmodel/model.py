@@ -59,6 +59,9 @@ class Field(BaseModel):
     covers: bool = False  # ref or tag: every target item or value must be named
     stem: bool = False  # ref only: the item's dotted id is numbered under this ref's target
     claims: bool = False  # ref only: a value takes a parent item
+    # dotted ref only: "section.field" of this type; the ids it names, and the target items
+    # that refer to them, must be named (coverage relative to that field, v15)
+    covers_from: str | None = None
 
     @model_validator(mode="after")
     def _structural(self) -> "Field":
@@ -78,6 +81,12 @@ class Field(BaseModel):
             raise ValueError("'stem' and 'claims' are only for refs")
         if self.stem and self.many:
             raise ValueError("'stem' needs a single ref")
+        if self.covers_from is not None and (
+            self.type != "ref" or self.covers or any("." not in t for t in self.targets)
+        ):
+            raise ValueError(
+                "'covers_from' is only for a ref whose targets are all dotted, not with 'covers'"
+            )
         if isinstance(self.to, tuple):
             if self.type != "ref":
                 raise ValueError("a list 'to' is only for refs")
