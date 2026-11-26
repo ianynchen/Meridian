@@ -820,7 +820,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **No Defer for a blocking item.** On a low-level TDD, a blocking item has no Defer
   button. The API answers 400. An advisory item can be deferred.
 - **Web search.** With `[agents] web_lookups = true`, the rounds and the low-level review can
-  search the web. The tool cap is 150.
+  search the web. The round tool cap is 150 (the review keeps 60).
 
 ## Document storage
 
