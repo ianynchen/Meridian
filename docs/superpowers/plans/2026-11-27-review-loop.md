@@ -16,8 +16,9 @@ and scopes come from the document state, as `_design_phase` does.
 **Tech Stack:** Python 3.13, pydantic, asyncio, PostgreSQL (yoyo migrations), FastAPI, Next.js
 (web), pytest with the fake engine of `tests/integration/test_draft_runner.py`.
 
-**Spec:** `docs/components/design-review-loop.md` (build the recommendation of each "Open for the
-owner" point: O1 B, O2 A, O3 A, O4 A, O5 A, O6 A).
+**Spec:** `docs/components/design-review-loop.md` (with the owner rulings R1–R6 of 2026-11-27 at its
+top: R1 B + the `rationale` rename, R2 B (operations are a nested list of records), R3 A, R4 C,
+R5 A, R6 A).
 
 ## Global Constraints
 
@@ -38,6 +39,8 @@ owner" point: O1 B, O2 A, O3 A, O4 A, O5 A, O6 A).
 - Declaration v15 is edited in place (not merged). Every schema-describing file changes with it
   (GUIDELINES §5.1): `v15.yaml`, `schema.py`, `instructions.py` output, the prompts, the specs.
 - Config defaults: `[agents] prompt_chars = 300000`, `[agents] read_chars = 300000`.
+- An operation is referenced as `<contract id>.<operation name>` (`CON-PRI-06.add_failed_cleanups`);
+  an operation name matches `[a-z][a-z0-9_]*`. Every such reference is checked by code.
 - New finding codes are kebab-case and named in the spec.
 - Gate and commit are chained: `<gate> && git add … && git commit …`. No push.
 
@@ -89,6 +92,10 @@ def test_a_prefix_of_an_id_is_not_an_edge():
 def test_an_ancestor_item_is_a_node():
     g = item_graph(DECL, lltdd_fixture(), {"tdd": tdd_fixture()})
     assert g.ids["CON-PRI-05"] in g.names[g.ids["CD-PRI4-02"]]
+
+def test_an_operation_reference_is_an_edge_to_its_contract():
+    g = item_graph(DECL, tdd_fixture())  # FLOW-PRI-02 uses: CON-PRI-06.add_failed_cleanups
+    assert g.ids["CON-PRI-06"] in g.names[g.ids["FLOW-PRI-02"]]
 
 def test_hop_is_one_step_both_ways():
     g = item_graph(DECL, lltdd_fixture())
@@ -220,7 +227,7 @@ async def test_the_items_part_holds_only_the_item_and_open_items_of_the_full_set
 
 **Interfaces:**
 - Produces:
-  - `_VERB_SECTIONS["design"] = ("design-summary", "components", "design-decisions", "key-flows", "contracts")` (Task 7 adds `contract-operations`)
+  - `_VERB_SECTIONS["design"] = ("design-summary", "components", "design-decisions", "key-flows", "contracts")` (the operations are inside Contracts, Task 7b)
   - `_VERB_SECTIONS["design-details-1"] = ("nfr-conformance", "cross-cutting-concerns", "risks", "design-decisions")`; `_VERB_SECTIONS["design-details-2"] = ("rollout", "architecture-delta")`; the key `"design-details"` is removed.
   - `_PHASE_SECTIONS["design"] = ("key-flows", "contracts")`, `_PHASE_SECTIONS["design-details-1"] = ("nfr-conformance", "cross-cutting-concerns", "risks")`, `_PHASE_SECTIONS["design-details-2"] = ("rollout", "architecture-delta")`
   - `_details_phase(structured: Mapping[str, Sequence[Mapping[str, object]]], narrative: Mapping[str, Sequence[object]]) -> Literal["details-1", "details-2"] | None` (None: refused "the details are drafted")
@@ -231,40 +238,69 @@ async def test_the_items_part_holds_only_the_item_and_open_items_of_the_full_set
 - [ ] **Step 4: Run them to verify they pass.**
 - [ ] **Step 5: Gate and commit** — `-m "feat: split TDD Details into two phases by code"`
 
-### Task 7: Structured contracts and flows (declaration, checks, prompts)
+### Task 7: The `records` field type (owner ruling R2)
 
 **Files:**
-- Modify: `packages/meridian-core/src/meridian/domain/docmodel/v15.yaml` (TDD `contracts`, new `contract-operations` after `contracts`, `key-flows`)
-- Modify: `packages/meridian-core/src/meridian/application/docmodel/checks.py` (contract checks)
-- Modify: `runner.py` (`_VERB_SECTIONS["design"]` + `contract-operations`; `_PHASE_SECTIONS["design"]` + `contract-operations`; `_phase_missing` finds the component's contracts by the `parties` ref; design 1 needs each operation named)
-- Modify: `prompts/design.md`, `prompts/low-level-design.md`, `docs/components/high-level-tdd.md` (the section table)
-- Test: `packages/meridian-core/tests/unit/test_docmodel_v15.py`, `packages/meridian-core/tests/unit/test_contract_checks.py`, `packages/meridian-core/tests/unit/test_low_level_phase.py`
+- Modify: `packages/meridian-core/src/meridian/domain/docmodel/model.py` (`FieldType` gains `"records"`; `Field.fields: tuple[Field, ...] = ()`, `Field.key: str | None = None`)
+- Modify: `packages/meridian-core/src/meridian/application/docmodel/loader.py`, `checks.py` (item checks), `schema.py` (`_field_schema`), `instructions.py`, `packages/meridian-core/src/meridian/domain/authoring/model.py` (`canonical_form`, `item_hashes`), `normalize.py`, `packages/meridian-core/src/meridian/application/authoring/render.py` (`_item_line`, `quotable_texts`)
+- Modify: `apps/meridian-web/src/app/documents/[id]/page.tsx`, `apps/meridian-web/src/lib/readable.ts`, `apps/meridian-web/src/lib/edits.ts` (a records table under the item; edit rows with Add and Remove); `apps/meridian-web/src/lib/generated` (regenerate the API types)
+- Test: `packages/meridian-core/tests/unit/test_docmodel_loader.py`, `test_docmodel_checks.py`, `test_docmodel_schema.py`, `test_docmodel_instructions.py`, `test_authoring_render.py`, `test_authoring_normalize.py`, `test_item_hashes.py`; `apps/meridian-web/src/lib/readable.test.ts`, `edits.test.ts`
 
 **Interfaces:**
+- Produces:
+  - declaration form: `{name: operations, type: records, key: name, required: true, fields: [{name: name, type: text, required: true}, …]}`; a sub-field is `text`, `tag`, `ref` or `mention`; no `records` inside `records`
+  - item-check codes `record-missing-field`, `record-key-repeated`, `record-key-form` (key value not `[a-z][a-z0-9_]*`)
+  - schema: an array of closed objects with every sub-field (optional ones nullable)
+  - render: each record on its own line under the item, `  - name: <v>; input: <v>; …`
+
+- [ ] **Step 1: Write the failing tests** — `test_records_without_key_is_refused`; `test_records_inside_records_is_refused`; `test_a_record_missing_a_required_sub_field`; `test_a_repeated_key`; `test_a_key_with_a_dot_is_refused`; `test_schema_of_a_records_field`; `test_render_puts_one_record_on_each_line`; `test_quotable_texts_hold_each_sub_field`; `test_normalization_strips_emphasis_in_a_sub_field`; `test_item_hash_changes_when_one_record_changes`; web: `records table renders`, `edit adds and removes a row`.
+- [ ] **Step 2: Run them to verify they fail.**
+- [ ] **Step 3: Implement** in each file; a ref sub-field resolves as a ref field does.
+- [ ] **Step 4: Run them to verify they pass.**
+- [ ] **Step 5: Gate and commit** — `-m "feat: the records field type in the document model"`
+
+### Task 7b: Structured contracts and flows (declaration, checks, prompts)
+
+**Files:**
+- Modify: `packages/meridian-core/src/meridian/domain/docmodel/v15.yaml` (TDD `contracts`, `key-flows`; low-level `contract-details`)
+- Modify: `packages/meridian-core/src/meridian/application/docmodel/checks.py` (op references, contract checks, `check_against_parent` for low-level op references)
+- Modify: `packages/meridian-core/src/meridian/application/authoring/service.py` (`_anchor` and `_routed`: an operation reference anchors on its contract)
+- Modify: `runner.py` (`_phase_missing` finds the component's contracts by the `parties` ref; design 1 needs each operation named by a Contracts (detail) `operations` value)
+- Modify: `prompts/design.md`, `prompts/low-level-design.md`, `prompts/review-system.md` (anchor an operation on its contract), `docs/components/high-level-tdd.md` (the section table)
+- Test: `packages/meridian-core/tests/unit/test_docmodel_v15.py`, `packages/meridian-core/tests/unit/test_contract_checks.py`, `packages/meridian-core/tests/unit/test_low_level_phase.py`, `packages/meridian-core/tests/integration/test_parent_changes.py`, `packages/meridian-core/tests/integration/test_routing.py`
+
+**Interfaces:**
+- Consumes: the `records` type (Task 7).
 - Produces (v15):
-  - `contracts.item.fields`: `name`, `kind`, `op` (tag `add|change`, required), `parties` (ref to `components`, many, required), `others` (text, optional), `description`
-  - `contract-operations`: `id_pattern: "OP-{prefix}-NN"`; `contract` (ref `contracts`, required), `name`, `input`, `output`, `errors` (text, required), `writes` (ref `components`, many, optional), `outside_flows` (text, optional)
-  - `key-flows`: `id_pattern: "FLOW-{prefix}-NN"`; `uses` (ref `contract-operations`, many, required)
-- Produces (checks): `check_contracts(declaration: Declaration, content: DocumentContent) -> list[DocFinding]` called from `check_document` for a type with `contract-operations`; codes `contract-op-missing`, `contract-op-unused`, `contract-writes-party`, `flow-op-unlisted`.
+  - TDD `contracts` fields: `name`, `kind`, `op` (tag `add|change`, required), `parties` (ref `components`, many, required), `others` (mention, many, optional), `description`, `operations` (records, key `name`, required; sub-fields `name`, `input`, `output`, `errors` text required; `writes` ref `components` many optional; `outside_flows` text optional)
+  - TDD `key-flows`: `id_pattern: "FLOW-{prefix}-NN"`; `uses` (ref `contracts.operations`, many, required)
+  - low-level `contract-details`: `operations` (ref `tdd.contracts.operations`, many, required)
+- Produces (checks): `op_refs(text: str, contract_ids: Collection[str]) -> list[tuple[str, str]]`; `check_contracts(declaration: Declaration, content: DocumentContent) -> list[DocFinding]` (from `check_document`, for a type whose contracts have `operations`); codes `op-ref-unknown`, `flow-op-unlisted`, `contract-op-unused`, `contract-writes-party`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
+def test_uses_names_an_operation_the_contract_does_not_have(): assert "op-ref-unknown" in codes(...)
+def test_a_step_names_an_unknown_contract(): assert "op-ref-unknown" in codes(...)
+def test_a_step_names_an_op_not_in_uses(): assert "flow-op-unlisted" in codes(...)
 def test_an_operation_no_flow_uses_is_unused(): assert codes(check(t_unused_op)) == ["contract-op-unused"]
 def test_outside_flows_clears_unused(): ...
 def test_writes_a_non_party_is_refused(): assert "contract-writes-party" in codes(...)
-def test_a_contract_with_no_operation_is_missing(): ...
-def test_a_step_names_an_op_not_in_uses(): assert "flow-op-unlisted" in codes(...)
+def test_rename_of_an_operation_flags_each_flow_that_names_the_old_one(): ...
 def test_good_fixture_has_no_contract_finding(): assert check_contracts(DECL, good) == []
+def test_low_level_operation_not_in_the_parent_is_unknown(): ...  # check_against_parent
+async def test_parent_ratify_raises_a_conflict_on_a_child_detail_that_names_a_deleted_operation(): ...
+async def test_a_review_item_on_an_operation_anchors_on_its_contract(): ...
+async def test_a_routed_item_on_an_operation_anchors_on_the_tdd_contract(): ...
 def test_low_level_takes_a_contract_by_parties_ref_not_by_name():
     # description says "COMP-PRI-04", parties do not: no contract-details demand
-def test_design_1_needs_each_operation_named_in_its_detail(): ...
+def test_design_1_needs_each_operation_named_by_a_detail(): ...
 ```
 
 - [ ] **Step 2: Run them to verify they fail.**
-- [ ] **Step 3: Implement** the declaration edit, the checks, the phase-check change, the prompts (examples from another domain, as spec §2a).
+- [ ] **Step 3: Implement** the declaration edit, the checks, the anchor mapping (strip `.<name>` and keep the name in the note), the phase-check change, the prompts (examples from another domain, as spec §2a).
 - [ ] **Step 4: Run them to verify they pass**, and the full unit suite (fixtures that hold TDD contracts change with v15).
-- [ ] **Step 5: Gate and commit** — `-m "feat: structured contracts, operations and flows in the TDD"`
+- [ ] **Step 5: Gate and commit** — `-m "feat: structured contracts with operations, and flows that name them"`
 
 ### Task 8: Coherence groups
 
@@ -273,14 +309,14 @@ def test_design_1_needs_each_operation_named_in_its_detail(): ...
 - Test: `packages/meridian-core/tests/unit/test_coherence_groups.py`
 
 **Interfaces:**
-- Consumes: `item_graph` (Task 1); the v15 refs (Task 7).
+- Consumes: `item_graph` (Task 1); the v15 refs and operation references (Tasks 7, 7b).
 - Produces:
   - `@dataclass(frozen=True) class Group: id: str; kind: Literal["component", "contract", "choice", "summary", "contract-detail", "error"]; blocks: frozenset[str]`
   - `coherence_groups(declaration: Declaration, stored: StoredContent, ancestors: Mapping[str, StoredContent], graph: ItemGraph) -> list[Group]` (group ids: `COMP-…`, `CON-…`, `choice`, `summary`, `CD-…`, `EH-…`)
   - `groups_part(groups: Sequence[Group], graph: ItemGraph) -> str` (one line each: `- <id> (<kind>): <item ids>`)
   - `touched(groups: Sequence[Group], changed: Collection[str]) -> list[Group]`
 
-- [ ] **Step 1: Write the failing tests** — `test_component_group_holds_its_contracts_operations_and_flows`; `test_component_group_holds_a_dd_that_names_it`; `test_choice_group_holds_the_chosen_option_summary_and_components`; `test_error_group_holds_the_scenario_that_refs_it`; `test_touched_returns_groups_with_a_changed_block`.
+- [ ] **Step 1: Write the failing tests** — `test_component_group_holds_its_contracts_and_the_flows_that_use_their_operations`; `test_component_group_holds_a_dd_that_names_it`; `test_choice_group_holds_the_chosen_option_summary_and_components`; `test_error_group_holds_the_scenario_that_refs_it`; `test_touched_returns_groups_with_a_changed_block`.
 - [ ] **Step 2: Run them to verify they fail.**
 - [ ] **Step 3: Implement** the table of spec §3.
 - [ ] **Step 4: Run them to verify they pass.**
@@ -356,7 +392,7 @@ def test_no_full_review_yet_is_full(): assert review_scope([], [], []) == "full"
 def test_after_a_clean_full_review_is_narrow(): ...
 def test_after_a_clean_narrow_review_is_narrow(): ...
 def test_a_full_request_is_full(): ...
-def test_a_parent_changed_request_is_full(): ...
+def test_a_parent_changed_request_is_full(): ...  # R5: a re-ratified parent makes the child's next review full
 def test_a_blocking_item_since_the_full_review_is_full():  # raised by an answer run
 def test_a_full_review_with_new_blocking_is_full(): ...
 ```
@@ -399,7 +435,7 @@ API: `test_review_full_writes_a_full_request`.
   - `builder_schema() -> dict[str, object]`
   - review output `builder_sort: [{"n": int, "pile": "answered" | "agent-call" | "owner", "quote": str | null, "call": str | null}]`; codes `builder-unsorted`, `builder-quote`
 
-- [ ] **Step 1: Write the failing tests** — `test_first_review_of_a_low_level_tdd_runs_the_builder_first`; `test_the_review_starts_after_the_builder_run_ends` (run lock); `test_a_failed_builder_run_still_starts_the_review`; `test_a_second_review_runs_no_builder`; `test_a_tdd_review_runs_no_builder` (O6 A); `test_an_unsorted_question_is_a_repair`; `test_owner_pile_raises_a_blocking_plannable_item`; `test_answered_pile_with_a_bad_quote_is_a_repair`; `test_builder_counts_by_pile_in_usage`.
+- [ ] **Step 1: Write the failing tests** — `test_first_review_of_a_low_level_tdd_runs_the_builder_first`; `test_the_review_starts_after_the_builder_run_ends` (run lock); `test_a_failed_builder_run_still_starts_the_review`; `test_a_second_review_runs_no_builder`; `test_a_tdd_review_runs_no_builder` (R6: low-level TDD only, a trial); `test_an_unsorted_question_is_a_repair`; `test_owner_pile_raises_a_blocking_plannable_item`; `test_answered_pile_with_a_bad_quote_is_a_repair`; `test_builder_counts_by_pile_in_usage`.
 - [ ] **Step 2: Run them to verify they fail.**
 - [ ] **Step 3: Implement** — migration recreates `agent_run_verb_check` with `'builder'` (as 0012); the builder session gets no item threads.
 - [ ] **Step 4: Run them to verify they pass.**
@@ -414,11 +450,11 @@ API: `test_review_full_writes_a_full_request`.
 
 **Interfaces:**
 - Produces:
-  - `Field.evidence: Literal["required"] | None = None`; `Field.evidence_when: tuple[Condition, ...] = ()` with `class Condition(BaseModel): field: str; values: tuple[str, ...] = (); set: bool = False` (any condition true, or none given, makes the cite required)
+  - `Field.evidence: Literal["required"] | None = None`; `Field.evidence_when: tuple[Condition, ...] = ()` with `class Condition(BaseModel): field: str | None = None; values: tuple[str, ...] = (); set: bool = False; mentions: str | None = None` (`mentions`: a section id; true when any text field of the item, its records included, holds a `#mention` of an entity of that section; any condition true, or none given, makes the cite required)
   - code `evidence-required`, message `"<section> <id> <field> states a fact about today: cite it with [evidence: …]"`
-  - v15 marks: TDD `current-architecture.evidence` (required: true, `evidence: required`); `architecture-delta.from` both levels (`evidence_when: [{field: op, values: [change, remove]}]`); TDD `contracts.description` (`evidence_when: [{field: op, values: [change]}, {field: others, set: true}]`); low-level `contract-details.detail` (code reads the TDD contract's `op`/`others`: `check_against_parent`).
+  - v15 marks: TDD `current-architecture.evidence` (required: true, `evidence: required`); `architecture-delta.from` both levels (`evidence_when: [{field: op, values: [change, remove]}]`); TDD `contracts.description` (R4: `evidence_when: [{field: op, values: [change]}, {field: others, set: true}, {mentions: current-architecture}]`); low-level `contract-details.detail` (code applies the TDD contract's rule: `check_against_parent`).
 
-- [ ] **Step 1: Write the failing tests** — one per row of the spec §6 table, and `test_a_new_contract_with_no_others_needs_no_cite`.
+- [ ] **Step 1: Write the failing tests** — one per row of the spec §6 table; `test_a_contract_whose_operation_names_a_current_architecture_entity_needs_a_cite` (`#draft-runner` in an operation's `input`); `test_a_new_contract_with_no_others_and_no_mention_needs_no_cite`.
 - [ ] **Step 2: Run them to verify they fail.**
 - [ ] **Step 3: Implement** with the marker regex of `sources.evidence_in`.
 - [ ] **Step 4: Run them to verify they pass.**
@@ -457,18 +493,18 @@ API: `test_review_full_writes_a_full_request`.
 - [ ] **Step 4: Run them to verify they pass.**
 - [ ] **Step 5: Gate and commit** — `-m "feat: every review finding quotes the document"`
 
-### Task 18: Ratify is not finished until the decisions are recorded (O1 B)
+### Task 18: Ratify is not finished until the decisions are recorded (R1)
 
 **Files:**
-- Modify: `service.py` (`gate`, `start_child`, `ratify` of a child), `runner.py` (`can_record_decisions` reused), `apps/meridian-api/src/meridian/adapters/api/documents.py`, the web page (the notice)
-- Test: `packages/meridian-core/tests/integration/test_tdd_ratify.py`, `apps/meridian-api/tests/test_decisions.py`
+- Modify: `service.py` (`gate`, `start_child`, `ratify` of a child), `runner.py` (`can_record_decisions` reused; `_DECISIONS_SCHEMA` and the `run_decisions` parser: `reasoning` becomes `rationale`), `prompts/decisions-system.md` (the field name and its example), `apps/meridian-api/src/meridian/adapters/api/documents.py`, `apps/meridian-web/src/app/documents/[id]/page.tsx` (the notice)
+- Test: `packages/meridian-core/tests/integration/test_tdd_ratify.py`, `packages/meridian-core/tests/integration/test_decisions_runner.py`, `apps/meridian-api/tests/test_decisions.py`
 
 **Interfaces:**
 - Produces: `AuthoringService.decisions_pending(document_id: UUID) -> bool` (a deciding type, ratified, and the sweep has items left; the runner passes the sweep's answer through a callback set at wiring); reason text `"Ratify is not finished: the decisions are not recorded"` on the document's page notice, on Start of a child, and on a child's Ratify gate.
 
-- [ ] **Step 1: Write the failing tests** — `test_a_failed_decisions_run_leaves_ratify_unfinished`; `test_child_start_is_refused_while_decisions_are_pending`; `test_child_ratify_is_refused_while_parent_decisions_are_pending`; `test_record_the_decisions_success_clears_it`.
+- [ ] **Step 1: Write the failing tests** — `test_a_failed_decisions_run_leaves_ratify_unfinished`; `test_child_start_is_refused_while_decisions_are_pending`; `test_child_ratify_is_refused_while_parent_decisions_are_pending`; `test_record_the_decisions_success_clears_it`; `test_decisions_output_uses_rationale_and_is_stored_as_the_record_reasoning`; `test_decisions_output_with_reasoning_is_refused_by_the_schema`.
 - [ ] **Step 2: Run them to verify they fail.**
-- [ ] **Step 3: Implement.** If the owner approves the field rename of O1, rename the decisions output field `reasoning` to `grounds` in `_DECISIONS_SCHEMA` and map it to `Draft.reasoning` (one test).
+- [ ] **Step 3: Implement.** The output field `rationale` maps to `Draft.reasoning` in the parser (the Binnacle record keeps its field name). Bump the prompt's version and hash.
 - [ ] **Step 4: Run them to verify they pass.**
 - [ ] **Step 5: Gate and commit** — `-m "fix: Ratify is not finished until the decisions are recorded"`
 

@@ -16,77 +16,32 @@ Owner rules that apply to every part:
 - One item for each answer run (no batch answer run). The page can show the full list of
   open items first.
 
-## Open for the owner
+## Owner rulings on the open points (2026-11-27)
 
-The rulings do not settle these points. Each has options and a recommendation. The plan
-builds the recommendation; a task that depends on a point says so.
+The first draft of this spec had six open points. The owner ruled on each:
 
-**O1. Ratify and the decisions run (trial 3: decisions run e5a6c6ed failed 3 times, and the
-low-level TDD stayed ratified with no decision in Binnacle).** The ruling says "Ratify must
-not finish when the decisions run fails". Ratify today stores the ratification first, then
-starts the run in the background (`documents.py` `ratify`).
-
-- A. **Decisions first.** Ratify starts the decisions run on the latest revision. When the run
-  succeeds, code stores the ratification (the gate is checked again then). When it fails,
-  nothing is ratified. Pro: "ratified" always means "decisions recorded". Con: a save during
-  the run makes the ratification stale after Binnacle has the records; the API refusal blocks
-  Ratify itself.
-- B. **Ratification pending.** Ratify stores the ratification as today. Until the run (or
-  "Record the decisions") succeeds, code treats the ratification as not finished: the page
-  shows "Ratify is not finished: the decisions are not recorded"; Start of a child, and a
-  child's Ratify, are refused with the same reason. Pro: small change; the record stays
-  attested; the retry button exists. Con: two meanings of "ratified" for a short time.
-- **Recommendation: B.** It needs no change to the ratification row, and the retry path is
-  already built. Note: the refusal class is `reasoning_extraction`, and the decisions output
-  has a field named `reasoning`. A rename of that output field (code maps it back) is cheap
-  and can stop the refusal. Approve it as part of O1, or keep it out.
-
-**O2. Where contract operations live (owner addition, item 2a).** The declaration has no field
-type for a list of objects inside an item.
-
-- A. **A new section `contract-operations`** (one item per operation, with a `contract` ref).
-  It uses the existing model: ids, refs, item checks, item hashes, anchors.
-- B. **A new field type "list of records"** inside the contract item. It needs a loader,
-  schema, render, normalization, hash and check change.
-- **Recommendation: A.** Same data, no new mechanism.
-
-**O3. "A component's owned data is written only through an operation of a contract it is a
-party to".** Code can check that an operation that writes the data of a component belongs to
-a contract that has that component as a party. Code cannot know who writes data when no
-operation says so.
-
-- A. Code checks the rule above; the model judges "only" in the component group of the
-  coherence step (item 3).
-- B. Also require an operation that writes each component's `owns_data`. This forces an
-  operation for a component that writes its own data inside itself (a false entry).
-- **Recommendation: A.**
-
-**O4. "Contracts with an existing party" need a cite (claims ruling).** A new contract can have
-a party that exists today (a changed component), but the contract itself is new: there is
-nothing to cite.
-
-- A. A contract gets `op` (`add` or `change`) and `others` (parties outside the component cut,
-  for example an existing port). A cite is required when `op` is `change` or `others` is
-  not empty.
-- B. A cite is required when any party has `op: change` (literal reading). This forces cites
-  on new contracts.
-- **Recommendation: A.** Trial example: "the runner sets the environment" was a fact about
-  the existing Tradewind port (`others`), and A requires its cite.
-
-**O5. The narrow re-check and a parent change.** The stop rule does not say what a
-`parent_changed` request does.
-
-- A. A `parent_changed` request makes the next review full.
-- B. Narrow, with the items that cite a changed parent item added to the changed set.
-- **Recommendation: A.** A parent change can touch any part; it is rare (one per parent
-  Ratify).
-
-**O6. The builder pass on the high-level TDD.** The ruling says "for the low-level TDD at
-least".
-
-- A. Low-level TDD only. The TDD gets the child preview in its coherence step (item 3).
-- B. Both levels.
-- **Recommendation: A**, then measure the routed items in the next trial.
+- **R1 (was O1), Ratify and the decisions run: B.** Ratify stores the ratification as today.
+  Until the decisions run (or "Record the decisions") succeeds, code treats the ratification as
+  **not finished**: the page shows "Ratify is not finished: the decisions are not recorded";
+  Start of a child, and a child's Ratify, are refused with the same reason. The owner retries
+  the recording. Also approved: the decisions output field `reasoning` becomes `rationale` (the
+  prompt, the schema, the parser, the tests). Trial 3: run e5a6c6ed failed 3 times on the API
+  refusal `reasoning_extraction`, and the low-level TDD stayed ratified with no decision in
+  Binnacle.
+- **R2 (was O2), where contract operations live: B.** Operations are a **nested list of
+  records** inside each contract item: a new field type "list of records" in the document
+  model, its save checks and its web display. There is no `contract-operations` section.
+  References stay checkable by code (item 2a).
+- **R3 (was O3), owned data: A.** Code checks that an operation that writes the data of a
+  component belongs to a contract that has that component as a party. The model judges "only"
+  in the component group of the coherence step (item 3).
+- **R4 (was O4), the cite on a contract: C.** Code requires a cite on a contract when it
+  changes something that exists (`op: change`, or a party that is a Current Architecture
+  entity), or when its text names a Current Architecture entity (a `#mention`, for example
+  `#draft-runner`). The claim list (item 6) covers every other statement.
+- **R5 (was O5), the stop rule and a parent change: A.** A changed (re-ratified) parent makes
+  the child's next review full.
+- **R6 (was O6), the builder pass: A.** The low-level TDD only, as a trial. Revisit with data.
 
 ## Terms
 
@@ -122,6 +77,8 @@ of 20,000 characters each.
 ancestors. An edge goes from block A to block B when A has a ref field whose value is B's item
 id, or when a text field of A holds B's item id as a whole word. Example: the scenario
 IS-PRI4-53 has `contracts: CD-PRI4-02` and its `expected` says "EH-PRI4-17"; it names both.
+An operation reference (`CON-PRI-06.add_failed_cleanups`, item 2a) is an edge to the
+contract's block.
 
 **An answer run (one item).** Code builds the full set:
 
@@ -216,7 +173,7 @@ New & Changed Components, so Details wrote 7 empty sections (about 55,000 tokens
 
 | Run | Writes | Required by code (`*-missing`) |
 |---|---|---|
-| design (phase design) | Design Decisions (the kept calls), Design Summary, New & Changed Components, Key Flows, Contracts, Contract Operations (item 2a) | each of these sections has an item |
+| design (phase design) | Design Decisions (the kept calls), Design Summary, New & Changed Components, Key Flows, Contracts with their operations (item 2a) | each of these sections has an item |
 | design-details, phase details 1 | NFR Conformance, Cross-cutting Concerns, Risks | each has an item; one NFR Conformance item for each PRD NFR and FRD feature NFR (the gate's `covers` list) |
 | design-details, phase details 2 | Rollout & Migration, Architecture Delta | each has an item or block |
 
@@ -259,45 +216,77 @@ flows or the components:
 Cause: in v15 a TDD contract has `parties` and `description` as free text, and a flow has
 `steps` as free text. Code cannot check the links.
 
-### Rule (declaration v15, edited in place: it is not merged)
+### Rule: a new field type, a list of records (owner ruling R2)
+
+- A field of type `records` holds a list of records inside one item. The declaration gives
+  its sub-fields (`fields:`, each with `name`, `type`, `required`, `many`, `to`) and its `key`
+  (the sub-field that names a record; unique inside the item). A sub-field is `text`, `tag`,
+  `ref` or `mention`. A record holds no records.
+- Every part of the document model handles it: the loader (the declaration checks), the item
+  checks (each record has its required sub-fields; the key is unique; a ref sub-field
+  resolves), the output schema (an array of closed objects), the format instructions, the
+  normalization and the hashes (each text sub-field normalized as a text field), the render
+  (one indented line per record under its item), `quotable_texts` (each sub-field value), and
+  the web page (a table of records under the item; the item edit form has one row per record,
+  with Add and Remove).
+- The item hash covers its records. A change to one operation changes the contract's hash, so
+  a low-level TDD that cites the contract goes draft (DEC-0022), as for any field.
+
+### Rule: contracts and flows (declaration v15, edited in place: it is not merged)
 
 - **Contracts:** `parties` becomes a ref to `components` (many, required). New fields: `op`
-  (`add`, `change`; required), `others` (text: parties outside the component cut, such as an
-  existing port; optional). See O4.
-- **Contract Operations** (new section `contract-operations`, see O2): id `OP-{prefix}-NN`;
-  fields `contract` (ref to `contracts`, required), `name`, `input`, `output`, `errors` (all
-  required text; `errors` may be "none"), `writes` (ref to `components`, many, optional: whose
-  owned data the operation writes), `outside_flows` (text, optional: why no flow uses it).
-  The inner detail of each field stays in the low-level Contracts (detail).
-- **Key Flows:** id `FLOW-{prefix}-NN`; new field `uses` (ref to `contract-operations`, many,
-  required). Each step that crosses a component boundary names its operation by id.
-- **Low level:** the phase checks find "the contracts of this component" by the `parties` ref,
-  not by a whole-word name match. Design 1 needs each operation of those contracts named in a
-  Contracts (detail) item of its contract (its `detail` holds the OP id).
+  (`add`, `change`; required); `others` (mention, many, optional: the Current Architecture
+  entities that are parties, for example `#tradewind-port`); `operations` (records, required,
+  key `name`). The sub-fields of an operation: `name`, `input`, `output`, `errors` (text,
+  required; `errors` may be "none"), `writes` (ref to `components`, many, optional: whose owned
+  data the operation writes), `outside_flows` (text, optional: why no flow uses it). The inner
+  detail of each field stays in the low-level Contracts (detail).
+- **The operation reference:** `<contract id>.<operation name>`, for example
+  `CON-PRI-06.add_failed_cleanups`. A ref field `to: contracts.operations` holds such values. In
+  a text field, code finds the form by a regex on the contract id pattern.
+- **Key Flows:** id `FLOW-{prefix}-NN`; new field `uses` (ref to `contracts.operations`, many,
+  required). Each step that crosses a component boundary names its operation in the reference
+  form.
+- **Low level:** Contracts (detail) gets `operations` (ref to `tdd.contracts.operations`, many,
+  required): the operations that the item details. The phase checks find "the contracts of
+  this component" by the `parties` ref, not by a whole-word name match. Design 1 needs each
+  operation of those contracts named by a Contracts (detail) item.
+- **Anchors:** a review item or a routed item about an operation anchors on its contract item.
+  Code maps `item: CON-PRI-06.add_failed_cleanups` (or `parent_item`) to `CON-PRI-06` and keeps
+  the operation name in the note.
 
-### Code checks (TDD save, the repair loop; `contract-*` codes)
+### Code checks (save, the repair loop)
 
-- `contract-op-unknown`: a flow `uses` an id that is not an operation (the ref check does it).
+- `op-ref-unknown`: a reference names a contract that does not exist, or a contract with no
+  operation of that name. This covers a `uses` value, a reference in a step text, and a
+  low-level `operations` value (checked against the parent TDD, `check_against_parent`).
+- `flow-op-unlisted`: a step text names an operation that `uses` does not hold.
 - `contract-op-unused`: an operation that no flow uses and that has no `outside_flows`.
 - `contract-writes-party`: an operation `writes` a component that is not a party of its
-  contract.
-- `contract-op-missing`: a contract with no operation.
-- `flow-op-unlisted`: a step text names an OP id that `uses` does not hold.
+  contract (R3).
+- **Rename or delete of an operation.** In the TDD, a save that renames or deletes an operation
+  that a flow still names gets `op-ref-unknown` on each such flow (a suggestion must change
+  the flows in the same suggestion; an owner edit is refused as for any bad reference). In a
+  low-level TDD, the save-level check of `_check_child` at the TDD Ratify raises an `engine:`
+  conflict finding on each Contracts (detail) item that still names the old operation, as for
+  any reference into the parent that no longer resolves.
 
 The model judges, in the component group (item 3), whether a flow step really crosses a
-boundary without an operation, and whether data is written "only" through an operation (O3).
+boundary without an operation, and whether data is written "only" through an operation (R3).
 
 ### Example
 
 ```
 CON-LIB-02  name: loan events; kind: event; op: add; parties: COMP-LIB-01, COMP-LIB-03
-OP-LIB-04   contract: CON-LIB-02; name: loan_closed; input: loan id, closed at;
-            output: none; errors: duplicate event (ignored); writes: COMP-LIB-03
-FLOW-LIB-01 name: return a book; uses: OP-LIB-04; steps: 1. The desk closes the loan.
-            2. The desk sends OP-LIB-04 to the reminder service. …
+  operations:
+  - name: loan_closed; input: loan id, closed at; output: none;
+    errors: duplicate event (ignored); writes: COMP-LIB-03
+FLOW-LIB-01 name: return a book; uses: CON-LIB-02.loan_closed; steps: 1. The desk closes the
+            loan. 2. The desk sends CON-LIB-02.loan_closed to the reminder service. …
 ```
 
-`writes: COMP-LIB-03` passes: COMP-LIB-03 is a party of CON-LIB-02.
+`writes: COMP-LIB-03` passes: COMP-LIB-03 is a party of CON-LIB-02. A rename of `loan_closed`
+to `loan_ended` with no change to FLOW-LIB-01 gives `op-ref-unknown` on FLOW-LIB-01.
 
 ### Edge cases
 
@@ -305,13 +294,24 @@ FLOW-LIB-01 name: return a book; uses: OP-LIB-04; steps: 1. The desk closes the 
   save. The next trial starts from a fresh TDD (owner ruling); the old ones are trial data.
 - A flow inside one component (no boundary): it still needs one `uses` entry. A key flow goes
   "through the components" (the section guidance), so this is rare. Known issue.
+- An operation name with a dot or a space: the declaration's `key` sub-field allows only
+  `[a-z][a-z0-9_]*` (an item check), so the reference form is never ambiguous.
 
 ### Tests
 
-- Unit (docmodel checks): each `contract-*` code on a fixture TDD; a good fixture gives none.
-- Unit: the low-level phase check finds a contract by the `parties` ref; a contract whose
-  description names the component but whose `parties` do not is not taken.
-- Integration: a design phase output with an unused operation gets a repair turn.
+- Unit (loader): a `records` field with no `key`, or a nested `records` sub-field, is refused.
+- Unit (item checks): a missing required sub-field; a repeated key; a bad ref sub-field.
+- Unit (render, normalization, hash, schema, `quotable_texts`): one test each on a fixture
+  contract with two operations.
+- Unit (docmodel checks): each code above; a good fixture gives none; a rename gives
+  `op-ref-unknown` on the flow.
+- Unit: a low-level `operations` value that the parent TDD does not have gives
+  `op-ref-unknown` (against the parent).
+- Integration: at the TDD Ratify, a low-level child that names a deleted operation gets an
+  `engine:` conflict finding on its Contracts (detail) item.
+- Unit: an item `CON-PRI-06.add_failed_cleanups` in a review output anchors on `CON-PRI-06`.
+- Web: the page shows the operations table of a contract; the edit form adds and removes a
+  row.
 
 ## 3. Self-check and coherence groups
 
@@ -329,7 +329,7 @@ FLOW-LIB-01 name: return a book; uses: OP-LIB-04; steps: 1. The desk closes the 
 
 | Level | Group | Blocks |
 |---|---|---|
-| TDD | component (one per COMP) | the component; each contract with it in `parties`; their operations; each flow that uses one of them; each Design Decision, NFR Conformance, Cross-cutting, Risk and delta entry that names the COMP or one of those CON ids; each Current Architecture entry that one of them names |
+| TDD | component (one per COMP) | the component; each contract with it in `parties` (with its operations); each flow that uses one of them; each Design Decision, NFR Conformance, Cross-cutting, Risk and delta entry that names the COMP or one of those CON ids; each Current Architecture entry that one of them names |
 | TDD | contract (one per CON) | the contract, its operations, its parties, each flow that uses an operation, each delta entry with the contract |
 | TDD | choice | the chosen option, Design Summary, every component, every Design Decision |
 | low level | summary | Design Summary, the TDD component, its realized FRs and their ACs |
@@ -409,7 +409,8 @@ document. The loop has no end rule; the owner stopped at the round cap.
 - **Scope by code (`review_scope`).** The next review is **full** when one of these is true:
   1. The document has no succeeded full review.
   2. An open review request has the reason `full` (the owner asked for a full review).
-  3. An open review request has the reason `parent_changed` (O5).
+  3. An open review request has the reason `parent_changed` (R5: a changed, re-ratified
+     parent makes the child's next review full).
   4. A blocking item was raised on the document (by any run, by code, or routed from a child)
      since the latest succeeded full review.
   5. The latest succeeded full review raised a new blocking item.
@@ -466,7 +467,7 @@ ratify.
 - API: `POST /documents/{id}/review {"full": true}` writes a `full` request; the next review is
   full.
 
-## 5. The builder pass before the first review (low-level TDD; O6)
+## 5. The builder pass before the first review (low-level TDD; R6, a trial)
 
 ### Problem
 
@@ -524,8 +525,8 @@ agent output) with such a field and no `[evidence: …]` marker in it is a findi
 |---|---|---|
 | Current Architecture (TDD) | `evidence` | always (the field becomes required) |
 | Architecture Delta (both) | `from` | `op` is `change` or `remove` (`from` becomes required then) |
-| Contracts (TDD) | `description` | `op` is `change`, or `others` is not empty (O4) |
-| Contracts (detail) (low level) | `detail` | its TDD contract has `op: change` or `others` |
+| Contracts (TDD) | `description` | `op` is `change`, or `others` is not empty, or a text field of the contract (its records included) holds a `#mention` of a Current Architecture entity (R4) |
+| Contracts (detail) (low level) | `detail` | its TDD contract needs a cite by the row above |
 
 ### Rule: the claim list (review, both levels)
 
@@ -583,7 +584,11 @@ you are not sure, keep them apart." The model judges it.
 
 ## 7. Small fixes from trial 3
 
-- **Ratify and decisions:** see O1 (recommendation B).
+- **Ratify and decisions (R1).** Until the decisions are recorded, Ratify is not finished:
+  the page notice, Start of a child and a child's Ratify give "Ratify is not finished: the
+  decisions are not recorded". The owner retries with **Record the decisions**. The decisions
+  output field `reasoning` becomes `rationale` (prompt, schema, parser, tests); code maps it to
+  the stored record.
 - **A never-ratified child gets the parent check.** Today `ratify` skips a low-level child
   unless `_went_draft`. Rule: a child with a revision and no ratification gets `_check_child`
   at each parent Ratify (a `parent_changed` request and the save-level conflicts). Trial 3: the
@@ -607,11 +612,11 @@ Tests: unit tests of each `_phase_missing` rule on fixtures; integration for the
 
 - Migrations (yoyo, the `meridian` set, with rollback steps): `0018` `agent_run.item_id`
   (nullable, a thread id); `0019` `review_request.reason` gains `full`; `0020` the verb `builder` in the
-  `agent_run.verb` CHECK. O1 B needs no migration.
+  `agent_run.verb` CHECK. R1 needs no migration.
 - Config: `[agents] prompt_chars` and `[agents] read_chars` (positive integers; defaults
   300,000).
-- Declaration v15 (edited in place, not merged): contracts (`parties` ref, `op`, `others`),
-  `contract-operations`, key flows (`FLOW` id, `uses`), `evidence: required` on the fields of
+- Declaration v15 (edited in place, not merged): contracts (`parties` ref, `op`, `others`,
+  `operations` records), the field type `records`, key flows (`FLOW` id, `uses`), `evidence: required` on the fields of
   item 6, Current Architecture `evidence` required.
 
 ## Evals (by hand, not CI)
