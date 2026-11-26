@@ -1528,19 +1528,11 @@ class DraftRunner:
                 )
                 item_ids = {block: item for item, block in graph.ids.items()}
             else:
-                prompt = revise_prompt(
-                    render_markdown(self._declaration, view.document.title, stored),
-                    _json(
-                        _items(
-                            await self._service.threads(run.document_id),
-                            await self._service.thread_messages(run.document_id),
-                            await self._service.changed_blocks(run.document_id),
-                        )
-                    ),
-                    _json(waiting),
-                    note,
-                    await self._parent_markdown(view.document),
+                document = render_markdown(self._declaration, view.document.title, stored)
+                items, parent = await self._fit_first(
+                    view.document, stored, [document, _json(waiting), note], f"run {run.id}"
                 )
+                prompt = revise_prompt(document, items, _json(waiting), note, parent)
             if sources is not None and run.verb != "describe":  # the describe note says it
                 prompt += "\n\n" + sources.part(review=False)
             if run.verb == "low-level-design":
@@ -1680,6 +1672,38 @@ class DraftRunner:
 
         extra = () if items is None else (items.tool(),)  # `sources` adds its own
         return await self._attempts(run, first_prompt, submit, sources, web, extra)
+
+    async def _fit_first(
+        self, doc: DocumentRow, stored: StoredContent, rest: Sequence[str], label: str
+    ) -> tuple[str, str | None]:
+        """The items part and the parent part of the first prompt of a full revise or review
+        (spec §1, the size rule), as `_answer_prompt` does for a slice. `rest` is the text of
+        the other parts, which is never reduced: the document, the requests, the diff. Over
+        `prompt_chars`, code drops in order: the messages of closed items (`_items(short=True)`);
+        the grandparents, then the parent, to the blocks that the document names in full and an
+        outline line for the others. The `prompt_chars` of None reduces nothing."""
+        threads = await self._service.threads(doc.id)
+        messages = await self._service.thread_messages(doc.id)
+        changed = await self._service.changed_blocks(doc.id)
+        graph = item_graph(self._declaration, stored, await self._service.ancestors(doc.id))
+        named = frozenset().union(*(graph.names.get(b, ()) for b in stored.block_ids()))
+        wide = await self._ancestor_markdowns(doc)
+        narrow = await self._ancestor_markdowns(doc, named)
+        parts: list[tuple[str, str | None]] = [
+            (
+                _json(_items(threads, messages, changed)),
+                _json(_items(threads, messages, changed, short=True)),
+            ),
+            *zip(wide[1:], narrow[1:], strict=True),  # the grandparents first
+            *zip(wide[:1], narrow[:1], strict=True),
+            *((text, None) for text in rest),
+        ]
+        texts, fits = fit(parts, self._prompt_chars)
+        if not fits:  # known issue: the document alone is over the budget; the run goes on
+            logger.warning("%s: the first prompt is over the budget", label)
+        items, *ancestors = texts[: len(wide) + 1]
+        parent = "\n\n".join([*ancestors[-1:], *ancestors[:-1]]) or None
+        return items, parent
 
     async def _answer_prompt(
         self, item_id: UUID, doc: DocumentRow, stored: StoredContent, waiting: str, note: str
@@ -2008,19 +2032,15 @@ class DraftRunner:
                 for r in await self._service.review_requests(run.document_id)
                 if r.completed_at is None
             ]
-            prompt = review_prompt(
-                render_markdown(self._declaration, view.document.title, stored),
-                _json(
-                    _items(
-                        await self._service.threads(run.document_id),
-                        await self._service.thread_messages(run.document_id),
-                        await self._service.changed_blocks(run.document_id),
-                    )
-                ),
-                _json(requests),
-                await self._parent_markdown(view.document),
-                await self._parent_diff(run.document_id, requests),
+            document = render_markdown(self._declaration, view.document.title, stored)
+            parent_diff = await self._parent_diff(run.document_id, requests)
+            items, parent = await self._fit_first(
+                view.document,
+                stored,
+                [document, _json(requests), parent_diff or ""],
+                f"run {run.id}",
             )
+            prompt = review_prompt(document, items, _json(requests), parent, parent_diff)
             if sources is not None:
                 prompt += "\n\n" + sources.part(review=True)
             if verified:
@@ -2403,28 +2423,44 @@ def _suggestions(
 
 
 def _items(
-    threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow], changed: set[UUID]
+    threads: Sequence[ThreadRow],
+    messages: Sequence[ThreadMessageRow],
+    changed: set[UUID],
+    *,
+    short: bool = False,
 ) -> list[dict[str, object]]:
     """Every item as data for the revise and review prompts (`revise.md` and `review.md`
-    explain the fields)."""
-    return [
-        {
-            "id": str(t.id),
-            "kind": t.kind,
-            "rating": t.severity,
-            "class": t.class_,
-            "block": t.block_id,
-            "state": t.state,
-            "state_reason": t.state_reason,
-            "reopened_at": None if t.reopened_at is None else t.reopened_at.isoformat(),
-            "reopened_reason": t.reopened_reason,
-            "block_changed": t.id in changed,
-            "messages": [
-                {"author": m.author, "body": m.body} for m in messages if m.thread_id == t.id
-            ],
-        }
-        for t in threads
-    ]
+    explain the fields). With `short`, a closed item keeps its id, state, block and its first
+    message cut to 200 characters (the size rule)."""
+    items: list[dict[str, object]] = []
+    for t in threads:
+        own = [{"author": m.author, "body": m.body} for m in messages if m.thread_id == t.id]
+        if short and t.state != "open":
+            items.append(
+                {
+                    "id": str(t.id),
+                    "state": t.state,
+                    "block": t.block_id,
+                    "messages": [{**m, "body": m["body"][:200]} for m in own[:1]],
+                }
+            )
+            continue
+        items.append(
+            {
+                "id": str(t.id),
+                "kind": t.kind,
+                "rating": t.severity,
+                "class": t.class_,
+                "block": t.block_id,
+                "state": t.state,
+                "state_reason": t.state_reason,
+                "reopened_at": None if t.reopened_at is None else t.reopened_at.isoformat(),
+                "reopened_reason": t.reopened_reason,
+                "block_changed": t.id in changed,
+                "messages": own,
+            }
+        )
+    return items
 
 
 def _json(value: object) -> str:
