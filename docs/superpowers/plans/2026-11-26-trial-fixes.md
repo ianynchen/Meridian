@@ -1,0 +1,65 @@
+# Trial-drive fixes (evidence-routing branch)
+
+Spec: docs/components/design-evidence.md (and its "Built" section). Source of the defects:
+the Task 9 trial drive (packages/meridian-core/evals/README.md, the evidence-routing drive section).
+Owner rule: gates and state decisions are checked by CODE; the model only where code cannot decide.
+
+## Global Constraints
+
+- Ratings are `blocking` and `advisory` only.
+- Every prompt `.md` keeps its frontmatter; `hash:` matches the body; ASD-STE100 style; examples
+  from another domain than the PRD-import fixture.
+- Migrations: yoyo, the `meridian` set, with rollback steps.
+- Tests: never use the `meridian-test-pg` container or any existing container; gate:
+  `env -u MERIDIAN_TEST_DSN scripts/check.sh > log 2>&1 && uvx pre-commit run --all-files`.
+- No live model runs in tests or the gate.
+
+---
+
+### Task 1: A design phase must write its sections and ask nothing
+
+**Defects:** design 2 (run 8fc0e611) succeeded with no suggestion and raised 4 items; design 1
+(run 0fe70919) left CON detail entries and `realizes` empty and raised an item "add the detail in the
+next round"; design 1 raised 3 recommendation items "Confirm the choice ...".
+
+**Rule (code):**
+- A design-1 output must have exactly one suggestion, and after it the document must have an item
+  in every required section of the design-1 set (Design Summary with `realizes` non-empty, Internal
+  Structure, Data Model if required by the declaration, Contract Details with one entry for each
+  contract the component takes up, Error Handling). Missing → a finding code
+  `low-level-design-1-missing — <section>` and the repair loop.
+- A design-2 output must have exactly one suggestion, and after it Integration Scenarios, NFR
+  Conformance, Risks and Architecture Delta each need an item (use the declaration's required flags
+  and `covers_from` where they exist). Missing → `low-level-design-2-missing — <section>`.
+- In a design phase, no item may ask the owner: refuse `question` items (already) and any item whose
+  kind is a recommendation or whose text asks the owner to confirm/choose. Prefer a structural
+  rule: a design phase may raise only items of the kinds the review uses for defects routed to the
+  parent (`parent_item` set); every local item is refused. Choose the smallest rule that meets
+  "design phases ask nothing" by code, and record it.
+- Prompt `low-level-design.md`: say both rules plainly; remove any "next round" wording for design
+  phases.
+
+### Task 2: Accept closes an answered question (owner ruling B)
+
+- The owner can Accept a question item that has an owner reply (today Accept is for the calls item
+  only; a question gives 400). Accept sets the state `accepted`.
+- `_design_phase`: a question counts as open until it is closed (accepted, rejected, deferred,
+  answered by a run). An owner reply alone keeps it open.
+- The rounds still close a question that they answer by a Design Decision (as today).
+- Web: show Accept on a question item after an owner reply. API test + web test.
+- RUNBOOK: the owner presses Accept on each answered question when the answer is final.
+
+### Task 3: An old-form or unparseable cite is a code finding
+
+- The runbook says a cite the code cannot check is a blocking finding raised by code. Today a cite in
+  the old form (`meridian@<commit>:<path>`) or any `[evidence: ...]`-like text that does not parse
+  is left out (runner.py ~1340). Raise `evidence-form` (blocking, by code) for it, once per cite,
+  with the same no-duplicate rule as other code findings.
+- Also detect the old pre-marker cite form used by earlier TDDs (`<repo>@<commit>:<path>` inside the
+  text with no `[evidence:` wrapper) only if it is cheap and certain; otherwise record it as a known
+  issue.
+
+### Task 4: Docs
+
+- design-evidence.md "Built" section and RUNBOOK for Tasks 1–3; evals README note that these defects
+  are fixed.
