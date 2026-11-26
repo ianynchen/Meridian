@@ -734,3 +734,39 @@ async def test_the_design_makes_one_suggestion(
     assert (
         "design-one — -/-/- — A design run makes one suggestion" in (fake.sessions[0][3].prompts[1])
     )
+
+
+#: The question that the options run raises on Solution Options (`options.md`).
+OPTIONS_QUESTION = {"kind": "question", "rating": "blocking", "section": "solution-options",
+                    "note": "Which option, A or B?"}  # fmt: skip
+
+
+async def test_a_chosen_option_settles_the_options_question(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The options question stays open after the owner chooses by a comment; the chosen
+    option settles it, so it keeps no round and needs no Design Decision."""
+    tdd_id = await designing(service, meridian_store)
+    await service.raise_items(tdd_id, [ReviewItem.model_validate(OPTIONS_QUESTION)], agent())
+    assert await phase(service, tdd_id) == "Phase: design"
+    [question] = [t for t in await service.threads(tdd_id) if t.class_ != CALLS_CLASS]
+    await service.reply(question.id, "A.", operator())
+    await service.accept_item(question.id, operator())
+    fake, runs = runner(service, answer(*DESIGN))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
+    assert f"- {str(question.id)[:8]}: " not in fake.sessions[0][3].prompts[0]
+
+
+async def test_with_no_chosen_option_the_options_question_is_refused_as_today(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, _, tdd_id = await chain(service, meridian_store)
+    await add(service, meridian_store, tdd_id, "solution-options",
+              {"label": "A", "name": "A", **OPTION, "state": "candidate"})  # fmt: skip
+    await service.raise_items(tdd_id, [ReviewItem.model_validate(OPTIONS_QUESTION)], agent())
+    _, runs = runner(service)
+    with pytest.raises(ValueError, match="^Solution Options has no chosen item$"):
+        await runs.start_design(tdd_id)

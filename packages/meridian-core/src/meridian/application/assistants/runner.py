@@ -464,7 +464,8 @@ def _off_lane(items: Sequence[ReviewItem], component: str | None) -> list[DocFin
     """The findings (`low-level-round-lane`) of the question items of a low-level round that
     name another component than `component` as their source (`_SOURCE`). A question stays
     in its component's lane (owner ruling, 2026-11-26): a contract, a requirement or the
-    component itself as the source passes, and an item with `parent_item` is not checked.
+    component itself as the source passes; an item with `parent_item`, and the calls list
+    (`_calls_item`), are not checked.
     A document with no component (not a low-level TDD) gives none."""
     if component is None:
         return []
@@ -479,11 +480,26 @@ def _off_lane(items: Sequence[ReviewItem], component: str | None) -> list[DocFin
             " value of the contract (CON-...), not its internals",
         )
         for i in items
-        if i.kind == "question" and i.parent_item is None
+        if i.kind == "question" and i.parent_item is None and not _CALLS_START.match(i.note)
         for other in sorted(
             {c for s in _SOURCE.findall(i.note) for c in _COMP_ID.findall(s)} - {component}
         )
     ]
+
+
+def _settled(verb: str, doc_type: DocumentType, content: StoredContent) -> frozenset[str]:
+    """The block ids (header and items) of the choice section of a `design` run's document
+    once it has exactly one chosen item, else none. A question on them, such as the options
+    question, is settled by the choice: it is not open for `_design_phase` and needs no Design
+    Decision in `_unrecorded` (controller ruling, 2026-11-26)."""
+    section = choice_section(doc_type)
+    if verb != "design" or section is None or section.choice is None:
+        return frozenset()
+    rule = section.choice
+    items = content.structured.get(section.id, ())
+    if sum(i.get(rule.field) == rule.chosen for i in items) != 1:
+        return frozenset()
+    return frozenset({content.section_headers[section.id], *(str(i["block_id"]) for i in items)})
 
 
 def _design_phase(
@@ -495,7 +511,8 @@ def _design_phase(
     the calls list is open, or the owner has not kept the calls list; else "design-1". The
     calls list is the question item that the code marked `CALLS_CLASS`; the owner keeps it
     by Accept (state `accepted`, a human act). A reply alone, or a close by an agent, does
-    not keep it (owner ruling, 2026-11-26)."""
+    not keep it (owner ruling, 2026-11-26). The caller leaves out the questions that
+    `_settled` settles."""
     if structured.get(_SUMMARY_SECTION):
         return "design-2"
     questions = [t for t in threads if t.kind == "question"]
@@ -1395,16 +1412,20 @@ class DraftRunner:
                 prompt += "\n\n" + sources.part(review=False)
             if run.verb == "low-level-design":
                 prompt += "\n\n" + await self._parent_items(run.document_id)
+            settled = _settled(
+                run.verb, self._declaration.document_type(view.document.doc_type), stored
+            )
+            threads = [
+                t for t in await self._service.threads(run.document_id) if t.block_id not in settled
+            ]
             if rounds:
-                phase = _design_phase(
-                    stored.structured, await self._service.threads(run.document_id)
-                )
+                phase = _design_phase(stored.structured, threads)
                 shown = "design" if run.verb == "design" and phase != "rounds" else phase
                 prompt += "\n\nPhase: " + shown.replace("-", " ")
             if rounds and (
                 open_refs := [
                     t
-                    for t in await self._service.threads(run.document_id)
+                    for t in threads
                     if t.kind == "question" and t.state == "open" and t.class_ != CALLS_CLASS
                 ]
             ):
@@ -1420,7 +1441,7 @@ class DraftRunner:
                 )
             if rounds and (
                 missing := _unrecorded(
-                    await self._service.threads(run.document_id),
+                    threads,
                     await self._service.thread_messages(run.document_id),
                     stored.structured,
                 )
@@ -1555,8 +1576,11 @@ class DraftRunner:
         assert view.latest_revision is not None  # the run lock keeps the revision
         stored = StoredContent.model_validate(view.latest_revision.content)
         after = _after(stored.structured, [c for _, changes in suggestions for c in changes])
+        settled = _settled(
+            run.verb, self._declaration.document_type(view.document.doc_type), stored
+        )
         if missing := _unrecorded(
-            await self._service.threads(run.document_id),
+            [t for t in await self._service.threads(run.document_id) if t.block_id not in settled],
             await self._service.thread_messages(run.document_id),
             after,
         ):
