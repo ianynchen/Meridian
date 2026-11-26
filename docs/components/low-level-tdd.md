@@ -694,4 +694,9 @@ The rulings made while building:
 - **The scope message says "a round that asks changes only Design Decisions and Open
   Questions".**
 
+Added by `design-evidence.md` (built): evidence cites, two ratings, routing a finding to the
+TDD, and the design in two phases (rounds; design 1; design 2, chosen by code from the
+document state). The rulings are in "Built" of that document. `covers_from` coverage is a
+Ratify check, not a save check.
+
 The known issues of the slice 3 design stay as recorded there.

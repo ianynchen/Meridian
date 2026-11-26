@@ -1,6 +1,6 @@
 # Component: evidence, routing and the split design round (design, 2026-11-25)
 
-**Status: approved by the owner (2026-11-26).** It completes low-level TDD slice 3
+**Status: built (2026-11-26); see "Built" at the end for the rulings made while building.** It completes low-level TDD slice 3
 (`low-level-tdd.md`, "Slice 3") on the same branch, before any PR. It comes from the slice-3
 trial drive on ImportRunner (`.superpowers/sdd/2026-11-25-low-level-tdd-slice-3/progress.md`)
 and the owner's rulings of 2026-11-25 in this document.
@@ -64,7 +64,7 @@ allowed. The forms:
 | Source | Form | Example |
 |---|---|---|
 | Git (code, docs) | `<host>/<owner>/<repo>@<commit>:<path>[#L<a>[-L<b>]]` | `github.com/ianynchen/meridian@b1c9509:docs/components/document-storage.md#L40-L52` |
-| Binnacle record | `binnacle:<record id>` | `binnacle:DEC-0016` |
+| Binnacle record | `binnacle:<source>:<id>` | `binnacle:meridian:DEC-0016` |
 | Sextant (reserved) | `sextant:<model id>:<node id>` | refused until Sextant is connected |
 
 `<host>/<owner>/<repo>` is the source's remote URL, normalized: no scheme, no `.git`, no
@@ -96,7 +96,7 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
 - **The save check** (every run with sources, both TDD levels): each `[evidence: ...]` marker
   in the run's changes parses; a Git cite names the remote and the commit of one of the run's
   sources, and a file the run read (today's `check_evidence` rule, on markers in any field); a
-  Binnacle cite names a record that exists; a Sextant cite is refused. A failure is a repair
+  Binnacle cite (`binnacle:<source>:<id>`, the record's global id) names a record that exists; a Sextant cite is refused. A failure is a repair
   turn, as today. **Only a new or changed marker is checked** (my call, builder check): a
   marker that the stored item already has, unchanged, is not checked again, so an answer run
   that rewrites an item does not have to read every cited file again.
@@ -110,8 +110,10 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
   `origin/main` is at `c3d4e5f`.
   1. The statement is checked at the **cited** commit: not true there is a finding.
   2. **The code** (no model) checks whether the cited place changed between the cited commit
-     and the run's commit (`git log -L <a>,<b>:<path> <old>..<new>`, which follows moved
-     lines; a whole-file cite compares the file).
+     and the run's commit (the old side of `git diff -U0 --text <old> <new> -- <path>`:
+     a hunk that touches the cited lines means changed, and the cited lines are carried to the
+     new commit by the hunks; a whole-file cite compares the blob). `git log -L` is not used:
+     it reads line numbers of the new file.
   3. Unchanged: recorded as "still current at `c3d4e5f`". Changed: the review reads the new
      text; still true is recorded as "still true at `c3d4e5f`"; no longer true is a finding,
      "the evidence changed since the cite", with both cites.
@@ -215,14 +217,16 @@ Examples: "CON-PRI-03 says ids, the code writes labels" (blocking); "two NFRs co
 
 | Phase | When | Writes | Scope check |
 |---|---|---|---|
-| Rounds | a question or the calls list is open, or not raised yet | Design Decisions, Open Questions | as today (`low-level-round`) |
+| Rounds | a question is open, or the calls are not kept (kept = an owner reply on "The agent's calls", or that item closed) | Design Decisions, Open Questions | as today (`low-level-round`) |
 | Design 1 | the frontier is empty, the calls are kept, Design Summary has no item | the kept calls as decisions, Design Summary, Internal Structure, Data Model, Contracts (detail), Error Handling | these sections and the gate section |
 | Design 2 | Design Summary has an item, Integration Scenarios has none | Integration Scenarios, NFR Conformance, Risks, Architecture Delta | these sections and the gate section |
 | — | Integration Scenarios has an item | refused: "the design is drafted" | |
 
-The prompt tells the run its phase. Design 2 reads the saved Design 1 text, so the
+The code chooses the phase from the document state; the model does not. The design phases ask
+no question. The prompt tells the run its phase. Design 2 reads the saved Design 1 text, so the
 scenarios cover the saved contract details and error items, and the save check of
-`covers_from` and `covers` (slice 3) applies to its output.
+`covers` (slice 3) applies to its output. `covers_from` coverage is a Ratify gate check
+(`ref-uncovered`), not a save check.
 
 The button text stays "Draft the design"; the run status says "running a design round"
 for each phase.
@@ -241,9 +245,10 @@ for each phase.
 - v15 is not merged yet, so this slice changes `v15.yaml` itself (the freeze rule is for
   merged files): the criterion `verified` for `tdd` and `low-level-tdd`; the review-item
   field `parent_item`; the two ratings (§2a).
-- Migration (yoyo, the `meridian` set, `0014-…`, with rollback steps; DEC-0004 rule 5):
-  `thread.origin_document_id` (nullable, a document id); `major` threads to `blocking`, and
-  `major` dropped from the allowed severities; the table `evidence_check` (§1.4).
+- Three migrations (yoyo, the `meridian` set, with rollback steps; DEC-0004 rule 5): `0014`
+  (`major` threads to `blocking`, and `major` dropped from the allowed severities), `0015`
+  (`thread.origin_document_id`, nullable, a document id), `0016` (the table `evidence_check`,
+  §1.4).
 - Config: `[[sources]] ref` (optional, default `main`).
 
 ## 6. Evals (by hand, not CI; cap 10 model runs)
@@ -255,6 +260,55 @@ Record: TDD findings routed to the TDD, rounds, questions, calls, scenarios by k
 review findings by criterion (especially `fits` and `verified`), and the planner's questions.
 Then one TDD review with `verified` on drive 2's TDD: does it find CON-PRI-03?
 
+## Built (rulings made while building, 2026-11-26)
+
+What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the text above.
+
+**Owner rules**
+
+- Gates are checked by code. The model decides only when code cannot (example: whether a
+  cited claim is true; the rating of a new non-routed finding). When unsure, ask the owner.
+- Each cite is verified once (result `verified` in `evidence_check`). A later review skips a
+  cite only while the place is unchanged since the latest `verified` or `changed-true` check
+  of that cite; the first review reads every new cite.
+
+**Evidence**
+
+- The change check uses the old side of `git diff -U0 --text` (§1.4 rule 2), not `git log -L`.
+  "Unchanged" means unchanged since the commit of the latest `verified`/`changed-true` row,
+  not since the cite's commit; else a `changed-true` cite is read again at every review.
+- The Binnacle cite is `binnacle:<source>:<id>`, for example `binnacle:meridian:DEC-0016`.
+  The code puts the record text in the review prompt for each listed Binnacle cite; no new
+  tool.
+- A cite that the code cannot check (no source with that remote, the commit is not on the
+  remote, the file is missing at the commit, the Binnacle record is missing) is a **blocking**
+  finding raised by the code. An unverifiable fact can make someone build the wrong thing.
+- Migration 0016 allows the result values `current`, `verified`, `changed-true`, `finding`.
+- The migration ids 0015 (routing) and 0016 (evidence) are only names. Both depend on 0014 and
+  are independent, so their run order does not matter.
+
+**Routing**
+
+- A routed item becomes blocking when a child starts to cite its parent item: the code
+  re-rates an open routed advisory item when the child's save cites it, not only at raise time
+  (else round 1, the main flow, is missed).
+- "(now removed)" is in the item's own text. The page line is "From the low-level TDD of
+  <title>".
+
+**Split design**
+
+- The phase comes from the document state. Rounds run while a question is open or the calls
+  are not kept. "Kept" is an owner reply on "The agent's calls", or that item closed; an
+  agent reply does not keep it. Then design 1, then design 2. Design phases ask no question.
+- `covers_from` coverage is a ratification-gate check (`ref-uncovered`), not a save check; the
+  save-time ref check runs on phase 2. Ratify still blocks a missing scenario.
+
+**Retry**
+
+- A retry after a lost turn sends the first prompt again, with the reason; the runner logs
+  each failed turn at WARNING. A retry after a repair turn does not send the repair findings
+  again.
+
 ## Known issues, recorded and not designed for
 
 - A statement about today that has no cite is found only by the review, not by the save
@@ -262,6 +316,19 @@ Then one TDD review with `verified` on drive 2's TDD: does it find CON-PRI-03?
 - A cite proves a place was read; only the review checks that it says the same.
 - A trial drive that needs unmerged code must push a branch and set `ref` on the source.
 - Stored Current Architecture entries in the old `source@commit:path` form are not rewritten.
+- A cite that was found true, then a finding, then reverted to the same text is skipped: the
+  check ignores a later finding row (low probability).
+- Migration 0016 was edited in place while unmerged. A database that applied the old 0016
+  must be reset (check the trial database first).
+- A bad routed item raises before the local findings are collected (one extra repair turn); a
+  routed write does not lock the parent; Ratify re-check reads only child threads.
+- A deferred advisory routed item is not re-rated when the child later cites it; the re-rate
+  writes no note; the first-message lookup can tie on `created_at`.
+- Two test gaps: the agent-reply test uses the same actor for raise and reply; no test pins
+  the wording of the retry prompt.
+- The retry sentence in the prompts reads as one long sentence.
+- `scripts/check.sh` uses the fixed container name `meridian-check-pg`; two parallel runs
+  clash.
 
 ## Left to the builder
 

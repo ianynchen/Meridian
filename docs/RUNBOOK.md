@@ -465,7 +465,7 @@ out `-n`.
   - URL: only that URL. No redirect is followed.
 - A lookup stores the URL and a short quote. It never stores a page in Meridian's database. Tradewind's session history (a SQLite store in the scratch folder) keeps the tool results.
 - The item: `confirmed` and `not found` give an advisory confirmation. `contradicted`
-  gives a major finding that is a conflict; the owner settles it before ratification.
+  gives a blocking finding that is a conflict; the owner settles it before ratification.
 - A URL lookup of a fact that has a lookup item replies on that item and raises no new
   item. `contradicted` also raises a new conflict finding.
 - The evals measure the other verbs. No eval measures a lookup yet.
@@ -492,7 +492,7 @@ Open a document page. Each block has its own actions.
   Overrule ends the argument, and the agent cannot reopen the item again (DEC-0019).
 - **Ratify.** Ratify is open when the gate has no reason. The gate shows the reasons:
   "No saved revision yet", "A suggestion is waiting", "Review needed",
-  "N blocking or major items open", and the completeness messages of the sections
+  "N blocking items open", and the completeness messages of the sections
   (for example a missing section or an uncovered reference). Fix each reason, then Ratify.
 
 While a block's Edit box is open, Revise, Review, Ratify and the Accept of a suggestion
@@ -542,14 +542,14 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   shows "The PRD changed (revision N, not ratified)", and FRD Ratify refuses with the same
   words until you ratify the PRD again. Then ratify the FRD: it pins the new PRD ratification.
 - **A PRD Ratify checks the FRD.** For each reference in the FRD that no longer resolves in
-  the PRD, Meridian adds a finding (class `conflict`, rating `major`, author
+  the PRD, Meridian adds a finding (class `conflict`, rating `blocking`, author
   `engine:meridian`) on the block with the reference. It does not add a second finding for
   the same failure. It also asks for a review of the FRD, with the reason `parent_changed`.
 - **Ratify is refused while a run works on the FRD.** The PRD Ratify says "The FRD has a
   run working; wait for it to finish". Wait, then ratify again.
 - **Clear an engine finding.** Edit the block: the save closes the finding. If you fixed it
   by accepting a suggestion, Accept the finding. You can also accept or reject it, as for
-  any item (see the balance rules above). An open major finding stops FRD Ratify.
+  any item (see the balance rules above). An open blocking finding stops FRD Ratify.
 - **Ratify stays disabled while any reference into the PRD is broken.** The reason names
   it, for example "Features: GOAL-ACME-009 names no item in the parent's Goals & Success Metrics".
 - **PRD Ratify stays disabled while a run works on the FRD.** The reason is the same text
@@ -586,7 +586,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   to the FRD. An FRD has one TDD; after it exists, the FRD shows **Open the TDD**.
 - **Describe the current architecture.** On the TDD, choose one or more sources and press
   **Describe**. The run reads the files of each source at `origin/<ref>`, and suggests
-  entries for Current Architecture. Each entry has evidence: `<source>@<commit>:<path>`.
+  entries for Current Architecture. Each entry has evidence: `<host>/<owner>/<repo>@<commit>:<path>` (an old entry in the form `<source>@<commit>:<path>` stays readable).
   **Accept** saves an entry. With no `[[sources]]`, Describe is off and says "No source
   repositories in meridian.toml".
 - **Every agent run on the TDD reads the sources.** Describe, Revise, the answer to an
@@ -689,7 +689,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   - `Contracts: no architecture-delta.contract names CON-ACME-01`. Fix: name the contract
     in the `contract` field of a delta entry.
   - A Solution Option that a later part cannot work with: the review raises a `conflict`
-    finding, rated `major`, on the `chosen` option. Go back to the options.
+    finding, rated `blocking`, on the `chosen` option. Go back to the options.
 - **The coverage list.** The TDD page shows one list for each section it covers: `Coverage
   of Functional Requirements`, `Coverage of Product-wide NFRs`, and `Coverage of
   Feature-specific NFRs`. Each shows the entries that name each item. An item that no
@@ -728,7 +728,7 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
 - **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted
   decisions and the provisional decisions (the newest 50 of each, in the domain
   `architecture`). A contradiction of a promoted decision is a finding of class
-  `conflict`, rated `major`. A contradiction of a provisional decision is a `conflict`
+  `conflict`, rated `blocking`. A contradiction of a provisional decision is a `conflict`
   rated `advisory`, and the finding says the decision is provisional. With no promoted
   decision, the prompt says that the document is not checked against standing decisions.
 - **Not checked.** The gate shows "Not checked:" with two lines. They name what Meridian
@@ -812,6 +812,38 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **Live tests to run** (owner only, see "Live agent tests"): `test_low_level_design_live.py`.
 
 ### Low-level TDD (slice 3)
+
+After you pull this change, restart `meridian serve`. The start applies migrations 0014 to
+0016. For the design, see `docs/components/design-evidence.md`.
+
+- **Two ratings.** An item is `blocking` or `advisory`. Test: "If this item stays as it is,
+  would someone who builds from this document build the wrong thing, or be unable to build
+  it?" Yes is blocking. Migration 0014 turns each stored `major` item into `blocking`.
+- **Evidence.** A statement about how the existing system works today carries a cite:
+  `[evidence: github.com/<owner>/<repo>@<commit>:<path>#L<a>-L<b>]`, or a Binnacle record:
+  `[evidence: binnacle:meridian:DEC-0016]`. Meridian checks at save that the cite names a
+  source of the run, a commit on its remote, and a file the run read. The review (criterion
+  `verified`) reads each cite once and records the result; the document shows one line, for
+  example "Evidence checked at c3d4e5f: 14 current, 2 changed and still true, 1 finding". A
+  cite that the code cannot check is a blocking finding. A cite is read again only when its
+  place changed since the last check.
+- **Routing.** When a low-level run finds a defect in a TDD item, the item is raised on the
+  TDD, with the line "From the low-level TDD of <title>". It is blocking when the low-level
+  TDD cites that item. The low-level TDD cannot be ratified while such an item is open: "The
+  TDD has N open items from this document". Fix the item on the TDD. If the TDD item is
+  deleted, the routed item moves to the section header and its text starts with "<id> (now
+  removed)".
+- **Two design phases.** Press **Draft the design** again and again. Meridian chooses the
+  phase from the document: rounds while a question is open or the calls are not kept (an
+  owner reply on "The agent's calls", or the item closed); then design 1 (Design Decisions,
+  Design Summary, Internal Structure, Data Model, Contracts, Error Handling); then design 2
+  (Integration Scenarios, NFR Conformance, Risks, Architecture Delta). The design phases ask
+  no question. Once Integration Scenarios has an item, the button is refused: "the design is
+  drafted".
+- **A lost turn.** The retry sends the first prompt again with the reason. Each failed turn
+  is a WARNING in the server log (run id, attempt, kind, reason).
+- **The source branch.** A trial that needs unmerged code: push a branch and set `ref` on
+  the `[[sources]]` entry.
 
 - **Rounds.** **Draft the design** on a low-level TDD now starts decide rounds, as on a TDD.
   Each round walks the component's parts and asks the choices that are ready. A round makes at

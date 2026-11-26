@@ -167,7 +167,7 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   source. It returns only if a named query needs it.
 - `thread`: §4's table amended as banked — `kind` widens to
   `('comment','finding','recommendation','question','assumption','confirmation')`,
-  `severity` is the checked set `('blocking','major','advisory')` (required
+  `severity` is the checked set `('blocking','major','advisory')` (migration 0014 later removes `major`) (required
   for every kind but `comment`, which never carries one), and nullable `anchor_meta jsonb` is added
   (the BlockNote seam, NULL and unread in the MVP). States:
   `open / accepted / rejected / edited / answered / addressed / withdrawn /
@@ -548,6 +548,19 @@ until the operator accepts or rejects them; DEC-0020). It adds `reopened_at`,
 `reopened_reason` and `overruled` to the thread, the review-request reasons `deferral` and
 `requested` (beside `save` and `rejection`), and makes the message timestamp
 `clock_timestamp()`. DEC-0019 sets the item balance; DEC-0020 sets accept-saves-at-once.
+
+## 7b. Evidence, routing and two ratings (migrations 0014-0016)
+
+- **0014**: each `major` thread becomes `blocking`; the `thread.severity` check is now
+  `('blocking','advisory')`.
+- **0015**: `thread.origin_document_id` (nullable, references `document`): the child document
+  that raised the item on this parent document.
+- **0016**: the table `evidence_check`, one row per evidence marker per review run:
+  `document_id`, `revision_id`, `run_id`, `evidence`, `kind` (`git`, `binnacle`, `sextant`),
+  `remote`, `commit_cited`, `path`, `lines`, `record_id`, `commit_checked`, `result`
+  (`current`, `verified`, `changed-true`, `finding`), `thread_id` (only for a finding),
+  `checked_at`. Indexes: (`document_id`, `checked_at`), (`remote`, `path`). See
+  `design-evidence.md`.
 
 ## 8. Out of scope
 
