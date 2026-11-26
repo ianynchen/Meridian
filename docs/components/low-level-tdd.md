@@ -664,7 +664,9 @@ could write a plan (the target is 0).
   upload to the PRD crosses five components; each low-level TDD tests only its part.
 - **A document drafted under an earlier declaration** has no header for a section that a
   later declaration adds (found in slice 3c). A low-level TDD started before v15 cannot get
-  Integration Scenarios. Today none exists outside test data.
+  Integration Scenarios. Today none exists outside test data. v15 adds item ids to Contracts (detail), Error Handling
+  and NFR Conformance, so a v14 item there has no id; it gets `id-missing` and its gate stays
+  blocked until the item is deleted and added again, and no Integration Scenario can name it.
 - **The pass/fail versus measured split of an NFR is the agent's call**, checked only by
   the review.
 

@@ -90,10 +90,10 @@ describe("runStatusText", () => {
 
   it("names the low-level design run", () => {
     expect(runStatusText(run("running", { verb: "low-level-design" }))).toBe(
-      "The agent is drafting the design…",
+      "The agent is running a design round…",
     );
     expect(
       runStatusText(run("failed", { verb: "low-level-design", reason: "x" })),
-    ).toBe("The design draft failed: x");
+    ).toBe("The design round failed: x");
   });
 });

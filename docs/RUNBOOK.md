@@ -807,9 +807,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 ### Low-level TDD (slice 3)
 
 - **Rounds.** **Draft the design** on a low-level TDD now starts decide rounds, as on a TDD.
-  Each round walks one part of the design: the component item, the contracts, the delta
-  entries, the binding TDD decisions, the Cross-cutting areas that name the component, the
-  extension seams, the allocated NFRs, the stored data and the error rules. A round makes at
+  Each round walks the component's parts and asks the choices that are ready. A round makes at
   most one suggestion. A round that asks changes only Design Decisions and Open Questions.
   Press the button again after you answer. The button is refused once Design Summary has an
   item.

@@ -4,6 +4,7 @@ import asyncio
 
 import httpx
 from conftest import FakeEngine
+from test_design import add
 from test_documents import settle
 from test_low_level import COMP, ratified_tdd
 from test_slice2 import detail, turn
@@ -39,6 +40,16 @@ async def test_the_route_starts_a_run(
     engine.gate.set()
     await settle(deps)
     assert (await detail(client, low_id))["can_low_level_design"] is True
+
+
+async def test_the_flag_is_false_once_design_summary_has_an_item(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    assert (await detail(client, low_id))["can_low_level_design"] is True
+    await add(client, low_id, "design-summary", {"summary": "One."})
+    assert (await detail(client, low_id))["can_low_level_design"] is False
 
 
 async def test_the_route_on_a_tdd_is_400(

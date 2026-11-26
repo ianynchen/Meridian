@@ -507,6 +507,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and can_design_details(doc_type, structured),
             can_low_level_design=rev is not None
             and idle
+            and not structured.get("design-summary")
             and can_low_level_design(service, doc_type),
             can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
             coverage=[
