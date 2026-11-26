@@ -808,6 +808,10 @@
             "title": "Block Id",
             "type": "string"
           },
+          "can_defer": {
+            "title": "Can Defer",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -892,6 +896,7 @@
           "state",
           "reason",
           "reopened",
+          "can_defer",
           "replies"
         ],
         "title": "ItemOut",

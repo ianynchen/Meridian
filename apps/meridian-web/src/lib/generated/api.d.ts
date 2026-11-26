@@ -857,6 +857,8 @@ export interface components {
         ItemOut: {
             /** Block Id */
             block_id: string;
+            /** Can Defer */
+            can_defer: boolean;
             /**
              * Id
              * Format: uuid

@@ -64,6 +64,7 @@ class ItemOut(BaseModel):
     state: str
     reason: str | None
     reopened: bool
+    can_defer: bool  # False for a blocking item of a low-level TDD
     replies: list[str]
 
 

@@ -51,3 +51,30 @@ async def test_the_route_on_a_tdd_is_400(
     assert refused.json()["detail"] == (
         "Only a document that designs one item of its parent can draft this design"
     )
+
+
+async def test_a_blocking_low_level_item_cannot_be_deferred(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    ask = {"kind": "question", "section": "design-decisions", "note": "Q?"}
+    engine.script = [
+        turn(
+            {
+                "suggestions": [],
+                "answered": [],
+                "replies": [],
+                "review_items": [{**ask, "rating": "blocking"}, {**ask, "rating": "advisory"}],
+            }
+        )
+    ]
+    assert (await client.post(f"/documents/{low_id}/low-level-design")).status_code == 202
+    await settle(deps)
+    items = {i["severity"]: i for i in (await detail(client, low_id))["items"]}
+    assert (items["blocking"]["can_defer"], items["advisory"]["can_defer"]) == (False, True)
+    refused = await client.post(f"/items/{items['blocking']['id']}/defer", json={"reason": "x"})
+    assert refused.status_code == 400
+    assert "answered or rejected, not deferred" in refused.json()["detail"]
+    ok = await client.post(f"/items/{items['advisory']['id']}/defer", json={"reason": "x"})
+    assert ok.status_code == 204

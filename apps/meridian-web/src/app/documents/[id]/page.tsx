@@ -192,14 +192,16 @@ function ItemRow({
                   >
                     Reject
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy || noReason}
-                    title={noReason ? "Write a reason first." : undefined}
-                    onClick={byReason("defer")}
-                  >
-                    Defer
-                  </button>
+                  {item.can_defer && (
+                    <button
+                      type="button"
+                      disabled={busy || noReason}
+                      title={noReason ? "Write a reason first." : undefined}
+                      onClick={byReason("defer")}
+                    >
+                      Defer
+                    </button>
+                  )}
                 </>
               )}
               <label>

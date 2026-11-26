@@ -10,6 +10,7 @@ from meridian.application.authoring.service import (
     DocumentView,
     RatificationRefused,
     SuggestionView,
+    can_defer,
     parent_covers,
 )
 from meridian.application.ports import ProposalPending
@@ -23,6 +24,7 @@ __all__ = [
     "ProposalPending",
     "RatificationRefused",
     "SuggestionView",
+    "can_defer",
     "parent_covers",
     "render_markdown",
 ]

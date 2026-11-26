@@ -1937,7 +1937,8 @@ class AuthoringService:
         """Defer an open item of any kind, a blocking one included: the recorded lowering
         that takes it out of the ratification gate (`ValueError` when the reason is blank).
         A blocking or major deferral requests a review like a rejection (reason
-        'deferral'; DEC-0019), and a reopened item cannot be deferred again."""
+        'deferral'; DEC-0019), and a reopened item cannot be deferred again. A blocking item
+        of a low-level TDD is not deferred (`can_defer`): it is answered or rejected."""
         await self._settle(thread_id, "deferred", reason, actor)
 
     async def reopen_item(
@@ -1993,6 +1994,12 @@ class AuthoringService:
             raise ValueError("a comment is closed with close_comment")
         if thread.reopened_at is not None:
             raise ValueError("A reopened item can only be accepted or overruled")
+        if state == "deferred" and not can_defer(
+            (await self._document(thread.document_id)).doc_type, thread.severity
+        ):
+            raise ValueError(
+                "A blocking item of a low-level TDD is answered or rejected, not deferred"
+            )
         review = None
         # The revision the item is decided on: the review reads whether its block changed
         # since (`changed_blocks`).
@@ -2121,6 +2128,11 @@ class AuthoringService:
             else:
                 closes.append(ThreadClose(thread.id, "withdrawn", reason, None))
         return closes, reanchors
+
+
+def can_defer(doc_type: str, severity: str | None) -> bool:
+    """False for a blocking item of a low-level TDD: its plan needs the answer."""
+    return not (doc_type == "low-level-tdd" and severity == "blocking")
 
 
 def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:

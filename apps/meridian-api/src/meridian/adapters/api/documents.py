@@ -63,6 +63,7 @@ from meridian.application.authoring import (
     BlockEdit,
     ChecksFailed,
     RatificationRefused,
+    can_defer,
     parent_covers,
     render_markdown,
 )
@@ -125,7 +126,7 @@ def _summary(doc: DocumentRow, running: RunRow | None) -> DocumentSummary:
     )
 
 
-def _item_out(thread: ThreadRow, section: str | None, replies: list[str]) -> ItemOut:
+def _item_out(thread: ThreadRow, section: str | None, replies: list[str], doc_type: str) -> ItemOut:
     return ItemOut(
         id=thread.id,
         kind=thread.kind,
@@ -137,6 +138,7 @@ def _item_out(thread: ThreadRow, section: str | None, replies: list[str]) -> Ite
         state=thread.state,
         reason=thread.state_reason,
         reopened=thread.reopened_at is not None,
+        can_defer=can_defer(doc_type, thread.severity),
         replies=replies,
     )
 
@@ -464,7 +466,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 if s.row.state == "waiting"
             ],
             items=[
-                _item_out(t, where.get(t.block_id, (0, None))[1], replies.get(t.id, []))
+                _item_out(
+                    t, where.get(t.block_id, (0, None))[1], replies.get(t.id, []), doc.doc_type
+                )
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.
                 for t in sorted(
@@ -805,9 +809,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def add_comment(document_id: UUID, block_id: str, body: CommentIn) -> ItemOut:
         thread = await service.comment(document_id, block_id, body.body, deps.operator)
-        latest = (await service.document_view(document_id)).latest_revision
+        view = await service.document_view(document_id)
+        latest = view.latest_revision
         where = {} if latest is None else _block_sections(deps.declaration, latest.content)
-        return _item_out(thread, where.get(thread.block_id, (0, None))[1], [body.body])
+        return _item_out(
+            thread, where.get(thread.block_id, (0, None))[1], [body.body], view.document.doc_type
+        )
 
     @router.post(
         "/items/{item_id}/close", status_code=204, responses=_ERRORS, summary="Close a comment"
