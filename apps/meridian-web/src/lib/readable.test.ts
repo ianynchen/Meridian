@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cited, readable, typeName } from "./readable";
+import { cited, readable, recordsTable, typeName } from "./readable";
 
 describe("readable", () => {
   it("drops the block-id markers and keeps the text", () => {
@@ -28,5 +28,31 @@ describe("typeName", () => {
   it("names a type as the page does", () => {
     expect(typeName("low-level-tdd")).toBe("low-level TDD");
     expect(typeName("frd")).toBe("FRD");
+  });
+});
+
+describe("recordsTable", () => {
+  it("records table renders", () => {
+    const subs = [
+      { name: "name", many: false },
+      { name: "witnesses", many: true },
+      { name: "seal", many: false },
+    ];
+    const records = [
+      {
+        name: "hold_bridge",
+        witnesses: ["HERO-AB-001", "HERO-AB-002"],
+        seal: "WAX",
+      },
+      { name: "pay_toll", witnesses: null, seal: null },
+    ];
+    expect(recordsTable(records, subs)).toEqual({
+      columns: ["name", "witnesses", "seal"],
+      rows: [
+        ["hold_bridge", "HERO-AB-001, HERO-AB-002", "WAX"],
+        ["pay_toll", "", ""],
+      ],
+    });
+    expect(recordsTable(null, subs).rows).toEqual([]);
   });
 });

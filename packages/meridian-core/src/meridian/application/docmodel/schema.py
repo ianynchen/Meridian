@@ -160,6 +160,9 @@ def _item_schema(declaration: Declaration, section: Section) -> dict[str, object
 
 
 def _field_schema(declaration: Declaration, field: Field) -> dict[str, object]:
+    if field.type == "records":  # R2: an array of closed records, nullable when optional
+        record = _object({sub.name: _field_schema(declaration, sub) for sub in field.fields})
+        return {"type": "array" if field.required else ["array", "null"], "items": record}
     if field.type == "shape":
         element: dict[str, object] = {
             "anyOf": [

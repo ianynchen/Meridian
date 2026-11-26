@@ -165,3 +165,18 @@ def test_drafting_tells_the_rounds_ask_an_area_and_details_writes_it_for_a_cover
     prd = review_criteria_part(load_declaration(), "prd", drafting=True)
     assert "Ask only about the areas that the input clearly touches" in prd
     assert "The decide rounds ask" not in prd
+
+
+def test_instructions_of_a_records_field() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    text = format_instructions(parse_declaration(RECORDS), "saga")
+    assert (
+        "  - terms: a list of records, each with the sub-fields below; the name of each "
+        "record is unique in the item, a lowercase letter then lowercase letters, digits "
+        "and underscores (such as add_entry)\n"
+        "    - name: text\n"
+        "    - price: text\n"
+        "    - witnesses: the label of an item in Heroes (optional) (one or more)\n"
+        "    - seal: one of WAX, BLOOD (optional)\n"
+    ) in text

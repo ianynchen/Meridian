@@ -86,6 +86,11 @@ class ChoiceOut(BaseModel):
     reason: str
 
 
+class RecordFieldOut(BaseModel):
+    name: str
+    many: bool  # a list sub-field: its cell holds entries joined by ", "
+
+
 class SectionOut(BaseModel):
     id: str
     title: str
@@ -95,6 +100,8 @@ class SectionOut(BaseModel):
     shape_fields: list[str]  # the names of the item's `shape` fields (acceptance criteria)
     item_fields: list[str]  # the declared field names of the item, in order; [] for narrative
     block_fields: list[str]  # the names of the item's `block` fields (parent passage ids)
+    # each `records` field of the item -> its sub-fields in order (R2: a table under the item)
+    record_fields: dict[str, list[RecordFieldOut]]
     system_filled: bool  # Meridian fills this section; the page offers no Add
     has_details: bool  # the page offers Draft details on the items
     choice: ChoiceOut | None  # the section's choice rule; the page shows its options side by side

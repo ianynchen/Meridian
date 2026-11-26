@@ -81,6 +81,10 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
             )
         for field in section.item.fields:
             lines.append(f"  - {field.name}: {_field_description(declaration, doc_type, field)}")
+            lines.extend(
+                f"    - {sub.name}: {_field_description(declaration, doc_type, sub)}"
+                for sub in field.fields
+            )
         if section.choice is not None:
             rule = section.choice
             lines.append(
@@ -106,6 +110,12 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
 def _field_description(declaration: Declaration, doc_type: DocumentType, field: Field) -> str:
     if field.type == "text":
         description = "text"
+    elif field.type == "records":
+        description = (  # the form of model.py `RECORD_KEY`
+            f"a list of records, each with the sub-fields below; the {field.key} of each "
+            "record is unique in the item, a lowercase letter then lowercase letters, digits "
+            "and underscores (such as add_entry)"
+        )
     elif field.type == "tag":
         description = f"one of {', '.join(field.values)}"
         if field.covers:

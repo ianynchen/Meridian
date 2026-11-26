@@ -41,6 +41,7 @@ from meridian.adapters.api.schemas import (
     Ratified,
     RatifyIn,
     ReasonIn,
+    RecordFieldOut,
     RejectIn,
     ReplyIn,
     ReviseIn,
@@ -210,6 +211,13 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 block_fields=[f.name for f in section.item.fields if f.type == "block"]
                 if section.item
                 else [],
+                record_fields={
+                    f.name: [RecordFieldOut(name=sub.name, many=sub.many) for sub in f.fields]
+                    for f in section.item.fields
+                    if f.type == "records"
+                }
+                if section.item
+                else {},
                 system_filled=section.populated_by == "system",
                 has_details=section.id in featured,
                 choice=ChoiceOut(**section.choice.model_dump()) if section.choice else None,
@@ -238,7 +246,7 @@ def _shown(value: object) -> str:
         rest = "; ".join(f"{k}: {v}" for k, v in value.items() if k != "shape")
         return f"{value['shape']} — {rest}" if "shape" in value else rest
     if isinstance(value, list):
-        return ", ".join(map(str, value))
+        return ", ".join(map(_shown, value))  # a records field: its records as `k: v; …`
     return "" if value is None else str(value)
 
 

@@ -965,6 +965,13 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** RecordFieldOut */
+        RecordFieldOut: {
+            /** Many */
+            many: boolean;
+            /** Name */
+            name: string;
+        };
         /** RejectIn */
         RejectIn: {
             /** Reason */
@@ -1027,6 +1034,10 @@ export interface components {
             list_fields: string[];
             /** Part */
             part: string;
+            /** Record Fields */
+            record_fields: {
+                [key: string]: components["schemas"]["RecordFieldOut"][];
+            };
             /** Shape Fields */
             shape_fields: string[];
             /** System Filled */

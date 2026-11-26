@@ -1,3 +1,5 @@
+import { recordsToRows, type SubField } from "./edits";
+
 // The API's markdown carries a `<!-- mdid:… -->` marker before every block (block ids for
 // tools); readers do not need them.
 export function readable(markdown: string): string {
@@ -23,4 +25,15 @@ export function typeName(id: string): string {
   const parts = id.split("-");
   const last = (parts.pop() ?? "").toUpperCase();
   return parts.length ? `${parts.join("-")} ${last}` : last;
+}
+
+// A `records` field as a table: one column per sub-field, one row per record (R2).
+export function recordsTable(
+  value: unknown,
+  subs: SubField[],
+): { columns: string[]; rows: string[][] } {
+  return {
+    columns: subs.map((s) => s.name),
+    rows: recordsToRows(value, subs).map((r) => subs.map((s) => r[s.name])),
+  };
 }

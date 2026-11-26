@@ -13,6 +13,7 @@ from meridian.domain.docmodel.content import (
 )
 from meridian.domain.docmodel.ids import PREFIX_PATTERN, format_id, id_regex, is_prefix, stem
 from meridian.domain.docmodel.model import (
+    RECORD_KEY,
     STREAM_TYPES,
     CreatedFrom,
     CriterionShape,
@@ -39,6 +40,7 @@ from meridian.domain.docmodel.model import (
 
 __all__ = [
     "PREFIX_PATTERN",
+    "RECORD_KEY",
     "STREAM_TYPES",
     "CreatedFrom",
     "CriterionShape",

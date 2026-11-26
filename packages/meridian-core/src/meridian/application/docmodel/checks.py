@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
+    RECORD_KEY,
     Declaration,
     DocFinding,
     DocumentContent,
@@ -100,7 +101,7 @@ def check_against_parent(
         if section.item is None:
             continue
         items = content.structured.get(section.id, ())
-        for field in section.item.fields:
+        for field, records in _ref_paths(section.item.fields):
             dotted = field.type == "ref" and field.to is not None and "." in field.targets[0]
             if not dotted and field.type != "block":
                 continue
@@ -125,15 +126,9 @@ def check_against_parent(
             for index, item in enumerate(items, start=1):
                 if not isinstance(item, Mapping):
                     continue
-                value = item.get(field.name)
-                entries = [value] if isinstance(value, str) else value
-                if not isinstance(entries, Sequence):
-                    continue
                 item_id = item.get("id")
                 label = item_id if isinstance(item_id, str) else f"#{index}"
-                for entry in entries:
-                    if not isinstance(entry, str):
-                        continue
+                for at, entry in _path_values(item, field.name, records):
                     named.add(entry)
                     if entry not in known:
                         findings.append(
@@ -141,7 +136,7 @@ def check_against_parent(
                                 "ref-unresolved",
                                 section.id,
                                 label,
-                                field.name,
+                                at,
                                 f"{entry} names no {where}",
                             )
                         )
@@ -162,6 +157,29 @@ def check_against_parent(
                 for missing in sorted(required - named)
             )
     return findings
+
+
+def _ref_paths(fields: Sequence[Field]) -> list[tuple[Field, str | None]]:
+    """Each field with None, and each sub-field of a records field with that field's name."""
+    return [(f, None) for f in fields] + [(sub, f.name) for f in fields for sub in f.fields]
+
+
+def _path_values(
+    item: Mapping[str, object], name: str, records: str | None
+) -> list[tuple[str, str]]:
+    """The string values of field `name` (of each record of `records` when given), each
+    with the finding field that names it: `name`, or `<records>[<n>].<name>`."""
+    if records is None:
+        return [(name, v) for v in _ref_values(item, name)]
+    rows = item.get(records)
+    if not isinstance(rows, Sequence) or isinstance(rows, str):
+        return []
+    return [
+        (f"{records}[{n}].{name}", v)
+        for n, row in enumerate(rows, start=1)
+        if isinstance(row, Mapping)
+        for v in _ref_values(row, name)
+    ]
 
 
 def _ref_values(item: Mapping[str, object], name: str) -> list[str]:
@@ -209,16 +227,13 @@ def cite_ids(declaration: Declaration, doc_type: DocumentType, content: StoredCo
         if section.item is None:
             continue
         fields = [
-            f.name
-            for f in section.item.fields
+            (f.name, records)
+            for f, records in _ref_paths(section.item.fields)
             if f.type == "ref" and all(t.startswith(into_parent) for t in f.targets)
         ]
         for item in content.structured.get(section.id, ()):
-            for name in fields:
-                value = item.get(name)
-                values = [value] if isinstance(value, str) else value
-                if isinstance(values, Sequence):
-                    found.update(v for v in values if isinstance(v, str))
+            for name, records in fields:
+                found.update(v for _, v in _path_values(item, name, records))
     return sorted(found)
 
 
@@ -534,6 +549,9 @@ class _Checker:
                     )
                 )
             return
+        if field.type == "records":
+            self._check_records(section, label, field, value)
+            return
         if field.type == "shape":
             if not isinstance(value, Mapping):
                 self.findings.append(
@@ -610,6 +628,92 @@ class _Checker:
                     )
         elif field.type == "ref" and self.prefix_ok:
             self._check_ref(section, item, label, field, values)
+
+    def _check_records(self, section: Section, label: str, field: Field, value: object) -> None:
+        """R2: a list of records; each record is checked as an item's fields are, its
+        findings named `<field>[<n>].<sub-field>`; the key is unique and like `RECORD_KEY`."""
+        if (
+            not isinstance(value, Sequence)
+            or isinstance(value, (str, bytes))
+            or not all(isinstance(r, Mapping) for r in value)
+        ):
+            self.findings.append(
+                _finding(
+                    "field-type",
+                    section.id,
+                    label,
+                    field.name,
+                    "a records field is a list of mappings",
+                )
+            )
+            return
+        if not value:
+            if field.required:
+                self.findings.append(
+                    _finding(
+                        "field-missing", section.id, label, field.name, "required list is empty"
+                    )
+                )
+            return
+        declared = {sub.name for sub in field.fields}
+        keys: set[str] = set()
+        for n, record in enumerate(value, start=1):
+            where = f"{field.name}[{n}]"
+            for name in record:
+                if name not in declared:
+                    self.findings.append(
+                        _finding(
+                            "field-unknown",
+                            section.id,
+                            label,
+                            f"{where}.{name}",
+                            f"no sub-field {name!r} is declared",
+                        )
+                    )
+            for sub in field.fields:
+                entry = record.get(sub.name)
+                if sub.required and (
+                    entry is None or (isinstance(entry, str | list | tuple) and not _filled(entry))
+                ):
+                    self.findings.append(
+                        _finding(
+                            "record-missing-field",
+                            section.id,
+                            label,
+                            f"{where}.{sub.name}",
+                            "a record carries every required sub-field",
+                        )
+                    )
+                    continue
+                start = len(self.findings)
+                self._check_field(section, record, label, sub)
+                for i in range(start, len(self.findings)):
+                    found = self.findings[i]
+                    self.findings[i] = found.model_copy(update={"field": f"{where}.{found.field}"})
+            key = record.get(field.key)
+            if not isinstance(key, str) or not key.strip():
+                continue  # its finding is above
+            if not RECORD_KEY.fullmatch(key):
+                self.findings.append(
+                    _finding(
+                        "record-key-form",
+                        section.id,
+                        label,
+                        f"{where}.{field.key}",
+                        f"{key!r} is not a lowercase letter then lowercase letters, digits and _",
+                    )
+                )
+            elif key in keys:
+                self.findings.append(
+                    _finding(
+                        "record-key-repeated",
+                        section.id,
+                        label,
+                        f"{where}.{field.key}",
+                        f"{key} names another record of {field.name}",
+                    )
+                )
+            keys.add(key)
 
     def _check_shape(
         self, section: Section, label: str, field: Field, value: Mapping[object, object]
@@ -762,7 +866,8 @@ class _Checker:
         ref is checked."""
         assert section.item is not None
         dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
-        if field.many or not dotted or label.startswith("#"):
+        own = any(f is field for f in section.item.fields)  # a record sub-field has no stem
+        if field.many or not dotted or not own or label.startswith("#"):
             return
         marked = section.item.stem_field
         if marked is not None and field is not marked:
@@ -970,6 +1075,11 @@ def _has_text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _filled(value: str | list[object] | tuple[object, ...]) -> bool:
+    """A string with text, or a list with an entry."""
+    return bool(value.strip()) if isinstance(value, str) else bool(value)
+
+
 def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
     """One line per check `check_document` would run for this type, in order."""
     doc_type = declaration.document_type(type_id)
@@ -1029,9 +1139,18 @@ def _field_lines(
     declaration: Declaration, doc_type: DocumentType, section: Section, field: Field
 ) -> list[str]:
     assert section.item is not None
+    own = any(f is field for f in section.item.fields)  # False for a record sub-field
     lines = []
     if field.required:
         lines.append(f"{section.id}: {field.name} is required")
+    if field.type == "records":
+        lines.append(
+            f"{section.id}: {field.name} is a list of records; each {field.key} is unique "
+            f"and like {RECORD_KEY.pattern}"
+        )
+        for sub in field.fields:
+            named = sub.model_copy(update={"name": f"{field.name}.{sub.name}"})
+            lines.extend(_field_lines(declaration, doc_type, section, named))
     if field.type == "tag":
         lines.append(f"{section.id}: {field.name} is one of {', '.join(field.values)}")
     elif field.type == "mention":
@@ -1062,13 +1181,14 @@ def _field_lines(
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")
             dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")
             marked = section.item.stem_field is not None
-            if dotted and not field.many and (field.stem or not marked):
+            if dotted and own and not field.many and (field.stem or not marked):
                 lines.append(f"{section.id}: {field.name} shares the stem of the item's own id")
         if field.many:
             siblings = [
                 sibling.name
                 for sibling in section.item.fields
-                if sibling is not field
+                if own
+                and sibling is not field
                 and sibling.type == "ref"
                 and not sibling.many
                 and sibling.to == field.to

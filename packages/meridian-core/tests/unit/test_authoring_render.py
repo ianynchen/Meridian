@@ -193,3 +193,39 @@ def test_an_outline_is_one_line_even_when_the_text_has_newlines() -> None:
     s = s.model_copy(update={"narrative": {"preface": (block("p1", "one\n\ntwo"),)}})
     md = render_markdown(D, "T", s, full=set())
     assert "one two…" in md
+
+
+def _oath_stored():  # type: ignore[no-untyped-def]
+    from docmodel_fixtures import OATH
+
+    s = saga()
+    oath = {"block_id": "i9", "authored_by": "agent:x", **OATH}
+    return s.model_copy(
+        update={
+            "structured": {**s.structured, "oaths": (oath,)},
+            "section_headers": {**s.section_headers, "oaths": "h-oat"},
+        }
+    )
+
+
+def test_render_puts_one_record_on_each_line() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    md = render_markdown(parse_declaration(RECORDS), "T", _oath_stored(), "normalized")
+    assert (
+        "<!-- mdid:i9 -->\n- id: OATH-AB-001; title: The bridge oath\n"
+        "  - name: hold_bridge; price: a life; witnesses: HERO-AB-001; seal: WAX\n"
+        "  - name: pay_toll; price: one coin\n"
+    ) in md
+
+
+def test_quotable_texts_hold_each_sub_field() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    from meridian.application.authoring.render import quotable_texts
+
+    texts = quotable_texts(parse_declaration(RECORDS), _oath_stored())
+    assert {"The bridge oath", "hold_bridge", "a life", "HERO-AB-001", "WAX", "one coin"} <= set(
+        texts
+    )
+    assert not any(t.startswith(("{", "name:")) for t in texts)

@@ -86,3 +86,52 @@ def test_the_document_header_is_a_block_of_the_parent() -> None:
     assert not [
         f for f in check_against_parent(D, _frd(cite=PRD.document_header), {"prd": PRD}) if f.field
     ]
+
+
+def test_a_dotted_ref_sub_field_resolves_in_the_parent_and_is_a_cite() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    from meridian.application.docmodel import cite_ids, parse_declaration
+
+    decl = parse_declaration(
+        RECORDS.replace(
+            "            - {name: line, type: text, required: true}\n",
+            "            - {name: line, type: text, required: true}\n"
+            "            - {name: chorus, type: records, key: name, required: false, fields: "
+            "[{name: name, type: text, required: true}, "
+            "{name: hero, type: ref, to: saga.heroes, required: true}]}\n",
+        )
+    )
+    saga = StoredContent(
+        document_type="saga",
+        prefix="AB",
+        document_header="h",
+        section_headers={},
+        narrative={},
+        structured={
+            "heroes": (
+                {"block_id": "b1", "authored_by": "agent:x", "id": "HERO-AB-001", "name": "A"},
+            )
+        },
+    )
+    chorus = [{"name": "one", "hero": "HERO-AB-001"}, {"name": "two", "hero": "HERO-AB-009"}]
+    verse = {
+        "block_id": "b2",
+        "authored_by": "agent:x",
+        "id": "VERSE-CD-001",
+        "line": "l",
+        "chorus": chorus,
+    }
+    ballad = StoredContent(
+        document_type="ballad",
+        prefix="CD",
+        document_header="h",
+        section_headers={},
+        narrative={},
+        structured={"verses": (verse,)},
+    )
+    found = check_against_parent(decl, ballad.as_document_content(), {"saga": saga})
+    assert [(f.code, f.item, f.field) for f in found] == [
+        ("ref-unresolved", "VERSE-CD-001", "chorus[2].hero")
+    ]
+    assert cite_ids(decl, decl.document_type("ballad"), ballad) == ["HERO-AB-001", "HERO-AB-009"]

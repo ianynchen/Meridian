@@ -78,3 +78,53 @@ export function toggled(
   const rest = idsOf(text).filter((x) => x !== id);
   return (on ? (many ? [...rest, id] : [id]) : rest).join("\n");
 }
+
+// A `records` field <-> rows of text cells, one cell per sub-field (R2). A list sub-field's
+// cell holds its entries joined by ", ".
+// shortcut: a list entry cannot hold a comma; fine for ids and #mentions, revisit for a text list.
+export type SubField = { name: string; many: boolean };
+export type Row = Record<string, string>;
+
+export function recordsToRows(value: unknown, subs: SubField[]): Row[] {
+  const records = Array.isArray(value) ? value : [];
+  return records.map((r) =>
+    Object.fromEntries(
+      subs.map(({ name }) => {
+        const v = (r as Record<string, unknown> | null)?.[name];
+        return [name, Array.isArray(v) ? v.join(", ") : String(v ?? "")];
+      }),
+    ),
+  );
+}
+
+// An empty cell is sent as null, as an empty box is (`textToFields`).
+export function rowsToRecords(
+  rows: Row[],
+  subs: SubField[],
+): Record<string, string | string[] | null>[] {
+  return rows.map((row) =>
+    Object.fromEntries(
+      subs.map(({ name, many }) => {
+        const v = (row[name] ?? "").trim();
+        if (v === "") return [name, null];
+        return [
+          name,
+          many
+            ? v
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : v,
+        ];
+      }),
+    ),
+  );
+}
+
+export function addRow(rows: Row[], subs: SubField[]): Row[] {
+  return [...rows, Object.fromEntries(subs.map(({ name }) => [name, ""]))];
+}
+
+export function removeRow(rows: Row[], index: number): Row[] {
+  return rows.filter((_, i) => i !== index);
+}

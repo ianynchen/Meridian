@@ -113,3 +113,24 @@ def test_schema_is_json_serialisable_and_stable() -> None:
 def test_unknown_type_raises() -> None:
     with pytest.raises(UnknownDocumentType):
         output_schema(D, "epic")
+
+
+def test_schema_of_a_records_field() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    s = output_schema(parse_declaration(RECORDS), "saga")
+    oath = s["properties"]["structured"]["properties"]["oaths"]["items"]  # type: ignore[index]
+    assert oath["properties"]["terms"] == {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "name": {"type": "string"},
+                "price": {"type": "string"},
+                "witnesses": {"type": ["array", "null"], "items": {"type": "string"}},
+                "seal": {"anyOf": [{"enum": ["WAX", "BLOOD"]}, {"type": "null"}]},
+            },
+            "required": ["name", "price", "witnesses", "seal"],
+        },
+    }

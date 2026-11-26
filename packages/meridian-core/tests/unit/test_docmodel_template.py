@@ -80,3 +80,12 @@ def test_unknown_type_raises() -> None:
         render_template(D, "epic")
     with pytest.raises(UnknownDocumentType):
         empty_content(D, "epic", "AB")
+
+
+def test_template_names_the_sub_fields_of_a_records_field() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    assert (
+        "Each item: id (OATH-{prefix}-NNN), title, terms (records of name, price, "
+        "witnesses (optional), seal (one of WAX, BLOOD, optional))."
+    ) in render_template(parse_declaration(RECORDS), "saga")

@@ -1106,6 +1106,24 @@
         "title": "ReasonIn",
         "type": "object"
       },
+      "RecordFieldOut": {
+        "properties": {
+          "many": {
+            "title": "Many",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "many"
+        ],
+        "title": "RecordFieldOut",
+        "type": "object"
+      },
       "RejectIn": {
         "properties": {
           "reason": {
@@ -1275,6 +1293,16 @@
             "title": "Part",
             "type": "string"
           },
+          "record_fields": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RecordFieldOut"
+              },
+              "type": "array"
+            },
+            "title": "Record Fields",
+            "type": "object"
+          },
           "shape_fields": {
             "items": {
               "type": "string"
@@ -1300,6 +1328,7 @@
           "shape_fields",
           "item_fields",
           "block_fields",
+          "record_fields",
           "system_filled",
           "has_details",
           "choice"

@@ -203,3 +203,43 @@ def content_with_text(text: str):  # type: ignore[no-untyped-def]
         },
         {"rollout": [("blk-text", text)]},
     )
+
+
+#: SYNTHETIC with an `oaths` section whose items hold a `terms` records field (R2).
+RECORDS = SYNTHETIC.replace(
+    "      - id: riddles\n",
+    """\
+      - id: oaths
+        title: Oaths
+        part: structured
+        required: false
+        guidance: "Who swore what."
+        holds: list
+        item:
+          id_pattern: "OATH-{prefix}-NNN"
+          fields:
+            - {name: title, type: text, required: true}
+            - name: terms
+              type: records
+              key: name
+              required: true
+              fields:
+                - {name: name, type: text, required: true}
+                - {name: price, type: text, required: true}
+                - {name: witnesses, type: ref, to: heroes, required: false, many: true}
+                - {name: seal, type: tag, values: [WAX, BLOOD], required: false}
+      - id: riddles
+""",
+    1,
+)
+assert RECORDS != SYNTHETIC
+
+#: One oath with two terms, as a stored item.
+OATH = {
+    "id": "OATH-AB-001",
+    "title": "The bridge oath",
+    "terms": [
+        {"name": "hold_bridge", "price": "a **life**", "witnesses": ["HERO-AB-001"], "seal": "WAX"},
+        {"name": "pay_toll", "price": "one coin", "witnesses": None, "seal": None},
+    ],
+}

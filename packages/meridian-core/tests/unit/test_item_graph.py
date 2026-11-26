@@ -94,3 +94,13 @@ def test_a_block_field_naming_an_ancestor_block_is_an_edge() -> None:
     feat = {"id": "FEAT-ACME-01", "name": "f", "derived_from": ["blk-prd-1"]}
     g = item_graph(DECL, _frd(features=(feat,)), {"prd": prd})
     assert "blk-prd-1" in g.names[g.ids["FEAT-ACME-01"]]
+
+
+def test_a_ref_in_a_record_is_an_edge():  # R2
+    from docmodel_fixtures import OATH, RECORDS
+
+    from meridian.application.docmodel import parse_declaration
+
+    doc = _stored("saga", "AB", {"heroes": [{"id": "HERO-AB-001", "name": "A"}], "oaths": [OATH]})
+    g = item_graph(parse_declaration(RECORDS), doc)
+    assert g.names["blk-OATH-AB-001"] == {"blk-HERO-AB-001"}

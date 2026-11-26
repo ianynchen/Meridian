@@ -80,3 +80,14 @@ def test_cites_of_a_low_level_tdd():
 
 def test_a_type_with_no_parent_cites_nothing():
     assert cite_ids(D, D.document_type("prd"), stored("prd")) == []
+
+
+def test_item_hash_changes_when_one_record_changes():  # R2
+    from docmodel_fixtures import OATH
+
+    def oath(price: str) -> StoredContent:
+        terms = [OATH["terms"][0], {**OATH["terms"][1], "price": price}]
+        return stored("saga", oaths=[{**OATH, "terms": terms}])
+
+    assert item_hashes(oath("one coin"), RULES) == item_hashes(oath("one  coin"), RULES)
+    assert item_hashes(oath("one coin"), RULES) != item_hashes(oath("two coins"), RULES)

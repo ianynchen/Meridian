@@ -292,3 +292,56 @@ def test_covers_on_a_text_is_an_error() -> None:
     )
     with pytest.raises(DeclarationError, match="'covers' is only for refs and tags"):
         parse_declaration(mutated)
+
+
+def test_records_parse_with_key_and_sub_fields() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    terms = parse_declaration(RECORDS).document_type("saga").section("oaths").item.fields[1]  # type: ignore[union-attr]
+    assert terms.type == "records"
+    assert terms.key == "name"
+    assert [f.name for f in terms.fields] == ["name", "price", "witnesses", "seal"]
+
+
+def test_records_without_key_is_refused() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    with pytest.raises(DeclarationError, match="records needs 'key'"):
+        parse_declaration(RECORDS.replace("              key: name\n", ""))
+
+
+def test_records_inside_records_is_refused() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    nested = RECORDS.replace(
+        "                - {name: seal, type: tag, values: [WAX, BLOOD], required: false}\n",
+        "                - {name: seal, type: records, key: x, required: false,"
+        " fields: [{name: x, type: text, required: true}]}\n",
+    )
+    with pytest.raises(DeclarationError, match="a record sub-field is text, tag, ref or mention"):
+        parse_declaration(nested)
+
+
+def test_records_key_names_a_required_text_sub_field() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    with pytest.raises(DeclarationError, match="'key' names a required text sub-field"):
+        parse_declaration(RECORDS.replace("              key: name\n", "              key: seal\n"))
+    with pytest.raises(DeclarationError, match="'key' and 'fields' are only for records"):
+        parse_declaration(
+            RECORDS.replace(
+                "{name: title, type: text, required: true}",
+                "{name: title, type: text, required: true, key: x}",
+            )
+        )
+
+
+def test_a_record_ref_sub_field_needs_a_known_target() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    with pytest.raises(DeclarationError, match="unknown section 'villains'"):
+        parse_declaration(
+            RECORDS.replace(
+                "to: heroes, required: false, many", "to: villains, required: false, many"
+            )
+        )

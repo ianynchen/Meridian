@@ -11,7 +11,7 @@ from collections.abc import Collection, Mapping
 from typing import Literal
 
 from meridian.domain.authoring import StoredContent, canonical_form
-from meridian.domain.docmodel import Declaration, Item
+from meridian.domain.docmodel import Declaration, Field, Item
 
 type Layer = Literal["authored", "normalized"]
 
@@ -68,11 +68,16 @@ def quotable_texts(declaration: Declaration, stored: StoredContent) -> list[str]
         if section.item is None:
             continue
         for values in structured.get(section.id, ()):
-            texts += [
-                _value(values[f.name])
-                for f in section.item.fields
-                if values.get(f.name) is not None
-            ]
+            for f in section.item.fields:
+                value = values.get(f.name)
+                if value is None:
+                    continue
+                if f.type != "records":
+                    texts.append(_value(value))
+                    continue
+                for record in value if isinstance(value, list | tuple) else ():
+                    if isinstance(record, Mapping):
+                        texts += [_value(v) for v in record.values() if v is not None]
     return texts
 
 
@@ -88,13 +93,33 @@ def _item_line(item: Item, values: Mapping[str, object], *, outline: bool = Fals
     cells = []
     if item.id_pattern is not None and "id" in values:
         cells.append(f"id: {values['id']}")
+    records: list[str] = []
     for field in item.fields:
+        if field.type == "records":
+            if not outline:
+                records += [_record_line(field, r) for r in _rows(values.get(field.name))]
+            continue
         if field.name in values:
             cell = _value(values[field.name])
             cells.append(f"{field.name}: {_outline(cell) if outline else cell}")
             if outline:
                 break
-    return "- " + "; ".join(cells)
+    return "\n".join(["- " + "; ".join(cells), *records])
+
+
+def _rows(value: object) -> list[Mapping[str, object]]:
+    rows = value if isinstance(value, list | tuple) else ()
+    return [r for r in rows if isinstance(r, Mapping)]
+
+
+def _record_line(field: Field, record: Mapping[str, object]) -> str:
+    """One record of a records field, indented under its item (R2); empty sub-fields left out."""
+    cells = [
+        f"{sub.name}: {_value(record[sub.name])}"
+        for sub in field.fields
+        if record.get(sub.name) not in (None, "", [], ())
+    ]
+    return "  - " + "; ".join(cells)
 
 
 def _value(value: object) -> str:

@@ -12,11 +12,16 @@ Validator messages are contract, not decoration: the loader prefixes them with
 the dotted path, and the tests match on both.
 """
 
+import re
 from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-FieldType = Literal["text", "tag", "ref", "shape", "mention", "block"]
+FieldType = Literal["text", "tag", "ref", "shape", "mention", "block", "records"]
+#: The types a sub-field of a `records` field may have (R2: a record holds no records).
+RECORD_FIELD_TYPES: Final = ("text", "tag", "ref", "mention")
+#: The form of a record's key value; a dot never appears, so `<item id>.<key>` is one name.
+RECORD_KEY: Final = re.compile(r"[a-z][a-z0-9_]*")
 Part = Literal["narrative", "structured"]
 Role = Literal["context", "material", "input", "gate"]
 Holds = Literal["list", "table", "record"]
@@ -62,9 +67,16 @@ class Field(BaseModel):
     # dotted ref only: "section.field" of this type; the ids it names, and the target items
     # that refer to them, must be named (coverage relative to that field, v15)
     covers_from: str | None = None
+    # records only (R2): the sub-fields of each record, and the sub-field that names a record
+    fields: tuple["Field", ...] = ()
+    key: str | None = None
 
     @model_validator(mode="after")
     def _structural(self) -> "Field":
+        if self.type == "records":
+            self._check_records()
+        elif self.fields or self.key is not None:
+            raise ValueError("'key' and 'fields' are only for records")
         if self.type == "tag" and not self.values:
             raise ValueError("tag needs 'values'")
         if self.type != "tag" and self.values:
@@ -95,6 +107,26 @@ class Field(BaseModel):
             if self.stem:
                 raise ValueError("'stem' needs a single target")
         return self
+
+    def _check_records(self) -> None:
+        if self.key is None:
+            raise ValueError("records needs 'key'")
+        if self.many:
+            raise ValueError("records is a list already; it takes no 'many'")
+        names = [f.name for f in self.fields]
+        if len(set(names)) != len(names):
+            raise ValueError("records: a sub-field name is used once")
+        for sub in self.fields:
+            if sub.type not in RECORD_FIELD_TYPES:
+                raise ValueError("a record sub-field is text, tag, ref or mention")
+            if sub.covers or sub.stem or sub.claims or sub.covers_from or sub.values_from:
+                raise ValueError(
+                    "a record sub-field takes no 'covers', 'stem', 'claims', 'covers_from' "
+                    "or 'values_from'"
+                )
+        key = next((f for f in self.fields if f.name == self.key), None)
+        if key is None or key.type != "text" or not key.required or key.many:
+            raise ValueError("records: 'key' names a required text sub-field")
 
     @property
     def targets(self) -> tuple[str, ...]:
@@ -431,9 +463,10 @@ class Declaration(BaseModel):
                 if section.item is None:
                     continue
                 for field in section.item.fields:
-                    if field.type == "ref":
-                        self._check_ref(doc_type, types, field)
-                    elif field.type == "block" and field.to != doc_type.parent:
+                    for ref in (field, *field.fields):  # a records field's ref sub-fields too
+                        if ref.type == "ref":
+                            self._check_ref(doc_type, types, ref)
+                    if field.type == "block" and field.to != doc_type.parent:
                         raise ValueError(f"'{field.to}' is not the parent of '{doc_type.id}'")
         self._check_forced_ratings(types)
         return self

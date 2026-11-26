@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { fieldsToText, idsOf, textToFields, toggled } from "./edits";
+import {
+  addRow,
+  fieldsToText,
+  idsOf,
+  recordsToRows,
+  removeRow,
+  rowsToRecords,
+  textToFields,
+  toggled,
+} from "./edits";
 
 describe("edits", () => {
   it("fieldsToText writes a list one entry per line and keeps other values as text", () => {
@@ -70,5 +79,28 @@ describe("edits", () => {
   it("toggled keeps one id in a single field", () => {
     expect(toggled("a", "b", true, false)).toBe("b");
     expect(toggled("b", "b", false, false)).toBe("");
+  });
+  const subs = [
+    { name: "name", many: false },
+    { name: "witnesses", many: true },
+  ];
+  it("edit adds and removes a row", () => {
+    const rows = recordsToRows(
+      [{ name: "hold_bridge", witnesses: ["HERO-AB-001", "HERO-AB-002"] }],
+      subs,
+    );
+    expect(rows).toEqual([
+      { name: "hold_bridge", witnesses: "HERO-AB-001, HERO-AB-002" },
+    ]);
+    const added = addRow(rows, subs);
+    expect(added).toEqual([...rows, { name: "", witnesses: "" }]);
+    added[1] = { name: " pay_toll ", witnesses: "" };
+    expect(rowsToRecords(added, subs)).toEqual([
+      { name: "hold_bridge", witnesses: ["HERO-AB-001", "HERO-AB-002"] },
+      { name: "pay_toll", witnesses: null },
+    ]);
+    expect(rowsToRecords(removeRow(added, 0), subs)).toEqual([
+      { name: "pay_toll", witnesses: null },
+    ]);
   });
 });
