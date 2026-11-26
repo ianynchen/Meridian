@@ -896,6 +896,8 @@ export interface components {
             kind: string;
             /** Origin */
             origin: string | null;
+            /** Owner Replied */
+            owner_replied: boolean;
             /** Reason */
             reason: string | null;
             /** Reopened */

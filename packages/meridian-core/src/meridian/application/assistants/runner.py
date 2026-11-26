@@ -457,6 +457,47 @@ def _design_phase(
     return "design-1" if kept and not others_open else "rounds"
 
 
+def _unrecorded(
+    threads: Sequence[ThreadRow],
+    messages: Sequence[ThreadMessageRow],
+    structured: Mapping[str, Sequence[Mapping[str, object]]],
+) -> list[tuple[str, str]]:
+    """(ref, question text) of each question that the owner answered and accepted, and that
+    no Design Decision records. Accept closes the question at once, so the next round cannot
+    close it with a decision (owner ruling B). `ref` is the first 8 characters of the item id;
+    a Design Decision records the question when its `rationale` holds the ref. The calls list
+    is not one: its kept calls are recorded as the prompts say."""
+    decisions = " ".join(
+        str(d.get("rationale") or "") for d in structured.get("design-decisions", ())
+    )
+    found = []
+    for t in threads:
+        if t.kind != "question" or t.state != "accepted" or t.class_ == CALLS_CLASS:
+            continue
+        mine = [m for m in messages if m.thread_id == t.id]
+        if (
+            mine
+            and any(m.author.startswith("human:") for m in mine)
+            and str(t.id)[:8] not in decisions
+        ):
+            found.append((str(t.id)[:8], mine[0].body))
+    return found
+
+
+def _decision_missing(verb: str, missing: Sequence[tuple[str, str]]) -> list[DocFinding]:
+    return [
+        DocFinding(
+            code=f"{verb}-decision-missing",
+            section="design-decisions",
+            item=None,
+            field=None,
+            message=f"the owner accepted the question {ref}: write a decided Design Decision"
+            f" whose rationale starts with {ref}",
+        )
+        for ref, _ in missing
+    ]
+
+
 def _phase_asks(phase: str) -> DocFinding:
     """The finding of a design phase run that raises an item on its own document. A design
     phase asks nothing (owner ruling, 2026-11-26): the code cannot tell a question in the
@@ -1297,6 +1338,18 @@ class DraftRunner:
                     stored.structured, await self._service.threads(run.document_id)
                 )
                 prompt += "\n\nPhase: " + phase.replace("-", " ")
+            if rounds and (
+                missing := _unrecorded(
+                    await self._service.threads(run.document_id),
+                    await self._service.thread_messages(run.document_id),
+                    stored.structured,
+                )
+            ):
+                prompt += (
+                    "\n\nAccepted questions with no Design Decision (write each as a"
+                    " decided Design Decision whose rationale starts with its ref):\n"
+                    + "\n".join(f"- {ref}: {text}" for ref, text in missing)
+                )
             verb = "design" if rounds else "revise"
             return prompt, self._verb(verb, view.document.doc_type)
 
@@ -1323,6 +1376,8 @@ class DraftRunner:
                     missing := await self._check_phase(run.document_id, phase, suggestions)
                 ):
                     raise ChecksFailed(missing)
+            if rounds and phase in ("rounds", "design-1"):
+                await self._check_recorded(run, suggestions)
             if run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
             if run.verb == "options":
@@ -1405,6 +1460,24 @@ class DraftRunner:
         ]
         if outside:
             raise ChecksFailed(outside)
+
+    async def _check_recorded(
+        self,
+        run: RunRow,
+        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
+    ) -> None:
+        """Raise `ChecksFailed` (`{verb}-decision-missing`) when the output leaves an
+        owner-accepted question with no Design Decision (`_unrecorded`)."""
+        view = await self._service.document_view(run.document_id)
+        assert view.latest_revision is not None  # the run lock keeps the revision
+        stored = StoredContent.model_validate(view.latest_revision.content)
+        after = _after(stored.structured, [c for _, changes in suggestions for c in changes])
+        if missing := _unrecorded(
+            await self._service.threads(run.document_id),
+            await self._service.thread_messages(run.document_id),
+            after,
+        ):
+            raise ChecksFailed(_decision_missing(run.verb, missing))
 
     async def _check_phase(
         self,

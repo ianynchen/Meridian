@@ -906,6 +906,10 @@
             ],
             "title": "Origin"
           },
+          "owner_replied": {
+            "title": "Owner Replied",
+            "type": "boolean"
+          },
           "reason": {
             "anyOf": [
               {
@@ -972,6 +976,7 @@
           "reopened",
           "can_defer",
           "replies",
+          "owner_replied",
           "origin"
         ],
         "title": "ItemOut",

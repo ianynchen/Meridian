@@ -66,6 +66,7 @@ class ItemOut(BaseModel):
     reopened: bool
     can_defer: bool  # False for a blocking item of a low-level TDD, or a routed blocking item
     replies: list[str]
+    owner_replied: bool  # a human wrote a reply: a question can be accepted (owner ruling B)
     origin: str | None  # the title of the child that raised it here (design-evidence §2)
 
 

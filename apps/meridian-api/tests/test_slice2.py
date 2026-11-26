@@ -230,10 +230,12 @@ async def test_accept_closes_an_answered_question(
     doc_id = await ready(client, engine, deps)
     shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM]))
     (item,) = shown["items"]
+    assert item["owner_replied"] is False
     assert (await client.post(f"/items/{item['id']}/accept")).status_code == 400
     assert (
         await client.post(f"/items/{item['id']}/reply", json={"body": "Final."})
     ).status_code == 204
+    assert (await detail(client, doc_id))["items"][0]["owner_replied"] is True
     assert (await client.post(f"/items/{item['id']}/accept")).status_code == 204
     (done,) = (await detail(client, doc_id))["items"]
     assert done["state"] == "accepted"

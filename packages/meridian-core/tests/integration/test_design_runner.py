@@ -495,3 +495,33 @@ async def test_an_answer_run_writes_the_decision_and_the_area_entry_in_one_sugge
     assert (await service.get_run(run.id)).state == "succeeded"
     (row,) = await service.suggestions(tdd_id)
     assert [c["section"] for c in row.row.changes] == ["design-decisions", "cross-cutting-concerns"]
+
+
+async def test_a_design_run_must_record_an_owner_accepted_question(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Owner ruling B, review fix: an accepted question closes at once, so the code (not the
+    next round) makes the run write its decision: a Design Decision that names the question."""
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    await service.raise_items(
+        tdd_id,
+        [ReviewItem.model_validate(
+            {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Queue?"}
+        )],
+        agent(),
+    )  # fmt: skip
+    [question] = await service.threads(tdd_id)
+    await service.reply(question.id, "SQS. Final.", operator())
+    await service.accept_item(question.id, operator())
+    ref = str(question.id)[:8]
+    decision = change(
+        "design-decisions",
+        {"label": "D1", "question": "Queue?", "state": "decided", "choice": "SQS",
+         "alternatives": "None.", "rationale": f"{ref}: the owner chose SQS."},
+    )  # fmt: skip
+    fake, runs = runner(service, answer(RISK_CHANGE), answer(decision))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    assert "design-decision-missing" in fake.sessions[0][3].prompts[1]
+    assert ref in fake.sessions[0][3].prompts[0]

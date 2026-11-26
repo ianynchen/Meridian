@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave.
-version: 2
+version: 3
 updated: 2026-11-26
-hash: e5018463fcd5
+hash: f1182f770ebb
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -27,6 +27,11 @@ the section "Ask or decide" says. Do not guess a fact.
      Decision with the state `decided`. Fill `choice`. Fill `alternatives` with each
      other option, and give its cons as the reason why it was not chosen. In
      `rationale`, quote the owner's reply.
+   - When the prompt lists "Accepted questions with no Design Decision", the owner
+     accepted the answer: the question is closed. For each one, write a `decided` Design
+     Decision in this suggestion. Its `rationale` starts with the ref of the list, for
+     example "3fa9c1d2: the owner chose the queue", then quotes the owner's reply. The
+     run is refused when one is missing.
    - When the owner asked a question, or proposed a choice that needs a check, answer
      in the thread: put a reply in `replies`. When the owner proposed a new choice, give
      it in your reply as one more option, with its pros and cons. Then

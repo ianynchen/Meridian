@@ -8,6 +8,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Accept closes an answered question (owner ruling B). Before, Accept on a question gave
   HTTP 400, so an answered question stayed open and the run stayed in rounds. Accept on a
   question needs an owner reply; code reads the item state.
+  A design run (both TDD levels) must write a decided Design Decision for each accepted
+  question (its rationale starts with the item ref), or the save check refuses it. An item
+  now has `owner_replied`.
 - A design round with no suggestion, item, close or reply now fails its checks, so the
   repair loop asks again (drive 2 had one empty round). A review run whose document read
   fails is now marked failed, not left running.

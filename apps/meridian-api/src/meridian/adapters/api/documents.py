@@ -134,6 +134,7 @@ def _item_out(
     replies: list[str],
     doc_type: str,
     origin: str | None = None,
+    owner_replied: bool = False,
 ) -> ItemOut:
     return ItemOut(
         id=thread.id,
@@ -150,6 +151,7 @@ def _item_out(
             doc_type, thread.severity, routed=thread.origin_document_id is not None
         ),
         replies=replies,
+        owner_replied=owner_replied,
         origin=origin,
     )
 
@@ -422,8 +424,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
             )
 
         replies: dict[UUID, list[str]] = {}
+        by_owner: set[UUID] = set()
         for message in await service.thread_messages(document_id):
             replies.setdefault(message.thread_id, []).append(message.body)
+            if message.author.startswith("human:"):
+                by_owner.add(message.thread_id)
         gate = await service.gate(document_id)
         runs = await service.runs_for(document_id)
         rev, live = view.latest_revision, view.live_proposal
@@ -501,6 +506,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     doc.doc_type,
                     # A routed item comes from a child of this document.
                     next((c.title for c in children if c.id == t.origin_document_id), None),
+                    t.id in by_owner,
                 )
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.
@@ -848,7 +854,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
         latest = view.latest_revision
         where = {} if latest is None else _block_sections(deps.declaration, latest.content)
         return _item_out(
-            thread, where.get(thread.block_id, (0, None))[1], [body.body], view.document.doc_type
+            thread,
+            where.get(thread.block_id, (0, None))[1],
+            [body.body],
+            view.document.doc_type,
+            owner_replied=True,  # the operator wrote the comment
         )
 
     @router.post(

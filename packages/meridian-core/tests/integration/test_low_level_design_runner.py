@@ -560,6 +560,43 @@ async def test_an_accepted_question_leaves_the_rounds(
     assert await phase(service, low_id) == "Phase: design 1"
 
 
+async def test_a_design_run_must_record_an_owner_accepted_question(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Review fix: an accepted question closes at once, so the code makes the run write a
+    Design Decision that names it (its first 8 characters in the rationale)."""
+    low_id = (await designing(service, meridian_store))[1]
+    await service.raise_items(low_id, [ReviewItem.model_validate(QUESTION)], agent())
+    question = next(t for t in await service.threads(low_id) if t.state == "open")
+    await service.reply(question.id, "Yes. Final.", operator())
+    await service.accept_item(question.id, operator())
+    ref = str(question.id)[:8]
+    decision = change(
+        "design-decisions",
+        {"label": "D1", "question": "Q?", "state": "decided", "choice": "Yes.",
+         "alternatives": "No.", "rationale": f"{ref}: the owner chose yes."},
+    )  # fmt: skip
+    fake, runs = runner(service, suggest(DESIGN_1), suggest([decision, *DESIGN_1]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    assert "low-level-design-decision-missing" in fake.sessions[0][3].prompts[1]
+    assert ref in fake.sessions[0][3].prompts[0]
+
+
+async def test_accept_closes_an_answered_question_on_a_tdd(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, _ = await designing(service, meridian_store)
+    await service.raise_items(tdd_id, [ReviewItem.model_validate(QUESTION)], agent())
+    [question] = await service.threads(tdd_id)
+    with pytest.raises(ValueError, match="no owner reply"):
+        await service.accept_item(question.id, operator())
+    await service.reply(question.id, "Final.", operator())
+    await service.accept_item(question.id, operator())
+    assert (await service.thread(question.id)).state == "accepted"
+
+
 async def repair_prompt(service: AuthoringService, low_id: UUID, first: EngineTurn) -> str:
     """The repair prompt of a design-phase run whose `first` turn fails the checks; the
     complete design of the phase follows and succeeds."""
