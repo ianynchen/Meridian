@@ -1,6 +1,6 @@
 # Component: evidence, routing and the split design round (design, 2026-11-25)
 
-**Status: design, for the owner's approval.** It completes low-level TDD slice 3
+**Status: approved by the owner (2026-11-26).** It completes low-level TDD slice 3
 (`low-level-tdd.md`, "Slice 3") on the same branch, before any PR. It comes from the slice-3
 trial drive on ImportRunner (`.superpowers/sdd/2026-11-25-low-level-tdd-slice-3/progress.md`)
 and the owner's rulings of 2026-11-25 in this document.
@@ -115,8 +115,12 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
   3. Unchanged: recorded as "still current at `c3d4e5f`". Changed: the review reads the new
      text; still true is recorded as "still true at `c3d4e5f`"; no longer true is a finding,
      "the evidence changed since the cite", with both cites.
-  4. The results go in a **verification record** per cite, stored beside the document, not in
-     its text: the cite, the commit checked, the date, the result. The page shows a summary
+  4. The results go in a **verification record** per cite, not in the document text: the
+     cite, the commit checked, the date, the result. It is stored in the review run's own row,
+     `agent_run.usage["evidence"]`, beside `usage["prompts"]` (no new table; each review checks
+     every cite, so the latest review run of a document holds the current picture, and older
+     runs keep the history). The name is **evidence**, never "cites" (DEC-0022's cites are the
+     refs into the parent). The page shows a summary
      per document, for example "Evidence checked at c3d4e5f on 2026-11-25: 14 current, 2
      changed and still true, 1 finding". The cite text is never rewritten by the agent or the
      code (DEC-0020: agent text goes through a suggestion the owner accepts).
@@ -231,8 +235,9 @@ for each phase.
 - v15 is not merged yet, so this slice changes `v15.yaml` itself (the freeze rule is for
   merged files): the criterion `verified` for `tdd` and `low-level-tdd`; the review-item
   field `parent_item`; the two ratings (§2a).
-- Migration: `thread.origin_document_id` (nullable, a document id); `major` threads to
-  `blocking`, and `major` dropped from the allowed severities.
+- Migration (yoyo, the `meridian` set, `0014-…`, with rollback steps; DEC-0004 rule 5):
+  `thread.origin_document_id` (nullable, a document id); `major` threads to `blocking`, and
+  `major` dropped from the allowed severities.
 - Config: `[[sources]] ref` (optional, default `main`).
 
 ## 6. Evals (by hand, not CI; cap 10 model runs)
