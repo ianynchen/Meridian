@@ -543,6 +543,14 @@ type _Submit = Callable[
 ]
 
 
+def _log_failed_turn(run: RunRow, attempt: int, kind: str, detail: str) -> None:
+    """One WARNING per failed turn (design-evidence §4): `kind` is `no-output`,
+    `checks-failed` (detail: the finding codes) or `time-cap`."""
+    logger.warning(
+        "%s run %s turn failed: attempt=%d kind=%s: %s", run.verb, run.id, attempt, kind, detail
+    )
+
+
 class DraftRunner:
     """Runs the PRD draft, revise, review, extract, detail, describe and options verbs through an
     `AgentEngine`; `sources` are the configured source repositories a describe run reads.
@@ -1686,6 +1694,7 @@ class DraftRunner:
         reason = ""
         try:
             prompt, verb = await first_prompt()
+            first = prompt
             record.update(verb.prompts)
             session = await self._engine.open_session(
                 session_id=str(run.id),
@@ -1705,7 +1714,9 @@ class DraftRunner:
                             usage["web_calls"] = await session.web_calls()
                         if not turn.ok or turn.structured_output is None:
                             reason = turn.reason or "no structured output"
-                            prompt = verb.retry(reason)
+                            _log_failed_turn(run, attempt, "no-output", reason)
+                            # The model may have lost its task: send the whole input again.
+                            prompt = verb.retry(reason) + "\n\n" + first
                             continue
                         try:
                             await submit(turn.structured_output, attempt, usage, session)
@@ -1714,6 +1725,9 @@ class DraftRunner:
                             reason = (
                                 f"The {run.verb} failed after {MAX_ATTEMPTS} attempts. Last problem: "
                                 + ("; ".join(f.message for f in findings[:3]))
+                            )
+                            _log_failed_turn(
+                                run, attempt, "checks-failed", ", ".join(f.code for f in findings)
                             )
                             prompt = verb.repair(findings)
                             continue
@@ -1724,6 +1738,7 @@ class DraftRunner:
                 if not cap.expired():
                     raise
                 reason = f"The {run.verb} stopped at its time cap of {time_cap:g} seconds"
+                _log_failed_turn(run, attempt, "time-cap", reason)
                 if web is not None:  # the calls of the turn that the cap stopped
                     usage["web_calls"] = await session.web_calls()
             finally:

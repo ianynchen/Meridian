@@ -392,3 +392,47 @@ async def test_a_failed_run_records_each_prompt_file_it_used(service: AuthoringS
     assert await prompts_used(service, run.id) == {
         "ste.md", "prd-draft-system.md", "prd-draft.md", "retry.md"
     }  # fmt: skip
+
+
+async def test_a_retry_after_a_lost_turn_resends_the_first_prompt(service: AuthoringService):
+    doc_id = await new_prd(service)
+    engine = FakeEngine([nothing(), good()])
+    run = await service.start_run(doc_id, "draft", None)
+
+    await runner(service, engine).run_prd_draft(run)
+
+    ((_, _, _, session),) = engine.sessions
+    first, second = session.prompts
+    assert second.startswith("Your last turn produced no usable document")
+    assert second.endswith("\n\n" + first)
+
+
+async def test_a_repair_turn_does_not_resend_the_first_prompt(service: AuthoringService):
+    doc_id = await new_prd(service)
+    engine = FakeEngine([bad(), good()])
+    run = await service.start_run(doc_id, "draft", None)
+
+    await runner(service, engine).run_prd_draft(run)
+
+    ((_, _, _, session),) = engine.sessions
+    first, second = session.prompts
+    assert first not in second
+
+
+async def test_each_failed_turn_is_logged_with_run_attempt_kind_and_reason(
+    service: AuthoringService, caplog: pytest.LogCaptureFixture
+):
+    doc_id = await new_prd(service)
+    run = await service.start_run(doc_id, "draft", None)
+
+    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.runner"):
+        await runner(
+            service, FakeEngine([nothing("cut at max_tokens"), bad(), good()])
+        ).run_prd_draft(run)
+
+    lost, checks = [r.getMessage() for r in caplog.records if "turn failed" in r.getMessage()]
+    assert str(run.id) in lost
+    assert "attempt=1 kind=no-output" in lost
+    assert "cut at max_tokens" in lost
+    assert "attempt=2 kind=checks-failed" in checks
+    assert "id-duplicate" in checks

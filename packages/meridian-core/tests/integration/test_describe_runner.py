@@ -3,6 +3,7 @@ fake engine (TDD slice 1, Task 5): the read tools, the note, the evidence check 
 repair loop, the tool-limit finding and the time cap."""
 
 import asyncio
+import logging
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -241,18 +242,24 @@ async def test_the_time_cap_fails_the_run(
     meridian_store: MeridianStore,
     sources: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ):
     monkeypatch.setattr(runner_module, "DESCRIBE_TIME_CAP", 0.05)
     doc_id = await tdd(service, meridian_store)
     fake = FakeEngine([answer()], gate=asyncio.Event())  # the turn never ends
     describes = runner(service, fake, sources)
 
-    run = await describes.start_describe(doc_id, ["app"])
-    await describes.wait_idle()
+    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.runner"):
+        run = await describes.start_describe(doc_id, ["app"])
+        await describes.wait_idle()
 
     done = await service.get_run(run.id)
     assert done.state == "failed"
     assert done.reason == "The describe stopped at its time cap of 0.05 seconds"
+    assert any(
+        "turn failed" in m and str(run.id) in m and "kind=time-cap" in m
+        for m in (r.getMessage() for r in caplog.records)
+    )
     ((_, _, _, session),) = fake.sessions
     assert session.closed
 

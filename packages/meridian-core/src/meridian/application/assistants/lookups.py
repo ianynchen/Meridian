@@ -146,7 +146,7 @@ def lookup_prompt(fact: str, reason: str, scope: str) -> str:
 def lookup_retry_prompt(reason: str) -> str:
     return (
         f"Your last turn produced no usable output: {reason}\n\n"
-        "Give the verdict, at most 3 sources with a short quote each, and a short note."
+        "Give the verdict, at most 3 sources with a short quote each, and a short note. Here is the full input again."
     )
 
 
