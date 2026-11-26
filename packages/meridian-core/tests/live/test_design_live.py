@@ -16,7 +16,7 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.domain.authoring import StoredContent
 
-DESIGN_TIME_CAP_SECONDS = 900  # the run's own cap is 600 s
+DESIGN_TIME_CAP_SECONDS = 2100  # the run's own cap is 1800 s
 REQS = ["REQ-ACME-001", "REQ-ACME-002"]  # the two requirements of `ratified_frd`
 OPTION = {"summary": "One small service.", "components": "An API.", "decisions": "None yet.",
           "nfr_fit": "No NFR.", "risks": "None.", "current_cost": "None."}  # fmt: skip

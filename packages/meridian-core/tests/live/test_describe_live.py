@@ -23,7 +23,7 @@ from meridian.application.identity import agent, operator
 from meridian.application.identity import engine as engine_actor
 from meridian.domain.authoring import StoredContent
 
-DESCRIBE_TIME_CAP_SECONDS = 900  # the run's own cap is 600 s
+DESCRIBE_TIME_CAP_SECONDS = 2100  # the run's own cap is 1800 s
 
 APP = '''"""A small HTTP service: GET /orders lists orders from the database module."""
 from http.server import BaseHTTPRequestHandler, HTTPServer

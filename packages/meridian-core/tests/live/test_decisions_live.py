@@ -22,7 +22,7 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.sweep import BLOCK_KIND, DOCUMENT_KIND, RUN_KIND, DecisionSweep
 
-DECISIONS_TIME_CAP_SECONDS = 900
+DECISIONS_TIME_CAP_SECONDS = 2100  # the run cap is 1800 s
 
 
 class FakeEmbedder:

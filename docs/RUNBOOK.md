@@ -807,8 +807,8 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   the existing items and changes them. It does not add a second item for the same thing.
 - **The run reads the sources.** Every run on a TDD or a low-level TDD gets the
   configured sources. When a source has a commit, the run reads it with the three read
-  tools and has a time cap of 600 seconds. This includes the low-level review and decisions
-  runs. A low-level design run, a TDD design run and a TDD details run have a time cap of 1800 seconds. Example: a component with
+  tools and has a time cap of 1800 seconds. This includes every verb: describe, review, decisions,
+  design and details runs. Example: a component with
   `op: change` is read in the code before the agent designs it. Without a source, the prompt
   says the code cannot be read.
 - **The tool limit.** When the agent reaches the tool limit, the run still succeeds. The
@@ -963,12 +963,12 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 - `test_describe_live.py` proves a real describe run on a fixture repository suggests
   Current Architecture entries with checked evidence. It also proves that the three tools
   cannot read an untracked `.env` or a file outside the repository: the agent tries, and
-  the tool refuses. The describe run has a time cap of 600 seconds, so the describe test
-  stops after 900 seconds.
+  the tool refuses. The describe run has a time cap of 1800 seconds, so the describe test
+  stops after 2100 seconds.
 - `test_options_live.py` proves a real options run on a TDD with no sources suggests 3 to
   5 options with the state `candidate` and every required field filled, and changes
   nothing outside Solution Options and Open Questions. The run has no sources, so it has
-  no tools and no 600 second cap; the test stops after 900 seconds.
+  no tools and no time cap; the test stops after 900 seconds.
 - `test_design_live.py` has two tests. The design run suggests a Design Summary that
   realizes every REQ, and at least one component. The details run suggests delta entries
   with `driven_by` and `review-only`, and the advisory finding about Sextant. Each test

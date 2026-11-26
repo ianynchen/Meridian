@@ -498,7 +498,7 @@ async def test_a_failed_design_run_records_its_web_calls(
 async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
     service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setitem(runner_module._TIME_CAPS, "design", 0.05)
+    monkeypatch.setattr(runner_module, "DESCRIBE_TIME_CAP", 0.05)
     tdd_id = await tdd_with_choice(service, meridian_store)
     gate = asyncio.Event()  # the turn never ends
     fake = FakeEngine([answer(DECISION_CHANGE)], gate=gate, caps=GATED, web_calls=["q"])

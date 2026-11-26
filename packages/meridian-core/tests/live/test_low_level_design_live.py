@@ -19,7 +19,7 @@ from meridian.application.identity import operator
 from meridian.domain.authoring import StoredContent
 
 ROUNDS = 4  # the most rounds the test runs before it stops
-LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 900 * ROUNDS  # each run's own cap is 600 s
+LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 2100 * ROUNDS  # each run's own cap is 1800 s
 
 
 async def answer_as_the_owner(service: AuthoringService, doc_id: UUID) -> None:
