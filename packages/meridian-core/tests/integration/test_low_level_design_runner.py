@@ -73,7 +73,7 @@ async def low_level(service: AuthoringService, store: MeridianStore) -> tuple[UU
 def test_the_note_is_fixed_text():
     note = low_level_design_note()
     assert "$" not in note
-    for word in ("Parent TDD link", "follows", "parent_entry", "`pending`"):
+    for word in ("Parent TDD link", "follows", "parent_entry", "The agent's calls"):
         assert word in note
 
 

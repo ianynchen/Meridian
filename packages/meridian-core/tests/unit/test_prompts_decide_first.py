@@ -1,4 +1,9 @@
-from meridian.application.assistants.prompts import design_note, options_note, review_system
+from meridian.application.assistants.prompts import (
+    design_note,
+    low_level_design_note,
+    options_note,
+    review_system,
+)
 
 
 def test_options_asks_two_or_three():
@@ -79,3 +84,22 @@ def test_design_details_prompt_writes_the_area_entries():
         " starts an answer run, which writes the Design Decision and the area's entry."
     ) in t
     assert "An area entry does not repeat an NFR Conformance 'how'." in t
+
+
+def test_low_level_design_prompt_is_a_round_that_writes_no_pending_decision():
+    t = " ".join(low_level_design_note().split())
+    for words in (
+        "one round",
+        "The agent's calls",
+        "Integration Scenarios",
+        "`verification`",
+        "Design Decisions and Open Questions",
+        "`parent_entry`",
+        "`extensibility`",
+        "`components`",
+    ):
+        assert words in t, words
+    # `pending` appears only in the rule that forbids it.
+    assert t.count("`pending`") == t.count(
+        "Do not write a Design Decision with the state `pending`."
+    )

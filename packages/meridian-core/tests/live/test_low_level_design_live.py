@@ -1,9 +1,11 @@
-"""A real low-level design run designs one component of a ratified TDD: a Design Summary,
-the internal structure, and the cites of the contract and the delta entry of the TDD
-(low-level TDD slice 2). It reads a fixture repository through Git."""
+"""Real low-level design rounds design one component of a ratified TDD: the rounds ask, the
+test answers as the owner, and the last round writes a Design Summary, the internal
+structure, Integration Scenarios, and the cites of the contract and the delta entry of the
+TDD (low-level TDD slices 2 and 3). It reads a fixture repository through Git."""
 
 import asyncio
 from pathlib import Path
+from uuid import UUID
 
 from test_describe_live import accept_all, make_repo, ratified_frd, reviewed
 from test_design_live import OPTION, REQS, add
@@ -16,10 +18,24 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.domain.authoring import StoredContent
 
-LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 900  # the run's own cap is 600 s
+ROUNDS = 4  # the most rounds the test runs before it stops
+LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 900 * ROUNDS  # each run's own cap is 600 s
 
 
-async def test_a_low_level_design_run_designs_its_component(
+async def answer_as_the_owner(service: AuthoringService, doc_id: UUID, replied: set[UUID]) -> None:
+    """Reply once to each open question: keep the list of the agent's calls, else take the
+    recommended option."""
+    messages = await service.thread_messages(doc_id)
+    for thread in await service.threads(doc_id):
+        if thread.kind != "question" or thread.state != "open" or thread.id in replied:
+            continue
+        calls = any(m.thread_id == thread.id and "The agent's calls" in m.body for m in messages)
+        body = "I keep the list." if calls else "I pick your recommended option."
+        await service.reply(thread.id, body, operator())
+        replied.add(thread.id)
+
+
+async def test_low_level_design_rounds_design_their_component(
     live_store: MeridianStore, engine: TradewindEngine, tmp_path: Path
 ) -> None:
     async with asyncio.timeout(LOW_LEVEL_DESIGN_TIME_CAP_SECONDS):
@@ -55,17 +71,24 @@ async def test_a_low_level_design_run_designs_its_component(
         await service.ratify(tdd.id, revision_seq=latest.seq, actor=operator())
         low = await service.start_child(tdd.id, operator(), "COMP-ACME-01")
 
-        run = await runner.start_low_level_design(low.id)
-        await runner.wait_idle()
+        replied: set[UUID] = set()
+        for _ in range(ROUNDS):
+            run = await runner.start_low_level_design(low.id)
+            await runner.wait_idle()
+            done = await service.get_run(run.id)
+            assert done.state == "succeeded", done.reason
+            await accept_all(service, low.id)
+            final = await live_store.latest_revision(low.id)
+            assert final is not None
+            structured = StoredContent.model_validate(final.content).structured
+            if structured.get("design-summary"):
+                break
+            await answer_as_the_owner(service, low.id, replied)
 
-        done = await service.get_run(run.id)
-        assert done.state == "succeeded", done.reason
-        await accept_all(service, low.id)
-        final = await live_store.latest_revision(low.id)
-        assert final is not None
-        structured = StoredContent.model_validate(final.content).structured
         assert structured["design-summary"]
         assert structured["internal-structure"]
+        assert structured["integration-scenarios"]
+        assert not [d for d in structured.get("design-decisions", []) if d["state"] == "pending"]
         assert any(c["contract"] == "CON-ACME-01" for c in structured["contract-details"])
         assert any(
             e.get("parent_entry") == "DELTA-ACME-001" for e in structured["architecture-delta"]
