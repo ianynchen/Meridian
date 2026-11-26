@@ -163,6 +163,7 @@ _VERB_SECTIONS = {
         "risks",
         "architecture-delta",
     ),
+    "low-level-round": ("design-decisions",),  # a low-level round that asks
 }
 #: The check of a design round: it holds a suggestion, an item, a close or a reply.
 _EMPTY_ROUND = DocFinding(
@@ -172,13 +173,13 @@ _EMPTY_ROUND = DocFinding(
     field=None,
     message="A design round has no suggestion, item, close or reply",
 )
-#: The check of a low-level-design run: its output holds exactly one suggestion.
+#: The check of a low-level-design round: its output holds at most one suggestion.
 _ONE_SUGGESTION = DocFinding(
     code="low-level-design-one",
     section=None,
     item=None,
     field=None,
-    message="A low-level-design run makes exactly one suggestion",
+    message="A low-level-design round makes at most one suggestion",
 )
 #: The section a design-details run's finding is on.
 _DELTA_SECTION = "architecture-delta"
@@ -599,15 +600,21 @@ class DraftRunner:
         )
 
     async def start_low_level_design(self, document_id: UUID) -> RunRow:
-        """Start a revise run of verb `low-level-design` (low-level TDD §3). Raises
-        `ValueError` when the document's type does not design one item of its parent, else
-        as `start_revise`."""
+        """Start a revise run of verb `low-level-design`, a decide-first round (low-level
+        TDD §3, slice 3 §1). Raises `ValueError` when the document's type does not design one
+        item of its parent or its Design Summary has an item, else as `start_revise`."""
         open_prompt_record()
 
-        def refusal(doc_type: DocumentType, _: object) -> str | None:
-            if can_low_level_design(self._service, doc_type):
-                return None
-            return "Only a document that designs one item of its parent can draft this design"
+        def refusal(
+            doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
+        ) -> str | None:
+            if not can_low_level_design(self._service, doc_type):
+                return "Only a document that designs one item of its parent can draft this design"
+            if structured.get(_SUMMARY_SECTION):
+                return (
+                    f"{doc_type.section(_SUMMARY_SECTION).title} has an item; the design is drafted"
+                )
+            return None
 
         return await self._start_verb(
             document_id, refusal, low_level_design_note(), "low-level-design"
@@ -938,9 +945,11 @@ class DraftRunner:
         runner adds its finding to the review items. An options, design or design-details run may
         change only the sections of its verb and the gate sections; the runner adds its
         finding to an options run without Current Architecture entries and to every
-        design-details run. A low-level-design run's output holds exactly one suggestion. A
-        design run gets the web search of `_open_web` and records its calls."""
-        web = self._open_web("design") if run.verb == "design" else None
+        design-details run. A low-level-design round makes at most one suggestion, and one that
+        asks changes only Design Decisions. A design or low-level-design round gets the web
+        search of `_open_web` and records its calls."""
+        rounds = run.verb in ("design", "low-level-design")
+        web = self._open_web(run.verb) if rounds else None
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -967,7 +976,7 @@ class DraftRunner:
             )
             if sources is not None and run.verb != "describe":  # the describe note says it
                 prompt += "\n\n" + sources.part(review=False)
-            verb = "design" if run.verb == "design" else "revise"
+            verb = "design" if rounds else "revise"
             return prompt, self._verb(verb, view.document.doc_type)
 
         async def submit(
@@ -977,8 +986,11 @@ class DraftRunner:
             session: AgentSession,
         ) -> object:
             suggestions, items = _suggestions(output)
-            if run.verb == "low-level-design" and len(suggestions) != 1:
-                raise ChecksFailed([_ONE_SUGGESTION])
+            if run.verb == "low-level-design":
+                if len(suggestions) > 1:
+                    raise ChecksFailed([_ONE_SUGGESTION])
+                if any(item.kind == "question" for item in items):
+                    await self._check_scope(run.document_id, "low-level-round", suggestions)
             if run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
             if run.verb == "options":
@@ -995,7 +1007,7 @@ class DraftRunner:
                     doc = (await self._service.document_view(run.document_id)).document
                     doc_type = self._declaration.document_type(doc.doc_type)
                     items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
-            if run.verb == "design":
+            if rounds:
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
                 if not (suggestions or items or answered or replies):
@@ -1086,13 +1098,13 @@ class DraftRunner:
         parent's, every item with its state, reason, replies and reopen, and the open
         review requests (journey §3, full context); an illegal target or a quote not in
         the text goes back as a finding, as failed checks do. With `sources`, as
-        `run_revise`: the read tools, the time cap and the tool-limit finding. A TDD review
-        gets the web search of `_open_web`."""
+        `run_revise`: the read tools, the time cap and the tool-limit finding. A TDD or low-level TDD
+        review gets the web search of `_open_web`."""
         try:  # outside `_attempts`, so a failed read must fail the run here
             doc = (await self._service.document_view(run.document_id)).document
         except Exception as exc:  # noqa: BLE001 - as in `_attempts`
             return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        web = self._open_web("review") if doc.doc_type == "tdd" else None
+        web = self._open_web("review") if doc.doc_type in ("tdd", "low-level-tdd") else None
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)

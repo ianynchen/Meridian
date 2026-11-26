@@ -9,17 +9,19 @@ import pytest
 from test_draft_runner import FakeEngine, prompts_used
 from test_frd import change
 from test_low_level_start import C1, ratified_tdd
+from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import low_level_design_note
 from meridian.application.assistants.runner import DraftRunner, can_low_level_design
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
-ONE = "A low-level-design run makes exactly one suggestion"
+GATED = EngineCapabilities(web_search="gated", fetch_url="gated")
+ONE = "A low-level-design round makes at most one suggestion"
 SUMMARY = change(
     "design-summary",
     {"summary": "Serves orders.", "realizes": ["REQ-ACME-001"], "follows": ["DD-ACME-01"]},
@@ -31,6 +33,12 @@ DELTA = change(
      "subject": "Api", "driven_by": ["REQ-ACME-001"], "verification": "review-only"},
 )  # fmt: skip
 RISK = change("risks", {"risk": "Slow reads.", "mitigation": "A cache."})
+STRUCTURE = change("internal-structure", {"module": "Reader", "responsibility": "Reads."})
+SCENARIO = change(
+    "integration-scenarios",
+    {"name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E."},
+)
+QUESTION = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}
 
 
 @pytest.fixture
@@ -38,11 +46,15 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
     return AuthoringService(meridian_store, load_declaration())
 
 
-def suggest(*suggestions: list[dict[str, Any]]) -> EngineTurn:
+def suggest(
+    *suggestions: list[dict[str, Any]], items: list[dict[str, Any]] | None = None
+) -> EngineTurn:
     return turn(
         {
             "suggestions": [{"reason": "The design.", "changes": s} for s in suggestions],
-            "review_items": [],
+            "review_items": items or [],
+            "answered": [],
+            "replies": [],
         }
     )
 
@@ -118,10 +130,65 @@ async def test_two_suggestions_get_a_repair_turn(
     await repaired(service, meridian_store, suggest([SUMMARY], [RISK]))
 
 
-async def test_zero_suggestions_get_a_repair_turn(
+async def test_a_round_with_only_questions_is_valid(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    await repaired(service, meridian_store, suggest())
+    _, low_id = await low_level(service, meridian_store)
+    _, runs = runner(service, suggest(items=[QUESTION, QUESTION]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+    assert len(await service.suggestions(low_id)) == 0
+    assert len([i for i in await service.threads(low_id) if i.kind == "question"]) == 2
+
+
+async def test_an_asking_round_that_writes_the_design_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    fake, runs = runner(service, suggest([STRUCTURE], items=[QUESTION]), suggest(items=[QUESTION]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    ((_, _, _, session),) = fake.sessions
+    assert "low-level-round-scope" in session.prompts[1]
+
+
+async def test_an_empty_low_level_round_is_repaired(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    fake, runs = runner(service, suggest(), suggest(items=[QUESTION]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    ((_, _, _, session),) = fake.sessions
+    assert "empty-round" in session.prompts[1]
+
+
+async def test_a_round_that_asks_nothing_writes_every_section(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    _, runs = runner(service, suggest([SUMMARY, STRUCTURE, SCENARIO]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+    assert len(await service.suggestions(low_id)) == 1
+
+
+async def test_low_level_rounds_and_review_get_open_web(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    fake = FakeEngine([suggest([SUMMARY]), turn(review())], caps=GATED)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    await service.request_review(low_id, operator())
+    await runs.start_review(low_id)
+    await runs.wait_idle()
+    assert fake.webs == [WebScope("open", ""), WebScope("open", "")]
 
 
 async def test_a_change_to_the_parent_tdd_link_is_refused(
@@ -137,18 +204,17 @@ async def test_a_change_to_the_parent_tdd_link_is_refused(
     assert "parent-tdd-link" in session.prompts[1]
 
 
-async def test_it_runs_again_on_a_designed_document(
+async def test_start_refuses_a_designed_document(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, low_id = await low_level(service, meridian_store)
-    _, runs = runner(service, suggest([SUMMARY]), suggest([RISK]))
+    _, runs = runner(service, suggest([SUMMARY]))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     [waiting] = await service.suggestions(low_id)
     await service.accept_suggestion(waiting.row.id, operator())
-    again = await runs.start_low_level_design(low_id)
-    await runs.wait_idle()
-    assert (await service.get_run(again.id)).state == "succeeded"
+    with pytest.raises(ValueError, match="has an item; the design is drafted"):
+        await runs.start_low_level_design(low_id)
 
 
 async def test_the_migration_accepts_the_verb(
