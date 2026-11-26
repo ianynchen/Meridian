@@ -25,9 +25,9 @@ class ItemReads:
         title: str,
         stored: StoredContent,
         ancestors: Mapping[str, StoredContent],
-        budget: ReadBudget | None = None,
+        budget: ReadBudget,
     ) -> None:
-        self._budget = budget or ReadBudget()
+        self.budget = budget  # the run's one count, shared with the source reads
         self._declaration = declaration
         self._title = title
         self._docs = (*ancestors.values(), stored)
@@ -55,7 +55,7 @@ class ItemReads:
                 "Unknown ids (not an item or a block of this document): " + ", ".join(unknown)
             )
         text = "\n\n".join(out)
-        if not self._budget.charge(text):
+        if not self.budget.charge(text):
             return BUDGET_USED
         self.seen |= texts.keys()
         return text

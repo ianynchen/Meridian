@@ -15,7 +15,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -25,13 +25,19 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Actor, Decision
 
-from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, DEFAULT_READ_CHARS
+from meridian.application.assistants.budget import (
+    DEFAULT_PROMPT_CHARS,
+    DEFAULT_READ_CHARS,
+    ReadBudget,
+    fit,
+)
 from meridian.application.assistants.engine import (
     AgentEngine,
     AgentSession,
     EngineTool,
     WebScope,
 )
+from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.lookups import (
     LOOKUP_SCHEMA,
     check_lookup,
@@ -99,8 +105,10 @@ from meridian.application.authoring import (
 )
 from meridian.application.authoring.service import NOT_CHECKED
 from meridian.application.docmodel import (
+    ItemGraph,
     choice_section,
     format_instructions,
+    item_graph,
     output_schema,
     review_criteria_part,
     review_schema,
@@ -195,6 +203,8 @@ _VERB_SECTIONS = {
 }
 #: The section whose item ends the design rounds: the design is drafted.
 _SCENARIOS_SECTION = "integration-scenarios"
+#: The ancestor sections an answer run sees in full: every answer checks them (spec §1 rule 4).
+_ALWAYS_FULL = ("non-goals", "constraints-assumptions", "nfrs", "feature-nfrs")
 #: The check of a design round: it holds a suggestion, an item, a close or a reply.
 _EMPTY_ROUND = DocFinding(
     code="empty-round",
@@ -240,6 +250,50 @@ def _has_describe_section(doc_type: DocumentType) -> bool:
     return any(section.id == DESCRIBE_SECTION for section in doc_type.sections)
 
 
+def _section_blocks(stored: StoredContent, sections: Collection[str]) -> set[str]:
+    """Every block of `sections` in `stored`: the header, the narrative blocks, the items."""
+    blocks = {stored.section_headers[s] for s in sections if s in stored.section_headers}
+    for section in sections:
+        blocks |= {str(b.block_id) for b in stored.narrative.get(section, ())}
+        blocks |= {str(i["block_id"]) for i in stored.structured.get(section, ())}
+    return blocks
+
+
+def _answer_full_set(
+    graph: ItemGraph,
+    stored: StoredContent,
+    thread: ThreadRow,
+    messages: Sequence[ThreadMessageRow],
+) -> frozenset[str]:
+    """The blocks an answer run on `thread` sees in full (spec §1 rules 1-3): the item's
+    block (for an item on a section header, every block of that section), each block whose
+    item id or block id its messages name, and one hop in `graph` from those."""
+    headers = {block: section for section, block in stored.section_headers.items()}
+    start = (
+        _section_blocks(stored, [headers[thread.block_id]])
+        if thread.block_id in headers
+        else {thread.block_id}
+    )
+    text = "\n".join(m.body for m in messages if m.thread_id == thread.id)
+    return graph.hop(start | graph.named_in(text))
+
+
+def _unseen(changes: Sequence[Mapping[str, object]], allowed: Collection[str]) -> list[DocFinding]:
+    """An `answer-unseen` finding for each replace or delete of a block outside `allowed`
+    (the full set and the blocks `read_items` returned); an insert may go after any block."""
+    return [
+        DocFinding(
+            code="answer-unseen",
+            section=str(change.get("section")),
+            item=None,
+            field=None,
+            message=f"read {change.get('block_id')} with read_items before you change it",
+        )
+        for change in changes
+        if change.get("action") in ("replace", "delete") and change.get("block_id") not in allowed
+    ]
+
+
 def _tool_limit_item(doc_type: DocumentType) -> dict[str, object]:
     """The finding at the tool cap: `_TOOL_LIMIT_ITEM` for a type with `DESCRIBE_SECTION`;
     for any other type the same item on the type's first `role: gate` section."""
@@ -253,16 +307,18 @@ def _tool_limit_item(doc_type: DocumentType) -> dict[str, object]:
 class _Sources:
     """What a run on a document of the `design` stream reads: `reads`, each source at its
     recorded commit (None: the run has no read tools), the configured sources skipped
-    because they have no origin commit and whether the type has `DESCRIBE_SECTION` (the prompt
-    says so only then)."""
+    because they have no origin commit, whether the type has `DESCRIBE_SECTION` (the prompt
+    says so only then) and `items`, the `read_items` tool over the document and its ancestors
+    (it shares the read budget of `reads`)."""
 
     reads: SourceReads | None
     skipped: tuple[str, ...] = ()
     current_architecture: bool = True
+    items: ItemReads | None = None
 
     @property
     def budget_reached(self) -> bool:
-        return self.reads is not None and self.reads.budget_reached
+        return any(r.budget.reached for r in (self.reads, self.items) if r is not None)
 
     def tools(self) -> tuple[EngineTool, ...]:
         """The three read tools over `reads` (none without `reads`)."""
@@ -969,7 +1025,7 @@ class DraftRunner:
             raise ValueError(  # no path out
                 f"source {missing!r} has no origin remote or no origin/{ref}"
             )
-        chosen = _Sources(reads)
+        chosen = _Sources(reads, items=await self._item_reads(document_id, reads.budget))
         # The PRD is the parent's parent: what the parent reads of its own parent.
         prd = None if doc.parent_id is None else await self._service.parent_content(doc.parent_id)
         current = "\n\n".join(
@@ -1058,10 +1114,16 @@ class DraftRunner:
         return await self._start_revise(document_id, note, verb)
 
     async def _start_revise(
-        self, document_id: UUID, note: str, verb: str, sources: _Sources | None = None
+        self,
+        document_id: UUID,
+        note: str,
+        verb: str,
+        sources: _Sources | None = None,
+        item_id: UUID | None = None,
     ) -> RunRow:
         """`start_revise`, recording the run with `verb`; a describe run gives its `sources`,
-        any other run reads `_sources_for` the document."""
+        any other run reads `_sources_for` the document. An answer run names its item
+        `item_id`; on a document outside the `design` stream it gets its own `read_items`."""
         if not note.strip():
             raise ValueError("a revise needs a note")
         latest = (await self._service.document_view(document_id)).latest_revision
@@ -1069,8 +1131,11 @@ class DraftRunner:
             raise ValueError("the document has no revision; draft it first")
         if sources is None:
             sources = await self._sources_for(document_id)
-        run = await self._service.start_run(document_id, verb, latest.id)
-        self._schedule(self.run_revise(run, note, sources))
+        items = None
+        if item_id is not None and sources is None:
+            items = await self._item_reads(document_id, ReadBudget(self._read_chars))
+        run = await self._service.start_run(document_id, verb, latest.id, item_id)
+        self._schedule(self.run_revise(run, note, sources, items))
         return run
 
     async def _to_record(self, document_id: UUID) -> tuple[RatificationRow, list[SweepItem]] | None:
@@ -1146,6 +1211,20 @@ class DraftRunner:
             reads if reads.sources else None,
             tuple(name for name in sorted(self._sources) if name not in reads.sources),
             _has_describe_section(self._declaration.document_type(doc.doc_type)),
+            await self._item_reads(document_id, reads.budget),
+        )
+
+    async def _item_reads(self, document_id: UUID, budget: ReadBudget) -> ItemReads | None:
+        """`read_items` over the latest revision and the ancestors; None before a revision."""
+        view = await self._service.document_view(document_id)
+        if view.latest_revision is None:
+            return None
+        return ItemReads(
+            self._declaration,
+            view.document.title,
+            StoredContent.model_validate(view.latest_revision.content),
+            await self._service.ancestors(document_id),
+            budget,
         )
 
     async def start_extract(self, prd_id: UUID, operator: Actor) -> RunRow:
@@ -1168,7 +1247,9 @@ class DraftRunner:
         `ThreadNotFound`."""
         open_prompt_record()
         thread = await self._service.thread(item_id)
-        return await self._start_revise(thread.document_id, answer_note(str(item_id)), "revise")
+        return await self._start_revise(
+            thread.document_id, answer_note(str(item_id)), "revise", item_id=thread.id
+        )
 
     async def start_review(self, document_id: UUID) -> RunRow:
         """Start a review run of the latest revision in the background and return its
@@ -1360,7 +1441,13 @@ class DraftRunner:
 
         return await self._attempts(run, first_prompt, submit)
 
-    async def run_revise(self, run: RunRow, note: str, sources: _Sources | None = None) -> RunRow:
+    async def run_revise(
+        self,
+        run: RunRow,
+        note: str,
+        sources: _Sources | None = None,
+        items: ItemReads | None = None,
+    ) -> RunRow:
         """Do the work of revise (or detail) run `run` with the owner's `note`, as
         `run_prd_draft` does, with the verb of the document's type. Attempt 1 sends the
         full saved document with its block markers, its parent's, every item with its
@@ -1385,13 +1472,19 @@ class DraftRunner:
         round makes at most one suggestion, and its questions stay in the component's lane
         (`_off_lane`); a design phase of a TDD makes one suggestion. A design or
         low-level-design round gets the web
-        search of `_open_web` and records its calls."""
+        search of `_open_web` and records its calls.
+
+        An answer run (`run.item_id`) sees a slice (`_answer_prompt`) and has `read_items`
+        (`items`, or the one in `sources`); a replace or delete of a block it has not seen in
+        full goes back as `answer-unseen`."""
         rounds = run.verb in ("design", "low-level-design")
         web = self._open_web(run.verb) if rounds else None
         phase = "rounds"  # of a design round: `first_prompt` sets it, `submit` reads it
+        full: frozenset[str] = frozenset()  # of an answer run: `first_prompt` sets it
+        reads = items if items is not None else None if sources is None else sources.items
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal phase
+            nonlocal phase, full
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
@@ -1401,19 +1494,24 @@ class DraftRunner:
                 for s in await self._service.suggestions(run.document_id)
                 if s.row.state == "waiting"
             ]
-            prompt = revise_prompt(
-                render_markdown(self._declaration, view.document.title, stored),
-                _json(
-                    _items(
-                        await self._service.threads(run.document_id),
-                        await self._service.thread_messages(run.document_id),
-                        await self._service.changed_blocks(run.document_id),
-                    )
-                ),
-                _json(waiting),
-                note,
-                await self._parent_markdown(view.document),
-            )
+            if run.item_id is not None:
+                prompt, full = await self._answer_prompt(
+                    run.item_id, view.document, stored, _json(waiting), note
+                )
+            else:
+                prompt = revise_prompt(
+                    render_markdown(self._declaration, view.document.title, stored),
+                    _json(
+                        _items(
+                            await self._service.threads(run.document_id),
+                            await self._service.thread_messages(run.document_id),
+                            await self._service.changed_blocks(run.document_id),
+                        )
+                    ),
+                    _json(waiting),
+                    note,
+                    await self._parent_markdown(view.document),
+                )
             if sources is not None and run.verb != "describe":  # the describe note says it
                 prompt += "\n\n" + sources.part(review=False)
             if run.verb == "low-level-design":
@@ -1467,6 +1565,13 @@ class DraftRunner:
             session: AgentSession,
         ) -> object:
             suggestions, items = _suggestions(output)
+            if run.item_id is not None and (
+                unseen := _unseen(
+                    [change for _, changes in suggestions for change in changes],
+                    full | (set() if reads is None else reads.seen),
+                )
+            ):
+                raise ChecksFailed(unseen)
             calls = None
             if rounds:
                 if run.verb == "low-level-design" and len(suggestions) > 1:
@@ -1539,7 +1644,48 @@ class DraftRunner:
                 usage=usage,
             )
 
-        return await self._attempts(run, first_prompt, submit, sources, web)
+        extra = () if items is None else (items.tool(),)  # `sources` adds its own
+        return await self._attempts(run, first_prompt, submit, sources, web, extra)
+
+    async def _answer_prompt(
+        self, item_id: UUID, doc: DocumentRow, stored: StoredContent, waiting: str, note: str
+    ) -> tuple[str, frozenset[str]]:
+        """The first prompt of an answer run on item `item_id`, and its full set (spec §1):
+        the document with the full set in full and every other block as an outline line; in
+        the ancestors, the blocks the full set names and the `_ALWAYS_FULL` sections; the
+        answered item and each open item on a block of the full set. Over `prompt_chars`, the
+        grandparents and then the parent keep only the blocks the full set names."""
+        thread = await self._service.thread(item_id)
+        ancestors = await self._service.ancestors(doc.id)
+        messages = await self._service.thread_messages(doc.id)
+        graph = item_graph(self._declaration, stored, ancestors)
+        full = _answer_full_set(graph, stored, thread, messages)
+        threads = [
+            t
+            for t in await self._service.threads(doc.id)
+            if t.id == thread.id or (t.state == "open" and t.block_id in full)
+        ]
+        items = _json(_items(threads, messages, await self._service.changed_blocks(doc.id)))
+        always = {
+            b for content in ancestors.values() for b in _section_blocks(content, _ALWAYS_FULL)
+        }
+        wide = await self._ancestor_markdowns(doc, full | always)
+        narrow = await self._ancestor_markdowns(doc, full)
+        document = render_markdown(self._declaration, doc.title, stored, full=full)
+        parts: list[tuple[str, str | None]] = [
+            (items, None),
+            *zip(wide[1:], narrow[1:], strict=True),  # the grandparents first
+            *zip(wide[:1], narrow[:1], strict=True),
+            (document, None),
+            (waiting, None),
+            (note, None),
+        ]
+        texts, fits = fit(parts, self._prompt_chars)
+        if not fits:  # known issue: the slice alone is over the budget; the run goes on
+            logger.warning("answer run on item %s: the first prompt is over the budget", item_id)
+        items, *rest, document, waiting, note = texts
+        parent = "\n\n".join([*rest[-1:], *rest[:-1]]) or None
+        return revise_prompt(document, items, waiting, note, parent), full
 
     async def _check_scope(
         self,
@@ -2041,19 +2187,26 @@ class DraftRunner:
         """What the document reads of its ancestors, with block markers: the parent's latest
         ratified revision, then each higher ancestor under a heading that names its type, as
         the ratification below pins it; None for a document without a ratified parent."""
+        return "\n\n".join(await self._ancestor_markdowns(doc)) or None
+
+    async def _ancestor_markdowns(
+        self, doc: DocumentRow, full: Collection[str] | None = None
+    ) -> list[str]:
+        """The parts of `_parent_markdown`, parent first; with `full`, a block not in it is
+        an outline line."""
         ancestors = await self._service.ancestors(doc.id)
         parts = []
         for index, (type_id, content) in enumerate(ancestors.items()):
             assert doc.parent_id is not None  # only a document with a parent reads one
             doc = (await self._service.document_view(doc.parent_id)).document
-            markdown = render_markdown(self._declaration, doc.title, content)
+            markdown = render_markdown(self._declaration, doc.title, content, full=full)
             label = "parent" if index == 1 else "grandparent"
             parts.append(
                 markdown
                 if index == 0
                 else f"## The {type_id.upper()}, the parent's {label}\n\n{markdown}"
             )
-        return "\n\n".join(parts) or None
+        return parts
 
     async def _attempts(
         self,
@@ -2071,6 +2224,8 @@ class DraftRunner:
         too."""
         tools = () if sources is None else sources.tools()
         time_cap = DESCRIBE_TIME_CAP if tools or web else None
+        if sources is not None and sources.items is not None:  # every design-stream run
+            extra_tools = (*extra_tools, sources.items.tool())
         tools = (*tools, *extra_tools)
         record = prompt_record()  # opened by `start_*`; the live dict, so later reads land in it
         usage: dict[str, object] = {"prompts": record}

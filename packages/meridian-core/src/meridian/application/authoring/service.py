@@ -1642,11 +1642,15 @@ class AuthoringService:
         )
 
     async def start_run(
-        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+        self,
+        document_id: UUID,
+        verb: str,
+        base_revision_id: UUID | None,
+        item_id: UUID | None = None,
     ) -> RunRow:
-        """Record a running run, which takes the document's run lock (journey §2). Raises
-        `RunInProgress` and `DocumentNotFound`."""
-        return await self._store.start_run(document_id, verb, base_revision_id)
+        """Record a running run, which takes the document's run lock (journey §2); an answer
+        run names its item `item_id`. Raises `RunInProgress` and `DocumentNotFound`."""
+        return await self._store.start_run(document_id, verb, base_revision_id, item_id)
 
     async def succeed_run(
         self, run_id: UUID, document_id: UUID, attempts: int, usage: dict[str, object] | None

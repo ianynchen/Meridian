@@ -31,6 +31,26 @@ class ItemGraph:
             out |= self.names.get(block, frozenset()) | self.named_by.get(block, frozenset())
         return frozenset(out)
 
+    def named_in(self, text: str) -> frozenset[str]:
+        """The blocks whose item id (a whole word, as an edge) or block id (a whole word) is
+        in `text`."""
+        found = _id_pattern(self.ids)
+        by_id = set() if found is None else {self.ids[m] for m in found.findall(text)}
+        return frozenset(by_id | {w for w in re.findall(r"[\w-]+", text) if w in self.names})
+
+
+def _id_pattern(ids: Collection[str]) -> re.Pattern[str] | None:
+    """Any of `ids` as a whole word; None without ids. Longest id first, and no id letter,
+    digit or ".N" after it: CON-PRI-0 and CON-PRI-05x name nothing."""
+    if not ids:
+        return None
+    return re.compile(
+        r"(?<![\w-])(?:"
+        + "|".join(map(re.escape, sorted(ids, key=len, reverse=True)))
+        + r")(?!\w|\.\d)",
+        re.ASCII,
+    )
+
 
 def _strings(value: object) -> Iterator[str]:
     if isinstance(value, str):
@@ -55,17 +75,7 @@ def item_graph(
             for item in items:
                 if isinstance(item_id := item.get("id"), str):
                     ids[item_id] = str(item["block_id"])
-    # Longest id first, and no id letter, digit or ".N" after it: CON-PRI-0 and CON-PRI-05x name nothing.
-    found = (
-        re.compile(
-            r"(?<![\w-])(?:"
-            + "|".join(map(re.escape, sorted(ids, key=len, reverse=True)))
-            + r")(?!\w|\.\d)",
-            re.ASCII,
-        )
-        if ids
-        else None
-    )
+    found = _id_pattern(ids)
     docs = (*(ancestors or {}).values(), stored)
     blocks = {block for doc in docs for block in doc.block_ids()}
     names: dict[str, set[str]] = {block: set() for block in (*blocks, *ids.values())}

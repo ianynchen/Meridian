@@ -89,7 +89,8 @@ _EVIDENCE = (
     " record_id, commit_checked, result, thread_id, block_hash, checked_at"
 )
 _RUN = (
-    "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at"
+    "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at,"
+    " item_id"
 )
 
 
@@ -978,7 +979,11 @@ class MeridianStore:
     # -- agent runs --------------------------------------------------------
 
     async def start_run(
-        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+        self,
+        document_id: UUID,
+        verb: str,
+        base_revision_id: UUID | None,
+        item_id: UUID | None = None,
     ) -> RunRow:
         async with self._tx() as conn:
             # The document lock makes a run wait for a write in flight, which checked for
@@ -988,9 +993,9 @@ class MeridianStore:
                 cur = await conn.execute(
                     self._q(
                         "INSERT INTO {s}.agent_run (id, document_id, verb, base_revision_id,"
-                        f" state) VALUES (%s, %s, %s, %s, 'running') RETURNING {_RUN}"
+                        f" item_id, state) VALUES (%s, %s, %s, %s, %s, 'running') RETURNING {_RUN}"
                     ),
-                    (uuid4(), document_id, verb, base_revision_id),
+                    (uuid4(), document_id, verb, base_revision_id, item_id),
                 )
             except psycopg.errors.UniqueViolation as exc:
                 if exc.diag.constraint_name != "agent_run_lock":

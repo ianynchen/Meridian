@@ -154,7 +154,13 @@ async def test_an_answer_starts_a_revise_whose_note_names_the_item(service: Auth
     doc_id = await saved_prd(service)
     block = await problem_block(service, doc_id)
     (thread,) = (await service.document_view(doc_id)).open_threads
-    fake = FakeEngine([turn(output(block))])
+
+    async def read_then_answer(session: Any) -> EngineTurn:
+        # the item is on G1: the problem block is an outline line until read_items reads it
+        await next(t for t in session.tools if t.name == "read_items").handler(ids=[block])
+        return turn(output(block))
+
+    fake = FakeEngine([read_then_answer])
     revises = runner(service, fake)
 
     run = await revises.start_answer(thread.id)

@@ -261,7 +261,9 @@ async def test_an_answer_starts_a_revise_run(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     doc_id = await ready(client, engine, deps)
-    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM]))
+    # on the section the answer changes: an answer run changes only a block it has in full
+    on_problem = {**REVIEW_ITEM, "section": "business-problem"}
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[on_problem]))
     (item,) = shown["items"]
     assert (
         await client.post(f"/items/{item['id']}/reply", json={"body": "Zero."})

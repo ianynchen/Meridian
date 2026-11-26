@@ -325,7 +325,8 @@ class RatificationRow:
 class RunRow:
     """One agent run on a document (journey §2). `base_revision_id` is the revision the
     agent read (None for a first draft); `reason` is set exactly when the run failed;
-    `ended_at` is None exactly while it is running. `usage` is Tradewind's usage."""
+    `ended_at` is None exactly while it is running. `usage` is Tradewind's usage.
+    `item_id` is the item an answer run answers (None for any other run)."""
 
     id: UUID
     document_id: UUID
@@ -337,6 +338,7 @@ class RunRow:
     usage: dict[str, object] | None
     started_at: datetime
     ended_at: datetime | None
+    item_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -655,9 +657,14 @@ class DocumentStore(Protocol):
         ...
 
     async def start_run(
-        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+        self,
+        document_id: UUID,
+        verb: str,
+        base_revision_id: UUID | None,
+        item_id: UUID | None = None,
     ) -> RunRow:
-        """Record a `running` run of `verb` on the document, which takes the run lock.
+        """Record a `running` run of `verb` on the document (an answer run names its item
+        `item_id`), which takes the run lock.
         Raises `RunInProgress` when a run already works on it, and `DocumentNotFound`."""
         ...
 

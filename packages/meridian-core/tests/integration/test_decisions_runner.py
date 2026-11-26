@@ -218,4 +218,4 @@ async def test_the_run_gets_the_read_tools_when_sources_are_configured(
     await runs.start_decisions(tdd_id)
     await runs.wait_idle()
     session = fake.sessions[0][3]
-    assert {t.name for t in session.tools} == {"list_files", "read_file", "search"}
+    assert {t.name for t in session.tools} == {"list_files", "read_file", "search", "read_items"}

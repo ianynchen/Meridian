@@ -49,7 +49,7 @@ async def test_a_low_level_revise_run_reads_the_sources(
 
     assert (await service.get_run(run.id)).state == "succeeded"
     ((_, _, _, session),) = fake.sessions
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert f"app@{sources['app'][1]}" in session.prompts[0]
     assert SOURCES in session.prompts[0]
     assert "Current Architecture" not in session.prompts[0].split(SOURCES)[1]
@@ -68,7 +68,7 @@ async def test_a_low_level_review_run_reads_the_sources(
 
     assert (await service.get_run(run.id)).state == "succeeded"
     ((_, _, _, session),) = fake.sessions
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert SOURCES in session.prompts[0]
     assert "Current Architecture" not in session.prompts[0].split(SOURCES)[1]
 
@@ -84,7 +84,7 @@ async def test_a_low_level_run_without_sources_names_no_current_architecture(
     await runs.wait_idle()
 
     ((_, _, _, session),) = fake.sessions
-    assert session.tools == ()
+    assert [t.name for t in session.tools] == ["read_items"]  # every design-stream run
     assert "you cannot read the code" in " ".join(session.prompts[0].split())
     assert "Current Architecture" not in session.prompts[0].split(SOURCES)[1]
 

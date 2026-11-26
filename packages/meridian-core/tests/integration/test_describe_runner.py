@@ -143,7 +143,7 @@ async def test_describe_passes_the_three_tools_and_the_note_names_each_source_at
     assert system.removeprefix(ste_system() + "\n\n").startswith(
         "You are writing a Technical Design Document."
     )
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     (prompt,) = session.prompts
     note = prompt.split("# The owner's note")[1]
     assert f"app@{commit}" in note and f"lib@{sources['lib'][1]}" in note
@@ -282,7 +282,7 @@ async def test_a_tdd_revise_run_reads_every_source_and_its_entries_need_evidence
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("revise", "succeeded", 2)
     ((_, _, _, session),) = fake.sessions
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert f"app@{sources['app'][1]}" in session.prompts[0]
     assert f"lib@{sources['lib'][1]}" in session.prompts[0]
     assert "empty" in session.prompts[0].split("# The source repositories")[1]
@@ -303,7 +303,7 @@ async def test_a_tdd_review_run_reads_the_sources_and_reports_the_tool_limit(
 
     assert (await service.get_run(run.id)).state == "succeeded"
     ((_, _, _, session),) = fake.sessions
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert "Check the entries of the Current Architecture section" in session.prompts[0]
     [message] = await service.thread_messages(doc_id)
     assert message.body == TOOL_LIMIT
@@ -385,7 +385,7 @@ async def test_a_tdd_run_without_sources_refuses_an_agent_entry(
     done = await service.get_run(run.id)
     assert (done.state, done.reason) == ("succeeded", None)
     ((_, _, _, session),) = fake.sessions
-    assert session.tools == ()
+    assert [t.name for t in session.tools] == ["read_items"]  # every design-stream run
     assert "cannot read the code" in session.prompts[0]
     assert (
         "no-sources — current-architecture/#1/evidence — Current Architecture changes only"

@@ -1,12 +1,18 @@
 ---
 description: The first prompt of a revise run. It gives the document, the parent, the items and the note of the owner.
-version: 1
-updated: 2026-11-17
-hash: 8827fbf2f578
+version: 2
+updated: 2026-11-26
+hash: 4da9a0788496
 ---
 # The document
 
 Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id.
+
+The document and its parent can be a slice: some blocks are in full text, and each other
+block is one outline line. An outline line gives the item id and the start of the first
+field, and it ends with "…". An outline line is not the full text. To get the full text of
+a block, call `read_items` with its item id or its block id. Example: the outline line
+`- id: LOAN-LIB-07; rule: A member can borrow…` is not the rule; read `LOAN-LIB-07` first.
 
 $document
 
@@ -22,6 +28,8 @@ $parent
 # The items on the document
 
 Every item, open or closed, as a JSON list; an empty list `[]` means there are none.
+When the document is a slice, the list holds only the item that the owner answered and the
+open items on the blocks in full text.
 Each item has:
 
 - `id`: the item's id.

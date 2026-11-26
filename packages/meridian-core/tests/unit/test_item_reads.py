@@ -11,7 +11,7 @@ DECL = load_declaration()
 
 
 def reads() -> ItemReads:
-    return ItemReads(DECL, "T", lltdd_fixture(), {"tdd": tdd_fixture()})
+    return ItemReads(DECL, "T", lltdd_fixture(), {"tdd": tdd_fixture()}, ReadBudget())
 
 
 async def test_read_items_returns_full_text_and_records_the_block() -> None:
@@ -45,7 +45,7 @@ async def test_read_items_after_the_budget_answers_the_budget_text() -> None:
 async def test_a_known_block_that_is_not_rendered_is_named_unknown() -> None:
     blk = NarrativeBlock(block_id="blk-x", markdown="m", text="m", authored_by="agent:x")
     stored = lltdd_fixture().model_copy(update={"narrative": {"contract-details": (blk,)}})
-    r = ItemReads(DECL, "T", stored, {})
+    r = ItemReads(DECL, "T", stored, {}, ReadBudget())
     out = await r.read_items(["blk-x"])
     assert "blk-x" in out
     assert r.seen == set()
