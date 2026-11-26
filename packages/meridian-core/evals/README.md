@@ -290,3 +290,58 @@ ask nothing (design 1 gaps, design 2 with no suggestion); Accept closes an answe
 (the Q9/Q10 block); the TDD rounds end by code; an old-form cite is a blocking finding
 (`evidence-form`); a low-level TDD has its own id prefix; a round question stays in its
 component (Q7). See `docs/components/design-evidence.md`, "Built".
+
+## Trial 2: clean TDD, then low-level TDD (2026-11-26)
+
+By hand on a trial instance (`feat/lltdd-decide`, web lookups on, sources read at `origin/main`
+`b1c9509`), with the controller as the owner and the decisions of the ratified PRD-import PRD
+and FRD as the owner intent. One TDD can exist for each FRD, so the drive copied the ratified PRD
+b99dc283 and FRD 37f99191 into a new pair by SQL (6908aaa3, 6ea9318e): the latest revision and
+its ratification of each, with the PRD id in the FRD's parent link replaced and the content hash
+computed again. The new TDD (b17e6015) and its low-level TDD for COMP-PRI-04 "Import run in the
+draft runner" (41eff5c1) come from that copy. The caps were rounds (one owner press and the
+answers to it): 20 for each document. The drive paused twice for code fixes (`275f1a4`,
+`d666e04`, `cf478c6`: 1800 s for every agent run), and the server restarted each time.
+
+| TDD | |
+|---|---|
+| Rounds | 20 of 20: describe, options, choose, 8 decide rounds (the last is the calls list), design (1 failed at the 600 s cap + 1), Details (1 failed at the 600 s cap, 1 failed after 3 turns, + 1), 3 reviews, 1 revise |
+| Questions | options 1, Open Questions 3 + 1, decide rounds 1, 1, 2, 1, 1, 1, 1, then the calls list (6), Details 2 |
+| Review findings (new) | review 1: 2 blocking, 7 advisory; review 2: 2 blocking (raised on the FRD), 1 advisory; review 3: 1 advisory |
+| Evidence rows | 56 verified, 76 current, 0 findings |
+| Code mismatches found by the TDD review | 5: `create_document` is for humans and refuses a blank brief, `submit_draft` refuses after a revision; the transcript helper is a test shortcut and `delete_transcripts` defaults to false; the skeleton and title checks run only at save; the time cap applies only with tools or web; the owner's "the runner's 1800 s cap" is not in the code read |
+| CON-PRI-03 (labels and ids) | TDD review: no (the TDD leaves item ids to the low-level TDD) |
+| Ratified | yes (revision 30, 1 advisory deferred to the low-level TDD) |
+| Agent runs / minutes | 34 (with the decisions run) / 103 |
+
+| Low-level TDD | |
+|---|---|
+| Rounds | 11 of 20: 3 rounds, design 1 (1 failed + 1), design 2, 5 reviews |
+| Questions | round 1: 4 (after the parent check); round 2: the calls list (7), the owner named call 1; round 3: the corrected call 1 in the thread |
+| Routed to the TDD | 5 (all blocking at the end): round 1 2 (the draft schema has no title; `open_session` takes no environment), design 1 3 (two missing store and check calls, the rule that joins the parts) |
+| Review findings (new) | 14 (8 blocking, 6 advisory), 7 (1, 6), 6 (1, 5), 2 (0, 2), 3 (0, 3) |
+| Evidence rows | 25 verified, 50 current, 0 findings |
+| CON-PRI-03 | yes, in round 3 from the code (`changes.py` `build_first_draft`), when the owner named call 1: code-made digest ids, labels renamed for each part, Meridian numbers once |
+| Ratified | no: the only gate reason is "The TDD has 5 open items from this document"; the TDD fix needs a TDD review round, and the TDD cap was used |
+| Planner questions | 6 (target 0; the evidence-routing drive: 18) |
+| Agent runs / minutes | 40 / 70 |
+
+Compared with the evidence-routing drive: the low-level TDD asked 4 questions and one calls
+list (10 questions in 5 rounds before), reached design 2 with every section written, and its
+blocking findings went from 8 to 0 in four reviews. Its planner questions fell from 18 to 6. The
+parent check again raised real TDD contract gaps from the code. The high-level decide rounds did
+not converge fast: from round 2 each round asked one question, 8 rounds for 9 questions. The
+TDD design phases are long: the design and Details runs passed the old 600 s cap, and one
+Details run failed its checks three times (166k output tokens).
+
+Issues:
+- The TDD `design` and `design-details` runs stopped at 600 s (fixed in `275f1a4`, `d666e04`, then
+  `cf478c6` for every run).
+- Details run e29d948f failed after 3 turns: `change-unknown-block`, `review-anchor-unresolved` x3,
+  then no structured output.
+- A TDD review raised two TDD defects on the FRD (run 300cbf07: section Functional Requirements,
+  origin the TDD); the TDD gate then said "The FRD has 2 open items from this document". The owner
+  rejected them on the FRD and fixed the TDD with a revise note.
+- Low-level design 1 (f07a5da9) failed 3 turns on an empty `realizes`; the next press worked.
+- A routed item on a ratified TDD needs a TDD fix and a TDD review before the low-level TDD can
+  ratify; a round cap on the TDD then stops the low-level TDD.
