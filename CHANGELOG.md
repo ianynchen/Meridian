@@ -18,6 +18,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   A design run (both TDD levels) must write a decided Design Decision for each accepted
   question (its rationale starts with the item ref), or the save check refuses it. An item
   now has `owner_replied`.
+- A design phase writes its sections and asks nothing. Design 1 and design 2 must make one
+  suggestion and fill their required sections (`low-level-design-1-missing`,
+  `low-level-design-2-missing`); the TDD phase also makes one suggestion. A design phase
+  raises only items with `parent_item`; every local item is refused. NFR Conformance is
+  required only when a TDD item names the component, and `realizes` only when the TDD
+  component has it.
+- A Design Decision for an accepted question starts its rationale with the first 8
+  characters of the question's ref; a design run writes one for each accepted question
+  that has none.
+- An old-form or unparseable cite is a blocking finding raised by code (`evidence-form`),
+  once for each cite. Before, it was left out.
+- A low-level TDD has its own id prefix: the parent prefix plus the component number
+  (`COMP-PRI-04` gives `PRI4`), so its ids no longer repeat the TDD's.
+- A low-level round question that names another component as its source is refused
+  (`low-level-round-lane`); the prompt asks only questions that change what the component
+  builds. A choice that a TDD leaves to a low-level design names its owner component.
 - A design round with no suggestion, item, close or reply now fails its checks, so the
   repair loop asks again (drive 2 had one empty round). A review run whose document read
   fails is now marked failed, not left running.

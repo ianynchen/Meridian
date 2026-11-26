@@ -1632,7 +1632,7 @@ class DraftRunner:
         commit of its source (a Binnacle record does not change); a key in `open_findings`
         is `finding` on that open item, not read again; any other cite goes to the review, a
         Binnacle cite with its record text. A cite the code cannot check or read (an old form)
-        gets `note`, the text of its blocking finding."""
+        gets `note`, the text of its blocking finding. A Sextant cite is left out."""
         markers = []
         for raw, (section, item, block_hash) in _marker_places(content).items():
             key = (raw, block_hash)

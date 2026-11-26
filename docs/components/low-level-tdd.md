@@ -160,7 +160,8 @@ operator, that holds only the Parent TDD link: `tdd` gets the parent's
 id, and `component` gets the COMP id (today `_first_content` writes the
 parent's id into every system field; it changes for this field). The title
 is the component's `name`, not the parent's title. The prefix is the
-parent's prefix.
+parent's prefix plus the component's number (owner ruling, 2026-11-26), set by code. Example:
+parent prefix `ACME`, component `COMP-ACME-01` gives `ACME1`.
 
 - The migration (decision 7) adds `'low-level-tdd'` to the
   `document.doc_type` CHECK and a nullable `component` column (the COMP
@@ -300,11 +301,12 @@ DEC-0022's consequence: "A new high-level item that a component must take up
   TDD stays ratified with the old reading of REQ-ACME-04. A removed REQ is
   still found by the low-level review (the ref does not resolve).
 
-- **Item ids repeat across low-level TDDs.** Each low-level TDD uses the
-  parent's prefix, so the low-level TDDs of C1 and C2 can each have a
-  `DD-ACME-01`. Ids are per document, and the Binnacle sweep keys on the
-  document id, so nothing breaks. When people talk about such a decision,
-  they also name its component.
+- **Item ids do not repeat across low-level TDDs.** Each low-level TDD has the
+  parent's prefix plus its component's number, so C1 and C2 give `DD-ACME1-01` and
+  `DD-ACME2-01`, and neither equals the TDD's `DD-ACME-01`. A reference into the parent keeps
+  the parent's ids. Known limit: a parent prefix `PRI` with component 12 and a parent prefix
+  `PRI1` with component 2 both give `PRI12`. Ids are per document, so nothing breaks.
+  A parent prefix of more than 6 characters fails at Start with a clear error.
 - **A by-reference delta entry restates the high-level entry's fields.**
   The v9 fields are required, so an entry with `parent_entry` repeats `op`,
   `kind` and `subject`. If the restatement disagrees with the high-level

@@ -284,3 +284,9 @@ Issues:
 - A low-level TDD's item ids share the series of its TDD.
 - Old-form cites in a TDD give no evidence row and only an advisory finding.
 - A round asks a choice of another component (Q7).
+
+Fixed after this drive (branch `feat/lltdd-decide`): design phases write their sections and
+ask nothing (design 1 gaps, design 2 with no suggestion); Accept closes an answered question
+(the Q9/Q10 block); the TDD rounds end by code; an old-form cite is a blocking finding
+(`evidence-form`); a low-level TDD has its own id prefix; a round question stays in its
+component (Q7). See `docs/components/design-evidence.md`, "Built".

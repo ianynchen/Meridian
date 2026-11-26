@@ -228,8 +228,12 @@ The code chooses the phase from the document state; the model does not. The code
 the item "The agent's calls" (class `agent-calls`) when a round raises it, so the wording of
 the item cannot change the phase. Only the owner closes that item, with **Accept**; a reply
 alone does not keep the list, and the next round asks each call that the reply names. The
-design phases ask no question. When the design needs a choice that is not decided, a design
-phase writes it as a `decided` Design Decision with its reason in `rationale`. The prompt tells the run its phase. Design 2 reads the saved Design 1 text, so the
+design phases ask nothing: code refuses every local item (see "Built"), and only an item
+routed to the parent passes. When the design needs a choice that is not decided, a design
+phase writes it as a `decided` Design Decision with its reason in `rationale`. Each design
+phase makes exactly one suggestion and must fill its required sections (see "Built").
+The prompt tells the run its phase. The high-level TDD `design` verb uses the same phases.
+Design 2 reads the saved Design 1 text, so the
 scenarios cover the saved contract details and error items, and the save check of
 `covers` (slice 3) applies to its output. `covers_from` coverage is a Ratify gate check
 (`ref-uncovered`), not a save check.
@@ -327,6 +331,56 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 - `covers_from` coverage is a ratification-gate check (`ref-uncovered`), not a save check; the
   save-time ref check runs on phase 2. Ratify still blocks a missing scenario.
 
+**Trial-drive fixes (rulings, 2026-11-26)**
+
+- **Design phases ask nothing (structural rule).** In a design phase, code refuses every local
+  item. Only an item with `parent_item` (a defect routed to the parent) passes. This is the
+  smallest rule that meets "design phases ask nothing" by code: it needs no reading of the
+  item text.
+- **Each phase fills its sections.** Design 1 and design 2 must each make exactly one
+  suggestion. After it, design 1 needs Design Summary, Internal Structure, Contract Details
+  (one entry for each contract the component takes up) and Error Handling
+  (`low-level-design-1-missing`), and Data Model when the declaration requires it. Design 2
+  needs Integration Scenarios, Risks and Architecture Delta (`low-level-design-2-missing`).
+  Internal Structure, Error Handling, Risks and Architecture Delta are always required:
+  every component has a structure, failures, a risk and a change.
+- **The conditional rule.** NFR Conformance is required only when a TDD `nfr-conformance`
+  item names the component (same party match), and a non-empty `realizes` only when the TDD
+  component has `realizes`. An unconditional rule forces false entries. Cost: a component
+  with a real NFR that the TDD did not allocate gets none; the review can still raise it.
+- **Accept closes an answered question (owner ruling B).** The owner can Accept a question
+  that has an owner reply; Accept sets the state `accepted`. Only an owner Accept counts: an
+  owner reply alone keeps the question open, and a run cannot close it. `_design_phase` counts
+  a question as open until it is accepted, rejected, deferred, or answered by a run.
+- **An accepted question needs a decided Design Decision.** Each run (both TDD levels) must
+  write a `decided` Design Decision for every accepted question that has none; its
+  `rationale` starts with the first 8 characters of the question's ref. A new one replaces
+  the earlier one for that question (the prompt says so; code does not check it). The save
+  check refuses a run that leaves one out. Items carry `owner_replied`.
+- **The high-level TDD rounds end by code.** The `design` verb uses the same phases as the
+  low level (rounds, then design): rounds while a question is open or the owner has not
+  accepted the calls item; the design phase after, with one suggestion. Rounds write only
+  Design Decisions and Open Questions (`design-round-scope`); the design run writes Design
+  Summary and New & Changed Components (`design-missing`) and asks nothing (`design-scope`).
+  The mechanism is `_design_phase`, `_calls_item` and `_check_scope`; none is new.
+- **An unparseable cite is a blocking code finding.** An old-form cite
+  (`meridian@<commit>:<path>`) or any `[evidence: ...]` text that does not parse gets a
+  blocking `evidence-form` finding, once for each cite, with the same no-duplicate rule as the
+  other code findings.
+- **A low-level TDD has its own id prefix (owner ruling A).** Code sets it at creation to the
+  parent prefix plus the component number (`COMP-PRI-04` gives `PRI4`), so `DD-PRI4-02` and
+  `CD-PRI4-01` never repeat the TDD's ids or another component's. References into the parent
+  keep the parent's ids.
+- **A question stays in its component's lane (owner ruling).** At save, code refuses a
+  low-level round question that names another component id (`COMP-...`) as its source
+  (`low-level-round-lane`). The source is the clause that opens with "from" (after "(" or at
+  the start of a sentence). A routed item (`parent_item`) is not checked. Relevance test in
+  the prompt: ask only if the answer changes what this component builds; for another
+  component's part, ask the contract value (example: a time limit), not its internals.
+- **A choice left to a low-level design names its owner.** The TDD prompt (`design.md`) and the
+  TDD review criterion require that such a choice names the component that owns it; the
+  review raises a finding when it does not.
+
 **Retry**
 
 - A retry after a lost turn sends the first prompt again, with the reason; the runner logs
@@ -357,6 +411,23 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 - The retry sentence in the prompts reads as one long sentence.
 - `scripts/check.sh` uses the fixed container name `meridian-check-pg`; two parallel runs
   clash.
+- A bare old-form cite (`<repo>@<commit>:<path>` with no `[evidence:` wrapper) is not
+  detected: the pattern matches email-like text too often.
+- Design 2 cannot raise a local defect of design 1 (every local item is refused). Scenario:
+  design 1 wrote two rules that conflict. The review run catches it, not design 2.
+- A short component name can match a longer party name in the NFR Conformance rule.
+  Scenario: component "Api" matches the party "Api gateway", so NFR Conformance is required
+  for it.
+- A question source written without the word "from" is not caught by the lane check.
+  Scenario: "(Per COMP-PRI-03: which library?)" passes.
+- The owner presses Accept on a question before accepting the round's suggestion that holds
+  its decision. The next run is refused until the Design Decision is in the document; a
+  waiting suggestion does not count. Accept the suggestion, then run again.
+- A parent prefix of more than 6 characters, plus the component number, fails at Start (clear
+  error). Parent `PRI` with component 12 and parent `PRI1` with component 2 both give `PRI12`;
+  ids are per document, so nothing breaks.
+- The recorded check does not run in design 2. The rule "replace, not duplicate" for a
+  round's Design Decision is prompt-only, and long question bodies lengthen the ref list.
 
 ## Left to the builder
 

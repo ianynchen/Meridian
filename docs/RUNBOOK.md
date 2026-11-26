@@ -658,7 +658,8 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   in the threads (`replies`). The run status shows "running a design round". When the frontier is
   empty (every decision is decided or deferred), the round raises one item "The agent's
   calls". To keep the list, press **Accept** on it; to change a call, name it in a reply
-  (the next round asks it). Meridian chooses the phase from the document: rounds while a
+  (the next round asks it). When you are satisfied with the changed calls, press **Accept** on
+  the calls item again. Meridian chooses the phase from the document: rounds while a
   question is open or the list is not accepted, then the design. Press **Accept** on each
   answered question when the answer is final. The design run writes the kept calls, the
   Design Summary and the New & Changed Components, and asks nothing (`design-scope`); a
@@ -768,6 +769,9 @@ revision). Migration 0011 fills the hashes and the cites of every revision that 
   title is the component's name. Example: on `COMP-ACME-01` "Api", Start makes the
   low-level TDD "Api". After it exists, the component shows a link to it, and the TDD
   shows **Open the LOW-LEVEL-TDD: Api**.
+- **The id prefix.** The low-level TDD gets the parent's prefix plus the component's number.
+  Example: `COMP-ACME-01` gives `ACME1`, so its ids are `DD-ACME1-01`. A parent prefix of
+  more than 6 characters fails at Start.
 - **One low-level TDD for each component.** A second Start of the same component gives
   400. The API needs the item: `POST /documents/{id}/child` with `{"item":
   "COMP-ACME-01"}`. Without it, the API answers 400 "Start the LOW-LEVEL-TDD needs an item
@@ -835,6 +839,9 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   again only when its place changed since the last check, or when the text of its statement
   changed. A cite with an open finding item is not read again, and no second item is raised:
   close the item, and the next review reads the cite again.
+- **A cite the code cannot read.** An old-form cite (`meridian@<commit>:<path>`) or any
+  `[evidence: ...]` text that does not parse is a blocking finding raised by code
+  (`evidence-form`), once for each cite.
 - **Routing.** When a low-level run finds a defect in a TDD item, the item is raised on the
   TDD, with the line "From the low-level TDD of <title>". It is blocking when the low-level
   TDD cites that item. The low-level TDD cannot be ratified while such an item is open: "The
@@ -850,7 +857,11 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   Decisions, Design Summary, Internal Structure, Data Model, Contracts and Error
   Handling. Then design 2 writes Integration Scenarios, NFR Conformance, Risks and the
   Architecture Delta. The design phases ask no question: a new choice that the design
-  needs is a decided Design Decision with its reason. Once Integration Scenarios has an
+  needs is a decided Design Decision with its reason. A design phase can raise only an item
+  for the TDD (`parent_item`); it refuses any local item. A phase that leaves a required
+  section empty is sent back (`low-level-design-1-missing`, `low-level-design-2-missing`).
+  A Design Decision for an accepted question starts its rationale with the first 8
+  characters of the question's ref. Once Integration Scenarios has an
   item, the button is refused: "the design is drafted".
 - **A lost turn.** The retry sends the first prompt again with the reason. Each failed turn
   is a WARNING in the server log (run id, attempt, kind, reason).
@@ -864,6 +875,9 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **The calls list.** A question item can be "The agent's calls" (class `agent-calls`).
   Read it. To change a call, name it in a reply and press **Draft the design**: the next
   round asks it. To keep the list, press **Accept** on the item. Only you close this item.
+- **A question stays in its component.** Meridian refuses a round question that names
+  another component's id as its source ("from COMP-ACME-03: ..."). Ask the contract value
+  instead (example: a time limit), not the other component's internals.
 - **The review** closes the open round questions ("Items now answered") after the last round.
 - **No Defer for a blocking item.** On a low-level TDD, a blocking item has no Defer
   button. The API answers 400. An advisory item can be deferred.
