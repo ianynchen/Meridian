@@ -673,3 +673,23 @@ could write a plan (the target is 0).
 - How the declaration says coverage relative to `realizes` (and to the ACs of those FRs).
 - The id prefix of a scenario item (for example `IS-{prefix}-NN`).
 - The prompt text.
+
+## Built in slice 3
+
+What was built: declaration v15 (Integration Scenarios, `verification` on NFR Conformance,
+the criteria `plannable`, `fits`, `failure` and `meets`); the rounds for `low-level-design`
+on the `design` round path (`low-level-round-scope`); the note `low-level-design.md` v2;
+the review closes the open round questions after the last round; a blocking item on a
+low-level TDD cannot be deferred (service, API 400, `ItemOut.can_defer`, the page).
+
+The rulings made while building:
+
+- **The tool cap is 150, the same as design.** Cost if wrong: more tool calls.
+- **Owner ruling: the note cancels "decide a smaller choice yourself".** Every open choice
+  is a question or a call. The walk adds the stored data and the error rules.
+- **Owner ruling: the review closes the last round's open questions** ("Items now
+  answered"), as at the high level. No new mechanism.
+- **The scope message says "a round that asks changes only Design Decisions and Open
+  Questions".**
+
+The known issues of the slice 3 design stay as recorded there.

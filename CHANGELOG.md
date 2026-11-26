@@ -10,6 +10,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   fails is now marked failed, not left running.
 
 ### Added
+- **Low-level TDD slice 3: decide first, plannable.** Declaration v15: the required section
+  Integration Scenarios (kind positive, negative or boundary; given, input, expected;
+  `requirements`, `contracts`, `errors`, `nfrs`; the Field key `covers_from` sets the
+  coverage against Design Summary `realizes`), `verification` on NFR Conformance, the item
+  ids CD, EH, NC and IS, and the review criteria `plannable`, `fits`, `failure` and
+  `meets`. `low-level-design` runs as rounds on the design round path: at most one
+  suggestion; a round that asks changes only Design Decisions and Open Questions; an empty
+  round fails; "Draft the design" is refused once Design Summary has an item. The note
+  `low-level-design.md` v2 adds the walk. Web search is on for the rounds and the review
+  under `[agents] web_lookups`; the tool cap is 150. The review closes the open round
+  questions after the last round. A blocking item on a low-level TDD cannot be deferred
+  (API 400, no Defer button); an advisory item can.
 - **The upstream notice** (DEC-0016 amendment). While any document above is draft, a document
   shows a notice that names the nearest draft ancestor, and its Ratify is refused. Example:
   after a PRD save, the TDD and each low-level TDD say "The FRD is draft until a change above

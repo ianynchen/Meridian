@@ -804,6 +804,24 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   suggestion"). Three bad turns fail the run.
 - **Live tests to run** (owner only, see "Live agent tests"): `test_low_level_design_live.py`.
 
+### Low-level TDD (slice 3)
+
+- **Rounds.** **Draft the design** on a low-level TDD now starts decide rounds, as on a TDD.
+  Each round walks one part of the design: the component item, the contracts, the delta
+  entries, the binding TDD decisions, the Cross-cutting areas that name the component, the
+  extension seams, the allocated NFRs, the stored data and the error rules. A round makes at
+  most one suggestion. A round that asks changes only Design Decisions and Open Questions.
+  Press the button again after you answer. The button is refused once Design Summary has an
+  item.
+- **The calls list.** A question item can be "The agent's calls". Read it, and correct a
+  call you do not agree with.
+- **The last round** writes the design, with Integration Scenarios. The review then closes
+  the open round questions ("Items now answered").
+- **No Defer for a blocking item.** On a low-level TDD, a blocking item has no Defer
+  button. The API answers 400. An advisory item can be deferred.
+- **Web search.** With `[agents] web_lookups = true`, the rounds and the low-level review can
+  search the web. The tool cap is 150.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
