@@ -895,6 +895,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
           "reason": {
             "anyOf": [
               {
@@ -960,7 +971,8 @@
           "reason",
           "reopened",
           "can_defer",
-          "replies"
+          "replies",
+          "origin"
         ],
         "title": "ItemOut",
         "type": "object"

@@ -128,7 +128,13 @@ def _summary(doc: DocumentRow, running: RunRow | None) -> DocumentSummary:
     )
 
 
-def _item_out(thread: ThreadRow, section: str | None, replies: list[str], doc_type: str) -> ItemOut:
+def _item_out(
+    thread: ThreadRow,
+    section: str | None,
+    replies: list[str],
+    doc_type: str,
+    origin: str | None = None,
+) -> ItemOut:
     return ItemOut(
         id=thread.id,
         kind=thread.kind,
@@ -140,8 +146,11 @@ def _item_out(thread: ThreadRow, section: str | None, replies: list[str], doc_ty
         state=thread.state,
         reason=thread.state_reason,
         reopened=thread.reopened_at is not None,
-        can_defer=can_defer(doc_type, thread.severity),
+        can_defer=can_defer(
+            doc_type, thread.severity, routed=thread.origin_document_id is not None
+        ),
         replies=replies,
+        origin=origin,
     )
 
 
@@ -486,7 +495,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
             ],
             items=[
                 _item_out(
-                    t, where.get(t.block_id, (0, None))[1], replies.get(t.id, []), doc.doc_type
+                    t,
+                    where.get(t.block_id, (0, None))[1],
+                    replies.get(t.id, []),
+                    doc.doc_type,
+                    # A routed item comes from a child of this document.
+                    next((c.title for c in children if c.id == t.origin_document_id), None),
                 )
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.

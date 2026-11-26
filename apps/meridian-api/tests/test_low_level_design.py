@@ -89,3 +89,23 @@ async def test_a_blocking_low_level_item_cannot_be_deferred(
     assert "answered or rejected, not deferred" in refused.json()["detail"]
     ok = await client.post(f"/items/{items['advisory']['id']}/defer", json={"reason": "x"})
     assert ok.status_code == 204
+
+
+async def test_a_finding_on_the_tdd_shows_its_origin_and_cannot_be_deferred(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    child = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()
+    finding = {"kind": "finding", "rating": "advisory", "section": "design-decisions",
+               "class": "conflict", "note": "The TDD is wrong.", "parent_item": COMP}  # fmt: skip
+    engine.script = [turn({"suggestions": [], "answered": [], "replies": [],
+                           "review_items": [finding]})]  # fmt: skip
+    assert (await client.post(f"/documents/{child['id']}/low-level-design")).status_code == 202
+    await settle(deps)
+    [item] = [i for i in (await detail(client, tdd_id))["items"] if i["origin"] is not None]
+    assert (item["origin"], item["severity"], item["can_defer"]) == (
+        child["title"],
+        "blocking",
+        False,
+    )
+    assert all(i["origin"] is None for i in (await detail(client, child["id"]))["items"])

@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the last round writes the design.
-version: 3
+version: 4
 updated: 2026-11-26
-hash: 1dd4138cd8ea
+hash: 1b895372bf97
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -17,8 +17,15 @@ the owner can give. Only the last round writes the other sections (step 6).
 
 The TDD's Design Decisions, its contracts and its chosen option are given. Do not ask them
 again, and do not design against them. A disagreement with the TDD is a finding on the
-TDD, not a question of this document. For each fact or choice that you need, ask or decide
-as the section "Ask or decide" says. Do not guess a fact.
+TDD, not a question of this document: raise it with `parent_item`, as the part "Findings
+on the TDD" says. For each fact or choice that you need, ask or decide as the section "Ask
+or decide" says. Do not guess a fact.
+
+**Round 1 checks the TDD first.** Before round 1 asks a question, read each TDD item that
+this component takes up (the parts in "What a round walks") against its cited evidence.
+Raise each mismatch as a finding with `parent_item`. A later round that finds a TDD item
+wrong raises it in the same way. Example: a decision of this document makes the parallel
+path of a TDD item impossible.
 
 ## The steps of one round
 

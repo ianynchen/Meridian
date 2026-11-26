@@ -57,6 +57,7 @@ from meridian.application.assistants.prompts import (
     low_level_design_note,
     open_prompt_record,
     options_note,
+    parent_items_part,
     prd_draft_prompt,
     prd_draft_system,
     prompt_record,
@@ -1079,6 +1080,8 @@ class DraftRunner:
             )
             if sources is not None and run.verb != "describe":  # the describe note says it
                 prompt += "\n\n" + sources.part(review=False)
+            if run.verb == "low-level-design":
+                prompt += "\n\n" + await self._parent_items(run.document_id)
             verb = "design" if rounds else "revise"
             return prompt, self._verb(verb, view.document.doc_type)
 
@@ -1383,6 +1386,8 @@ class DraftRunner:
                 prompt += "\n\n" + await self._decisions_part()
             if web is not None:
                 prompt += "\n\n" + review_web_note()
+            if view.document.doc_type == "low-level-tdd":
+                prompt += "\n\n" + await self._parent_items(run.document_id)
             return prompt, self._verb("review", view.document.doc_type)
 
         async def submit(
@@ -1557,6 +1562,12 @@ class DraftRunner:
                 lineterm="",
             )
         )
+
+    async def _parent_items(self, document_id: UUID) -> str:
+        """`parent_items_part` with the open items that the document raised on its parent."""
+        routed = await self._service.raised_on_parent(document_id)
+        messages = await self._service.thread_messages(routed[0].document_id) if routed else []
+        return parent_items_part(_json(_items(routed, messages, set())))
 
     async def _parent_markdown(self, doc: DocumentRow) -> str | None:
         """What the document reads of its ancestors, with block markers: the parent's latest

@@ -894,6 +894,8 @@ export interface components {
             item_class: string | null;
             /** Kind */
             kind: string;
+            /** Origin */
+            origin: string | null;
             /** Reason */
             reason: string | null;
             /** Reopened */

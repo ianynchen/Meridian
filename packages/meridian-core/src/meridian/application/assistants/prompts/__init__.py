@@ -215,6 +215,13 @@ def review_evidence_part(evidence: str) -> str:
     return Template(_text("review-evidence.md")).substitute(evidence=evidence)
 
 
+def parent_items_part(items: str) -> str:
+    """The part a low-level round or review adds to its first prompt: how to raise a finding
+    on the parent (`parent_item`) and the open items that the document raised there
+    (`items`, JSON; design-evidence §2)."""
+    return Template(_text("parent-items.md")).substitute(items=items)
+
+
 def design_details_note() -> str:
     """The note of a design-details run: the rules of the design-details verb."""
     return _text("design-details.md")

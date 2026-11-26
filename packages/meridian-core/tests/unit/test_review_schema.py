@@ -3,7 +3,12 @@ answered items and judgements, inside the vendor-strict subset (R4)."""
 
 import pytest
 
-from meridian.application.docmodel import load_declaration, review_schema
+from meridian.application.docmodel import (
+    load_declaration,
+    output_schema,
+    review_schema,
+    revise_schema,
+)
 
 V = load_declaration()
 
@@ -38,3 +43,13 @@ def test_the_review_schema_requires_every_property() -> None:  # R4: strict-mode
 
     for type_id in ("prd", "frd"):
         walk(review_schema(V, type_id))
+
+
+def test_a_type_with_a_parent_has_parent_item_in_its_review_items() -> None:
+    def item(schema: dict, key: str) -> dict:
+        return schema["properties"][key]["items"]["properties"]
+
+    for type_id, has in (("prd", False), ("frd", True), ("low-level-tdd", True)):
+        assert ("parent_item" in item(review_schema(V, type_id), "new_items")) is has
+        assert ("parent_item" in item(revise_schema(V, type_id), "review_items")) is has
+        assert ("parent_item" in item(output_schema(V, type_id), "review_items")) is has

@@ -115,11 +115,14 @@ function ItemRow({
   act,
   busy,
   answerWhy,
+  childType,
 }: {
   item: Item;
   api: Api;
   act: Act;
   busy: boolean;
+  // The type of this document's children, which name a routed item's origin.
+  childType?: string;
   // Why "Answer and suggest the edit" cannot start a run now; undefined when it can.
   answerWhy?: string;
 }) {
@@ -139,6 +142,11 @@ function ItemRow({
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
       {item.severity ?? "no rating"} · {item.state}: {item.text}
       {item.reopened && " (reopened by a review)"}
+      {item.origin && (
+        <p>
+          From the {childType?.toUpperCase()} of {item.origin}
+        </p>
+      )}
       {open && item.reason && <> — reason: {item.reason}</>}
       {!open && (
         <p>
@@ -1077,6 +1085,7 @@ export default function DocumentPage() {
                     api={api}
                     act={act}
                     busy={running || busy}
+                    childType={detail.child_type ?? undefined}
                     answerWhy={
                       editOpen
                         ? EDIT_FIRST

@@ -224,6 +224,7 @@ class NewThread:
     raised_on_proposal: UUID | None = None
     raised_on_revision: UUID | None = None
     anchor_meta: Json = None
+    origin_document_id: UUID | None = None  # the child that raised it on this parent
 
 
 @dataclass(frozen=True)
@@ -244,6 +245,7 @@ class ThreadRow:
     created_at: datetime
     reopened_at: datetime | None  # set when a review reopened the item (once, DEC-0019)
     reopened_reason: str | None  # the operator's reason that reopen challenged
+    origin_document_id: UUID | None = None  # the child that raised it (design-evidence §2)
 
 
 @dataclass(frozen=True)

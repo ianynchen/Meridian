@@ -109,6 +109,7 @@ def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
             "item": dict(_OPTIONAL_STRING),
             "note": dict(_STRING),
             "class": {"enum": list(declaration.finding_classes)},
+            **_parent_item(doc_type),
         }
     )
     reply = _object({"item": dict(_STRING), "body": dict(_STRING)})
@@ -131,6 +132,11 @@ def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
         answer = _object({"evidence": dict(_STRING), "result": {"enum": ["verified", "finding"]}})
         parts["evidence_checks"] = {"type": "array", "items": answer}
     return _object(parts)
+
+
+def _parent_item(doc_type: DocumentType) -> dict[str, object]:
+    """The review item's `parent_item` (design-evidence §2), for a type with a parent."""
+    return {} if doc_type.parent is None else {"parent_item": dict(_OPTIONAL_STRING)}
 
 
 def _object(properties: dict[str, object]) -> dict[str, object]:
@@ -188,6 +194,7 @@ def _review_item_schema(declaration: Declaration, doc_type: DocumentType) -> dic
         "section": {"enum": [section.id for section in doc_type.sections]},
         "item": dict(_OPTIONAL_STRING),
         "note": dict(_STRING),
+        **_parent_item(doc_type),
     }
     if declaration.finding_classes:
         # Strict mode requires every property, so "optional" is a nullable enum.
