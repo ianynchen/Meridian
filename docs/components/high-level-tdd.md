@@ -439,7 +439,8 @@ The rulings made while building:
   only through a run that reads the sources, or by hand". A delete stays allowed.
 - **A review on a TDD** checks the Current Architecture entries against the code. Its
   findings can cite files.
-- **The time cap (600 s) and the tool cap (60 calls)** apply to every run with tools.
+- **The time cap (600 s) and the tool cap (60 calls)** apply to every run with tools;
+  `low-level-design` rounds have 1800 s.
 - **The diff of a `parent_changed` review starts at one generic base.** It is the parent
   revision that the child's last ratification pins. Before the child has a ratification,
   it is the parent's last ratified revision when the child was created. The diff names the

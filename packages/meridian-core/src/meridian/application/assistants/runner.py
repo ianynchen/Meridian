@@ -124,7 +124,7 @@ MAX_ATTEMPTS = 3
 DESCRIBE_SECTION = "current-architecture"
 #: The PRD section whose text a describe run reads.
 _PRD_CURRENT_STATE = "current-state"
-#: The time cap in seconds of a run with the read tools (builder's number, global constraints).
+#: The default time cap in seconds of a run with the read tools (builder's number, global constraints).
 DESCRIBE_TIME_CAP = 600.0
 #: The time cap of a verb that has its own: a low-level design round reads the component's
 #: code and the web, and the trial drive hit 600 s (owner ruling).
@@ -1335,9 +1335,9 @@ class DraftRunner:
         """The repair loop of every verb (journey §2): up to `MAX_ATTEMPTS` turns in one
         session, the reason or the findings of a failed turn sent back; see
         `run_prd_draft`. With read tools in `sources` the session gets them and the turns
-        stop at `DESCRIBE_TIME_CAP` seconds (`_TIME_CAPS` for a verb that has its own), which fails
-        the run. With `web` the usage holds
-        the session's `web_calls`, on a failed run too."""
+        stop at `DESCRIBE_TIME_CAP` seconds (`_TIME_CAPS` for a verb that has its own), which
+        fails the run. With `web` the usage holds the session's `web_calls`, on a failed run
+        too."""
         tools = () if sources is None else sources.tools()
         time_cap = _TIME_CAPS.get(run.verb, DESCRIBE_TIME_CAP) if tools or web else None
         record = prompt_record()  # opened by `start_*`; the live dict, so later reads land in it

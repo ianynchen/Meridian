@@ -19,8 +19,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   suggestion; a round that asks changes only Design Decisions and Open Questions; an empty
   round fails; "Draft the design" is refused once Design Summary has an item. The note
   `low-level-design.md` v2 adds the walk. Web search is on for the rounds and the review
-  under `[agents] web_lookups`; the round tool cap is 150 and the round time cap is 1800 seconds. The review closes the open round
-  questions after the last round. A blocking item on a low-level TDD cannot be deferred
+  under `[agents] web_lookups`; the round tool cap is 150 and the round time cap is 1800
+  seconds. The review closes the open round questions after the last round. A blocking item on a low-level TDD cannot be deferred
   (API 400, no Defer button); an advisory item can.
 - **The upstream notice** (DEC-0016 amendment). While any document above is draft, a document
   shows a notice that names the nearest draft ancestor, and its Ratify is refused. Example:
