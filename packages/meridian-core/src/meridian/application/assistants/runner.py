@@ -221,10 +221,16 @@ _DESIGN_ONE = DocFinding(
     field=None,
     message="A design run makes one suggestion",
 )
-#: The source of a question: the ids after "from", up to the first word that is not an id
-#: ("from COMP-PRI-03 and DELTA-PRI-015: ..."); `low-level-design.md` asks for this form.
+#: The source of a question: the ids after a "from" that opens the source clause (after "("
+#: or at the start of a sentence), up to the first word that is not an id ("(From
+#: COMP-PRI-03 and DELTA-PRI-015: ..."); `low-level-design.md` asks for this form. A "from"
+#: inside a sentence ("a call from COMP-PRI-03 times out") is not a source.
 #: shortcut: a source named without "from" is not seen; widen it if a trial shows one.
-_SOURCE = re.compile(r"\b(?i:from)\s+((?:[A-Z]+-[A-Z0-9]+-[\d.]+(?:[\s,;&]+(?:and\s+)?)?)+)")
+_SOURCE = re.compile(
+    r"(?:\(|^|[.?!]\s)\s*(?i:from)\s+"
+    r"((?:[A-Z]+-[A-Z0-9]+-[\d.]+(?:[\s,;&]+(?:(?:and|or)\s+)?)?)+)",
+    re.MULTILINE,
+)
 _COMP_ID = re.compile(r"\bCOMP-[A-Z][A-Z0-9]{1,7}-\d{2}\b")
 #: The section a design-details run's finding is on.
 _DELTA_SECTION = "architecture-delta"
@@ -458,7 +464,10 @@ def _off_lane(items: Sequence[ReviewItem], component: str | None) -> list[DocFin
     """The findings (`low-level-round-lane`) of the question items of a low-level round that
     name another component than `component` as their source (`_SOURCE`). A question stays
     in its component's lane (owner ruling, 2026-11-26): a contract, a requirement or the
-    component itself as the source passes, and an item with `parent_item` is not checked."""
+    component itself as the source passes, and an item with `parent_item` is not checked.
+    A document with no component (not a low-level TDD) gives none."""
+    if component is None:
+        return []
     return [
         DocFinding(
             code="low-level-round-lane",

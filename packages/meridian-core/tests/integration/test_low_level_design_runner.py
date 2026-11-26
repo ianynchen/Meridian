@@ -761,6 +761,10 @@ async def test_a_question_from_another_component_is_refused(
         {**QUESTION, "note": "The time limit of a call (from CON-ACME-01 and REQ-ACME-001)."},
         {**QUESTION, "note": "The page size (from COMP-ACME-01: this component)."},
         {**QUESTION, "note": "The limit (from CON-ACME-01: the contract of COMP-ACME-02)."},
+        {
+            **QUESTION,
+            "note": "What C1 does when a call from COMP-ACME-02 times out (from CON-ACME-01).",
+        },
         {**ROUTED, "note": "COMP-ACME-02 breaks CON-ACME-01 (from COMP-ACME-02)."},
     ],
 )

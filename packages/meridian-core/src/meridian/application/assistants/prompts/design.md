@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 6
+version: 7
 updated: 2026-11-26
-hash: 43e2281f4700
+hash: fe5ce17b361a
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -161,7 +161,8 @@ part. That question waits for round 2.
 Write the design in one suggestion. First write each kept call as a `decided` Design
 Decision. Its `rationale` says "agent's call, kept by the owner". A call that the owner
 named in a reply was asked in the rounds: write it from its question, not as a kept call.
-Also write each item of the list "Accepted questions with no Design Decision" as step 2 says.
+Also write each item of the list "Accepted questions with no Design Decision" as step 2 of
+the round, "Read the replies to the open questions", says.
 Then use the decided Design Decisions and the ones that this run writes.
 
 Two rules of the design phase. Meridian checks both, and refuses an output that breaks
