@@ -474,11 +474,14 @@ def _phase_asks(phase: str) -> DocFinding:
 
 
 #: The sections that a design phase must leave with an item (trial-drive fixes, Task 1),
-#: besides the `required` sections of the phase in the declaration.
+#: besides the `required` sections of the phase in the declaration. Contracts (detail) and
+#: NFR Conformance need items only for what the TDD gives the component (`_phase_missing`).
 _PHASE_SECTIONS = {
-    "design-1": ("design-summary", "internal-structure", "contract-details", "error-handling"),
-    "design-2": ("integration-scenarios", "nfr-conformance", "risks", "architecture-delta"),
+    "design-1": ("design-summary", "internal-structure", "error-handling"),
+    "design-2": ("integration-scenarios", "risks", "architecture-delta"),
 }
+#: The section of design 2 that needs an item only when the TDD gives this component an NFR.
+_NFR_SECTION = "nfr-conformance"
 
 
 def _after(
@@ -504,19 +507,31 @@ def _phase_missing(
     doc_type: DocumentType,
     after: Mapping[str, Sequence[Mapping[str, object]]],
     component: Mapping[str, object],
-    contracts: Sequence[Mapping[str, object]],
+    parent: Mapping[str, Sequence[Mapping[str, object]]],
 ) -> list[DocFinding]:
     """The findings (`low-level-{phase}-missing`) of a design phase whose output leaves the
     document without its sections: each section of `_PHASE_SECTIONS` and each `required`
-    section of the phase with no item; in design 1 also a Design Summary with an empty
-    `realizes`, and each TDD contract of `contracts` whose `parties` name the `component`
-    (its id or its name, as a whole word) with no Contracts (detail) item."""
+    section of the phase with no item. A TDD item names the `component` when its text
+    holds the component's id or name as a whole word. In design 2 NFR Conformance needs an
+    item when a TDD `nfr-conformance` entry names the component in `components`. In design
+    1 also: a Design Summary with an empty `realizes` when the TDD's `component` has
+    `realizes`, and each TDD contract whose `parties` name the component with no Contracts
+    (detail) item."""
     code = f"low-level-{phase}-missing"
+    names = [str(n) for n in (component.get("id"), component.get("name")) if n]
+    party = re.compile("|".join(rf"\b{re.escape(n)}\b" for n in names), re.IGNORECASE)
+
+    def named(items: Sequence[Mapping[str, object]], field: str) -> list[Mapping[str, object]]:
+        return [i for i in items if names and party.search(str(i.get(field, "")))]
+
     own = set(_VERB_SECTIONS[f"low-level-{phase}"])
+    sections = set(_PHASE_SECTIONS[phase])
+    if phase == "design-2" and named(parent.get(_NFR_SECTION, ()), "components"):
+        sections.add(_NFR_SECTION)
     need = [
         s
         for s in doc_type.sections
-        if s.id in _PHASE_SECTIONS[phase] or (s.id in own and s.required and s.role != "gate")
+        if s.id in sections or (s.id in own and s.required and s.role != "gate")
     ]
     findings = [
         DocFinding(
@@ -531,7 +546,9 @@ def _phase_missing(
     ]
     if phase != "design-1":
         return findings
-    if any(not item.get("realizes") for item in after.get(_SUMMARY_SECTION, ())):
+    if component.get("realizes") and any(
+        not item.get("realizes") for item in after.get(_SUMMARY_SECTION, ())
+    ):
         findings.append(
             DocFinding(
                 code=code,
@@ -541,8 +558,6 @@ def _phase_missing(
                 message="name in realizes the REQs that the TDD's item of this component realizes",
             )
         )
-    names = [str(n) for n in (component.get("id"), component.get("name")) if n]
-    party = re.compile("|".join(rf"\b{re.escape(n)}\b" for n in names), re.IGNORECASE)
     detailed = {item.get("contract") for item in after.get("contract-details", ())}
     findings += [
         DocFinding(
@@ -553,10 +568,8 @@ def _phase_missing(
             message=f"add one Contracts (detail) item for {contract['id']}: its parties"
             " name this component",
         )
-        for contract in contracts
-        if names
-        and party.search(str(contract.get("parties", "")))
-        and contract.get("id") not in detailed
+        for contract in named(parent.get("contracts", ()), "parties")
+        if contract.get("id") not in detailed
     ]
     return findings
 
@@ -1418,7 +1431,7 @@ class DraftRunner:
             self._declaration.document_type(view.document.doc_type),
             _after(stored.structured, [c for _, changes in suggestions for c in changes]),
             component,
-            parent.structured.get("contracts", ()),
+            parent.structured,
         )
 
     async def _check_options(self, document_id: UUID) -> list[ReviewItem]:

@@ -2,7 +2,7 @@
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
 version: 8
 updated: 2026-11-26
-hash: e932dc1cbce7
+hash: 7af8af5d86e9
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -30,9 +30,9 @@ Meridian sets the phase from the document. Follow it.
   Structure, Data Model, Contracts (detail) and Error Handling. Write no other section.
   Ask nothing (see "The design phases").
 - **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask
-  nothing (see "The design phases"). Read the saved Design 1 text, and write Integration Scenarios, NFR
-  Conformance, Risks and Architecture Delta, and a Design Decision for a new choice. Write
-  no other section. The scenarios cover each saved contract detail and each saved error
+  nothing (see "The design phases"). Read the saved Design 1 text, and write Integration
+  Scenarios, NFR Conformance, Risks and Architecture Delta, and a Design Decision for a
+  new choice. Write no other section. The scenarios cover each saved contract detail and each saved error
   item. Example: an error item "the index is down: the request returns 503" needs a
   scenario with that `expected`.
 
@@ -181,11 +181,13 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
    section of the phase in it. No later run adds to these sections, so do not leave a
    detail for later. When you could not check a fact, write the detail and mark it "From
    general knowledge, not checked against a source:".
-   - Design 1: Design Summary with `realizes` not empty, Internal Structure, Contracts
-     (detail) with one item for each TDD contract whose `parties` name this component,
-     and Error Handling each need an item.
-   - Design 2: Integration Scenarios, NFR Conformance, Risks and Architecture Delta each
-     need an item.
+   - Design 1: Design Summary, Internal Structure and Error Handling each need an item.
+     Contracts (detail) needs one item for each TDD contract whose `parties` name this
+     component. When the TDD's item of this component has `realizes`, the Design
+     Summary's `realizes` is not empty.
+   - Design 2: Integration Scenarios, Risks and Architecture Delta each need an item. NFR
+     Conformance needs an item when a TDD NFR Conformance entry names this component in
+     its `components`.
 
 - Write one Design Summary item. It tells what the component does in this design. Its
   `realizes` field names the REQs that the TDD's item of this component realizes. Its

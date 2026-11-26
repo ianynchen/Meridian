@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 from test_draft_runner import FakeEngine, nothing, prompts_used
 from test_frd import change
-from test_low_level_start import C1, ratified_tdd
+from test_low_level_start import C1, C2, ratified_tdd
 from test_review_runner import review
 from test_revise_runner import turn
 
@@ -77,18 +77,21 @@ def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, 
     return fake, DraftRunner(service, load_declaration(), fake)
 
 
-async def low_level(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
-    """(tdd_id, low_id): a ratified TDD and the started low-level TDD of its C1."""
-    _, tdd_id = await ratified_tdd(service, store)
-    return tdd_id, (await service.start_child(tdd_id, operator(), C1)).id
+async def low_level(
+    service: AuthoringService, store: MeridianStore, component: str = C1, **tdd: Any
+) -> tuple[UUID, UUID]:
+    """(tdd_id, low_id): a ratified TDD (`ratified_tdd` with `tdd`) and the started
+    low-level TDD of its `component`."""
+    _, tdd_id = await ratified_tdd(service, store, **tdd)
+    return tdd_id, (await service.start_child(tdd_id, operator(), component)).id
 
 
 async def calls_raised(
-    service: AuthoringService, store: MeridianStore, note: str = CALLS["note"]
+    service: AuthoringService, store: MeridianStore, note: str = CALLS["note"], **child: Any
 ) -> tuple[UUID, UUID]:
-    """(low_id, calls_id): as `low_level`, and a round raised the item "The agent's calls"
-    with `note`; nobody acted on it yet."""
-    _, low_id = await low_level(service, store)
+    """(low_id, calls_id): as `low_level` with `child`, and a round raised the item "The
+    agent's calls" with `note`; nobody acted on it yet."""
+    _, low_id = await low_level(service, store, **child)
     _, runs = runner(service, suggest(items=[{**CALLS, "note": note}]))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
@@ -96,10 +99,12 @@ async def calls_raised(
     return low_id, thread.id
 
 
-async def designing(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
-    """(tdd_id, low_id) as `low_level`, with the agent's calls item raised and accepted by the
-    owner: no question is open, so a run is in phase design 1."""
-    low_id, calls = await calls_raised(service, store)
+async def designing(
+    service: AuthoringService, store: MeridianStore, **child: Any
+) -> tuple[UUID, UUID]:
+    """(tdd_id, low_id) as `low_level` with `child`, with the agent's calls item raised and
+    accepted by the owner: no question is open, so a run is in phase design 1."""
+    low_id, calls = await calls_raised(service, store, **child)
     await service.accept_item(calls, operator())
     doc = (await service.document_view(low_id)).document
     assert doc.parent_id is not None
@@ -588,13 +593,54 @@ async def test_design_1_missing_a_contract_detail_is_refused(
     assert "low-level-design-1-missing — contract-details/CON-ACME-01/-" in prompt
 
 
+NO_REALIZES = change("design-summary", {**SUMMARY["item"], "realizes": []})
+#: A design of C2 "Store": no TDD contract, NFR Conformance entry or delta entry names it.
+STORE_1 = [NO_REALIZES, STRUCTURE, ERROR]
+STORE_2 = [
+    SCENARIO,
+    RISK,
+    change(
+        "architecture-delta",
+        {"label": "X1", "op": "add", "kind": "component", "subject": "Store",
+         "driven_by": ["REQ-ACME-001"], "verification": "review-only"},
+    ),
+]  # fmt: skip
+
+
 async def test_design_1_with_empty_realizes_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    _, low_id = await designing(service, meridian_store)
-    empty = change("design-summary", {**SUMMARY["item"], "realizes": []})
-    prompt = await repair_prompt(service, low_id, suggest([empty, *DESIGN_1[1:]]))
+    """The TDD's item of C2 realizes REQ-ACME-001, so its Design Summary names a REQ."""
+    _, low_id = await designing(
+        service, meridian_store, component=C2, store_realizes=["REQ-ACME-001"]
+    )
+    prompt = await repair_prompt(service, low_id, suggest(STORE_1))
     assert "low-level-design-1-missing — design-summary/-/realizes" in prompt
+
+
+async def test_a_component_that_the_tdd_gives_nothing_needs_none_of_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """C2 realizes no REQ, and no TDD contract or NFR Conformance entry names it: design 1
+    needs no `realizes` and no contract detail, design 2 no NFR Conformance item."""
+    _, low_id = await designing(service, meridian_store, component=C2)
+    for design in (STORE_1, STORE_2):
+        _, runs = runner(service, suggest(design))
+        run = await runs.start_low_level_design(low_id)
+        await runs.wait_idle()
+        done = await service.get_run(run.id)
+        assert (done.state, done.attempts) == ("succeeded", 1)
+        [waiting] = [s for s in await service.suggestions(low_id) if s.row.state == "waiting"]
+        await service.accept_suggestion(waiting.row.id, operator())
+
+
+async def test_design_2_without_the_nfr_of_the_component_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The TDD's NFR Conformance entries name "Api" (C1) in `components`."""
+    low_id = await with_summary(service, meridian_store)
+    prompt = await repair_prompt(service, low_id, suggest([SCENARIO, RISK, DELTA]))
+    assert "low-level-design-2-missing — nfr-conformance/-/-" in prompt
 
 
 @pytest.mark.parametrize("summary", [False, True])

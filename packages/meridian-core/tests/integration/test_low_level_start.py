@@ -1,6 +1,7 @@
 """Start a low-level TDD per component of a ratified TDD (low-level TDD slice 1, Task 2)."""
 
 import asyncio
+from collections.abc import Sequence
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,12 +25,16 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
     return AuthoringService(meridian_store, load_declaration())
 
 
-async def ratified_tdd(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
-    """(frd_id, tdd_id): a ratified TDD with two components, C1 "Api" and C2 "Store"."""
+async def ratified_tdd(
+    service: AuthoringService, store: MeridianStore, store_realizes: Sequence[str] = ()
+) -> tuple[UUID, UUID]:
+    """(frd_id, tdd_id): a ratified TDD with two components, C1 "Api" and C2 "Store"; C2
+    realizes `store_realizes`."""
     _, frd_id, tdd_id = await chain(service, store)
     await complete_tdd(service, store, tdd_id)
     await add(service, store, tdd_id, "components",
-              {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps."})  # fmt: skip
+              {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps.",
+               **({"realizes": list(store_realizes)} if store_realizes else {})})  # fmt: skip
     await ratify(service, store, tdd_id)
     return frd_id, tdd_id
 
