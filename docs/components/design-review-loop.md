@@ -1,0 +1,632 @@
+# Component: the design review loop (design, 2026-11-27)
+
+**Status: design.** Plan: `docs/superpowers/plans/2026-11-27-review-loop.md`. It comes from
+trials 2 and 3 (`.superpowers/sdd/2026-11-26-trial-fixes/trial-2-report.md`,
+`trial-3-report.md`, the trial sections of `packages/meridian-core/evals/README.md`), the
+research report `.superpowers/research/self-review-borrow.md`, and the owner rulings in
+`.superpowers/sdd/2026-11-26-trial-fixes/progress.md` (2026-11-26). It builds on
+`design-evidence.md` (and its "Built" section) and `low-level-tdd.md`.
+
+Owner rules that apply to every part:
+
+- Gates, phases and state are decided by **code**. The model decides only where code cannot
+  (example: whether a statement is true, whether two texts conflict).
+- Quality first, then cost. The budget must stay reasonable.
+- No ghost cases. A case with a low probability is a known issue, not a design.
+- One item for each answer run (no batch answer run). The page can show the full list of
+  open items first.
+
+## Open for the owner
+
+The rulings do not settle these points. Each has options and a recommendation. The plan
+builds the recommendation; a task that depends on a point says so.
+
+**O1. Ratify and the decisions run (trial 3: decisions run e5a6c6ed failed 3 times, and the
+low-level TDD stayed ratified with no decision in Binnacle).** The ruling says "Ratify must
+not finish when the decisions run fails". Ratify today stores the ratification first, then
+starts the run in the background (`documents.py` `ratify`).
+
+- A. **Decisions first.** Ratify starts the decisions run on the latest revision. When the run
+  succeeds, code stores the ratification (the gate is checked again then). When it fails,
+  nothing is ratified. Pro: "ratified" always means "decisions recorded". Con: a save during
+  the run makes the ratification stale after Binnacle has the records; the API refusal blocks
+  Ratify itself.
+- B. **Ratification pending.** Ratify stores the ratification as today. Until the run (or
+  "Record the decisions") succeeds, code treats the ratification as not finished: the page
+  shows "Ratify is not finished: the decisions are not recorded"; Start of a child, and a
+  child's Ratify, are refused with the same reason. Pro: small change; the record stays
+  attested; the retry button exists. Con: two meanings of "ratified" for a short time.
+- **Recommendation: B.** It needs no change to the ratification row, and the retry path is
+  already built. Note: the refusal class is `reasoning_extraction`, and the decisions output
+  has a field named `reasoning`. A rename of that output field (code maps it back) is cheap
+  and can stop the refusal. Approve it as part of O1, or keep it out.
+
+**O2. Where contract operations live (owner addition, item 2a).** The declaration has no field
+type for a list of objects inside an item.
+
+- A. **A new section `contract-operations`** (one item per operation, with a `contract` ref).
+  It uses the existing model: ids, refs, item checks, item hashes, anchors.
+- B. **A new field type "list of records"** inside the contract item. It needs a loader,
+  schema, render, normalization, hash and check change.
+- **Recommendation: A.** Same data, no new mechanism.
+
+**O3. "A component's owned data is written only through an operation of a contract it is a
+party to".** Code can check that an operation that writes the data of a component belongs to
+a contract that has that component as a party. Code cannot know who writes data when no
+operation says so.
+
+- A. Code checks the rule above; the model judges "only" in the component group of the
+  coherence step (item 3).
+- B. Also require an operation that writes each component's `owns_data`. This forces an
+  operation for a component that writes its own data inside itself (a false entry).
+- **Recommendation: A.**
+
+**O4. "Contracts with an existing party" need a cite (claims ruling).** A new contract can have
+a party that exists today (a changed component), but the contract itself is new: there is
+nothing to cite.
+
+- A. A contract gets `op` (`add` or `change`) and `others` (parties outside the component cut,
+  for example an existing port). A cite is required when `op` is `change` or `others` is
+  not empty.
+- B. A cite is required when any party has `op: change` (literal reading). This forces cites
+  on new contracts.
+- **Recommendation: A.** Trial example: "the runner sets the environment" was a fact about
+  the existing Tradewind port (`others`), and A requires its cite.
+
+**O5. The narrow re-check and a parent change.** The stop rule does not say what a
+`parent_changed` request does.
+
+- A. A `parent_changed` request makes the next review full.
+- B. Narrow, with the items that cite a changed parent item added to the changed set.
+- **Recommendation: A.** A parent change can touch any part; it is rare (one per parent
+  Ratify).
+
+**O6. The builder pass on the high-level TDD.** The ruling says "for the low-level TDD at
+least".
+
+- A. Low-level TDD only. The TDD gets the child preview in its coherence step (item 3).
+- B. Both levels.
+- **Recommendation: A**, then measure the routed items in the next trial.
+
+## Terms
+
+- **Block**: a narrative block or a structured item, named by its block id.
+- **Item id**: the domain id of a structured item (`CON-PRI-05`). Some sections have none.
+- **Ref graph**: for each block, the blocks it names and the blocks that name it. A block
+  names another by a ref field, or by its item id in a text field. Code builds it.
+- **Slice**: what a run sees. Some blocks in full text; every other block as one outline line.
+- **Full set**: the blocks of a slice that are in full text.
+- **Group**: a set of blocks that must agree with each other (item 3). Code builds it.
+- **Full review** / **narrow re-check**: the two review scopes (item 4).
+
+## 1. Slices: code builds what a run sees
+
+### Problem (trial 3)
+
+- Revise runs a001f6ef and 002c5ac5 on the low-level TDD (about 120,000 characters) said "I
+  could not read the current text in this session". They raised 18 items about their own
+  unfinished changes, in place of edits.
+- 002c5ac5 wrote lossy replaces: IS-PRI4-53 lost 10 ACs, contracts and errors; NC-PRI4-05/06
+  lost their `how` text. The coverage gate caught the lost ACs. The owner accepted one by
+  mistake, because one suggestion held many blocks.
+- The answer run for b99bf0db replaced DD-PRI4-13 with the text of DD-PRI4-17.
+- Review beb40229, attempt 1: "Prompt is too long".
+
+Cause: each run gets the whole document, its parent, its grandparents, and every item with
+every message. After a repair turn the session is long, and the read tools add up to 60 results
+of 20,000 characters each.
+
+### Rule
+
+**The ref graph (code).** `item_graph` reads the stored content of the document and its
+ancestors. An edge goes from block A to block B when A has a ref field whose value is B's item
+id, or when a text field of A holds B's item id as a whole word. Example: the scenario
+IS-PRI4-53 has `contracts: CD-PRI4-02` and its `expected` says "EH-PRI4-17"; it names both.
+
+**An answer run (one item).** Code builds the full set:
+
+1. The block of the item (for an item on a section header: every block of that section).
+2. Each block whose item id or block id is in the item's messages (the note and the replies).
+3. One hop in the ref graph from 1 and 2: the blocks they name and the blocks that name them.
+4. In the ancestors: each block that the full set names, and the sections that every answer
+   must check (`non-goals`, `constraints-assumptions`, `nfrs` of the PRD, `feature-nfrs` of the
+   FRD).
+
+Every other block shows as one outline line: its block id, its item id, and the first 100
+characters of its first field. Example:
+
+```
+<!-- mdid:7f3c… -->
+- id: DD-PRI4-13; question: Which brief does a part draft get when the owner gives none? …
+```
+
+The items part holds the answered item with all its messages, and each open item on a block
+of the full set. Closed items on other blocks are left out.
+
+**The read tool (code).** Each run on a document of the design stream gets `read_items`: it
+takes item ids or block ids, and returns their full text from the latest revision (or the
+ancestors). Code records each block it returned.
+
+**The scope check of an answer run (code).** A `replace` or `delete` may name only a block of
+the full set or a block that `read_items` returned in this run. Any other is a repair finding
+`answer-unseen`: "read DD-PRI4-17 with read_items before you change it". An `insert` may go
+after any block. This stops a replace of a block the run did not see.
+
+**A review.** A full review reads the whole document when it fits the budget (below). A narrow
+re-check (item 4) gets a slice: the changed blocks and one hop of their neighbours in full, and
+the outline of the rest.
+
+**The size rule (code).** The first prompt has a budget of `prompt_chars` characters (config
+`[agents] prompt_chars`, default 300,000, about 75,000 tokens). When the prompt is over the
+budget, code removes, in this order, until it fits:
+
+1. The messages of closed items (each keeps its id, state, block and first line, at most 200
+   characters).
+2. The grandparents: the blocks the document names in full, the rest as outline.
+3. The parent: the same.
+
+When the document alone is still over the budget, the run goes on and code logs a WARNING
+(known issue). The tool results of a run have a budget of `read_chars` characters (config
+`[agents] read_chars`, default 300,000). After it, each read tool answers "the read budget is
+used; write your answer now", and the run adds the tool-limit item, as at the call cap.
+
+### Code checks, model judges
+
+- Code: the graph, the full set, the outline, the budget, the scope check, the read budget.
+- Model: what to change inside the full set, and when to read more.
+
+### Data and prompts
+
+- `agent_run.item_id` (nullable thread id, migration 0018): the item an answer run answers.
+  Item 4 needs it.
+- `revise.md`, `review.md`: say that the document part is a slice, that an outline line is not
+  the full text, and that `read_items` gives the full text. `revise-answer.md`: "Change only a
+  block that you have in full text. Read a block with `read_items` before you change it."
+
+### Edge cases
+
+- An item on a section header of a large section (Integration Scenarios, 60 items): the full
+  set holds the whole section. It still fits the budget at trial sizes.
+- An answer that names an item only by its words ("the brief rule"): it is not in the full
+  set. The run reads it with `read_items`; the scope check stops a blind replace.
+- A suggestion of another run waits on a block of the full set: the "waiting" part lists its
+  reason, as today.
+
+### Tests (no live model)
+
+- Unit: `item_graph` on a fixture low-level TDD (a ref field edge, a text-id edge, no edge for
+  "CON-PRI-0" inside "CON-PRI-05").
+- Unit: `render_markdown(..., full=...)` gives the outline line for a block outside `full`.
+- Unit: the size rule drops the parts in the given order (character counts of fixture parts).
+- Integration (fake engine): an answer run's first prompt holds the item block, its
+  neighbours and outline lines; a `replace` of an outline block gives `answer-unseen`; the same
+  replace after a scripted `read_items` call passes.
+- Unit: the read budget refuses a read after `read_chars`.
+
+## 2. Split TDD Details
+
+### Problem (trial 2)
+
+Details run e29d948f failed after 3 turns (`change-unknown-block`, `review-anchor-unresolved`
+x3, then no output; 165,831 output tokens). 48e1d40c stopped at the time cap. 11c0bd01
+succeeded on attempt 3 with 64 items. Cause: the design phase required only Design Summary and
+New & Changed Components, so Details wrote 7 empty sections (about 55,000 tokens each turn).
+
+### Rule
+
+| Run | Writes | Required by code (`*-missing`) |
+|---|---|---|
+| design (phase design) | Design Decisions (the kept calls), Design Summary, New & Changed Components, Key Flows, Contracts, Contract Operations (item 2a) | each of these sections has an item |
+| design-details, phase details 1 | NFR Conformance, Cross-cutting Concerns, Risks | each has an item; one NFR Conformance item for each PRD NFR and FRD feature NFR (the gate's `covers` list) |
+| design-details, phase details 2 | Rollout & Migration, Architecture Delta | each has an item or block |
+
+- The phase comes from the document (code): details 1 while Cross-cutting Concerns has no
+  item; details 2 while Architecture Delta has no item; else the run is refused "the details
+  are drafted". The button stays "Draft the details"; the owner presses it twice.
+- Each phase makes one suggestion, changes only its sections and the gate sections
+  (`design-details-1-scope`, `design-details-2-scope`), and asks nothing except a question
+  item on Design Decisions for an area with no decision (details 1, as today).
+- The Sextant advisory finding goes with details 2 (the delta).
+- The code reuses `_VERB_SECTIONS`, `_PHASE_SECTIONS`, `_phase_missing`, `_check_scope`.
+
+### Edge cases
+
+- An old TDD with a design but no Key Flows (trial data only): its next Details press is
+  refused "Key Flows has no item". The owner adds them by hand or starts a fresh TDD. The next
+  trial starts from a fresh TDD.
+
+### Tests
+
+- Integration: the design phase output without Contracts gives `design-missing — contracts`.
+- Integration: Details on a TDD with an empty Cross-cutting Concerns runs phase details 1; a
+  change in Architecture Delta gives `design-details-1-scope`; after details 1, the next press
+  runs details 2; after details 2, the press is refused.
+
+## 2a. Structured contracts and flows (owner addition, 2026-11-27)
+
+### Problem (trial 2)
+
+All 5 items routed from the low-level TDD to the TDD were contracts that did not match the
+flows or the components:
+
+1. A flow step uses a check that no contract defines (CON-PRI-07 had no check calls).
+2. A part-draft contract has no title field, but a flow checks the title.
+3. A component owns data that no contract operation writes (record_usage, CON-PRI-06).
+4. Two components claim one duty, and the existing port has no input for it (`open_session`
+   takes no environment; an uncited fact about an existing interface).
+5. A contract has no detail that the quote check needs (the join rule, CON-PRI-05).
+
+Cause: in v15 a TDD contract has `parties` and `description` as free text, and a flow has
+`steps` as free text. Code cannot check the links.
+
+### Rule (declaration v15, edited in place: it is not merged)
+
+- **Contracts:** `parties` becomes a ref to `components` (many, required). New fields: `op`
+  (`add`, `change`; required), `others` (text: parties outside the component cut, such as an
+  existing port; optional). See O4.
+- **Contract Operations** (new section `contract-operations`, see O2): id `OP-{prefix}-NN`;
+  fields `contract` (ref to `contracts`, required), `name`, `input`, `output`, `errors` (all
+  required text; `errors` may be "none"), `writes` (ref to `components`, many, optional: whose
+  owned data the operation writes), `outside_flows` (text, optional: why no flow uses it).
+  The inner detail of each field stays in the low-level Contracts (detail).
+- **Key Flows:** id `FLOW-{prefix}-NN`; new field `uses` (ref to `contract-operations`, many,
+  required). Each step that crosses a component boundary names its operation by id.
+- **Low level:** the phase checks find "the contracts of this component" by the `parties` ref,
+  not by a whole-word name match. Design 1 needs each operation of those contracts named in a
+  Contracts (detail) item of its contract (its `detail` holds the OP id).
+
+### Code checks (TDD save, the repair loop; `contract-*` codes)
+
+- `contract-op-unknown`: a flow `uses` an id that is not an operation (the ref check does it).
+- `contract-op-unused`: an operation that no flow uses and that has no `outside_flows`.
+- `contract-writes-party`: an operation `writes` a component that is not a party of its
+  contract.
+- `contract-op-missing`: a contract with no operation.
+- `flow-op-unlisted`: a step text names an OP id that `uses` does not hold.
+
+The model judges, in the component group (item 3), whether a flow step really crosses a
+boundary without an operation, and whether data is written "only" through an operation (O3).
+
+### Example
+
+```
+CON-LIB-02  name: loan events; kind: event; op: add; parties: COMP-LIB-01, COMP-LIB-03
+OP-LIB-04   contract: CON-LIB-02; name: loan_closed; input: loan id, closed at;
+            output: none; errors: duplicate event (ignored); writes: COMP-LIB-03
+FLOW-LIB-01 name: return a book; uses: OP-LIB-04; steps: 1. The desk closes the loan.
+            2. The desk sends OP-LIB-04 to the reminder service. …
+```
+
+`writes: COMP-LIB-03` passes: COMP-LIB-03 is a party of CON-LIB-02.
+
+### Edge cases
+
+- The trial database holds TDDs with text `parties`. They fail the new checks at the next
+  save. The next trial starts from a fresh TDD (owner ruling); the old ones are trial data.
+- A flow inside one component (no boundary): it still needs one `uses` entry. A key flow goes
+  "through the components" (the section guidance), so this is rare. Known issue.
+
+### Tests
+
+- Unit (docmodel checks): each `contract-*` code on a fixture TDD; a good fixture gives none.
+- Unit: the low-level phase check finds a contract by the `parties` ref; a contract whose
+  description names the component but whose `parties` do not is not taken.
+- Integration: a design phase output with an unused operation gets a repair turn.
+
+## 3. Self-check and coherence groups
+
+### Problem
+
+- Trial 2: the TDD review found 5 code mismatches and 2 blocking items; the low-level TDD
+  raised 5 routed items on contracts that disagreed with flows (item 2a).
+- Research report M2: no step checks a new Design Decision against the ones decided before.
+- Trial 3: answer runs wrote text that the next review found in conflict with other items
+  (DD-PRI4-13).
+
+### Rule: the groups (code)
+
+`coherence_groups` builds the groups from the ref graph:
+
+| Level | Group | Blocks |
+|---|---|---|
+| TDD | component (one per COMP) | the component; each contract with it in `parties`; their operations; each flow that uses one of them; each Design Decision, NFR Conformance, Cross-cutting, Risk and delta entry that names the COMP or one of those CON ids; each Current Architecture entry that one of them names |
+| TDD | contract (one per CON) | the contract, its operations, its parties, each flow that uses an operation, each delta entry with the contract |
+| TDD | choice | the chosen option, Design Summary, every component, every Design Decision |
+| low level | summary | Design Summary, the TDD component, its realized FRs and their ACs |
+| low level | contract detail (one per CD) | the CD item, its TDD contract and operations, each scenario that refs it, each error item that it names or that names it |
+| low level | error (one per EH) | the EH item, each scenario that refs it, each CD item that names it |
+
+The TDD component group is the **child preview**: it holds what a low-level parent check of
+that component reads (owner addition). The review reads it as the low-level round 1 would.
+
+### Rule: the self-check of a writing run (design phases, details phases, answer runs)
+
+- The first prompt lists the groups: group id, kind, and the ids of its blocks.
+- The output schema gets `coherence`: a list of `{group, result: ok | conflict, note}`.
+- Code (after the run): a group is touched when the output changes one of its blocks, or adds
+  a block that the group would hold. Each touched group needs an answer: else repair
+  `coherence-unanswered`.
+- A `conflict` answer: an answer run must also raise a `conflict` finding that quotes both
+  texts (as `revise-answer.md` says today), else repair `coherence-conflict`. A design or
+  details phase asks nothing, so it must fix the conflict in its suggestion: a `conflict`
+  answer is a repair finding `coherence-conflict` ("fix it in the suggestion, or route it with
+  `parent_item` when the parent is wrong").
+- The model judges each group.
+
+### Rule: the coherence step of a review (both levels)
+
+- The review output gets the same `coherence` list. A full review answers every group; a
+  narrow re-check answers each group that holds a changed block.
+- Code: a missing answer is a repair finding. A `conflict` answer needs a new finding of class
+  `conflict` whose two quotes (item 6) come from blocks of that group (or the parent).
+
+### Rule: the decision check before the calls list (both levels)
+
+- When a round raises "The agent's calls", the prompt says: "Read every decided Design
+  Decision together; for each pair that cannot both hold, raise one `conflict` question on the
+  later one, with both quotes, and do not raise the list yet."
+- Code lists the pairs decided together: two decided Design Decisions whose item hash changed
+  in the same revision (one accepted suggestion). The output gets `decision_checks`: a list of
+  `{pair: [id, id], result: ok | conflict, note}`. Each listed pair needs an answer (repair
+  `decision-check-missing`). A `conflict` result with the calls item in the same output is
+  refused (`decision-check-conflict`): the round asks the conflict first.
+
+### Example
+
+The answer run on "the brief rule" changes DD-PRI4-13. The group `summary` and the group of
+CD-PRI4-03 hold DD-PRI4-13 (it names CD-PRI4-03). The output must answer both. The run reads
+both groups and sees that its new text repeats DD-PRI4-17; it answers `conflict` and raises the
+conflict finding, or it writes a correct text and answers `ok`.
+
+### Edge cases
+
+- A TDD with 9 components and 11 contracts has about 21 groups. Each answer is one line. The
+  cost is small against a review of 60,000 output tokens.
+- A block in many groups (Design Summary): it counts once per group; this is intended.
+- The model answers `ok` with no real check: code cannot see it. The review's coherence step
+  is the second net. Known issue.
+
+### Tests
+
+- Unit: `coherence_groups` on a fixture TDD (a component group holds the flow that uses its
+  operation) and on a fixture low-level TDD (an error group holds the scenario that refs it).
+- Integration: an answer run that changes a block of two groups and answers one gets
+  `coherence-unanswered`; a design phase with a `conflict` answer gets `coherence-conflict`.
+- Integration: a review with a `conflict` answer and no conflict finding gets a repair turn.
+- Unit: the decided-together pairs from three fixture revisions; integration: a round with the
+  calls item and a missing pair answer gets `decision-check-missing`.
+
+## 4. The stop rule (owner ruling, accepted as stated)
+
+### Problem (trials 2 and 3)
+
+The low-level TDD of trial 2 ran 5 full reviews (14, 7, 6, 2, 3 new findings). Trial 3 ran 5
+more; the last two raised only advisory items. Each full review reads all of a 120,000-character
+document. The loop has no end rule; the owner stopped at the round cap.
+
+### Rule
+
+- **Scope by code (`review_scope`).** The next review is **full** when one of these is true:
+  1. The document has no succeeded full review.
+  2. An open review request has the reason `full` (the owner asked for a full review).
+  3. An open review request has the reason `parent_changed` (O5).
+  4. A blocking item was raised on the document (by any run, by code, or routed from a child)
+     since the latest succeeded full review.
+  5. The latest succeeded full review raised a new blocking item.
+  Else the next review is a **narrow re-check**.
+- **The trigger.** A full review with 0 new blocking items starts the narrow mode. The owner
+  fixes the advisory items one at a time (one answer run each), and presses Review.
+- **The narrow re-check.**
+  - The changed set: each block whose item hash differs between the revision of the latest
+    full review and the latest revision, plus new and removed blocks.
+  - The slice: the changed set and one hop of neighbours in full, the outline of the rest
+    (item 1), and the open items of those blocks.
+  - **Code checks that each fix landed.** For each suggestion accepted since that full review
+    from an answer run (`agent_run.item_id` set): each `replace` or `insert` item still has, in
+    the latest revision, the field values that the suggestion gave (normalized), unless a later
+    accepted suggestion changed that field; each `delete` block is still gone. A fix that did
+    not land is a code finding "the fix of item <ref> did not land: <id> <field> changed after
+    it", on the block, with the rating of the item it answered.
+  - **The model checks the coherence** of each group that holds a changed block (item 3), the
+    evidence of the changed blocks, and the claims in them (item 6).
+  - **No blocking item:** the review request closes, and the gate opens. New advisory items are
+    raised and listed. The run result says "Narrow re-check: 0 blocking; 2 advisory listed (not
+    required for Ratify)". They are not chased: no run starts for them.
+  - **A blocking item:** the next review is full (rule 4).
+- **The owner asks for a full review:** the button **Full review** (API
+  `POST /documents/{id}/review {"full": true}`) writes a request with the reason `full`.
+- The run stores `usage["review_scope"]` (`full` or `narrow`) and `usage["new_blocking"]` (a
+  count). `review_scope` reads them. No new column.
+
+### Example
+
+Full review 1: 3 blocking, 4 advisory. Owner answers; review 2 is full (rule 5): 0 blocking,
+2 advisory. Owner fixes one advisory item (DD-PRI4-13). Review 3 is narrow: the changed set is
+DD-PRI4-13; its neighbours CD-PRI4-03 and IS-PRI4-11 are in full. Code finds the fix landed.
+The model checks the two groups: no blocking, 1 new advisory. The gate opens; the owner can
+ratify.
+
+### Edge cases
+
+- The owner edits a block by hand between reviews: it is in the changed set (item hashes), so
+  the narrow re-check reads it.
+- An answer run raises a blocking item about its own work (trial 3: 9 times): rule 4 makes the
+  next review full. Item 1 should make this rare.
+- A fix changes a block, and a later fix changes the same field on purpose: the later accepted
+  suggestion is the one checked.
+
+### Tests
+
+- Unit: `review_scope` for each rule (fixture runs, requests and threads), and "narrow" after a
+  full review with 0 blocking and a narrow one with 0 blocking.
+- Unit: `unlanded` (fix landed) on fixture suggestions and revisions: a field changed by a
+  later non-answer save is reported; a field changed by a later accepted fix is not.
+- Integration (fake engine): a narrow review's first prompt holds the changed block in full and
+  an unchanged block as outline; the run stores `review_scope`.
+- API: `POST /documents/{id}/review {"full": true}` writes a `full` request; the next review is
+  full.
+
+## 5. The builder pass before the first review (low-level TDD; O6)
+
+### Problem
+
+Planner questions after ratification: 18 (evidence-routing drive), 6 (trial 2), 2 (trial 3).
+They are found by hand after the loop. The `plannable` criterion is one of five in one review
+pass; the reviewer is not put in the planner's role.
+
+### Rule
+
+- New verb `builder` (migration 0020: the verb CHECK). A fresh session: system prompt
+  `builder-system.md` ("You are the planner. You must write the implementation plan from this
+  document. You cannot ask anyone."), first prompt `builder.md` with the low-level TDD (size
+  rule), the parent items it names in full plus the outline, the realized FRs and their ACs,
+  and the read tools. It gets no item threads.
+- Output: `questions`, each `{question, why, block}`: only a question where a wrong guess
+  changes the code.
+- **When (code):** the first review of a low-level TDD (no succeeded full review) starts a
+  builder run first; when it ends, the runner starts the review. A failed builder run does not
+  stop the review; the page shows the failure.
+- **The sort (in the review that follows):** its prompt lists the questions ("The planner's
+  questions"). The output gets `builder_sort`, one entry per question:
+  - `answered`: `quote` holds the words of the document that answer it. Code checks the quote.
+    No item is raised; the run records it.
+  - `agent-call`: the review raises an advisory finding `[plannable]` on the block, with the
+    proposed call. The owner answers it like any item.
+  - `owner`: the review raises a blocking finding `[plannable]` on the block.
+  Code: each question needs one entry (repair `builder-unsorted`); an `answered` entry with a
+  quote that is not in the text is a repair finding.
+- Code records the counts by pile in `usage["builder"]` of the builder run, so the owner sees
+  the trend.
+
+### Tests
+
+- Integration: the first review press on a low-level TDD starts a builder run, then a review
+  run whose prompt lists the questions; a second review press starts no builder run.
+- Integration: a review output with one question not sorted gets `builder-unsorted`; an
+  `owner` entry gives a blocking `[plannable]` item.
+
+## 6. Claims, cites, quotes and duplicates
+
+### Problem
+
+- Design-evidence known issue: an uncited statement about today is found only by the model in
+  one pass among eight criteria (research M1).
+- Trial 2: the TDD review found 5 code mismatches; one uncited interface fact went to the
+  low-level TDD as a routed item (`open_session` takes no environment).
+
+### Rule: cites that code requires (save check, both levels)
+
+The declaration marks a field `evidence: required`, with an optional condition. A save (and an
+agent output) with such a field and no `[evidence: …]` marker in it is a finding
+`evidence-required`.
+
+| Section | Field | When |
+|---|---|---|
+| Current Architecture (TDD) | `evidence` | always (the field becomes required) |
+| Architecture Delta (both) | `from` | `op` is `change` or `remove` (`from` becomes required then) |
+| Contracts (TDD) | `description` | `op` is `change`, or `others` is not empty (O4) |
+| Contracts (detail) (low level) | `detail` | its TDD contract has `op: change` or `others` |
+
+### Rule: the claim list (review, both levels)
+
+- The review output gets `claims`: each statement in the review's scope (full: the document;
+  narrow: the full set) about how the existing system works today, as
+  `{quote, verdict: cited | true | false, cite, note}`.
+- Code checks each quote (the quote rule below).
+- `cited`: the quote's field holds a marker. Code checks it. The evidence step reads it.
+- `true` (uncited, and true): `cite` names the place the review read. Code checks the cite as
+  the save check does (form, source, commit, a file read in this run). Then **code attaches**
+  the marker `[evidence: <cite>]` after the sentence that holds the quote. All attaches of the
+  run make one revision, saved by `engine:meridian` after the review is stored. It opens no
+  review request (else the loop never ends) and needs no owner Accept (owner ruling). The
+  revision history shows "Meridian attached 2 evidence markers (review <run>)". Code writes a
+  `verified` evidence row for each new marker, with the new block hash.
+- `false`: the review raises a blocking finding with the cite. Code: a `false` claim with no
+  new finding that quotes it is a repair finding `claim-unraised`.
+- **Re-read all cites of a statement:** when one marker of a block must be read (new, or its
+  place changed), code sends every marker of that block to the review (`_markers`).
+
+### Rule: the quote rule (review)
+
+- Each new finding has `quote`: exact words of the document. A `conflict` finding also has
+  `quote_other`, from this document or the parent. For `missing`, the quote is the nearest
+  text that should hold the missing part.
+- Code checks each quote as for `answered` (normalized text of one block or field). A finding
+  with no valid quote (or a conflict with one of two) **cannot be blocking**: code sets it
+  `advisory` and starts its note with "(quote not found)". It is not a repair turn.
+- Code findings (evidence, fix landed) have no quote and are not checked.
+
+### Rule: the duplicate rule (review, prompt only)
+
+`review-system.md`: "Two findings are one when one change to the document fixes both. When
+you are not sure, keep them apart." The model judges it.
+
+### Edge cases
+
+- A code-attached marker changes a TDD item that a low-level TDD cites. At the next TDD Ratify
+  the child gets a `parent_changed` request for it (DEC-0022). One extra child review. Known
+  issue.
+- A waiting suggestion reads a block that the attach changed: it becomes out of date. The
+  attach runs at review time, when suggestions are normally accepted. Known issue.
+- The review names a statement as `true` with a cite to a file it did not read: code refuses
+  it (repair), as for any cite.
+
+### Tests
+
+- Unit: the `evidence-required` save check per row of the table.
+- Integration: a review output with a `true` claim makes one `engine:` revision with the
+  marker after the sentence, no review request, and a `verified` row; a `false` claim with no
+  finding gets `claim-unraised`.
+- Integration: a finding whose quote is not in the text is stored `advisory` with "(quote not
+  found)"; a conflict with a valid `quote_other` from the parent stays blocking.
+- Unit: `_markers` sends both markers of a block when one of them changed.
+
+## 7. Small fixes from trial 3
+
+- **Ratify and decisions:** see O1 (recommendation B).
+- **A never-ratified child gets the parent check.** Today `ratify` skips a low-level child
+  unless `_went_draft`. Rule: a child with a revision and no ratification gets `_check_child`
+  at each parent Ratify (a `parent_changed` request and the save-level conflicts). Trial 3: the
+  child gate went empty at once, with text that did not match the TDD.
+- **The `realizes` wording (trial 2, f07a5da9 failed 3 turns).** The design-1 prompt gets the
+  line "The TDD's item COMP-PRI-04 realizes: REQ-PRI-001, REQ-PRI-004. Copy these ids into
+  Design Summary `realizes`." The finding message names the ids too.
+- **Design 2 checks (code, `low-level-design-2-missing`):**
+  - each FR in Design Summary `realizes` has a `positive` and a `negative` scenario whose
+    `requirements` name the FR or one of its ACs;
+  - each scenario names at least one contract detail or one error item
+    (`low-level-design-2-scenario`);
+  - each TDD delta entry of this component (its `contract` is a contract with the component in
+    `parties`, or its `subject` names the component) has a low-level delta entry whose
+    `parent_entry` is that entry.
+
+Tests: unit tests of each `_phase_missing` rule on fixtures; integration for the child check
+(a never-ratified child gets a `parent_changed` request at the parent Ratify).
+
+## Data, config and declaration
+
+- Migrations (yoyo, the `meridian` set, with rollback steps): `0018` `agent_run.item_id`
+  (nullable, a thread id); `0019` `review_request.reason` gains `full`; `0020` the verb `builder` in the
+  `agent_run.verb` CHECK. O1 B needs no migration.
+- Config: `[agents] prompt_chars` and `[agents] read_chars` (positive integers; defaults
+  300,000).
+- Declaration v15 (edited in place, not merged): contracts (`parties` ref, `op`, `others`),
+  `contract-operations`, key flows (`FLOW` id, `uses`), `evidence: required` on the fields of
+  item 6, Current Architecture `evidence` required.
+
+## Evals (by hand, not CI)
+
+The next trial (owner ruling): a full chain from a ratified FRD (fresh copy) to a new TDD and
+a low-level TDD. Record: routed items (target fewer than trial 2's 5), Details turns, review
+scopes and their findings, builder questions by pile, code-attached markers, quotes not found,
+the planner questions after Ratify (target 0).
+
+## Known issues, recorded and not designed for
+
+- One suggestion with many blocks is accepted all or nothing (trial 3). Item 1 makes lossy
+  blocks rare; a per-block Accept waits for evidence.
+- A document over the prompt budget by itself runs anyway, with a WARNING.
+- A key flow inside one component still needs a `uses` entry.
+- The model can answer `ok` for a group with no real check.
+- A deferred item that a fix resolved cannot be accepted (400); an answer run can end with no
+  suggestion and no reply (trial 3, minor).
