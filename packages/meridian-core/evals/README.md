@@ -345,3 +345,51 @@ Issues:
 - Low-level design 1 (f07a5da9) failed 3 turns on an empty `realizes`; the next press worked.
 - A routed item on a ratified TDD needs a TDD fix and a TDD review before the low-level TDD can
   ratify; a round cap on the TDD then stops the low-level TDD.
+
+## Trial 3: fix the ratified TDD, then finish the low-level TDD (2026-11-26)
+
+Same trial instance and documents as trial 2, at `5c5788a`, sources read at `origin/main`
+`b1c9509`. The start applied the migrations with no error. The owner fixed the 5 routed items on
+the ratified TDD b17e6015 through answer runs, reviewed it and ratified it again, then finished
+the low-level TDD 41eff5c1. Caps: 10 TDD rounds; 9 more low-level rounds (20 in total).
+
+| TDD | |
+|---|---|
+| Rounds | 6 of 10: answer runs on the 5 routed items and the deferred cancel item; 4 reviews (each with its answer runs); Ratify |
+| What the product did with the ratified TDD | an answer run on it is allowed; the first accepted suggestion made it draft at once ("Review needed"); the low-level gate showed "The TDD changed (revision 31, not ratified)", and its routed-items reason fell with each accepted item; TDD Ratify again (revision 39) started a decisions run (succeeded on attempt 3) |
+| Review findings (new) | 2, 1, 1, 0 (all advisory; 0 blocking) |
+| Evidence rows (last check) | 3 verified, 42 current, 0 findings |
+| Ratified | yes (revision 39) |
+| Agent runs / minutes | 15 / about 13 |
+
+| Low-level TDD | |
+|---|---|
+| Rounds | 20 of 20 (9 in this trial): revise (TDD sync, ref rule, exact scenarios), review, review, revise (the eval), review, comment (judge output), review, review, Ratify |
+| Review findings (new) | 1, 0, 0, 2, 3 (all advisory; 0 blocking). The two revise runs raised items on their own work: 8 blocking + 4 advisory, then 1 blocking + 5 advisory |
+| Evidence rows (last check) | 15 current, 0 findings (4 verified at round 13) |
+| Ratified | yes (revision 62), with 3 advisory items open (answered in their threads) |
+| Planner questions | 2 (trial 2: 6; the evidence-routing drive: 18): CancelledError through PartSessions, and where the session timeout starts. Each of the six of trial 2 is answered in the text |
+| Agent runs / minutes | 33 / about 27 |
+
+Compared with trial 2: both documents ratified inside the cap, and no review raised a blocking
+item. The routed items closed with one answer run each. The cost moved to the revise runs on the
+large low-level TDD (about 120,000 characters): after a repair turn they edited less than the note
+asked and wrote lossy replaces, which the owner had to catch.
+
+Issues:
+- After the TDD Ratify, the low-level TDD (never ratified) got no `parent_changed` request and no
+  child check: its gate was empty at once, with text that did not yet match the TDD.
+  `ratify` checks a low-level child only when `_went_draft` (it needs a child ratification).
+- Revise runs a001f6ef and 002c5ac5 (each after a `review-anchor-unresolved` repair turn) said
+  "I could not read the current text in this session" and raised items in place of edits. 002c5ac5
+  also replaced IS-PRI4-53, NC-PRI4-05 and NC-PRI4-06 with shorter text (fields and ACs lost); the
+  coverage gate caught the lost ACs.
+- An answer run on item b99bf0db replaced DD-PRI4-13 (the brief rule) with the text of
+  DD-PRI4-17; the next review found it.
+- Review beb40229 attempt 1: "Prompt is too long".
+- The low-level decisions run e5a6c6ed failed 3 attempts on an API refusal (`reasoning_extraction`);
+  the TDD decisions run 6d7b4a95 hit the same refusal once.
+- One suggestion can change several blocks, and Accept takes all of them.
+- Minor: an answer run can end with no suggestion and no reply (ea0627fd); a deferred item that a fix
+  resolved cannot be accepted (400 "is deferred, not open"); a replace shows `CON-PRI-05 → NEW-1`
+  though the id stays.
