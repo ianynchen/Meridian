@@ -130,11 +130,22 @@ class DecisionSweep:
     async def exists(self, record_id: str) -> bool:
         """Whether Binnacle holds record `record_id` (an evidence cite's): its global id
         (`meridian:DEC-0016`), or its store id."""
+        return await self.record_text(record_id) is not None
+
+    async def record_text(self, record_id: str) -> str | None:
+        """The text of record `record_id` (as `exists`) as Binnacle stores it, for a review
+        to read: its id, its decision as the title, then its context, reasoning and
+        consequences; None when Binnacle does not hold it."""
         try:
             did = UUID(record_id)
         except ValueError:
             did = decision_uuid(record_id)
-        return bool(await self._binnacle.get_many([did]))
+        found = await self._binnacle.get_many([did])
+        if not found:
+            return None
+        d = found[0]
+        parts = [f"{record_id}: {d.outcome}", f"Context: {d.scenario}", f"Reasoning: {d.reasoning}"]
+        return "\n".join(parts + ([f"Consequences: {d.consequences}"] if d.consequences else []))
 
     async def record(
         self,

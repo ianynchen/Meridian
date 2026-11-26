@@ -138,8 +138,13 @@ async def test_each_cite_is_verified_once_and_read_again_when_its_place_changes(
     new = push_db_change(sources)
     _, prompts = await reviewed(service, doc_id, sources, answers(**{on_db: "verified"}))
     assert on_db in listed(prompts[0]) and on_app not in listed(prompts[0])
-    assert new in listed(prompts[0]) and "changed since the cite" in listed(prompts[0])
+    assert new in listed(prompts[0]) and "the cited place changed" in listed(prompts[0])
     assert await results(service, doc_id) == {on_app: "current", on_db: "changed-true"}
+
+    # found true after the change, and nothing changed since: skipped
+    _, prompts = await reviewed(service, doc_id, sources, turn(review()))
+    assert TO_READ not in prompts[0]
+    assert await results(service, doc_id) == {on_app: "current", on_db: "current"}
 
 
 async def test_a_listed_cite_needs_an_answer_and_a_finding_is_read_again(

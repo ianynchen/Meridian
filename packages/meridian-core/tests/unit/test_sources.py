@@ -606,3 +606,23 @@ async def test_a_read_at_an_older_commit_names_it_in_the_error(tmp_path: Path) -
     reads = SourceReads({"main": (root, new)})
     with pytest.raises(ValueError, match=f"'nope.py' is not a file at commit {old}"):
         await reads.read_file(source="main", path="nope.py", commit=old)
+
+
+async def test_evidence_changed_since_a_later_check(tmp_path: Path) -> None:
+    # lines 5-6 are edited, then moved down 3 lines, then line 9 (old 6) is edited
+    edited = TEN.replace("line 6\n", "line six\n")
+    moved = "a\nb\nc\n" + edited
+    other = moved.replace("line 2\n", "line two\n")  # above the place
+    inside = moved.replace("line six\n", "line 6 again\n")  # the place itself, now line 9
+    root, (cited, checked, later, again, last) = history(
+        tmp_path, TEN, edited, moved, other, inside
+    )
+    cite = at(cited)
+    assert await evidence_changed(root, cite, later) is True  # since the cite
+    assert await evidence_changed(root, cite, later, since=checked) is False  # only moved
+    assert await evidence_changed(root, cite, again, since=checked) is False
+    assert await evidence_changed(root, cite, last, since=checked) is True
+    assert await evidence_changed(root, cite, last, since=last) is False
+    whole = at(cited, lines=None)
+    assert await evidence_changed(root, whole, checked, since=checked) is False
+    assert await evidence_changed(root, whole, later, since=checked) is True

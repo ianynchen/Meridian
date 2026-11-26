@@ -12,10 +12,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Added
 - **The `verified` review and the evidence record.** Declaration v15 adds the criterion
   `verified` to `tdd` and `low-level-tdd`. Each cite is verified once: the review reads
-  every Git cite that no earlier review recorded `verified`, and a verified cite again only
-  when its place changed between its commit and the source's commit (the old side of
-  `git diff -U0` for a line range, the blob for a whole file); the code records the others
-  `current`. A Binnacle cite whose record exists is `current`. The review answers each listed
+  every cite that no earlier review found true, and such a cite again only when its place
+  changed since the commit where a review last found it true (the old side of
+  `git diff -U0` for a line range, carried to that commit; the blob for a whole file); the
+  code records the others `current`. A Binnacle cite goes to the review with its record
+  text. The review answers each listed
   cite in `evidence_checks` with `verified` or `finding` (a finding cites it in its note); a
   changed place found true is recorded `changed-true`. A cite that the code cannot check
   becomes a blocking finding. Migration 0016 adds the table

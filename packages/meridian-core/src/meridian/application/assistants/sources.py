@@ -37,8 +37,8 @@ _FORM = (
 )
 _HIT = re.compile(r"(.+?):\d+:")
 _COMMIT = re.compile(r"[0-9a-f]{7,40}")
-# the old side of a `git diff -U0` hunk: `@@ -<start>[,<count>] +...`
-_HUNK = re.compile(r"^@@ -([0-9]+)(?:,([0-9]+))? \+", re.MULTILINE)
+# a `git diff -U0` hunk: `@@ -<start>[,<count>] +<start>[,<count>] @@`
+_HUNK = re.compile(r"^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@", re.MULTILINE)
 _NO_SOURCES = "Current Architecture changes only through a run that reads the sources, or by hand"
 
 
@@ -325,41 +325,79 @@ async def _on_remote(path: Path, commit: str, run_commit: str) -> str:
     return full
 
 
-async def evidence_changed(path: Path, cited: Evidence, run_commit: str) -> bool:
-    """Whether the place a Git cite names changed between its commit and `run_commit`, the
-    code's check with no model (design-evidence §1.4 rule 2). A line range is checked on the
-    old side of `git diff -U0`, so lines that only moved (an insert above them) are unchanged;
-    `git log -L` is not used, as it takes the range in the new file. A whole-file cite
-    compares the blob; a file that is gone has changed. Raises ValueError when the commit is
-    not on the remote or the cited file is not at it."""
+type _Hunk = tuple[int, int, int, int]  # old start, old count, new start, new count
+
+
+def _hunks(diff: str) -> list[_Hunk]:
+    return [
+        (int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1))
+        for m in _HUNK.finditer(diff)
+    ]
+
+
+def _touches(hunks: Sequence[_Hunk], first: int, last: int) -> bool:
+    """Whether a hunk changes old lines `first`..`last` (an insert counts when both of its
+    neighbours are in the range)."""
+    return any(
+        (first <= start < last) if count == 0 else (start <= last and start + count > first)
+        for start, count, _, _ in hunks
+    )
+
+
+def _new_line(hunks: Sequence[_Hunk], line: int, *, end: bool) -> int:
+    """Old line `line` in the new file: shifted by the hunks above it; a line inside a
+    changed hunk takes the hunk's first (or, for `end`, last) new line."""
+    shift = 0
+    for start, count, new_start, new_count in hunks:
+        if (count == 0 and start < line) or (count and start + count - 1 < line):
+            shift += new_count - count
+        elif count and start <= line:
+            return new_start + (max(new_count, 1) - 1 if end else 0)
+        else:
+            break
+    return line + shift
+
+
+async def evidence_changed(
+    path: Path, cited: Evidence, run_commit: str, since: str | None = None
+) -> bool:
+    """Whether the place a Git cite names changed between `since` (default: its commit; a
+    later commit where a review read it) and `run_commit`, the code's check with no model
+    (design-evidence §1.4 rule 2). A line range is checked on the old side of `git diff -U0`,
+    so lines that only moved (an insert above them) are unchanged; `git log -L` is not used,
+    as it takes the range in the new file. With `since`, the range is first carried from the
+    cite's commit to `since` (widened over a hunk that changed it). A whole-file cite
+    compares the blob; a file that is gone has changed. Raises ValueError when a commit is
+    not on the remote or the cited file is not at the cited commit."""
     file = _clean(str(cited.path))
     old = await _on_remote(path, str(cited.commit), run_commit)
+    base = old if since is None else await _on_remote(path, since, run_commit)
 
     async def blob(commit: str) -> str:
         return (await _git(path, "rev-parse", "--verify", "-q", f"{commit}:{file}")).strip()
 
+    async def diff(a: str, b: str) -> list[_Hunk]:
+        out = await _git(
+            path, "diff", "--text", "--no-ext-diff", "--no-color", "--no-renames", "-U0", a, b,
+            "--", file,
+        )  # fmt: skip
+        return _hunks(out)
+
     try:
-        before = await blob(old)
+        await blob(old)
     except ValueError:
         raise ValueError("the cited file is not at the cited commit") from None
     if cited.lines is None:
         try:
-            return await blob(run_commit) != before
+            return await blob(run_commit) != await blob(base)
         except ValueError:
             return True
-    out = await _git(
-        path, "diff", "--text", "--no-ext-diff", "--no-color", "--no-renames", "-U0", old,
-        run_commit,
-        "--", file,
-    )  # fmt: skip
     first, last = cited.lines
-    for hunk in _HUNK.finditer(out):
-        start, count = int(hunk.group(1)), int(hunk.group(2) or 1)
-        # count 0: lines inserted after old line `start`; inside the range when both
-        # neighbours are in it
-        if (first <= start < last) if count == 0 else (start <= last and start + count > first):
-            return True
-    return False
+    if base != old:
+        moved = await diff(old, base)
+        first = max(1, _new_line(moved, first, end=False))
+        last = max(first, _new_line(moved, last, end=True))
+    return _touches(await diff(base, run_commit), first, last)
 
 
 def _unread(cite: Evidence, reads: SourceReads | None) -> str | None:

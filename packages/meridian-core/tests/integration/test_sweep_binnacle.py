@@ -120,3 +120,12 @@ async def test_exists_finds_a_record_by_its_store_id(sweep: DecisionSweep) -> No
     assert await sweep.exists(str(decision_id(DOC, ITEMS[0])))
     assert not await sweep.exists(str(uuid4()))
     assert not await sweep.exists("meridian:DEC-9999")  # a global id that no ingest stored
+
+
+async def test_record_text_gives_the_stored_record(sweep: DecisionSweep) -> None:
+    await _record(sweep)
+    did = str(decision_id(DOC, ITEMS[0]))
+    assert await sweep.record_text(did) == (
+        f"{did}: out OPT-1\nContext: ctx OPT-1\nReasoning: why\nConsequences: cons"
+    )
+    assert await sweep.record_text(str(uuid4())) is None

@@ -14,7 +14,7 @@ import difflib
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -266,6 +266,7 @@ class _Marker:
     result: str | None = None
     note: str | None = None
     changed: bool = False
+    record: str | None = None  # a Binnacle cite's record text, for the review to read
 
 
 def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None]]:
@@ -280,6 +281,22 @@ def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None]]:
             for raw in evidence_in(block.markdown):
                 places.setdefault(raw, (section, None))
     return places
+
+
+def _to_read(markers: Sequence[_Marker]) -> str:
+    """One line per marker the review reads: a Git cite with its source's commit (and
+    whether its place changed), a Binnacle cite with its record text below it."""
+    lines = []
+    for m in markers:
+        if m.result is not None or m.note is not None:
+            continue
+        if m.record is not None:
+            text = m.record.replace("\n", "\n  ")
+            lines.append(f"- {m.cite.raw}, the record as Binnacle holds it:\n  {text}")
+        else:
+            changed = "; the cited place changed" if m.changed else ""
+            lines.append(f"- {m.cite.raw} (the source is now at {m.commit}{changed})")
+    return "\n".join(lines)
 
 
 def _names(note: object, cite: str) -> bool:
@@ -1187,15 +1204,15 @@ class DraftRunner:
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 
     async def _markers(
-        self, content: StoredContent, reads: SourceReads | None, verified: Collection[str]
+        self, content: StoredContent, reads: SourceReads | None, verified: Mapping[str, str | None]
     ) -> list[_Marker]:
         """The evidence markers of `content` with the code's result (design-evidence §1.4
-        rule 2; owner ruling 2026-11-26, verify each cite once): a Git cite is `current` when
-        a review recorded it `verified` before (`verified`) and its place is unchanged at the
-        run's commit of its source; any other Git cite goes to the review. A Binnacle cite is
-        `current` when the record exists. A cite the code cannot check gets `note`, the text
-        of its blocking finding. Left out: a cite that does not parse (an old form) and a
-        Sextant cite."""
+        rule 2; owner ruling 2026-11-26, verify each cite once): a cite in `verified` (a
+        review found it true, at the commit given) is `current` while its place is unchanged
+        since that commit at the run's commit of its source (a Binnacle record does not
+        change); any other cite goes to the review, a Binnacle cite with its record text. A
+        cite the code cannot check gets `note`, the text of its blocking finding. Left out: a
+        cite that does not parse (an old form) and a Sextant cite."""
         markers = []
         for raw, (section, item) in _marker_places(content).items():
             try:
@@ -1206,8 +1223,9 @@ class DraftRunner:
             if cite.kind == "binnacle":
                 if self._sweep is None:
                     note = f"{raw}: Binnacle is not connected, so the record is not checked."
-                elif await self._sweep.exists(str(cite.record_id)):
-                    markers.append(replace(marker, result="current"))
+                elif (text := await self._sweep.record_text(str(cite.record_id))) is not None:
+                    result = "current" if raw in verified else None
+                    markers.append(replace(marker, result=result, record=text))
                     continue
                 else:
                     note = f"{raw} names no record that Binnacle holds."
@@ -1222,7 +1240,7 @@ class DraftRunner:
                     continue
                 path, commit = reads.sources[names[0]]
                 try:
-                    changed = await evidence_changed(path, cite, commit)
+                    changed = await evidence_changed(path, cite, commit, verified.get(raw))
                 except ValueError as exc:
                     markers.append(replace(marker, commit=commit, note=f"{raw}: {exc}."))
                     continue
@@ -1359,14 +1377,8 @@ class DraftRunner:
                     None if sources is None else sources.reads,
                     await self._service.verified_evidence(run.document_id),
                 )
-                to_read = [
-                    f"- {m.cite.raw} (the source is now at {m.commit}"
-                    + ("; the cited place changed since the cite)" if m.changed else ")")
-                    for m in markers
-                    if m.result is None and m.note is None
-                ]
-                if to_read:
-                    prompt += "\n\n" + review_evidence_part("\n".join(to_read))
+                if to_read := _to_read(markers):
+                    prompt += "\n\n" + review_evidence_part(to_read)
             if is_deciding(self._declaration.document_type(view.document.doc_type)):
                 prompt += "\n\n" + await self._decisions_part()
             if web is not None:

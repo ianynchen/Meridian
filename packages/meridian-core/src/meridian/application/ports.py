@@ -686,8 +686,9 @@ class DocumentStore(Protocol):
         """Store a review run's evidence rows, `checked_at` now."""
         ...
 
-    async def verified_evidence(self, document_id: UUID) -> set[str]:
-        """The cites of the document that a review run read and recorded `verified`."""
+    async def verified_evidence(self, document_id: UUID) -> dict[str, str | None]:
+        """Each cite of the document that a review run read and found true (`verified` or
+        `changed-true`), with the source commit of its latest such row (None: Binnacle)."""
         ...
 
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:

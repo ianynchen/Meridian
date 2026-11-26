@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from meridian.application.assistants.runner import DraftRunner, _names
+from meridian.application.assistants.runner import DraftRunner, _names, _to_read
 from meridian.application.authoring import ChecksFailed
 from meridian.application.docmodel import load_declaration
 from meridian.application.ports import RunRow
@@ -46,7 +46,7 @@ def content() -> StoredContent:
 
 async def test_with_no_sources_and_no_binnacle_each_cite_is_a_blocking_finding() -> None:
     runner = DraftRunner(None, load_declaration(), None)  # type: ignore[arg-type]
-    markers = await runner._markers(content(), None, set())
+    markers = await runner._markers(content(), None, {})
     assert [(m.cite.raw, m.result) for m in markers] == [(GIT, None), (BINNACLE, None)]
     assert "did not read" in str(markers[0].note)
     assert "Binnacle is not connected" in str(markers[1].note)
@@ -67,7 +67,7 @@ async def test_with_no_sources_and_no_binnacle_each_cite_is_a_blocking_finding()
 
 async def test_a_finding_answer_must_name_the_whole_cite() -> None:
     runner = DraftRunner(None, load_declaration(), None)  # type: ignore[arg-type]
-    [marker] = [m for m in await runner._markers(content(), None, set()) if m.cite.raw == GIT]
+    [marker] = [m for m in await runner._markers(content(), None, {}) if m.cite.raw == GIT]
     changed = marker.__class__(marker.cite, marker.section, marker.item, "c" * 40)
     run = RunRow(
         uuid4(), uuid4(), "review", uuid4(), "running", None, 0, None, datetime.now(UTC), None
@@ -84,3 +84,33 @@ async def test_a_finding_answer_must_name_the_whole_cite() -> None:
     with pytest.raises(ChecksFailed) as failed:
         runner._evidence_output(run, output, [changed])
     assert "no new item cites it" in failed.value.findings[0].message
+
+
+class FakeSweep:
+    async def record_text(self, record_id: str) -> str | None:
+        return (
+            f"{record_id}: Use Postgres\nContext: one store"
+            if record_id == "shop:DEC-0007"
+            else None
+        )
+
+
+async def test_a_binnacle_cite_is_read_with_its_record_text_until_verified() -> None:
+    runner = DraftRunner(None, load_declaration(), None, sweep=FakeSweep())  # type: ignore[arg-type]
+    markers = [m for m in await runner._markers(content(), None, {}) if m.cite.kind == "binnacle"]
+    assert [(m.result, m.note) for m in markers] == [(None, None)]
+    assert _to_read(markers) == (
+        f"- {BINNACLE}, the record as Binnacle holds it:\n"
+        "  shop:DEC-0007: Use Postgres\n  Context: one store"
+    )
+    run = RunRow(
+        uuid4(), uuid4(), "review", uuid4(), "running", None, 0, None, datetime.now(UTC), None
+    )
+    output: dict[str, Any] = {"new_items": [], "replies": [], "answered": [], "judgements": [],
+                              "evidence_checks": [{"evidence": BINNACLE, "result": "verified"}]}  # fmt: skip
+    _, rows = runner._evidence_output(run, output, markers)
+    assert [(r.result, r.record_id) for r in rows([])] == [("verified", "shop:DEC-0007")]
+
+    again = await runner._markers(content(), None, {BINNACLE: None})
+    [binnacle] = [m for m in again if m.cite.kind == "binnacle"]
+    assert binnacle.result == "current" and _to_read([binnacle]) == ""
