@@ -13,7 +13,7 @@ from test_tdd_ratify import add, chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.backfill import backfill_revisions
-from meridian.application.authoring import AuthoringService, BlockEdit
+from meridian.application.authoring import AuthoringService, BlockEdit, RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 
@@ -192,3 +192,22 @@ async def test_a_prd_save_gives_every_document_below_the_frd_a_notice(
     # The notice only warns: the TDD and the low-level TDDs keep their state.
     assert await state(meridian_store, design.tdd) == "ratified"
     assert set((await states(meridian_store, design)).values()) == {"ratified"}
+    # Step 2: the PRD is ratified; the FRD waits for its own Ratify, so the notice stays.
+    await ratify(service, meridian_store, frd.parent_id)
+    assert await service.parent_notice(design.frd) is None
+    assert await service.parent_notice(design.tdd) == notice
+    # Step 3: the FRD is ratified; the TDD is draft, and the low-level TDDs name it.
+    await ratify(service, meridian_store, design.frd)
+    assert await state(meridian_store, design.tdd) == "draft"
+    assert await service.parent_notice(design.tdd) is None
+    low_notice = (
+        "The TDD is draft until a change above it is ratified; this document may be out of date"
+    )
+    c3 = design.low[C3]
+    assert await service.parent_notice(c3) == low_notice
+    await add(service, meridian_store, c3, "risks", {"risk": "Load.", "mitigation": "Cache."})
+    with pytest.raises(RatificationRefused, match="^The TDD is draft until"):
+        await ratify(service, meridian_store, c3)
+    # Step 4: the TDD is ratified again; no cited item changed, so the notice is gone.
+    await ratify(service, meridian_store, design.tdd)
+    assert await service.parent_notice(c3) is None

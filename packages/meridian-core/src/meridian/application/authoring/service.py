@@ -1317,8 +1317,8 @@ class AuthoringService:
         return ParentStatus(doc.parent_id, latest.seq, covered)
 
     async def parent_notice(self, document_id: UUID) -> str | None:
-        """The gate reason while the parent is draft, else None (the FRD page's notice).
-        Raises `DocumentNotFound`."""
+        """The gate reason while the parent, or any document above it, is draft, else None
+        (the page's notice; DEC-0016 rules 3 and 4). Raises `DocumentNotFound`."""
         return await self._parent_changed(await self._document(document_id))
 
     async def _parent_changed(self, doc: DocumentRow) -> str | None:
