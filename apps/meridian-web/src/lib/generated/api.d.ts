@@ -833,6 +833,8 @@ export interface components {
             findings: number;
             /** Sources */
             sources: number;
+            /** Verified */
+            verified: number;
         };
         /** FindingOut */
         FindingOut: {

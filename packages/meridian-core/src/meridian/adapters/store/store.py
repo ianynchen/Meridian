@@ -1062,6 +1062,17 @@ class MeridianStore:
                     ),
                 )  # fmt: skip
 
+    async def verified_evidence(self, document_id: UUID) -> set[str]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT DISTINCT evidence FROM {s}.evidence_check"
+                    " WHERE document_id = %s AND result = 'verified'"
+                ),
+                (document_id,),
+            )
+            return {r["evidence"] for r in await cur.fetchall()}
+
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
         async with self._tx() as conn:
             cur = await conn.execute(

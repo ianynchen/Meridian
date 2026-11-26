@@ -332,12 +332,13 @@ async def test_the_read_gives_the_latest_review_runs_evidence_summary(
         )  # fmt: skip
 
     await service.insert_evidence_checks(
-        [row("a", "current"), row("b", "current"), row("c", "changed-true")]
+        [row("a", "current"), row("b", "verified"), row("c", "changed-true")]
     )
     summary = (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"]
     assert summary.pop("checked_at")
     assert summary == {
-        "commit": "c3d4e5f", "sources": 1, "current": 2, "changed_true": 1, "findings": 0,
+        "commit": "c3d4e5f", "sources": 1, "verified": 1, "current": 1, "changed_true": 1,
+        "findings": 0,
     }  # fmt: skip
     await service.insert_evidence_checks([row("d", "finding", "9e8d7c6")])
     summary = (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"]

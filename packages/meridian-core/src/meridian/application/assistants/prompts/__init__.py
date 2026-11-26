@@ -209,8 +209,8 @@ def review_web_note() -> str:
 
 
 def review_evidence_part(evidence: str) -> str:
-    """The part a `verified` review adds to its first prompt: the cited places that changed
-    since their commit (`evidence`, one line each), and the answer for each
+    """The part a `verified` review adds to its first prompt: the cites to read (`evidence`,
+    one line each: never verified, or changed since their commit), and the answer for each
     (design-evidence §1.4)."""
     return Template(_text("review-evidence.md")).substitute(evidence=evidence)
 

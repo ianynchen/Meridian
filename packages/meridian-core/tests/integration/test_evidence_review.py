@@ -81,74 +81,106 @@ def review(**over: Any) -> dict[str, Any]:
     return {"new_items": [], "replies": [], "answered": [], "judgements": [], **over}
 
 
-async def test_a_review_checks_each_marker_and_writes_one_row_each(
+TO_READ = "# The evidence to read"
+
+
+async def reviewed(
+    service: AuthoringService, doc_id: UUID, sources: dict[str, Any], *turns: EngineTurn
+) -> tuple[UUID, list[str]]:
+    """One review run of `doc_id` with the scripted `turns`: its run id and its prompts."""
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine(list(turns))
+    runs = runner(service, fake, sources)
+    run = await runs.start_review(doc_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).state == "succeeded"
+    ((_, _, _, session),) = fake.sessions
+    return run.id, session.prompts
+
+
+def listed(prompt: str) -> str:
+    return prompt.split(TO_READ)[1] if TO_READ in prompt else ""
+
+
+def answers(**results: str) -> EngineTurn:
+    checks = [{"evidence": cite, "result": result} for cite, result in results.items()]
+    return turn(review(evidence_checks=checks))
+
+
+async def results(service: AuthoringService, doc_id: UUID) -> dict[str, str]:
+    return {r.evidence: r.result for r in await service.latest_evidence_checks(doc_id)}
+
+
+async def test_each_cite_is_verified_once_and_read_again_when_its_place_changes(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id, on_app, on_db = await described(service, meridian_store, sources)
-    new = push_db_change(sources)
-    await service.request_review(doc_id, operator())
-    answer = review(evidence_checks=[{"evidence": on_db, "result": "changed-true"}])
-    fake = FakeEngine([turn(answer)])
-    runs = runner(service, fake, sources)
 
-    run = await runs.start_review(doc_id)
-    await runs.wait_idle()
-
-    assert (await service.get_run(run.id)).state == "succeeded"
-    ((_, system, schema, session),) = fake.sessions
-    assert "verified:" in system and "does it cite its evidence?" in system
-    assert "evidence_checks" in schema["properties"]  # type: ignore[operator]
-    changed = session.prompts[0].split("# The evidence that changed")[1]
-    assert on_db in changed and on_app not in changed and new in changed
-    rows = await service.latest_evidence_checks(doc_id)
-    assert [(r.evidence, r.result, r.thread_id) for r in rows] == sorted(
-        [(on_app, "current", None), (on_db, "changed-true", None)]
+    # the first review reads each new cite, unchanged ones included
+    run_id, prompts = await reviewed(
+        service, doc_id, sources, answers(**{on_app: "verified", on_db: "verified"})
     )
-    assert {(r.run_id, r.commit_checked, r.kind) for r in rows} == {(run.id, new, "git")}
+    assert on_app in listed(prompts[0]) and on_db in listed(prompts[0])
+    assert await results(service, doc_id) == {on_app: "verified", on_db: "verified"}
+    rows = await service.latest_evidence_checks(doc_id)
+    assert {(r.run_id, r.commit_checked, r.kind) for r in rows} == {
+        (run_id, sources["app"][1], "git")
+    }
     [app] = [r for r in rows if r.evidence == on_app]
     assert (app.path, app.lines, app.commit_cited) == ("app.py", (1, 1), sources["app"][1])
 
+    # verified before and unchanged: skipped, nothing to read
+    _, prompts = await reviewed(service, doc_id, sources, turn(review()))
+    assert TO_READ not in prompts[0]
+    assert await results(service, doc_id) == {on_app: "current", on_db: "current"}
 
-async def test_a_changed_marker_needs_an_answer_and_a_finding_cites_it(
+    # a verified cite whose place changed is read again
+    new = push_db_change(sources)
+    _, prompts = await reviewed(service, doc_id, sources, answers(**{on_db: "verified"}))
+    assert on_db in listed(prompts[0]) and on_app not in listed(prompts[0])
+    assert new in listed(prompts[0]) and "changed since the cite" in listed(prompts[0])
+    assert await results(service, doc_id) == {on_app: "current", on_db: "changed-true"}
+
+
+async def test_a_listed_cite_needs_an_answer_and_a_finding_is_read_again(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id, on_app, on_db = await described(service, meridian_store, sources)
-    push_db_change(sources)
-    await service.request_review(doc_id, operator())
     finding = {
         "kind": "finding",
         "rating": "blocking",
         "class": "conflict",
         "section": DESCRIBE_SECTION,
         "item": None,
-        "note": f"The evidence changed since the cite: {on_db} now retries.",
+        "note": f"The statement does not match {on_db}: it does not retry.",
     }
-    fake = FakeEngine(
-        [
-            turn(review()),  # no answer for db.py
-            turn(review(evidence_checks=[{"evidence": on_db, "result": "finding"}])),  # no item
-            turn(
-                review(
-                    new_items=[finding],
-                    evidence_checks=[{"evidence": on_db, "result": "finding"}],
-                )
-            ),
-        ]
+    _, prompts = await reviewed(
+        service,
+        doc_id,
+        sources,
+        answers(**{on_app: "verified"}),  # no answer for db.py
+        answers(**{on_app: "verified", on_db: "finding"}),  # no item cites db.py
+        turn(
+            review(
+                new_items=[finding],
+                evidence_checks=[
+                    {"evidence": on_app, "result": "verified"},
+                    {"evidence": on_db, "result": "finding"},
+                ],
+            )
+        ),
     )
-    runs = runner(service, fake, sources)
-
-    run = await runs.start_review(doc_id)
-    await runs.wait_idle()
-
-    done = await service.get_run(run.id)
-    assert (done.state, done.attempts) == ("succeeded", 3)
-    ((_, _, _, session),) = fake.sessions
-    assert "evidence-answer" in session.prompts[1] and on_db in session.prompts[1]
-    assert "evidence-answer" in session.prompts[2]
+    assert "evidence-answer" in prompts[1] and on_db in prompts[1]
+    assert "evidence-answer" in prompts[2]
     [thread] = await service.threads(doc_id)
     rows = {r.evidence: r for r in await service.latest_evidence_checks(doc_id)}
     assert (rows[on_db].result, rows[on_db].thread_id) == ("finding", thread.id)
-    assert rows[on_app].result == "current"
+    assert rows[on_app].result == "verified"
+
+    # the cite with a finding was never verified: the next review reads it again
+    _, prompts = await reviewed(service, doc_id, sources, answers(**{on_db: "verified"}))
+    assert on_db in listed(prompts[0]) and on_app not in listed(prompts[0])
+    assert await results(service, doc_id) == {on_app: "current", on_db: "verified"}
 
 
 async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(

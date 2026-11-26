@@ -128,9 +128,7 @@ def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
     }
     if any(c.id == "verified" for c in doc_type.review_criteria):
         # the answer for each piece of evidence that changed since its commit (design-evidence §1.4)
-        answer = _object(
-            {"evidence": dict(_STRING), "result": {"enum": ["changed-true", "finding"]}}
-        )
+        answer = _object({"evidence": dict(_STRING), "result": {"enum": ["verified", "finding"]}})
         parts["evidence_checks"] = {"type": "array", "items": answer}
     return _object(parts)
 

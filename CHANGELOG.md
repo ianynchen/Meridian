@@ -11,13 +11,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Added
 - **The `verified` review and the evidence record.** Declaration v15 adds the criterion
-  `verified` to `tdd` and `low-level-tdd`. Before a review of such a document, the code
-  checks each evidence marker: a Git cite whose place did not change between its commit and
-  the source's commit (the old side of `git diff -U0` for a line range, the blob for a whole
-  file) is `current`, and a Binnacle cite whose record exists is `current`. Only the changed
-  places go to the review (prompt part `review-evidence.md`), which answers each in
-  `evidence_checks` with `changed-true` or `finding` (a finding cites it in its note). A cite
-  that the code cannot check becomes an advisory finding. Migration 0016 adds the table
+  `verified` to `tdd` and `low-level-tdd`. Each cite is verified once: the review reads
+  every Git cite that no earlier review recorded `verified`, and a verified cite again only
+  when its place changed between its commit and the source's commit (the old side of
+  `git diff -U0` for a line range, the blob for a whole file); the code records the others
+  `current`. A Binnacle cite whose record exists is `current`. The review answers each listed
+  cite in `evidence_checks` with `verified` or `finding` (a finding cites it in its note); a
+  changed place found true is recorded `changed-true`. A cite that the code cannot check
+  becomes a blocking finding. Migration 0016 adds the table
   `evidence_check` (one row per marker per review run); the document read gives
   `evidence_summary` and the page shows one line. The read tools take an optional `commit`
   on the source's remote, so a run can read the cited version.

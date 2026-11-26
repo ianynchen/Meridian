@@ -1686,6 +1686,10 @@ class AuthoringService:
         """Store a review run's evidence rows (design-evidence §1.4 rule 4)."""
         await self._store.insert_evidence_checks(rows)
 
+    async def verified_evidence(self, document_id: UUID) -> set[str]:
+        """The cites of the document that a review read and found true (`verified`)."""
+        return await self._store.verified_evidence(document_id)
+
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
         """The evidence rows of the document's latest succeeded review run ([] for none)."""
         return await self._store.latest_evidence_checks(document_id)

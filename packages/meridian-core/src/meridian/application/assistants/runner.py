@@ -14,7 +14,7 @@ import difflib
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -256,7 +256,8 @@ class _Marker:
     """One evidence marker of a `verified` review's revision, at its first place (`section`,
     `item`: the anchor of a finding on it; None: the section header), with the code's
     result: `current`, or `note` when the code cannot check it (a finding), or neither when
-    the cited place changed and the review answers. `commit` is the source commit checked."""
+    the review reads it (never verified, or `changed` since its commit). `commit` is the
+    source commit checked."""
 
     cite: Evidence
     section: str
@@ -264,6 +265,7 @@ class _Marker:
     commit: str | None = None
     result: str | None = None
     note: str | None = None
+    changed: bool = False
 
 
 def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None]]:
@@ -1184,12 +1186,16 @@ class DraftRunner:
 
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 
-    async def _markers(self, content: StoredContent, reads: SourceReads | None) -> list[_Marker]:
+    async def _markers(
+        self, content: StoredContent, reads: SourceReads | None, verified: Collection[str]
+    ) -> list[_Marker]:
         """The evidence markers of `content` with the code's result (design-evidence §1.4
-        rule 2): a Git cite is `current` when its place is unchanged at the run's commit of
-        its source, a Binnacle cite when the record exists. A cite the code cannot check gets
-        `note`, the text of its blocking finding. Left out: a cite that does not parse (an
-        old form) and a Sextant cite."""
+        rule 2; owner ruling 2026-11-26, verify each cite once): a Git cite is `current` when
+        a review recorded it `verified` before (`verified`) and its place is unchanged at the
+        run's commit of its source; any other Git cite goes to the review. A Binnacle cite is
+        `current` when the record exists. A cite the code cannot check gets `note`, the text
+        of its blocking finding. Left out: a cite that does not parse (an old form) and a
+        Sextant cite."""
         markers = []
         for raw, (section, item) in _marker_places(content).items():
             try:
@@ -1220,8 +1226,11 @@ class DraftRunner:
                 except ValueError as exc:
                     markers.append(replace(marker, commit=commit, note=f"{raw}: {exc}."))
                     continue
+                skip = raw in verified and not changed
                 markers.append(
-                    replace(marker, commit=commit, result=None if changed else "current")
+                    replace(
+                        marker, commit=commit, result="current" if skip else None, changed=changed
+                    )
                 )
         return markers
 
@@ -1253,9 +1262,11 @@ class DraftRunner:
             result = "finding" if m.note is not None else m.result or answers.get(raw)
             if result is None:
                 problems.append(
-                    f"{raw} changed since its commit; add its answer to evidence_checks:"
-                    " changed-true or finding"
+                    f"{raw} is listed to read; add its answer to evidence_checks:"
+                    " verified or finding"
                 )
+            elif result == "verified" and m.changed:
+                result = "changed-true"  # true again after its place changed
             elif result == "finding" and not any(_names(i["note"], raw) for i in new):
                 problems.append(
                     f"{raw} has the answer finding, but no new item cites it in its note"
@@ -1343,14 +1354,19 @@ class DraftRunner:
             if sources is not None:
                 prompt += "\n\n" + sources.part(review=True)
             if verified:
-                markers[:] = await self._markers(stored, None if sources is None else sources.reads)
-                changed = [
-                    f"- {m.cite.raw} (the source is now at {m.commit})"
+                markers[:] = await self._markers(
+                    stored,
+                    None if sources is None else sources.reads,
+                    await self._service.verified_evidence(run.document_id),
+                )
+                to_read = [
+                    f"- {m.cite.raw} (the source is now at {m.commit}"
+                    + ("; the cited place changed since the cite)" if m.changed else ")")
                     for m in markers
                     if m.result is None and m.note is None
                 ]
-                if changed:
-                    prompt += "\n\n" + review_evidence_part("\n".join(changed))
+                if to_read:
+                    prompt += "\n\n" + review_evidence_part("\n".join(to_read))
             if is_deciding(self._declaration.document_type(view.document.doc_type)):
                 prompt += "\n\n" + await self._decisions_part()
             if web is not None:

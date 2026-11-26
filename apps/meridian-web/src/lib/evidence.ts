@@ -12,7 +12,8 @@ export function evidenceLine(s: EvidenceSummaryOut | null): string {
       : "";
   const finding = s.findings === 1 ? "finding" : "findings";
   return (
-    `Evidence checked${at} on ${s.checked_at.slice(0, 10)}: ${s.current} current, ` +
+    `Evidence checked${at} on ${s.checked_at.slice(0, 10)}: ${s.verified} verified, ` +
+    `${s.current} current, ` +
     `${s.changed_true} changed and still true, ${s.findings} ${finding}`
   );
 }

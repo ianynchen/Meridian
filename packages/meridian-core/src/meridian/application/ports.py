@@ -337,7 +337,8 @@ class RunRow:
 @dataclass(frozen=True)
 class EvidenceCheck:
     """One evidence marker as a review run checked it (design-evidence §1.4 rule 4):
-    `result` is `current`, `changed-true` or `finding` (`thread_id`, the finding's item).
+    `result` is `current` (verified before, unchanged), `verified`, `changed-true` or
+    `finding` (`thread_id`, the finding's item).
     `checked_at` is the store's time of the insert; None before it."""
 
     id: UUID
@@ -683,6 +684,10 @@ class DocumentStore(Protocol):
 
     async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
         """Store a review run's evidence rows, `checked_at` now."""
+        ...
+
+    async def verified_evidence(self, document_id: UUID) -> set[str]:
+        """The cites of the document that a review run read and recorded `verified`."""
         ...
 
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:

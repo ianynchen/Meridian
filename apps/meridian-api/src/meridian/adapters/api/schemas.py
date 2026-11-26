@@ -141,7 +141,8 @@ class EvidenceSummaryOut(BaseModel):
     commit: str | None
     sources: int
     checked_at: datetime
-    current: int
+    verified: int  # read and found true by this review
+    current: int  # verified by an earlier review, unchanged
     changed_true: int
     findings: int
 

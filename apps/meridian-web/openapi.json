@@ -736,12 +736,17 @@
           "sources": {
             "title": "Sources",
             "type": "integer"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "integer"
           }
         },
         "required": [
           "commit",
           "sources",
           "checked_at",
+          "verified",
           "current",
           "changed_true",
           "findings"
