@@ -79,6 +79,7 @@ from meridian.application.assistants.sources import (
     TOOL_SPECS,
     SourceReads,
     check_evidence,
+    evidence_cites,
     remote_commit,
 )
 from meridian.application.authoring import (
@@ -229,6 +230,19 @@ class _Sources:
             review=review,
             current_architecture=self.current_architecture,
         )
+
+
+def _stored_evidence(content: StoredContent) -> dict[str, set[str]]:
+    """The evidence cites of each block of `content`, by block id: a cite that a change keeps
+    is not checked again (design-evidence §1.4)."""
+    stored = {
+        str(item.get("block_id")): set(evidence_cites(item))
+        for items in content.structured.values()
+        for item in items
+    }
+    for blocks in content.narrative.values():
+        stored |= {str(b.block_id): set(evidence_cites(b.markdown)) for b in blocks}
+    return stored
 
 
 def _source_lines(reads: SourceReads) -> str:
@@ -965,9 +979,11 @@ class DraftRunner:
         back as a finding, as failed checks do.
 
         With `sources` (a document of the `design` stream) the session has the three read
-        tools over them and `DESCRIBE_TIME_CAP`; a change to `DESCRIBE_SECTION` citing what the run
-        did not read, or any agent entry there from a run without tools, goes back as a
-        finding, as does, for a describe run, a change outside it; at the tool cap the
+        tools over them and `DESCRIBE_TIME_CAP`; a new or changed evidence cite in any change
+        that `check_evidence` refuses (a cite of what the run did not read, a bad form, an
+        unknown Binnacle record, a Sextant cite), or any agent entry in `DESCRIBE_SECTION`
+        from a run without tools, goes back as a finding, as does, for a describe run, a
+        change outside that section; at the tool cap the
         runner adds its finding to the review items. An options, design or design-details run may
         change only the sections of its verb and the gate sections; the runner adds its
         finding to an options run without Current Architecture entries and to every
@@ -1025,9 +1041,16 @@ class DraftRunner:
                 items.append(_header_finding(_DELTA_SECTION, _NO_SEXTANT_NOTE))
             if sources is not None:
                 changes = [change for _, changes in suggestions for change in changes]
-                if run.verb != "describe":  # a revise may change other sections too
-                    changes = [c for c in changes if c.get("section") == DESCRIBE_SECTION]
-                if findings := check_evidence(changes, sources.reads, DESCRIBE_SECTION):
+                latest = (await self._service.document_view(run.document_id)).latest_revision
+                assert latest is not None  # the run lock keeps the revision
+                if findings := await check_evidence(
+                    changes,
+                    sources.reads,
+                    DESCRIBE_SECTION,
+                    stored=_stored_evidence(StoredContent.model_validate(latest.content)),
+                    binnacle_ids=None if self._sweep is None else self._sweep.exists,
+                    describe=run.verb == "describe",
+                ):
                     raise ChecksFailed(findings)
                 if session.tool_limit_reached:
                     doc = (await self._service.document_view(run.document_id)).document

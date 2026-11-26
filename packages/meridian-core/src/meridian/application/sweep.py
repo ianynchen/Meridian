@@ -17,7 +17,7 @@ from binnacle_core import Actor, Binnacle, Decision, NewDecision, OptionConsider
 
 from meridian.application.docmodel import choice_section, settle_section
 from meridian.application.identity import agent
-from meridian.application.ingestion import DEFAULT_DOMAIN
+from meridian.application.ingestion import DEFAULT_DOMAIN, decision_uuid
 from meridian.domain.docmodel import DocumentType
 
 #: Fixed forever: changing it changes every decision id and orphans the stored records.
@@ -126,6 +126,15 @@ class DecisionSweep:
         ids = [decision_id(document_id, i) for i in items]
         have = {d.decision_id for d in await self._binnacle.get_many(ids)}
         return [i for i, did in zip(items, ids, strict=True) if did not in have]
+
+    async def exists(self, record_id: str) -> bool:
+        """Whether Binnacle holds record `record_id` (an evidence cite's): its store id, or
+        its global id (`meridian:DEC-0016`)."""
+        try:
+            did = UUID(record_id)
+        except ValueError:
+            did = decision_uuid(record_id)
+        return bool(await self._binnacle.get_many([did]))
 
     async def record(
         self,

@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the last round writes the design.
-version: 2
-updated: 2026-11-25
-hash: 81e353f8b560
+version: 3
+updated: 2026-11-26
+hash: c9b754c02f78
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -175,3 +175,16 @@ Example of one delta entry that takes up a TDD entry:
   subject: the search service
   driven_by: [REQ-SRCH-001]
   verification: review-only
+
+## Evidence
+
+Each statement about how the existing system works today cites its evidence inline, in
+any field: `[evidence: <cite>]`, one cite in each marker. A Git cite is
+`<remote>@<commit>:<path>`, with the lines `#L<a>-L<b>` when they help. Use the remote and
+the commit of the source as the list of sources gives them, and cite only a file that
+`read_file` or `search` returned to you in this run. A Binnacle record is
+`binnacle:<record id>`. A new design choice needs no cite. Meridian refuses a cite that it
+cannot check.
+
+Example: "The order table has no index on `customer_id`
+[evidence: github.com/acme/shop@4f2a91c:orders/schema.sql#L1-L20]."

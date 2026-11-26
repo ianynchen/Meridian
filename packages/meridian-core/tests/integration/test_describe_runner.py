@@ -19,6 +19,7 @@ from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
+from meridian.application.assistants.sources import normalize_remote
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -79,6 +80,12 @@ async def tdd(service: AuthoringService, store: MeridianStore) -> UUID:
     return (await service.start_child(frd_id, operator())).id
 
 
+def cite(sources: dict[str, Any], path: str, name: str = "app") -> str:
+    """The Git cite of `path` in source `name` at its commit: its remote is the bare origin."""
+    root, commit = sources[name]
+    return f"{normalize_remote(str(root.with_name(root.name + '.git')))}@{commit}:{path}"
+
+
 def entry(evidence: list[str]) -> dict[str, object]:
     item = {
         "entity": "#app",
@@ -120,7 +127,7 @@ async def test_describe_passes_the_three_tools_and_the_note_names_each_source_at
     monkeypatch.setattr(runner_module, "_today", lambda: "2031-02-03")
     doc_id = await tdd(service, meridian_store)
     commit = sources["app"][1]
-    fake = FakeEngine([reading("app.py", answer(entry([f"app@{commit}:app.py"])))])
+    fake = FakeEngine([reading("app.py", answer(entry([cite(sources, "app.py")])))])
     describes = runner(service, fake, sources)
     assert describes.source_names == ["app", "lib"]
 
@@ -177,7 +184,7 @@ async def test_an_entry_citing_an_unread_file_is_repaired_then_accepted(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id = await tdd(service, meridian_store)
-    cited = [f"app@{sources['app'][1]}:db.py"]
+    cited = [cite(sources, "db.py")]
     fake = FakeEngine([answer(entry(cited)), reading("db.py", answer(entry(cited)))])
     describes = runner(service, fake, sources)
 
@@ -196,7 +203,7 @@ async def test_a_change_outside_current_architecture_is_repaired(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id = await tdd(service, meridian_store)
-    good = entry([f"app@{sources['app'][1]}:app.py"])
+    good = entry([cite(sources, "app.py")])
     outside = change("components", {"name": "x", "op": "add", "responsibility": "y"})
     fake = FakeEngine([reading("app.py", answer(good, outside)), answer(good)])
     describes = runner(service, fake, sources)
@@ -213,7 +220,7 @@ async def test_tool_limit_adds_the_verbatim_finding(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id = await tdd(service, meridian_store)
-    good = entry([f"app@{sources['app'][1]}:app.py"])
+    good = entry([cite(sources, "app.py")])
     fake = FakeEngine([reading("app.py", answer(good), limit=True)])
     describes = runner(service, fake, sources)
 
@@ -258,7 +265,7 @@ async def test_a_tdd_revise_run_reads_every_source_and_its_entries_need_evidence
 ):
     doc_id = await tdd(service, meridian_store)
     repo(tmp_path / "empty", {})
-    cited = [f"app@{sources['app'][1]}:db.py"]
+    cited = [cite(sources, "db.py")]
     fake = FakeEngine([answer(entry(cited)), reading("db.py", answer(entry(cited)))])
     revises = runner(service, fake, {**sources, "empty": (tmp_path / "empty", "")})
 
@@ -337,3 +344,35 @@ async def test_a_tdd_run_without_sources_refuses_an_agent_entry(
         "no-sources — current-architecture/#1/evidence — Current Architecture changes only"
         " through a run that reads the sources, or by hand"
     ) in session.prompts[1]
+
+
+async def test_an_options_run_with_a_bad_marker_gets_a_repair_turn(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    from test_options_runner import OPTIONS, fields
+
+    doc_id = await tdd(service, meridian_store)
+
+    def options(risks: str) -> EngineTurn:
+        return answer(
+            *(
+                change(OPTIONS, {"label": label, **fields(f"Option {label}"), "risks": risks})
+                for label in "ABC"
+            )
+        )
+
+    bad = options("The gateway is shared [evidence: app@abc:app.py].")
+    good = options(f"The gateway is shared [evidence: {cite(sources, 'app.py')}#L1].")
+    fake = FakeEngine([reading("app.py", bad), good])
+    runs = runner(service, fake, sources)
+
+    run = await runs.start_options(doc_id)
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    ((_, _, _, session),) = fake.sessions
+    assert (
+        "evidence-form — solution-options/A/risks — app@abc:app.py is not an evidence cite"
+        in (session.prompts[1])
+    )

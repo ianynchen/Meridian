@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave.
-version: 1
-updated: 2026-11-25
-hash: 8dc625dcc59b
+version: 2
+updated: 2026-11-26
+hash: 8e0b466aab0f
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -149,3 +149,16 @@ write nothing else.
   line on what evidence would change the call.
 - Add one item to New & Changed Components for each component that the design adds or
   changes. When a component realizes REQs, name them in its `realizes` field.
+
+## Evidence
+
+Each statement about how the existing system works today cites its evidence inline, in
+any field: `[evidence: <cite>]`, one cite in each marker. A Git cite is
+`<remote>@<commit>:<path>`, with the lines `#L<a>-L<b>` when they help. Use the remote and
+the commit of the source as the list of sources gives them, and cite only a file that
+`read_file` or `search` returned to you in this run. A Binnacle record is
+`binnacle:<record id>`. A new design choice needs no cite. Meridian refuses a cite that it
+cannot check.
+
+Example: "The cart service keeps each cart in Redis for 24 hours
+[evidence: github.com/acme/shop@4f2a91c:cart/store.py#L12-L30]."

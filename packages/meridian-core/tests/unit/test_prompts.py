@@ -248,9 +248,10 @@ _HEAD = (
 )
 _EVIDENCE = (
     "When you add or change an entry of the Current Architecture section, its `evidence`\n"
-    "cites what you read: the source, the commit and the file, `name@commit:path`. Cite only\n"
-    "a file that `read_file` or `search` returned to you in this run. A file that you only\n"
-    "listed does not count.\n\n"
+    "cites what you read: the remote, the commit and the file, `<remote>@<commit>:<path>`, for\n"
+    "example `github.com/acme/shop@4f2a91c:cart/store.py#L12-L30`. Cite only a file that\n"
+    "`read_file` or `search` returned to you in this run. A file that you only listed does not\n"
+    "count.\n\n"
 )
 _LIMIT = (
     "When a tool says that the tool limit is reached, stop reading and write your answer with\n"

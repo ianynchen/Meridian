@@ -1,4 +1,4 @@
-"""Source repositories for a `describe` run: three read tools over Git, and the evidence check.
+"""Source repositories for a design-stream run: three read tools over Git, and the evidence check.
 
 The agent is untrusted input, so every tool reads the object store at one recorded commit
 (`git grep <commit>`, `git show <commit>:<path>`, `git ls-tree`), never the working tree:
@@ -10,9 +10,10 @@ goes only inside `<commit>:<path>`, after `--`, or after `-e`.
 import asyncio
 import os
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from meridian.domain.docmodel import DocFinding
@@ -21,7 +22,18 @@ SOURCE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 RESULT_CAP = 20000
 MAX_LINES = 400
 _CUT = "\n[cut at 20000 characters]"
-_EVIDENCE = re.compile(r"([^@:]+)@([^:]+):(.+)", re.DOTALL)
+_MARKER = re.compile(r"\[evidence:\s*([^\]]*?)\s*\]")
+# <host>/<owner>/<repo>@<commit>:<path>[#L<a>[-L<b>]]; the remote has a `/`, an old-form
+# source name does not
+_GIT_CITE = re.compile(
+    r"([^@\s/]+(?:/[^@\s/]+)+)@([0-9a-f]{7,40}):([^#\s]+)(?:#L([0-9]+)(?:-L([0-9]+))?)?"
+)
+_BINNACLE_CITE = re.compile(r"binnacle:(\S+)")
+_SEXTANT_CITE = re.compile(r"sextant:[^:\s]+:\S+")
+_FORM = (
+    "is not an evidence cite: use <host>/<owner>/<repo>@<commit>:<path>[#L<a>[-L<b>]],"
+    " binnacle:<record id> or sextant:<model id>:<node id>"
+)
 _HIT = re.compile(r"(.+?):\d+:")
 _NO_SOURCES = "Current Architecture changes only through a run that reads the sources, or by hand"
 
@@ -223,21 +235,95 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
 )
 
 
-def check_evidence(
-    changes: Sequence[Mapping[str, object]], reads: SourceReads | None, section: str
+@dataclass(frozen=True)
+class Evidence:
+    """One parsed cite of an `[evidence: <cite>]` marker (design-evidence §1.2)."""
+
+    raw: str
+    kind: Literal["git", "binnacle", "sextant"]
+    remote: str | None
+    commit: str | None
+    path: str | None
+    lines: tuple[int, int] | None
+    record_id: str | None
+
+
+def _cite(raw: str) -> Evidence:
+    if match := _BINNACLE_CITE.fullmatch(raw):
+        return Evidence(raw, "binnacle", None, None, None, None, match.group(1))
+    if _SEXTANT_CITE.fullmatch(raw):
+        return Evidence(raw, "sextant", None, None, None, None, None)
+    match = _GIT_CITE.fullmatch(raw)
+    if match is None:
+        raise ValueError(f"{raw} {_FORM}")
+    remote, commit, path, first, last = match.groups()
+    lines = None if first is None else (int(first), int(last or first))
+    if lines is not None and not 1 <= lines[0] <= lines[1]:
+        raise ValueError(f"{raw} {_FORM}")
+    return Evidence(raw, "git", remote, commit, path, lines, None)
+
+
+def parse_evidence(text: str) -> list[Evidence]:
+    """The cites of the `[evidence: <cite>]` markers in `text`, in order. Raises ValueError
+    for a cite that does not parse."""
+    return [_cite(raw) for raw in _MARKER.findall(text)]
+
+
+def evidence_cites(value: object, field: str | None = None) -> list[str]:
+    """The cites in a field value, in order, once each: each marker's cite, and a value of
+    Current Architecture's `evidence` field (a bare cite) as a whole."""
+    if isinstance(value, str):
+        found = _MARKER.findall(value)
+        return found or ([value.strip()] if field == "evidence" else [])
+    pairs: list[tuple[str | None, object]]
+    if isinstance(value, Mapping):
+        pairs = [(str(k), v) for k, v in value.items()]
+    elif isinstance(value, list | tuple):
+        pairs = [(field, v) for v in value]
+    else:
+        return []
+    return list(dict.fromkeys(c for key, v in pairs for c in evidence_cites(v, key)))
+
+
+def _unread(cite: Evidence, reads: SourceReads | None) -> str | None:
+    """Why a Git cite does not name a file that the run read at one of its sources' commits."""
+    names = [n for n, r in (reads.remotes if reads else {}).items() if r == cite.remote]
+    if reads is None or not names:
+        return f"{cite.raw} names a source that this run did not read"
+    at = [n for n in names if reads.sources[n][1].startswith(str(cite.commit))]
+    if not at:
+        return f"{cite.raw} is not at commit {reads.sources[names[0]][1]}"
+    if all((n, cite.path) not in reads.read_paths for n in at):
+        return f"{cite.raw} names a file that this run did not read"
+    return None
+
+
+async def check_evidence(
+    changes: Sequence[Mapping[str, object]],
+    reads: SourceReads | None,
+    section: str,
+    *,
+    stored: Mapping[str, set[str]],
+    binnacle_ids: Callable[[str], Awaitable[bool]] | None,
+    describe: bool = False,
 ) -> list[DocFinding]:
-    """The findings on `changes` to `section` by a run that read `reads` (None: a run with
-    no read tools, which may only delete there); a change to another section is out of a
-    describe run's scope."""
+    """The findings on `changes` by a run that read `reads` (None: a run with no read tools).
+    Each new or changed cite (one not in `stored`, the cites of the changed block in the
+    latest revision, by block id) must parse; a Git cite names a file read at a run source's
+    remote and commit; a Binnacle cite a record that `binnacle_ids` finds (None: Binnacle is
+    not connected); a Sextant cite is refused. An entry of `section` (Current Architecture)
+    needs `evidence`, and only a run with read tools adds or changes one. With `describe`, a
+    change to another section is out of the run's scope."""
     findings: list[DocFinding] = []
 
-    def found(code: str, item: str | None, message: str) -> None:
+    def found(code: str, where: str, item: str, field: str | None, message: str) -> None:
         findings.append(
-            DocFinding(code=code, section=section, item=item, field="evidence", message=message)
+            DocFinding(code=code, section=where, item=item, field=field, message=message)
         )
 
     for index, change in enumerate(changes, start=1):
-        if change.get("section") != section:
+        where = str(change.get("section"))
+        if describe and where != section:
             findings.append(
                 DocFinding(
                     code="describe-scope",
@@ -249,31 +335,41 @@ def check_evidence(
             )
             continue
         item = change.get("item")
-        if change.get("action") == "delete" or not isinstance(item, Mapping):
+        if change.get("action") == "delete":
             continue
-        label = item.get("label")
+        label = item.get("label") if isinstance(item, Mapping) else None
         label = label if isinstance(label, str) else f"#{index}"
-        if reads is None:
-            found("no-sources", label, _NO_SOURCES)
-            continue
-        values = item.get("evidence")
-        if not isinstance(values, list) or not values:
-            found("evidence-missing", label, "an entry from the agent cites the files that show it")
-            continue
-        for value in map(str, values):
-            match = _EVIDENCE.fullmatch(value)
-            if match is None:
-                found("evidence-unread", label, f"{value} names a file that this run did not read")
+        if where == section and isinstance(item, Mapping):
+            if reads is None:
+                found("no-sources", where, label, "evidence", _NO_SOURCES)
                 continue
-            source, commit, path = match.groups()
-            if source not in reads.sources:
-                found(
-                    "evidence-unread", label, f"{value} names a source that this run did not read"
-                )
-            elif commit != reads.sources[source][1]:
-                found(
-                    "evidence-unread", label, f"{value} is not at commit {reads.sources[source][1]}"
-                )
-            elif (source, path) not in reads.read_paths:
-                found("evidence-unread", label, f"{value} names a file that this run did not read")
+            values = item.get("evidence")
+            if not isinstance(values, list) or not values:
+                missing = "an entry from the agent cites the files that show it"
+                found("evidence-missing", where, label, "evidence", missing)
+                continue
+        fields = (
+            [(str(k), v) for k, v in item.items()]
+            if isinstance(item, Mapping)
+            else [(None, change.get("markdown"))]
+        )
+        known = stored.get(str(change.get("block_id")), set())
+        for field, value in fields:
+            for raw in evidence_cites(value, field):
+                if raw in known:  # unchanged: an answer run need not read it again
+                    continue
+                try:
+                    cite = _cite(raw)
+                except ValueError as exc:
+                    found("evidence-form", where, label, field, str(exc))
+                    continue
+                if cite.kind == "sextant":
+                    refused = f"{raw}: Sextant is not connected; cite the code or a doc"
+                    found("evidence-sextant", where, label, field, refused)
+                elif cite.kind == "binnacle":
+                    if binnacle_ids is None or not await binnacle_ids(str(cite.record_id)):
+                        unknown = f"{raw} names no record that Binnacle holds"
+                        found("evidence-unknown-record", where, label, field, unknown)
+                elif (why := _unread(cite, reads)) is not None:
+                    found("evidence-unread", where, label, field, why)
     return findings

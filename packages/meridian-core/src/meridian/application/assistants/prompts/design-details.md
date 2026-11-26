@@ -1,8 +1,8 @@
 ---
 description: The note of a design-details run. It tells the agent to draft the flows, contracts, areas, rollout, risks and delta of the design.
-version: 1
-updated: 2026-11-25
-hash: 270ddb07eac4
+version: 2
+updated: 2026-11-26
+hash: b62072299fed
 ---
 Draft the details of the design. Make one suggestion that changes only the Key Flows,
 Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks and Architecture Delta
@@ -45,3 +45,16 @@ Example of one delta entry:
   driven_by: REQ-SRCH-001, NFR-SRCH-002
   verification: review-only
   downgrade_reason: no coverage map: Sextant is absent
+
+## Evidence
+
+Each statement about how the existing system works today cites its evidence inline, in
+any field: `[evidence: <cite>]`, one cite in each marker. A Git cite is
+`<remote>@<commit>:<path>`, with the lines `#L<a>-L<b>` when they help. Use the remote and
+the commit of the source as the list of sources gives them, and cite only a file that
+`read_file` or `search` returned to you in this run. A Binnacle record is
+`binnacle:<record id>`. A new design choice needs no cite. Meridian refuses a cite that it
+cannot check.
+
+Example: "The search API returns at most 50 results for each page
+[evidence: github.com/acme/shop@4f2a91c:search/api/routes.py#L88-L95]."

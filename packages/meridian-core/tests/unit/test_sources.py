@@ -4,15 +4,18 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from meridian.application.assistants.runner import _source_lines
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
+    Evidence,
     SourceReads,
     check_evidence,
     normalize_remote,
+    parse_evidence,
     remote_commit,
 )
 
@@ -182,10 +185,17 @@ async def test_a_form_feed_in_a_line_cannot_forge_a_search_hit(tmp_path: Path) -
     assert reads.read_paths == {("main", "a.py")}
 
 
+REMOTE = "github.com/o/app"
+CITE = f"{REMOTE}@abc1234:app.py"
+
+
 def change(
-    evidence: object, section: str = "current_architecture", action: str = "insert"
+    evidence: object,
+    section: str = "current_architecture",
+    action: str = "insert",
+    **fields: object,
 ) -> dict[str, object]:
-    item = {"evidence": evidence}
+    item = {"evidence": evidence, **fields}
     return {"section": section, "action": action, "item": item}
 
 
@@ -194,57 +204,183 @@ def codes(findings: list) -> list[tuple[str, str]]:  # type: ignore[type-arg]
 
 
 def read_state() -> SourceReads:
-    reads = SourceReads({"main": (Path("/x"), "abc123")})
+    reads = SourceReads({"main": (Path("/x"), "abc1234def")}, {"main": REMOTE})
     reads.read_paths.add(("main", "app.py"))
     return reads
 
 
-def test_check_evidence_accepts_a_read_file() -> None:
-    assert (
-        check_evidence([change(["main@abc123:app.py"])], read_state(), "current_architecture") == []
+async def check(
+    changes: list[dict[str, object]],
+    reads: SourceReads | None = None,
+    *,
+    stored: dict[str, set[str]] | None = None,
+    binnacle_ids: Any = None,
+    describe: bool = True,
+) -> list:  # type: ignore[type-arg]
+    return await check_evidence(
+        changes,
+        read_state() if reads is None else reads,
+        "current_architecture",
+        stored=stored or {},
+        binnacle_ids=binnacle_ids,
+        describe=describe,
     )
 
 
-def test_check_evidence_missing() -> None:
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            f"[evidence: {REMOTE}@abc1234:src/app.py]",
+            Evidence(
+                f"{REMOTE}@abc1234:src/app.py", "git", REMOTE, "abc1234", "src/app.py", None, None
+            ),
+        ),
+        (
+            f"x [evidence: {REMOTE}@abc1234:a.py#L5-L9] y",
+            Evidence(
+                f"{REMOTE}@abc1234:a.py#L5-L9", "git", REMOTE, "abc1234", "a.py", (5, 9), None
+            ),
+        ),
+        (
+            f"[evidence: {REMOTE}@abc1234:a.py#L5]",
+            Evidence(f"{REMOTE}@abc1234:a.py#L5", "git", REMOTE, "abc1234", "a.py", (5, 5), None),
+        ),
+        (
+            "[evidence: binnacle:DEC-0016]",
+            Evidence("binnacle:DEC-0016", "binnacle", None, None, None, None, "DEC-0016"),
+        ),
+        (
+            "[evidence: sextant:m1:n2]",
+            Evidence("sextant:m1:n2", "sextant", None, None, None, None, None),
+        ),
+    ],
+)
+def test_parse_evidence(text: str, expected: Evidence) -> None:
+    assert parse_evidence(text) == [expected]
+
+
+@pytest.mark.parametrize(
+    "cite",
+    [
+        "main@abc1234def:app.py",  # the old form names a source, not a remote
+        f"{REMOTE}@abc12:app.py",  # a commit shorter than 7
+        f"{REMOTE}:app.py",
+        f"{REMOTE}@abc1234:a.py#L9-L5",
+        "sextant:m1",
+        "",
+    ],
+)
+def test_parse_evidence_refuses_a_bad_form(cite: str) -> None:
+    with pytest.raises(ValueError, match="is not an evidence cite"):
+        parse_evidence(f"[evidence: {cite}]")
+
+
+async def test_check_evidence_accepts_a_read_file() -> None:
+    assert await check([change([CITE])]) == []
+    assert await check([change([CITE], description=f"Runs [evidence: {CITE}#L1-L2].")]) == []
+
+
+async def test_check_evidence_missing() -> None:
     for value in (None, []):
-        found = check_evidence([change(value)], read_state(), "current_architecture")
+        found = await check([change(value)])
         assert codes(found) == [
             ("evidence-missing", "an entry from the agent cites the files that show it")
         ]
 
 
-def test_check_evidence_unread_path_other_commit_other_source() -> None:
-    found = check_evidence(
-        [change(["main@abc123:other.py", "main@def456:app.py", "side@abc123:app.py"])],
-        read_state(),
-        "current_architecture",
+async def test_check_evidence_unread_path_other_commit_other_source() -> None:
+    found = await check(
+        [
+            change(
+                [
+                    f"{REMOTE}@abc1234:other.py",
+                    f"{REMOTE}@def4567:app.py",
+                    "github.com/o/side@abc1234:app.py",
+                ]
+            )
+        ]
     )
     assert codes(found) == [
-        ("evidence-unread", "main@abc123:other.py names a file that this run did not read"),
-        ("evidence-unread", "main@def456:app.py is not at commit abc123"),
-        ("evidence-unread", "side@abc123:app.py names a source that this run did not read"),
+        ("evidence-unread", f"{REMOTE}@abc1234:other.py names a file that this run did not read"),
+        ("evidence-unread", f"{REMOTE}@def4567:app.py is not at commit abc1234def"),
+        (
+            "evidence-unread",
+            "github.com/o/side@abc1234:app.py names a source that this run did not read",
+        ),
     ]
 
 
-def test_check_evidence_unlabeled_entries_are_numbered() -> None:
-    found = check_evidence([change(None), change(None)], read_state(), "current_architecture")
+async def test_check_evidence_checks_a_marker_in_any_field_of_any_section() -> None:
+    unread = f"{REMOTE}@abc1234:db.py"
+    found = await check(
+        [
+            change(None, section="contracts", label="CON-1", body=f"Writes [evidence: {unread}]."),
+            {"section": "summary", "action": "insert", "markdown": f"[evidence: {unread}]"},
+        ],
+        describe=False,
+    )
+    assert [(f.code, f.section, f.item, f.field) for f in found] == [
+        ("evidence-unread", "contracts", "CON-1", "body"),
+        ("evidence-unread", "summary", "#2", None),
+    ]
+
+
+async def test_check_evidence_skips_a_marker_already_stored_unchanged() -> None:
+    unread = f"{REMOTE}@abc1234:db.py"
+    stored = {"b1": {unread, "main@abc1234def:old.py"}}
+    replace = change(
+        None, section="contracts", action="replace", body=f"[evidence: {unread}] [evidence: {CITE}]"
+    ) | {"block_id": "b1"}
+    old_form = change(["main@abc1234def:old.py"], action="replace") | {"block_id": "b1"}
+    assert await check([replace, old_form], stored=stored, describe=False) == []
+    # the same marker on another item is new there
+    other = replace | {"block_id": "b2"}
+    assert codes(await check([other], stored=stored, describe=False)) == [
+        ("evidence-unread", f"{unread} names a file that this run did not read")
+    ]
+
+
+async def test_check_evidence_refuses_a_bad_form_and_a_new_old_form_value() -> None:
+    found = await check([change(["main@abc1234def:app.py"])])
+    assert [f.code for f in found] == ["evidence-form"]
+
+
+async def test_check_evidence_refuses_sextant_and_checks_binnacle() -> None:
+    async def known(record_id: str) -> bool:
+        return record_id == "meridian:DEC-0016"
+
+    item = change(
+        [CITE],
+        description="[evidence: sextant:m1:n2] [evidence: binnacle:meridian:DEC-0016]"
+        " [evidence: binnacle:meridian:DEC-9999]",
+    )
+    found = await check([item], binnacle_ids=known)
+    assert [f.code for f in found] == ["evidence-sextant", "evidence-unknown-record"]
+    assert "meridian:DEC-9999" in found[1].message
+    without = await check([change([CITE], description="[evidence: binnacle:x:1]")])
+    assert [f.code for f in without] == ["evidence-unknown-record"]
+
+
+async def test_check_evidence_unlabeled_entries_are_numbered() -> None:
+    found = await check([change(None), change(None)])
     assert [f.item for f in found] == ["#1", "#2"]
 
 
-def test_check_evidence_other_section_and_delete() -> None:
-    found = check_evidence(
-        [change(["x"], section="components"), change(None, action="delete") | {"item": None}],
-        read_state(),
-        "current_architecture",
+async def test_check_evidence_other_section_and_delete() -> None:
+    found = await check(
+        [change(["x"], section="components"), change(None, action="delete") | {"item": None}]
     )
     assert codes(found) == [("describe-scope", "a describe run changes only current_architecture")]
 
 
-def test_check_evidence_without_read_tools_refuses_an_entry_and_allows_a_delete() -> None:
-    found = check_evidence(
-        [change(["main@abc123:app.py"]), change(None, action="delete") | {"item": None}],
+async def test_check_evidence_without_read_tools_refuses_an_entry_and_allows_a_delete() -> None:
+    found = await check_evidence(
+        [change([CITE]), change(None, action="delete") | {"item": None}],
         None,
         "current_architecture",
+        stored={},
+        binnacle_ids=None,
     )
     assert codes(found) == [
         (
