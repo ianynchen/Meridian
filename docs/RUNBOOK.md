@@ -485,7 +485,7 @@ Open a document page. Each block has its own actions.
   date" when a block it read has changed since; reject it or run revise again.
 - **Review.** Review asks for a review of the latest revision, then starts the run. The
   agent raises findings (items) and may answer, close or reopen items.
-- **Items.** An open item has **Accept** (not shown for questions), **Reject** and
+- **Items.** An open item has **Accept** (on a question, only after your reply: press it when the answer is final), **Reject** and
   **Defer** (both need a Reason), and a **Reply** box, then **Send reply**. A deferral asks for
   a review. The agent may reopen a rejected or deferred item once, with a reason. A
   reopened item has only **Accept the point** and **Overrule** (Overrule needs a Reason):
@@ -838,7 +838,8 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **Two design phases.** Press **Draft the design** again for each phase. Meridian chooses
   the phase from the document. First come rounds: they run while a question is open or the
   calls are not kept. To keep the calls, press **Accept** on the item "The agent's calls". A
-  reply alone does not keep them: the next round asks each call that you name in the reply. Then design 1 writes Design Decisions, Design Summary, Internal Structure,
+  reply alone does not close a question: press **Accept** on each answered question when the
+  answer is final. A reply alone does not keep the calls: the next round asks each call that you name in the reply. Then design 1 writes Design Decisions, Design Summary, Internal Structure,
   Data Model, Contracts and Error Handling. Then design 2 writes Integration Scenarios, NFR
   Conformance, Risks and the Architecture Delta. The design phases ask no question: a new
   choice that the design needs is a decided Design Decision with its reason. Once Integration Scenarios has an item, the button is refused: "the design is

@@ -210,7 +210,7 @@ async def test_item_acts(client: httpx.AsyncClient, engine: FakeEngine, deps: Ap
     assert (await client.post(f"/items/{one}/reply", json={"body": "Because."})).status_code == 204
     assert (await client.post(f"/items/{one}/defer", json={"reason": "later"})).status_code == 204
     assert (await client.post(f"/items/{two}/reject", json={"reason": "no"})).status_code == 204
-    # a question is answered, rejected or deferred, never accepted
+    # a question with no owner reply is not accepted
     assert (await client.post(f"/items/{three}/accept")).status_code == 400
     # only a reopened item is overruled
     overrule = await client.post(f"/items/{three}/overrule", json={"reason": "I know"})
@@ -222,6 +222,21 @@ async def test_item_acts(client: httpx.AsyncClient, engine: FakeEngine, deps: Ap
         (one, "deferred", "later"),
         (two, "rejected", "no"),
     ]
+
+
+async def test_accept_closes_an_answered_question(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM]))
+    (item,) = shown["items"]
+    assert (await client.post(f"/items/{item['id']}/accept")).status_code == 400
+    assert (
+        await client.post(f"/items/{item['id']}/reply", json={"body": "Final."})
+    ).status_code == 204
+    assert (await client.post(f"/items/{item['id']}/accept")).status_code == 204
+    (done,) = (await detail(client, doc_id))["items"]
+    assert done["state"] == "accepted"
 
 
 async def test_open_items_come_by_section_then_by_rating(

@@ -323,7 +323,7 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 - The code marks the item: a round's question whose text starts with "The agent's calls"
   (after Markdown marks and a label such as "Q4.") gets the class `agent-calls`. A question
   whose first line names the agent's calls but does not start with them goes back to the
-  model (`low-level-calls`). Accept is open to a question only for this class.
+  model (`low-level-calls`). Accept is open to a question with an owner reply, and to this class without one (owner ruling B, 2026-11-26: the owner presses Accept on an answered question when the answer is final).
 - `covers_from` coverage is a ratification-gate check (`ref-uncovered`), not a save check; the
   save-time ref check runs on phase 2. Ratify still blocks a missing scenario.
 

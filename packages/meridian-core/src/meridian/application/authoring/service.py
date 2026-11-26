@@ -2058,17 +2058,23 @@ class AuthoringService:
         )
 
     async def accept_item(self, thread_id: UUID, actor: Actor) -> None:
-        """Accept an open review item. A question is answered, rejected or deferred
-        (spec §5) and a comment is closed, so both raise `ValueError`; a reopened item of
-        any kind is accepted ("Accept the point", DEC-0019), and so is the list "The agent's
-        calls" (`CALLS_CLASS`): the owner keeps the list (design-evidence §3)."""
+        """Accept an open review item. A comment is closed, so it raises `ValueError`. A
+        question is accepted once the owner has replied to it: the owner closes an answered
+        question with Accept when the answer is final (owner ruling B, 2026-11-26); one with
+        no owner reply raises `ValueError`. A reopened item of any kind is accepted ("Accept
+        the point", DEC-0019), and so is the list "The agent's calls" (`CALLS_CLASS`): the
+        owner keeps the list (design-evidence §3)."""
         thread = await self._open_thread(thread_id, actor, "accept")
         if (
             thread.kind == "question"
             and thread.reopened_at is None
             and thread.class_ != CALLS_CLASS
+            and not any(
+                m.thread_id == thread_id and m.author.startswith("human:")
+                for m in await self._store.thread_messages(thread.document_id)
+            )
         ):
-            raise ValueError("a question is answered, rejected or deferred, not accepted")
+            raise ValueError("a question with no owner reply is answered, rejected or deferred")
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment, not accepted")
         await self._store.set_thread_state(

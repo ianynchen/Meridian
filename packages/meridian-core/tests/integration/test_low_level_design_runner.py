@@ -530,14 +530,34 @@ async def test_a_calls_list_that_does_not_start_the_item_is_repaired(
     assert thread.class_ == CALLS_CLASS
 
 
-async def test_a_question_is_still_not_accepted(
+async def test_a_question_is_accepted_only_after_an_owner_reply(
     service: AuthoringService, meridian_store: MeridianStore
 ):
+    """Owner ruling B: Accept closes an answered question; code reads the item state."""
     _, low_id = await low_level(service, meridian_store)
     await service.raise_items(low_id, [ReviewItem.model_validate(CALLS)], agent())
     [thread] = await service.threads(low_id)  # raised outside a round: not the marked list
-    with pytest.raises(ValueError, match="a question is answered"):
+    with pytest.raises(ValueError, match="no owner reply"):
         await service.accept_item(thread.id, operator())
+    await service.reply(thread.id, "Final: yes.", operator())
+    assert (await service.thread(thread.id)).state == "open"  # a reply alone keeps it open
+    with pytest.raises(ValueError, match="only a human"):
+        await service.accept_item(thread.id, agent())
+    await service.accept_item(thread.id, operator())
+    assert (await service.thread(thread.id)).state == "accepted"
+
+
+async def test_an_accepted_question_leaves_the_rounds(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    low_id, calls = await calls_raised(service, meridian_store)
+    await service.accept_item(calls, operator())
+    await service.raise_items(low_id, [ReviewItem.model_validate(QUESTION)], agent())
+    question = next(t for t in await service.threads(low_id) if t.id != calls)
+    await service.reply(question.id, "Final: yes.", operator())
+    assert await phase(service, low_id) == "Phase: rounds"  # a reply alone keeps it open
+    await service.accept_item(question.id, operator())
+    assert await phase(service, low_id) == "Phase: design 1"
 
 
 async def repair_prompt(service: AuthoringService, low_id: UUID, first: EngineTurn) -> str:
