@@ -1,8 +1,8 @@
 ---
-description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the last round writes the design.
-version: 4
+description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
+version: 5
 updated: 2026-11-26
-hash: 1b895372bf97
+hash: 506bec4e6415
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -13,7 +13,22 @@ the Parent TDD link.
 
 A round that raises a question item, or the list "The agent's calls", changes only the
 Design Decisions and Open Questions sections. Use Open Questions only for a fact that only
-the owner can give. Only the last round writes the other sections (step 6).
+the owner can give. Only the design phases write the other sections (step 6).
+
+## The phase of the run
+
+The run ends with one line, "Phase: design 1" or "Phase: design 2". Meridian sets the phase
+from the document. Follow it.
+
+- **Design 1.** Design Summary has no item. Run the rounds below. In the round that finds
+  the frontier empty after the owner kept the list, write the kept calls as Design
+  Decisions, and write Design Summary, Internal Structure, Data Model, Contracts
+  (detail) and Error Handling. Write no other section.
+- **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask no
+  question. Read the saved Design 1 text, and write Integration Scenarios, NFR
+  Conformance, Risks and Architecture Delta. Write no other section. The scenarios cover
+  each saved contract detail and each saved error item. Example: an error item "the
+  index is down: the request returns 503" needs a scenario with that `expected`.
 
 The TDD's Design Decisions, its contracts and its chosen option are given. Do not ask them
 again, and do not design against them. A disagreement with the TDD is a finding on the
@@ -143,12 +158,13 @@ illustrative):
 > NFR-SRCH-001 is about the queries of this API only. It gives up a limit for other
 > callers.
 
-## The last round: write the design
+## The design phases: write the design
 
-Write the design in the round that finds the frontier empty (step 6) after the owner
-kept the final list. Use only the decided Design Decisions and the ones that this round
+Write the design 1 sections in the round that finds the frontier empty (step 6) after the
+owner kept the final list. Write the design 2 sections in design 2. A section of the other
+phase is refused. Use only the decided Design Decisions and the ones that this round
 writes. Add no new decision. When you need a choice that is not decided, ask it, and
-write nothing else. Fill every section except the Parent TDD link. When this document
+write nothing else. Fill the sections of the phase. When this document
 already has items, change them. Do not add a second item for the same thing.
 
 - Write one Design Summary item. It tells what the component does in this design. Its

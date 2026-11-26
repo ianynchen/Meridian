@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_frd import accept_all, latest, reviewed
-from test_low_level_design_runner import CONTRACT, DELTA, low_level, runner, suggest
+from test_low_level_design_runner import CONTRACT, DELTA, SUMMARY, low_level, runner, suggest
 from test_review_runner import review
 from test_revise_runner import turn
 from test_tdd_ratify import chain
@@ -149,10 +149,11 @@ async def test_a_routed_item_becomes_blocking_when_the_child_cites_its_parent_it
     first, second = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
     assert (first.severity, second.severity) == ("advisory", "advisory")
     await service.defer_item(first.id, "Later.", operator())  # uncited: it defers
-    _, runs = runner(service, suggest([DELTA]))
-    await runs.start_low_level_design(low_id)
-    await runs.wait_idle()
-    await accept_all(service, low_id)  # the child's new revision cites DELTA-ACME-001
+    _, runs = runner(service, suggest([SUMMARY]), suggest([DELTA]))  # phase 1, then phase 2
+    for _ in range(2):
+        await runs.start_low_level_design(low_id)
+        await runs.wait_idle()
+        await accept_all(service, low_id)  # the child's new revision cites DELTA-ACME-001
     assert (await service.thread(second.id)).severity == "blocking"
     with pytest.raises(ValueError, match="not deferred"):
         await service.defer_item(second.id, "Later.", operator())

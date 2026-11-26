@@ -42,13 +42,28 @@ async def test_the_route_starts_a_run(
     assert (await detail(client, low_id))["can_low_level_design"] is True
 
 
-async def test_the_flag_is_false_once_design_summary_has_an_item(
+async def test_the_flag_is_true_with_a_design_summary_item(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    await add(client, low_id, "design-summary", {"summary": "One."})
+    assert (await detail(client, low_id))["can_low_level_design"] is True  # phase 2 follows
+
+
+async def test_the_flag_is_false_once_integration_scenarios_has_an_item(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     tdd_id = await ratified_tdd(client, engine, deps)
     low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
     assert (await detail(client, low_id))["can_low_level_design"] is True
     await add(client, low_id, "design-summary", {"summary": "One."})
+    await add(
+        client,
+        low_id,
+        "integration-scenarios",
+        {"name": "S.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E."},
+    )
     assert (await detail(client, low_id))["can_low_level_design"] is False
 
 

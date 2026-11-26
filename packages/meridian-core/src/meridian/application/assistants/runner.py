@@ -175,7 +175,24 @@ _VERB_SECTIONS = {
         "architecture-delta",
     ),
     "low-level-round": ("design-decisions",),  # a low-level round that asks
+    # The split design round (design-evidence §3): the phase comes from the content.
+    "low-level-design-1": (
+        "design-decisions",
+        "design-summary",
+        "internal-structure",
+        "data-model",
+        "contract-details",
+        "error-handling",
+    ),
+    "low-level-design-2": (
+        "integration-scenarios",
+        "nfr-conformance",
+        "risks",
+        "architecture-delta",
+    ),
 }
+#: The section whose item ends the design rounds: the design is drafted.
+_SCENARIOS_SECTION = "integration-scenarios"
 #: The check of a design round: it holds a suggestion, an item, a close or a reply.
 _EMPTY_ROUND = DocFinding(
     code="empty-round",
@@ -373,6 +390,12 @@ def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> b
     item of its parent (`AuthoringService.item_section`). The revision and the run lock are
     the caller's."""
     return service.item_section(doc_type) is not None
+
+
+def _design_phase(structured: Mapping[str, Sequence[Mapping[str, object]]]) -> int:
+    """The phase of a low-level-design run from the content: 1 while Design Summary has no
+    item (the rounds and the first design), else 2 (design-evidence §3)."""
+    return 2 if structured.get(_SUMMARY_SECTION) else 1
 
 
 def _header_finding(section: str, note: str) -> ReviewItem:
@@ -700,10 +723,8 @@ class DraftRunner:
         ) -> str | None:
             if not can_low_level_design(self._service, doc_type):
                 return "Only a document that designs one item of its parent can draft this design"
-            if structured.get(_SUMMARY_SECTION):
-                return (
-                    f"{doc_type.section(_SUMMARY_SECTION).title} has an item; the design is drafted"
-                )
+            if structured.get(_SCENARIOS_SECTION):
+                return f"{doc_type.section(_SCENARIOS_SECTION).title} has an item; the design is drafted"
             return None
 
         return await self._start_verb(
@@ -1049,8 +1070,9 @@ class DraftRunner:
         runner adds its finding to the review items. An options, design or design-details run may
         change only the sections of its verb and the gate sections; the runner adds its
         finding to an options run without Current Architecture entries and to every
-        design-details run. A low-level-design round makes at most one suggestion, and one that
-        asks changes only Design Decisions. A design or low-level-design round gets the web
+        design-details run. A low-level-design round makes at most one suggestion; one that
+        asks changes only Design Decisions, and a design run changes the sections of its
+        phase (`_design_phase`). A design or low-level-design round gets the web
         search of `_open_web` and records its calls."""
         rounds = run.verb in ("design", "low-level-design")
         web = self._open_web(run.verb) if rounds else None
@@ -1082,6 +1104,7 @@ class DraftRunner:
                 prompt += "\n\n" + sources.part(review=False)
             if run.verb == "low-level-design":
                 prompt += "\n\n" + await self._parent_items(run.document_id)
+                prompt += f"\n\nPhase: design {_design_phase(stored.structured)}"
             verb = "design" if rounds else "revise"
             return prompt, self._verb(verb, view.document.doc_type)
 
@@ -1095,8 +1118,17 @@ class DraftRunner:
             if run.verb == "low-level-design":
                 if len(suggestions) > 1:
                     raise ChecksFailed([_ONE_SUGGESTION])
-                if any(item.kind == "question" for item in items):
+                view = await self._service.document_view(run.document_id)
+                assert view.latest_revision is not None  # the run lock keeps the revision
+                phase = _design_phase(
+                    StoredContent.model_validate(view.latest_revision.content).structured
+                )
+                if phase == 1 and any(item.kind == "question" for item in items):
                     await self._check_scope(run.document_id, "low-level-round", suggestions)
+                else:
+                    await self._check_scope(
+                        run.document_id, f"low-level-design-{phase}", suggestions
+                    )
             if run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
             if run.verb == "options":
