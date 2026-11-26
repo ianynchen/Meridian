@@ -71,6 +71,8 @@ A run of the verb `design` (today's verb, new behavior) is one **round**. Each r
    (`service.py`, the `answered` check), so a round cannot close a question in the same
    suggestion that writes its decision. The questions of the last round are closed by the
    next review, as today.
+> **Superseded** by `design-evidence.md` §3 and "Built" (2026-11-26): the phase comes from the document state, by code; design phases ask nothing; Accept closes an answered question. The text below shows the earlier design.
+
 2. **Reads the replies** of the previous round. For each open question of the decide rounds:
    - the owner picked an option, or wrote a choice of their own: the run writes the Design
      Decision with the state `decided` (choice, the alternatives with their cons as the
@@ -200,6 +202,8 @@ A round with no suggestion, no item, no close and no reply fails its checks, and
 asks again.
 
 There is no round cap in code. The eval measures the number of rounds (§6).
+
+> **Superseded** by `design-evidence.md` §3 and "Built" (2026-11-26): the phase comes from the document state, by code; design phases ask nothing; Accept closes an answered question. The text below shows the earlier design.
 
 ## 3. Design: written from the decisions
 

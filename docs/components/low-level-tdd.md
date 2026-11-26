@@ -490,6 +490,8 @@ integration tests only.
 
 ### Approaches (owner picked A)
 
+> **Superseded** by `design-evidence.md` §3 and "Built" (2026-11-26): the phase comes from the document state, by code; design phases ask nothing; Accept closes an answered question. The text below shows the earlier design.
+
 - **A. The `low-level-design` run becomes rounds** (same button "Draft the design", same
   verb, no migration). Each press is one round; the last round writes the design. This is
   the high-level `design` verb's pattern, with its empty-round guard and its agent's-calls
@@ -640,6 +642,8 @@ through the TDD's Cross-cutting entries (§1).
   keeps its own rating.
 
 ### 6. Prompts
+
+> **Superseded** by `design-evidence.md` §3 and "Built" (2026-11-26): the phase comes from the document state, by code; design phases ask nothing; Accept closes an answered question. The text below shows the earlier design.
 
 - `low-level-design.md` becomes the round note (the `design.md` pattern), with the
   low-level walk, the "every choice is a question or a call" rule, and the last round that

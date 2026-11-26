@@ -654,7 +654,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   shows when the TDD has a revision, no run works, Solution Options has exactly one
   `chosen` option, and no Design Summary item exists yet. A round raises the open decisions as question items in the item list.
   Answer them there. Then press **Next design round** again (a low-level TDD keeps the label
-  **Draft the design**). A question closes in the round after you accept its decision. A round can reply
+  **Draft the design**). Accept on an answered question closes it at once; the next run writes its Design Decision. A round can reply
   in the threads (`replies`). The run status shows "running a design round". When the frontier is
   empty (every decision is decided or deferred), the round raises one item "The agent's
   calls". To keep the list, press **Accept** on it; to change a call, name it in a reply

@@ -351,7 +351,7 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 - **Accept closes an answered question (owner ruling B).** The owner can Accept a question
   that has an owner reply; Accept sets the state `accepted`. Only an owner Accept counts: an
   owner reply alone keeps the question open, and a run cannot close it. `_design_phase` counts
-  a question as open until it is accepted, rejected, deferred, or answered by a run.
+  a question as open until it is accepted, rejected, deferred, or answered by a run (the run's `answered` entry sets the state `answered`).
 - **An accepted question needs a decided Design Decision.** Each run (both TDD levels) must
   write a `decided` Design Decision for every accepted question that has none; its
   `rationale` starts with the first 8 characters of the question's ref. A new one replaces
