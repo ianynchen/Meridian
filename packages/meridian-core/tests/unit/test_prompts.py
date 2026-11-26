@@ -229,10 +229,13 @@ def test_details_examples_avoid_the_import_domain() -> None:
 
 def test_the_sources_part_names_the_skipped_sources_with_or_without_tools() -> None:
     with_tools = sources_part("- app@abc", "empty", review=False, current_architecture=True)
-    assert "- app@abc" in with_tools and "no commit, so you cannot read them: empty." in with_tools
+    assert (
+        "- app@abc" in with_tools
+        and "no origin remote or no origin branch, so you cannot read them: empty." in with_tools
+    )
     without = sources_part("", "empty", review=True, current_architecture=True)
     assert "cannot read the code" in without
-    assert "no commit, so you cannot read them: empty." in without
+    assert "no origin remote or no origin branch, so you cannot read them: empty." in without
     assert "Check the entries" not in without
     assert "\n\n\n" not in sources_part("", "", review=False, current_architecture=True)
 
@@ -240,8 +243,8 @@ def test_the_sources_part_names_the_skipped_sources_with_or_without_tools() -> N
 _HEAD = (
     "# The source repositories\n\nYou have three tools that read the source repositories:"
     " `list_files`, `read_file` and\n`search`. Each tool reads a source at one commit,"
-    ' `name@commit (remote)`. A source marked "as of the last fetch" could not be\n'
-    "fetched, so it may be behind its remote:\n\n"
+    ' `name@commit (remote)`. A source marked "as of the last\n'
+    'fetch" could not be fetched, so it may be behind its remote:\n\n'
 )
 _EVIDENCE = (
     "When you add or change an entry of the Current Architecture section, its `evidence`\n"
@@ -269,7 +272,9 @@ _NONE_RULE = (
 
 
 def test_the_tdd_prompts_are_unchanged() -> None:
-    skipped = "These sources have no commit, so you cannot read them: x, y.\n"
+    skipped = (
+        "These sources have no origin remote or no origin branch, so you cannot read them: x, y.\n"
+    )
     assert sources_part(
         "- app@abc\n- lib@def", "x, y", review=False, current_architecture=True
     ) == (_HEAD + "- app@abc\n- lib@def\n" + skipped + "\n" + _EVIDENCE + _LIMIT)
@@ -280,14 +285,18 @@ def test_the_tdd_prompts_are_unchanged() -> None:
         _NONE + "\n" + _NONE_RULE
     )
     assert sources_part("", "x", review=True, current_architecture=True) == (
-        _NONE + "These sources have no commit, so you cannot read them: x.\n\n" + _NONE_RULE
+        _NONE
+        + "These sources have no origin remote or no origin branch, so you cannot read them: x.\n\n"
+        + _NONE_RULE
     )
 
 
 def test_a_type_without_current_architecture_gets_no_sentence_about_it() -> None:
     kept = sources_part("- app@abc", "x", review=True, current_architecture=False)
     assert kept == (
-        _HEAD + "- app@abc\nThese sources have no commit, so you cannot read them: x.\n\n" + _LIMIT
+        _HEAD
+        + "- app@abc\nThese sources have no origin remote or no origin branch, so you cannot read them: x.\n\n"
+        + _LIMIT
     )
     assert sources_part("- app@abc", "", review=False, current_architecture=False) == (
         _HEAD + "- app@abc\n\n" + _LIMIT

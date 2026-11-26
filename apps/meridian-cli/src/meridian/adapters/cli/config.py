@@ -152,7 +152,7 @@ def _sources(raw: object) -> tuple[dict[str, Path], dict[str, str]]:
         if not (path / ".git").exists():
             raise ConfigError(f"source {name!r}: {str(path)!r} is not the top of a Git repository")
         ref = entry.get("ref", "main")
-        if not isinstance(ref, str) or not ref or ref.startswith("-") or "\0" in ref:
+        if not isinstance(ref, str) or not ref or ref.startswith("-") or ":" in ref or "\0" in ref:
             raise ConfigError(f"source {name!r}: ref must be a branch name")
         sources[name], refs[name] = path, ref
     return sources, refs

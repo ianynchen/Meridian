@@ -26,7 +26,10 @@ _HIT = re.compile(r"(.+?):\d+:")
 _NO_SOURCES = "Current Architecture changes only through a run that reads the sources, or by hand"
 
 
-async def _git(path: Path, *args: str) -> str:
+FETCH_SECONDS = 30
+
+
+async def _git(path: Path, *args: str, timeout: float | None = None) -> str:
     process = await asyncio.create_subprocess_exec(
         "git",
         "-C",
@@ -39,18 +42,16 @@ async def _git(path: Path, *args: str) -> str:
         stderr=asyncio.subprocess.PIPE,
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},  # a fetch never waits for a password
     )
-    out, err = await process.communicate()
+    try:
+        out, err = await asyncio.wait_for(process.communicate(), timeout)
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        raise ValueError(f"git {args[0]} timed out") from None
     if process.returncode not in ((0, 1) if args[0] == "grep" else (0,)):  # grep: 1 = no match
         reason = err.decode("utf-8", "replace").strip().splitlines()
         raise ValueError(f"git {args[0]} failed: {reason[0][:200] if reason else 'no detail'}")
     return out.decode("utf-8", "replace")
-
-
-async def head_commit(path: Path) -> str:
-    try:
-        return (await _git(path, "rev-parse", "--verify", "HEAD")).strip()
-    except ValueError:
-        raise ValueError(f"source at {path} has no commit") from None
 
 
 def normalize_remote(url: str) -> str:
@@ -72,19 +73,27 @@ async def remote_commit(path: Path, ref: str) -> tuple[str, str, bool]:
     """(normalized remote, commit of `origin/<ref>`, fetched) for the source at `path`.
     `fetched` is False when `git fetch origin <ref>` failed (offline): the commit is then the
     last fetched one. Raises ValueError with no `origin` remote or no `origin/<ref>`."""
-    if not ref or ref.startswith("-"):
+    if not ref or ref.startswith("-") or ":" in ref:
         raise ValueError(f"ref {ref!r} is not a branch name")
     try:
         url = (await _git(path, "remote", "get-url", "origin")).strip()
     except ValueError:
         raise ValueError(f"source at {path} has no origin remote") from None
     try:
-        await _git(path, "fetch", "origin", ref)
+        await _git(
+            path,
+            "fetch",
+            "origin",
+            f"+refs/heads/{ref}:refs/remotes/origin/{ref}",
+            timeout=FETCH_SECONDS,
+        )
         fetched = True
-    except ValueError:  # the reason can hold the URL with its credentials: drop it
+    except ValueError:  # failed or timed out; the reason can hold the URL with its credentials
         fetched = False
     try:
-        commit = (await _git(path, "rev-parse", "--verify", f"origin/{ref}")).strip()
+        commit = (
+            await _git(path, "rev-parse", "--verify", f"refs/remotes/origin/{ref}^{{commit}}")
+        ).strip()
     except ValueError:
         raise ValueError(f"source at {path} has no origin/{ref}") from None
     return normalize_remote(url), commit, fetched

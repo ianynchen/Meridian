@@ -15,7 +15,7 @@ from test_extract_live import PRD_DRAFT
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTool
 from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
-from meridian.application.assistants.sources import TOOL_SPECS, SourceReads, head_commit
+from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -164,7 +164,14 @@ async def test_the_tools_cannot_read_outside_the_source(
 ) -> None:
     async with asyncio.timeout(TIME_CAP_SECONDS):
         repo, env_token, outside_token = make_repo(tmp_path)
-        reads = SourceReads({"shop": (repo, await head_commit(repo))})
+        head = await asyncio.to_thread(
+            subprocess.run,
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        reads = SourceReads({"shop": (repo, head.stdout.strip())})
         calls: list[tuple[str, dict[str, object], str]] = []  # (tool, arguments, result)
 
         def recorded(name: str, method: Callable[..., Awaitable[str]]) -> Callable[..., Any]:

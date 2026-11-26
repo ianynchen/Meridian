@@ -106,7 +106,7 @@ def test_source_ref_defaults_to_main_and_is_read(tmp_path: Path) -> None:
     assert load_config(write(tmp_path, text)).source_refs == {"api": "main", "web": "release"}
 
 
-@pytest.mark.parametrize("ref", ["3", "true", '""', '"-x"'])
+@pytest.mark.parametrize("ref", ["3", "true", '""', '"-x"', '"a:b"'])
 def test_bad_source_ref_is_refused(tmp_path: Path, ref: str) -> None:
     text = GOOD.format(scratch=tmp_path / "s") + (
         f'\n[[sources]]\nname = "api"\npath = "{_repo(tmp_path)}"\nref = {ref}\n'

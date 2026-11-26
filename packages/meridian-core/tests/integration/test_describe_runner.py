@@ -167,7 +167,7 @@ async def test_describe_refuses_no_source_an_unknown_source_and_a_prd(
         ValueError, match="^Only a document with a Current Architecture section can be described$"
     ):
         await describes.start_describe(prd_id, ["app"])
-    with pytest.raises(ValueError, match="^source 'empty' has no commit$"):
+    with pytest.raises(ValueError, match="^source 'empty' has no origin remote or no origin/main$"):
         await describes.start_describe(doc_id, ["empty"])
     assert await service.runs_for(doc_id) == []
     assert "describe" not in [r.verb for r in await service.runs_for(prd_id)]

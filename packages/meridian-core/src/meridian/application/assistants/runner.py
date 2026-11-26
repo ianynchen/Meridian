@@ -545,7 +545,7 @@ class DraftRunner:
         """Start a revise run of verb `describe` that reads the chosen `sources` (names)
         and suggests the document's Current Architecture entries (high-level TDD §2). Each
         source's commit is recorded first. Raises `ValueError` (no source, an unknown
-        source, a source with no commit, a type without the section), else as
+        source, a source with no origin commit, a type without the section), else as
         `start_revise`."""
         open_prompt_record()
         if not sources:
@@ -559,8 +559,11 @@ class DraftRunner:
             raise ValueError("Only a document with a Current Architecture section can be described")
         reads = await self._read_sources(sorted(set(sources)))
         if len(reads.sources) < len(set(sources)):
-            missing = sorted(set(sources) - set(reads.sources))
-            raise ValueError(f"source {missing[0]!r} has no commit")  # no path out
+            missing = min(set(sources) - set(reads.sources))
+            ref = self._source_refs.get(missing, "main")
+            raise ValueError(  # no path out
+                f"source {missing!r} has no origin remote or no origin/{ref}"
+            )
         chosen = _Sources(reads)
         # The PRD is the parent's parent: what the parent reads of its own parent.
         prd = None if doc.parent_id is None else await self._service.parent_content(doc.parent_id)
@@ -729,7 +732,7 @@ class DraftRunner:
 
     async def _sources_for(self, document_id: UUID) -> _Sources | None:
         """Every configured source at its commit, recorded now, for a document of the
-        `design` stream (a source with no commit is skipped and named in the prompt);
+        `design` stream (a source with no origin commit is skipped and named in the prompt);
         None for any other document (a PRD or an FRD reads no source)."""
         doc = (await self._service.document_view(document_id)).document
         if doc.stream != "design":

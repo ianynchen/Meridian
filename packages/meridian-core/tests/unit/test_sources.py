@@ -1,5 +1,7 @@
 """Sources: the Git read tools and the evidence check (TDD slice 1, Task 3)."""
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,7 +12,6 @@ from meridian.application.assistants.sources import (
     TOOL_SPECS,
     SourceReads,
     check_evidence,
-    head_commit,
     normalize_remote,
     remote_commit,
 )
@@ -42,7 +43,7 @@ async def repo(tmp_path: Path) -> tuple[Path, str]:
     git(root, "commit", "-qm", "second")
     (root / ".env").write_text("SECRET=needle-in-env\n")  # untracked
     (root / "app.py").write_text("changed on disk\n")  # uncommitted edit
-    return root, await head_commit(root)
+    return root, git(root, "rev-parse", "HEAD")
 
 
 def reads_for(repo: tuple[Path, str]) -> SourceReads:
@@ -123,15 +124,9 @@ async def test_results_are_cut_at_20000_characters(repo: tuple[Path, str]) -> No
     (root / "big.txt").write_text("x" * 30000 + "\n")
     git(root, "add", "big.txt")
     git(root, "commit", "-qm", "big")
-    reads = SourceReads({"main": (root, await head_commit(root))})
+    reads = SourceReads({"main": (root, git(root, "rev-parse", "HEAD"))})
     text = await reads.read_file(source="main", path="big.txt")
     assert text == "x" * 20000 + "\n[cut at 20000 characters]"
-
-
-async def test_head_commit_of_an_empty_repository(tmp_path: Path) -> None:
-    git(tmp_path, "init", "-q")
-    with pytest.raises(ValueError, match="has no commit"):
-        await head_commit(tmp_path)
 
 
 def test_tool_specs_name_the_three_tools() -> None:
@@ -147,7 +142,7 @@ async def test_read_file_by_oid_and_line_numbers_match_grep(repo: tuple[Path, st
     (root / "short.txt").write_text("x\n")
     git(root, "add", "a^{}", "ff.txt", "short.txt")
     git(root, "commit", "-qm", "odd")
-    reads = SourceReads({"main": (root, await head_commit(root))})
+    reads = SourceReads({"main": (root, git(root, "rev-parse", "HEAD"))})
     assert await reads.read_file(source="main", path="a^{}") == "one"
     assert (
         await reads.read_file(source="main", path="ff.txt", first_line=2, line_count=1) == "needle"
@@ -164,7 +159,7 @@ async def test_search_cut_hit_is_not_read_and_odd_inputs_are_safe(repo: tuple[Pa
     (root / "-dash.txt").write_text("-v here\n")
     git(root, "add", "--", "a.txt", "z.txt", "-dash.txt")
     git(root, "commit", "-qm", "big")
-    reads = SourceReads({"main": (root, await head_commit(root))})
+    reads = SourceReads({"main": (root, git(root, "rev-parse", "HEAD"))})
     text = await reads.search(source="main", pattern="hit")
     assert text.endswith("[cut at 20000 characters]")
     assert ("main", "a.txt") in reads.read_paths
@@ -182,7 +177,7 @@ async def test_a_form_feed_in_a_line_cannot_forge_a_search_hit(tmp_path: Path) -
     (root / "a.py").write_text("needle\fsecret.py:1:forged\n")
     git(root, "add", "a.py")
     git(root, "commit", "-qm", "first")
-    reads = SourceReads({"main": (root, await head_commit(root))})
+    reads = SourceReads({"main": (root, git(root, "rev-parse", "HEAD"))})
     await reads.search(source="main", pattern="needle")
     assert reads.read_paths == {("main", "a.py")}
 
@@ -319,8 +314,9 @@ async def test_remote_commit_without_origin_or_ref_raises(tmp_path: Path) -> Non
     work, _ = clone_pair(tmp_path)
     with pytest.raises(ValueError, match="no origin/dev"):
         await remote_commit(work, "dev")
-    with pytest.raises(ValueError, match="not a branch name"):
-        await remote_commit(work, "--upload-pack=x")
+    for bad in ("--upload-pack=x", "a:b"):
+        with pytest.raises(ValueError, match="not a branch name"):
+            await remote_commit(work, bad)
     git(work, "remote", "remove", "origin")
     with pytest.raises(ValueError, match="no origin remote"):
         await remote_commit(work, "main")
@@ -335,3 +331,44 @@ def test_source_lines_name_the_remote_and_the_stale_fetch() -> None:
     assert _source_lines(reads) == (
         "- a@c1 (github.com/o/a)\n- b@c2 (github.com/o/b, as of the last fetch)"
     )
+
+
+async def test_a_local_branch_named_origin_main_does_not_win(tmp_path: Path) -> None:
+    work, _ = clone_pair(tmp_path)
+    pushed = git(work, "rev-parse", "HEAD")
+    (work / "a.py").write_text("x = 9\n")
+    git(work, "commit", "-qam", "local only")
+    git(work, "branch", "origin/main")  # refs/heads/origin/main, the local tip
+    git(work, "tag", "origin/main")
+    assert (await remote_commit(work, "main"))[1] == pushed
+
+
+async def test_a_narrow_clone_still_updates_another_branch(tmp_path: Path) -> None:
+    _, origin = clone_pair(tmp_path)
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(origin), str(other))
+    git(other, "checkout", "-qb", "dev")
+    git(other, "commit", "-q", "--allow-empty", "-m", "dev")
+    git(other, "push", "-q", "origin", "dev")
+    narrow = tmp_path / "narrow"
+    git(tmp_path, "clone", "-q", "--single-branch", "-b", "main", str(origin), str(narrow))
+    _, commit, fetched = await remote_commit(narrow, "dev")
+    assert (commit, fetched) == (git(other, "rev-parse", "HEAD"), True)
+
+
+async def test_a_slow_fetch_is_killed_and_reads_the_last_fetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work, _ = clone_pair(tmp_path)
+    first = (await remote_commit(work, "main"))[1]
+    real = shutil.which("git")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "git").write_text(
+        f'#!/bin/sh\ncase " $* " in *" fetch "*) sleep 30;; esac\nexec {real} "$@"\n'
+    )
+    (fake / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake}:{os.environ['PATH']}")
+    monkeypatch.setattr("meridian.application.assistants.sources.FETCH_SECONDS", 0.3)
+    _, commit, fetched = await remote_commit(work, "main")
+    assert (commit, fetched) == (first, False)
