@@ -278,19 +278,33 @@ def _answer_full_set(
     return graph.hop(start | graph.named_in(text))
 
 
-def _unseen(changes: Sequence[Mapping[str, object]], allowed: Collection[str]) -> list[DocFinding]:
+def _named(graph: ItemGraph, full: Collection[str]) -> frozenset[str]:
+    """`full` and each block it names: what an answer run sees in full of the ancestors
+    (spec §1 rule 4)."""
+    return frozenset(full).union(*(graph.names.get(block, ()) for block in full))
+
+
+def _unseen(
+    changes: Sequence[Mapping[str, object]],
+    allowed: Collection[str],
+    item_ids: Mapping[str, str] | None = None,
+) -> list[DocFinding]:
     """An `answer-unseen` finding for each replace or delete of a block outside `allowed`
-    (the full set and the blocks `read_items` returned); an insert may go after any block."""
+    (the full set and the blocks `read_items` returned); an insert may go after any block.
+    The message names the block's item id from `item_ids` (block id -> item id), else the
+    block id."""
     return [
         DocFinding(
             code="answer-unseen",
             section=str(change.get("section")),
             item=None,
             field=None,
-            message=f"read {change.get('block_id')} with read_items before you change it",
+            message=f"read {(item_ids or {}).get(str(block), block)} with read_items"
+            " before you change it",
         )
         for change in changes
-        if change.get("action") in ("replace", "delete") and change.get("block_id") not in allowed
+        if change.get("action") in ("replace", "delete")
+        and (block := change.get("block_id")) not in allowed
     ]
 
 
@@ -1481,10 +1495,11 @@ class DraftRunner:
         web = self._open_web(run.verb) if rounds else None
         phase = "rounds"  # of a design round: `first_prompt` sets it, `submit` reads it
         full: frozenset[str] = frozenset()  # of an answer run: `first_prompt` sets it
+        item_ids: dict[str, str] = {}  # of an answer run: block id -> item id
         reads = items if items is not None else None if sources is None else sources.items
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal phase, full
+            nonlocal phase, full, item_ids
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
@@ -1495,9 +1510,10 @@ class DraftRunner:
                 if s.row.state == "waiting"
             ]
             if run.item_id is not None:
-                prompt, full = await self._answer_prompt(
+                prompt, full, graph = await self._answer_prompt(
                     run.item_id, view.document, stored, _json(waiting), note
                 )
+                item_ids = {block: item for item, block in graph.ids.items()}
             else:
                 prompt = revise_prompt(
                     render_markdown(self._declaration, view.document.title, stored),
@@ -1569,6 +1585,7 @@ class DraftRunner:
                 unseen := _unseen(
                     [change for _, changes in suggestions for change in changes],
                     full | (set() if reads is None else reads.seen),
+                    item_ids,
                 )
             ):
                 raise ChecksFailed(unseen)
@@ -1612,10 +1629,14 @@ class DraftRunner:
                     describe=run.verb == "describe",
                 ):
                     raise ChecksFailed(findings)
-                if session.tool_limit_reached or sources.budget_reached:
-                    doc = (await self._service.document_view(run.document_id)).document
-                    doc_type = self._declaration.document_type(doc.doc_type)
-                    items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
+            # `reads` alone: the `read_items` of a PRD or FRD answer run
+            used = (sources is not None and sources.budget_reached) or (
+                reads is not None and reads.budget.reached
+            )
+            if (sources is not None or reads is not None) and (session.tool_limit_reached or used):
+                doc = (await self._service.document_view(run.document_id)).document
+                doc_type = self._declaration.document_type(doc.doc_type)
+                items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
             if rounds:
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
@@ -1649,10 +1670,11 @@ class DraftRunner:
 
     async def _answer_prompt(
         self, item_id: UUID, doc: DocumentRow, stored: StoredContent, waiting: str, note: str
-    ) -> tuple[str, frozenset[str]]:
-        """The first prompt of an answer run on item `item_id`, and its full set (spec §1):
-        the document with the full set in full and every other block as an outline line; in
-        the ancestors, the blocks the full set names and the `_ALWAYS_FULL` sections; the
+    ) -> tuple[str, frozenset[str], ItemGraph]:
+        """The first prompt of an answer run on item `item_id`, its full set and its graph
+        (spec §1): the document with the full set in full and every other block as an outline
+        line; in the ancestors, the full set, the blocks it names and the `_ALWAYS_FULL`
+        sections; the
         answered item and each open item on a block of the full set. Over `prompt_chars`, the
         grandparents and then the parent keep only the blocks the full set names."""
         thread = await self._service.thread(item_id)
@@ -1669,8 +1691,9 @@ class DraftRunner:
         always = {
             b for content in ancestors.values() for b in _section_blocks(content, _ALWAYS_FULL)
         }
-        wide = await self._ancestor_markdowns(doc, full | always)
-        narrow = await self._ancestor_markdowns(doc, full)
+        named = _named(graph, full)  # for the ancestors only; the scope check keeps `full`
+        wide = await self._ancestor_markdowns(doc, named | always)
+        narrow = await self._ancestor_markdowns(doc, named)
         document = render_markdown(self._declaration, doc.title, stored, full=full)
         parts: list[tuple[str, str | None]] = [
             (items, None),
@@ -1685,7 +1708,7 @@ class DraftRunner:
             logger.warning("answer run on item %s: the first prompt is over the budget", item_id)
         items, *rest, document, waiting, note = texts
         parent = "\n\n".join([*rest[-1:], *rest[:-1]]) or None
-        return revise_prompt(document, items, waiting, note, parent), full
+        return revise_prompt(document, items, waiting, note, parent), full, graph
 
     async def _check_scope(
         self,

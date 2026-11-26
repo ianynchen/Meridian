@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from docmodel_fixtures import lltdd_fixture, tdd_fixture
 
-from meridian.application.assistants.runner import _answer_full_set, _unseen
+from meridian.application.assistants.runner import _answer_full_set, _named, _unseen
 from meridian.application.docmodel import item_graph, load_declaration
 from meridian.application.ports import ThreadMessageRow, ThreadRow
 from meridian.domain.authoring import StoredContent
@@ -60,6 +60,14 @@ def test_full_set_holds_the_block_its_named_items_and_one_hop():
     assert full == {"blk-EH-PRI4-17", "blk-CD-PRI4-02", "blk-IS-PRI4-53", "blk-CON-PRI-05"}
 
 
+def test_the_ancestor_parts_also_hold_the_blocks_the_full_set_names():
+    s = lltdd_fixture()
+    g = item_graph(DECL, s, {"tdd": tdd_fixture()})
+    full = _answer_full_set(g, s, thread("blk-IS-PRI4-53"), [])
+    assert "blk-CON-PRI-05" not in full  # two hops: IS-PRI4-53 -> CD-PRI4-02 -> CON-PRI-05
+    assert _named(g, full) == full | {"blk-CON-PRI-05"}
+
+
 def test_a_block_id_in_the_messages_is_in_the_full_set():
     s = with_risks()
     g = item_graph(DECL, s, {})
@@ -94,3 +102,13 @@ def test_a_replace_or_delete_outside_the_allowed_set_is_answer_unseen():
 
 def test_an_insert_may_go_after_any_block():
     assert _unseen([{**change("insert", None), "after": "blk-a"}], set()) == []
+
+
+def test_answer_unseen_names_the_item_id_when_the_block_has_one():
+    findings = _unseen(
+        [change("replace", "blk-a"), change("delete", "blk-b")], set(), {"blk-a": "DD-PRI4-17"}
+    )
+    assert [f.message for f in findings] == [
+        "read DD-PRI4-17 with read_items before you change it",
+        "read blk-b with read_items before you change it",
+    ]

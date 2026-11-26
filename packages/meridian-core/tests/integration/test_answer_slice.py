@@ -11,7 +11,7 @@ import pytest
 from psycopg.errors import UndefinedColumn
 from test_draft_runner import FakeEngine
 from test_low_level_design_runner import low_level
-from test_revise_runner import turn
+from test_revise_runner import saved_prd, turn
 from test_tdd_ratify import add
 from yoyo import get_backend, read_migrations
 
@@ -53,8 +53,10 @@ async def answered(
     return low_id, thread.id, blocks
 
 
-def replace(block: str) -> EngineTurn:
-    item = {"question": "Which queue now?", "state": "pending", "alternatives": "None."}
+def replace(
+    block: str, section: str = "design-decisions", item: dict[str, Any] | None = None
+) -> EngineTurn:
+    item = item or {"question": "Which queue now?", "state": "pending", "alternatives": "None."}
     return turn(
         {
             "suggestions": [
@@ -62,7 +64,7 @@ def replace(block: str) -> EngineTurn:
                     "reason": "The answer.",
                     "changes": [
                         {
-                            "section": "design-decisions",
+                            "section": section,
                             "action": "replace",
                             "block_id": block,
                             "after": None,
@@ -121,8 +123,8 @@ async def test_a_replace_of_an_outline_block_is_answer_unseen(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, item_id, blocks = await answered(service, meridian_store)
-    two = blocks[max(blocks)]
-    fake, run_id = await run_answer(service, item_id, replace(two), EMPTY)
+    two = max(blocks)
+    fake, run_id = await run_answer(service, item_id, replace(blocks[two]), EMPTY)
 
     run = await service.get_run(run_id)
     assert (run.state, run.attempts) == ("succeeded", 2)
@@ -157,12 +159,21 @@ async def test_read_items_shares_the_read_budget_of_the_run(
 async def test_a_parent_item_named_in_the_messages_is_in_the_parent_part(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    _, item_id, blocks = await answered(service, meridian_store, "Use CON-ACME-01 for it.")
-    one = blocks[min(blocks)]
-    fake, run_id = await run_answer(service, item_id, replace(one))
+    low_id, item_id, _ = await answered(service, meridian_store, "Use CON-ACME-01 for it.")
+    detail = {"contract": "CON-ACME-01", "detail": "Reads orders by id."}
+    await add(service, meridian_store, low_id, "contract-details", detail)
+    latest = await meridian_store.latest_revision(low_id)
+    assert latest is not None
+    [cd] = latest.content["structured"]["contract-details"]
+    # the contract detail is in the full set only through the parent item that the reply names
+    change = {**detail, "detail": "Reads orders by id and by date."}
+    fake, run_id = await run_answer(
+        service, item_id, replace(str(cd["block_id"]), "contract-details", change)
+    )
 
     run = await service.get_run(run_id)
     assert (run.state, run.attempts) == ("succeeded", 1)  # no answer-unseen
+    assert "Reads orders by id." in fake.sessions[0][3].prompts[0]  # the detail in full
     parent = fake.sessions[0][3].prompts[0].split("# The parent document")[1]
     assert "- id: CON-ACME-01; name: Orders API; kind: api; parties: Api, Web" in parent  # in full
     assert "- id: DD-ACME-01; question: Which queue?…" in parent  # not named: an outline line
@@ -209,3 +220,18 @@ async def test_migration_0018_adds_the_item_id_and_rolls_back(meridian_store: Me
     assert not await has_column()
     await asyncio.to_thread(run, "apply")
     assert await has_column()
+
+
+async def test_a_prd_answer_run_with_a_used_read_budget_adds_the_tool_limit_item(
+    service: AuthoringService,
+):
+    doc_id = await saved_prd(service)
+    (thread,) = (await service.document_view(doc_id)).open_threads
+    before = {t.id for t in await service.threads(doc_id)}
+    await run_answer(service, thread.id, reading([thread.block_id], EMPTY), read_chars=10)
+
+    [limit] = [t for t in await service.threads(doc_id) if t.id not in before]
+    header = (await service.document_view(doc_id)).latest_revision.content["section_headers"]  # type: ignore[union-attr]
+    assert (limit.kind, limit.class_, limit.block_id) == (
+        "finding", "missing", header["open-questions"]
+    )  # fmt: skip
