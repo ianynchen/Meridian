@@ -16,13 +16,13 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
+from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
 from meridian.domain.docmodel import DocFinding
 
 SOURCE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 RESULT_CAP = 20000
 MAX_LINES = 400
 _CUT = "\n[cut at 20000 characters]"
-BUDGET_USED = "the read budget is used; write your answer now"
 _MARKER = re.compile(r"\[evidence:\s*([^\]]*?)\s*\]")
 # <host>/<owner>/<repo>@<commit>:<path>[#L<a>[-L<b>]]; the remote has a `/`, an old-form
 # source name does not
@@ -136,25 +136,21 @@ class SourceReads:
         remotes: Mapping[str, str] | None = None,
         stale: Collection[str] = (),
         read_chars: int | None = None,
+        budget: ReadBudget | None = None,
     ) -> None:
         self.sources = dict(sources)
         self.remotes = dict(remotes or {})  # name -> normalized remote, for the evidence check
         self.stale = frozenset(stale)  # names whose fetch failed: read as of the last fetch
         self.read_paths: set[tuple[str, str]] = set()
         self.calls = 0
-        self._read_chars = read_chars  # None: no budget
-        self._used = 0
-        self.budget_reached = False
+        self.budget = budget or ReadBudget(read_chars)
+
+    @property
+    def budget_reached(self) -> bool:
+        return self.budget.reached
 
     def _charge(self, text: str) -> bool:
-        """Count `text` against the read budget; False (the read is refused) once it is used."""
-        if self._read_chars is not None and (
-            self.budget_reached or self._used + len(text) > self._read_chars
-        ):
-            self.budget_reached = True
-            return False
-        self._used += len(text)
-        return True
+        return self.budget.charge(text)
 
     def _source(self, name: str) -> tuple[Path, str]:
         self.calls += 1

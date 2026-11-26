@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
+from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.runner import _source_lines
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
@@ -636,3 +638,17 @@ async def test_a_read_after_the_budget_is_refused(repo: tuple[Path, str]) -> Non
     second = await reads.read_file(source="main", path="app.py")
     assert second == "the read budget is used; write your answer now"
     assert reads.budget_reached
+
+
+async def test_a_source_read_and_read_items_share_one_budget(repo: tuple[Path, str]) -> None:
+    from docmodel_fixtures import lltdd_fixture
+
+    from meridian.application.docmodel import load_declaration
+
+    budget = ReadBudget(30)
+    reads = SourceReads({"main": repo}, budget=budget)
+    items = ItemReads(load_declaration(), "T", lltdd_fixture(), {}, budget)
+    assert await reads.read_file(source="main", path="app.py") != BUDGET_USED  # 23 of 30
+    assert await items.read_items(["EH-PRI4-17"]) == BUDGET_USED  # over the rest
+    assert reads.budget_reached
+    assert await reads.read_file(source="main", path="app.py") == BUDGET_USED

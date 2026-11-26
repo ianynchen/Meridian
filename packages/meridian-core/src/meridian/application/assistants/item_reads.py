@@ -6,6 +6,7 @@ it has in full text or has read."""
 import re
 from collections.abc import Mapping
 
+from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
 from meridian.application.assistants.engine import EngineTool
 from meridian.application.authoring.render import render_markdown
 from meridian.application.docmodel import item_graph
@@ -24,7 +25,9 @@ class ItemReads:
         title: str,
         stored: StoredContent,
         ancestors: Mapping[str, StoredContent],
+        budget: ReadBudget | None = None,
     ) -> None:
+        self._budget = budget or ReadBudget()
         self._declaration = declaration
         self._title = title
         self._docs = (*ancestors.values(), stored)
@@ -43,13 +46,19 @@ class ItemReads:
             for part in _PART.split(markdown):
                 if (m := _MARKER.match(part)) and m.group(1) in full:
                     texts[m.group(1)] = part
-        self.seen |= texts.keys()
+        unknown += [
+            i for i, block in wanted.items() if block in self._blocks and block not in texts
+        ]
         out = [texts[b] for b in dict.fromkeys(wanted.values()) if b in texts]
         if unknown:
             out.append(
                 "Unknown ids (not an item or a block of this document): " + ", ".join(unknown)
             )
-        return "\n\n".join(out)
+        text = "\n\n".join(out)
+        if not self._budget.charge(text):
+            return BUDGET_USED
+        self.seen |= texts.keys()
+        return text
 
     def tool(self) -> EngineTool:
         return EngineTool(

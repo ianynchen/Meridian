@@ -17,8 +17,8 @@ from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
-from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.prompts import ste_system
+from meridian.application.assistants.engine import EngineTool, EngineTurn
+from meridian.application.assistants.prompts import open_prompt_record, ste_system
 from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
 from meridian.application.assistants.sources import normalize_remote
 from meridian.application.authoring import AuthoringService
@@ -307,6 +307,46 @@ async def test_a_tdd_review_run_reads_the_sources_and_reports_the_tool_limit(
     assert "Check the entries of the Current Architecture section" in session.prompts[0]
     [message] = await service.thread_messages(doc_id)
     assert message.body == TOOL_LIMIT
+
+
+async def test_a_review_whose_read_budget_is_reached_reports_the_tool_limit(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id = await tdd(service, meridian_store)
+    await service.request_review(doc_id, operator())
+    output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+    fake = FakeEngine([reading("app.py", turn(output))])  # the session's own limit stays off
+    paths = {name: path for name, (path, _) in sources.items()}
+    reviews = DraftRunner(service, load_declaration(), fake, paths, read_chars=5)
+
+    run = await reviews.start_review(doc_id)
+    await reviews.wait_idle()
+
+    assert (await service.get_run(run.id)).state == "succeeded"
+    [message] = await service.thread_messages(doc_id)
+    assert message.body == TOOL_LIMIT
+
+
+async def test_attempts_gives_the_session_the_extra_tools(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await tdd(service, meridian_store)
+    fake = FakeEngine([turn({})])
+    draft = runner(service, fake, {})
+    run = await service.start_run(doc_id, "revise", None)
+    extra = EngineTool("extra", "d", {}, lambda **_: asyncio.sleep(0, ""))
+
+    async def first() -> Any:
+        return "go", runner_module._Verb("s", {}, str, lambda findings: "")
+
+    async def submit(output: Any, attempt: int, usage: Any, session: Any) -> None:
+        await service.succeed_run(run.id, doc_id, attempt, usage)
+
+    open_prompt_record()
+    await draft._attempts(run, first, submit, extra_tools=(extra,))
+
+    ((_, _, _, session),) = fake.sessions
+    assert list(session.tools) == [extra]
 
 
 async def test_prd_and_frd_runs_get_no_tools(
