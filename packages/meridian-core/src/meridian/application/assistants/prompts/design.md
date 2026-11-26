@@ -2,7 +2,7 @@
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave.
 version: 2
 updated: 2026-11-26
-hash: 8e0b466aab0f
+hash: e5018463fcd5
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -156,9 +156,9 @@ Each statement about how the existing system works today cites its evidence inli
 any field: `[evidence: <cite>]`, one cite in each marker. A Git cite is
 `<remote>@<commit>:<path>`, with the lines `#L<a>-L<b>` when they help. Use the remote and
 the commit of the source as the list of sources gives them, and cite only a file that
-`read_file` or `search` returned to you in this run. A Binnacle record is
-`binnacle:<record id>`. A new design choice needs no cite. Meridian refuses a cite that it
-cannot check.
+`read_file` or `search` returned to you in this run. Cite a Binnacle record by its global
+id, `binnacle:<source>:<id>`, for example `binnacle:shop:DEC-0007`. A new design choice
+needs no cite. Meridian refuses a cite that it cannot check.
 
 Example: "The cart service keeps each cart in Redis for 24 hours
 [evidence: github.com/acme/shop@4f2a91c:cart/store.py#L12-L30]."

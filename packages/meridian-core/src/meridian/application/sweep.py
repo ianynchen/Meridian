@@ -128,8 +128,8 @@ class DecisionSweep:
         return [i for i, did in zip(items, ids, strict=True) if did not in have]
 
     async def exists(self, record_id: str) -> bool:
-        """Whether Binnacle holds record `record_id` (an evidence cite's): its store id, or
-        its global id (`meridian:DEC-0016`)."""
+        """Whether Binnacle holds record `record_id` (an evidence cite's): its global id
+        (`meridian:DEC-0016`), or its store id."""
         try:
             did = UUID(record_id)
         except ValueError:

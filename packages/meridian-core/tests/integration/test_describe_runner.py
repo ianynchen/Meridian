@@ -376,3 +376,40 @@ async def test_an_options_run_with_a_bad_marker_gets_a_repair_turn(
         "evidence-form — solution-options/A/risks — app@abc:app.py is not an evidence cite"
         in (session.prompts[1])
     )
+
+
+async def test_an_answer_run_that_keeps_a_stored_marker_reads_nothing_and_saves(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    from test_options_runner import add
+
+    from meridian.application.identity import agent
+    from meridian.domain.docmodel import ReviewItem
+
+    doc_id = await tdd(service, meridian_store)
+    old_form = f"app@{sources['app'][1]}:app.py"  # stored before the new form
+    marker = f"[evidence: {cite(sources, 'db.py')}#L1]"
+    stored = {**entry([old_form])["item"], "description": f"Connects once {marker}."}  # type: ignore[dict-item]
+    await add(service, meridian_store, doc_id, DESCRIBE_SECTION, stored)
+    latest = await meridian_store.latest_revision(doc_id)
+    [saved] = latest.content["structured"][DESCRIBE_SECTION]  # type: ignore[union-attr]
+    (q,) = await service.raise_items(
+        doc_id,
+        [ReviewItem(kind="question", rating="blocking", section=DESCRIBE_SECTION, note="Q?")],
+        agent(),
+    )
+    replace = {
+        "section": DESCRIBE_SECTION,
+        "action": "replace",
+        "block_id": saved["block_id"],
+        "after": None,
+        "item": {**stored, "as_of": "2026-11-26", "description": f"Connects at start {marker}."},
+    }
+    fake = FakeEngine([answer(replace)])  # no tool call: the run reads no file
+    runs = runner(service, fake, sources)
+
+    run = await runs.start_answer(q.id)
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)

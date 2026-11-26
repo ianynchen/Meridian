@@ -31,8 +31,9 @@ _GIT_CITE = re.compile(
 _BINNACLE_CITE = re.compile(r"binnacle:(\S+)")
 _SEXTANT_CITE = re.compile(r"sextant:[^:\s]+:\S+")
 _FORM = (
-    "is not an evidence cite: use <host>/<owner>/<repo>@<commit>:<path>[#L<a>[-L<b>]],"
-    " binnacle:<record id> or sextant:<model id>:<node id>"
+    "is not an evidence cite: use <host>/<owner>/<repo>@<commit>:<path>[#L<a>[-L<b>]]"
+    " (the remote in lower case, with no .git), binnacle:<source>:<id> or"
+    " sextant:<model id>:<node id>"
 )
 _HIT = re.compile(r"(.+?):\d+:")
 _NO_SOURCES = "Current Architecture changes only through a run that reads the sources, or by hand"
@@ -258,6 +259,9 @@ def _cite(raw: str) -> Evidence:
         raise ValueError(f"{raw} {_FORM}")
     remote, commit, path, first, last = match.groups()
     lines = None if first is None else (int(first), int(last or first))
+    # the normalized remote (`normalize_remote`): a cite in another spelling never matches
+    if remote != remote.lower() or remote.endswith(".git"):
+        raise ValueError(f"{raw} {_FORM}")
     if lines is not None and not 1 <= lines[0] <= lines[1]:
         raise ValueError(f"{raw} {_FORM}")
     return Evidence(raw, "git", remote, commit, path, lines, None)
@@ -269,7 +273,7 @@ def parse_evidence(text: str) -> list[Evidence]:
     return [_cite(raw) for raw in _MARKER.findall(text)]
 
 
-def evidence_cites(value: object, field: str | None = None) -> list[str]:
+def evidence_in(value: object, field: str | None = None) -> list[str]:
     """The cites in a field value, in order, once each: each marker's cite, and a value of
     Current Architecture's `evidence` field (a bare cite) as a whole."""
     if isinstance(value, str):
@@ -282,7 +286,7 @@ def evidence_cites(value: object, field: str | None = None) -> list[str]:
         pairs = [(field, v) for v in value]
     else:
         return []
-    return list(dict.fromkeys(c for key, v in pairs for c in evidence_cites(v, key)))
+    return list(dict.fromkeys(c for key, v in pairs for c in evidence_in(v, key)))
 
 
 def _unread(cite: Evidence, reads: SourceReads | None) -> str | None:
@@ -355,7 +359,7 @@ async def check_evidence(
         )
         known = stored.get(str(change.get("block_id")), set())
         for field, value in fields:
-            for raw in evidence_cites(value, field):
+            for raw in evidence_in(value, field):
                 if raw in known:  # unchanged: an answer run need not read it again
                     continue
                 try:
@@ -367,9 +371,16 @@ async def check_evidence(
                     refused = f"{raw}: Sextant is not connected; cite the code or a doc"
                     found("evidence-sextant", where, label, field, refused)
                 elif cite.kind == "binnacle":
-                    if binnacle_ids is None or not await binnacle_ids(str(cite.record_id)):
-                        unknown = f"{raw} names no record that Binnacle holds"
-                        found("evidence-unknown-record", where, label, field, unknown)
+                    if binnacle_ids is None:
+                        unknown = f"{raw}: Binnacle is not connected, so the record is not checked"
+                    elif not await binnacle_ids(str(cite.record_id)):
+                        unknown = (
+                            f"{raw} names no record that Binnacle holds; cite a record by its"
+                            " global id, binnacle:<source>:<id>"
+                        )
+                    else:
+                        continue
+                    found("evidence-unknown-record", where, label, field, unknown)
                 elif (why := _unread(cite, reads)) is not None:
                     found("evidence-unread", where, label, field, why)
     return findings

@@ -267,6 +267,8 @@ def test_parse_evidence(text: str, expected: Evidence) -> None:
         f"{REMOTE}@abc12:app.py",  # a commit shorter than 7
         f"{REMOTE}:app.py",
         f"{REMOTE}@abc1234:a.py#L9-L5",
+        "GitHub.com/o/app@abc1234:app.py",  # not the normalized remote
+        "github.com/o/app.git@abc1234:app.py",
         "sextant:m1",
         "",
     ],
@@ -358,8 +360,14 @@ async def test_check_evidence_refuses_sextant_and_checks_binnacle() -> None:
     found = await check([item], binnacle_ids=known)
     assert [f.code for f in found] == ["evidence-sextant", "evidence-unknown-record"]
     assert "meridian:DEC-9999" in found[1].message
+    assert "binnacle:<source>:<id>" in found[1].message
     without = await check([change([CITE], description="[evidence: binnacle:x:1]")])
-    assert [f.code for f in without] == ["evidence-unknown-record"]
+    assert codes(without) == [
+        (
+            "evidence-unknown-record",
+            "binnacle:x:1: Binnacle is not connected, so the record is not checked",
+        )
+    ]
 
 
 async def test_check_evidence_unlabeled_entries_are_numbered() -> None:

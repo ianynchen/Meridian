@@ -79,7 +79,7 @@ from meridian.application.assistants.sources import (
     TOOL_SPECS,
     SourceReads,
     check_evidence,
-    evidence_cites,
+    evidence_in,
     remote_commit,
 )
 from meridian.application.authoring import (
@@ -236,12 +236,12 @@ def _stored_evidence(content: StoredContent) -> dict[str, set[str]]:
     """The evidence cites of each block of `content`, by block id: a cite that a change keeps
     is not checked again (design-evidence §1.4)."""
     stored = {
-        str(item.get("block_id")): set(evidence_cites(item))
+        str(item.get("block_id")): set(evidence_in(item))
         for items in content.structured.values()
         for item in items
     }
     for blocks in content.narrative.values():
-        stored |= {str(b.block_id): set(evidence_cites(b.markdown)) for b in blocks}
+        stored |= {str(b.block_id): set(evidence_in(b.markdown)) for b in blocks}
     return stored
 
 

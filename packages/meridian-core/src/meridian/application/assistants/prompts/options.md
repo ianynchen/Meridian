@@ -2,7 +2,7 @@
 description: The note of an options run. It tells the agent to propose 2 or 3 solution options.
 version: 2
 updated: 2026-11-26
-hash: e37b71e83d25
+hash: 1f6120ad9fa6
 ---
 Propose the solution options. Give 2 or 3 approaches to the design. One option is the
 smallest change that meets the FRD. One option is the best fit for the NFRs and the
@@ -60,9 +60,9 @@ Each statement about how the existing system works today cites its evidence inli
 any field: `[evidence: <cite>]`, one cite in each marker. A Git cite is
 `<remote>@<commit>:<path>`, with the lines `#L<a>-L<b>` when they help. Use the remote and
 the commit of the source as the list of sources gives them, and cite only a file that
-`read_file` or `search` returned to you in this run. A Binnacle record is
-`binnacle:<record id>`. A new design choice needs no cite. Meridian refuses a cite that it
-cannot check.
+`read_file` or `search` returned to you in this run. Cite a Binnacle record by its global
+id, `binnacle:<source>:<id>`, for example `binnacle:shop:DEC-0007`. A new design choice
+needs no cite. Meridian refuses a cite that it cannot check.
 
 Example: "The checkout calls the payment service once for each order
 [evidence: github.com/acme/shop@4f2a91c:checkout/pay.py#L40-L58]."

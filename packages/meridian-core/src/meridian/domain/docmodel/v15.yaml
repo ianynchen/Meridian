@@ -340,7 +340,7 @@ document_types:
         title: Current Architecture
         part: structured
         required: false
-        guidance: "What exists today that this design builds on. Each entry is stated, not observed, and cites the files that show it: `source@commit:path`."
+        guidance: "What exists today that this design builds on. Each entry is stated, not observed, and cites the evidence, in the form `<host>/<owner>/<repo>@<commit>:<path>#L<a>-L<b>`."
         holds: list
         item:
           fields:
