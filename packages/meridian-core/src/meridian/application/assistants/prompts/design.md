@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 7
+version: 8
 updated: 2026-11-26
-hash: fe5ce17b361a
+hash: 5974557f4ae6
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -65,11 +65,11 @@ the section "Ask or decide" says. Do not guess a fact.
 5. **Keep your own calls for the final list.** A call is a choice between components
    where two reasonable owners would not choose differently, and the FRD's outcome and
    every NFR stay the same. Do not ask a call: keep it with its reason for step 6. When a
-   choice between components fails this test, ask it. For the design verb, this replaces "decide a smaller
-   choice yourself". A choice inside one component is not a call. In the design phase,
-   write it in the text of the component that owns it as "left to the low-level TDD of
-   <its COMP id>", for example "the retry count of the mailer: left to the low-level TDD
-   of COMP-LOAN-02". Name the one component that owns the choice.
+   choice between components fails this test, ask it. For the design verb, this replaces
+   "decide a smaller choice yourself". A choice inside one component is not a call. In the
+   design phase, write it in the text of the component that owns it as "left to the
+   low-level TDD of <its COMP id>", for example "the retry count of the mailer: left to the
+   low-level TDD of COMP-LOAN-02". Name the one component that owns the choice.
 6. **When the frontier is empty.** The frontier is empty when every decision is decided,
    deferred, or settled by a reply that this round writes as `decided`, and no question
    waits. Do not count the item "The agent's calls" itself.

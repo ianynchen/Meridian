@@ -490,7 +490,10 @@ integration tests only.
 
 ### Approaches (owner picked A)
 
-> **Superseded** by `design-evidence.md` §3 and "Built" (2026-11-26): the phase comes from the document state, by code; design phases ask nothing; Accept closes an answered question. The text below shows the earlier design.
+> **Superseded in part** by `design-evidence.md` §3 and "Built" (2026-11-26): the phase
+> comes from the document state, by code; design phases ask nothing; Accept closes an
+> answered question. Superseded: "the last round writes the design" in A below, §1 "When
+> the rounds end" and §6. The rest of this slice stays valid.
 
 - **A. The `low-level-design` run becomes rounds** (same button "Draft the design", same
   verb, no migration). Each press is one round; the last round writes the design. This is

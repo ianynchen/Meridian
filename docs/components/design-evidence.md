@@ -374,9 +374,15 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 - **A question stays in its component's lane (owner ruling).** At save, code refuses a
   low-level round question that names another component id (`COMP-...`) as its source
   (`low-level-round-lane`). The source is the clause that opens with "from" (after "(" or at
-  the start of a sentence). A routed item (`parent_item`) is not checked. Relevance test in
+  the start of a sentence). A routed item (`parent_item`) and the calls list are not checked. Relevance test in
   the prompt: ask only if the answer changes what this component builds; for another
   component's part, ask the contract value (example: a time limit), not its internals.
+- **A chosen option settles the options question (controller ruling).** For the TDD `design`
+  verb, once Solution Options has exactly one chosen option, a question item on that section
+  (its header or an option) is settled: code does not count it as open for the phase, and does
+  not ask a Design Decision for it when the owner accepts it. Example: the options run asks
+  "A or B?"; the owner chooses B by a comment and accepts the calls list; the next press is the
+  design, not one more round. With no chosen option, `design` is refused as before.
 - **A choice left to a low-level design names its owner.** The TDD prompt (`design.md`) and the
   TDD review criterion require that such a choice names the component that owns it; the
   review raises a finding when it does not.
@@ -421,8 +427,11 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 - A question source written without the word "from" is not caught by the lane check.
   Scenario: "(Per COMP-PRI-03: which library?)" passes.
 - The owner presses Accept on a question before accepting the round's suggestion that holds
-  its decision. The next run is refused until the Design Decision is in the document; a
-  waiting suggestion does not count. Accept the suggestion, then run again.
+  its decision. A waiting suggestion does not count, so the next run lists the question again
+  under "Accepted questions with no Design Decision" and must write a Design Decision for it
+  in its own suggestion (else it is refused, `design-decision-missing`). The owner who accepts
+  both suggestions gets two Design Decisions for one question. Accept the round's suggestion
+  first.
 - A parent prefix of more than 6 characters, plus the component number, fails at Start (clear
   error). Parent `PRI` with component 12 and parent `PRI1` with component 2 both give `PRI12`;
   ids are per document, so nothing breaks.

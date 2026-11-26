@@ -659,8 +659,9 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   empty (every decision is decided or deferred), the round raises one item "The agent's
   calls". To keep the list, press **Accept** on it; to change a call, name it in a reply
   (the next round asks it). When you are satisfied with the changed calls, press **Accept** on
-  the calls item again. Meridian chooses the phase from the document: rounds while a
-  question is open or the list is not accepted, then the design. Press **Accept** on each
+  the calls item. Meridian chooses the phase from the document: rounds while a
+  question is open or the list is not accepted, then the design. The options question on
+  Solution Options does not count once one option is `chosen`. Press **Accept** on each
   answered question when the answer is final. The design run writes the kept calls, the
   Design Summary and the New & Changed Components, and asks nothing (`design-scope`); a
   run that leaves one of the two sections empty is sent back (`design-missing`). A round

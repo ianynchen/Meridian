@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 11
+version: 12
 updated: 2026-11-26
-hash: 8c31840d0548
+hash: c53434e215dd
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -32,9 +32,9 @@ Meridian sets the phase from the document. Follow it.
 - **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask
   nothing (see "The design phases"). Read the saved Design 1 text, and write Integration
   Scenarios, NFR Conformance, Risks and Architecture Delta, and a Design Decision for a
-  new choice. Write no other section. The scenarios cover each saved contract detail and each saved error
-  item. Example: an error item "the index is down: the request returns 503" needs a
-  scenario with that `expected`.
+  new choice. Write no other section. The scenarios cover each saved contract detail and
+  each saved error item. Example: an error item "the index is down: the request returns
+  503" needs a scenario with that `expected`.
 
 The TDD's Design Decisions, its contracts and its chosen option are given. Do not ask them
 again, and do not design against them. A disagreement with the TDD is a finding on the
