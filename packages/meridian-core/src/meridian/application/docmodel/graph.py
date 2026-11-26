@@ -35,6 +35,9 @@ class ItemGraph:
 def _strings(value: object) -> Iterator[str]:
     if isinstance(value, str):
         yield value
+    elif isinstance(value, Mapping):
+        for entry in value.values():
+            yield from _strings(entry)
     elif isinstance(value, list | tuple):
         for entry in value:
             yield from _strings(entry)
@@ -45,7 +48,7 @@ def item_graph(
     stored: StoredContent,
     ancestors: Mapping[str, StoredContent] | None = None,
 ) -> ItemGraph:
-    """The graph of `stored`; `ancestors` only add nodes the document can name."""
+    """The graph of `stored`; `ancestors` add nodes and their own edges."""
     ids: dict[str, str] = {}
     for doc in (*(ancestors or {}).values(), stored):
         for items in doc.structured.values():
@@ -63,29 +66,35 @@ def item_graph(
         if ids
         else None
     )
-    doc_type = declaration.document_type(stored.document_type)
-    names: dict[str, set[str]] = {block: set() for block in (*stored.block_ids(), *ids.values())}
+    docs = (*(ancestors or {}).values(), stored)
+    blocks = {block for doc in docs for block in doc.block_ids()}
+    names: dict[str, set[str]] = {block: set() for block in (*blocks, *ids.values())}
 
     def link(source: str, text: str) -> None:
         if found is not None:
             names[source].update(ids[m] for m in found.findall(text))
 
-    for section_id, blocks in stored.narrative.items():
-        for block in blocks:
-            link(str(block.block_id), str(block.text))
-    for section_id, items in stored.structured.items():
-        section = doc_type.section(section_id)
-        refs = {f.name for f in section.item.fields if f.type == "ref"} if section.item else set()
-        for item in items:
-            source = str(item["block_id"])
-            for key, value in item.items():
-                if key in _META:
-                    continue
-                for text in _strings(value):
-                    if key in refs and text in ids:
-                        names[source].add(ids[text])
-                    else:
-                        link(source, text)
+    for doc in docs:
+        doc_type = declaration.document_type(doc.document_type)
+        for section_id, narrative in doc.narrative.items():
+            for block in narrative:
+                if block.block_id is not None:
+                    link(block.block_id, str(block.text))
+        for section_id, items in doc.structured.items():
+            section = doc_type.section(section_id)
+            fields = {f.name: f.type for f in section.item.fields} if section.item else {}
+            for item in items:
+                source = str(item["block_id"])
+                for key, value in item.items():
+                    if key in _META:
+                        continue
+                    for text in _strings(value):
+                        if fields.get(key) == "ref" and text in ids:
+                            names[source].add(ids[text])
+                        elif fields.get(key) == "block" and text in blocks:
+                            names[source].add(text)
+                        else:
+                            link(source, text)
     for source, targets in names.items():
         targets.discard(source)
     named_by: dict[str, set[str]] = {block: set() for block in names}

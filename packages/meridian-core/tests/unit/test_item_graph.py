@@ -1,4 +1,4 @@
-from docmodel_fixtures import content_with_text, lltdd_fixture, tdd_fixture
+from docmodel_fixtures import _stored, content_with_text, lltdd_fixture, tdd_fixture
 
 from meridian.application.docmodel import item_graph, load_declaration
 
@@ -38,3 +38,59 @@ def test_an_operation_reference_is_an_edge_to_its_contract() -> None:
 def test_hop_is_one_step_both_ways() -> None:
     g = item_graph(DECL, lltdd_fixture())
     assert g.hop({g.ids["EH-PRI4-17"]}) >= {g.ids["EH-PRI4-17"], g.ids["IS-PRI4-53"]}
+
+
+def _frd(*acs: dict[str, object], features: tuple[dict[str, object], ...] = ()):  # type: ignore[no-untyped-def]
+    reqs = [{"id": f"REQ-ACME-0{n}", "name": f"r{n}"} for n in (1, 2)]
+    return _stored(
+        "frd",
+        "ACME",
+        {
+            "functional-requirements": reqs,
+            "acceptance-criteria": list(acs),
+            "features": list(features),
+        },
+    )
+
+
+def test_hop_stops_at_one_step() -> None:
+    g = item_graph(DECL, lltdd_fixture(), {"tdd": tdd_fixture()})
+    # EH <- IS -> CD -> CON-PRI-05: CON-PRI-05 is two steps from EH
+    assert g.ids["CON-PRI-05"] not in g.hop({g.ids["EH-PRI4-17"]})
+
+
+def test_a_text_id_in_a_list_field_is_an_edge() -> None:
+    stored = _stored(
+        "tdd",
+        "PRI",
+        {
+            "contracts": [{"id": "CON-PRI-05", "name": "c5"}],
+            "current-architecture": [{"name": "a", "evidence": ["x", "uses CON-PRI-05 here"]}],
+        },
+    )
+    g = item_graph(DECL, stored)
+    assert g.ids["CON-PRI-05"] in g.names["blk-a"]
+
+
+def test_an_ancestors_own_edges_exist() -> None:
+    ac = {"id": "AC-ACME-01.1", "requirement": "REQ-ACME-01", "criterion": {}}
+    g = item_graph(DECL, tdd_fixture(), {"frd": _frd(ac)})
+    assert g.ids["AC-ACME-01.1"] in g.named_by[g.ids["REQ-ACME-01"]]
+    assert g.ids["AC-ACME-01.1"] in g.hop({g.ids["REQ-ACME-01"]})
+
+
+def test_an_id_inside_a_structured_value_is_an_edge() -> None:
+    ac = {
+        "id": "AC-ACME-01.1",
+        "requirement": "REQ-ACME-01",
+        "criterion": {"then": "as REQ-ACME-02"},
+    }
+    g = item_graph(DECL, _frd(ac))
+    assert g.ids["REQ-ACME-02"] in g.names[g.ids["AC-ACME-01.1"]]
+
+
+def test_a_block_field_naming_an_ancestor_block_is_an_edge() -> None:
+    prd = _stored("prd", "ACME", {}, {"business-problem": [("blk-prd-1", "text")]})
+    feat = {"id": "FEAT-ACME-01", "name": "f", "derived_from": ["blk-prd-1"]}
+    g = item_graph(DECL, _frd(features=(feat,)), {"prd": prd})
+    assert "blk-prd-1" in g.names[g.ids["FEAT-ACME-01"]]
