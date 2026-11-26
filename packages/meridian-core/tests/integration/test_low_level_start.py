@@ -56,6 +56,35 @@ async def test_start_one_component(service: AuthoringService, meridian_store: Me
     assert "ref-malformed" not in codes
 
 
+async def test_a_low_level_tdd_has_its_own_prefix(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, tdd_id = await ratified_tdd(service, meridian_store)
+    first = await service.start_child(tdd_id, operator(), C1)
+    second = await service.start_child(tdd_id, operator(), C2)
+    assert (first.prefix, second.prefix) == ("ACME1", "ACME2")
+    assert (await meridian_store.get_document(tdd_id)).prefix == "ACME"
+    assert (await latest(meridian_store, first.id)).prefix == "ACME1"
+
+
+async def test_a_low_level_tdd_numbers_its_items_under_its_prefix(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, tdd_id = await ratified_tdd(service, meridian_store)
+    low = await service.start_child(tdd_id, operator(), C1)
+    await add(service, meridian_store, low.id, "design-decisions",
+              {"label": "D1", "question": "Queue?", "state": "pending",
+               "alternatives": "None."})  # fmt: skip
+    content = await latest(meridian_store, low.id)
+    [dd] = content.structured["design-decisions"]
+    assert dd["id"] == "DD-ACME1-01"  # the TDD's own DD-ACME-01 is another item
+    await add(service, meridian_store, low.id, "design-summary",
+              {"summary": "Serves.", "realizes": ["REQ-ACME-001"], "follows": ["DD-ACME-01"]})  # fmt: skip
+    content = await latest(meridian_store, low.id)
+    codes = {f.code for f in check_document(load_declaration(), content.as_document_content())}
+    assert not {c for c in codes if c.startswith("ref-")}
+
+
 async def test_start_two_components(service: AuthoringService, meridian_store: MeridianStore):
     _, tdd_id = await ratified_tdd(service, meridian_store)
     first = await service.start_child(tdd_id, operator(), C1)

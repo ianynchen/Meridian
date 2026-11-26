@@ -790,7 +790,7 @@ class AuthoringService:
             raise ChildExists(f"document {prd_id} already has an FRD")
         child = next(t for t in self._declaration.document_types if t.parent == prd.doc_type)
         parent = StoredContent.model_validate(latest.content)
-        content = self._first_content(child, prd, None)
+        content = self._first_content(child, prd, None, prd.prefix)
         ancestors = {prd.doc_type: parent}
         checked = self._checked_suggestions(
             child.id, content, content, suggestions, author, ancestors
@@ -846,13 +846,13 @@ class AuthoringService:
         )
 
     def _first_content(
-        self, child: DocumentType, parent: DocumentRow, item: str | None
+        self, child: DocumentType, parent: DocumentRow, item: str | None, prefix: str
     ) -> StoredContent:
         """A child's skeleton with only its system sections filled: the parent link, whose
         ref into the parent names `item` and whose other fields name the parent, authored by
         Meridian (the only system section so far)."""
         meridian = engine().as_str()
-        skeleton, _ = build_first_draft(self._declaration, child.id, parent.prefix, {}, meridian)
+        skeleton, _ = build_first_draft(self._declaration, child.id, prefix, {}, meridian)
         ref = _item_ref(child)
         system = {
             s.id: (
@@ -921,14 +921,23 @@ class AuthoringService:
                 raise ValueError(f"{item} is not an item of {where}")
             title = str(found[section.item.fields[0].name])
             # A second Start of the same item: the store's document_one_per_component refuses.
-        content = self._first_content(child, parent, item)
+        prefix = parent.prefix
+        if item is not None:
+            # The child's own ids (DD-ACME1-01) never collide with the parent's or a sibling's.
+            number = re.search(r"-(\d+)$", item)
+            prefix = f"{parent.prefix}{int(number.group(1))}" if number else ""
+            if not is_prefix(prefix):
+                raise ValueError(
+                    f"{item} gives no valid prefix ({prefix!r}) for its {child.id.upper()}"
+                )
+        content = self._first_content(child, parent, item, prefix)
         child_id = uuid4()
         return await self._store.insert_child(
             NewDocument(
                 id=child_id,
                 doc_type=child.id,
                 stream=_STREAMS[child.id],
-                prefix=parent.prefix,
+                prefix=prefix,
                 title=title,
                 created_by=operator.as_str(),
                 parent_id=parent_id,

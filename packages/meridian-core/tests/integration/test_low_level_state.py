@@ -237,7 +237,7 @@ async def test_an_uncovered_contract_detail_saves_and_blocks_ratify(
     await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
     await reviewed(service, doc.id)
     gaps = (
-        "Contracts (detail): no integration-scenarios.contracts names CD-ACME-01",
+        "Contracts (detail): no integration-scenarios.contracts names CD-ACME1-01",
         "Integration Scenarios: required section has no items",
     )
     reasons = (await service.gate(doc.id)).reasons
