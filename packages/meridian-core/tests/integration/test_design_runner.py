@@ -382,6 +382,22 @@ async def test_the_migration_accepts_the_two_verbs(
 GATED = EngineCapabilities(web_search="gated", fetch_url="gated")
 
 
+async def test_a_design_run_has_a_1800_second_time_cap(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
+    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert delays == [1800.0]
+
+
 async def test_no_web_when_lookups_are_off(
     service: AuthoringService, meridian_store: MeridianStore
 ):
@@ -458,7 +474,7 @@ async def test_a_failed_design_run_records_its_web_calls(
 async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
     service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(runner_module, "DESCRIBE_TIME_CAP", 0.05)
+    monkeypatch.setitem(runner_module._TIME_CAPS, "design", 0.05)
     tdd_id = await tdd_with_choice(service, meridian_store)
     gate = asyncio.Event()  # the turn never ends
     fake = FakeEngine([answer(DECISION_CHANGE)], gate=gate, caps=GATED, web_calls=["q"])
@@ -468,22 +484,6 @@ async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
     done = await service.get_run(run.id)
     assert done.state == "failed" and done.reason is not None and "time cap" in done.reason
     assert done.usage is not None and done.usage["web_calls"] == ["q"]
-
-
-async def test_a_design_run_has_a_600_second_time_cap(
-    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
-):
-    delays: list[float | None] = []
-    timeout = asyncio.timeout
-    monkeypatch.setattr(
-        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
-    )
-    tdd_id = await tdd_with_choice(service, meridian_store)
-    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
-    await runs.start_design(tdd_id)
-    await runs.wait_idle()
-    assert delays == [600.0]
 
 
 AREA = {"area": "security", "entry": "Not affected: test"}
