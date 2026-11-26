@@ -118,3 +118,31 @@ async def test_a_binnacle_cite_is_read_with_its_record_text_until_verified() -> 
     again = await runner._markers(content(), None, {(BINNACLE, markers[0].block_hash): None}, {})
     [binnacle] = [m for m in again if m.cite.kind == "binnacle"]
     assert binnacle.result == "current" and _to_read([binnacle]) == ""
+
+
+async def test_an_old_form_cite_is_one_blocking_code_finding_and_not_raised_twice() -> None:
+    old = "meridian@abc1234:docs/x.md"
+    text = f"The store is local [evidence: {old}]."
+    block = type("B", (), {"block_id": "b1", "markdown": text})()
+    stored = content().model_copy(
+        update={"structured": {}, "narrative": {"current-architecture": (block,)}}
+    )
+    runner = DraftRunner(None, load_declaration(), None)  # type: ignore[arg-type]
+    [marker] = await runner._markers(stored, None, {}, {})
+    assert marker.cite.raw == old and marker.result is None
+    assert str(marker.note).startswith("evidence-form:") and old in str(marker.note)
+    run = RunRow(
+        uuid4(), uuid4(), "review", uuid4(), "running", None, 0, None, datetime.now(UTC), None
+    )
+    output: dict[str, Any] = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+    out, rows = runner._evidence_output(run, output, [marker])
+    assert [(i["rating"], i["class"]) for i in out["new_items"]] == [("blocking", "missing")]  # type: ignore[union-attr]
+    thread = uuid4()
+    assert [(r.result, r.thread_id) for r in rows([thread])] == [("finding", thread)]
+
+    # while the item is open, the next review links it and raises nothing
+    key = (old, marker.block_hash)
+    [again] = await runner._markers(stored, None, {}, {key: thread})
+    assert (again.result, again.thread, again.note) == ("finding", thread, None)
+    out, _ = runner._evidence_output(run, output, [again])
+    assert out["new_items"] == []

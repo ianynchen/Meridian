@@ -1578,17 +1578,23 @@ class DraftRunner:
         given) is `current` while its place is unchanged since that commit at the run's
         commit of its source (a Binnacle record does not change); a key in `open_findings`
         is `finding` on that open item, not read again; any other cite goes to the review, a
-        Binnacle cite with its record text. A cite the code cannot check gets `note`, the
-        text of its blocking finding. Left out: a cite that does not parse (an old form) and
-        a Sextant cite."""
+        Binnacle cite with its record text. A cite the code cannot check or read (an old form)
+        gets `note`, the text of its blocking finding."""
         markers = []
         for raw, (section, item, block_hash) in _marker_places(content).items():
+            key = (raw, block_hash)
             try:
                 cite = parse_cite(raw)
-            except ValueError:
+            except ValueError as exc:  # a cite the code cannot read is a blocking finding too
+                bad = _Marker(
+                    Evidence(raw, "git", None, None, None, None, None), section, item, block_hash
+                )
+                if (thread := open_findings.get(key)) is not None:
+                    markers.append(replace(bad, result="finding", thread=thread))
+                else:
+                    markers.append(replace(bad, note=f"evidence-form: {exc}."))
                 continue
             marker = _Marker(cite, section, item, block_hash)
-            key = (raw, block_hash)
             if (thread := open_findings.get(key)) is not None:
                 markers.append(replace(marker, result="finding", thread=thread))
                 continue
