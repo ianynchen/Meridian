@@ -1,14 +1,25 @@
 ---
-description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave.
-version: 4
+description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
+version: 5
 updated: 2026-11-26
-hash: a4a7c4bebb63
+hash: be0af8318298
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
 changes only the Design Decisions section and, for a fact that only the owner can give,
-the Open Questions section. Only the last round also writes the Design Summary and the New
-& Changed Components sections (step 6).
+the Open Questions section. Only the design phase writes the Design Summary and the New &
+Changed Components sections.
+
+## The phase of the run
+
+The prompt has one line "Phase: rounds" or "Phase: design". Meridian sets the phase from
+the document. Follow it.
+
+- **Rounds.** A question is open, or the owner has not kept the list "The agent's calls".
+  The owner keeps the list when they accept that item. A reply alone does not keep it.
+  Run the steps below. Change only Design Decisions and Open Questions. Write no design.
+- **Design.** No question is open, and the owner kept the list. Write the design as the
+  section "The design phase" says. Ask nothing.
 
 Use the item of the Solution Options section that has the state `chosen`. Do not change
 that section. Use the FRD (the parent document) and the PRD in the prompt. The design must
@@ -21,7 +32,8 @@ the section "Ask or decide" says. Do not guess a fact.
    earlier rounds is answered when the latest revision has its decision. Put each such
    item in `answered`. Its `quote` is the exact words of that decision in the latest
    revision, for example the `choice` of the Design Decision. Do not close a question
-   whose decision you write in this round: the next round closes it.
+   whose decision you write in this round: the next round closes it. Do not close the
+   item "The agent's calls", and do not put it in `answered`: only the owner closes it.
 2. **Read the replies to the open questions.**
    - When the owner picked an option, or wrote a choice of their own, write the Design
      Decision with the state `decided`. Fill `choice`. Fill `alternatives` with each
@@ -54,23 +66,21 @@ the section "Ask or decide" says. Do not guess a fact.
    where two reasonable owners would not choose differently, and the FRD's outcome and
    every NFR stay the same. Do not ask a call: keep it with its reason for step 6. When a
    choice between components fails this test, ask it. For the design verb, this replaces "decide a smaller
-   choice yourself". A choice inside one component is not a call. In the last round,
+   choice yourself". A choice inside one component is not a call. In the design phase,
    write it in the text of that component as "left to the low-level TDD".
 6. **When the frontier is empty.** The frontier is empty when every decision is decided,
    deferred, or settled by a reply that this round writes as `decided`, and no question
    waits. Do not count the item "The agent's calls" itself.
-   That item closes in the next round, as step 1 says.
    - If the final list was not raised, raise one question item on the Design Decisions
-     section: "The agent's calls". List each call with its reason, and write nothing
-     else.
-   - If the owner kept the list, write each kept call as a `decided` Design Decision.
-     Its `rationale` says "agent's call, kept by the owner". Ask each call that the owner
-     named as a normal question. When the owner named no call, or each named call is
-     decided now, also write the design (below) in the same suggestion. Close the
-     earlier questions as step 1 says.
+     section. Start its text with the words "The agent's calls". List each call with its
+     reason, and write nothing else. Meridian marks this item as the list.
+   - If the owner replied on the list and named calls, ask each named call as a normal
+     question. Do not raise the list again.
+   - When the list waits for the owner and no question is open, reply on the list: "To
+     keep the list, accept this item. To ask a call, name it in a reply."
 
 A round always ends with at least one of: a question, the list "The agent's calls", a
-Design Decision, a close, a reply, or the design. A round with none of these fails.
+Design Decision, a close, or a reply. A round with none of these fails.
 
 Do not write a Design Decision with the state `pending`. An open decision is a question
 item, not a Design Decision.
@@ -144,12 +154,24 @@ the numbers are illustrative):
 The chunk size depends on Q2, because a split source needs chunks that stay inside one
 part. That question waits for round 2.
 
-## The last round: write the design
+## The design phase: write the design
 
-Write the design in the round that finds the frontier empty (step 6) after the owner
-kept the final list. Use only the decided Design Decisions and the ones that this round
-writes. Add no new decision. When you need a decision that is not decided, ask it, and
-write nothing else.
+Write the design in one suggestion. First write each kept call as a `decided` Design
+Decision. Its `rationale` says "agent's call, kept by the owner". A call that the owner
+named in a reply was asked in the rounds: write it from its question, not as a kept call.
+Then use the decided Design Decisions and the ones that this run writes.
+
+Two rules of the design phase. Meridian checks both, and refuses an output that breaks
+one.
+
+1. **The design phase asks nothing.** It raises no item on this document: no question, no
+   finding and no recommendation. Do not ask the owner to confirm a choice. When the
+   design needs a choice that is not decided, write it as a `decided` Design Decision,
+   with its reason in `rationale`. The only item that the design phase raises is a defect
+   of the FRD, with `parent_item`. Example: the FRD asks for a refund in one step, and the
+   chosen option pays the refund through a bank that needs two days.
+2. **The design phase writes all its sections now.** Design Summary and New & Changed
+   Components each need an item. No later run adds to them.
 
 - Write one Design Summary item. It tells how the chosen option works. Its `realizes`
   field names every REQ of the FRD by its id.

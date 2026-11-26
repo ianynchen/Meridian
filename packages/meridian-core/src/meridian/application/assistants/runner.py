@@ -176,6 +176,7 @@ _VERB_SECTIONS = {
         "risks",
         "architecture-delta",
     ),
+    "design-round": ("design-decisions",),  # a TDD design round that asks
     "low-level-round": ("design-decisions",),  # a low-level round that asks
     # The split design round (design-evidence §3): the phase comes from the content.
     "low-level-design-1": (
@@ -443,8 +444,9 @@ def _calls_item(items: Sequence[ReviewItem]) -> ReviewItem | None:
 def _design_phase(
     structured: Mapping[str, Sequence[Mapping[str, object]]], threads: Sequence[ThreadRow]
 ) -> str:
-    """The phase of a low-level-design run, from the document state (design-evidence §3):
-    "design-2" when Design Summary has an item; "rounds" while a question item other than
+    """The phase of a design or low-level-design run, from the document state
+    (design-evidence §3): "design-2" when Design Summary has an item (a TDD's `design` is
+    refused then); "rounds" while a question item other than
     the calls list is open, or the owner has not kept the calls list; else "design-1". The
     calls list is the question item that the code marked `CALLS_CLASS`; the owner keeps it
     by Accept (state `accepted`, a human act). A reply alone, or a close by an agent, does
@@ -498,28 +500,39 @@ def _decision_missing(verb: str, missing: Sequence[tuple[str, str]]) -> list[Doc
     ]
 
 
-def _phase_asks(phase: str) -> DocFinding:
-    """The finding of a design phase run that raises an item on its own document. A design
-    phase asks nothing (owner ruling, 2026-11-26): the code cannot tell a question in the
-    words of a finding or a recommendation ("Confirm the choice ..."), so it refuses every
-    local item. An item with `parent_item` (a defect of the parent) stays allowed."""
+def _phase_verb(verb: str, phase: str) -> str:
+    """The `_VERB_SECTIONS` key of a `verb` run in `phase` (`_design_phase`): a round that
+    asks, or the design ("design", "low-level-design-1", "low-level-design-2")."""
+    if verb == "design":
+        return "design-round" if phase == "rounds" else "design"
+    return "low-level-round" if phase == "rounds" else f"low-level-{phase}"
+
+
+def _phase_asks(verb: str) -> DocFinding:
+    """The finding of a design phase run (`_phase_verb` key `verb`) that raises an item on
+    its own document. A design phase asks nothing (owner ruling, 2026-11-26): the code cannot
+    tell a question in the words of a finding or a recommendation ("Confirm the choice ..."),
+    so it refuses every local item. An item with `parent_item` (a defect of the parent)
+    stays allowed."""
     return DocFinding(
-        code=f"low-level-{phase}-scope",
+        code=f"{verb}-scope",
         section=None,
         item=None,
         field=None,
-        message=f"a low-level-{phase} run asks no question and raises no item on this"
-        " document; write a new choice as a decided Design Decision, and raise a defect of"
-        " the TDD with parent_item",
+        message=f"a {verb} run asks no question and raises no item on this document; write a"
+        " new choice as a decided Design Decision, and raise a defect of the parent with"
+        " parent_item",
     )
 
 
-#: The sections that a design phase must leave with an item (trial-drive fixes, Task 1),
-#: besides the `required` sections of the phase in the declaration. Contracts (detail) and
-#: NFR Conformance need items only for what the TDD gives the component (`_phase_missing`).
-_PHASE_SECTIONS = {
-    "design-1": ("design-summary", "internal-structure", "error-handling"),
-    "design-2": ("integration-scenarios", "risks", "architecture-delta"),
+#: The sections that a design phase (by `_phase_verb` key) must leave with an item
+#: (trial-drive fixes, Task 1), besides the `required` sections of the phase in the
+#: declaration. Contracts (detail) and NFR Conformance need items only for what the TDD
+#: gives the component (`_phase_missing`). A TDD's design needs only its `required` ones.
+_PHASE_SECTIONS: dict[str, tuple[str, ...]] = {
+    "design": (),
+    "low-level-design-1": ("design-summary", "internal-structure", "error-handling"),
+    "low-level-design-2": ("integration-scenarios", "risks", "architecture-delta"),
 }
 #: The section of design 2 that needs an item only when the TDD gives this component an NFR.
 _NFR_SECTION = "nfr-conformance"
@@ -544,30 +557,30 @@ def _after(
 
 
 def _phase_missing(
-    phase: str,
+    verb: str,
     doc_type: DocumentType,
     after: Mapping[str, Sequence[Mapping[str, object]]],
     component: Mapping[str, object],
     parent: Mapping[str, Sequence[Mapping[str, object]]],
 ) -> list[DocFinding]:
-    """The findings (`low-level-{phase}-missing`) of a design phase whose output leaves the
-    document without its sections: each section of `_PHASE_SECTIONS` and each `required`
-    section of the phase with no item. A TDD item names the `component` when its text
-    holds the component's id or name as a whole word. In design 2 NFR Conformance needs an
+    """The findings (`{verb}-missing`) of a design phase (`_phase_verb` key `verb`) whose
+    output leaves the document without its sections: each section of `_PHASE_SECTIONS` and
+    each `required` section of the phase with no item. A TDD item names the `component`
+    when its text holds the component's id or name as a whole word. In design 2 NFR Conformance needs an
     item when a TDD `nfr-conformance` entry names the component in `components`. In design
     1 also: a Design Summary with an empty `realizes` when the TDD's `component` has
     `realizes`, and each TDD contract whose `parties` name the component with no Contracts
     (detail) item."""
-    code = f"low-level-{phase}-missing"
+    code = f"{verb}-missing"
     names = [str(n) for n in (component.get("id"), component.get("name")) if n]
     party = re.compile("|".join(rf"\b{re.escape(n)}\b" for n in names), re.IGNORECASE)
 
     def named(items: Sequence[Mapping[str, object]], field: str) -> list[Mapping[str, object]]:
         return [i for i in items if names and party.search(str(i.get(field, "")))]
 
-    own = set(_VERB_SECTIONS[f"low-level-{phase}"])
-    sections = set(_PHASE_SECTIONS[phase])
-    if phase == "design-2" and named(parent.get(_NFR_SECTION, ()), "components"):
+    own = set(_VERB_SECTIONS[verb])
+    sections = set(_PHASE_SECTIONS[verb])
+    if verb == "low-level-design-2" and named(parent.get(_NFR_SECTION, ()), "components"):
         sections.add(_NFR_SECTION)
     need = [
         s
@@ -580,12 +593,12 @@ def _phase_missing(
             section=s.id,
             item=None,
             field=None,
-            message=f"a low-level-{phase} run writes {s.title}: it has no item",
+            message=f"a {verb} run writes {s.title}: it has no item",
         )
         for s in need
         if not after.get(s.id)
     ]
-    if phase != "design-1":
+    if verb != "low-level-design-1":
         return findings
     if component.get("realizes") and any(
         not item.get("realizes") for item in after.get(_SUMMARY_SECTION, ())
@@ -1296,15 +1309,16 @@ class DraftRunner:
         runner adds its finding to the review items. An options, design or design-details run may
         change only the sections of its verb and the gate sections; the runner adds its
         finding to an options run without Current Architecture entries and to every
-        design-details run. A low-level-design round makes at most one suggestion; one that
-        asks changes only Design Decisions, and a design run changes the sections of its
-        phase (`_design_phase`, read once with the first prompt), raises no item on its own
-        document (`_phase_asks`) and leaves each section of its phase with an item
-        (`_check_phase`); the round's list "The agent's calls" is marked by `_calls_item`. A design or low-level-design round gets
-        the web search of `_open_web` and records its calls."""
+        design-details run. A design or low-level-design run has the phase `_design_phase`
+        (read once with the first prompt): a round that asks changes only Design Decisions;
+        a design phase changes the sections of its phase, raises no item on its own document
+        (`_phase_asks`) and leaves each section of its phase with an item (`_check_phase`);
+        the round's list "The agent's calls" is marked by `_calls_item`. A low-level-design
+        round makes at most one suggestion. A design or low-level-design round gets the web
+        search of `_open_web` and records its calls."""
         rounds = run.verb in ("design", "low-level-design")
         web = self._open_web(run.verb) if rounds else None
-        phase = "rounds"  # of a low-level-design run: `first_prompt` sets it, `submit` reads it
+        phase = "rounds"  # of a design round: `first_prompt` sets it, `submit` reads it
 
         async def first_prompt() -> tuple[str, _Verb]:
             nonlocal phase
@@ -1334,10 +1348,12 @@ class DraftRunner:
                 prompt += "\n\n" + sources.part(review=False)
             if run.verb == "low-level-design":
                 prompt += "\n\n" + await self._parent_items(run.document_id)
+            if rounds:
                 phase = _design_phase(
                     stored.structured, await self._service.threads(run.document_id)
                 )
-                prompt += "\n\nPhase: " + phase.replace("-", " ")
+                shown = "design" if run.verb == "design" and phase != "rounds" else phase
+                prompt += "\n\nPhase: " + shown.replace("-", " ")
             if rounds and (
                 open_refs := [
                     t
@@ -1378,24 +1394,21 @@ class DraftRunner:
         ) -> object:
             suggestions, items = _suggestions(output)
             calls = None
-            if run.verb == "low-level-design":
-                if len(suggestions) > 1:
+            if rounds:
+                if run.verb == "low-level-design" and len(suggestions) > 1:
                     raise ChecksFailed([_ONE_SUGGESTION])
                 calls = _calls_item(items)
+                key = _phase_verb(run.verb, phase)
                 if phase != "rounds" and any(item.parent_item is None for item in items):
-                    raise ChecksFailed([_phase_asks(phase)])
-                await self._check_scope(
-                    run.document_id,
-                    "low-level-round" if phase == "rounds" else f"low-level-{phase}",
-                    suggestions,
-                )
+                    raise ChecksFailed([_phase_asks(key)])
+                await self._check_scope(run.document_id, key, suggestions)
                 if phase != "rounds" and (
-                    missing := await self._check_phase(run.document_id, phase, suggestions)
+                    missing := await self._check_phase(run.document_id, key, suggestions)
                 ):
                     raise ChecksFailed(missing)
-            if rounds and phase in ("rounds", "design-1"):
-                await self._check_recorded(run, suggestions)
-            if run.verb in ("options", *_VERB_SECTIONS):
+                if phase in ("rounds", "design-1"):
+                    await self._check_recorded(run, suggestions)
+            elif run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
             if run.verb == "options":
                 items.extend(await self._check_options(run.document_id))
@@ -1462,7 +1475,7 @@ class DraftRunner:
         titles = [s.title for s in allowed]
         scope = " and ".join([", ".join(titles[:-1]), titles[-1]] if len(titles) > 1 else titles)
         article = "an" if verb[0] in "aeiou" else "a"
-        who = "a round that asks" if verb == "low-level-round" else f"{article} {verb} run"
+        who = "a round that asks" if verb.endswith("-round") else f"{article} {verb} run"
         outside = [
             DocFinding(
                 code=f"{verb}-scope",
@@ -1499,11 +1512,12 @@ class DraftRunner:
     async def _check_phase(
         self,
         document_id: UUID,
-        phase: str,
+        verb: str,
         suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
     ) -> list[DocFinding]:
-        """`_phase_missing` of a design phase run's output on the latest revision, with the
-        component and the contracts of the parent TDD's latest ratified revision."""
+        """`_phase_missing` (`_phase_verb` key `verb`) of a design phase run's output on the
+        latest revision, with the component and the contracts of the parent's latest
+        ratified revision (a TDD has no component: it needs neither)."""
         view = await self._service.document_view(document_id)
         assert view.latest_revision is not None  # the run lock keeps the revision
         stored = StoredContent.model_validate(view.latest_revision.content)
@@ -1517,7 +1531,7 @@ class DraftRunner:
             {"id": view.document.component},
         )
         return _phase_missing(
-            phase,
+            verb,
             self._declaration.document_type(view.document.doc_type),
             _after(stored.structured, [c for _, changes in suggestions for c in changes]),
             component,

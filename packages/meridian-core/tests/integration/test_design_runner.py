@@ -6,7 +6,7 @@ import asyncio
 from uuid import UUID
 
 import pytest
-from test_draft_runner import FakeEngine, prompts_used
+from test_draft_runner import FakeEngine, nothing, prompts_used
 from test_frd import change
 from test_review_runner import review
 from test_revise_runner import turn
@@ -25,9 +25,9 @@ from meridian.application.assistants.runner import (
     can_design,
     can_design_details,
 )
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import agent, operator
+from meridian.application.identity import agent, engine, operator
 from meridian.domain.docmodel import ReviewItem
 
 
@@ -87,6 +87,51 @@ COMPONENT_CHANGE = change(
 OPTION_CHANGE = change(
     "solution-options", {"label": "Z", "name": "Z", **OPTION, "state": "candidate"}
 )
+DECISION_CHANGE = change(
+    "design-decisions",
+    {"label": "D1", "question": "Which queue?", "state": "decided", "choice": "SQS",
+     "alternatives": "None.", "rationale": "Managed."},
+)  # fmt: skip
+#: A complete design run: the sections that the design phase must write.
+DESIGN = [SUMMARY_CHANGE, COMPONENT_CHANGE]
+QUESTION = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}
+CALLS = {**QUESTION, "note": "The agent's calls: a, b."}
+
+
+def ask(*items: dict[str, object], **round_: object) -> EngineTurn:
+    """A round that raises `items` and suggests nothing."""
+    return turn(
+        {"suggestions": [], "review_items": list(items), "answered": [], "replies": [], **round_}
+    )
+
+
+async def calls_raised(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
+    """(tdd_id, calls_id): a TDD with a chosen option, and a round raised the item "The
+    agent's calls"; nobody acted on it yet."""
+    tdd_id = await tdd_with_choice(service, store)
+    _, runs = runner(service, ask(CALLS))
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    [thread] = await service.threads(tdd_id)
+    return tdd_id, thread.id
+
+
+async def designing(service: AuthoringService, store: MeridianStore) -> UUID:
+    """A TDD whose calls item the owner accepted: no question is open, so a design run
+    writes the design."""
+    tdd_id, calls = await calls_raised(service, store)
+    await service.accept_item(calls, operator())
+    return tdd_id
+
+
+async def phase(service: AuthoringService, tdd_id: UUID) -> str:
+    """The phase line of the next design run's first prompt; the run fails, so the state
+    stays."""
+    fake, runs = runner(service, nothing())
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    return prompt[prompt.rindex("Phase: ") :].splitlines()[0]
 
 
 def test_the_notes_are_fixed_text():
@@ -118,7 +163,7 @@ async def test_start_design_starts_a_design_run(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
-    _, runs = runner(service, answer(SUMMARY_CHANGE))
+    _, runs = runner(service, answer(DECISION_CHANGE))
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert run.verb == "design"
@@ -129,7 +174,7 @@ async def test_two_design_runs_on_one_runner_each_record_the_prompt_files(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
-    _, runs = runner(service, answer(SUMMARY_CHANGE), answer(SUMMARY_CHANGE))
+    _, runs = runner(service, answer(DECISION_CHANGE), answer(DECISION_CHANGE))
     done = []
     for _ in range(2):  # the second run takes the verb from the runner's cache
         done.append(await runs.start_design(tdd_id))
@@ -154,7 +199,7 @@ async def test_a_design_run_is_a_round_that_replies_and_skips_a_bad_close(
     fake, runs = runner(
         service,
         answer(
-            SUMMARY_CHANGE,
+            DECISION_CHANGE,
             answered=[{"item": str(q.id), "quote": "Not in the text"}],
             replies=[{"item": str(q.id), "body": "Postgres fits."}],
         ),
@@ -225,8 +270,8 @@ async def test_start_design_details_starts_a_design_details_run_with_the_advisor
 async def test_a_design_run_that_changes_the_options_is_repaired(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await tdd_with_choice(service, meridian_store)
-    fake, runs = runner(service, answer(SUMMARY_CHANGE, OPTION_CHANGE), answer(SUMMARY_CHANGE))
+    tdd_id = await designing(service, meridian_store)
+    fake, runs = runner(service, answer(*DESIGN, OPTION_CHANGE), answer(*DESIGN))
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert ((await service.get_run(run.id)).state, (await service.get_run(run.id)).attempts) == (
@@ -245,7 +290,7 @@ async def test_an_empty_design_round_is_repaired(
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
     nothing = turn({"suggestions": [], "review_items": [], "answered": [], "replies": []})
-    fake, runs = runner(service, nothing, answer(SUMMARY_CHANGE))
+    fake, runs = runner(service, nothing, answer(DECISION_CHANGE))
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     done = await service.get_run(run.id)
@@ -341,7 +386,7 @@ async def test_no_web_when_lookups_are_off(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
-    fake = FakeEngine([answer(SUMMARY_CHANGE)], caps=GATED, web_calls=["q"])
+    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=False)
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
@@ -355,7 +400,7 @@ async def test_a_design_round_records_its_web_calls(
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
     calls = ["sqs limits", "https://e.com/sqs"]
-    fake = FakeEngine([answer(SUMMARY_CHANGE)], caps=GATED, web_calls=calls)
+    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=calls)
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
@@ -368,7 +413,7 @@ async def test_a_profile_without_search_gets_no_web(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
-    fake = FakeEngine([answer(SUMMARY_CHANGE)])  # caps: no web search
+    fake = FakeEngine([answer(DECISION_CHANGE)])  # caps: no web search
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     await runs.start_design(tdd_id)
     await runs.wait_idle()
@@ -416,7 +461,7 @@ async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
     monkeypatch.setattr(runner_module, "DESCRIBE_TIME_CAP", 0.05)
     tdd_id = await tdd_with_choice(service, meridian_store)
     gate = asyncio.Event()  # the turn never ends
-    fake = FakeEngine([answer(SUMMARY_CHANGE)], gate=gate, caps=GATED, web_calls=["q"])
+    fake = FakeEngine([answer(DECISION_CHANGE)], gate=gate, caps=GATED, web_calls=["q"])
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
@@ -434,7 +479,7 @@ async def test_a_design_run_has_a_600_second_time_cap(
         runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
     )
     tdd_id = await tdd_with_choice(service, meridian_store)
-    fake = FakeEngine([answer(SUMMARY_CHANGE)], caps=GATED)
+    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED)
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     await runs.start_design(tdd_id)
     await runs.wait_idle()
@@ -464,9 +509,9 @@ async def test_a_details_run_may_write_the_twelve_area_entries(
 async def test_a_design_run_that_writes_an_area_entry_is_repaired(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await tdd_with_choice(service, meridian_store)
+    tdd_id = await designing(service, meridian_store)
     area = change("cross-cutting-concerns", {"area": "security", "entry": "Not affected: test"})
-    fake, runs = runner(service, answer(SUMMARY_CHANGE, area), answer(SUMMARY_CHANGE))
+    fake, runs = runner(service, answer(*DESIGN, area), answer(*DESIGN))
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
@@ -519,7 +564,7 @@ async def test_a_design_run_must_record_an_owner_accepted_question(
         {"label": "D1", "question": "Queue?", "state": "decided", "choice": "SQS",
          "alternatives": "None.", "rationale": f"{ref}: the owner chose SQS."},
     )  # fmt: skip
-    fake, runs = runner(service, answer(RISK_CHANGE), answer(decision))
+    fake, runs = runner(service, ask(QUESTION), answer(decision))
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
@@ -559,3 +604,108 @@ async def test_a_round_decision_with_the_ref_needs_no_second_decision(
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 1
+
+
+async def test_an_open_question_keeps_the_design_run_in_the_rounds(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await designing(service, meridian_store)
+    await service.raise_items(tdd_id, [ReviewItem.model_validate(QUESTION)], agent())
+    fake, runs = runner(service, answer(*DESIGN), ask(QUESTION))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    ((_, _, _, session),) = fake.sessions
+    assert "Phase: rounds" in session.prompts[0]
+    assert (
+        "design-round-scope — design-summary/-/- — a round that asks changes only Design"
+        " Decisions and Open Questions" in session.prompts[1]
+    )
+
+
+async def test_unkept_calls_keep_the_design_run_in_the_rounds(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, calls = await calls_raised(service, meridian_store)
+    assert (await service.thread(calls)).class_ == CALLS_CLASS
+    fake, runs = runner(service, answer(*DESIGN), ask(QUESTION))
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert "design-round-scope — components/-/-" in fake.sessions[0][3].prompts[1]
+
+
+async def test_an_owner_accept_of_the_calls_starts_the_design(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, calls = await calls_raised(service, meridian_store)
+    await service.reply(calls, "Keep them.", operator())
+    assert await phase(service, tdd_id) == "Phase: rounds"  # a reply alone keeps the rounds
+    await service.accept_item(calls, operator())
+    assert await phase(service, tdd_id) == "Phase: design"
+
+
+async def test_an_agent_reply_or_close_does_not_keep_the_calls(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, calls = await calls_raised(service, meridian_store)
+    await service.reply(calls, "Keep them.", engine())
+    _, runs = runner(service, answer(DECISION_CHANGE))
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    [waiting] = await service.suggestions(tdd_id)
+    await service.accept_suggestion(waiting.row.id, operator())
+    _, runs = runner(service, ask(QUESTION, answered=[{"item": str(calls), "quote": "SQS"}]))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert (await service.thread(calls)).state == "open"
+    usage = (await service.get_run(run.id)).usage or {}
+    assert any("only the owner" in m for m in usage["skipped_closes"])  # type: ignore[union-attr]
+    assert await phase(service, tdd_id) == "Phase: rounds"
+
+
+RECOMMENDATION = {"kind": "recommendation", "rating": "advisory", "section": "components",
+                  "note": "Confirm the choice of SQS."}  # fmt: skip
+
+
+@pytest.mark.parametrize("item", [QUESTION, RECOMMENDATION])
+async def test_the_design_asks_nothing(
+    service: AuthoringService, meridian_store: MeridianStore, item: dict[str, object]
+):
+    tdd_id = await designing(service, meridian_store)
+    fake, runs = runner(service, answer(*DESIGN, review_items=[item]), answer(*DESIGN))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert "Phase: design" in fake.sessions[0][3].prompts[0]
+    assert "design-scope — -/-/- — a design run asks no question" in fake.sessions[0][3].prompts[1]
+
+
+async def test_the_design_routes_a_defect_of_the_frd(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await designing(service, meridian_store)
+    routed = {"kind": "finding", "rating": "blocking", "section": "design-decisions",
+              "class": "conflict", "note": "REQ-ACME-001 cannot be built.",
+              "parent_item": "REQ-ACME-001"}  # fmt: skip
+    _, runs = runner(service, answer(*DESIGN, review_items=[routed]))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
+    frd_id = (await service.document_view(tdd_id)).document.parent_id
+    assert frd_id is not None
+    assert any(t.origin_document_id == tdd_id for t in await service.threads(frd_id))
+
+
+async def test_a_design_without_its_sections_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await designing(service, meridian_store)
+    fake, runs = runner(service, answer(SUMMARY_CHANGE), answer(*DESIGN))
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert "design-missing — components/-/-" in fake.sessions[0][3].prompts[1]
+    assert "design-summary/-/-" not in fake.sessions[0][3].prompts[1]

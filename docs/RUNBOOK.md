@@ -657,8 +657,13 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   **Draft the design**). A question closes in the round after you accept its decision. A round can reply
   in the threads (`replies`). The run status shows "running a design round". When the frontier is
   empty (every decision is decided or deferred), the round raises one item "The agent's
-  calls". Keep all of them, or name the ones to change. The next round writes the kept
-  calls, then the Design Summary and the New & Changed Components. When `[agents] web_lookups` is
+  calls". To keep the list, press **Accept** on it; to change a call, name it in a reply
+  (the next round asks it). Meridian chooses the phase from the document: rounds while a
+  question is open or the list is not accepted, then the design. Press **Accept** on each
+  answered question when the answer is final. The design run writes the kept calls, the
+  Design Summary and the New & Changed Components, and asks nothing (`design-scope`); a
+  run that leaves one of the two sections empty is sent back (`design-missing`). A round
+  that asks changes only Design Decisions and Open Questions (`design-round-scope`). When `[agents] web_lookups` is
   true and the profile offers search, a round and a TDD review can search the web. The web queries
   and URLs of a run are in the run's `usage["web_calls"]` (API only; also on a failed run). A design
   run changes only those sections (and the review sections). Meridian refuses any other change

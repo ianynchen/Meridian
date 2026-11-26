@@ -19,7 +19,9 @@ DESIGN_1 = {
 def missing(parties: str) -> list[str | None]:
     contracts = [{"id": "CON-SRCH-01", "parties": parties}]
     doc_type = load_declaration().document_type("low-level-tdd")
-    findings = _phase_missing("design-1", doc_type, DESIGN_1, COMPONENT, {"contracts": contracts})
+    findings = _phase_missing(
+        "low-level-design-1", doc_type, DESIGN_1, COMPONENT, {"contracts": contracts}
+    )
     return [f.item for f in findings]
 
 

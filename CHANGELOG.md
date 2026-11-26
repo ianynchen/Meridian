@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- The TDD design rounds end by code, as on a low-level TDD. Before, the model ended the
+  rounds and wrote the design when it judged the frontier empty. Now the phase comes from
+  the document: rounds while a question is open or the owner has not accepted the item
+  "The agent's calls" (`design-round-scope`: Design Decisions and Open Questions only);
+  then one design run that writes Design Summary and New & Changed Components
+  (`design-missing`) and raises no item except a defect of the FRD with `parent_item`
+  (`design-scope`). The code marks the calls item, so only the owner closes it.
 - Accept closes an answered question (owner ruling B). Before, Accept on a question gave
   HTTP 400, so an answered question stayed open and the run stayed in rounds. Accept on a
   question needs an owner reply; code reads the item state.
