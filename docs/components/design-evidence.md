@@ -221,14 +221,15 @@ Examples: "CON-PRI-03 says ids, the code writes labels" (blocking); "two NFRs co
 |---|---|---|---|
 | Rounds | a question is open, or the calls are not kept (kept = the owner accepted the item "The agent's calls") | Design Decisions, Open Questions | as today (`low-level-round`) |
 | Design 1 | the frontier is empty, the calls are kept, Design Summary has no item | the kept calls as decisions, Design Summary, Internal Structure, Data Model, Contracts (detail), Error Handling | these sections and the gate section |
-| Design 2 | Design Summary has an item, Integration Scenarios has none | Integration Scenarios, NFR Conformance, Risks, Architecture Delta | these sections and the gate section |
+| Design 2 | Design Summary has an item, Integration Scenarios has none | Integration Scenarios, NFR Conformance, Risks, Architecture Delta, and Design Decisions for a new choice | these sections and the gate section |
 | — | Integration Scenarios has an item | refused: "the design is drafted" | |
 
 The code chooses the phase from the document state; the model does not. The code also marks
 the item "The agent's calls" (class `agent-calls`) when a round raises it, so the wording of
 the item cannot change the phase. Only the owner closes that item, with **Accept**; a reply
 alone does not keep the list, and the next round asks each call that the reply names. The
-design phases ask no question. The prompt tells the run its phase. Design 2 reads the saved Design 1 text, so the
+design phases ask no question. When the design needs a choice that is not decided, a design
+phase writes it as a `decided` Design Decision with its reason in `rationale`. The prompt tells the run its phase. Design 2 reads the saved Design 1 text, so the
 scenarios cover the saved contract details and error items, and the save check of
 `covers` (slice 3) applies to its output. `covers_from` coverage is a Ratify gate check
 (`ref-uncovered`), not a save check.

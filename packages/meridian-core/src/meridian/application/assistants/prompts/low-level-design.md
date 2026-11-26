@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 6
+version: 7
 updated: 2026-11-26
-hash: cac6e32ed780
+hash: 410cd8e66d64
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -31,9 +31,10 @@ Meridian sets the phase from the document. Follow it.
   Ask no question.
 - **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask no
   question. Read the saved Design 1 text, and write Integration Scenarios, NFR
-  Conformance, Risks and Architecture Delta. Write no other section. The scenarios cover
-  each saved contract detail and each saved error item. Example: an error item "the
-  index is down: the request returns 503" needs a scenario with that `expected`.
+  Conformance, Risks and Architecture Delta, and a Design Decision for a new choice. Write
+  no other section. The scenarios cover each saved contract detail and each saved error
+  item. Example: an error item "the index is down: the request returns 503" needs a
+  scenario with that `expected`.
 
 The TDD's Design Decisions, its contracts and its chosen option are given. Do not ask them
 again, and do not design against them. A disagreement with the TDD is a finding on the
@@ -165,10 +166,11 @@ illustrative):
 ## The design phases: write the design
 
 Write the design 1 sections in design 1, after the owner kept the final list. Write the
-design 2 sections in design 2. A section of the other phase is refused. Use only the decided Design Decisions and the ones that this round
-writes. Add no new decision. When you need a choice that is not decided, ask it, and
-write nothing else. Fill the sections of the phase. When this document
-already has items, change them. Do not add a second item for the same thing.
+design 2 sections in design 2. A section of the other phase is refused. Use the decided
+Design Decisions and the ones that this run writes. A design phase asks no question. When
+the design needs a choice that is not decided, write it as a `decided` Design Decision,
+with its reason in `rationale`. Fill the sections of the phase. When this document already
+has items, change them. Do not add a second item for the same thing.
 
 - Write one Design Summary item. It tells what the component does in this design. Its
   `realizes` field names the REQs that the TDD's item of this component realizes. Its

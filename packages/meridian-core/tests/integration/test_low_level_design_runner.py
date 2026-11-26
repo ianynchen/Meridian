@@ -344,6 +344,29 @@ async def test_phase_2_writes_scenarios_and_refuses_phase_1_sections(
     assert "low-level-design-2-scope — internal-structure/-/-" in fake.sessions[0][3].prompts[1]
 
 
+@pytest.mark.parametrize("summary", [False, True])
+async def test_a_design_phase_records_a_new_choice_in_design_decisions(
+    service: AuthoringService, meridian_store: MeridianStore, summary: bool
+):
+    """A design phase asks no question: a choice the design needs is a decided Design
+    Decision with its reason (spec §3)."""
+    low_id = (
+        await with_summary(service, meridian_store)
+        if summary
+        else (await designing(service, meridian_store))[1]
+    )
+    decision = change(
+        "design-decisions",
+        {"label": "D9", "question": "Page size?", "state": "decided", "choice": "50.",
+         "alternatives": "100: slower.", "rationale": "NFR-ACME-001 time target."},
+    )  # fmt: skip
+    _, runs = runner(service, suggest([decision, SCENARIO if summary else STRUCTURE]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
+
+
 async def test_a_round_that_asks_keeps_the_round_scope(
     service: AuthoringService, meridian_store: MeridianStore
 ):

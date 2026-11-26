@@ -187,6 +187,7 @@ _VERB_SECTIONS = {
         "error-handling",
     ),
     "low-level-design-2": (
+        "design-decisions",  # a new choice of the design is a decision, not a question
         "integration-scenarios",
         "nfr-conformance",
         "risks",

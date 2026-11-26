@@ -840,7 +840,8 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   calls are not kept. To keep the calls, press **Accept** on the item "The agent's calls". A
   reply alone does not keep them: the next round asks each call that you name in the reply. Then design 1 writes Design Decisions, Design Summary, Internal Structure,
   Data Model, Contracts and Error Handling. Then design 2 writes Integration Scenarios, NFR
-  Conformance, Risks and the Architecture Delta. The design phases ask no question. Once Integration Scenarios has an item, the button is refused: "the design is
+  Conformance, Risks and the Architecture Delta. The design phases ask no question: a new
+  choice that the design needs is a decided Design Decision with its reason. Once Integration Scenarios has an item, the button is refused: "the design is
   drafted".
 - **A lost turn.** The retry sends the first prompt again with the reason. Each failed turn
   is a WARNING in the server log (run id, attempt, kind, reason).

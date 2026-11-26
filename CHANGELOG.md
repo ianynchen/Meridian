@@ -15,7 +15,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   is open or the calls are not kept. The calls are kept only when the owner presses
   **Accept** on the item "The agent's calls"; a reply alone keeps the rounds, and the next
   round asks the calls that the reply names. The code marks that item (class
-  `agent-calls`) when a round raises it, and no run can close it. The design phases ask no question. `covers_from`
+  `agent-calls`) when a round raises it, and no run can close it. The design phases ask no question; a new choice that the design needs is a
+  decided Design Decision with its reason (design 2 may now write Design Decisions). `covers_from`
   coverage is a Ratify check, not a save check. A retry after a lost turn resends the first
   prompt. Each failed turn logs a WARNING. A Binnacle cite is `binnacle:<source>:<id>`, for example `binnacle:meridian:DEC-0016`.
 - **A child's finding on its parent goes to the parent.** A review item may name a parent
