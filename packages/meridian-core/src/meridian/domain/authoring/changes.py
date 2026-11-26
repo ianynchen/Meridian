@@ -465,28 +465,48 @@ def _rewrite_refs(
     for section in doc_type.sections:
         if section.id not in structured or section.item is None:
             continue
+        # each same-document ref, and each such ref sub-field of a records field (R2)
         refs = [
-            f for f in section.item.fields if f.type == "ref" and f.to and "." not in f.targets[0]
+            (f, records)
+            for f, records in [(f, None) for f in section.item.fields]
+            + [(sub, f.name) for f in section.item.fields for sub in f.fields]
+            if f.type == "ref" and f.to and "." not in f.targets[0]
         ]
         for position, item in enumerate(structured[section.id], 1):
             own_id = item.get("id")
             where = own_id if isinstance(own_id, str) else f"#{position}"
 
-            for field in refs:
-                if field.name not in item:
-                    continue
-                value = item[field.name]
-                listed = field.many and isinstance(value, list)
-                rewritten: list[object] = []
-                for entry in value if listed and isinstance(value, list) else [value]:
-                    found = _resolve(labels, field.targets[0], entry)
-                    if found is None and isinstance(entry, str) and entry.strip():
-                        findings.append(DocFinding(
-                            code="ref-unresolved", section=section.id, item=where,
-                            field=field.name, message=f"{entry!r} names no label in {field.targets[0]}",
-                        ))  # fmt: skip
-                    rewritten.append(entry if found is None else found)
-                item[field.name] = rewritten if listed else rewritten[0]
+            for field, records in refs:
+                for at, holder in _holders(item, field.name, records):
+                    if field.name not in holder:
+                        continue
+                    value = holder[field.name]
+                    listed = field.many and isinstance(value, list)
+                    rewritten: list[object] = []
+                    for entry in value if listed and isinstance(value, list) else [value]:
+                        found = _resolve(labels, field.targets[0], entry)
+                        if found is None and isinstance(entry, str) and entry.strip():
+                            findings.append(DocFinding(
+                                code="ref-unresolved", section=section.id, item=where,
+                                field=at, message=f"{entry!r} names no label in {field.targets[0]}",
+                            ))  # fmt: skip
+                        rewritten.append(entry if found is None else found)
+                    holder[field.name] = rewritten if listed else rewritten[0]
+
+
+def _holders(
+    item: dict[str, object], name: str, records: str | None
+) -> list[tuple[str, dict[str, object]]]:
+    """Where field `name` lives, with the finding field for it: the item itself, or each
+    record of the records field `records` (`<records>[<n>].<name>`)."""
+    if records is None:
+        return [(name, item)]
+    rows = item.get(records)
+    return [
+        (f"{records}[{n}].{name}", row)
+        for n, row in enumerate(rows if isinstance(rows, list) else [], 1)
+        if isinstance(row, dict)
+    ]
 
 
 def _rewrite_anchor(
@@ -773,13 +793,21 @@ def _rewrite_item_text(
         section = doc_type.section(section_id)
         if section.item is None:
             continue
-        fields = [f.name for f in section.item.fields if f.type in ("text", "shape")]
+        fields = [
+            (f.name, None) for f in section.item.fields if f.type in ("text", "shape")
+        ] + [  # the text sub-fields of a records field (R2)
+            (sub.name, f.name)
+            for f in section.item.fields
+            for sub in f.fields
+            if sub.type == "text"
+        ]
         for position, item in enumerate(items, 1):
             own_id = item.get("id", saved.get(id(item)))
             where = own_id if isinstance(own_id, str) else f"#{position}"
-            for name in fields:
-                if name in item:
-                    item[name] = rewrite(item[name], section_id, where, name)
+            for name, records in fields:
+                for at, holder in _holders(item, name, records):
+                    if name in holder:
+                        holder[name] = rewrite(holder[name], section_id, where, at)
 
 
 def _highest(doc_type: DocumentType, base: StoredContent) -> dict[tuple[str, int | None], int]:

@@ -517,7 +517,8 @@ export default function DocumentPage() {
                 <label key={s.name} style={{ marginRight: "0.5em" }}>
                   {s.name}
                   {s.many ? " (comma-separated)" : ""}{" "}
-                  <input
+                  {/* A textarea: a text sub-field may hold line breaks, kept on save. */}
+                  <textarea
                     value={row[s.name] ?? ""}
                     onChange={(e) =>
                       set(
@@ -526,6 +527,7 @@ export default function DocumentPage() {
                         ),
                       )
                     }
+                    rows={2}
                   />
                 </label>
               ))}

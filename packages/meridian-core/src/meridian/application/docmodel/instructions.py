@@ -114,7 +114,8 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
         description = (  # the form of model.py `RECORD_KEY`
             f"a list of records, each with the sub-fields below; the {field.key} of each "
             "record is unique in the item, a lowercase letter then lowercase letters, digits "
-            "and underscores (such as add_entry)"
+            "and underscores (such as add_entry). A replace writes every record of the field; "
+            "copy the records you do not change exactly as they are."
         )
     elif field.type == "tag":
         description = f"one of {', '.join(field.values)}"

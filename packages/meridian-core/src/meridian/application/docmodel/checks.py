@@ -532,8 +532,14 @@ class _Checker:
                 self.findings.append(_finding("field-type", section.id, label, key, message))
 
     def _check_field(
-        self, section: Section, item: Mapping[object, object], label: str, field: Field
+        self,
+        section: Section,
+        item: Mapping[object, object],
+        label: str,
+        field: Field,
+        owner: Mapping[object, object] | None = None,
     ) -> None:
+        """`owner` is the item a record belongs to; its id is the one `ref-self` reads."""
         value = item.get(field.name)
         if (
             field.stem
@@ -550,7 +556,7 @@ class _Checker:
                 )
             return
         if field.type == "records":
-            self._check_records(section, label, field, value)
+            self._check_records(section, item, label, field, value)
             return
         if field.type == "shape":
             if not isinstance(value, Mapping):
@@ -627,9 +633,16 @@ class _Checker:
                         )
                     )
         elif field.type == "ref" and self.prefix_ok:
-            self._check_ref(section, item, label, field, values)
+            self._check_ref(section, item, label, field, values, owner)
 
-    def _check_records(self, section: Section, label: str, field: Field, value: object) -> None:
+    def _check_records(
+        self,
+        section: Section,
+        item: Mapping[object, object],
+        label: str,
+        field: Field,
+        value: object,
+    ) -> None:
         """R2: a list of records; each record is checked as an item's fields are, its
         findings named `<field>[<n>].<sub-field>`; the key is unique and like `RECORD_KEY`."""
         if (
@@ -686,7 +699,7 @@ class _Checker:
                     )
                     continue
                 start = len(self.findings)
-                self._check_field(section, record, label, sub)
+                self._check_field(section, record, label, sub, item)
                 for i in range(start, len(self.findings)):
                     found = self.findings[i]
                     self.findings[i] = found.model_copy(update={"field": f"{where}.{found.field}"})
@@ -765,10 +778,11 @@ class _Checker:
         label: str,
         field: Field,
         values: list[str],
+        owner: Mapping[object, object] | None = None,
     ) -> None:
         assert field.to is not None  # the model validated refs carry a target
         assert section.item is not None
-        own_id = item.get("id")
+        own_id = (item if owner is None else owner).get("id")
         if "." in field.targets[0]:
             patterns = []
             for to in field.targets:

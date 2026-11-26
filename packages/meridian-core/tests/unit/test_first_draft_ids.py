@@ -169,3 +169,66 @@ def test_nfrs_are_numbered_under_what_they_tighten() -> None:
         "review_items": [],
     }, "agent:x")  # fmt: skip
     assert [i["id"] for i in frd.structured["feature-nfrs"]] == ["NFR-ACME-002.1", "NFR-ACME-000.1"]
+
+
+def test_labels_inside_records_become_ids() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    from meridian.application.docmodel import parse_declaration
+
+    decl = parse_declaration(RECORDS)
+    payload: dict[str, object] = {
+        "narrative": {"preface": ["Why."]},
+        "structured": {
+            "heroes": [{"label": "NEW-1", "name": "Ash", "epithets": None}],
+            "oaths": [
+                {
+                    "label": "NEW-2",
+                    "title": "t",
+                    "terms": [
+                        {"name": "hold", "price": "see NEW-1", "witnesses": ["NEW-1"], "seal": None}
+                    ],
+                }
+            ],
+        },
+        "review_items": [],
+    }
+    content, _ = build_first_draft(decl, "saga", "AB", payload, "agent:x")
+    term = content.structured["oaths"][0]["terms"][0]  # type: ignore[index]
+    assert term["witnesses"] == ["HERO-AB-001"]
+    assert term["price"] == "see HERO-AB-001"
+    found = check_document(decl, content.as_document_content())
+    assert not [f for f in found if f.code == "ref-unresolved"]
+
+
+def test_a_record_that_names_its_own_item_is_ref_self() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    from meridian.application.docmodel import parse_declaration
+
+    decl = parse_declaration(
+        RECORDS.replace("to: heroes, required: false, many", "to: oaths, required: false, many")
+    )
+    from meridian.domain.docmodel import DocumentContent
+
+    content = check_document(
+        decl,
+        DocumentContent(
+            document_type="saga",
+            prefix="AB",
+            narrative={"preface": ({"markdown": "x"},)},
+            structured={
+                "heroes": [{"id": "HERO-AB-001", "name": "A"}],
+                "oaths": [
+                    {
+                        "id": "OATH-AB-001",
+                        "title": "t",
+                        "terms": [{"name": "a", "price": "p", "witnesses": ["OATH-AB-001"]}],
+                    }
+                ],
+            },
+        ),
+    )
+    assert [(f.code, f.field) for f in content if f.section == "oaths"] == [
+        ("ref-self", "terms[1].witnesses")
+    ]

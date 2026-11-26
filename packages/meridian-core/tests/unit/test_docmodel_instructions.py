@@ -174,7 +174,8 @@ def test_instructions_of_a_records_field() -> None:  # R2
     assert (
         "  - terms: a list of records, each with the sub-fields below; the name of each "
         "record is unique in the item, a lowercase letter then lowercase letters, digits "
-        "and underscores (such as add_entry)\n"
+        "and underscores (such as add_entry). A replace writes every record of the field; "
+        "copy the records you do not change exactly as they are.\n"
         "    - name: text\n"
         "    - price: text\n"
         "    - witnesses: the label of an item in Heroes (optional) (one or more)\n"
