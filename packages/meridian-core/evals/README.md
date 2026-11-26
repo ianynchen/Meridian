@@ -222,3 +222,65 @@ Known issue: a document drafted under an earlier declaration has no header for a
 later declaration adds, so a run cannot write that section (the first details run failed with
 "review item names unknown section"). No such document exists outside test data; the trial
 documents were removed.
+
+## Evidence and routing drive (2026-11-26)
+
+By hand on a trial instance (`feat/lltdd-decide` at `a0948be`, web lookups on), on drive 2's
+TDD "Import PRD" (12b6eb54) and a new low-level TDD for its ImportRunner (COMP-PRI-04,
+ed1f22ee). The earlier ImportRunner low-level TDD (ccbf03dd) was kept; its `component` was set
+to null by hand, because one component has one low-level TDD. The start applied migrations
+0014 to 0017 with no error. 10 model runs, the cap.
+
+| Run | Phase | Minutes | Outcome |
+|---|---|---|---|
+| 1 TDD review | — | 3.7 | 5 new findings (2 blocking, 3 advisory) and the Sextant note; 0 evidence rows |
+| 2 low-level | round 1 | 4.7 | parent check: 5 items routed to the TDD; Q1, Q2 |
+| 3 low-level | round 2 | 1.3 | answers written; Q3; 1 more routed item |
+| 4 low-level | round 3 | 1.7 | Q4, Q5; 1 more routed item |
+| 5 low-level | round 4 | 1.9 | Q6, Q7, Q8 |
+| 6 low-level | round 5 | 3.2 | Q9, Q10; 1 more routed item |
+| 7 low-level | round 6 | 0.7 | the agent's calls (5); kept by Accept |
+| 8 low-level | design 1 | 7.9 | 9 decisions, 5 modules, 3 contract details, 5 entities, 7 errors; 2 findings, 3 recommendations |
+| 9 low-level | design 2 | 9.2 | no suggestion; 4 blocking findings on design 1 |
+| 10 low-level review | — | 3.7 | 11 new findings (9 blocking, 2 advisory); evidence 4 verified, 1 finding |
+
+| | |
+|---|---|
+| Questions (owner answers) | 10 (9 answered, 1 rejected as outside the component) |
+| Items routed to the TDD | 9 (6 blocking, 3 advisory); child gate: "The TDD has 9 open items from this document" |
+| CON-PRI-03 (agent writes ids; the code writes labels) | TDD review: no. Low-level round 1 parent check: yes, blocking, with two cites |
+| Open on the low-level TDD at the end | 14 blocking, 3 advisory |
+| Planner questions on the final low-level TDD | 18 (target 0) |
+| Wall time | 42 min (agent minutes 38) |
+
+The parent check works: round 1 read the code before any design and raised the CON-PRI-03
+fact on the TDD (`changes.py#L267-L290`, `schema.py`), with three other real contract gaps
+(a split table loses its header row; an id-shaped token in the source fails the content
+checks; the check call of CON-PRI-06 cannot take the earlier labels). The TDD review did not
+find it: it read the same TDD and raised the proposal-merge gap, the missing quote display, a
+config verb and a multipart library fact. Its cites in Current Architecture use the old form
+`meridian@<commit>:<path>`, so no evidence row was written and the TDD shows no evidence line;
+the review rated the form an advisory `weak` finding.
+
+The rounds did not settle the merge in one pass: each answer opened the next merge case (Q2 to
+Q5, Q9, Q10), 10 questions in 5 rounds. Q7 (the PDF library) belongs to the Text extractor
+(COMP-PRI-03), not to ImportRunner. After the calls were kept, Q9 and Q10 stayed open
+(answered, decisions accepted), so the next press would start one more round; the owner has
+no Close for a question (Accept answers 400), and the drive used Reject to free them.
+
+Design 1 wrote its sections, but after a repair turn (`review-anchor-unresolved` x3) it left
+CON-PRI-03, CON-PRI-04 and CON-PRI-07 without detail and `realizes` empty ("could not
+confirm"), and asked the owner to confirm three of its choices as recommendation items.
+Design 2 wrote no suggestion: it raised 4 blocking findings on design 1 and the run succeeded,
+so Integration Scenarios, NFR Conformance, Risks and the Architecture Delta stayed empty. The
+review found real conflicts in design 1: the splitter rule against the TDD and the owner's
+table rule, two gap-item rules, `origin` with two meanings, a cancel that ends `failed`, and
+the low-level Design Decisions reuse the TDD's ids (DD-PRI-01 names two items).
+
+Issues:
+- A design phase run can end with no suggestion (design 2, run 9); the check requires at most
+  one suggestion, not one.
+- Answered round questions block design 1 until a round or a Reject closes them.
+- A low-level TDD's item ids share the series of its TDD.
+- Old-form cites in a TDD give no evidence row and only an advisory finding.
+- A round asks a choice of another component (Q7).
