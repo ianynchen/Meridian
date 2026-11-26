@@ -404,7 +404,7 @@ def _design_phase(
     """The phase of a low-level-design run, from the document state (design-evidence §3):
     "design-2" when Design Summary has an item; "rounds" while a question item other than
     the calls list is open, or the owner has not kept the calls list; else "design-1". The
-    calls list (the question item "The agent's calls") is kept when the owner replied on it
+    calls list (the question item "The agent's calls") is kept when a human actor replied on it
     or it is closed: the round that writes the design closes it (step 6 of the note)."""
     if structured.get(_SUMMARY_SECTION):
         return "design-2"
@@ -414,7 +414,7 @@ def _design_phase(
         mine = [m for m in messages if m.thread_id == thread.id]
         if not mine or not mine[0].body.lstrip("*# ").lower().startswith(_CALLS_ITEM):
             return None
-        return thread.state != "open" or any(m.author != mine[0].author for m in mine)
+        return thread.state != "open" or any(m.author.startswith("human:") for m in mine)
 
     questions = [t for t in threads if t.kind == "question"]
     kept = [calls_kept(t) for t in questions]
@@ -759,7 +759,8 @@ class DraftRunner:
             if not can_low_level_design(self._service, doc_type):
                 return "Only a document that designs one item of its parent can draft this design"
             if structured.get(_SCENARIOS_SECTION):
-                return f"{doc_type.section(_SCENARIOS_SECTION).title} has an item; the design is drafted"
+                title = doc_type.section(_SCENARIOS_SECTION).title
+                return f"{title} has an item; the design is drafted"
             return None
 
         return await self._start_verb(

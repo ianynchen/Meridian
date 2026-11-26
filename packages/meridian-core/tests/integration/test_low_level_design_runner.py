@@ -392,3 +392,17 @@ async def test_phase_2_scenarios_are_checked_against_the_summary(
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
     assert "ref-unresolved" in fake.sessions[0][3].prompts[1]
+
+
+async def test_an_agent_reply_does_not_keep_the_calls(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    calls = ReviewItem.model_validate({**QUESTION, "note": "The agent's calls: a, b."})
+    await service.raise_items(low_id, [calls], agent())
+    [thread] = await service.threads(low_id)
+    await service.reply(thread.id, "Keep them.", agent())  # not the owner
+    fake, runs = runner(service, suggest([SUMMARY]), suggest(items=[QUESTION]))
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert "Phase: rounds" in fake.sessions[0][3].prompts[0]
