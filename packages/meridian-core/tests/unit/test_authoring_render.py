@@ -177,7 +177,8 @@ def test_a_block_outside_full_is_one_outline_line() -> None:
 def test_a_narrative_block_outside_full_is_its_first_100_chars() -> None:
     s = saga()
     md = render_markdown(D, "T", s, full={"p1"})
-    assert "Why **told**." in md
+    assert "Why **told**.\n" in md
+    assert "Why **told**.…" not in md  # p1 stays full
     assert "Because." in md  # shorter than 100: kept whole, then the ellipsis
     assert "Because.…" in md
 
@@ -185,3 +186,10 @@ def test_a_narrative_block_outside_full_is_its_first_100_chars() -> None:
 def test_full_none_is_todays_render() -> None:
     s = saga()
     assert render_markdown(D, "T", s) == render_markdown(D, "T", s, full=None)
+
+
+def test_an_outline_is_one_line_even_when_the_text_has_newlines() -> None:
+    s = saga()
+    s = s.model_copy(update={"narrative": {"preface": (block("p1", "one\n\ntwo"),)}})
+    md = render_markdown(D, "T", s, full=set())
+    assert "one two…" in md

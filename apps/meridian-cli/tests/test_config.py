@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from meridian.adapters.cli.config import ConfigError, MeridianConfig, load_config
+from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, DEFAULT_READ_CHARS
 from meridian.application.assistants.engine import AgentProfile
 
 GOOD = """
@@ -245,7 +246,7 @@ def test_delete_transcripts_is_off_unless_true(tmp_path: Path) -> None:
 def test_prompt_and_read_chars_default_and_need_a_positive_integer(tmp_path: Path) -> None:
     one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
     cfg = load(tmp_path, one)
-    assert (cfg.prompt_chars, cfg.read_chars) == (300_000, 300_000)
+    assert (cfg.prompt_chars, cfg.read_chars) == (DEFAULT_PROMPT_CHARS, DEFAULT_READ_CHARS)
     cfg = load(tmp_path, "[agents]\nprompt_chars = 5\nread_chars = 7\n" + one)
     assert (cfg.prompt_chars, cfg.read_chars) == (5, 7)
     for bad in ("0", "-1", '"x"', "true"):

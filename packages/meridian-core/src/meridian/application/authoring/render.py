@@ -81,7 +81,7 @@ def _marker(block_id: object) -> str:
 
 
 def _outline(text: str) -> str:
-    return text[:OUTLINE_CHARS] + "…"
+    return " ".join(text.split())[:OUTLINE_CHARS] + "…"  # one line
 
 
 def _item_line(item: Item, values: Mapping[str, object], *, outline: bool = False) -> str:

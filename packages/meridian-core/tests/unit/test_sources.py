@@ -626,3 +626,13 @@ async def test_evidence_changed_since_a_later_check(tmp_path: Path) -> None:
     whole = at(cited, lines=None)
     assert await evidence_changed(root, whole, checked, since=checked) is False
     assert await evidence_changed(root, whole, later, since=checked) is True
+
+
+async def test_a_read_after_the_budget_is_refused(repo: tuple[Path, str]) -> None:
+    reads = SourceReads({"main": repo}, read_chars=30)
+    first = await reads.read_file(source="main", path="app.py")
+    assert first == "print('one')\nneedle = 1"  # 23 characters
+    assert not reads.budget_reached
+    second = await reads.read_file(source="main", path="app.py")
+    assert second == "the read budget is used; write your answer now"
+    assert reads.budget_reached

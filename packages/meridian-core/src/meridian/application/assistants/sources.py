@@ -22,6 +22,7 @@ SOURCE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 RESULT_CAP = 20000
 MAX_LINES = 400
 _CUT = "\n[cut at 20000 characters]"
+BUDGET_USED = "the read budget is used; write your answer now"
 _MARKER = re.compile(r"\[evidence:\s*([^\]]*?)\s*\]")
 # <host>/<owner>/<repo>@<commit>:<path>[#L<a>[-L<b>]]; the remote has a `/`, an old-form
 # source name does not
@@ -134,12 +135,26 @@ class SourceReads:
         sources: Mapping[str, tuple[Path, str]],
         remotes: Mapping[str, str] | None = None,
         stale: Collection[str] = (),
+        read_chars: int | None = None,
     ) -> None:
         self.sources = dict(sources)
         self.remotes = dict(remotes or {})  # name -> normalized remote, for the evidence check
         self.stale = frozenset(stale)  # names whose fetch failed: read as of the last fetch
         self.read_paths: set[tuple[str, str]] = set()
         self.calls = 0
+        self._read_chars = read_chars  # None: no budget
+        self._used = 0
+        self.budget_reached = False
+
+    def _charge(self, text: str) -> bool:
+        """Count `text` against the read budget; False (the read is refused) once it is used."""
+        if self._read_chars is not None and (
+            self.budget_reached or self._used + len(text) > self._read_chars
+        ):
+            self.budget_reached = True
+            return False
+        self._used += len(text)
+        return True
 
     def _source(self, name: str) -> tuple[Path, str]:
         self.calls += 1
@@ -166,7 +181,8 @@ class SourceReads:
         for entry in filter(None, out.split("\0")):
             info, name = entry.split("\t", 1)
             names.append(name + "/" if " tree " in info else name)
-        return _cut("\n".join(names) or "(no files)")
+        text = _cut("\n".join(names) or "(no files)")
+        return text if self._charge(text) else BUDGET_USED
 
     async def read_file(
         self,
@@ -195,9 +211,12 @@ class SourceReads:
             lines.pop()
         start = max(first_line, 1) - 1
         chosen = lines[start : start + max(1, min(line_count, MAX_LINES))]
+        text = _cut("\n".join(chosen))
+        if not self._charge(text):
+            return BUDGET_USED
         if chosen and recorded:  # the save check asks for a read at the run's commit
             self.read_paths.add((source, path))
-        return _cut("\n".join(chosen))
+        return text
 
     async def search(self, *, source: str, pattern: str, paths: str = "", commit: str = "") -> str:
         repo, commit, recorded = await self._at(source, commit)
@@ -207,6 +226,8 @@ class SourceReads:
         # split("\n"), not splitlines(): a form feed in a line must not start a forged hit
         lines = [line.removeprefix(prefix) for line in out.rstrip("\n").split("\n") if line]
         text = _cut("\n".join(lines) or "(no matches)")
+        if not self._charge(text):
+            return BUDGET_USED
         for line in text.split("\n") if recorded else ():
             if hit := _HIT.match(line):
                 self.read_paths.add((source, hit.group(1)))

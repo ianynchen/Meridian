@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Actor, Decision
 
+from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, DEFAULT_READ_CHARS
 from meridian.application.assistants.engine import (
     AgentEngine,
     AgentSession,
@@ -258,6 +259,10 @@ class _Sources:
     reads: SourceReads | None
     skipped: tuple[str, ...] = ()
     current_architecture: bool = True
+
+    @property
+    def budget_reached(self) -> bool:
+        return self.reads is not None and self.reads.budget_reached
 
     def tools(self) -> tuple[EngineTool, ...]:
         """The three read tools over `reads` (none without `reads`)."""
@@ -823,8 +828,8 @@ class DraftRunner:
         sweep: DecisionSweep | None = None,
         web_lookups: bool = False,
         source_refs: Mapping[str, str] | None = None,
-        prompt_chars: int = 300_000,
-        read_chars: int = 300_000,
+        prompt_chars: int = DEFAULT_PROMPT_CHARS,
+        read_chars: int = DEFAULT_READ_CHARS,
     ) -> None:
         self._prompt_chars = prompt_chars
         self._read_chars = read_chars
@@ -1127,7 +1132,7 @@ class DraftRunner:
             commits[name], remotes[name] = (path, commit), remote
             if not fetched:
                 stale.append(name)
-        return SourceReads(commits, remotes, stale)
+        return SourceReads(commits, remotes, stale, read_chars=self._read_chars)
 
     async def _sources_for(self, document_id: UUID) -> _Sources | None:
         """Every configured source at its commit, recorded now, for a document of the
@@ -1502,7 +1507,7 @@ class DraftRunner:
                     describe=run.verb == "describe",
                 ):
                     raise ChecksFailed(findings)
-                if session.tool_limit_reached:
+                if session.tool_limit_reached or sources.budget_reached:
                     doc = (await self._service.document_view(run.document_id)).document
                     doc_type = self._declaration.document_type(doc.doc_type)
                     items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
@@ -1859,7 +1864,7 @@ class DraftRunner:
             usage: dict[str, object],
             session: AgentSession,
         ) -> None:
-            if session.tool_limit_reached:
+            if session.tool_limit_reached or (sources is not None and sources.budget_reached):
                 new = output["new_items"]
                 assert isinstance(new, list)  # the schema's shape
                 doc = (await self._service.document_view(run.document_id)).document
@@ -2057,6 +2062,7 @@ class DraftRunner:
         submit: _Submit,
         sources: _Sources | None = None,
         web: WebScope | None = None,
+        extra_tools: Sequence[EngineTool] = (),
     ) -> RunRow:
         """The repair loop of every verb (journey §2): up to `MAX_ATTEMPTS` turns in one
         session, the reason or the findings of a failed turn sent back; see
@@ -2065,6 +2071,7 @@ class DraftRunner:
         too."""
         tools = () if sources is None else sources.tools()
         time_cap = DESCRIBE_TIME_CAP if tools or web else None
+        tools = (*tools, *extra_tools)
         record = prompt_record()  # opened by `start_*`; the live dict, so later reads land in it
         usage: dict[str, object] = {"prompts": record}
         attempt = 0

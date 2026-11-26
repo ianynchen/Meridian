@@ -2,6 +2,9 @@
 
 from collections.abc import Sequence
 
+DEFAULT_PROMPT_CHARS = 300_000
+DEFAULT_READ_CHARS = 300_000
+
 
 def fit(parts: Sequence[tuple[str, str | None]], budget: int) -> tuple[list[str], bool]:
     """Each part is `(full, reduced or None)`, in reduction order. Replace `full` by
