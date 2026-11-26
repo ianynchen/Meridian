@@ -135,9 +135,11 @@ class ChildOut(BaseModel):
 
 class EvidenceSummaryOut(BaseModel):
     """The latest review run's evidence check (design-evidence §1.4): the source commit it
-    checked at and the count of each result."""
+    checked at (None when it checked more than one source commit, or none), how many
+    source commits it checked, and the count of each result."""
 
     commit: str | None
+    sources: int
     checked_at: datetime
     current: int
     changed_true: int

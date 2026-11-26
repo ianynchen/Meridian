@@ -165,6 +165,7 @@ async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
     rows = await service.latest_evidence_checks(doc_id)
     assert {r.result for r in rows} == {"finding"} and len(rows) == 2
     threads = {t.id for t in await service.threads(doc_id)}
+    assert {t.severity for t in await service.threads(doc_id)} == {"blocking"}
     assert {r.thread_id for r in rows} == threads and len(threads) == 2
     notes = [m.body for m in await service.thread_messages(doc_id)]
     assert any(on_app in n and "did not read" in n for n in notes)

@@ -181,13 +181,14 @@ class SourceReads:
         path = _clean(path)
         out = await _git(repo, "ls-tree", "-z", commit, "--", path)
         info, _, name = out.rstrip("\0").partition("\t")
+        at = "the recorded commit" if recorded else f"commit {commit}"
         if name != path:
-            raise ValueError(f"{path!r} is not a file at the recorded commit")
+            raise ValueError(f"{path!r} is not a file at {at}")
         mode, kind, oid = info.split(" ")[:3]
         if mode == "120000":
             raise ValueError(f"{path!r} is a symbolic link; it is not read")
         if kind != "blob":
-            raise ValueError(f"{path!r} is not a file at the recorded commit")
+            raise ValueError(f"{path!r} is not a file at {at}")
         text = await _git(repo, "cat-file", "blob", oid)
         lines = text.split("\n")  # not splitlines(): line numbers must agree with git grep -n
         if lines[-1] == "":
@@ -347,7 +348,8 @@ async def evidence_changed(path: Path, cited: Evidence, run_commit: str) -> bool
         except ValueError:
             return True
     out = await _git(
-        path, "diff", "--no-ext-diff", "--no-color", "--no-renames", "-U0", old, run_commit,
+        path, "diff", "--text", "--no-ext-diff", "--no-color", "--no-renames", "-U0", old,
+        run_commit,
         "--", file,
     )  # fmt: skip
     first, last = cited.lines

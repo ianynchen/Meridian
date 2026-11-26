@@ -244,8 +244,10 @@ def _evidence_summary(rows: Sequence[EvidenceCheck]) -> EvidenceSummaryOut | Non
     if not rows:
         return None
     results = [r.result for r in rows]
+    commits = {r.commit_checked for r in rows if r.commit_checked}
     return EvidenceSummaryOut(
-        commit=next((r.commit_checked for r in rows if r.commit_checked), None),
+        commit=next(iter(commits)) if len(commits) == 1 else None,
+        sources=len(commits),
         checked_at=min(r.checked_at for r in rows if r.checked_at is not None),
         current=results.count("current"),
         changed_true=results.count("changed-true"),

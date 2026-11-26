@@ -13,6 +13,7 @@ import contextvars
 import difflib
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -277,6 +278,13 @@ def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None]]:
             for raw in evidence_in(block.markdown):
                 places.setdefault(raw, (section, None))
     return places
+
+
+def _names(note: object, cite: str) -> bool:
+    """Whether `note` holds `cite` as a whole cite: `...api.py` is not in `...api.py#L10`, and
+    `#L1` is not in `#L12` (an end of sentence may follow it)."""
+    edge = r"(?=[.,;:)\]\"'`]*(?:\s|$))"
+    return re.search(r"(?<![^\s(\[\"'`])" + re.escape(cite) + edge, str(note)) is not None
 
 
 def _source_lines(reads: SourceReads) -> str:
@@ -1179,9 +1187,9 @@ class DraftRunner:
     async def _markers(self, content: StoredContent, reads: SourceReads | None) -> list[_Marker]:
         """The evidence markers of `content` with the code's result (design-evidence §1.4
         rule 2): a Git cite is `current` when its place is unchanged at the run's commit of
-        its source, a Binnacle cite when the record exists. Left out: a cite that does not
-        parse (an old form), a Sextant cite, a Git cite with no `reads`, a Binnacle cite with
-        no Binnacle."""
+        its source, a Binnacle cite when the record exists. A cite the code cannot check gets
+        `note`, the text of its blocking finding. Left out: a cite that does not parse (an
+        old form) and a Sextant cite."""
         markers = []
         for raw, (section, item) in _marker_places(content).items():
             try:
@@ -1189,16 +1197,18 @@ class DraftRunner:
             except ValueError:
                 continue
             marker = _Marker(cite, section, item)
-            if cite.kind == "binnacle" and self._sweep is not None:
-                if await self._sweep.exists(str(cite.record_id)):
+            if cite.kind == "binnacle":
+                if self._sweep is None:
+                    note = f"{raw}: Binnacle is not connected, so the record is not checked."
+                elif await self._sweep.exists(str(cite.record_id)):
                     markers.append(replace(marker, result="current"))
+                    continue
                 else:
-                    markers.append(
-                        replace(marker, note=f"{raw} names no record that Binnacle holds.")
-                    )
-            elif cite.kind == "git" and reads is not None:
-                names = [n for n, r in reads.remotes.items() if r == cite.remote]
-                if not names:
+                    note = f"{raw} names no record that Binnacle holds."
+                markers.append(replace(marker, note=note))
+            elif cite.kind == "git":
+                names = [n for n, r in (reads.remotes if reads else {}).items() if r == cite.remote]
+                if reads is None or not names:
                     note = (
                         f"{raw} names a source that this review did not read, so it is not checked."
                     )
@@ -1228,8 +1238,8 @@ class DraftRunner:
         new += [
             {
                 "kind": self._declaration.classed_kind,
-                "rating": "advisory",
-                "class": "weak",
+                "rating": "blocking",
+                "class": "missing",
                 "section": m.section,
                 "item": m.item,
                 "note": m.note,
@@ -1246,7 +1256,7 @@ class DraftRunner:
                     f"{raw} changed since its commit; add its answer to evidence_checks:"
                     " changed-true or finding"
                 )
-            elif result == "finding" and not any(raw in str(i["note"]) for i in new):
+            elif result == "finding" and not any(_names(i["note"], raw) for i in new):
                 problems.append(
                     f"{raw} has the answer finding, but no new item cites it in its note"
                 )
@@ -1264,7 +1274,7 @@ class DraftRunner:
 
         def rows(threads: list[UUID]) -> list[EvidenceCheck]:
             def thread(raw: str) -> UUID:
-                return next(t for i, t in zip(new, threads, strict=True) if raw in str(i["note"]))
+                return next(t for i, t in zip(new, threads, strict=True) if _names(i["note"], raw))
 
             return [
                 EvidenceCheck(
@@ -1372,7 +1382,10 @@ class DraftRunner:
                 started_at=run.started_at,
             )
             if rows is not None:  # after the run succeeded: a failed insert loses only the rows
-                await self._service.insert_evidence_checks(rows(threads))
+                try:
+                    await self._service.insert_evidence_checks(rows(threads))
+                except Exception:
+                    logger.exception("run %s: the evidence rows were not stored", run.id)
 
         return await self._attempts(run, first_prompt, submit, sources, web)
 

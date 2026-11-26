@@ -1687,7 +1687,7 @@ class AuthoringService:
         await self._store.insert_evidence_checks(rows)
 
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
-        """The evidence rows of the document's latest review run that checked evidence."""
+        """The evidence rows of the document's latest succeeded review run ([] for none)."""
         return await self._store.latest_evidence_checks(document_id)
 
     async def document_view(self, document_id: UUID) -> DocumentView:

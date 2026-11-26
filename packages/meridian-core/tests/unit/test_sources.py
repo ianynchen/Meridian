@@ -594,3 +594,15 @@ async def test_the_read_tools_read_an_older_commit_on_the_remote(tmp_path: Path)
     older = SourceReads({"main": (root, old)})
     with pytest.raises(ValueError, match="is not on the remote"):
         await older.read_file(source="main", path="f.py", commit=new)
+
+
+async def test_evidence_changed_reads_a_binary_file_as_text(tmp_path: Path) -> None:
+    root, (old, new) = history(tmp_path, "a\0\nb\n", "a\0\nc\n")
+    assert await evidence_changed(root, at(old, lines=(2, 2)), new) is True
+
+
+async def test_a_read_at_an_older_commit_names_it_in_the_error(tmp_path: Path) -> None:
+    root, (old, new) = history(tmp_path, "old\n", "new\n")
+    reads = SourceReads({"main": (root, new)})
+    with pytest.raises(ValueError, match=f"'nope.py' is not a file at commit {old}"):
+        await reads.read_file(source="main", path="nope.py", commit=old)

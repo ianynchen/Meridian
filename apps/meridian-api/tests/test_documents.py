@@ -10,6 +10,8 @@ from conftest import PORTAL, FakeEngine, good, nothing
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.api.openapi_dump import dump
+from meridian.application.assistants.engine import EngineTurn
+from meridian.application.identity import operator
 from meridian.application.ports import EvidenceCheck, ProposalPending
 
 NEW = {
@@ -297,7 +299,7 @@ async def test_an_unknown_binnacle_decision_is_a_404() -> None:
     assert (await _get_with(DecisionNotFound("no such decision"))).status_code == 404
 
 
-async def test_the_read_gives_the_latest_evidence_summary(
+async def test_the_read_gives_the_latest_review_runs_evidence_summary(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     engine.script = [good()]
@@ -312,12 +314,21 @@ async def test_the_read_gives_the_latest_evidence_summary(
     document_id = UUID(doc_id)
     revision = (await service.document_view(document_id)).latest_revision
     assert revision is not None
-    run = (await service.runs_for(document_id))[0]
 
-    def row(evidence: str, result: str) -> EvidenceCheck:
+    async def review() -> UUID:
+        await service.request_review(document_id, operator())
+        output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+        engine.script = [EngineTurn(ok=True, structured_output=output, reason=None, usage={})]
+        run = await deps.runner.start_review(document_id)
+        await settle(deps)
+        return run.id
+
+    run_id = await review()
+
+    def row(evidence: str, result: str, commit: str = "c3d4e5f") -> EvidenceCheck:
         return EvidenceCheck(
-            uuid4(), document_id, revision.id, run.id, evidence, "git", "h/o/r", "abc1234",
-            "a.py", None, None, "c3d4e5f", result,
+            uuid4(), document_id, revision.id, run_id, evidence, "git", "h/o/r", "abc1234",
+            "a.py", None, None, commit, result,
         )  # fmt: skip
 
     await service.insert_evidence_checks(
@@ -325,4 +336,11 @@ async def test_the_read_gives_the_latest_evidence_summary(
     )
     summary = (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"]
     assert summary.pop("checked_at")
-    assert summary == {"commit": "c3d4e5f", "current": 2, "changed_true": 1, "findings": 0}
+    assert summary == {
+        "commit": "c3d4e5f", "sources": 1, "current": 2, "changed_true": 1, "findings": 0,
+    }  # fmt: skip
+    await service.insert_evidence_checks([row("d", "finding", "9e8d7c6")])
+    summary = (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"]
+    assert (summary["commit"], summary["sources"], summary["findings"]) == (None, 2, 1)
+    await review()  # a newer review that checked no evidence
+    assert (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"] is None

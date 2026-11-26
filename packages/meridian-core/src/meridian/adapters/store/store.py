@@ -1067,8 +1067,9 @@ class MeridianStore:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_EVIDENCE} FROM {{s}}.evidence_check WHERE run_id = ("
-                    " SELECT run_id FROM {s}.evidence_check WHERE document_id = %s"
-                    " ORDER BY checked_at DESC LIMIT 1) ORDER BY evidence, id"
+                    " SELECT id FROM {s}.agent_run WHERE document_id = %s AND verb = 'review'"
+                    " AND state = 'succeeded' ORDER BY ended_at DESC, id LIMIT 1)"
+                    " ORDER BY evidence, id"
                 ),
                 (document_id,),
             )

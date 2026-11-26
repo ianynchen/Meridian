@@ -814,7 +814,8 @@ export interface components {
         /**
          * EvidenceSummaryOut
          * @description The latest review run's evidence check (design-evidence §1.4): the source commit it
-         *     checked at and the count of each result.
+         *     checked at (None when it checked more than one source commit, or none), how many
+         *     source commits it checked, and the count of each result.
          */
         EvidenceSummaryOut: {
             /** Changed True */
@@ -830,6 +831,8 @@ export interface components {
             current: number;
             /** Findings */
             findings: number;
+            /** Sources */
+            sources: number;
         };
         /** FindingOut */
         FindingOut: {

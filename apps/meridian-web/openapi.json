@@ -703,7 +703,7 @@
         "type": "object"
       },
       "EvidenceSummaryOut": {
-        "description": "The latest review run's evidence check (design-evidence \u00a71.4): the source commit it\nchecked at and the count of each result.",
+        "description": "The latest review run's evidence check (design-evidence \u00a71.4): the source commit it\nchecked at (None when it checked more than one source commit, or none), how many\nsource commits it checked, and the count of each result.",
         "properties": {
           "changed_true": {
             "title": "Changed True",
@@ -732,10 +732,15 @@
           "findings": {
             "title": "Findings",
             "type": "integer"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
           }
         },
         "required": [
           "commit",
+          "sources",
           "checked_at",
           "current",
           "changed_true",

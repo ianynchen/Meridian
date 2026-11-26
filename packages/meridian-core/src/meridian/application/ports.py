@@ -686,8 +686,8 @@ class DocumentStore(Protocol):
         ...
 
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
-        """The rows of the document's latest review run that checked evidence, by
-        `evidence`; [] when none did."""
+        """The rows of the document's latest succeeded review run, by `evidence`; [] when
+        that run wrote none (or there is no such run)."""
         ...
 
     async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:
