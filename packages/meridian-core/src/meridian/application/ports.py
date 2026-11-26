@@ -335,6 +335,29 @@ class RunRow:
 
 
 @dataclass(frozen=True)
+class EvidenceCheck:
+    """One evidence marker as a review run checked it (design-evidence §1.4 rule 4):
+    `result` is `current`, `changed-true` or `finding` (`thread_id`, the finding's item).
+    `checked_at` is the store's time of the insert; None before it."""
+
+    id: UUID
+    document_id: UUID
+    revision_id: UUID
+    run_id: UUID
+    evidence: str
+    kind: str
+    remote: str | None
+    commit_cited: str | None
+    path: str | None
+    lines: tuple[int, int] | None
+    record_id: str | None
+    commit_checked: str | None
+    result: str
+    thread_id: UUID | None = None
+    checked_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class NewSuggestion:
     """One suggestion of a run, as `insert_suggestions` stores it (DEC-0020)."""
 
@@ -656,6 +679,15 @@ class DocumentStore(Protocol):
 
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
         """Every run of the document, newest first."""
+        ...
+
+    async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
+        """Store a review run's evidence rows, `checked_at` now."""
+        ...
+
+    async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
+        """The rows of the document's latest review run that checked evidence, by
+        `evidence`; [] when none did."""
         ...
 
     async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:

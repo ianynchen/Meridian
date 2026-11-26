@@ -8,6 +8,7 @@ from meridian.application.docmodel import (
     describe_checks,
     format_instructions,
     load_declaration,
+    review_schema,
 )
 from meridian.application.docmodel.template import empty_content
 from meridian.domain.authoring import StoredContent
@@ -82,7 +83,13 @@ def test_v15_low_level_shape() -> None:
     at = ids.index("error-handling")
     assert ids[at : at + 3] == ["error-handling", "integration-scenarios", "design-decisions"]
     assert low.section("integration-scenarios").required
-    assert [c.id for c in low.review_criteria] == ["plannable", "fits", "failure", "meets"]
+    assert [c.id for c in low.review_criteria] == [
+        "plannable",
+        "fits",
+        "failure",
+        "meets",
+        "verified",
+    ]
     item = low.section("nfr-conformance").item
     assert item is not None
     verification = {f.name: f for f in item.fields}["verification"]
@@ -115,3 +122,22 @@ def test_v15_has_two_ratings_and_the_test_question() -> None:
         "If this item stays as it is, would someone who builds from this document build the "
         "wrong thing, or be unable to build it?"
     ) in blocking.meaning
+
+
+VERIFIED = (
+    "For each statement about how the existing system works today: does it cite its evidence?"
+    " Read each cited place. Does it say what the statement says? A statement with no cite, or a"
+    " cite that does not match, is a finding. When two sources disagree, raise one finding with"
+    " both cites; do not pick one."
+)
+
+
+@pytest.mark.parametrize("type_id", ["tdd", "low-level-tdd"])
+def test_the_verified_criterion_and_its_answer(type_id: str) -> None:
+    [verified] = [c for c in D.document_type(type_id).review_criteria if c.id == "verified"]
+    assert verified.question == VERIFIED
+    assert "evidence_checks" in review_schema(D, type_id)["properties"]  # type: ignore[operator]
+
+
+def test_a_type_without_verified_has_no_evidence_answer() -> None:
+    assert "evidence_checks" not in review_schema(D, "frd")["properties"]  # type: ignore[operator]

@@ -3,13 +3,14 @@
 import asyncio
 import json
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import httpx
 from conftest import PORTAL, FakeEngine, good, nothing
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.api.openapi_dump import dump
-from meridian.application.ports import ProposalPending
+from meridian.application.ports import EvidenceCheck, ProposalPending
 
 NEW = {
     "title": "Order Tracker",
@@ -294,3 +295,34 @@ async def test_an_unknown_binnacle_decision_is_a_404() -> None:
     from binnacle_core import DecisionNotFound
 
     assert (await _get_with(DecisionNotFound("no such decision"))).status_code == 404
+
+
+async def test_the_read_gives_the_latest_evidence_summary(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    shown = (await client.get(f"/documents/{doc_id}")).json()
+    assert shown["evidence_summary"] is None
+    await client.post(
+        f"/documents/{doc_id}/suggestion/accept", json={"suggestion_id": shown["suggestion"]["id"]}
+    )
+    service = deps.service
+    document_id = UUID(doc_id)
+    revision = (await service.document_view(document_id)).latest_revision
+    assert revision is not None
+    run = (await service.runs_for(document_id))[0]
+
+    def row(evidence: str, result: str) -> EvidenceCheck:
+        return EvidenceCheck(
+            uuid4(), document_id, revision.id, run.id, evidence, "git", "h/o/r", "abc1234",
+            "a.py", None, None, "c3d4e5f", result,
+        )  # fmt: skip
+
+    await service.insert_evidence_checks(
+        [row("a", "current"), row("b", "current"), row("c", "changed-true")]
+    )
+    summary = (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"]
+    assert summary.pop("checked_at")
+    assert summary == {"commit": "c3d4e5f", "current": 2, "changed_true": 1, "findings": 0}

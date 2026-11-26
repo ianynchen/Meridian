@@ -10,6 +10,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   fails is now marked failed, not left running.
 
 ### Added
+- **The `verified` review and the evidence record.** Declaration v15 adds the criterion
+  `verified` to `tdd` and `low-level-tdd`. Before a review of such a document, the code
+  checks each evidence marker: a Git cite whose place did not change between its commit and
+  the source's commit (the old side of `git diff -U0` for a line range, the blob for a whole
+  file) is `current`, and a Binnacle cite whose record exists is `current`. Only the changed
+  places go to the review (prompt part `review-evidence.md`), which answers each in
+  `evidence_checks` with `changed-true` or `finding` (a finding cites it in its note). A cite
+  that the code cannot check becomes an advisory finding. Migration 0016 adds the table
+  `evidence_check` (one row per marker per review run); the document read gives
+  `evidence_summary` and the page shows one line. The read tools take an optional `commit`
+  on the source's remote, so a run can read the cited version.
 - **Two ratings.** `major` is removed: an item is `blocking` or `advisory`, by one test
   question ("If this item stays as it is, would someone who builds from this document build
   the wrong thing, or be unable to build it?"). Declaration v15 and the prompts say it;

@@ -36,6 +36,9 @@ _FORM = (
     " sextant:<model id>:<node id>"
 )
 _HIT = re.compile(r"(.+?):\d+:")
+_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+# the old side of a `git diff -U0` hunk: `@@ -<start>[,<count>] +...`
+_HUNK = re.compile(r"^@@ -([0-9]+)(?:,([0-9]+))? \+", re.MULTILINE)
 _NO_SOURCES = "Current Architecture changes only through a run that reads the sources, or by hand"
 
 
@@ -144,8 +147,18 @@ class SourceReads:
             raise ValueError(f"unknown source {name!r}; choose one of {sorted(self.sources)}")
         return self.sources[name]
 
-    async def list_files(self, *, source: str, folder: str = "") -> str:
-        path, commit = self._source(source)
+    async def _at(self, name: str, commit: str) -> tuple[Path, str, bool]:
+        """(repo, commit to read, whether it is the recorded commit) of source `name`: the
+        recorded commit, or `commit` when it is on the remote (an ancestor of the recorded
+        one), so a review can read the cited version (design-evidence §1.4 rule 5)."""
+        path, recorded = self._source(name)
+        if not commit:
+            return path, recorded, True
+        full = await _on_remote(path, commit, recorded)
+        return path, full, full == recorded
+
+    async def list_files(self, *, source: str, folder: str = "", commit: str = "") -> str:
+        path, commit, _ = await self._at(source, commit)
         folder = _clean(folder, what="folder").strip("/")
         spec = [f"{folder}/"] if folder else []
         out = await _git(path, "ls-tree", "-z", commit, "--", *spec)
@@ -156,9 +169,15 @@ class SourceReads:
         return _cut("\n".join(names) or "(no files)")
 
     async def read_file(
-        self, *, source: str, path: str, first_line: int = 1, line_count: int = MAX_LINES
+        self,
+        *,
+        source: str,
+        path: str,
+        first_line: int = 1,
+        line_count: int = MAX_LINES,
+        commit: str = "",
     ) -> str:
-        repo, commit = self._source(source)
+        repo, commit, recorded = await self._at(source, commit)
         path = _clean(path)
         out = await _git(repo, "ls-tree", "-z", commit, "--", path)
         info, _, name = out.rstrip("\0").partition("\t")
@@ -175,19 +194,19 @@ class SourceReads:
             lines.pop()
         start = max(first_line, 1) - 1
         chosen = lines[start : start + max(1, min(line_count, MAX_LINES))]
-        if chosen:
+        if chosen and recorded:  # the save check asks for a read at the run's commit
             self.read_paths.add((source, path))
         return _cut("\n".join(chosen))
 
-    async def search(self, *, source: str, pattern: str, paths: str = "") -> str:
-        repo, commit = self._source(source)
+    async def search(self, *, source: str, pattern: str, paths: str = "", commit: str = "") -> str:
+        repo, commit, recorded = await self._at(source, commit)
         spec = _clean(paths, what="paths") if paths else "."
         out = await _git(repo, "grep", "-n", "-I", "-e", pattern, commit, "--", spec)
         prefix = f"{commit}:"
         # split("\n"), not splitlines(): a form feed in a line must not start a forged hit
         lines = [line.removeprefix(prefix) for line in out.rstrip("\n").split("\n") if line]
         text = _cut("\n".join(lines) or "(no matches)")
-        for line in text.split("\n"):
+        for line in text.split("\n") if recorded else ():
             if hit := _HIT.match(line):
                 self.read_paths.add((source, hit.group(1)))
         return text
@@ -213,24 +232,26 @@ def _schema(**properties: dict[str, object]) -> dict[str, object]:
 _STR: dict[str, object] = {"type": "string"}
 _INT: dict[str, object] = {"type": "integer"}
 
+_OLDER = " Give `commit` to read an older commit of the source's remote, such as a cited one."
 TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
         "list_files",
-        "List the files and folders directly inside a folder of a source at the recorded commit.",
-        _schema(source=_STR, folder=_STR),
+        "List the files and folders directly inside a folder of a source at the recorded commit."
+        + _OLDER,
+        _schema(source=_STR, folder=_STR, commit=_STR),
         "list_files",
     ),
     ToolSpec(
         "read_file",
-        "Read up to 400 lines of one file of a source at the recorded commit.",
-        _schema(source=_STR, path=_STR, first_line=_INT, line_count=_INT),
+        "Read up to 400 lines of one file of a source at the recorded commit." + _OLDER,
+        _schema(source=_STR, path=_STR, first_line=_INT, line_count=_INT, commit=_STR),
         "read_file",
     ),
     ToolSpec(
         "search",
         "Search the files of a source at the recorded commit for a pattern, "
-        "returning path:line:text.",
-        _schema(source=_STR, pattern=_STR, paths=_STR),
+        "returning path:line:text." + _OLDER,
+        _schema(source=_STR, pattern=_STR, paths=_STR, commit=_STR),
         "search",
     ),
 )
@@ -249,7 +270,8 @@ class Evidence:
     record_id: str | None
 
 
-def _cite(raw: str) -> Evidence:
+def parse_cite(raw: str) -> Evidence:
+    """One cite (the text of a marker, or a bare `evidence` value). Raises ValueError."""
     if match := _BINNACLE_CITE.fullmatch(raw):
         return Evidence(raw, "binnacle", None, None, None, None, match.group(1))
     if _SEXTANT_CITE.fullmatch(raw):
@@ -270,7 +292,7 @@ def _cite(raw: str) -> Evidence:
 def parse_evidence(text: str) -> list[Evidence]:
     """The cites of the `[evidence: <cite>]` markers in `text`, in order. Raises ValueError
     for a cite that does not parse."""
-    return [_cite(raw) for raw in _MARKER.findall(text)]
+    return [parse_cite(raw) for raw in _MARKER.findall(text)]
 
 
 def evidence_in(value: object, field: str | None = None) -> list[str]:
@@ -287,6 +309,55 @@ def evidence_in(value: object, field: str | None = None) -> list[str]:
     else:
         return []
     return list(dict.fromkeys(c for key, v in pairs for c in evidence_in(v, key)))
+
+
+async def _on_remote(path: Path, commit: str, run_commit: str) -> str:
+    """The full id of `commit` (7 to 40 hex digits) when it is `run_commit` or an ancestor of
+    it, that is a commit on the remote. Raises ValueError."""
+    if not _COMMIT.fullmatch(commit):
+        raise ValueError(f"commit {commit!r} is not a commit id (7 to 40 hex digits)")
+    try:
+        full = (await _git(path, "rev-parse", "--verify", "-q", f"{commit}^{{commit}}")).strip()
+        await _git(path, "merge-base", "--is-ancestor", full, run_commit)
+    except ValueError:
+        raise ValueError(f"commit {commit} is not on the remote at {run_commit[:12]}") from None
+    return full
+
+
+async def evidence_changed(path: Path, cited: Evidence, run_commit: str) -> bool:
+    """Whether the place a Git cite names changed between its commit and `run_commit`, the
+    code's check with no model (design-evidence §1.4 rule 2). A line range is checked on the
+    old side of `git diff -U0`, so lines that only moved (an insert above them) are unchanged;
+    `git log -L` is not used, as it takes the range in the new file. A whole-file cite
+    compares the blob; a file that is gone has changed. Raises ValueError when the commit is
+    not on the remote or the cited file is not at it."""
+    file = _clean(str(cited.path))
+    old = await _on_remote(path, str(cited.commit), run_commit)
+
+    async def blob(commit: str) -> str:
+        return (await _git(path, "rev-parse", "--verify", "-q", f"{commit}:{file}")).strip()
+
+    try:
+        before = await blob(old)
+    except ValueError:
+        raise ValueError("the cited file is not at the cited commit") from None
+    if cited.lines is None:
+        try:
+            return await blob(run_commit) != before
+        except ValueError:
+            return True
+    out = await _git(
+        path, "diff", "--no-ext-diff", "--no-color", "--no-renames", "-U0", old, run_commit,
+        "--", file,
+    )  # fmt: skip
+    first, last = cited.lines
+    for hunk in _HUNK.finditer(out):
+        start, count = int(hunk.group(1)), int(hunk.group(2) or 1)
+        # count 0: lines inserted after old line `start`; inside the range when both
+        # neighbours are in it
+        if (first <= start < last) if count == 0 else (start <= last and start + count > first):
+            return True
+    return False
 
 
 def _unread(cite: Evidence, reads: SourceReads | None) -> str | None:
@@ -363,7 +434,7 @@ async def check_evidence(
                 if raw in known:  # unchanged: an answer run need not read it again
                     continue
                 try:
-                    cite = _cite(raw)
+                    cite = parse_cite(raw)
                 except ValueError as exc:
                     found("evidence-form", where, label, field, str(exc))
                     continue

@@ -19,6 +19,7 @@ from meridian.application.ports import (
     ChildExists,
     DocumentNotFound,
     DocumentRow,
+    EvidenceCheck,
     Json,
     LiveProposal,
     NewDocument,
@@ -82,6 +83,10 @@ _DOCUMENT_FROM = "FROM {s}.document d JOIN {s}.document_state s ON s.document_id
 _SUGGESTION = (
     "id, document_id, run_id, base_revision_id, ordinal, reason, changes, read_hashes, state,"
     " state_reason, accepted_revision_id, created_at, decided_at"
+)
+_EVIDENCE = (
+    "id, document_id, revision_id, run_id, evidence, kind, remote, commit_cited, path, lines,"
+    " record_id, commit_checked, result, thread_id, checked_at"
 )
 _RUN = (
     "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at"
@@ -1036,6 +1041,41 @@ class MeridianStore:
                 (document_id,),
             )
             return [RunRow(**r) for r in await cur.fetchall()]
+
+    # -- evidence ----------------------------------------------------------
+
+    async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
+        async with self._tx() as conn:
+            for r in rows:
+                await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.evidence_check (id, document_id, revision_id, run_id,"
+                        " evidence, kind, remote, commit_cited, path, lines, record_id,"
+                        " commit_checked, result, thread_id)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                    ),
+                    (
+                        r.id, r.document_id, r.revision_id, r.run_id, r.evidence, r.kind,
+                        r.remote, r.commit_cited, r.path,
+                        None if r.lines is None else list(r.lines),
+                        r.record_id, r.commit_checked, r.result, r.thread_id,
+                    ),
+                )  # fmt: skip
+
+    async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_EVIDENCE} FROM {{s}}.evidence_check WHERE run_id = ("
+                    " SELECT run_id FROM {s}.evidence_check WHERE document_id = %s"
+                    " ORDER BY checked_at DESC LIMIT 1) ORDER BY evidence, id"
+                ),
+                (document_id,),
+            )
+            return [
+                EvidenceCheck(**{**r, "lines": None if r["lines"] is None else tuple(r["lines"])})
+                for r in await cur.fetchall()
+            ]
 
     # -- suggestions -------------------------------------------------------
 

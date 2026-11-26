@@ -208,6 +208,13 @@ def review_web_note() -> str:
     return _text("review-web.md")
 
 
+def review_evidence_part(evidence: str) -> str:
+    """The part a `verified` review adds to its first prompt: the cited places that changed
+    since their commit (`evidence`, one line each), and the answer for each
+    (design-evidence §1.4)."""
+    return Template(_text("review-evidence.md")).substitute(evidence=evidence)
+
+
 def design_details_note() -> str:
     """The note of a design-details run: the rules of the design-details verb."""
     return _text("design-details.md")

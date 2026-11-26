@@ -133,6 +133,17 @@ class ChildOut(BaseModel):
     item: str | None  # the parent item a per-item child is started from (its component)
 
 
+class EvidenceSummaryOut(BaseModel):
+    """The latest review run's evidence check (design-evidence §1.4): the source commit it
+    checked at and the count of each result."""
+
+    commit: str | None
+    checked_at: datetime
+    current: int
+    changed_true: int
+    findings: int
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
@@ -163,6 +174,7 @@ class DocumentDetail(BaseModel):
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while a document above is draft
+    evidence_summary: EvidenceSummaryOut | None  # None: no review checked evidence yet
 
 
 class StartChildIn(BaseModel):

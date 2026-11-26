@@ -6,7 +6,7 @@ raise is mapped to a status by `install_error_handlers`.
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -32,6 +32,7 @@ from meridian.adapters.api.schemas import (
     DocumentOut,
     DocumentSummary,
     ErrorOut,
+    EvidenceSummaryOut,
     GateOut,
     ItemOut,
     NewDocumentIn,
@@ -70,6 +71,7 @@ from meridian.application.authoring import (
 from meridian.application.docmodel import choice_section
 from meridian.application.ports import (
     DocumentRow,
+    EvidenceCheck,
     ProposalPending,
     RunInProgress,
     RunRow,
@@ -235,6 +237,20 @@ def _item_text(fields: Mapping[str, object]) -> str:
     text = "; ".join(f"{k}: {_shown(v)}" for k, v in shown.items())
     label = fields.get("label") or fields.get("id")
     return f"{label} — {text}" if label else text
+
+
+def _evidence_summary(rows: Sequence[EvidenceCheck]) -> EvidenceSummaryOut | None:
+    """The page's summary line of the latest review run's evidence rows; None without one."""
+    if not rows:
+        return None
+    results = [r.result for r in rows]
+    return EvidenceSummaryOut(
+        commit=next((r.commit_checked for r in rows if r.commit_checked), None),
+        checked_at=min(r.checked_at for r in rows if r.checked_at is not None),
+        current=results.count("current"),
+        changed_true=results.count("changed-true"),
+        findings=results.count("finding"),
+    )
 
 
 def _passages(declaration: Declaration, parent: StoredContent | None) -> list[PassageOut]:
@@ -521,6 +537,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             ],
             parent_passages=_passages(deps.declaration, await service.parent_content(document_id)),
             parent_notice=await service.parent_notice(document_id),
+            evidence_summary=_evidence_summary(await service.latest_evidence_checks(document_id)),
         )
 
     @router.post(

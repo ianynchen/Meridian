@@ -29,6 +29,7 @@ from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
     DocumentStore,
+    EvidenceCheck,
     LiveProposal,
     NewDocument,
     NewProposal,
@@ -1079,7 +1080,7 @@ class AuthoringService:
         attempts: int,
         usage: dict[str, object] | None,
         started_at: datetime,
-    ) -> None:
+    ) -> list[UUID]:
         """A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
         shape, stored in one transaction: the new items (checked at the item level, of the
         declaration's classed kind, anchored to the latest revision), the replies, each
@@ -1096,7 +1097,8 @@ class AuthoringService:
         second judgement of one item; a reopen of an item that is not a rejected or
         deferred blocking item, or a second reopen; a blank or control character in a reply or evidence. Raises
         `ChecksFailed` (nothing stored, the run stays running), `ValueError` (no revision
-        yet), `DocumentNotFound`, `StaleBase`, `RunInProgress`."""
+        yet), `DocumentNotFound`, `StaleBase`, `RunInProgress`. Returns the new items'
+        thread ids, in the order of `new_items`."""
         await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is None:
@@ -1182,6 +1184,7 @@ class AuthoringService:
             started_at=started_at,
             completed_by=engine().as_str(),
         )
+        return [thread.id for thread, _ in pairs]
 
     def _new_failures(
         self, final: StoredContent, base: StoredContent, ancestors: Mapping[str, StoredContent]
@@ -1678,6 +1681,14 @@ class AuthoringService:
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
         """Every run of the document, newest first."""
         return await self._store.runs_for(document_id)
+
+    async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
+        """Store a review run's evidence rows (design-evidence §1.4 rule 4)."""
+        await self._store.insert_evidence_checks(rows)
+
+    async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
+        """The evidence rows of the document's latest review run that checked evidence."""
+        return await self._store.latest_evidence_checks(document_id)
 
     async def document_view(self, document_id: UUID) -> DocumentView:
         """The document with its derived state, latest revision, live proposal and open

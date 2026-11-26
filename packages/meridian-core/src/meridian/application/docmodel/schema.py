@@ -120,14 +120,19 @@ def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
             "evidence": dict(_STRING),
         }
     )
-    return _object(
-        {
-            "new_items": {"type": "array", "items": new_item},
-            "replies": {"type": "array", "items": reply},
-            "answered": {"type": "array", "items": answered},
-            "judgements": {"type": "array", "items": judgement},
-        }
-    )
+    parts: dict[str, object] = {
+        "new_items": {"type": "array", "items": new_item},
+        "replies": {"type": "array", "items": reply},
+        "answered": {"type": "array", "items": answered},
+        "judgements": {"type": "array", "items": judgement},
+    }
+    if any(c.id == "verified" for c in doc_type.review_criteria):
+        # the answer for each piece of evidence that changed since its commit (design-evidence §1.4)
+        answer = _object(
+            {"evidence": dict(_STRING), "result": {"enum": ["changed-true", "finding"]}}
+        )
+        parts["evidence_checks"] = {"type": "array", "items": answer}
+    return _object(parts)
 
 
 def _object(properties: dict[str, object]) -> dict[str, object]:

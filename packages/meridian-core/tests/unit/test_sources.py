@@ -14,6 +14,7 @@ from meridian.application.assistants.sources import (
     Evidence,
     SourceReads,
     check_evidence,
+    evidence_changed,
     normalize_remote,
     parse_evidence,
     remote_commit,
@@ -516,3 +517,80 @@ async def test_a_slow_fetch_is_killed_and_reads_the_last_fetch(
     monkeypatch.setattr("meridian.application.assistants.sources.FETCH_SECONDS", 0.3)
     _, commit, fetched = await remote_commit(work, "main")
     assert (commit, fetched) == (first, False)
+
+
+TEN = "".join(f"line {n}\n" for n in range(1, 11))
+
+
+def history(tmp_path: Path, *versions: str) -> tuple[Path, list[str]]:
+    """A repository whose `f.py` takes each text in `versions`, one commit each."""
+    root = tmp_path / "h"
+    root.mkdir()
+    git(root, "init", "-q")
+    commits = []
+    for text in versions:
+        (root / "f.py").write_text(text)
+        git(root, "add", "f.py")
+        git(root, "commit", "-q", "--allow-empty", "-m", "v")
+        commits.append(git(root, "rev-parse", "HEAD"))
+    return root, commits
+
+
+def at(commit: str, path: str = "f.py", lines: tuple[int, int] | None = (5, 6)) -> Evidence:
+    return Evidence("x", "git", "h/r", commit[:7], path, lines, None)
+
+
+async def test_evidence_changed_on_a_range(tmp_path: Path) -> None:
+    edited = TEN.replace("line 6\n", "line six\n")
+    above = "new 1\nnew 2\n" + TEN
+    elsewhere = TEN.replace("line 9\n", "line nine\n")
+    inside = TEN.replace("line 5\n", "line 5\nnew\n")
+    root, (old, *later) = history(tmp_path, TEN, edited, above, elsewhere, inside)
+    results = [await evidence_changed(root, at(old), commit) for commit in later]
+    assert results == [True, False, False, True]  # edited, moved, elsewhere, insert in range
+    assert await evidence_changed(root, at(old), old) is False
+
+
+async def test_evidence_changed_moved_and_edited_is_changed(tmp_path: Path) -> None:
+    # git log -L would trace lines 5-6 of the new file (old lines 2-3) and miss the edit
+    moved = "a\nb\nc\n" + TEN.replace("line 5\n", "line five\n")
+    root, (old, new) = history(tmp_path, TEN, moved)
+    assert await evidence_changed(root, at(old), new) is True
+
+
+async def test_evidence_changed_on_a_whole_file(tmp_path: Path) -> None:
+    root, (old, same, other) = history(tmp_path, TEN, TEN, TEN + "more\n")
+    assert await evidence_changed(root, at(old, lines=None), same) is False
+    assert await evidence_changed(root, at(old, lines=None), other) is True
+    git(root, "rm", "-q", "f.py")
+    git(root, "commit", "-qm", "gone")
+    assert await evidence_changed(root, at(old, lines=None), git(root, "rev-parse", "HEAD"))
+
+
+async def test_evidence_changed_refuses_a_cite_it_cannot_check(tmp_path: Path) -> None:
+    root, (old, new) = history(tmp_path, TEN, TEN + "x\n")
+    with pytest.raises(ValueError, match="file is not at the cited commit"):
+        await evidence_changed(root, at(old, "nope.py"), new)
+    with pytest.raises(ValueError, match="is not on the remote"):
+        await evidence_changed(root, at(new), old)  # a later commit: not an ancestor
+    with pytest.raises(ValueError, match="is not on the remote"):
+        await evidence_changed(root, at("ab" * 20), new)
+    with pytest.raises(ValueError, match="not a path inside the source"):
+        await evidence_changed(root, at(old, "-c"), new)
+
+
+async def test_the_read_tools_read_an_older_commit_on_the_remote(tmp_path: Path) -> None:
+    root, (old, new) = history(tmp_path, "old\n", "new\n")
+    reads = SourceReads({"main": (root, new)})
+    assert await reads.read_file(source="main", path="f.py", commit=old[:7]) == "old"
+    assert reads.read_paths == set()  # read at another commit: not a read of the run's commit
+    assert await reads.search(source="main", pattern="old", commit=old) == "f.py:1:old"
+    assert await reads.list_files(source="main", commit=old) == "f.py"
+    assert reads.read_paths == set()
+    assert await reads.read_file(source="main", path="f.py") == "new"
+    for bad in ("main", "-c", "HEAD~1", "ab" * 20):
+        with pytest.raises(ValueError, match="commit"):
+            await reads.read_file(source="main", path="f.py", commit=bad)
+    older = SourceReads({"main": (root, old)})
+    with pytest.raises(ValueError, match="is not on the remote"):
+        await older.read_file(source="main", path="f.py", commit=new)

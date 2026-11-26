@@ -294,6 +294,7 @@ document_types:
       - {id: failure, question: "For each new flow or integration, name one realistic failure in production. Does the design say what happens? A failure with no handling and no visible result is blocking."}
       - {id: fits, question: "Is the design consistent with Current Architecture and the promoted decisions?"}
       - {id: cross-cutting, areas: true, question: "Is each area's entry sound for this design: does the named decision or component really carry it, and is each 'Not affected' reason true? Do not raise again a finding that another criterion already raised."}
+      - {id: verified, question: "For each statement about how the existing system works today: does it cite its evidence? Read each cited place. Does it say what the statement says? A statement with no cite, or a cite that does not match, is a finding. When two sources disagree, raise one finding with both cites; do not pick one."}
     sections:
       - id: parent-frd-link
         title: Parent FRD link
@@ -637,3 +638,4 @@ document_types:
       - {id: fits, question: "Does the design keep the TDD's contracts, Design Decisions and chosen option, and take up each delta entry, contract and extension seam that the TDD gives to this component?"}
       - {id: failure, question: "Does each failure of this component (a dependency down, a refused write, a timeout, bad input) have its handling and a visible result? A failure with no handling is blocking."}
       - {id: meets, question: "Does the design realize each FR in `realizes`? Does each NFR entry give a mechanism and a `verification` that can show the target?"}
+      - {id: verified, question: "For each statement about how the existing system works today: does it cite its evidence? Read each cited place. Does it say what the statement says? A statement with no cite, or a cite that does not match, is a finding. When two sources disagree, raise one finding with both cites; do not pick one."}

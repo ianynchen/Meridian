@@ -726,6 +726,7 @@ export interface components {
             /** Describable */
             describable: boolean;
             document: components["schemas"]["DocumentOut"];
+            evidence_summary: components["schemas"]["EvidenceSummaryOut"] | null;
             gate: components["schemas"]["GateOut"];
             /** Items */
             items: components["schemas"]["ItemOut"][];
@@ -809,6 +810,26 @@ export interface components {
             detail: string;
             /** Findings */
             findings?: components["schemas"]["FindingOut"][] | null;
+        };
+        /**
+         * EvidenceSummaryOut
+         * @description The latest review run's evidence check (design-evidence §1.4): the source commit it
+         *     checked at and the count of each result.
+         */
+        EvidenceSummaryOut: {
+            /** Changed True */
+            changed_true: number;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Commit */
+            commit: string | null;
+            /** Current */
+            current: number;
+            /** Findings */
+            findings: number;
         };
         /** FindingOut */
         FindingOut: {

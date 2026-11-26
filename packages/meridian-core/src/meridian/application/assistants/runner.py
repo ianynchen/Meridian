@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from binnacle_core import Actor, Decision
 
@@ -62,6 +62,7 @@ from meridian.application.assistants.prompts import (
     repair_prompt,
     retry_prompt,
     review_decisions_part,
+    review_evidence_part,
     review_no_binnacle_part,
     review_prompt,
     review_repair_prompt,
@@ -77,9 +78,12 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
+    Evidence,
     SourceReads,
     check_evidence,
+    evidence_changed,
     evidence_in,
+    parse_cite,
     remote_commit,
 )
 from meridian.application.authoring import (
@@ -102,6 +106,7 @@ from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
     DocumentRow,
+    EvidenceCheck,
     RatificationRow,
     RevisionRow,
     RunRow,
@@ -243,6 +248,35 @@ def _stored_evidence(content: StoredContent) -> dict[str, set[str]]:
     for blocks in content.narrative.values():
         stored |= {str(b.block_id): set(evidence_in(b.markdown)) for b in blocks}
     return stored
+
+
+@dataclass(frozen=True)
+class _Marker:
+    """One evidence marker of a `verified` review's revision, at its first place (`section`,
+    `item`: the anchor of a finding on it; None: the section header), with the code's
+    result: `current`, or `note` when the code cannot check it (a finding), or neither when
+    the cited place changed and the review answers. `commit` is the source commit checked."""
+
+    cite: Evidence
+    section: str
+    item: str | None
+    commit: str | None = None
+    result: str | None = None
+    note: str | None = None
+
+
+def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None]]:
+    """Each evidence cite of `content`, once, with the place where it first occurs."""
+    places: dict[str, tuple[str, str | None]] = {}
+    for section, items in content.structured.items():
+        for position, item in enumerate(items, 1):
+            for raw in evidence_in(item):
+                places.setdefault(raw, (section, str(item.get("id") or f"#{position}")))
+    for section, blocks in content.narrative.items():
+        for block in blocks:
+            for raw in evidence_in(block.markdown):
+                places.setdefault(raw, (section, None))
+    return places
 
 
 def _source_lines(reads: SourceReads) -> str:
@@ -1142,6 +1176,118 @@ class DraftRunner:
 
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 
+    async def _markers(self, content: StoredContent, reads: SourceReads | None) -> list[_Marker]:
+        """The evidence markers of `content` with the code's result (design-evidence §1.4
+        rule 2): a Git cite is `current` when its place is unchanged at the run's commit of
+        its source, a Binnacle cite when the record exists. Left out: a cite that does not
+        parse (an old form), a Sextant cite, a Git cite with no `reads`, a Binnacle cite with
+        no Binnacle."""
+        markers = []
+        for raw, (section, item) in _marker_places(content).items():
+            try:
+                cite = parse_cite(raw)
+            except ValueError:
+                continue
+            marker = _Marker(cite, section, item)
+            if cite.kind == "binnacle" and self._sweep is not None:
+                if await self._sweep.exists(str(cite.record_id)):
+                    markers.append(replace(marker, result="current"))
+                else:
+                    markers.append(
+                        replace(marker, note=f"{raw} names no record that Binnacle holds.")
+                    )
+            elif cite.kind == "git" and reads is not None:
+                names = [n for n, r in reads.remotes.items() if r == cite.remote]
+                if not names:
+                    note = (
+                        f"{raw} names a source that this review did not read, so it is not checked."
+                    )
+                    markers.append(replace(marker, note=note))
+                    continue
+                path, commit = reads.sources[names[0]]
+                try:
+                    changed = await evidence_changed(path, cite, commit)
+                except ValueError as exc:
+                    markers.append(replace(marker, commit=commit, note=f"{raw}: {exc}."))
+                    continue
+                markers.append(
+                    replace(marker, commit=commit, result=None if changed else "current")
+                )
+        return markers
+
+    def _evidence_output(
+        self, run: RunRow, output: Mapping[str, object], markers: Sequence[_Marker]
+    ) -> tuple[dict[str, object], Callable[[list[UUID]], list[EvidenceCheck]]]:
+        """The review output with the code's findings added and `evidence_checks` taken out,
+        and the rows of `markers` given the new items' thread ids. Raises `ChecksFailed` when
+        a changed marker has no answer, or the answer `finding` and no new item that cites it."""
+        given = output.get("evidence_checks", [])
+        assert isinstance(given, list)  # the schema's shape
+        answers = {str(a["evidence"]): str(a["result"]) for a in given}
+        new = list(output["new_items"])  # type: ignore[call-overload]
+        new += [
+            {
+                "kind": self._declaration.classed_kind,
+                "rating": "advisory",
+                "class": "weak",
+                "section": m.section,
+                "item": m.item,
+                "note": m.note,
+            }
+            for m in markers
+            if m.note is not None
+        ]
+        results, problems = [], []
+        for m in markers:
+            raw = m.cite.raw
+            result = "finding" if m.note is not None else m.result or answers.get(raw)
+            if result is None:
+                problems.append(
+                    f"{raw} changed since its commit; add its answer to evidence_checks:"
+                    " changed-true or finding"
+                )
+            elif result == "finding" and not any(raw in str(i["note"]) for i in new):
+                problems.append(
+                    f"{raw} has the answer finding, but no new item cites it in its note"
+                )
+            results.append(result)
+        if problems:
+            raise ChecksFailed(
+                [
+                    DocFinding(
+                        code="evidence-answer", section=None, item=None, field=None, message=p
+                    )
+                    for p in problems
+                ]
+            )
+        out = {k: v for k, v in output.items() if k != "evidence_checks"}
+
+        def rows(threads: list[UUID]) -> list[EvidenceCheck]:
+            def thread(raw: str) -> UUID:
+                return next(t for i, t in zip(new, threads, strict=True) if raw in str(i["note"]))
+
+            return [
+                EvidenceCheck(
+                    id=uuid4(),
+                    document_id=run.document_id,
+                    revision_id=run.base_revision_id,  # type: ignore[arg-type]  # a review's is set
+                    run_id=run.id,
+                    evidence=m.cite.raw,
+                    kind=m.cite.kind,
+                    remote=m.cite.remote,
+                    commit_cited=m.cite.commit,
+                    path=m.cite.path,
+                    lines=m.cite.lines,
+                    record_id=m.cite.record_id,
+                    commit_checked=m.commit,
+                    result=str(result),
+                    thread_id=thread(m.cite.raw) if result == "finding" else None,
+                )
+                for m, result in zip(markers, results, strict=True)
+            ]
+
+        return {**out, "new_items": new}, rows
+
     async def run_review(self, run: RunRow, sources: _Sources | None = None) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
         document's type. Attempt 1 sends the latest revision with its block markers, its
@@ -1155,6 +1301,11 @@ class DraftRunner:
         except Exception as exc:  # noqa: BLE001 - as in `_attempts`
             return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         web = self._open_web("review") if doc.doc_type in ("tdd", "low-level-tdd") else None
+        verified = any(
+            c.id == "verified"
+            for c in self._declaration.document_type(doc.doc_type).review_criteria
+        )
+        markers: list[_Marker] = []
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -1181,6 +1332,15 @@ class DraftRunner:
             )
             if sources is not None:
                 prompt += "\n\n" + sources.part(review=True)
+            if verified:
+                markers[:] = await self._markers(stored, None if sources is None else sources.reads)
+                changed = [
+                    f"- {m.cite.raw} (the source is now at {m.commit})"
+                    for m in markers
+                    if m.result is None and m.note is None
+                ]
+                if changed:
+                    prompt += "\n\n" + review_evidence_part("\n".join(changed))
             if is_deciding(self._declaration.document_type(view.document.doc_type)):
                 prompt += "\n\n" + await self._decisions_part()
             if web is not None:
@@ -1199,7 +1359,10 @@ class DraftRunner:
                 doc = (await self._service.document_view(run.document_id)).document
                 doc_type = self._declaration.document_type(doc.doc_type)
                 output = {**output, "new_items": [*new, _tool_limit_item(doc_type)]}
-            await self._service.apply_review(
+            rows = None
+            if verified:  # `evidence_checks` is the runner's, not the service's
+                output, rows = self._evidence_output(run, output, markers)
+            threads = await self._service.apply_review(
                 run.document_id,
                 output,
                 agent(),
@@ -1208,6 +1371,8 @@ class DraftRunner:
                 usage=usage,
                 started_at=run.started_at,
             )
+            if rows is not None:  # after the run succeeded: a failed insert loses only the rows
+                await self._service.insert_evidence_checks(rows(threads))
 
         return await self._attempts(run, first_prompt, submit, sources, web)
 

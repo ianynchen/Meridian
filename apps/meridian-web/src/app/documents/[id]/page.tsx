@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { childFor, startableItems } from "@/lib/children";
 import { comparison } from "@/lib/comparison";
 import { fieldsToText, idsOf, textToFields, toggled } from "@/lib/edits";
+import { evidenceLine } from "@/lib/evidence";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
 import { cited, readable } from "@/lib/readable";
@@ -523,6 +524,9 @@ export default function DocumentPage() {
         </p>
       )}
       {detail.parent_notice && <p role="status">{detail.parent_notice}</p>}
+      {detail.evidence_summary && (
+        <p>{evidenceLine(detail.evidence_summary)}</p>
+      )}
       {detail.children.map((c) => (
         <p key={c.id}>
           <Link href={`/documents/${c.id}`}>

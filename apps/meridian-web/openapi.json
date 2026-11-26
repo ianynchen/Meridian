@@ -379,6 +379,16 @@
           "document": {
             "$ref": "#/components/schemas/DocumentOut"
           },
+          "evidence_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "gate": {
             "$ref": "#/components/schemas/GateOut"
           },
@@ -522,7 +532,8 @@
           "can_record_decisions",
           "coverage",
           "parent_passages",
-          "parent_notice"
+          "parent_notice",
+          "evidence_summary"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -689,6 +700,48 @@
           "detail"
         ],
         "title": "ErrorOut",
+        "type": "object"
+      },
+      "EvidenceSummaryOut": {
+        "description": "The latest review run's evidence check (design-evidence \u00a71.4): the source commit it\nchecked at and the count of each result.",
+        "properties": {
+          "changed_true": {
+            "title": "Changed True",
+            "type": "integer"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "commit",
+          "checked_at",
+          "current",
+          "changed_true",
+          "findings"
+        ],
+        "title": "EvidenceSummaryOut",
         "type": "object"
       },
       "FindingOut": {
