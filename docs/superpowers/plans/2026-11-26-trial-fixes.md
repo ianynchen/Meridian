@@ -68,6 +68,14 @@ next round"; design 1 raised 3 recommendation items "Confirm the choice ...".
   text with no `[evidence:` wrapper) only if it is cheap and certain; otherwise record it as a known
   issue.
 
+### Task 3b: A low-level TDD has its own id prefix (owner ruling A)
+
+- At creation, code sets a low-level TDD's prefix to the parent prefix plus the component's number
+  (COMP-PRI-04 → `PRI4`), so its ids (`DD-PRI4-02`, `CD-PRI4-01`) never collide with the TDD's or
+  another component's. Check the prefix rule/regex accepts it; refs into the parent keep the parent's
+  ids. Tests: two low-level TDDs of one TDD get distinct prefixes; a low-level DD id differs from the
+  TDD's DD id.
+
 ### Task 4: Docs
 
 - design-evidence.md "Built" section and RUNBOOK for Tasks 1–3; evals README note that these defects
