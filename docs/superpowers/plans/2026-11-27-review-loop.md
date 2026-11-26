@@ -203,6 +203,29 @@ async def test_the_items_part_holds_only_the_item_and_open_items_of_the_full_set
 - [ ] **Step 4: Run them to verify they pass.**
 - [ ] **Step 5: Gate and commit** — `-m "feat: an answer run sees a slice of the document"`
 
+### Task 4b: Every agent limit is configurable, with a no-limit option (owner ruling)
+
+**Files:** `apps/meridian-cli/src/meridian/adapters/cli/config.py` (MeridianConfig, `_positive`), `serve.py`,
+`packages/meridian-core/src/meridian/application/assistants/runner.py` (`DESCRIBE_TIME_CAP`, `MAX_ATTEMPTS`,
+`DraftRunner`), `tradewind_engine.py` (`TOOL_CAPS`, `TOOL_CAP`), `budget.py` (`fit`, `ReadBudget`), tests, RUNBOOK.
+
+**Rule:** each agent limit is set in the config file; each value is a positive integer or the string `"none"`
+(no limit); a key that is absent keeps today's default; any other value refuses the server start with a clear
+message (`[agents] <key>: a positive integer or "none" is required`).
+- `[agents]`: `time_cap_seconds` (default 1800), `tool_calls` (default: today's TOOL_CAP), `max_attempts`
+  (default 3), `prompt_chars`, `read_chars` (today's defaults).
+- Per verb, under the existing `[agents.verbs.<verb>]`: `time_cap_seconds`, `tool_calls`, `max_attempts`
+  (today's per-verb TOOL_CAPS — describe, design, low-level-design 150 — become the shipped defaults).
+- `"none"` means: no `asyncio.timeout`; no tool-call cap in `AllowOnly`; no attempt limit (the loop ends only on
+  success, the time cap, or cancel); `fit` never reduces; `ReadBudget` never refuses.
+
+**Steps:** failing tests first (config: each key accepts an int, "none", absent; refuses 0, -1, true, "fast";
+per-verb override wins over `[agents]`; runner: "none" time cap gives no timeout, "none" max_attempts keeps
+repairing until success in a fake engine with 5 bad turns; engine: "none" tool_calls gives no cap; fit/ReadBudget
+with None never reduce/refuse). Implement. RUNBOOK: the keys, their defaults, and the risk line: with both
+`max_attempts = "none"` and `time_cap_seconds = "none"`, a run whose output never passes repeats until cancelled.
+Gate. Commit `feat: every agent limit is configurable, with a no-limit option`.
+
 ### Task 5: The size rule in every run's first prompt
 
 **Files:**
