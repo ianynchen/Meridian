@@ -1339,6 +1339,23 @@ class DraftRunner:
                 )
                 prompt += "\n\nPhase: " + phase.replace("-", " ")
             if rounds and (
+                open_refs := [
+                    t
+                    for t in await self._service.threads(run.document_id)
+                    if t.kind == "question" and t.state == "open" and t.class_ != CALLS_CLASS
+                ]
+            ):
+                messages = await self._service.thread_messages(run.document_id)
+                prompt += (
+                    "\n\nOpen questions with their refs (a decided Design Decision that records"
+                    " the answer to one starts its rationale with its ref):\n"
+                    + "\n".join(
+                        f"- {str(t.id)[:8]}: "
+                        + next((m.body for m in messages if m.thread_id == t.id), "")
+                        for t in open_refs
+                    )
+                )
+            if rounds and (
                 missing := _unrecorded(
                     await self._service.threads(run.document_id),
                     await self._service.thread_messages(run.document_id),

@@ -525,3 +525,37 @@ async def test_a_design_run_must_record_an_owner_accepted_question(
     assert (await service.get_run(run.id)).attempts == 2
     assert "design-decision-missing" in fake.sessions[0][3].prompts[1]
     assert ref in fake.sessions[0][3].prompts[0]
+
+
+async def test_a_round_decision_with_the_ref_needs_no_second_decision(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The normal flow: a round writes the decided DD from the owner's reply with the ref;
+    the owner accepts; the next design run is not refused."""
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    question = {"kind": "question", "rating": "blocking", "section": "design-decisions",
+                "note": "Queue?"}  # fmt: skip
+    await service.raise_items(tdd_id, [ReviewItem.model_validate(question)], agent())
+    [thread] = await service.threads(tdd_id)
+    await service.reply(thread.id, "SQS.", operator())
+    ref = str(thread.id)[:8]
+    decision = change(
+        "design-decisions",
+        {"label": "D1", "question": "Queue?", "state": "decided", "choice": "SQS",
+         "alternatives": "None.", "rationale": f"{ref}: the owner chose SQS."},
+    )  # fmt: skip
+    other = change(
+        "design-decisions",
+        {"label": "D2", "question": "Cache?", "state": "decided", "choice": "None",
+         "alternatives": "Redis.", "rationale": "agent's call, kept by the owner"},
+    )  # fmt: skip
+    fake, runs = runner(service, answer(decision), answer(other))
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert f"- {ref}: " in fake.sessions[0][3].prompts[0]
+    [waiting] = [x for x in await service.suggestions(tdd_id) if x.row.state == "waiting"]
+    await service.accept_suggestion(waiting.row.id, operator())
+    await service.accept_item(thread.id, operator())
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 1

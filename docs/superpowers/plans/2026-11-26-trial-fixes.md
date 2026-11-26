@@ -49,6 +49,15 @@ next round"; design 1 raised 3 recommendation items "Confirm the choice ...".
 - Web: show Accept on a question item after an owner reply. API test + web test.
 - RUNBOOK: the owner presses Accept on each answered question when the answer is final.
 
+### Task 2b: The high-level TDD rounds end by code
+
+- Port the low-level phase mechanism to the high-level `design` verb: the agent's calls item marked
+  by code (`CALLS_CLASS`), a phase function from document state (rounds while a question is open or
+  the calls item is not accepted by the owner; design only after), scope checks per phase (rounds
+  write no design section; the design run asks nothing), and `design.md` steps 1, 2 and 6 rewritten.
+- Keep the options / chosen-option rules of the high-level design.
+- Reuse `_design_phase`, `_calls_item` and `_check_scope`; no new mechanism.
+
 ### Task 3: An old-form or unparseable cite is a code finding
 
 - The runbook says a cite the code cannot check is a blocking finding raised by code. Today a cite in

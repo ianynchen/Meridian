@@ -836,16 +836,17 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   TDD has N open items from this document". Fix the item on the TDD. If the TDD item is
   deleted, the routed item moves to the section header and its text starts with "<id> (now
   removed)".
-- **Two design phases.** Press **Draft the design** again for each phase. Meridian chooses
-  the phase from the document. First come rounds: they run while a question is open or the
-  calls are not kept. To keep the calls, press **Accept** on the item "The agent's calls". A
-  reply alone does not close a question: press **Accept** on each answered question when the
-  answer is final. A reply alone does not keep the calls: the next round asks each call that
-  you name in the reply. Then design 1 writes Design Decisions, Design Summary, Internal
-  Structure, Data Model, Contracts and Error Handling. Then design 2 writes Integration Scenarios, NFR
-  Conformance, Risks and the Architecture Delta. The design phases ask no question: a new
-  choice that the design needs is a decided Design Decision with its reason. Once Integration Scenarios has an item, the button is refused: "the design is
-  drafted".
+- **Two design phases.** Press **Draft the design** again for each phase. Meridian
+  chooses the phase from the document. First come rounds: they run while a question is
+  open or the calls are not kept. To keep the calls, press **Accept** on the item "The
+  agent's calls". A reply alone does not close a question: press **Accept** on each
+  answered question when the answer is final. A reply alone does not keep the calls: the
+  next round asks each call that you name in the reply. Then design 1 writes Design
+  Decisions, Design Summary, Internal Structure, Data Model, Contracts and Error
+  Handling. Then design 2 writes Integration Scenarios, NFR Conformance, Risks and the
+  Architecture Delta. The design phases ask no question: a new choice that the design
+  needs is a decided Design Decision with its reason. Once Integration Scenarios has an
+  item, the button is refused: "the design is drafted".
 - **A lost turn.** The retry sends the first prompt again with the reason. Each failed turn
   is a WARNING in the server log (run id, attempt, kind, reason).
 - **The source branch.** A trial that needs unmerged code: push a branch and set `ref` on

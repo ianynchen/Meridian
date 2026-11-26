@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 9
+version: 10
 updated: 2026-11-26
-hash: 29ca079027de
+hash: 384a46f26ba4
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -59,7 +59,10 @@ path of a TDD item impossible.
    - When the owner picked an option, or wrote a choice of their own, write the Design
      Decision with the state `decided`. Fill `choice`. Fill `alternatives` with each
      other option, and give its cons as the reason why it was not chosen. In
-     `rationale`, quote the owner's reply.
+     `rationale`, start with the ref of the question from the list "Open questions with
+     their refs", for example "3fa9c1d2: ", then quote the owner's reply. When a Design
+     Decision already records the answer but its rationale has no ref, replace that
+     Decision so the rationale starts with the ref. Do not write a second Decision.
    - When the prompt lists "Accepted questions with no Design Decision", the owner
      accepted the answer: the question is closed. For each one, write a `decided` Design
      Decision in this suggestion. Its `rationale` starts with the ref of the list, for
