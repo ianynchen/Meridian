@@ -392,10 +392,45 @@ def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> b
     return service.item_section(doc_type) is not None
 
 
-def _design_phase(structured: Mapping[str, Sequence[Mapping[str, object]]]) -> int:
-    """The phase of a low-level-design run from the content: 1 while Design Summary has no
-    item (the rounds and the first design), else 2 (design-evidence §3)."""
-    return 2 if structured.get(_SUMMARY_SECTION) else 1
+#: The first words of the question item that lists the agent's calls (`low-level-design.md`).
+_CALLS_ITEM = "the agent's calls"
+
+
+def _design_phase(
+    structured: Mapping[str, Sequence[Mapping[str, object]]],
+    threads: Sequence[ThreadRow],
+    messages: Sequence[ThreadMessageRow],
+) -> str:
+    """The phase of a low-level-design run, from the document state (design-evidence §3):
+    "design-2" when Design Summary has an item; "rounds" while a question item other than
+    the calls list is open, or the owner has not kept the calls list; else "design-1". The
+    calls list (the question item "The agent's calls") is kept when the owner replied on it
+    or it is closed: the round that writes the design closes it (step 6 of the note)."""
+    if structured.get(_SUMMARY_SECTION):
+        return "design-2"
+
+    def calls_kept(thread: ThreadRow) -> bool | None:
+        """None for a thread that is not the calls list."""
+        mine = [m for m in messages if m.thread_id == thread.id]
+        if not mine or not mine[0].body.lstrip("*# ").lower().startswith(_CALLS_ITEM):
+            return None
+        return thread.state != "open" or any(m.author != mine[0].author for m in mine)
+
+    questions = [t for t in threads if t.kind == "question"]
+    kept = [calls_kept(t) for t in questions]
+    others_open = any(t.state == "open" for t, k in zip(questions, kept, strict=True) if k is None)
+    return "design-1" if any(kept) and not others_open else "rounds"
+
+
+def _phase_asks(phase: str) -> DocFinding:
+    """The finding of a design phase run that raises a question item."""
+    return DocFinding(
+        code=f"low-level-{phase}-scope",
+        section=None,
+        item=None,
+        field=None,
+        message=f"a low-level-{phase} run asks no question",
+    )
 
 
 def _header_finding(section: str, note: str) -> ReviewItem:
@@ -715,7 +750,7 @@ class DraftRunner:
     async def start_low_level_design(self, document_id: UUID) -> RunRow:
         """Start a revise run of verb `low-level-design`, a decide-first round (low-level
         TDD §3, slice 3 §1). Raises `ValueError` when the document's type does not design one
-        item of its parent or its Design Summary has an item, else as `start_revise`."""
+        item of its parent or its Integration Scenarios has an item, else as `start_revise`."""
         open_prompt_record()
 
         def refusal(
@@ -1104,7 +1139,12 @@ class DraftRunner:
                 prompt += "\n\n" + sources.part(review=False)
             if run.verb == "low-level-design":
                 prompt += "\n\n" + await self._parent_items(run.document_id)
-                prompt += f"\n\nPhase: design {_design_phase(stored.structured)}"
+                phase = _design_phase(
+                    stored.structured,
+                    await self._service.threads(run.document_id),
+                    await self._service.thread_messages(run.document_id),
+                )
+                prompt += "\n\nPhase: " + phase.replace("-", " ")
             verb = "design" if rounds else "revise"
             return prompt, self._verb(verb, view.document.doc_type)
 
@@ -1121,14 +1161,18 @@ class DraftRunner:
                 view = await self._service.document_view(run.document_id)
                 assert view.latest_revision is not None  # the run lock keeps the revision
                 phase = _design_phase(
-                    StoredContent.model_validate(view.latest_revision.content).structured
+                    StoredContent.model_validate(view.latest_revision.content).structured,
+                    await self._service.threads(run.document_id),
+                    await self._service.thread_messages(run.document_id),
                 )
-                if phase == 1 and any(item.kind == "question" for item in items):
-                    await self._check_scope(run.document_id, "low-level-round", suggestions)
-                else:
-                    await self._check_scope(
-                        run.document_id, f"low-level-design-{phase}", suggestions
-                    )
+                asks = any(item.kind == "question" for item in items)
+                if phase != "rounds" and asks:
+                    raise ChecksFailed([_phase_asks(phase)])
+                await self._check_scope(
+                    run.document_id,
+                    "low-level-round" if phase == "rounds" else f"low-level-{phase}",
+                    suggestions,
+                )
             if run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
             if run.verb == "options":

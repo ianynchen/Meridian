@@ -2,7 +2,7 @@
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
 version: 5
 updated: 2026-11-26
-hash: 506bec4e6415
+hash: ae00be9595dc
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -17,13 +17,15 @@ the owner can give. Only the design phases write the other sections (step 6).
 
 ## The phase of the run
 
-The run ends with one line, "Phase: design 1" or "Phase: design 2". Meridian sets the phase
-from the document. Follow it.
+The run ends with one line: "Phase: rounds", "Phase: design 1" or "Phase: design 2".
+Meridian sets the phase from the document. Follow it.
 
-- **Design 1.** Design Summary has no item. Run the rounds below. In the round that finds
-  the frontier empty after the owner kept the list, write the kept calls as Design
-  Decisions, and write Design Summary, Internal Structure, Data Model, Contracts
-  (detail) and Error Handling. Write no other section.
+- **Rounds.** A question is open, or the owner has not kept the list "The agent's calls".
+  Run the steps below. Change only Design Decisions and Open Questions. Write no design.
+- **Design 1.** No question is open, the owner kept the list, and Design Summary has no
+  item. Write the kept calls as Design Decisions, and write Design Summary, Internal
+  Structure, Data Model, Contracts (detail) and Error Handling. Write no other section.
+  Ask no question.
 - **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask no
   question. Read the saved Design 1 text, and write Integration Scenarios, NFR
   Conformance, Risks and Architecture Delta. Write no other section. The scenarios cover

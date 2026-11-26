@@ -6,7 +6,15 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_frd import accept_all, latest, reviewed
-from test_low_level_design_runner import CONTRACT, DELTA, SUMMARY, low_level, runner, suggest
+from test_low_level_design_runner import (
+    CONTRACT,
+    DELTA,
+    SUMMARY,
+    designing,
+    low_level,
+    runner,
+    suggest,
+)
 from test_review_runner import review
 from test_revise_runner import turn
 from test_tdd_ratify import chain
@@ -34,7 +42,7 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
 
 async def cited(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
     """(tdd_id, low_id): the low-level TDD of C1, with a saved revision that cites CON-ACME-01."""
-    tdd_id, low_id = await low_level(service, store)
+    tdd_id, low_id = await designing(service, store)
     _, runs = runner(service, suggest([CONTRACT]))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()

@@ -124,3 +124,19 @@ async def test_a_finding_on_the_tdd_shows_its_origin_and_cannot_be_deferred(
         False,
     )
     assert all(i["origin"] is None for i in (await detail(client, child["id"]))["items"])
+
+
+async def test_the_route_is_400_once_integration_scenarios_has_an_item(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    await add(
+        client,
+        low_id,
+        "integration-scenarios",
+        {"name": "S.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E."},
+    )
+    refused = await client.post(f"/documents/{low_id}/low-level-design")
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "Integration Scenarios has an item; the design is drafted"
