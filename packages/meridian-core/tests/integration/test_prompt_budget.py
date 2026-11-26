@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from test_answer_slice import answered
 from test_draft_runner import FakeEngine, nothing
 from test_low_level_design_runner import low_level
 from test_tdd_ratify import add
@@ -16,7 +17,8 @@ from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import operator
+from meridian.application.identity import agent, operator
+from meridian.domain.docmodel import ReviewItem
 
 LONG = "Closed note. " + "x" * 3000
 SECOND = "Second closed message."
@@ -140,3 +142,39 @@ async def test_over_budget_logs_a_warning_and_runs(
         prompt = await first_prompt(service, low_id, verb, 10, spy)
     assert DOCUMENT in prompt  # the run went on
     assert [r for r in caplog.records if r.levelno == logging.WARNING and "budget" in r.message]
+
+
+async def test_the_budget_covers_the_parts_after_the_document(
+    service: AuthoringService, meridian_store: MeridianStore, spy: list[int]
+):
+    """A review of a low-level TDD ends with the open items it raised on the parent: a big
+    one must push the reduction, and the whole prompt must fit."""
+    low_id = await setup(service, meridian_store)
+    big = {"kind": "finding", "rating": "advisory", "section": "design-decisions",
+           "class": "conflict", "note": "y" * 20_000, "parent_item": "CON-ACME-01"}  # fmt: skip
+    await service.raise_items(low_id, [ReviewItem.model_validate(big)], agent())
+    whole = await first_prompt(service, low_id, "review", None, spy)
+    assert "y" * 20_000 in whole and LONG in whole
+    budget = len(whole) - 100
+    prompt = await first_prompt(service, low_id, "review", budget, spy)
+    assert "y" * 20_000 in prompt  # a fixed part is never reduced
+    assert LONG[:201] not in prompt and len(prompt) <= budget
+    assert await first_prompt(service, low_id, "review", None, spy) == whole
+
+
+async def test_an_answer_prompt_counts_the_template_too(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, item_id, _ = await answered(service, meridian_store)
+
+    async def prompt(chars: int | None) -> str:
+        fake = FakeEngine([nothing()] * 3)
+        runs = DraftRunner(service, load_declaration(), fake, prompt_chars=chars)
+        await runs.start_answer(item_id)
+        await runs.wait_idle()
+        return fake.sessions[0][3].prompts[0]
+
+    whole = await prompt(None)
+    assert await prompt(len(whole)) == whole
+    reduced = await prompt(len(whole) - 50)
+    assert len(reduced) <= len(whole) - 50 and PARENT not in reduced

@@ -1522,21 +1522,12 @@ class DraftRunner:
                 for s in await self._service.suggestions(run.document_id)
                 if s.row.state == "waiting"
             ]
-            if run.item_id is not None:
-                prompt, full, graph = await self._answer_prompt(
-                    run.item_id, view.document, stored, _json(waiting), note
-                )
-                item_ids = {block: item for item, block in graph.ids.items()}
-            else:
-                document = render_markdown(self._declaration, view.document.title, stored)
-                items, parent = await self._fit_first(
-                    view.document, stored, [document, _json(waiting), note], f"run {run.id}"
-                )
-                prompt = revise_prompt(document, items, _json(waiting), note, parent)
+            # Every part after the document is built first: the size rule weighs them all.
+            tail: list[str] = []
             if sources is not None and run.verb != "describe":  # the describe note says it
-                prompt += "\n\n" + sources.part(review=False)
+                tail.append("\n\n" + sources.part(review=False))
             if run.verb == "low-level-design":
-                prompt += "\n\n" + await self._parent_items(run.document_id)
+                tail.append("\n\n" + await self._parent_items(run.document_id))
             settled = _settled(
                 run.verb, self._declaration.document_type(view.document.doc_type), stored
             )
@@ -1546,7 +1537,7 @@ class DraftRunner:
             if rounds:
                 phase = _design_phase(stored.structured, threads)
                 shown = "design" if run.verb == "design" and phase != "rounds" else phase
-                prompt += "\n\nPhase: " + shown.replace("-", " ")
+                tail.append("\n\nPhase: " + shown.replace("-", " "))
             if rounds and (
                 open_refs := [
                     t
@@ -1555,7 +1546,7 @@ class DraftRunner:
                 ]
             ):
                 messages = await self._service.thread_messages(run.document_id)
-                prompt += (
+                tail.append(
                     "\n\nOpen questions with their refs (a decided Design Decision that records"
                     " the answer to one starts its rationale with its ref):\n"
                     + "\n".join(
@@ -1571,11 +1562,27 @@ class DraftRunner:
                     stored.structured,
                 )
             ):
-                prompt += (
+                tail.append(
                     "\n\nAccepted questions with no Design Decision (write each as a"
                     " decided Design Decision whose rationale starts with its ref):\n"
                     + "\n".join(f"- {ref}: {text}" for ref, text in missing)
                 )
+            fixed = [revise_prompt("", "", "", "", ""), *tail]  # the template and every later part
+            if run.item_id is not None:
+                prompt, full, graph = await self._answer_prompt(
+                    run.item_id, view.document, stored, _json(waiting), note, fixed
+                )
+                item_ids = {block: item for item, block in graph.ids.items()}
+            else:
+                document = render_markdown(self._declaration, view.document.title, stored)
+                shown_items, parent = await self._fit_first(
+                    view.document,
+                    stored,
+                    [document, _json(waiting), note, *fixed],
+                    f"run {run.id}",
+                )
+                prompt = revise_prompt(document, shown_items, _json(waiting), note, parent)
+            prompt += "".join(tail)
             verb = "design" if rounds else "revise"
             return prompt, self._verb(verb, view.document.doc_type)
 
@@ -1706,14 +1713,22 @@ class DraftRunner:
         return items, parent
 
     async def _answer_prompt(
-        self, item_id: UUID, doc: DocumentRow, stored: StoredContent, waiting: str, note: str
+        self,
+        item_id: UUID,
+        doc: DocumentRow,
+        stored: StoredContent,
+        waiting: str,
+        note: str,
+        fixed: Sequence[str] = (),
     ) -> tuple[str, frozenset[str], ItemGraph]:
         """The first prompt of an answer run on item `item_id`, its full set and its graph
         (spec §1): the document with the full set in full and every other block as an outline
         line; in the ancestors, the full set, the blocks it names and the `_ALWAYS_FULL`
         sections; the
         answered item and each open item on a block of the full set. Over `prompt_chars`, the
-        grandparents and then the parent keep only the blocks the full set names."""
+        grandparents and then the parent keep only the blocks the full set names. `fixed` is the
+        text of the template and of every part the caller adds after: it counts in the budget
+        and is never reduced."""
         thread = await self._service.thread(item_id)
         ancestors = await self._service.ancestors(doc.id)
         messages = await self._service.thread_messages(doc.id)
@@ -1739,11 +1754,12 @@ class DraftRunner:
             (document, None),
             (waiting, None),
             (note, None),
+            *((text, None) for text in fixed),
         ]
         texts, fits = fit(parts, self._prompt_chars)
         if not fits:  # known issue: the slice alone is over the budget; the run goes on
             logger.warning("answer run on item %s: the first prompt is over the budget", item_id)
-        items, *rest, document, waiting, note = texts
+        items, *rest, document, waiting, note = texts[: len(texts) - len(fixed)]
         parent = "\n\n".join([*rest[-1:], *rest[:-1]]) or None
         return revise_prompt(document, items, waiting, note, parent), full, graph
 
@@ -2034,15 +2050,10 @@ class DraftRunner:
             ]
             document = render_markdown(self._declaration, view.document.title, stored)
             parent_diff = await self._parent_diff(run.document_id, requests)
-            items, parent = await self._fit_first(
-                view.document,
-                stored,
-                [document, _json(requests), parent_diff or ""],
-                f"run {run.id}",
-            )
-            prompt = review_prompt(document, items, _json(requests), parent, parent_diff)
+            # Every part after the document is built first: the size rule weighs them all.
+            tail: list[str] = []
             if sources is not None:
-                prompt += "\n\n" + sources.part(review=True)
+                tail.append("\n\n" + sources.part(review=True))
             if verified:
                 markers[:] = await self._markers(
                     stored,
@@ -2051,13 +2062,27 @@ class DraftRunner:
                     await self._service.open_evidence_findings(run.document_id),
                 )
                 if to_read := _to_read(markers):
-                    prompt += "\n\n" + review_evidence_part(to_read)
+                    tail.append("\n\n" + review_evidence_part(to_read))
             if is_deciding(self._declaration.document_type(view.document.doc_type)):
-                prompt += "\n\n" + await self._decisions_part()
+                tail.append("\n\n" + await self._decisions_part())
             if web is not None:
-                prompt += "\n\n" + review_web_note()
+                tail.append("\n\n" + review_web_note())
             if view.document.doc_type == "low-level-tdd":
-                prompt += "\n\n" + await self._parent_items(run.document_id)
+                tail.append("\n\n" + await self._parent_items(run.document_id))
+            shown_items, parent = await self._fit_first(
+                view.document,
+                stored,
+                [
+                    document,
+                    _json(requests),
+                    parent_diff or "",
+                    review_prompt("", "", "", "", None if parent_diff is None else ""),
+                    *tail,
+                ],
+                f"run {run.id}",
+            )
+            prompt = review_prompt(document, shown_items, _json(requests), parent, parent_diff)
+            prompt += "".join(tail)
             return prompt, self._verb("review", view.document.doc_type)
 
         async def submit(
