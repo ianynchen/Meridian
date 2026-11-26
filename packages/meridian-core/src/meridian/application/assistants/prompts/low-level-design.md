@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 7
+version: 8
 updated: 2026-11-26
-hash: 410cd8e66d64
+hash: e932dc1cbce7
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -28,9 +28,9 @@ Meridian sets the phase from the document. Follow it.
   call, kept by the owner". A call that the owner named in a reply was asked in the rounds:
   write it from its question, not as a kept call. Then write Design Summary, Internal
   Structure, Data Model, Contracts (detail) and Error Handling. Write no other section.
-  Ask no question.
-- **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask no
-  question. Read the saved Design 1 text, and write Integration Scenarios, NFR
+  Ask nothing (see "The design phases").
+- **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask
+  nothing (see "The design phases"). Read the saved Design 1 text, and write Integration Scenarios, NFR
   Conformance, Risks and Architecture Delta, and a Design Decision for a new choice. Write
   no other section. The scenarios cover each saved contract detail and each saved error
   item. Example: an error item "the index is down: the request returns 503" needs a
@@ -167,10 +167,25 @@ illustrative):
 
 Write the design 1 sections in design 1, after the owner kept the final list. Write the
 design 2 sections in design 2. A section of the other phase is refused. Use the decided
-Design Decisions and the ones that this run writes. A design phase asks no question. When
-the design needs a choice that is not decided, write it as a `decided` Design Decision,
-with its reason in `rationale`. Fill the sections of the phase. When this document already
-has items, change them. Do not add a second item for the same thing.
+Design Decisions and the ones that this run writes. When this document already has items,
+change them. Do not add a second item for the same thing.
+
+Two rules of a design phase. Meridian checks both, and refuses an output that breaks one.
+
+1. **A design phase asks nothing.** It raises no item on this document: no question, no
+   finding and no recommendation. Do not ask the owner to confirm a choice. When the
+   design needs a choice that is not decided, write it as a `decided` Design Decision,
+   with its reason in `rationale`. The only item that a design phase raises is a defect
+   of the TDD, with `parent_item`.
+2. **A design phase writes all its sections now.** Make one suggestion, and fill each
+   section of the phase in it. No later run adds to these sections, so do not leave a
+   detail for later. When you could not check a fact, write the detail and mark it "From
+   general knowledge, not checked against a source:".
+   - Design 1: Design Summary with `realizes` not empty, Internal Structure, Contracts
+     (detail) with one item for each TDD contract whose `parties` name this component,
+     and Error Handling each need an item.
+   - Design 2: Integration Scenarios, NFR Conformance, Risks and Architecture Delta each
+     need an item.
 
 - Write one Design Summary item. It tells what the component does in this design. Its
   `realizes` field names the REQs that the TDD's item of this component realizes. Its

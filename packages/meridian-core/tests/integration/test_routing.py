@@ -7,9 +7,8 @@ from uuid import UUID, uuid4
 import pytest
 from test_frd import accept_all, latest, reviewed
 from test_low_level_design_runner import (
-    CONTRACT,
-    DELTA,
-    SUMMARY,
+    DESIGN_1,
+    DESIGN_2,
     designing,
     low_level,
     runner,
@@ -41,9 +40,9 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
 
 
 async def cited(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
-    """(tdd_id, low_id): the low-level TDD of C1, with a saved revision that cites CON-ACME-01."""
+    """(tdd_id, low_id): the low-level TDD of C1, with its design 1 saved; it cites CON-ACME-01."""
     tdd_id, low_id = await designing(service, store)
-    _, runs = runner(service, suggest([CONTRACT]))
+    _, runs = runner(service, suggest(DESIGN_1))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     await accept_all(service, low_id)
@@ -77,7 +76,7 @@ async def test_a_round_finding_on_a_cited_parent_item_lands_on_the_parent_as_blo
 ):
     tdd_id, low_id = await cited(service, meridian_store)
     before = {t.id for t in await service.threads(low_id)}
-    _, runs = runner(service, suggest(items=[routed("CON-ACME-01")]))
+    _, runs = runner(service, suggest(DESIGN_2, items=[routed("CON-ACME-01")]))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).state == "succeeded"
@@ -97,7 +96,7 @@ async def test_the_next_round_gets_the_open_routed_items(
 ):
     _, low_id = await cited(service, meridian_store)
     await raise_on_parent(service, low_id, **routed("CON-ACME-01"))
-    fake, runs = runner(service, suggest(items=[routed("DELTA-ACME-001")]))
+    fake, runs = runner(service, suggest(DESIGN_2, items=[routed("DELTA-ACME-001")]))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     ((_, _, _, session),) = fake.sessions
@@ -174,11 +173,10 @@ async def test_a_routed_item_becomes_blocking_when_the_child_cites_its_parent_it
     first, second = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
     assert (first.severity, second.severity) == ("advisory", "advisory")
     await service.defer_item(first.id, "Later.", operator())  # uncited: it defers
-    _, runs = runner(service, suggest([SUMMARY]), suggest([DELTA]))  # phase 1, then phase 2
-    for _ in range(2):
-        await runs.start_low_level_design(low_id)
-        await runs.wait_idle()
-        await accept_all(service, low_id)  # the child's new revision cites DELTA-ACME-001
+    _, runs = runner(service, suggest(DESIGN_2))  # phase 2
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    await accept_all(service, low_id)  # the child's new revision cites DELTA-ACME-001
     assert (await service.thread(second.id)).severity == "blocking"
     with pytest.raises(ValueError, match="not deferred"):
         await service.defer_item(second.id, "Later.", operator())

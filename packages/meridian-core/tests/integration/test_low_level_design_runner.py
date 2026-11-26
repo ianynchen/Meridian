@@ -21,6 +21,7 @@ from meridian.application.assistants.runner import DraftRunner, can_low_level_de
 from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
+from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import ReviewItem
 
 GATED = EngineCapabilities(web_search="gated", fetch_url="gated")
@@ -41,6 +42,14 @@ SCENARIO = change(
     "integration-scenarios",
     {"name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E."},
 )
+ERROR = change("error-handling", {"failure": "The store is down.", "handling": "Return 503."})
+NFR = change(
+    "nfr-conformance",
+    {"nfr": "NFR-ACME-001", "how": "A 50-row page.", "verification": "Load test: p95 < 300 ms."},
+)
+#: A complete design 1 and design 2 of C1 ("Api", a party of CON-ACME-01).
+DESIGN_1 = [SUMMARY, STRUCTURE, CONTRACT, ERROR]
+DESIGN_2 = [SCENARIO, NFR, RISK, DELTA]
 QUESTION = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}
 CALLS = {**QUESTION, "note": "The agent's calls: a, b."}
 
@@ -135,7 +144,7 @@ async def test_a_run_fills_the_sections_in_one_suggestion(
 ):
     tdd_id, low_id = await designing(service, meridian_store)
     assert await service.unclaimed(tdd_id) == ["COMP-ACME-02", "CON-ACME-01", "DELTA-ACME-001"]
-    _, runs = runner(service, suggest([SUMMARY, CONTRACT, STRUCTURE]))
+    _, runs = runner(service, suggest(DESIGN_1))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert run.verb == "low-level-design"
@@ -153,7 +162,7 @@ async def test_a_run_fills_the_sections_in_one_suggestion(
 async def repaired(service: AuthoringService, store: MeridianStore, first: EngineTurn) -> None:
     """A run whose `first` turn is not one suggestion succeeds on its repair turn."""
     _, low_id = await designing(service, store)
-    fake, runs = runner(service, first, suggest([SUMMARY, STRUCTURE]))
+    fake, runs = runner(service, first, suggest(DESIGN_1))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     done = await service.get_run(run.id)
@@ -226,7 +235,7 @@ async def test_a_round_that_asks_nothing_writes_every_section(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, low_id = await designing(service, meridian_store)
-    _, runs = runner(service, suggest([SUMMARY, STRUCTURE]))
+    _, runs = runner(service, suggest(DESIGN_1))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).state == "succeeded"
@@ -237,7 +246,7 @@ async def test_low_level_rounds_and_review_get_open_web(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, low_id = await designing(service, meridian_store)
-    fake = FakeEngine([suggest([SUMMARY]), turn(review())], caps=GATED)
+    fake = FakeEngine([suggest(DESIGN_1), turn(review())], caps=GATED)
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
@@ -252,7 +261,7 @@ async def test_a_change_to_the_parent_tdd_link_is_refused(
 ):
     _, low_id = await designing(service, meridian_store)
     link = change("parent-tdd-link", {"tdd": str(low_id), "component": "COMP-ACME-02"})
-    fake, runs = runner(service, suggest([SUMMARY, link]), suggest([SUMMARY]))
+    fake, runs = runner(service, suggest([*DESIGN_1, link]), suggest(DESIGN_1))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
@@ -264,12 +273,12 @@ async def test_start_refuses_a_designed_document(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, low_id = await designing(service, meridian_store)
-    _, runs = runner(service, suggest([SUMMARY]))
+    _, runs = runner(service, suggest(DESIGN_1))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     [waiting] = await service.suggestions(low_id)
     await service.accept_suggestion(waiting.row.id, operator())
-    _, runs = runner(service, suggest([SCENARIO]))  # Design Summary alone: phase 2 follows
+    _, runs = runner(service, suggest(DESIGN_2))  # Design Summary alone: phase 2 follows
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     [waiting] = [s for s in await service.suggestions(low_id) if s.row.state == "waiting"]
@@ -297,7 +306,7 @@ async def test_a_low_level_design_run_has_a_1800_second_time_cap(
     monkeypatch.setattr(
         runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
     )
-    fake = FakeEngine([suggest([SUMMARY])], caps=GATED)
+    fake = FakeEngine([suggest(DESIGN_1)], caps=GATED)
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
@@ -307,7 +316,7 @@ async def test_a_low_level_design_run_has_a_1800_second_time_cap(
 async def with_summary(service: AuthoringService, store: MeridianStore) -> UUID:
     """A low-level TDD whose Design Summary (phase 1) is accepted."""
     _, low_id = await designing(service, store)
-    _, runs = runner(service, suggest([SUMMARY, STRUCTURE]))
+    _, runs = runner(service, suggest(DESIGN_1))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     [waiting] = await service.suggestions(low_id)
@@ -319,7 +328,7 @@ async def test_phase_1_refuses_a_phase_2_section(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, low_id = await designing(service, meridian_store)
-    fake, runs = runner(service, suggest([SUMMARY, SCENARIO]), suggest([SUMMARY]))
+    fake, runs = runner(service, suggest([SUMMARY, SCENARIO]), suggest(DESIGN_1))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
@@ -332,12 +341,12 @@ async def test_phase_2_writes_scenarios_and_refuses_phase_1_sections(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     low_id = await with_summary(service, meridian_store)
-    fake, runs = runner(service, suggest([SCENARIO, RISK]))
+    fake, runs = runner(service, suggest(DESIGN_2))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 1
     assert "Phase: design 2" in fake.sessions[0][3].prompts[0]
-    fake, runs = runner(service, suggest([SCENARIO, STRUCTURE]), suggest([SCENARIO]))
+    fake, runs = runner(service, suggest([SCENARIO, STRUCTURE]), suggest(DESIGN_2))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
@@ -360,7 +369,7 @@ async def test_a_design_phase_records_a_new_choice_in_design_decisions(
         {"label": "D9", "question": "Page size?", "state": "decided", "choice": "50.",
          "alternatives": "100: slower.", "rationale": "NFR-ACME-001 time target."},
     )  # fmt: skip
-    _, runs = runner(service, suggest([decision, SCENARIO if summary else STRUCTURE]))
+    _, runs = runner(service, suggest([decision, *(DESIGN_2 if summary else DESIGN_1)]))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     done = await service.get_run(run.id)
@@ -414,7 +423,7 @@ async def test_a_design_phase_asks_no_question(
     fake, runs = runner(
         service,
         suggest([STRUCTURE if not summary else SCENARIO], items=[QUESTION]),
-        suggest([STRUCTURE if not summary else SCENARIO]),
+        suggest(DESIGN_2 if summary else DESIGN_1),
     )
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
@@ -430,7 +439,7 @@ async def test_phase_2_scenarios_are_checked_against_the_summary(
     ratification gate, as `COMPLETENESS_CODES` says.)"""
     low_id = await with_summary(service, meridian_store)
     stray = change("integration-scenarios", {**SCENARIO["item"], "requirements": ["REQ-ACME-999"]})
-    fake, runs = runner(service, suggest([stray]), suggest([SCENARIO]))
+    fake, runs = runner(service, suggest([stray, *DESIGN_2[1:]]), suggest(DESIGN_2))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
@@ -524,3 +533,99 @@ async def test_a_question_is_still_not_accepted(
     [thread] = await service.threads(low_id)  # raised outside a round: not the marked list
     with pytest.raises(ValueError, match="a question is answered"):
         await service.accept_item(thread.id, operator())
+
+
+async def repair_prompt(service: AuthoringService, low_id: UUID, first: EngineTurn) -> str:
+    """The repair prompt of a design-phase run whose `first` turn fails the checks; the
+    complete design of the phase follows and succeeds."""
+    design_2 = bool((await latest(service, low_id)).structured.get("design-summary"))
+    fake, runs = runner(service, first, suggest(DESIGN_2 if design_2 else DESIGN_1))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    return fake.sessions[0][3].prompts[1]
+
+
+async def latest(service: AuthoringService, doc_id: UUID) -> StoredContent:
+    view = await service.document_view(doc_id)
+    assert view.latest_revision is not None
+    return StoredContent.model_validate(view.latest_revision.content)
+
+
+ROUTED = {"kind": "finding", "rating": "blocking", "section": "design-decisions",
+          "class": "conflict", "note": "CON-ACME-01 does not match the code.",
+          "parent_item": "CON-ACME-01"}  # fmt: skip
+RECOMMENDATION = {"kind": "recommendation", "rating": "advisory", "section": "data-model",
+                  "note": "Confirm the choice of a 50-row page."}  # fmt: skip
+
+
+async def test_design_2_with_only_items_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Trial run 9: design 2 wrote no suggestion, only findings, and succeeded."""
+    low_id = await with_summary(service, meridian_store)
+    prompt = await repair_prompt(service, low_id, suggest(items=[ROUTED]))
+    for section in ("integration-scenarios", "nfr-conformance", "risks", "architecture-delta"):
+        assert f"low-level-design-2-missing — {section}/-/-" in prompt
+
+
+async def test_design_1_missing_a_section_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await designing(service, meridian_store)
+    prompt = await repair_prompt(service, low_id, suggest([SUMMARY, STRUCTURE, CONTRACT]))
+    assert "low-level-design-1-missing — error-handling/-/-" in prompt
+    assert "data-model" not in prompt  # not required by the declaration
+
+
+async def test_design_1_missing_a_contract_detail_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Trial run 8: the TDD contracts of the component stayed without detail."""
+    _, low_id = await designing(service, meridian_store)
+    prompt = await repair_prompt(service, low_id, suggest([SUMMARY, STRUCTURE, ERROR]))
+    assert "low-level-design-1-missing — contract-details/CON-ACME-01/-" in prompt
+
+
+async def test_design_1_with_empty_realizes_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await designing(service, meridian_store)
+    empty = change("design-summary", {**SUMMARY["item"], "realizes": []})
+    prompt = await repair_prompt(service, low_id, suggest([empty, *DESIGN_1[1:]]))
+    assert "low-level-design-1-missing — design-summary/-/realizes" in prompt
+
+
+@pytest.mark.parametrize("summary", [False, True])
+async def test_a_design_phase_raises_no_local_item(
+    service: AuthoringService, meridian_store: MeridianStore, summary: bool
+):
+    """Trial run 8: design 1 asked the owner to confirm its choices as recommendations."""
+    low_id = (
+        await with_summary(service, meridian_store)
+        if summary
+        else (await designing(service, meridian_store))[1]
+    )
+    design = DESIGN_2 if summary else DESIGN_1
+    prompt = await repair_prompt(service, low_id, suggest(design, items=[RECOMMENDATION]))
+    assert f"low-level-design-{2 if summary else 1}-scope" in prompt
+
+
+@pytest.mark.parametrize("summary", [False, True])
+async def test_a_design_phase_routes_a_parent_finding(
+    service: AuthoringService, meridian_store: MeridianStore, summary: bool
+):
+    low_id = (
+        await with_summary(service, meridian_store)
+        if summary
+        else (await designing(service, meridian_store))[1]
+    )
+    tdd_id = (await service.document_view(low_id)).document.parent_id
+    _, runs = runner(service, suggest(DESIGN_2 if summary else DESIGN_1, items=[ROUTED]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
+    assert tdd_id is not None
+    assert any(t.origin_document_id == low_id for t in await service.threads(tdd_id))

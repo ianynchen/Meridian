@@ -458,14 +458,107 @@ def _design_phase(
 
 
 def _phase_asks(phase: str) -> DocFinding:
-    """The finding of a design phase run that raises a question item."""
+    """The finding of a design phase run that raises an item on its own document. A design
+    phase asks nothing (owner ruling, 2026-11-26): the code cannot tell a question in the
+    words of a finding or a recommendation ("Confirm the choice ..."), so it refuses every
+    local item. An item with `parent_item` (a defect of the parent) stays allowed."""
     return DocFinding(
         code=f"low-level-{phase}-scope",
         section=None,
         item=None,
         field=None,
-        message=f"a low-level-{phase} run asks no question",
+        message=f"a low-level-{phase} run asks no question and raises no item on this"
+        " document; write a new choice as a decided Design Decision, and raise a defect of"
+        " the TDD with parent_item",
     )
+
+
+#: The sections that a design phase must leave with an item (trial-drive fixes, Task 1),
+#: besides the `required` sections of the phase in the declaration.
+_PHASE_SECTIONS = {
+    "design-1": ("design-summary", "internal-structure", "contract-details", "error-handling"),
+    "design-2": ("integration-scenarios", "nfr-conformance", "risks", "architecture-delta"),
+}
+
+
+def _after(
+    structured: Mapping[str, Sequence[Mapping[str, object]]],
+    changes: Sequence[Mapping[str, object]],
+) -> dict[str, list[Mapping[str, object]]]:
+    """The items of each section once `changes` apply, as far as the gate below needs them:
+    a replace or a delete drops its block, a replace or an insert adds its item. A bad
+    block id is the save check's finding, not this one's."""
+    after = {section: list(items) for section, items in structured.items()}
+    for change in changes:
+        items = after.setdefault(str(change.get("section")), [])
+        if change.get("action") in ("replace", "delete"):
+            items[:] = [i for i in items if i.get("block_id") != change.get("block_id")]
+        item = change.get("item")
+        if change.get("action") in ("replace", "insert") and isinstance(item, Mapping):
+            items.append(item)
+    return after
+
+
+def _phase_missing(
+    phase: str,
+    doc_type: DocumentType,
+    after: Mapping[str, Sequence[Mapping[str, object]]],
+    component: Mapping[str, object],
+    contracts: Sequence[Mapping[str, object]],
+) -> list[DocFinding]:
+    """The findings (`low-level-{phase}-missing`) of a design phase whose output leaves the
+    document without its sections: each section of `_PHASE_SECTIONS` and each `required`
+    section of the phase with no item; in design 1 also a Design Summary with an empty
+    `realizes`, and each TDD contract of `contracts` whose `parties` name the `component`
+    (its id or its name, as a whole word) with no Contracts (detail) item."""
+    code = f"low-level-{phase}-missing"
+    own = set(_VERB_SECTIONS[f"low-level-{phase}"])
+    need = [
+        s
+        for s in doc_type.sections
+        if s.id in _PHASE_SECTIONS[phase] or (s.id in own and s.required and s.role != "gate")
+    ]
+    findings = [
+        DocFinding(
+            code=code,
+            section=s.id,
+            item=None,
+            field=None,
+            message=f"a low-level-{phase} run writes {s.title}: it has no item",
+        )
+        for s in need
+        if not after.get(s.id)
+    ]
+    if phase != "design-1":
+        return findings
+    if any(not item.get("realizes") for item in after.get(_SUMMARY_SECTION, ())):
+        findings.append(
+            DocFinding(
+                code=code,
+                section=_SUMMARY_SECTION,
+                item=None,
+                field="realizes",
+                message="name in realizes the REQs that the TDD's item of this component realizes",
+            )
+        )
+    names = [str(n) for n in (component.get("id"), component.get("name")) if n]
+    party = re.compile("|".join(rf"\b{re.escape(n)}\b" for n in names), re.IGNORECASE)
+    detailed = {item.get("contract") for item in after.get("contract-details", ())}
+    findings += [
+        DocFinding(
+            code=code,
+            section="contract-details",
+            item=str(contract["id"]),
+            field=None,
+            message=f"add one Contracts (detail) item for {contract['id']}: its parties"
+            " name this component",
+        )
+        for contract in contracts
+        if names
+        and party.search(str(contract.get("parties", "")))
+        and contract.get("id") not in detailed
+    ]
+    return findings
 
 
 def _header_finding(section: str, note: str) -> ReviewItem:
@@ -1151,8 +1244,9 @@ class DraftRunner:
         finding to an options run without Current Architecture entries and to every
         design-details run. A low-level-design round makes at most one suggestion; one that
         asks changes only Design Decisions, and a design run changes the sections of its
-        phase (`_design_phase`, read once with the first prompt); the round's list "The
-        agent's calls" is marked by `_calls_item`. A design or low-level-design round gets
+        phase (`_design_phase`, read once with the first prompt), raises no item on its own
+        document (`_phase_asks`) and leaves each section of its phase with an item
+        (`_check_phase`); the round's list "The agent's calls" is marked by `_calls_item`. A design or low-level-design round gets
         the web search of `_open_web` and records its calls."""
         rounds = run.verb in ("design", "low-level-design")
         web = self._open_web(run.verb) if rounds else None
@@ -1205,14 +1299,17 @@ class DraftRunner:
                 if len(suggestions) > 1:
                     raise ChecksFailed([_ONE_SUGGESTION])
                 calls = _calls_item(items)
-                asks = any(item.kind == "question" for item in items)
-                if phase != "rounds" and asks:
+                if phase != "rounds" and any(item.parent_item is None for item in items):
                     raise ChecksFailed([_phase_asks(phase)])
                 await self._check_scope(
                     run.document_id,
                     "low-level-round" if phase == "rounds" else f"low-level-{phase}",
                     suggestions,
                 )
+                if phase != "rounds" and (
+                    missing := await self._check_phase(run.document_id, phase, suggestions)
+                ):
+                    raise ChecksFailed(missing)
             if run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
             if run.verb == "options":
@@ -1295,6 +1392,34 @@ class DraftRunner:
         ]
         if outside:
             raise ChecksFailed(outside)
+
+    async def _check_phase(
+        self,
+        document_id: UUID,
+        phase: str,
+        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
+    ) -> list[DocFinding]:
+        """`_phase_missing` of a design phase run's output on the latest revision, with the
+        component and the contracts of the parent TDD's latest ratified revision."""
+        view = await self._service.document_view(document_id)
+        assert view.latest_revision is not None  # the run lock keeps the revision
+        stored = StoredContent.model_validate(view.latest_revision.content)
+        parent = next(iter((await self._service.ancestors(document_id)).values()))
+        component = next(
+            (
+                c
+                for c in parent.structured.get("components", ())
+                if c.get("id") == view.document.component
+            ),
+            {"id": view.document.component},
+        )
+        return _phase_missing(
+            phase,
+            self._declaration.document_type(view.document.doc_type),
+            _after(stored.structured, [c for _, changes in suggestions for c in changes]),
+            component,
+            parent.structured.get("contracts", ()),
+        )
 
     async def _check_options(self, document_id: UUID) -> list[ReviewItem]:
         """The runner's review items of an options run: its finding when Current Architecture
