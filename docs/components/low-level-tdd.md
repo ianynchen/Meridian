@@ -431,7 +431,7 @@ Recorded, not designed for:
 
 - **The high-level `design.md` note has the same tension** with `revise-system.md`
   ("each suggestion is one item"). It is not changed.
-- **Low-level review and decisions runs now get the read tools and the 600 s cap**
+- **Low-level review and decisions runs now get the read tools and the 600 s cap (now 1800 s for every run, cf478c6)**
   (decision 6); the design rounds have 1800 s.
 - **The one-suggestion check raises before the other checks.** A split answer that also
   has another error needs two repair turns.

@@ -275,8 +275,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   records are amended to match.
 
 ### Fixed
-- Every agent run that has a time cap has 1800 seconds (owner ruling). Before, describe, review and
-  decisions runs had 600 seconds. The per-verb cap table is gone.
 - **Fewer repair attempts on mentions and anchors** (on `feat/frd-prompts`). The
   instructions and the `mention-malformed` repair now state the form (`#` then lowercase
   letters, digits and hyphens, such as `#search-api`); before, agents guessed
@@ -534,8 +532,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   count floor holds on a fresh clone.
 
 ### Fixed
-- Every agent run that has a time cap has 1800 seconds (owner ruling). Before, describe, review and
-  decisions runs had 600 seconds. The per-verb cap table is gone.
 - **A mutual partial pair is not a real relationship.** A and B each declaring a partial
   replacement of the other is now `mutual-partial-replacement` (error), whatever their
   dates. Binnacle `ADR 0002` defines replacement over primitives — a ruling that **was in

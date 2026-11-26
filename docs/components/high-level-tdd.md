@@ -439,7 +439,7 @@ The rulings made while building:
   only through a run that reads the sources, or by hand". A delete stays allowed.
 - **A review on a TDD** checks the Current Architecture entries against the code. Its
   findings can cite files.
-- **The time cap (600 s) and the tool cap (60 calls)** apply to every run with tools;
+- **The time cap (600 s; now 1800 s for every run, cf478c6) and the tool cap (60 calls)** apply to every run with tools;
   `low-level-design` rounds have 1800 s.
 - **The diff of a `parent_changed` review starts at one generic base.** It is the parent
   revision that the child's last ratification pins. Before the child has a ratification,
@@ -465,7 +465,7 @@ The rulings made while building:
     read, and the entry is refused (the safe direction).
   - Git error text with the operator's absolute paths can reach the agent.
   - `start_child` checks its guard outside the parent lock.
-  - The 600 s time cap covers all the attempts of a run, not each attempt.
+  - The 600 s time cap (now 1800 s for every run, cf478c6) covers all the attempts of a run, not each attempt.
 
 ## Built in slice 2
 

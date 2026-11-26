@@ -2057,8 +2057,7 @@ class DraftRunner:
         """The repair loop of every verb (journey §2): up to `MAX_ATTEMPTS` turns in one
         session, the reason or the findings of a failed turn sent back; see
         `run_prd_draft`. With read tools in `sources` the session gets them and the turns
-        stop at `DESCRIBE_TIME_CAP` seconds, which
-        fails the run. With `web` the usage holds the session's `web_calls`, on a failed run
+        stop at `DESCRIBE_TIME_CAP` seconds, which fails the run. With `web` the usage holds the session's `web_calls`, on a failed run
         too."""
         tools = () if sources is None else sources.tools()
         time_cap = DESCRIBE_TIME_CAP if tools or web else None

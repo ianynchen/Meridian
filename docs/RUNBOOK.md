@@ -972,16 +972,16 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 - `test_design_live.py` has two tests. The design run suggests a Design Summary that
   realizes every REQ, and at least one component. The details run suggests delta entries
   with `driven_by` and `review-only`, and the advisory finding about Sextant. Each test
-  stops after 900 seconds.
+  stops after 2100 seconds.
 - `test_decisions_live.py` proves a real decisions run on a ratified TDD records one waiting
   decision for the chosen option and one for each decided design decision in Binnacle, each
   with the three evidence refs. It builds a Binnacle scratch schema on `MERIDIAN_TEST_DSN`
-  and drops it at the end. The test stops after 900 seconds.
+  and drops it at the end. The test stops after 2100 seconds.
 - `test_low_level_design_live.py` proves a real low-level design run on one component of a
   ratified TDD, with a fixture repository as source, succeeds. After Accept, the low-level
   TDD has a Design Summary, an Internal Structure item, a contract item for
   `CON-ACME-01`, and a delta entry with `parent_entry` `DELTA-ACME-001`. The test stops
-  after 900 seconds.
+  after 2100 seconds, times the number of rounds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
@@ -991,9 +991,9 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
-describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the
-options test, the two design tests, the decisions test and the low-level design test stop
-after 900. The default model is
+describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the two
+design tests, the decisions test stop after 2100; the options test after 900, and the
+low-level design test after 2100 times the rounds (4 at most). The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```
