@@ -10,7 +10,7 @@ V = load_declaration()
 
 def test_the_review_schema_accepts_a_review_and_refuses_another_kind() -> None:
     jsonschema = pytest.importorskip("jsonschema")
-    finding = {"kind": "finding", "rating": "major", "section": "goals", "item": None,
+    finding = {"kind": "finding", "rating": "blocking", "section": "goals", "item": None,
                "note": "No goal is measurable.", "class": "missing"}  # fmt: skip
     output = {
         "new_items": [finding],

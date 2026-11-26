@@ -10,6 +10,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   fails is now marked failed, not left running.
 
 ### Added
+- **Two ratings.** `major` is removed: an item is `blocking` or `advisory`, by one test
+  question ("If this item stays as it is, would someone who builds from this document build
+  the wrong thing, or be unable to build it?"). Declaration v15 and the prompts say it;
+  migration 0014 turns each stored `major` thread into `blocking`; the gate reads "N blocking
+  items open". Declarations v1-v14 keep `major`; a `major` raised under them is stored
+  `blocking`.
 - **Low-level TDD slice 3: decide first, plannable.** Declaration v15: the required section
   Integration Scenarios (kind positive, negative or boundary; given, input, expected;
   `requirements`, `contracts`, `errors`, `nfrs`; the Field key `covers_from` sets the

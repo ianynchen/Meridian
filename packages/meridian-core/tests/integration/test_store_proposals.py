@@ -87,7 +87,7 @@ async def test_first_draft_is_a_live_proposal_with_threads_and_no_review_items(
 ):
     doc_id = await new_prd(service)
     items = [
-        {"kind": "recommendation", "rating": "major", "section": "goals",
+        {"kind": "recommendation", "rating": "blocking", "section": "goals",
          "item": "G1", "note": "Is zero realistic?"},
         {"kind": "assumption", "rating": "advisory", "section": "goals",
          "item": None, "note": "Goals are weekly."},
@@ -103,7 +103,7 @@ async def test_first_draft_is_a_live_proposal_with_threads_and_no_review_items(
     persona_block = content.structured["personas"][0]["block_id"]
     threads = {t.block_id: t for t in await meridian_store.open_threads(doc_id)}
     assert set(threads) == {goal_block, content.section_headers["goals"], persona_block}
-    assert threads[goal_block].severity == "major"
+    assert threads[goal_block].severity == "blocking"
     assert threads[goal_block].kind == "recommendation"
     assert threads[goal_block].raised_on_proposal == row.id
     bodies = await query(
@@ -175,7 +175,7 @@ async def test_second_submit_supersedes_and_withdraws_only_orphans(
         ]
     }
     items = [
-        {"kind": "recommendation", "rating": "major", "section": "goals",
+        {"kind": "recommendation", "rating": "blocking", "section": "goals",
          "item": "G2", "note": "goal note"},
     ]  # fmt: skip
     first = await service.submit_draft(
@@ -204,7 +204,7 @@ async def test_thread_on_a_carried_block_stays_open(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     doc_id = await new_prd(service)
-    items = [{"kind": "recommendation", "rating": "major", "section": "goals",
+    items = [{"kind": "recommendation", "rating": "blocking", "section": "goals",
               "item": "G1", "note": "n"}]  # fmt: skip
     first = await service.submit_draft(doc_id, payload(review_items=items), AGENT)
     problem_block = stored(first.content).narrative["business-problem"][0].block_id

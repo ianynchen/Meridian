@@ -104,3 +104,24 @@ def test_the_instructions_and_checks_say_the_relative_coverage() -> None:
 
 def test_no_frd_among_the_ancestors_skips_the_relative_coverage() -> None:
     assert check_against_parent(D, _low(["REQ-ACME-01"]), {}) == []
+
+
+def test_v15_has_two_ratings_and_the_test_question() -> None:
+    # Owner ruling (2026-11-26, design-evidence §2a): `major` is removed.
+    assert [r.id for r in D.ratings] == ["blocking", "advisory"]
+    blocking = D.ratings[0]
+    assert blocking.ratification == "refuse"
+    assert (
+        "If this item stays as it is, would someone who builds from this document build the "
+        "wrong thing, or be unable to build it?"
+    ) in blocking.meaning
+
+
+def test_a_major_review_item_is_refused_under_v15() -> None:
+    from meridian.application.docmodel import check_document
+    from meridian.domain.docmodel import ReviewItem
+
+    item = ReviewItem(kind="finding", rating="major", section="goals", item=None, note="n")
+    content = empty_content(D, "prd", "ACME").model_copy(update={"review_items": (item,)})
+    codes = [f.code for f in check_document(D, content)]
+    assert "review-rating-unknown" in codes

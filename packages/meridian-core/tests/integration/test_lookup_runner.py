@@ -160,7 +160,7 @@ async def test_contradicted_raises_a_major_conflict(service: AuthoringService):
     await drafts.start_lookup(doc_id, suggestion, FACT, query="q")
     await drafts.wait_idle()
     (item,) = await items(service, doc_id)
-    assert (item.kind, item.class_, item.severity) == ("finding", "conflict", "major")
+    assert (item.kind, item.class_, item.severity) == ("finding", "conflict", "blocking")
 
 
 async def test_four_sources_fail_the_attempt_and_store_nothing(service: AuthoringService):

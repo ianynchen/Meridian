@@ -87,7 +87,7 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
                 f"  - At most one item is `{rule.chosen}`. When an item becomes `{rule.chosen}`, "
                 f"set every other item to `{rule.rejected}` and write why in `{rule.reason}`. "
                 f"When a later part of the document cannot work with the `{rule.chosen}` item, "
-                f"raise a finding of class `conflict`, rated `major`, on the `{rule.chosen}` "
+                f"raise a finding of class `conflict`, rated `blocking`, on the `{rule.chosen}` "
                 "item. Do not change the later part to hide it."
             )
         if section.settle is not None:

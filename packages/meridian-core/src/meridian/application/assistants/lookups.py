@@ -107,7 +107,7 @@ def lookup_item(
     contradicted = output["verdict"] == "contradicted"
     return ReviewItem(
         kind="finding" if contradicted else "confirmation",
-        rating="major" if contradicted else "advisory",
+        rating="blocking" if contradicted else "advisory",
         section=section,
         item=None,
         note=lookup_note(fact, output, web_calls),

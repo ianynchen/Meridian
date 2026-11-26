@@ -19,9 +19,8 @@ classed_kind: finding
 finding_classes: [ambiguous, conflict, missing, weak, redundant, out-of-lane]
 
 ratings:
-  blocking: {ratification: refuse, meaning: "A wrong answer changes the product's shape. Ratification is refused while the item is open."}
-  major: {ratification: refuse, meaning: "It matters. Ratification is refused while the item is open."}
-  advisory: {ratification: none, meaning: "Worth knowing. No effect on ratification."}
+  blocking: {ratification: refuse, meaning: "If this item stays as it is, would someone who builds from this document build the wrong thing, or be unable to build it? If yes, rate it blocking. Ratification is refused while the item is open."}
+  advisory: {ratification: none, meaning: "The document is right to build from; the item makes it clearer or better. No effect on ratification."}
 
 forced_ratings:
   - {kind: question, document_type: prd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}

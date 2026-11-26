@@ -32,15 +32,15 @@ def runner(service: AuthoringService, fake: FakeEngine) -> DraftRunner:
 
 
 async def two_settled(service: AuthoringService, doc_id: UUID) -> tuple[str, str, str]:
-    """The question of `saved_prd`, and two major items: one rejected, one deferred (each
+    """The question of `saved_prd`, and two blocking items: one rejected, one deferred (each
     writes a review request)."""
     (question,) = (await service.document_view(doc_id)).open_threads
     raised = await service.raise_items(
         doc_id,
         [
-            ReviewItem(kind="assumption", rating="major", section="business-problem",
+            ReviewItem(kind="assumption", rating="blocking", section="business-problem",
                        note="Orders are lost in the warehouse."),
-            ReviewItem(kind="recommendation", rating="major", section="personas",
+            ReviewItem(kind="recommendation", rating="blocking", section="personas",
                        note="Add a manager persona."),
         ],
         agent(),
@@ -54,7 +54,7 @@ def review(**over: Any) -> dict[str, Any]:
     return {"new_items": [], "replies": [], "answered": [], "judgements": [], **over}
 
 
-FINDING = {"kind": "finding", "rating": "major", "section": "business-problem", "item": None,
+FINDING = {"kind": "finding", "rating": "blocking", "section": "business-problem", "item": None,
            "note": "It does not say who loses orders.", "class": "missing"}  # fmt: skip
 
 
@@ -94,7 +94,7 @@ async def test_a_review_raises_replies_closes_and_completes_every_request(
     header = StoredContent.model_validate(latest.content).section_headers["business-problem"]
     (found,) = [t for t in threads.values() if t.kind == "finding"]
     assert (found.block_id, found.class_, found.severity, found.raised_on_revision) == (
-        header, "missing", "major", latest.id
+        header, "missing", "blocking", latest.id
     )  # fmt: skip
     replies = [m for m in await service.thread_messages(doc_id) if str(m.thread_id) == question]
     assert (replies[-1].body, replies[-1].author) == ("The goal says zero.", "agent:meridian")
@@ -161,7 +161,7 @@ async def test_reopen_reopens_a_rejected_major_item_with_the_evidence(
     messages = [m for m in await service.thread_messages(doc_id) if str(m.thread_id) == rejected]
     assert (messages[-1].body, messages[-1].author) == (evidence, "agent:meridian")
     # the reopened item gates again, beside the open question of `saved_prd`
-    assert (await service.gate(doc_id)).reasons == ("2 blocking or major items open",)
+    assert (await service.gate(doc_id)).reasons == ("2 blocking items open",)
 
 
 async def test_a_second_judgement_and_an_unrequested_judgement_are_findings(
@@ -257,9 +257,9 @@ async def test_block_changed_says_whether_a_settled_items_block_changed_since(
             ReviewItem(kind="assumption", rating="advisory", section="personas", item="#1",
                        note="Clerks pack."),
             # On section headings: the item is about the whole section.
-            ReviewItem(kind="assumption", rating="major", section="business-problem",
+            ReviewItem(kind="assumption", rating="blocking", section="business-problem",
                        note="Orders are lost in transit."),
-            ReviewItem(kind="assumption", rating="major", section="product-description",
+            ReviewItem(kind="assumption", rating="blocking", section="product-description",
                        note="It is a web page."),
         ],
         agent(),

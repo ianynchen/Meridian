@@ -144,7 +144,7 @@ async def test_insert_proposal_withdraws_orphans_atomically(
     doc = (await meridian_store.create_document(prd())).id
     p1 = await meridian_store.insert_proposal(proposal(doc), [])
     [t] = await meridian_store.insert_threads(
-        [NewThread(uuid4(), doc, "b1", "finding", "major", raised_on_proposal=p1.id)]
+        [NewThread(uuid4(), doc, "b1", "finding", "blocking", raised_on_proposal=p1.id)]
     )
     p2 = await meridian_store.insert_proposal(
         proposal(doc), [ThreadClose(t.id, "withdrawn", "proposal superseded", None)]
@@ -171,7 +171,9 @@ async def test_reject_proposal(meridian_store: MeridianStore) -> None:
 async def test_save_promotes_proposal_and_closes_threads(meridian_store: MeridianStore) -> None:
     doc = (await meridian_store.create_document(prd())).id
     p = await meridian_store.insert_proposal(proposal(doc), [])
-    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "question", "major")])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "question", "blocking")]
+    )
     r = rev(doc, None)
     saved = await meridian_store.save_revision(
         r, p.id, [ThreadClose(t.id, "answered", "answered in revision 1", r.id)]
@@ -373,7 +375,7 @@ async def test_threads_and_their_first_messages_land_together(
 ) -> None:
     """Raised items carry their note: a failing message write leaves no bare thread."""
     doc = (await meridian_store.create_document(prd())).id
-    t = NewThread(uuid4(), doc, "b", "question", "major")
+    t = NewThread(uuid4(), doc, "b", "question", "blocking")
     orphan = NewThreadMessage(uuid4(), uuid4(), "lost", AGENT)
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
         await meridian_store.insert_threads(
@@ -390,7 +392,9 @@ async def test_composite_closes_skip_a_thread_settled_since_they_were_computed(
     on, instead of failing whole."""
     doc = (await meridian_store.create_document(prd())).id
     p = await meridian_store.insert_proposal(proposal(doc), [])
-    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "question", "major")])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "question", "blocking")]
+    )
     await meridian_store.set_thread_state(t.id, "rejected", "settled concurrently", None)
     r = rev(doc, None)
     await meridian_store.save_revision(r, p.id, [ThreadClose(t.id, "answered", "late", r.id)])
@@ -406,7 +410,9 @@ async def test_a_reanchor_moves_an_open_thread_and_names_an_unknown_one(
     meridian_store: MeridianStore,
 ) -> None:
     doc = (await meridian_store.create_document(prd())).id
-    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "question", "major")])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "question", "blocking")]
+    )
     note = NewThreadMessage(uuid4(), t.id, "moved from b1 to b2", "engine:meridian")
     await meridian_store.save_revision(rev(doc, None), None, [], [ThreadReanchor(t.id, "b2", note)])
     assert [x.block_id for x in await meridian_store.open_threads(doc)] == ["b2"]
@@ -476,7 +482,9 @@ async def test_a_review_of_a_revision_completes_the_requests_it_covers(
     revision stays open, and nothing else is touched."""
     doc = (await meridian_store.create_document(prd())).id
     r1 = await meridian_store.save_revision(rev(doc, None), None, [])
-    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "finding", "blocking")]
+    )
     rejection = NewReviewRequest(uuid4(), doc, r1.id, "rejection", t.id)
     await meridian_store.set_thread_state(t.id, "rejected", "no", None, rejection)
     second = rev(doc, r1.seq)
@@ -502,7 +510,9 @@ async def test_a_review_never_answers_a_request_made_after_it(
     doc = (await meridian_store.create_document(prd())).id
     first = rev(doc, None)
     r1 = await meridian_store.save_revision(first, None, [])
-    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "finding", "blocking")]
+    )
     rejection = NewReviewRequest(uuid4(), doc, r1.id, "rejection", t.id)
     await meridian_store.set_thread_state(t.id, "rejected", "no", None, rejection)
     await meridian_store.complete_review(doc, first.review_request_id, ENGINE)
@@ -521,7 +531,9 @@ async def test_a_settle_with_a_review_takes_the_document_lock_first(
     before any insert."""
     doc = (await meridian_store.create_document(prd())).id
     r = await meridian_store.save_revision(rev(doc, None), None, [])
-    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "finding", "blocking")]
+    )
     stray = NewReviewRequest(uuid4(), uuid4(), r.id, "rejection", t.id)
     with pytest.raises(DocumentNotFound):
         await meridian_store.set_thread_state(t.id, "rejected", "no", None, stray)
@@ -537,7 +549,9 @@ async def test_a_request_is_timed_when_it_holds_the_lock_not_when_its_transactio
     doc = (await meridian_store.create_document(prd())).id
     r = await meridian_store.save_revision(rev(doc, None), None, [])
     await reviewed(meridian_store, doc)
-    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "finding", "blocking")]
+    )
     save_like = uuid4()
     rejection = NewReviewRequest(uuid4(), doc, r.id, "rejection", t.id)
     async with meridian_store._pool.connection() as conn, conn.transaction():
@@ -602,7 +616,9 @@ async def test_a_settle_may_open_a_review_in_its_transaction(
     doc = (await meridian_store.create_document(prd())).id
     r = await meridian_store.save_revision(rev(doc, None), None, [])
     await reviewed(meridian_store, doc)
-    [t] = await meridian_store.insert_threads([NewThread(uuid4(), doc, "b1", "finding", "major")])
+    [t] = await meridian_store.insert_threads(
+        [NewThread(uuid4(), doc, "b1", "finding", "blocking")]
+    )
     review = NewReviewRequest(uuid4(), doc, r.id, "rejection", t.id)
     await meridian_store.set_thread_state(t.id, "rejected", "no", None, review)
     [_, request] = await meridian_store.review_requests(doc)

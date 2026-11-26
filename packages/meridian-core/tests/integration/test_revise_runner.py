@@ -35,7 +35,7 @@ async def saved_prd(service: AuthoringService) -> UUID:
         doc_type="prd", title="Acme", prefix="ACME", brief_problem="Orders get lost.",
         brief_proposal="Track every order.", actor=operator(),
     )  # fmt: skip
-    item = {"kind": "question", "rating": "major", "section": "goals", "item": "G1",
+    item = {"kind": "question", "rating": "blocking", "section": "goals", "item": "G1",
             "note": "Is zero the right target?", "class": None}  # fmt: skip
     proposal = await service.submit_draft(doc.id, payload(review_items=[item]), agent())
     await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
@@ -142,7 +142,7 @@ async def test_a_good_revise_stores_the_suggestions_and_the_item(service: Author
     (item,) = json.loads(items_json.split("\n\n# ")[0])
     keys = ("kind", "rating", "class", "state", "state_reason", "reopened_at", "block_changed")
     assert {k: item[k] for k in keys} == {
-        "kind": "question", "rating": "major", "class": None, "state": "open",
+        "kind": "question", "rating": "blocking", "class": None, "state": "open",
         "state_reason": None, "reopened_at": None, "block_changed": False,
     }  # fmt: skip
     assert [m["body"] for m in item["messages"]] == ["Is zero the right target?", "Yes, zero."]

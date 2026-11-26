@@ -1094,7 +1094,7 @@ class AuthoringService:
         heading, marker or id); an answered item that is not open or is a
         comment; a judgement on an item no open rejection or deferral request names; a
         second judgement of one item; a reopen of an item that is not a rejected or
-        deferred blocking or major item, or a second reopen; a blank or control character in a reply or evidence. Raises
+        deferred blocking item, or a second reopen; a blank or control character in a reply or evidence. Raises
         `ChecksFailed` (nothing stored, the run stays running), `ValueError` (no revision
         yet), `DocumentNotFound`, `StaleBase`, `RunInProgress`."""
         await self._document(document_id)
@@ -1146,8 +1146,8 @@ class AuthoringService:
                 continue
             elif (bad := _text_problem(j.evidence)) is not None:
                 problem(bad[0], where, f"the evidence {bad[1]}")
-            elif thread.severity not in ("blocking", "major"):
-                problem("review-target-illegal", where, "only a blocking or major item is reopened")
+            elif thread.severity != "blocking":
+                problem("review-target-illegal", where, "only a blocking item is reopened")
             elif thread.reopened_at is not None:
                 problem("review-target-illegal", where, f"item {j.item} is reopened at most once")
             elif thread.state not in ("rejected", "deferred"):
@@ -1400,7 +1400,7 @@ class AuthoringService:
             threads = await self._store.threads(document_id)
             n = sum(t.state == "open" and t.severity in gates for t in threads)
             if n:
-                reasons.append(f"{n} blocking or major item{'s' if n > 1 else ''} open")
+                reasons.append(f"{n} blocking item{'s' if n > 1 else ''} open")
             stored = StoredContent.model_validate(latest.content)
             titles = {s.id: s.title for s in decl.document_type(stored.document_type).sections}
             content = stored.as_document_content()
@@ -1428,7 +1428,7 @@ class AuthoringService:
         The gate, in order: no live proposal and no waiting suggestion; `revision_seq` is the latest revision; no
         incomplete review request (a review is in progress); no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
-        blocking and major, which leave the gate only by being closed (deferred included);
+        blocking items, which leave the gate only by being closed (deferred included);
         advisory items have no effect (FR-1.6); no required section empty, no target
         uncovered and no reference into the parent unresolved (`gate` reads these, as `ratify`
         does); the stored hash. The row snapshots every
@@ -1528,8 +1528,8 @@ class AuthoringService:
 
     async def _check_child(self, child: DocumentRow) -> None:
         """At a parent ratification (journey §7): the child's latest revision checked at
-        the save level against its ancestors, each failure raised as an open `engine:` major
-        conflict finding on its block (one already open with the same note on the same
+        the save level against its ancestors, each failure raised as an open `engine:`
+        blocking conflict finding on its block (one already open with the same note on the same
         block is not raised again), and a `parent_changed` review request."""
         latest = await self._store.latest_revision(child.id)
         if latest is None:
@@ -1877,7 +1877,7 @@ class AuthoringService:
                 document_id=document_id,
                 block_id=_anchor(content, item),
                 kind=item.kind,
-                severity=item.rating,
+                severity=_severity(item.rating),
                 class_=item.class_,
                 raised_on_proposal=proposal.id if proposal is not None else None,
                 raised_on_revision=(
@@ -1925,7 +1925,7 @@ class AuthoringService:
     async def reject_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
         """Reject an open item with a typed reason (`ValueError` when blank).
 
-        Rejecting a blocking or major item requests the agent's review of the latest
+        Rejecting a blocking item requests the agent's review of the latest
         revision in the same transaction (reason 'rejection', naming the thread): the
         agent's one response comes from it (piece-4 decision 6), and ratification waits
         for it. An advisory rejection is not re-examined and requests nothing; nor does a
@@ -1936,7 +1936,7 @@ class AuthoringService:
     async def defer_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
         """Defer an open item, a blocking one included except in a low-level TDD: the
         recorded lowering that takes it out of the ratification gate (`ValueError` when the
-        reason is blank). A blocking or major deferral requests a review like a rejection (reason
+        reason is blank). A blocking deferral requests a review like a rejection (reason
         'deferral'; DEC-0019), and a reopened item cannot be deferred again. A blocking item
         of a low-level TDD is not deferred (`can_defer`): it is answered or rejected."""
         await self._settle(thread_id, "deferred", reason, actor)
@@ -1945,7 +1945,7 @@ class AuthoringService:
         self, thread_id: UUID, evidence: str, actor: Actor, *, run_id: UUID | None = None
     ) -> ThreadRow:
         """The review's challenge of a reason (DEC-0019): reopen a rejected or deferred
-        blocking or major item, once, with `evidence` as a reply; it gates again. Engine
+        blocking item, once, with `evidence` as a reply; it gates again. Engine
         or agent only; `run_id` is the run making the write, exempt from its own lock.
         Raises `ValueError` (a human actor, blank evidence, any other item, a second
         reopen), `ThreadNotFound`, `RunInProgress`."""
@@ -1955,8 +1955,8 @@ class AuthoringService:
             raise ValueError("a reopen needs evidence")
         _require_plain(evidence, "the evidence")
         thread = await self._thread(thread_id)
-        if thread.severity not in ("blocking", "major"):
-            raise ValueError("only a blocking or major item is reopened")
+        if thread.severity != "blocking":
+            raise ValueError("only a blocking item is reopened")
         return await self._store.reopen_thread(
             NewThreadMessage(id=uuid4(), thread_id=thread_id, body=evidence, author=actor.as_str()),
             run_id,
@@ -2006,7 +2006,7 @@ class AuthoringService:
         latest = await self._store.latest_revision(thread.document_id)
         # Which rejections and deferrals the review judges is DEC-0019, a separate fact
         # from which ratings gate (the declaration's ratification effects).
-        if thread.severity in ("blocking", "major") and latest is not None:
+        if thread.severity == "blocking" and latest is not None:
             reason_ = "rejection" if state == "rejected" else "deferral"
             review = NewReviewRequest(uuid4(), thread.document_id, latest.id, reason_, thread.id)
         await self._store.set_thread_state(
@@ -2070,7 +2070,7 @@ class AuthoringService:
                 document_id=doc.id,
                 block_id=block_id,
                 kind=item.kind,
-                severity=item.rating,
+                severity=_severity(item.rating),
                 class_=item.class_,
                 raised_on_proposal=proposal_id,
             )
@@ -2128,6 +2128,12 @@ class AuthoringService:
             else:
                 closes.append(ThreadClose(thread.id, "withdrawn", reason, None))
         return closes, reanchors
+
+
+def _severity(rating: str) -> str:
+    """The stored severity: a revision under a declaration before v15 may rate `major`,
+    which is stored as `blocking` (migration 0014; both refuse Ratify)."""
+    return "blocking" if rating == "major" else rating
 
 
 def can_defer(doc_type: str, severity: str | None) -> bool:
@@ -2511,7 +2517,7 @@ def _conflict(finding: DocFinding) -> ReviewItem:
     return ReviewItem.model_validate(
         {
             "kind": "finding",
-            "rating": "major",
+            "rating": "blocking",
             "section": finding.section,
             "item": finding.item,
             "note": finding.message,

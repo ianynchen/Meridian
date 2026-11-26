@@ -217,7 +217,7 @@ async def test_accept_while_a_run_works_is_refused(
 async def test_an_accepted_suggestion_does_not_close_an_item_on_its_block(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    item = {"kind": "recommendation", "rating": "major", "section": "goals", "item": "G1",
+    item = {"kind": "recommendation", "rating": "blocking", "section": "goals", "item": "G1",
             "note": "Say how many orders."}  # fmt: skip
     doc_id = await document(service, [item])
     [goal_1] = (await latest(meridian_store, doc_id)).structured["goals"]

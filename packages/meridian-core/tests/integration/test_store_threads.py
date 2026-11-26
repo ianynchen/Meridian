@@ -302,7 +302,7 @@ async def test_accept_reject_and_close_comment(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     items = [
-        {"kind": "recommendation", "rating": "major", "section": "goals",
+        {"kind": "recommendation", "rating": "blocking", "section": "goals",
          "item": "G1", "note": "Add a target date."},
         {"kind": "assumption", "rating": "advisory", "section": "goals",
          "item": None, "note": "Weekly."},
@@ -423,7 +423,7 @@ async def test_a_deleted_block_withdraws_its_open_threads_into_history(
 
 
 async def _goal_with_recommendation(service: AuthoringService) -> tuple[UUID, str, UUID]:
-    item = {"kind": "recommendation", "rating": "major", "section": "goals",
+    item = {"kind": "recommendation", "rating": "blocking", "section": "goals",
             "item": "G1", "note": "Add a date."}  # fmt: skip
     doc_id, content, proposal_id = await new_prd(service, review_items=[item])
     goal = content.structured["goals"][0]["block_id"]
@@ -815,6 +815,6 @@ async def test_raise_items_stores_the_class_of_a_finding(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     doc_id, _, _ = await new_prd(service)
-    finding = review_item(kind="finding", rating="major", item=None, **{"class": "conflict"})
+    finding = review_item(kind="finding", rating="blocking", item=None, **{"class": "conflict"})
     [thread] = await service.raise_items(doc_id, [finding], AGENT)
     assert thread.class_ == "conflict"

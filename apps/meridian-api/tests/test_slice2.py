@@ -228,13 +228,13 @@ async def test_open_items_come_by_section_then_by_rating(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     doc_id = await ready(client, engine, deps)
-    problem = {**REVIEW_ITEM, "section": "business-problem", "rating": "major"}
+    problem = {**REVIEW_ITEM, "section": "business-problem", "rating": "blocking"}
     blocking = {**REVIEW_ITEM, "rating": "blocking", "note": "Which goal?"}
     shown = await revise(
         client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM, blocking, problem])
     )
     assert [(i["section"], i["severity"]) for i in shown["items"]] == [
-        ("Business Problem", "major"),
+        ("Business Problem", "blocking"),
         ("Goals & Success Metrics", "blocking"),
         ("Goals & Success Metrics", "advisory"),
     ]

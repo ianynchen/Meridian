@@ -32,7 +32,7 @@ PRD: dict[str, object] = {
     "review_items": [
         {
             "kind": "recommendation",
-            "rating": "major",
+            "rating": "blocking",
             "section": "goals",
             "item": "G2",
             "note": "Is 95% realistic?",
@@ -64,7 +64,7 @@ def test_prd_goals_are_numbered_and_references_rewritten() -> None:
     entry = stored.structured["grouping-sequencing"][0]
     assert (entry["goal"], entry["related_goals"]) == ("GOAL-SRCH-002", ["GOAL-SRCH-001"])
     assert review == (
-        ReviewItem(kind="recommendation", rating="major", section="goals",
+        ReviewItem(kind="recommendation", rating="blocking", section="goals",
                    item="GOAL-SRCH-002", note="Is 95% realistic?"),
     )  # fmt: skip
     assert check_document(V4, stored.as_document_content()) == []
@@ -111,7 +111,7 @@ def test_a_reference_to_an_absent_label_is_ref_unresolved() -> None:
 
 
 def test_a_review_anchor_naming_no_label_is_ref_unresolved() -> None:
-    item = {"kind": "recommendation", "rating": "major", "section": "goals", "item": "G7",
+    item = {"kind": "recommendation", "rating": "blocking", "section": "goals", "item": "G7",
             "note": "n"}  # fmt: skip
     with pytest.raises(LabelsInvalid) as err:
         build_first_draft(V4, "prd", "SRCH", {**PRD, "review_items": [item]}, "agent:x")

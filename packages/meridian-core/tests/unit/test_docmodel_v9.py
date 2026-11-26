@@ -147,7 +147,7 @@ def test_the_instructions_state_settle_conflict_and_the_list_ref() -> None:
         "When the owner asks about an item that is `pending`, compare each alternative "
         "with the requirements, the NFRs and the constraints, and recommend one." in text
     )
-    assert "raise a finding of class `conflict`, rated `major`, on the `chosen` item" in text
+    assert "raise a finding of class `conflict`, rated `blocking`, on the `chosen` item" in text
     assert (
         "the id of an item in the PRD's Product-wide NFRs or the parent's Feature-specific NFRs"
         in text
