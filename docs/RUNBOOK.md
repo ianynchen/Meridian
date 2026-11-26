@@ -992,7 +992,7 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the two
-design tests, the decisions test stop after 2100; the options test after 900, and the
+design tests and the decisions test stop after 2100; the options test after 900, and the
 low-level design test after 2100 times the rounds (4 at most). The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
