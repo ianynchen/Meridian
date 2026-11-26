@@ -229,6 +229,10 @@ _DESIGN_ONE = DocFinding(
     field=None,
     message="A design run makes one suggestion",
 )
+#: The check of a TDD's details phase: its output holds one suggestion.
+_DETAILS_ONE = _DESIGN_ONE.model_copy(
+    update={"message": "A design-details run makes one suggestion"}
+)
 #: The source of a question: the ids after a "from" that opens the source clause (after "("
 #: or at the start of a sentence), up to the first word that is not an id ("(From
 #: COMP-PRI-03 and DELTA-PRI-015: ..."); `low-level-design.md` asks for this form. A "from"
@@ -1695,7 +1699,7 @@ class DraftRunner:
             elif run.verb == "design-details":
                 key = _phase_verb(run.verb, phase)
                 if len(suggestions) > 1:
-                    raise ChecksFailed([_DESIGN_ONE])
+                    raise ChecksFailed([_DETAILS_ONE])
                 if _details_asks(key, items):
                     raise ChecksFailed([_phase_asks(key)])
                 await self._check_scope(run.document_id, key, suggestions)
@@ -1911,14 +1915,14 @@ class DraftRunner:
         parent = next(iter(ancestors.values()))
         nfrs: list[str] = []
         if verb == "design-details-1":
-            item = doc_type.section(_NFR_SECTION).item
-            assert item is not None  # a structured section
-            for field in item.fields:
-                if not field.covers:
-                    continue
-                for type_id, _, section_id in (t.partition(".") for t in field.targets):
-                    if (content := ancestors.get(type_id)) is not None:
-                        nfrs += [str(i["id"]) for i in content.structured.get(section_id, ())]
+            for type_id, _, section_id in (
+                t.partition(".")
+                for section, field in parent_covers(doc_type)
+                if section.id == _NFR_SECTION
+                for t in field.targets
+            ):
+                if (content := ancestors.get(type_id)) is not None:
+                    nfrs += [str(i["id"]) for i in content.structured.get(section_id, ())]
         blocks = {s: [{"block_id": b.block_id} for b in bs] for s, bs in stored.narrative.items()}
         component = next(
             (

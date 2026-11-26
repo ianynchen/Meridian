@@ -971,3 +971,26 @@ async def test_with_no_chosen_option_the_options_question_is_refused_as_today(
     _, runs = runner(service)
     with pytest.raises(ValueError, match="^Solution Options has no chosen item$"):
         await runs.start_design(tdd_id)
+
+
+async def test_a_details_phase_makes_one_suggestion(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await detailing(service, meridian_store)
+    two = turn(
+        {
+            "suggestions": [
+                {"reason": "The NFRs.", "changes": NFR_CHANGES},
+                {"reason": "The rest.", "changes": [*AREAS, RISK_CHANGE]},
+            ],
+            "review_items": [],
+        }
+    )
+    fake, runs = runner(service, two, answer(*DETAILS_1))
+    run = await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    assert (
+        "design-one — -/-/- — A design-details run makes one suggestion"
+        in fake.sessions[0][3].prompts[1]
+    )

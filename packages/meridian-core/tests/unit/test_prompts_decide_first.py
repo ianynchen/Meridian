@@ -79,6 +79,9 @@ def test_design_details_prompt_writes_the_area_entries():
     assert "Phase details 1: NFR Conformance, Cross-cutting Concerns and Risks." in t
     assert "Phase details 2: Rollout & Migration and Architecture Delta." in t
     assert "Add each Key Flow" not in t  # the design phase writes them
+    assert "raise a question item on Design Decisions that names the conflict" not in t
+    assert "The chosen option <X> cannot meet <NFR>: <why>" in t
+    assert "Raise a question item on Design Decisions only for an area that no decision" in t
     assert (
         "In Cross-cutting Concerns, add one entry for each quality area. Take the mechanism"
         " from the decided Design Decisions and the components, and name the components that"

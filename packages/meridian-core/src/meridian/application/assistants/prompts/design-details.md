@@ -1,8 +1,8 @@
 ---
 description: The note of a design-details run. It tells the agent to draft the details in two phases set by code - the NFRs, areas and risks, then the rollout and the delta.
-version: 3
+version: 4
 updated: 2026-11-26
-hash: c551c97f7707
+hash: c9483f4f4f1c
 ---
 Draft the details of the design in two phases. Make one suggestion that changes only
 the sections of the phase and, for the facts that you do not have, the Open Questions
@@ -34,10 +34,14 @@ decide" says. Do not guess a fact.
   starts an answer run, which writes the Design Decision and the area's entry. An area
   entry does not repeat an NFR Conformance 'how'.
 - Write the Risks section.
-- When a detail cannot work with the chosen option, raise a question item on Design
-  Decisions that names the conflict. Do not change the detail or the design to hide it.
-- Raise no other item on this document. A defect of the FRD or the PRD is a finding of
-  class `conflict` with `parent_item`.
+- When a detail cannot work with the chosen option, write the conflict in the document.
+  Do not change the detail or the design to hide it, and do not raise an item for it.
+  Add a Risks item: risk "The chosen option <X> cannot meet <NFR>: <why>", mitigation
+  "re-open the option at review". When it is an NFR, also write its NFR Conformance
+  `how` as "Not met: <why>". The review raises the finding on the option.
+- Raise a question item on Design Decisions only for an area that no decision answers,
+  as the Cross-cutting Concerns rule says. Raise no other item on this document. A
+  defect of the FRD or the PRD is a finding of class `conflict` with `parent_item`.
 
 ## Phase details 2
 
@@ -49,6 +53,8 @@ decide" says. Do not guess a fact.
   field.
 - Give each delta entry `verification: review-only` and `downgrade_reason: no coverage
   map: Sextant is absent`.
+- When the rollout cannot work with the chosen option, write the limit in Rollout &
+  Migration. Do not raise an item for it: the review raises the finding on the option.
 - Raise no item on this document. A defect of the FRD or the PRD is a finding of class
   `conflict` with `parent_item`.
 
