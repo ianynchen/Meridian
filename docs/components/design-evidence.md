@@ -1,7 +1,7 @@
 # Component: evidence, routing and the split design round (design, 2026-11-25)
 
-**Status: built (2026-11-26); see "Built" at the end for the rulings made while building.** It completes low-level TDD slice 3
-(`low-level-tdd.md`, "Slice 3") on the same branch, before any PR. It comes from the slice-3
+**Status: built (2026-11-26).** See "Built" at the end for the rulings made while building.
+It completes low-level TDD slice 3 (`low-level-tdd.md`, "Slice 3") on the same branch, before any PR. It comes from the slice-3
 trial drive on ImportRunner (`.superpowers/sdd/2026-11-25-low-level-tdd-slice-3/progress.md`)
 and the owner's rulings of 2026-11-25 in this document.
 
@@ -114,7 +114,8 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
      a hunk that touches the cited lines means changed, and the cited lines are carried to the
      new commit by the hunks; a whole-file cite compares the blob). `git log -L` is not used:
      it reads line numbers of the new file.
-  3. Unchanged: recorded as "still current at `c3d4e5f`". Changed: the review reads the new
+  3. The first review reads each cite once. A later review skips it only while it is verified
+     and unchanged since that check. Unchanged: recorded as "still current at `c3d4e5f`". Changed: the review reads the new
      text; still true is recorded as "still true at `c3d4e5f`"; no longer true is a finding,
      "the evidence changed since the cite", with both cites.
   4. The results go in a **verification record** per piece of evidence, not in the document
@@ -124,11 +125,11 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
      review run: `id`, `document_id`, `revision_id` (the revision checked), `run_id` (the
      review run), `evidence` (the marker text), `kind` (`git`, `binnacle`, `sextant`),
      `remote`, `commit_cited`, `path`, `lines` (nullable), `record_id` (Binnacle, nullable),
-     `commit_checked` (nullable), `result` (`current`, `changed-true`, `finding`), `thread_id`
+     `commit_checked` (nullable), `result` (`current`, `verified`, `changed-true`, `finding`), `thread_id`
      (the finding's item, nullable), `checked_at`. Indexes: (`document_id`, `checked_at`) for
      the page; (`remote`, `path`) for the cross-document question. The page shows a summary of
      the latest review run per document, for example "Evidence checked at c3d4e5f on
-     2026-11-26: 14 current, 2 changed and still true, 1 finding". The cite text is never
+     2026-11-26: 3 verified, 14 current, 2 changed and still true, 1 finding". The cite text is never
      rewritten by the agent or the code (DEC-0020: agent text goes through a suggestion the
      owner accepts). The name is **evidence**, never "cites" (DEC-0022's cites are the refs
      into the parent).

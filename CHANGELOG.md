@@ -11,11 +11,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Added
 - **The design in two phases.** After the rounds, `low-level-design` runs design 1 and then
-  design 2; the code chooses the phase from the document state (rounds while a question is
-  open or the calls are not kept; kept = an owner reply on "The agent's calls", or closed).
-  The design phases ask no question. `covers_from` coverage is a Ratify check, not a save
-  check. A retry after a lost turn resends the first prompt; each failed turn logs a WARNING.
-  A Binnacle cite is `binnacle:<source>:<id>`, for example `binnacle:meridian:DEC-0016`.
+  design 2. The code chooses the phase from the document state. Rounds run while a question
+  is open or the calls are not kept. The calls are kept by an owner reply on "The agent's
+  calls", or when that item is closed. The design phases ask no question. `covers_from`
+  coverage is a Ratify check, not a save check. A retry after a lost turn resends the first
+  prompt. Each failed turn logs a WARNING. A Binnacle cite is `binnacle:<source>:<id>`, for example `binnacle:meridian:DEC-0016`.
 - **A child's finding on its parent goes to the parent.** A review item may name a parent
   item (`parent_item`, in the schema of each type with a parent). Meridian raises it on the
   parent, anchored on that item, with the child as its origin (migration 0015 adds

@@ -167,7 +167,7 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   source. It returns only if a named query needs it.
 - `thread`: §4's table amended as banked — `kind` widens to
   `('comment','finding','recommendation','question','assumption','confirmation')`,
-  `severity` is the checked set `('blocking','major','advisory')` (migration 0014 later removes `major`) (required
+  `severity` is the checked set `('blocking','major','advisory')` (required
   for every kind but `comment`, which never carries one), and nullable `anchor_meta jsonb` is added
   (the BlockNote seam, NULL and unread in the MVP). States:
   `open / accepted / rejected / edited / answered / addressed / withdrawn /
@@ -186,6 +186,7 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   block's successor (the block newly minted in its section with the same
   normalized content), and an `engine:meridian` message on the thread names
   the old and new block ids, so the historical anchor is still recorded.
+  Migration 0014 later removes `major` from the severity set (see §7b).
 - `ratification`: **an event log, keyed by its own id** (owner ruling,
   2026-11-15 review issue 1). The paper sketch's `revision_id` primary key is
   replaced by `id uuid PRIMARY KEY`; a revision may be ratified more than
@@ -553,6 +554,7 @@ until the operator accepts or rejects them; DEC-0020). It adds `reopened_at`,
 
 - **0014**: each `major` thread becomes `blocking`; the `thread.severity` check is now
   `('blocking','advisory')`.
+  The rollback of 0014 cannot turn threads back to `major`; old `items_snapshot` rows keep `major`.
 - **0015**: `thread.origin_document_id` (nullable, references `document`): the child document
   that raised the item on this parent document.
 - **0016**: the table `evidence_check`, one row per evidence marker per review run:

@@ -823,22 +823,22 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   `[evidence: github.com/<owner>/<repo>@<commit>:<path>#L<a>-L<b>]`, or a Binnacle record:
   `[evidence: binnacle:meridian:DEC-0016]`. Meridian checks at save that the cite names a
   source of the run, a commit on its remote, and a file the run read. The review (criterion
-  `verified`) reads each cite once and records the result; the document shows one line, for
-  example "Evidence checked at c3d4e5f: 14 current, 2 changed and still true, 1 finding". A
-  cite that the code cannot check is a blocking finding. A cite is read again only when its
-  place changed since the last check.
+  `verified`) reads each cite once and records the result. The document shows one line. Example:
+  "Evidence checked at c3d4e5f on 2026-11-26: 3 verified, 14 current, 2 changed and still
+  true, 1 finding". A cite that the code cannot check is a blocking finding. A cite is read
+  again only when its place changed since the last check.
 - **Routing.** When a low-level run finds a defect in a TDD item, the item is raised on the
   TDD, with the line "From the low-level TDD of <title>". It is blocking when the low-level
   TDD cites that item. The low-level TDD cannot be ratified while such an item is open: "The
   TDD has N open items from this document". Fix the item on the TDD. If the TDD item is
   deleted, the routed item moves to the section header and its text starts with "<id> (now
   removed)".
-- **Two design phases.** Press **Draft the design** again and again. Meridian chooses the
-  phase from the document: rounds while a question is open or the calls are not kept (an
-  owner reply on "The agent's calls", or the item closed); then design 1 (Design Decisions,
-  Design Summary, Internal Structure, Data Model, Contracts, Error Handling); then design 2
-  (Integration Scenarios, NFR Conformance, Risks, Architecture Delta). The design phases ask
-  no question. Once Integration Scenarios has an item, the button is refused: "the design is
+- **Two design phases.** Press **Draft the design** again for each phase. Meridian chooses
+  the phase from the document. First come rounds: they run while a question is open or the
+  calls are not kept. The calls are kept when the owner replies on "The agent's calls", or the
+  item is closed. Then design 1 writes Design Decisions, Design Summary, Internal Structure,
+  Data Model, Contracts and Error Handling. Then design 2 writes Integration Scenarios, NFR
+  Conformance, Risks and the Architecture Delta. The design phases ask no question. Once Integration Scenarios has an item, the button is refused: "the design is
   drafted".
 - **A lost turn.** The retry sends the first prompt again with the reason. Each failed turn
   is a WARNING in the server log (run id, attempt, kind, reason).
@@ -848,12 +848,10 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **Rounds.** **Draft the design** on a low-level TDD now starts decide rounds, as on a TDD.
   Each round walks the component's parts and asks the choices that are ready. A round makes at
   most one suggestion. A round that asks changes only Design Decisions and Open Questions.
-  Press the button again after you answer. The button is refused once Design Summary has an
-  item.
+  Press the button again after you answer.
 - **The calls list.** A question item can be "The agent's calls". Read it, and correct a
   call you do not agree with.
-- **The last round** writes the design, with Integration Scenarios. The review then closes
-  the open round questions ("Items now answered").
+- **The review** closes the open round questions ("Items now answered") after the last round.
 - **No Defer for a blocking item.** On a low-level TDD, a blocking item has no Defer
   button. The API answers 400. An advisory item can be deferred.
 - **Web search.** With `[agents] web_lookups = true`, the rounds and the low-level review can
