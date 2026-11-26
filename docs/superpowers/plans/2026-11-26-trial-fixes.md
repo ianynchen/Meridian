@@ -76,6 +76,17 @@ next round"; design 1 raised 3 recommendation items "Confirm the choice ...".
   ids. Tests: two low-level TDDs of one TDD get distinct prefixes; a low-level DD id differs from the
   TDD's DD id.
 
+### Task 3c: A question stays in its component's lane (owner ruling)
+
+- Code: at save, a low-level round question that names a component id (`COMP-...`) other than this
+  document's component as its source is refused (repair turn says why; routing a parent item is
+  still allowed).
+- Prompt (low-level-design.md): ask a question only if its answer changes what this component
+  builds; for another component's part, ask the contract value (for example a time limit), not its
+  internals.
+- High-level TDD: a choice left to a low-level design names the component that owns it (prompt
+  design.md + the TDD review criterion text); the review raises a finding when it does not.
+
 ### Task 4: Docs
 
 - design-evidence.md "Built" section and RUNBOOK for Tasks 1–3; evals README note that these defects
