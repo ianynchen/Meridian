@@ -45,6 +45,15 @@ class MeridianConfig:
     web_lookups: bool = False
     delete_transcripts: bool = False
     source_refs: dict[str, str] = field(default_factory=dict)  # name -> branch read
+    prompt_chars: int = 300_000
+    read_chars: int = 300_000
+
+
+def _positive(agents: object, key: str) -> int:
+    value = agents.get(key, 300_000) if isinstance(agents, dict) else 300_000
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ConfigError(f"[agents] {key}: a positive integer is required")
+    return value
 
 
 def _text(data: dict[str, object], key: str) -> str:
@@ -189,6 +198,7 @@ def load_config(path: Path) -> MeridianConfig:
     )
     if not isinstance(delete_transcripts, bool):
         raise ConfigError("[agents] delete_transcripts: true or false is required")
+    sizes = [_positive(agents, k) for k in ("prompt_chars", "read_chars")]
     portal_origin = data.get("portal_origin", DEFAULT_PORTAL_ORIGIN)
     if not isinstance(portal_origin, str) or not portal_origin:
         raise ConfigError("portal_origin: a non-empty string is required")
@@ -204,4 +214,5 @@ def load_config(path: Path) -> MeridianConfig:
         web_lookups,
         delete_transcripts,
         source_refs,
+        *sizes,
     )

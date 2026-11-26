@@ -240,3 +240,14 @@ def test_delete_transcripts_is_off_unless_true(tmp_path: Path) -> None:
     assert load(tmp_path, "[agents]\ndelete_transcripts = true\n" + one).delete_transcripts
     with pytest.raises(ConfigError, match=r"delete_transcripts: true or false"):
         load(tmp_path, '[agents]\ndelete_transcripts = "yes"\n' + one)
+
+
+def test_prompt_and_read_chars_default_and_need_a_positive_integer(tmp_path: Path) -> None:
+    one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+    cfg = load(tmp_path, one)
+    assert (cfg.prompt_chars, cfg.read_chars) == (300_000, 300_000)
+    cfg = load(tmp_path, "[agents]\nprompt_chars = 5\nread_chars = 7\n" + one)
+    assert (cfg.prompt_chars, cfg.read_chars) == (5, 7)
+    for bad in ("0", "-1", '"x"', "true"):
+        with pytest.raises(ConfigError, match=r"\[agents\] prompt_chars: a positive integer"):
+            load(tmp_path, f"[agents]\nprompt_chars = {bad}\n" + one)

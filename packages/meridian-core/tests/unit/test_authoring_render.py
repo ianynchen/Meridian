@@ -135,3 +135,53 @@ def test_authored_layer_tolerates_a_missing_section_header() -> None:
 def test_normalized_layer_refuses_a_missing_section_header() -> None:
     with pytest.raises(ValueError, match="deeds"):
         render_markdown(D, "Tale", without_deeds_header(), layer="normalized")
+
+
+def _lltdd():  # type: ignore[no-untyped-def]
+    from docmodel_fixtures import _stored
+
+    return _stored(
+        "low-level-tdd",
+        "PRI4",
+        {
+            "contract-details": [
+                {"id": "CD-PRI4-02", "name": "cd", "contract": "CON-PRI-05", "detail": "d"}
+            ],
+            "design-decisions": [
+                {
+                    "id": "DD-PRI4-13",
+                    "question": "q" * 150,
+                    "state": "decided",
+                    "alternatives": "a",
+                    "rationale": "why",
+                }
+            ],
+        },
+    )
+
+
+def _line(md: str, item_id: str) -> str:
+    return next(ln for ln in md.splitlines() if f"id: {item_id}" in ln)
+
+
+def test_a_block_outside_full_is_one_outline_line() -> None:
+    from meridian.application.docmodel import load_declaration
+
+    decl = load_declaration()
+    md = render_markdown(decl, "T", _lltdd(), full={"blk-CD-PRI4-02"})
+    assert _line(md, "DD-PRI4-13") == "- id: DD-PRI4-13; question: " + "q" * 100 + "…"
+    assert "contract: CON-PRI-05" in _line(md, "CD-PRI4-02")
+    assert "detail: d" in _line(md, "CD-PRI4-02")
+
+
+def test_a_narrative_block_outside_full_is_its_first_100_chars() -> None:
+    s = saga()
+    md = render_markdown(D, "T", s, full={"p1"})
+    assert "Why **told**." in md
+    assert "Because." in md  # shorter than 100: kept whole, then the ellipsis
+    assert "Because.…" in md
+
+
+def test_full_none_is_todays_render() -> None:
+    s = saga()
+    assert render_markdown(D, "T", s) == render_markdown(D, "T", s, full=None)

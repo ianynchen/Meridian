@@ -823,7 +823,11 @@ class DraftRunner:
         sweep: DecisionSweep | None = None,
         web_lookups: bool = False,
         source_refs: Mapping[str, str] | None = None,
+        prompt_chars: int = 300_000,
+        read_chars: int = 300_000,
     ) -> None:
+        self._prompt_chars = prompt_chars
+        self._read_chars = read_chars
         self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
         self._web_lookups = web_lookups
         self._sweep = sweep

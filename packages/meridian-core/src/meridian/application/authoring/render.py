@@ -7,7 +7,7 @@ follow the field layout `render_template` announces: id first (when the section'
 has an id pattern), then the declared fields, one line per item.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Literal
 
 from meridian.domain.authoring import StoredContent, canonical_form
@@ -15,13 +15,22 @@ from meridian.domain.docmodel import Declaration, Item
 
 type Layer = Literal["authored", "normalized"]
 
+OUTLINE_CHARS = 100
+
 
 def render_markdown(
-    declaration: Declaration, title: str, stored: StoredContent, layer: Layer = "authored"
+    declaration: Declaration,
+    title: str,
+    stored: StoredContent,
+    layer: Layer = "authored",
+    *,
+    full: Collection[str] | None = None,
 ) -> str:
     """The document as markdown. Every declared section renders, empty or system-filled
     alike. A section with no stored header gets its heading without a marker in the authored
-    layer; the normalized layer (the payload) raises `ValueError` instead."""
+    layer; the normalized layer (the payload) raises `ValueError` instead. With `full` set,
+    a block whose id is not in it renders as one outline line; `None` renders every block
+    in full."""
     structured = (
         canonical_form(stored, declaration.normalization)["structured"]
         if layer == "normalized"
@@ -38,10 +47,14 @@ def render_markdown(
         if section.part == "narrative":
             for blk in stored.narrative.get(section.id, ()):
                 text = blk.markdown if layer == "authored" else blk.text
+                if full is not None and blk.block_id not in full:
+                    text = _outline(text or "")
                 parts.append(f"{_marker(blk.block_id)}\n{text}")
         elif section.item is not None:
             for item in structured.get(section.id, ()):
-                parts.append(f"{_marker(item.get('block_id'))}\n{_item_line(section.item, item)}")
+                outline = full is not None and item.get("block_id") not in full
+                line = _item_line(section.item, item, outline=outline)
+                parts.append(f"{_marker(item.get('block_id'))}\n{line}")
     return "\n\n".join(parts) + "\n"
 
 
@@ -67,13 +80,20 @@ def _marker(block_id: object) -> str:
     return f"<!-- mdid:{block_id} -->"
 
 
-def _item_line(item: Item, values: Mapping[str, object]) -> str:
+def _outline(text: str) -> str:
+    return text[:OUTLINE_CHARS] + "…"
+
+
+def _item_line(item: Item, values: Mapping[str, object], *, outline: bool = False) -> str:
     cells = []
     if item.id_pattern is not None and "id" in values:
         cells.append(f"id: {values['id']}")
     for field in item.fields:
         if field.name in values:
-            cells.append(f"{field.name}: {_value(values[field.name])}")
+            cell = _value(values[field.name])
+            cells.append(f"{field.name}: {_outline(cell) if outline else cell}")
+            if outline:
+                break
     return "- " + "; ".join(cells)
 
 

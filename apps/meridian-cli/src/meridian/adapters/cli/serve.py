@@ -93,6 +93,8 @@ async def prepare(
         sweep=sweep,
         web_lookups=config.web_lookups,
         source_refs=config.source_refs,
+        prompt_chars=config.prompt_chars,
+        read_chars=config.read_chars,
     )
     # LIFO: runs finish first, then the engine closes, then the store.
 
