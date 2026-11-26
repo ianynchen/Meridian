@@ -154,7 +154,7 @@ async def test_an_observed_search_lists_every_call_also_when_not_found(service: 
     assert "Queries and URLs used: q1; https://e.com" in msg.body
 
 
-async def test_contradicted_raises_a_major_conflict(service: AuthoringService):
+async def test_contradicted_raises_a_blocking_conflict(service: AuthoringService):
     doc_id, suggestion = await waiting(service)
     drafts = lookups(service, FakeEngine([result("contradicted")], caps=GATED))
     await drafts.start_lookup(doc_id, suggestion, FACT, query="q")

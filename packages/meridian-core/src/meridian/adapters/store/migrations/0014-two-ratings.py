@@ -3,6 +3,9 @@
 Each stored `major` thread becomes `blocking` (both refuse Ratify, so no gate state
 changes), then the `thread.severity` CHECK drops `major`. The rollback restores the old
 CHECK; a thread that was `major` stays `blocking`.
+
+For a low-level TDD under v13 or v14, an open `major` item becomes `blocking` and so can no
+longer be deferred (no such document exists outside test data).
 """
 
 from yoyo import step

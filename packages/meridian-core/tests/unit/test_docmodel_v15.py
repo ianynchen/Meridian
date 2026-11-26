@@ -115,13 +115,3 @@ def test_v15_has_two_ratings_and_the_test_question() -> None:
         "If this item stays as it is, would someone who builds from this document build the "
         "wrong thing, or be unable to build it?"
     ) in blocking.meaning
-
-
-def test_a_major_review_item_is_refused_under_v15() -> None:
-    from meridian.application.docmodel import check_document
-    from meridian.domain.docmodel import ReviewItem
-
-    item = ReviewItem(kind="finding", rating="major", section="goals", item=None, note="n")
-    content = empty_content(D, "prd", "ACME").model_copy(update={"review_items": (item,)})
-    codes = [f.code for f in check_document(D, content)]
-    assert "review-rating-unknown" in codes

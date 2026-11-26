@@ -174,6 +174,13 @@ async def test_open_blocking_items_refuse_until_closed(
     }  # fmt: skip
 
 
+async def test_a_major_item_is_refused_at_raise_under_v15(service: AuthoringService):
+    """v15 has two ratings (design-evidence §2a): `major` is not one of them."""
+    with pytest.raises(ChecksFailed) as err:
+        await revision_one(service, [{**recommendation(), "rating": "major"}])
+    assert "review-rating-unknown" in {f.code for f in err.value.findings}
+
+
 async def test_an_open_advisory_item_does_not_gate(service: AuthoringService):
     advisory = {**recommendation(), "rating": "advisory"}
     doc_id = await revision_one(service, [advisory])

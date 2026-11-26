@@ -141,7 +141,7 @@ async def test_a_quote_not_in_the_text_goes_back_and_the_second_attempt_succeeds
     assert (await service.threads(doc_id))[0].state == "answered"
 
 
-async def test_reopen_reopens_a_rejected_major_item_with_the_evidence(
+async def test_reopen_reopens_a_rejected_blocking_item_with_the_evidence(
     service: AuthoringService,
 ):
     doc_id = await saved_prd(service)

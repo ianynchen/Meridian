@@ -59,27 +59,29 @@ async def threads(service: AuthoringService, doc_id: UUID) -> list[ThreadRow]:
 
 
 async def reopened(service: AuthoringService, doc_id: UUID) -> ThreadRow:
-    """A major item, rejected and then reopened by the review."""
+    """A blocking item, rejected and then reopened by the review."""
     [thread] = await threads(service, doc_id)
     await service.reject_item(thread.id, "Not important.", operator())
     return await service.reopen_item(thread.id, "FR-1.10 needs a measure.", engine())
 
 
-async def test_deferring_a_major_item_requests_a_review_and_an_advisory_one_does_not(
+async def test_deferring_a_blocking_item_requests_a_review_and_an_advisory_one_does_not(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     doc_id = await document(
         service, [item("recommendation", "blocking", "Add a date."),
                   item("recommendation", "advisory", "Shorter.")],
     )  # fmt: skip
-    major, advisory = sorted(await threads(service, doc_id), key=lambda t: t.severity != "blocking")
+    blocking_item, advisory = sorted(
+        await threads(service, doc_id), key=lambda t: t.severity != "blocking"
+    )
     latest = await meridian_store.latest_revision(doc_id)
     assert latest is not None
-    await service.defer_item(major.id, "After the pilot.", operator())
+    await service.defer_item(blocking_item.id, "After the pilot.", operator())
     await service.defer_item(advisory.id, "Later.", operator())
     pending = [r for r in await service.review_requests(doc_id) if r.completed_at is None]
     assert [(r.reason, r.thread_id, r.revision_id) for r in pending] == [
-        ("deferral", major.id, latest.id)
+        ("deferral", blocking_item.id, latest.id)
     ]
 
 
@@ -129,18 +131,20 @@ async def test_reopen_refusals(service: AuthoringService):
         service, [item("recommendation", "blocking", "Add a date."),
                   item("recommendation", "advisory", "Shorter.")],
     )  # fmt: skip
-    major, advisory = sorted(await threads(service, doc_id), key=lambda t: t.severity != "blocking")
+    blocking_item, advisory = sorted(
+        await threads(service, doc_id), key=lambda t: t.severity != "blocking"
+    )
     with pytest.raises(ValueError, match="never reopened"):  # open, never closed
-        await service.reopen_item(major.id, "Evidence.", engine())
-    await service.reject_item(major.id, "Not important.", operator())
+        await service.reopen_item(blocking_item.id, "Evidence.", engine())
+    await service.reject_item(blocking_item.id, "Not important.", operator())
     await service.reject_item(advisory.id, "Not important.", operator())
     with pytest.raises(ValueError, match="blocking"):  # advisory
         await service.reopen_item(advisory.id, "Evidence.", engine())
     with pytest.raises(ValueError, match="human"):
-        await service.reopen_item(major.id, "Evidence.", operator())
+        await service.reopen_item(blocking_item.id, "Evidence.", operator())
     with pytest.raises(ValueError, match="evidence"):
-        await service.reopen_item(major.id, "  ", agent())
-    assert (await service.reopen_item(major.id, "Evidence.", agent())).state == "open"
+        await service.reopen_item(blocking_item.id, "  ", agent())
+    assert (await service.reopen_item(blocking_item.id, "Evidence.", agent())).state == "open"
 
 
 async def test_reopen_inside_its_own_run_only(
