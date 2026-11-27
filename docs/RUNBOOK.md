@@ -401,7 +401,10 @@ The first three keys go in `[agents]` (all verbs) or in a verb table, which wins
 cap, also a run that has no tools. The verbs are `draft`, `revise`, `review`, `extract`,
 `detail`, `describe`, `options`, `design`, `design-details`, `low-level-design`,
 `decisions`, `lookup` and `builder` (the builder pass, see "The design review loop").
-The two Details phases and the design phases use the verb of their run. Limits are used in
+The two Details phases and the design phases use the verb of their run, not the name of the
+phase. Example: details 1 and details 2 both read `[agents.verbs.design-details]` (there is
+no `design-details-1` table); design 1 and design 2 of a low-level TDD read
+`[agents.verbs.low-level-design]`. Limits are used in
 this order: the verb table, `[agents]`, the shipped default of the verb, the global default.
 Example: `tool_calls = 40` in `[agents]` also lowers `design` from 150 to 40; add
 `tool_calls = 150` in `[agents.verbs.design]` to keep 150 for it. A verb table can also
@@ -942,8 +945,9 @@ The design is in `docs/components/design-review-loop.md`. After you pull this ch
 restart `meridian serve`. The start applies migrations 0018 to 0021.
 
 - **Full review and narrow re-check.** A review is **full** when the document has no full
-  review yet, when you press **Full review**, when its parent changed after Ratify, or when
-  a blocking item came since the last full review. Else it is a **narrow re-check**: it reads
+  review yet, when you press **Full review**, when its parent changed after Ratify, when
+  any blocking item (raised by a review, a round or you) came or was reopened since the last
+  full review started, or when the last full review itself raised a new blocking item. Else it is a **narrow re-check**: it reads
   only the blocks that changed since the last full review, and one hop of neighbours. A
   narrow re-check checks that each accepted fix landed, and lists new advisory items that
   are not needed for Ratify. The run result shows it. Example: "Narrow re-check: 0 blocking;

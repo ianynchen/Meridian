@@ -1,7 +1,8 @@
 # Component: the design review loop (design, 2026-11-27)
 
-**Status: built (2026-11-27).** The "Built" section at the end lists the rulings made while building and the finding codes. Plan: `docs/superpowers/plans/2026-11-27-review-loop.md`. It comes from
-trials 2 and 3 (`.superpowers/sdd/2026-11-26-trial-fixes/trial-2-report.md`,
+**Status: built (2026-11-27).** The "Built" section at the end lists the rulings made
+while building and the finding codes. Plan: `docs/superpowers/plans/2026-11-27-review-loop.md`.
+It comes from trials 2 and 3 (`.superpowers/sdd/2026-11-26-trial-fixes/trial-2-report.md`,
 `trial-3-report.md`, the trial sections of `packages/meridian-core/evals/README.md`), the
 research report `.superpowers/research/self-review-borrow.md`, and the owner rulings in
 `.superpowers/sdd/2026-11-26-trial-fixes/progress.md` (2026-11-26). It builds on
@@ -521,7 +522,8 @@ pass; the reviewer is not put in the planner's role.
   - `owner`: the review raises a blocking finding `[plannable]` on the block.
   Code raises both items, so the model cannot forget one. The item sits on the block that
   the question names. A structured item or a narrative block that is in the document
-  gets the item on that block (a narrative block: on its section header). A question whose
+  gets the item on that block (a narrative block: on its section header). An item id in
+  place of the block id (`CD-LOAN1-03`) names that item. A question whose
   block is not in the document (the block of a parent, or a wrong id) goes to the section
   with `role: gate` (Open Questions). Example: a question on `LOAN-SVC` that the planner
   could not place gives an item on Open Questions.
@@ -555,7 +557,7 @@ agent output) with such a field and no `[evidence: …]` marker in it is a findi
 
 | Section | Field | When |
 |---|---|---|
-| Current Architecture (TDD) | `evidence` | always (the field becomes required) |
+| Current Architecture (TDD) | `evidence` | always (the field stays `required: false` and gets `evidence: required`; a missing cite on an owner entry is a Ratify gate reason) |
 | Architecture Delta (both) | `from` | `op` is `change` or `remove` (`from` becomes required then) |
 | Contracts (TDD) | `description` | `op` is `change`, or `others` is not empty, or a text field of the contract (its records included) holds a `#mention` of a Current Architecture entity (R4) |
 | Contracts (detail) (low level) | `detail` | its TDD contract needs a cite by the row above |
@@ -718,6 +720,12 @@ rulings made while building, and the finding codes that the plan added.
   attach does not make the block "changed". An existing row is read once more after the
   upgrade. The attach revision is made by `engine:meridian`, opens no review request, and
   is not part of the changed set of a narrow re-check.
+- **A writing run gets every finding in one repair turn.** The runner's checks (scope,
+  phase, recorded decisions, lane, coherence, evidence) and the save checks of the same
+  output come back together, so a design phase does not use one turn per check. Only a
+  shape refusal (more than one suggestion) and a change that cannot apply stop early.
+  The lane check reads the model's questions only, not the conflict question that code
+  writes from the model's note (final review I1, M1).
 - **A routed finding with no valid quote is a repair turn** (`review-quote-missing`), not an
   advisory downgrade (owner ruling A). Other findings keep the downgrade. One backtick
   rule holds for every quote check: backticks do not count.
@@ -750,6 +758,7 @@ second turn) unless the line says "gate" (a Ratify reason) or "advisory".
 | `op-ref-contract` | A low-level Contract Detail names an operation of another contract. |
 | `contract-not-party` | The component of a low-level TDD is not a party of the contract it details. |
 | `evidence-required` | A field that needs a cite has none (agent save: repair; owner edit: gate). |
+| `record-dropped` | An agent change list that replaces an item leaves out a record of a records field (by key) and does not list the key in `remove` (agent save only; the owner's edits are never refused). |
 | `answer-unseen` | An answer run replaces or deletes a block that its slice did not show in full. |
 | `coherence-unanswered` | A coherence group that holds a changed block has no answer. |
 | `coherence-conflict` | A `conflict` answer has no matching finding, or no quotes. |

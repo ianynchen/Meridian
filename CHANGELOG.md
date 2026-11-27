@@ -38,8 +38,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Changed
 - A parent re-Ratify checks a child that was never ratified, and a child edited after its
   ratification.
+- A writing run gets the findings of every check, the save checks included, in one repair
+  turn. Before, a design phase got one check per turn and could use all its turns.
 
 ### Fixed
+- The lane check of a low-level round no longer refuses the conflict question that code
+  writes from the model's note.
+- A builder question that names an item id goes on that item, not to Open Questions.
+- The document page keeps polling between the builder run and its review.
 - Every agent run that has a time cap has 1800 seconds (owner ruling). Before, describe, review and
   decisions runs had 600 seconds. The per-verb cap table is gone.
 - The TDD design run and the TDD details run have a 1800-second time cap, as the low-level

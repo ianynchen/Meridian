@@ -10,8 +10,8 @@ DEFAULT_TOOL_CALLS = 60
 
 @dataclass(frozen=True)
 class Limits:
-    """The limits of one verb's runs; `None` is no limit. `time_cap_seconds` is the cap of a
-    run with read tools or web (owner ruling: 1800 s for all verbs); `max_attempts` counts
+    """The limits of one verb's runs; `None` is no limit. `time_cap_seconds` is the cap of
+    every run, also one with no tools (owner ruling: 1800 s for all verbs); `max_attempts` counts
     the first turn (FR-1.15); `tool_calls` is the broker's cap per session."""
 
     time_cap_seconds: float | None = 1800.0
