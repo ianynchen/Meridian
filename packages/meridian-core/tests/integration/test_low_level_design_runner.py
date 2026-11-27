@@ -840,6 +840,35 @@ async def test_a_question_from_another_component_is_refused(
     assert "COMP-ACME-02" in fake.sessions[0][3].prompts[1]
 
 
+async def test_the_code_conflict_question_is_not_checked_for_its_lane(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Final review M1: the question that code writes for a conflict answer starts with the
+    model's note, which may name another component; the lane check reads the model's
+    items only."""
+    _, low_id = await low_level(service, meridian_store)
+    two = [
+        change("design-decisions", {"label": f"D{n}", "question": f"Q{n}?", "state": "decided",
+               "choice": "One.", "alternatives": "None.", "rationale": why})
+        for n, why in ((1, "Managed."), (2, "Known."))
+    ]  # fmt: skip
+    _, runs = runner(service, suggest(two))
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    [waiting] = await service.suggestions(low_id)
+    await service.accept_suggestion(waiting.row.id, operator())
+    answer = {"group": "summary", "result": "conflict", "quotes": ["Managed.", "Known."],
+              "note": "The two disagree (from COMP-ACME-02 and DELTA-ACME-001)."}  # fmt: skip
+    conflict = turn({"suggestions": [], "review_items": [], "answered": [], "replies": [],
+                     "coherence": [answer]})  # fmt: skip
+    fake, runs = runner(service, conflict)
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1), fake.sessions[0][3].prompts[-1]
+    assert any(t.kind == "question" for t in await service.threads(low_id))
+
+
 @pytest.mark.parametrize(
     "item",
     [

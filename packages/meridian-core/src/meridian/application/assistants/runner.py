@@ -2324,6 +2324,10 @@ class DraftRunner:
                 if run.verb == "design" and phase != "rounds" and len(suggestions) > 1:
                     raise ChecksFailed([_DESIGN_ONE])
                 calls = _calls_item(items)
+                if run.verb == "low-level-design" and phase == "rounds":
+                    # the model's items only: the code's conflict question quotes its note (M1)
+                    view = await self._service.document_view(run.document_id)
+                    found += _off_lane(items, view.document.component)
                 answers = output.get("coherence", [])
                 assert isinstance(answers, list)  # the schema's
                 if decision_group is not None:
@@ -2333,9 +2337,6 @@ class DraftRunner:
                     found += group_found
                     if asked is not None:
                         items.append(asked)
-                if run.verb == "low-level-design" and phase == "rounds":
-                    view = await self._service.document_view(run.document_id)
-                    found += _off_lane(items, view.document.component)
                 key = _phase_verb(run.verb, phase)
                 if phase != "rounds" and any(item.parent_item is None for item in items):
                     found.append(_phase_asks(key))
