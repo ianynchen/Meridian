@@ -1,6 +1,6 @@
 # The consistency pass (MERIDIAN-87, option B)
 
-Status: design, 2026-11-27. Scope: the low-level TDD only, as a trial (like the builder pass).
+Status: built, 2026-11-27. Scope: the low-level TDD only, as a trial (like the builder pass).
 
 ## 1. Why
 
@@ -171,3 +171,21 @@ MERIDIAN-87.
 - Tests: unit tests for the condition and the parser; integration tests with the fake engine
   for the chain (NONE → review; records → fix run → Accept → review; reject → Review →
   review; a failed pass → review; the pass does not run twice in a round).
+
+## Built
+
+Commits: `73f6be7` (the verb and its switch), `89276cf` and `10e1311` (prompts and the
+stale-block parser), `ce9d39a` (the pass runs before a low-level review), `35c1da5` (the fix
+run and the review after its Accept), `67ffc88` (the fix makes one suggestion).
+
+Settled in the build:
+- The fix run makes one suggestion (`consistency-one-suggestion`). Two suggestions would need
+  two Accepts, and the review could start before the second fix lands.
+- The fix run gets the same read tools as other revise runs.
+- `AuthoringService.get_suggestion` is added.
+
+Known limits (recorded, not fixed):
+- The pass prompt does not use the prompt-size rule. A prompt that is too large fails the
+  pass, and the review still starts.
+- The label of a removed block can equal the positional label of a live block.
+- `consistency-outside` names the block id.

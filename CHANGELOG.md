@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- **The consistency pass** (`docs/components/consistency-pass.md`, built; low-level TDD only):
+  - Before a low-level review, one run finds blocks that state a changed fact with the old
+    text. If it finds none, the review starts. If it finds some, a fix run replaces only the
+    named blocks (`consistency-outside`, `consistency-item`, `consistency-one-suggestion`).
+  - The review starts when the owner accepts the fix.
+  - `[agents] consistency_pass` (default `true`) turns the pass on or off.
+  - Migration 0022.
 - **The design review loop** (`docs/components/design-review-loop.md`, built):
   - Runs see slices: code builds a ref graph and gives each run the blocks it needs in full
     text and the rest as one line each; `read_items` reads a block by id; the prompt and the

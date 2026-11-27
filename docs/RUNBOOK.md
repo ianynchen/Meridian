@@ -446,7 +446,7 @@ start.
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
-- `[agents] web_lookups` or `[agents] delete_transcripts` is not `true` or `false`;
+- `[agents] web_lookups`, `[agents] delete_transcripts` or `[agents] consistency_pass` is not `true` or `false`;
 - a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
   not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
@@ -499,6 +499,11 @@ out `-n`.
 - `[agents] delete_transcripts = true` deletes the transcript of each session when the session
   closes. Set it only on a test or trial instance. The default is `false`: the server keeps
   the transcripts. The evals and the live tests always delete them.
+
+### Consistency pass
+
+- `[agents] consistency_pass = true` is the default. With `false`, a low-level review starts
+  with no consistency pass first.
 
 ### Web lookups
 
