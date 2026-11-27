@@ -250,6 +250,23 @@ async def test_the_fix_raises_no_item(service: AuthoringService, meridian_store:
     assert "consistency-item" in fake.sessions[1][3].prompts[1]
 
 
+async def test_the_fix_makes_one_suggestion(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    def two(block: str) -> Any:
+        out = fixed(replacing(block))
+        out.structured_output["suggestions"] *= 2
+        return out
+
+    doc_id, fake, _, _ = await stale_round(
+        service, meridian_store, lambda b: [STALE, two(b), fixed(replacing(b))]
+    )
+
+    fix = (await runs_by_verb(service, doc_id))["revise"]
+    assert (fix.state, fix.attempts) == ("succeeded", 2)
+    assert "consistency-one-suggestion" in fake.sessions[1][3].prompts[1]
+
+
 async def test_accepting_the_fix_starts_the_review(
     service: AuthoringService, meridian_store: MeridianStore
 ):

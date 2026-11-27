@@ -371,6 +371,14 @@ _FIX_ITEM = DocFinding(
     message="raise no item: put each change in the suggestion",
 )
 
+#: The finding of a fix run with more than one suggestion (consistency-pass §4.3).
+_FIX_ONE = _FIX_ITEM.model_copy(
+    update={
+        "code": "consistency-one-suggestion",
+        "message": "make one suggestion that holds every change",
+    }
+)
+
 
 _PILES = ("answered", "agent-call", "owner")
 
@@ -2514,7 +2522,8 @@ class DraftRunner:
         full goes back as `answer-unseen`.
 
         A fix run (`fix`, the stale blocks of consistency run `pass_run`) may only replace a
-        block of `fix` (else `consistency-outside`) and raises no item of its own (else
+        block of `fix` (else `consistency-outside`), makes one suggestion (else
+        `consistency-one-suggestion`) and raises no item of its own (else
         `consistency-item`); its usage records `consistency_fix`."""
         rounds = run.verb in ("design", "low-level-design")
         web = self._open_web(run.verb) if rounds else None
@@ -2711,6 +2720,9 @@ class DraftRunner:
                     describe=run.verb == "describe",
                 )
             if fix is not None:
+                assert pass_run is not None  # `_start_fix` gives both
+                if len(suggestions) > 1:
+                    found.append(_FIX_ONE)
                 found += _outside_fix(
                     [change for _, changes in suggestions for change in changes], fix
                 )
