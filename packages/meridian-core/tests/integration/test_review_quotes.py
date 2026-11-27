@@ -118,3 +118,46 @@ async def test_a_code_finding_needs_no_quote(
     bodies = {m.thread_id: m.body for m in await service.thread_messages(doc_id)}
     got = sorted((t.severity, bodies[t.id][:18]) for t in await service.threads(doc_id))
     assert got == [("advisory", "(quote not found) "), ("blocking", "[plannable] Questi")]
+
+
+def routed(quote: str | None) -> dict[str, Any]:
+    return {**finding(quote), "parent_item": "REQ-ACME-001", "note": "The REQ is wrong."}
+
+
+async def parent_threads(service: AuthoringService, run: Any) -> list[tuple[str, str]]:
+    """(severity, first message body) of each item the run routed onto the parent."""
+    parent_id = (await service.document_view(run.document_id)).document.parent_id
+    assert parent_id is not None
+    bodies = {m.thread_id: m.body for m in await service.thread_messages(parent_id)}
+    return [
+        (t.severity, bodies[t.id])
+        for t in await service.threads(parent_id)
+        if t.origin_document_id == run.document_id
+    ]
+
+
+async def test_a_routed_finding_that_quotes_the_parent_stays_blocking(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """ "It does 1." is in the FRD (the parent)."""
+    _, run = await reviewing(service, meridian_store, reviewed(answers(), routed("It does 1.")))
+
+    assert (run.state, run.attempts) == ("succeeded", 1)
+    assert await parent_threads(service, run) == [("blocking", "The REQ is wrong.")]
+
+
+async def test_a_routed_finding_with_no_valid_quote_is_a_repair(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The cite rule (design-evidence §2.1) can make a routed item blocking: its quote is
+    a repair, not a downgrade (owner ruling A)."""
+    fake, run = await reviewing(
+        service,
+        meridian_store,
+        reviewed(answers(), routed(None)),
+        reviewed(answers(), routed("It does 1.")),
+    )
+
+    assert (run.state, run.attempts) == ("succeeded", 2)
+    assert "review-quote-missing" in fake.sessions[0][3].prompts[1]
+    assert await parent_threads(service, run) == [("blocking", "The REQ is wrong.")]

@@ -2,7 +2,7 @@
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
 version: 7
 updated: 2026-11-26
-hash: ded308ab7c37
+hash: db8c6864da03
 ---
 ## Your role
 
@@ -52,7 +52,8 @@ that must hold the missing part. For a finding with `parent_item`, quote the par
 `conflict` finding also has `quote_other`: the exact words of the other statement, from this
 document or from the parent. Meridian checks each quote. A finding whose quote is not in the
 text, or a `conflict` with only one of its two quotes, cannot be blocking: Meridian stores it
-as advisory. Example: a finding on CON-LIB-02 that says the fine has no currency quotes
+as advisory. Meridian refuses a finding with `parent_item` whose quote is not in the text.
+Example: a finding on CON-LIB-02 that says the fine has no currency quotes
 "returns the fine".
 
 Raise a finding only when the owner's answer would change the document, and only for a

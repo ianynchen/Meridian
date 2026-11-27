@@ -109,7 +109,7 @@ async def test_a_low_level_review_routes_a_finding_and_gets_the_open_ones(
 ):
     _, low_id = await cited(service, meridian_store)
     await raise_on_parent(service, low_id, **routed("CON-ACME-01"))
-    new = routed("DELTA-ACME-001", item=None)
+    new = routed("DELTA-ACME-001", item=None, quote="It does 1.", quote_other="It does 2.")
     groups = [
         {"group": g, "result": "ok", "note": "It agrees."}
         for g in ("summary", "CD-ACME1-01", "EH-ACME1-01")

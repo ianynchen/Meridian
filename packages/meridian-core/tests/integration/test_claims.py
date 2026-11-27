@@ -118,6 +118,24 @@ async def test_true_claim_attaches_the_marker_after_the_sentence(
     assert await service.changed_since(doc_id, before.id) == frozenset()
 
 
+async def test_a_claim_quote_that_differs_in_backticks_passes(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    """Backticks do not count in a quote, as for `quoted`; the marker then goes at the end
+    of the field (the attach shortcut for a quote that matches only when normalized)."""
+    doc_id, _, on_db = await pooled(service, meridian_store, sources)
+
+    run, _ = await run_review(
+        service,
+        doc_id,
+        sources,
+        reading("db.py", claims=[claim("It connects `once`", "true", on_db)]),
+    )
+
+    assert (run.state, run.attempts) == ("succeeded", 1)
+    assert (await pool(meridian_store, doc_id))["description"] == f"{POOL} [evidence: {on_db}]"
+
+
 async def test_attach_opens_no_review_request_and_ratify_on_the_new_seq_passes(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):

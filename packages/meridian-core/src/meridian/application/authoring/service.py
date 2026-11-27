@@ -1784,8 +1784,10 @@ class AuthoringService:
         places = quotable_places(self._declaration, stored)
         content = stored
         for block, quote, cite in attaches:
-            normalized = normalize_markdown(quote, rules)
-            place = next((p for b, p, t in places if b == block and normalized in t), None)
+            normalized = folded(quote, rules)  # as `_check_claims` found it
+            place = next(
+                (p for b, p, t in places if b == block and normalized in t.replace("`", "")), None
+            )
             op = _attach_op(self._declaration, content, block, place, quote, cite, gaps.get(block))
             content = apply_changes(content, [op], engine().as_str(), declaration=self._declaration)
         n = len(attaches)
@@ -2728,13 +2730,19 @@ def _text_problem(text: str) -> tuple[str, str] | None:
     return None
 
 
-def quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
-    """Whether `quote`, normalized as a block is, occurs in one of the normalized `texts`.
-    Backticks do not count: the normalizer keeps code spans, and a quote often drops them."""
+def folded(text: object, rules: Normalization) -> str:
+    """`text` normalized as a block is, with no backticks (the normalizer keeps code spans,
+    and a quote often drops them); "" for a text too long or too deep to be one block's."""
     try:
-        normalized = normalize_markdown(quote, rules).replace("`", "")
-    except ValueError:  # too long or too deep to be a quote of one block
-        return False
+        return normalize_markdown(str(text or ""), rules).replace("`", "")
+    except ValueError:
+        return ""
+
+
+def quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
+    """Whether `quote`, `folded`, occurs in one of the normalized `texts`, backticks not
+    counted."""
+    normalized = folded(quote, rules)
     return bool(normalized) and any(normalized in text.replace("`", "") for text in texts)
 
 
