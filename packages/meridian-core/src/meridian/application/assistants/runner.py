@@ -48,6 +48,12 @@ from meridian.application.assistants.engine import (
     EngineTool,
     WebScope,
 )
+from meridian.application.assistants.groups import (
+    Group,
+    coherence_groups,
+    groups_part,
+    touched,
+)
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.lookups import (
     LOOKUP_SCHEMA,
@@ -745,6 +751,91 @@ def _after(
     return after
 
 
+def _changed_groups(
+    declaration: Declaration,
+    stored: StoredContent,
+    ancestors: Mapping[str, StoredContent],
+    changes: Sequence[Mapping[str, object]],
+) -> tuple[list[Group], set[str]]:
+    """The coherence groups of `stored` and of the content once `changes` apply (a group of
+    both: the blocks of both), and the blocks that `changes` write (design-review-loop §3).
+    In the content after (`_after`), a replaced item keeps its block id and id, and an
+    inserted item gets a block id of its own and its label as its id: the group of an item
+    that the run adds is named by that label (owner ruling, Task 9)."""
+    parts = {s.id: s.part for s in declaration.document_type(stored.document_type).sections}
+    ids = {str(i["block_id"]): i.get("id") for items in stored.structured.values() for i in items}
+    changed: set[str] = set()
+    structured: list[Mapping[str, object]] = []
+    for n, change in enumerate(changes):
+        block = f"+{n}" if change.get("action") == "insert" else str(change.get("block_id"))
+        changed.add(block)
+        if parts.get(str(change.get("section"))) != "structured":
+            continue  # a narrative block is in no group; an unknown section is the save's finding
+        item = change.get("item")
+        if isinstance(item, Mapping):
+            own = item.get("label") if change.get("action") == "insert" else ids.get(block)
+            fields = {k: v for k, v in item.items() if k != "label"}
+            item = {**fields, "block_id": block, **({"id": own} if isinstance(own, str) else {})}
+        structured.append({**change, "item": item})
+    content = stored.model_copy(update={"structured": _after(stored.structured, structured)})
+    merged: dict[str, Group] = {}
+    for each in (stored, content):
+        graph = item_graph(declaration, each, ancestors)
+        for group in coherence_groups(declaration, each, ancestors, graph):
+            old = merged.get(group.id)
+            merged[group.id] = (
+                group if old is None else replace(group, blocks=old.blocks | group.blocks)
+            )
+    return list(merged.values()), changed
+
+
+def _coherence_findings(
+    groups: Sequence[Group],
+    answers: Sequence[Mapping[str, object]],
+    changed: Collection[str],
+    *,
+    may_raise: bool,
+    items: Sequence[ReviewItem],
+) -> list[DocFinding]:
+    """The self-check of a writing run (design-review-loop §3): `coherence-unanswered` for each
+    group that holds a block of `changed` and has no answer; `coherence-conflict` for each
+    `conflict` answer of a run that asks nothing (not `may_raise`), or of an answer run whose
+    `items` have no finding of class `conflict`."""
+    given = {str(a.get("group")): a for a in answers}
+    findings = [
+        DocFinding(
+            code="coherence-unanswered",
+            section=None,
+            item=None,
+            field=None,
+            message=f"your change touches the group {g.id}; read it and answer it in coherence",
+        )
+        for g in touched(groups, changed)
+        if g.id not in given
+    ]
+    conflicts = [g for g, a in given.items() if a.get("result") == "conflict"]
+    if may_raise and any(i.class_ == "conflict" for i in items):
+        conflicts = []
+    findings += [
+        DocFinding(
+            code="coherence-conflict",
+            section=None,
+            item=None,
+            field=None,
+            message=f"the group {g} has a conflict: "
+            + (
+                "make no change for that part and raise one finding of class `conflict` that"
+                " quotes both texts, or write a text that agrees and answer ok"
+                if may_raise
+                else "fix it in the suggestion, or route it with `parent_item` when the parent"
+                " is wrong; then answer ok"
+            ),
+        )
+        for g in conflicts
+    ]
+    return findings
+
+
 def _phase_missing(
     verb: str,
     doc_type: DocumentType,
@@ -1041,7 +1132,7 @@ class DraftRunner:
             )
         )
         #: The revise and review verbs of each document type, built on first use.
-        self._typed: dict[tuple[str, str], _Verb] = {}
+        self._typed: dict[tuple[str, str, bool], _Verb] = {}
         self._tasks: set[asyncio.Task[RunRow]] = set()
 
     @property
@@ -1049,20 +1140,25 @@ class DraftRunner:
         """The names of the configured source repositories, sorted."""
         return sorted(self._sources)
 
-    def _verb(self, verb: str, doc_type: str) -> _Verb:
+    def _verb(self, verb: str, doc_type: str, *, coherence: bool = False) -> _Verb:
         """The `revise`, `design` (a revise with the round fields) or `review` verb for
-        `doc_type`, built once."""
-        if (verb, doc_type) not in self._typed:
+        `doc_type`, built once; with `coherence` the output has the self-check's answers."""
+        if (verb, doc_type, coherence) not in self._typed:
             instructions = (
                 format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
             )
             criteria = review_criteria_part(self._declaration, doc_type)
             review_head = instructions + (criteria + "\n" if criteria else "")
-            self._typed[verb, doc_type] = _built(
+            self._typed[verb, doc_type, coherence] = _built(
                 lambda: (
                     _Verb(
                         _head(self._declaration, doc_type) + revise_system(),
-                        revise_schema(self._declaration, doc_type, rounds=verb == "design"),
+                        revise_schema(
+                            self._declaration,
+                            doc_type,
+                            rounds=verb == "design",
+                            coherence=coherence,
+                        ),
                         revise_retry_prompt,
                         revise_repair_prompt,
                     )
@@ -1075,7 +1171,7 @@ class DraftRunner:
                     )
                 )
             )
-        return self._typed[verb, doc_type]
+        return self._typed[verb, doc_type, coherence]
 
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
@@ -1606,10 +1702,11 @@ class DraftRunner:
         phase = "rounds"  # of a design round: `first_prompt` sets it, `submit` reads it
         full: frozenset[str] = frozenset()  # of an answer run: `first_prompt` sets it
         item_ids: dict[str, str] = {}  # of an answer run: block id -> item id
+        coherence = False  # a writing run on a document with groups: `first_prompt` sets it
         reads = items if items is not None else None if sources is None else sources.items
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal phase, full, item_ids
+            nonlocal phase, full, item_ids, coherence
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
@@ -1639,6 +1736,16 @@ class DraftRunner:
                 # `start_design_details` refused a document with no phase left.
                 phase = _details_phase(stored.structured) or "details-2"
                 tail.append("\n\nPhase: " + phase.replace("-", " "))
+            if run.item_id is not None or run.verb == "design-details" or phase != "rounds":
+                ancestors = await self._service.ancestors(run.document_id)
+                graph = item_graph(self._declaration, stored, ancestors)
+                groups = coherence_groups(self._declaration, stored, ancestors, graph)
+                coherence = bool(groups)
+                if coherence:
+                    tail.append(
+                        "\n\nCoherence groups (the group id, its kind and the ids of its"
+                        " blocks):\n" + groups_part(groups, graph)
+                    )
             if rounds and (
                 open_refs := [
                     t
@@ -1685,7 +1792,7 @@ class DraftRunner:
                 prompt = revise_prompt(document, shown_items, _json(waiting), note, parent)
             prompt += "".join(tail)
             verb = "design" if rounds else "revise"
-            return prompt, self._verb(verb, view.document.doc_type)
+            return prompt, self._verb(verb, view.document.doc_type, coherence=coherence)
 
         async def submit(
             output: Mapping[str, object],
@@ -1734,6 +1841,10 @@ class DraftRunner:
                     raise ChecksFailed(missing)
             elif run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
+            if coherence and (
+                findings := await self._check_coherence(run, output, suggestions, items)
+            ):
+                raise ChecksFailed(findings)
             if run.verb == "options":
                 items.extend(await self._check_options(run.document_id))
             if run.verb == "design-details" and phase == "details-2":
@@ -1902,6 +2013,30 @@ class DraftRunner:
         ]
         if outside:
             raise ChecksFailed(outside)
+
+    async def _check_coherence(
+        self,
+        run: RunRow,
+        output: Mapping[str, object],
+        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
+        items: Sequence[ReviewItem],
+    ) -> list[DocFinding]:
+        """`_coherence_findings` of a writing run's output on the latest revision: the groups
+        of the content before and after its changes (`_changed_groups`), with the full
+        ancestor chain. An answer run may raise the conflict finding; a phase may not."""
+        latest = (await self._service.document_view(run.document_id)).latest_revision
+        assert latest is not None  # the run lock keeps the revision
+        groups, changed = _changed_groups(
+            self._declaration,
+            StoredContent.model_validate(latest.content),
+            await self._service.ancestors(run.document_id),
+            [c for _, changes in suggestions for c in changes],
+        )
+        answers = output.get("coherence", [])
+        assert isinstance(answers, list)  # the schema's
+        return _coherence_findings(
+            groups, answers, changed, may_raise=run.item_id is not None, items=items
+        )
 
     async def _check_recorded(
         self,

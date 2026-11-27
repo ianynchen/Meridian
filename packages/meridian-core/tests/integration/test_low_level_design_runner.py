@@ -75,6 +75,8 @@ def suggest(
             "review_items": items or [],
             "answered": [],
             "replies": [],
+            # the self-check of a design phase: Design Summary is in the summary group
+            "coherence": [{"group": "summary", "result": "ok", "note": "It agrees."}],
         }
     )
 

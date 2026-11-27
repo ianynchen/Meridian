@@ -84,6 +84,14 @@ def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, 
     return fake, DraftRunner(service, load_declaration(), fake)
 
 
+#: The self-check answers of a design or details phase: `ok` for the choice group and for
+#: the groups of the component and the contract of `DESIGN` (by their labels or ids).
+COHERENCE = [
+    {"group": g, "result": "ok", "note": "It agrees."}
+    for g in ("choice", "X", "C1", "COMP-ACME-01", "CON-ACME-01")
+]
+
+
 def answer(*changes: dict[str, object], **round_: object) -> EngineTurn:
     return turn(
         {
@@ -91,6 +99,7 @@ def answer(*changes: dict[str, object], **round_: object) -> EngineTurn:
             "review_items": [],
             "answered": [],
             "replies": [],
+            "coherence": COHERENCE,
             **round_,
         }
     )

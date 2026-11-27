@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 13
+version: 14
 updated: 2026-11-26
-hash: 4346fa2f49cb
+hash: 4c28dc9a059b
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -240,6 +240,22 @@ Example of one delta entry that takes up a TDD entry:
   subject: the search service
   driven_by: [REQ-SRCH-001]
   verification: review-only
+
+## The self-check of a design phase
+
+The prompt lists the coherence groups. Each line gives the group id, its kind and the ids
+of its blocks. A group holds the blocks that must agree with each other. Before you answer,
+read each group that your change touches. Answer each in `coherence`. A change touches a
+group when it changes a block of the group, or adds a block that the group holds. The group
+of an item that you add has the item's label as its id. Example: you add the contract with
+the label `C2` and a Key Flow that uses `C2.renew`; answer the group `C2`, and the group of
+each component of its `parties`. Each answer has `group`, `result` (`ok` or `conflict`) and
+a `note` of one line. Meridian refuses an output that does not answer a group that it
+touches.
+
+A design phase asks nothing, so do not answer `conflict`. When a group does not agree, fix it in
+the suggestion. When the parent is wrong, raise the defect with `parent_item`. Then answer
+`ok`. Meridian refuses a `conflict` answer from a design phase.
 
 ## Evidence
 

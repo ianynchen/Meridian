@@ -1,8 +1,8 @@
 ---
 description: The note of a design-details run. It tells the agent to draft the details in two phases set by code - the NFRs, areas and risks, then the rollout and the delta.
-version: 4
+version: 5
 updated: 2026-11-26
-hash: c9483f4f4f1c
+hash: e48651b4c2a4
 ---
 Draft the details of the design in two phases. Make one suggestion that changes only
 the sections of the phase and, for the facts that you do not have, the Open Questions
@@ -66,6 +66,24 @@ Example of one delta entry:
   driven_by: REQ-SRCH-001, NFR-SRCH-002
   verification: review-only
   downgrade_reason: no coverage map: Sextant is absent
+
+## The self-check of a phase
+
+The prompt lists the coherence groups. Each line gives the group id, its kind and the ids
+of its blocks. A group holds the blocks that must agree with each other. Before you answer,
+read each group that your change touches. Answer each in `coherence`. A change touches a
+group when it changes a block of the group, or adds a block that the group holds. The group
+of an item that you add has the item's label as its id. Example: you add the contract with
+the label `C2` and a Key Flow that uses `C2.renew`; answer the group `C2`, and the group of
+each component of its `parties`. Each answer has `group`, `result` (`ok` or `conflict`) and
+a `note` of one line. Meridian refuses an output that does not answer a group that it
+touches.
+
+A details phase asks nothing, so do not answer `conflict`. When a group does not agree, fix it in
+the suggestion. When the parent is wrong, raise the defect with `parent_item`. Then answer
+`ok`. Meridian refuses a `conflict` answer from a details phase. A detail that cannot
+work with the chosen option is the Risks item of phase details 1: write it, then answer
+`ok`.
 
 ## Evidence
 

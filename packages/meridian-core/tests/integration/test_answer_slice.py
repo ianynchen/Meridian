@@ -25,6 +25,9 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
 EMPTY = turn({"suggestions": [], "review_items": []})
+#: The self-check of an answer run on a low-level item: the summary group and the group of
+#: the first contract detail.
+GROUPS_OK = [{"group": g, "result": "ok", "note": "It agrees."} for g in ("summary", "CD-ACME1-01")]
 
 
 @pytest.fixture
@@ -74,6 +77,7 @@ def replace(
                 }
             ],
             "review_items": [],
+            "coherence": GROUPS_OK,
         }
     )
 

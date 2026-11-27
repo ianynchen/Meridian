@@ -307,3 +307,19 @@ def test_a_second_nfr_under_the_same_tightens_counts_on() -> None:
     )
     ids = [op.fields["id"] for op in ops if isinstance(op, InsertAfter) and op.fields]
     assert ids == ["NFR-SRCH-002.2"]
+
+
+def test_schema_has_coherence_only_when_asked() -> None:
+    """The self-check (design-review-loop §3): `coherence` is in the output of a writing run
+    that checks its groups, one `{group, result, note}` for each group."""
+    v = load_declaration()
+    assert "coherence" not in revise_schema(v, "tdd")["properties"]  # type: ignore[operator]
+    schema = revise_schema(v, "tdd", coherence=True)
+    entry = schema["properties"]["coherence"]["items"]  # type: ignore[index]
+    assert entry["properties"] == {
+        "group": {"type": "string"},
+        "result": {"enum": ["ok", "conflict"]},
+        "note": {"type": "string"},
+    }
+    assert entry["required"] == ["group", "result", "note"]
+    assert "coherence" in revise_schema(v, "tdd", rounds=True, coherence=True)["properties"]  # type: ignore[operator]
