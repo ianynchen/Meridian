@@ -652,3 +652,17 @@ async def test_a_source_read_and_read_items_share_one_budget(repo: tuple[Path, s
     assert await items.read_items(["EH-PRI4-17"]) == BUDGET_USED  # over the rest
     assert reads.budget_reached
     assert await reads.read_file(source="main", path="app.py") == BUDGET_USED
+
+
+async def test_the_live_fixture_repo_resolves_at_origin_main(tmp_path: Path) -> None:
+    """The live tests' `make_repo` is a source that a run can read: `origin` names the cite
+    remote and `origin/main` is its commit, with no network fetch."""
+    from source_repo import make_repo
+
+    repo, _, _ = make_repo(tmp_path)
+    remote, commit, fetched = await remote_commit(repo, "main")
+    assert (remote, commit, fetched) == (
+        "github.com/acme/shop",
+        git(repo, "rev-parse", "HEAD"),
+        False,
+    )

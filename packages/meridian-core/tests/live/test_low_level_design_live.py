@@ -8,7 +8,8 @@ import subprocess
 from pathlib import Path
 from uuid import UUID
 
-from test_describe_live import accept_all, make_repo, ratified_frd, reviewed
+from source_repo import make_repo
+from test_describe_live import accept_all, ratified_frd, reviewed
 from test_design_live import OPTION, REQS, add
 
 from meridian.adapters.store import MeridianStore
