@@ -408,3 +408,56 @@ trial checks each one):
   `rationale`, and Ratify is not finished until the decisions are recorded.
 Not fixed: one suggestion with many blocks is accepted all or nothing; an answer run can end
 with no suggestion and no reply; a deferred item that a fix resolved cannot be accepted.
+
+## Trial 4: a new TDD and low-level TDD after the review loop (2026-11-27)
+
+By hand on the trial instance (`feat/lltdd-decide` at `905ef3c`, then `2dcb770`), sources read
+at `origin/main` `b1c9509`, with the controller as the owner and the trial-2 owner answers as
+the owner intent. The drive deleted the earlier trial TDDs and low-level TDDs (backup in
+`~/meridian-backups/trial-tdds-before-trial4-2026-11-27.json`) and started a new TDD
+(8d32a367) from the ratified FRD 37f99191, then the low-level TDD of COMP-PRI-03 "Import
+mapper" (21275a2c). Caps: 20 rounds for each document.
+
+| TDD | |
+|---|---|
+| Rounds | 20 of 20, then 3 more for the items that the low-level TDD routed back: describe, options, choice, 6 decide rounds and the calls list, design, an answer on its own conflict, Details 1, Details 2, review, answers, review, answers, review, Ratify; then answers on 3 routed items, review, Ratify again |
+| Decide rounds | 7 rounds for 9 questions and the calls list (trial 2: 8 for 9) |
+| Review findings (new) | 4 blocking + 5 advisory, 1 + 8, 0 + 3; after the routed fixes 0 + 3 |
+| Runs over the time cap | 0 (trial 2: 2) |
+| Evidence rows | 148; 0 evidence findings |
+| Ratified | yes (revision 30), again at revision 33 |
+| Decisions run | revision 30: failed twice on the refusal `reasoning_extraction`, succeeded on the 3rd run (9 attempts); revision 33: 1 attempt |
+| Agent runs / minutes | 40 / 75 |
+
+| Low-level TDD | |
+|---|---|
+| Rounds | 20 of 20, not ratified: 5 rounds (11 questions, then the calls list), design 1, design 2, builder + review, then 6 cycles of answers and review |
+| Routed to the TDD | design 1: 3 (2 blocking); review 7: 1 |
+| Review findings (new, blocking + advisory) | 8 + 11 (13 of them planner questions), 5 + 5, 5 + 3, 1 + 3, 0 + 3, 1 + 3, 2 + 2 |
+| Evidence rows | 106; 0 evidence findings |
+| Agent runs / minutes | 61 / 109 |
+
+What worked: every design and Details run finished inside the cap with at most one repair
+turn; the I1 fix (every stage's findings in one repair turn) is visible in each repair; the
+TDD reviews found cross-section gaps inside the TDD (4 blocking in review 1) where trial 2
+found them only from the low-level TDD; the fix-landed check named an accepted item whose fix
+did not land; the quote rule set a finding with no quote to advisory; the parent check found
+a low-level text that ran the parts one after another against TDD DD-PRI-10; answer runs
+asked back twice when an owner answer did not match the parent or the code; design 2 met the
+new checks (a positive and a negative scenario for each FR).
+
+Issues:
+- Accept of the TDD design failed with 10 `ref-unresolved`: the ref rewrite changed the
+  suggestion's nested records in place (MERIDIAN-84, fixed in `2dcb770`; the stored suggestion
+  was repaired with a backup).
+- An answer run did not call `read_items` after `answer-unseen`, then missed coherence, and
+  failed (MERIDIAN-85). The driver accepted its item; the fix-landed check found it.
+- The decisions run is refused (`reasoning_extraction`), and its repair turns reuse the refused
+  session (MERIDIAN-86).
+- The long tail: an answer run fixes the block that its item names and leaves the same fact
+  in other blocks of the group (`fmt` removed from CD-PRI3-01 stayed in a module and a
+  scenario). The coherence answers said `ok`. Replies that said "change every block that
+  states the same fact" cut the next review to 1 blocking item.
+- The TDD coherence check did not see DD-PRI-08 (the completion session removes duplicates)
+  against DD-PRI-09 (it holds only summaries); the low-level design found it.
+- The deleted trial documents left their provisional decisions in Binnacle; a review cited them.
