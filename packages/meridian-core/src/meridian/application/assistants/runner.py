@@ -1089,10 +1089,8 @@ def _group_quotes(
 ) -> Callable[[Group, ReviewItem], bool]:
     """Whether a conflict finding quotes a group (design-review-loop §3, §6), as `answered`
     quotes are checked (`quoted`): one of `quote` and `quote_other` from a block of the
-    group, the other from a block of the group or from the parent (the first of
-    `ancestors`)."""
-    parent = next(iter(ancestors.values()), None)
-    whole = [] if parent is None else quotable_texts(declaration, parent)
+    group, the other from a block of the group or from any ancestor (as `_quote_rule`)."""
+    whole = [t for content in ancestors.values() for t in quotable_texts(declaration, content)]
 
     def held(content: StoredContent, blocks: frozenset[str]) -> list[str]:
         narrative = {
@@ -1111,7 +1109,7 @@ def _group_quotes(
         texts = [t for c in (stored, *ancestors.values()) for t in held(c, group.blocks)]
         rules = declaration.normalization
         one, other = item.quote, item.quote_other
-        return any(  # in either order: one quote in the group, the other in it or the parent
+        return any(  # in either order: one quote in the group, the other in it or an ancestor
             quoted(a, texts, rules) and quoted(b, [*texts, *whole], rules)
             for a, b in ((one, other), (other, one))
         )

@@ -372,7 +372,8 @@ that component reads (owner addition). The review reads it as the low-level roun
 - The review output gets the same `coherence` list. A full review answers every group; a
   narrow re-check answers each group that holds a changed block.
 - Code: a missing answer is a repair finding. A `conflict` answer needs a new finding of class
-  `conflict` whose two quotes (item 6) come from blocks of that group (or the parent).
+  `conflict` whose two quotes (item 6) come from blocks of that group (or the other
+  from any ancestor).
 
 ### Rule: the group check before the calls list (both levels)
 
@@ -584,8 +585,8 @@ agent output) with such a field and no `[evidence: …]` marker in it is a findi
 ### Rule: the quote rule (review)
 
 - Each new finding has `quote`: exact words of the document. A `conflict` finding also has
-  `quote_other`, from this document or the parent. For `missing`, the quote is the nearest
-  text that should hold the missing part.
+  `quote_other`, from this document or any ancestor (the parent, the grandparent, and so
+  on). For `missing`, the quote is the nearest text that should hold the missing part.
 - Code checks each quote as for `answered` (normalized text of one block or field). A finding
   with no valid quote (or a conflict with one of two) **cannot be blocking**: code sets it
   `advisory` and starts its note with "(quote not found)". It is not a repair turn, except
@@ -619,7 +620,7 @@ you are not sure, keep them apart." The model judges it.
   marker after the sentence, no review request, and a `verified` row; a `false` claim with no
   finding gets `claim-unraised`.
 - Integration: a finding whose quote is not in the text is stored `advisory` with "(quote not
-  found)"; a conflict with a valid `quote_other` from the parent stays blocking.
+  found)"; a conflict with a valid `quote_other` from an ancestor stays blocking.
 - Unit: `_markers` sends both markers of a block when one of them changed.
 
 ## 7. Small fixes from trial 3

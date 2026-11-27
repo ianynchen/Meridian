@@ -1,6 +1,6 @@
 """The coherence step of a review (design-review-loop §3): a full review answers every
 coherence group, and a `conflict` answer needs a `conflict` finding that quotes two blocks of
-the group (or the parent)."""
+the group (or the other from any ancestor)."""
 
 from typing import Any
 from uuid import UUID
@@ -156,6 +156,25 @@ async def test_conflict_quote_other_may_come_from_the_parent(
     )
 
     assert (run.state, run.attempts) == ("succeeded", 1)
+
+
+async def test_conflict_quote_other_may_come_from_the_grandparent(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Coordinator ruling on final review M2: `quote_other` may come from any ancestor, as
+    the quote rule reads it (a TDD's grandparent is its PRD)."""
+    tdd_id: UUID = await detailing(service, meridian_store)
+    parent, grandparent = (await service.ancestors(tdd_id)).values()
+    texts = [b.text for bs in grandparent.narrative.values() for b in bs]
+    far = next(t for t in texts if t not in str(parent.model_dump()))
+    await service.request_review(tdd_id, operator())
+    _, runs = runner(
+        service, reviewed(answers("COMP-ACME-01"), conflict("1. The web calls x.", far))
+    )
+    run = await runs.start_review(tdd_id)
+    await runs.wait_idle()
+
+    assert ((done := await service.get_run(run.id)).state, done.attempts) == ("succeeded", 1)
 
 
 async def test_tdd_component_group_is_in_the_prompt_as_the_child_preview(
