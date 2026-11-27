@@ -42,6 +42,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   turn. Before, a design phase got one check per turn and could use all its turns.
 
 ### Fixed
+- An open advisory item that a child raised on its parent no longer refuses the child's
+  Ratify; only a blocking one does (owner ruling 2026-11-27).
 - The decisions run is no longer refused by the API (`reasoning_extraction`, MERIDIAN-86):
   a schema list named `options_considered` caused the refusal. The output fields are now
   `scenario` (the situation the decision applies to) and `alternatives`; code maps them to

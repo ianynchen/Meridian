@@ -159,8 +159,10 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
   class and the rating as given, author the agent, and a recorded origin: the low-level TDD
   that raised it (new nullable `origin_document_id` on the thread). The TDD page shows "From
   the low-level TDD of ImportRunner". Nothing is raised on the low-level TDD.
-- **The gate:** a child's Ratify is refused while an item that it raised on its parent is
-  open: "The TDD has N open items from this document". The rounds go on (no stop).
+- **The gate:** a child's Ratify is refused while a `blocking` item that it raised on its
+  parent is open: "The TDD has N open items from this document". An open `advisory` routed
+  item does not hold the child (owner ruling 2026-11-27: advisory never refuses Ratify, §2a).
+  The rounds go on (no stop).
 - **The TDD fix:** the owner settles the item on the TDD (Answer and suggest, or an edit, as
   for any TDD item), and ratifies the TDD. A changed cited item makes the low-level TDD draft
   (DEC-0022), as today.

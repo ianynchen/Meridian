@@ -279,7 +279,12 @@ async def test_an_frd_finding_on_its_parent_lands_on_the_prd(
     _, block = await block_of(meridian_store, prd_id, "NFR-ACME-001")
     assert (tightened.block_id, tightened.severity) == (block, "blocking")  # the FRD cites it
     assert other.severity == "advisory"
-    assert "The PRD has 2 open items from this document" in (await service.gate(frd_id)).reasons
+    # Owner ruling 2026-11-27: only a routed item whose rating gates (blocking) holds the child.
+    reasons = (await service.gate(frd_id)).reasons
+    assert "The PRD has 1 open item from this document" in reasons
+    assert not any("2 open items" in r for r in reasons)
+    await service.accept_item(tightened.id, operator())
+    assert not any("from this document" in r for r in (await service.gate(frd_id)).reasons)
 
 
 @pytest.mark.fresh_schema

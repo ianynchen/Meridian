@@ -1498,7 +1498,11 @@ class AuthoringService:
             reasons.append("A suggestion is waiting")
         if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
             reasons.append("Review needed")
-        if routed := await self.raised_on_parent(document_id):
+        # Only a routed item whose rating gates holds the child: an advisory one does not
+        # (owner ruling 2026-11-27; advisory never refuses Ratify, design-evidence §2a).
+        gating = {r.id for r in (decl or self._declaration).ratings if r.ratification != "none"}
+        routed = [t for t in await self.raised_on_parent(document_id) if t.severity in gating]
+        if routed:
             parent = await self._document(routed[0].document_id)
             n = len(routed)
             reasons.append(
@@ -1543,7 +1547,7 @@ class AuthoringService:
 
         The gate, in order: no live proposal and no waiting suggestion; `revision_seq` is the latest revision; no
         incomplete review request (a review is in progress); no open item that the document
-        raised on its parent (`raised_on_parent`); no open item whose rating's
+        raised on its parent (`raised_on_parent`) with a rating that gates; no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
         blocking items, which leave the gate only by being closed (deferred included);
         advisory items have no effect (FR-1.6); no required section empty, no target
