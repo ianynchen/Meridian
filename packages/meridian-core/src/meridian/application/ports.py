@@ -138,7 +138,9 @@ class DocumentRow:
 class NewRevision:
     """A save. `base_seq` is the latest seq the saver saw (None: the first revision).
     `review_request_id` is the id of the review request every save opens for the revision
-    it makes (spec §6), written in the save's transaction. `item_hashes` maps each item id
+    it makes (spec §6), written in the save's transaction; None for Meridian's attach
+    revision, which opens none (design-review-loop §6). `note` is its line in the revision
+    history. `item_hashes` maps each item id
     to its hash and `cites` lists the parent items the content names (`document_state` reads
     both for a low-level TDD)."""
 
@@ -149,9 +151,10 @@ class NewRevision:
     content_hash: str
     declaration_version: int
     saved_by: str
-    review_request_id: UUID
+    review_request_id: UUID | None
     item_hashes: Mapping[str, str]
     cites: Sequence[str]
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -164,6 +167,7 @@ class RevisionRow:
     declaration_version: int
     saved_by: str
     created_at: datetime
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -524,6 +528,13 @@ class DocumentStore(Protocol):
         `DocumentNotFound`, `RunInProgress` while a run works on the document, and
         `ThreadNotFound` for an unknown thread close. A thread
         settled since the closes were computed keeps its settlement (it is skipped)."""
+        ...
+
+    async def attach_revision(self, revision: NewRevision) -> RevisionRow:
+        """Writes `revision` (Meridian's attach revision: no review request, no thread
+        change; design-review-loop §6) under the document lock. Raises `StaleBase` unless
+        `revision.base_seq` is the latest seq, `RunInProgress` while a run works on the
+        document."""
         ...
 
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None: ...

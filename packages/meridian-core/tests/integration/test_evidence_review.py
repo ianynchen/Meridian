@@ -250,6 +250,42 @@ async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
     assert {r.thread_id for r in await service.latest_evidence_checks(doc_id)} == threads
 
 
+async def test_one_changed_marker_sends_all_markers_of_its_block(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    """design-review-loop §6: when one cite of a statement must be read, every cite of that
+    block is read again."""
+    doc_id = await tdd(service, meridian_store)
+    on_app, on_db = cite(sources, "app.py") + "#L1", cite(sources, "db.py")
+
+    async def step(session: FakeSession) -> EngineTurn:
+        read = {t.name: t for t in session.tools}["read_file"].handler
+        await read(source="app", path="app.py")
+        await read(source="app", path="db.py")
+        changes = [test_describe_runner.entry([on_app, on_db])]
+        return turn(
+            {
+                "suggestions": [{"reason": "The current architecture.", "changes": changes}],
+                "review_items": [],
+            }
+        )
+
+    runs = runner(service, FakeEngine([step]), sources)
+    await runs.start_describe(doc_id, ["app"])
+    await runs.wait_idle()
+    [waiting] = [s for s in await service.suggestions(doc_id) if s.row.state == "waiting"]
+    await service.accept_suggestion(waiting.row.id, operator())
+    await reviewed(service, doc_id, sources, answers(**{on_app: "verified", on_db: "verified"}))
+
+    push_db_change(sources)  # db.py's place changed; app.py's did not
+    _, prompts = await reviewed(
+        service, doc_id, sources, answers(**{on_app: "verified", on_db: "verified"})
+    )
+
+    assert on_db in listed(prompts[0]) and on_app in listed(prompts[0])
+    assert await results(service, doc_id) == {on_app: "verified", on_db: "changed-true"}
+
+
 @pytest.mark.fresh_schema
 async def test_migration_0016_creates_and_drops_the_table(meridian_store: MeridianStore):
     def run(action: str) -> None:

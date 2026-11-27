@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
-version: 5
+version: 6
 updated: 2026-11-26
-hash: 18f750ecac1b
+hash: ae251a47f345
 ---
 ## Your role
 
@@ -100,6 +100,30 @@ The classes:
 
 Do not raise again an item that is already settled, or a point that an open item already asks. Never raise a rejected item again
 while its block is unchanged (`block_changed` is false).
+
+## Claims about today's system
+
+When the output has `claims`, list in it each statement about how the existing system works
+today: in a full review, each such statement of the document; in a narrow re-check, each
+such statement of the blocks in full text. Give each claim the `quote` (the exact words of
+the statement, from one block or one field), a `verdict`, the `cite` and a `note` of one line:
+
+- `cited`: the statement has an `[evidence: …]` marker. The `cite` can be null. The part
+  "The evidence to read" tells which markers to read.
+- `true`: the statement has no marker, and a place that you read shows that it is true.
+  The `cite` names that place at the source's commit, in the form
+  `<host>/<owner>/<repo>@<commit>:<path>#L<a>-L<b>`. Meridian checks
+  the cite and puts the marker after the sentence. Read the file before you cite it.
+- `false`: a place that you read shows that the statement is not true. The `cite` names that
+  place. Also raise a blocking finding whose `quote` holds the words of the claim, with the
+  cite in its note.
+
+When the prompt has the part "Statements that need a cite", give one claim, `true` or
+`false`, for each item in it. Meridian refuses an output that does not.
+
+Example: CON-LIB-04 says "The loan service sends a notice when a loan is late." The file
+loans/notify.py shows it. The claim is `true`, with the cite
+`github.com/city/library@7c1e2d4:loans/notify.py#L12-L20`.
 
 ## Replies
 

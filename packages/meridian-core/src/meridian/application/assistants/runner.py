@@ -125,7 +125,7 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
-from meridian.application.authoring.render import quotable_texts
+from meridian.application.authoring.render import quotable_places, quotable_texts
 from meridian.application.authoring.service import NOT_CHECKED, _anchor, _quoted, listed
 from meridian.application.docmodel import (
     ItemGraph,
@@ -153,7 +153,7 @@ from meridian.application.ports import (
     ThreadRow,
 )
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, is_deciding, sweep_items
-from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
+from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock, normalize_markdown
 from meridian.domain.docmodel import (
     Declaration,
     DocFinding,
@@ -2563,7 +2563,8 @@ class DraftRunner:
         commit of its source (a Binnacle record does not change); a key in `open_findings`
         is `finding` on that open item, not read again; any other cite goes to the review, a
         Binnacle cite with its record text. A cite the code cannot check or read (an old form)
-        gets `note`, the text of its blocking finding. A Sextant cite is left out."""
+        gets `note`, the text of its blocking finding. A Sextant cite is left out. When one
+        marker of a block is to read, every `current` marker of that block is read too."""
         markers = []
         for raw, (section, item, block_hash) in _marker_places(content).items():
             key = (raw, block_hash)
@@ -2612,7 +2613,117 @@ class DraftRunner:
                         marker, commit=commit, result="current" if skip else None, changed=changed
                     )
                 )
-        return markers
+        # One cite of a block to read: read every cite of that block (design-review-loop §6).
+        reread = {
+            (m.section, m.item, m.block_hash)
+            for m in markers
+            if m.result is None and m.note is None
+        }
+        return [
+            replace(m, result=None)
+            if m.result == "current" and (m.section, m.item, m.block_hash) in reread
+            else m
+            for m in markers
+        ]
+
+    async def _check_claims(
+        self,
+        claims: Sequence[Mapping[str, object]],
+        new_items: Sequence[Mapping[str, object]],
+        stored: StoredContent,
+        gaps: Mapping[str, str],
+        reads: SourceReads | None,
+    ) -> tuple[list[DocFinding], list[tuple[str, str, Evidence]]]:
+        """The findings on a review's `claims` (design-review-loop §6), and the attaches of
+        its true ones, each (block id, quote, cite). A quote is in the text of one block or
+        field of `stored` (`claim-quote`; a true one in one block only, a gap block first); a
+        `cited` claim's block holds a marker, a `true` claim's cite passes the save check of
+        an agent's cite, and a `false` one has a cite (`claim-cite`); a new item quotes each
+        `false` claim (`claim-unraised`); each block of `gaps` has a true or false claim
+        (`claim-missing`, owner ruling 2026-11-26)."""
+        rules = self._declaration.normalization
+        places = quotable_places(self._declaration, stored)
+        blocks = _blocks(stored)
+
+        def normal(text: object) -> str:
+            try:
+                return normalize_markdown(str(text or ""), rules)
+            except ValueError:  # too long or too deep to be a quote of one block
+                return ""
+
+        quoted = [q for q in (normal(i.get("quote")) for i in new_items) if q]
+        problems: list[DocFinding] = []
+
+        def problem(code: str, message: str) -> None:
+            problems.append(
+                DocFinding(code=code, section=None, item=None, field=None, message=message)
+            )
+
+        attaches: list[tuple[str, str, Evidence]] = []
+        claimed: set[str] = set()
+        for n, claim in enumerate(claims, 1):
+            where, quote, verdict = f"claim {n}", str(claim["quote"]), claim["verdict"]
+            raw = str(claim.get("cite") or "").strip()
+            text = normal(quote)
+            held = list(dict.fromkeys(b for b, _, t in places if text and text in t))
+            if not held:
+                problem(
+                    "claim-quote",
+                    f"{where}: the quote {quote!r} is not in the text of one block or field",
+                )
+                continue
+            if verdict == "cited":
+                if not any(evidence_in(blocks[b][2]) for b in held if b in blocks):
+                    problem(
+                        "claim-cite",
+                        f"{where}: the block of {quote!r} holds no [evidence: …] marker;"
+                        " answer true with the cite that you read, or false",
+                    )
+                continue
+            if not raw:
+                problem("claim-cite", f"{where}: a {verdict} claim needs the cite that you read")
+                continue
+            if verdict == "false":
+                claimed.update(held)
+                if not any(text in q or q in text for q in quoted):
+                    problem(
+                        "claim-unraised",
+                        f"{where} is false, but no new item quotes {quote!r}: raise a blocking"
+                        " finding with that quote and the cite in its note",
+                    )
+                continue
+            target = [b for b in held if b in gaps] or held
+            if len(target) > 1:
+                problem(
+                    "claim-quote", f"{where}: {quote!r} is in more than one block; quote more words"
+                )
+                continue
+            try:
+                evidence = parse_cite(raw)
+            except ValueError as exc:
+                problem("claim-cite", f"{where}: {exc}")
+                continue
+            refused = await check_evidence(
+                [{"section": None, "markdown": f"[evidence: {raw}]"}],
+                reads,
+                DESCRIBE_SECTION,
+                stored={},
+                binnacle_ids=None if self._sweep is None else self._sweep.exists,
+            )
+            for f in refused:
+                problem("claim-cite", f"{where}: {f.message}")
+            if not refused:
+                claimed.add(target[0])
+                attaches.append((target[0], quote, evidence))
+        for block, gap_field in gaps.items():
+            if block not in claimed:
+                label = blocks[block][1] if block in blocks else block
+                problem(
+                    "claim-missing",
+                    f"{label} {gap_field} states a fact about today and has no cite: add a"
+                    " claim on it, true with the cite that you read, or false with a finding",
+                )
+        return problems, attaches
 
     def _evidence_output(
         self, run: RunRow, output: Mapping[str, object], markers: Sequence[_Marker]
@@ -2698,6 +2809,63 @@ class DraftRunner:
 
         return {**out, "new_items": new}, rows
 
+    async def _attach(
+        self, run: RunRow, attaches: Sequence[tuple[str, str, Evidence]], sources: _Sources | None
+    ) -> None:
+        """Attach the cites of review run `run`'s true claims in one revision, and write a
+        `verified` row for each, with the hash of its block in that revision (§6)."""
+        revision = await self._service.attach_evidence(
+            run.document_id, run.id, [(b, q, e.raw) for b, q, e in attaches]
+        )
+        assert revision is not None  # `attaches` is not empty
+        content = StoredContent.model_validate(revision.content)
+        hashes = {  # as `_marker_places` hashes a block
+            **{
+                str(i["block_id"]): _text_hash(i)
+                for items in content.structured.values()
+                for i in items
+            },
+            **{
+                str(blk.block_id): _text_hash(blk.markdown)
+                for blocks in content.narrative.values()
+                for blk in blocks
+            },
+        }
+        reads = None if sources is None else sources.reads
+
+        def commit(e: Evidence) -> str | None:
+            at = [
+                c
+                for n, (_, c) in (reads.sources.items() if reads else ())
+                if reads is not None
+                and reads.remotes[n] == e.remote
+                and c.startswith(str(e.commit))
+            ]
+            return at[0] if at else None
+
+        await self._service.insert_evidence_checks(
+            [
+                EvidenceCheck(
+                    id=uuid4(),
+                    document_id=run.document_id,
+                    revision_id=revision.id,
+                    run_id=run.id,
+                    evidence=e.raw,
+                    kind=e.kind,
+                    remote=e.remote,
+                    commit_cited=e.commit,
+                    path=e.path,
+                    lines=e.lines,
+                    record_id=e.record_id,
+                    commit_checked=commit(e),
+                    result="verified",
+                    thread_id=None,
+                    block_hash=hashes[block],
+                )
+                for block, _, e in attaches
+            ]
+        )
+
     async def run_builder(self, run: RunRow, sources: _Sources | None) -> RunRow:
         """Do the work of builder run `run` (design-review-loop §5), as `run_extract` does. A
         fresh planner session: attempt 1 sends the low-level TDD with its block markers and its
@@ -2775,6 +2943,7 @@ class DraftRunner:
         reviewed_type = self._declaration.document_type(doc.doc_type)
         sort_texts: list[str] = []  # the texts an `answered` quote may come from
         stored_now: list[StoredContent] = []
+        gaps: dict[str, str] = {}  # the `evidence-required` gaps that need a claim (§6)
 
         async def first_prompt() -> tuple[str, _Verb]:
             nonlocal quotes
@@ -2794,6 +2963,9 @@ class DraftRunner:
             ]
             full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
             changed_part = "full"
+            if verified:
+                gaps.clear()
+                gaps.update(await self._service.evidence_gaps(run.document_id))
             if since is not None:
                 assert since.base_revision_id is not None  # a review's is set
                 changed = await self._service.changed_since(run.document_id, since.base_revision_id)
@@ -2806,7 +2978,11 @@ class DraftRunner:
                 touch = changed | (old.hop(changed - stored.block_ids()) & stored.block_ids())
                 groups[:] = touched(groups, touch)
                 threads = await self._service.threads(run.document_id)
-                full = graph.hop(touch) | {t.block_id for t in threads if t.state == "open"}
+                full = (
+                    graph.hop(touch)
+                    | {t.block_id for t in threads if t.state == "open"}
+                    | frozenset(gaps)  # a gap is claimed in a narrow re-check too
+                )
                 by_block = {b: i for g in (old, graph) for i, b in g.ids.items()}
                 changed_part = _json(sorted(by_block.get(b, b) for b in changed))
                 fixes = await self._service.answer_fixes_since(run.document_id, since.started_at)
@@ -2853,6 +3029,15 @@ class DraftRunner:
                 )
                 if to_read := _to_read(markers):
                     tail.append("\n\n" + review_evidence_part(to_read))
+                if gaps:
+                    held = _blocks(stored)
+                    lines = "\n".join(
+                        f"- {held[b][1] or b} {f} ({held[b][0]})" for b, f in gaps.items()
+                    )
+                    tail.append(
+                        "\n\nStatements that need a cite (the item, the field and its section;"
+                        " give each a claim, true or false):\n" + lines
+                    )
             if is_deciding(self._declaration.document_type(view.document.doc_type)):
                 tail.append("\n\n" + await self._decisions_part())
             if web is not None:
@@ -2942,7 +3127,19 @@ class DraftRunner:
                 doc_type = self._declaration.document_type(doc.doc_type)
                 output = {**output, "new_items": [*new, _tool_limit_item(doc_type)]}
             rows = None
-            if verified:  # `evidence_checks` is the runner's, not the service's
+            attaches: list[tuple[str, str, Evidence]] = []
+            if verified:  # `claims` and `evidence_checks` are the runner's, not the service's
+                claims = output.get("claims", [])
+                assert isinstance(claims, list) and isinstance(output["new_items"], list)
+                problems, attaches = await self._check_claims(
+                    claims,
+                    output["new_items"],
+                    stored_now[0],
+                    gaps,
+                    None if sources is None else sources.reads,
+                )
+                found = [*found, *problems]
+                output = {k: v for k, v in output.items() if k != "claims"}
                 try:
                     output, rows = self._evidence_output(run, output, markers)
                 except ChecksFailed as failed:
@@ -2982,6 +3179,11 @@ class DraftRunner:
                     await self._service.insert_evidence_checks(rows(threads))
                 except Exception:
                     logger.exception("run %s: the evidence rows were not stored", run.id)
+            if attaches:  # after the review is stored (§6); a failure loses only the attach
+                try:
+                    await self._attach(run, attaches, sources)
+                except Exception:
+                    logger.exception("run %s: the evidence markers were not attached", run.id)
             if asked:  # the owner sees the trend on the builder run (§5)
                 assert builder is not None
                 try:

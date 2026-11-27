@@ -132,8 +132,9 @@ def review_schema(
     `coherence` (a document with coherence groups, design-review-loop §3) one answer
     `{group, result, note}` for each group. With `builder` (the review after a builder pass,
     design-review-loop §5) one `builder_sort` entry `{n, pile, quote, call}` for each
-    planner's question. Raises `ValueError` when the declaration has no classed kind (a review
-    raises nothing else)."""
+    planner's question. A type with the `verified` criterion also gets `evidence_checks` and
+    `claims` (`{quote, verdict, cite, note}`, design-review-loop §6). Raises `ValueError`
+    when the declaration has no classed kind (a review raises nothing else)."""
     doc_type = declaration.document_type(type_id)
     if declaration.classed_kind is None:
         raise ValueError(f"declaration v{declaration.version} has no classed kind to review with")
@@ -169,6 +170,16 @@ def review_schema(
         # the answer for each piece of evidence that changed since its commit (design-evidence §1.4)
         answer = _object({"evidence": dict(_STRING), "result": {"enum": ["verified", "finding"]}})
         parts["evidence_checks"] = {"type": "array", "items": answer}
+        # each statement about today's system with its cite or none (design-review-loop §6)
+        claim = _object(
+            {
+                "quote": dict(_STRING),
+                "verdict": {"enum": ["cited", "true", "false"]},
+                "cite": dict(_OPTIONAL_STRING),
+                "note": dict(_STRING),
+            }
+        )
+        parts["claims"] = {"type": "array", "items": claim}
     if coherence:
         parts["coherence"] = _coherence()
     if builder:

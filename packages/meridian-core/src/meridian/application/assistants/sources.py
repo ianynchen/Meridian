@@ -313,6 +313,18 @@ def parse_evidence(text: str) -> list[Evidence]:
     return [parse_cite(raw) for raw in _MARKER.findall(text)]
 
 
+def without_markers(value: object) -> object:
+    """`value` with each `[evidence: …]` marker (and the space before it) taken out, in
+    every string it holds: a cite that code attached does not change what a text says."""
+    if isinstance(value, str):
+        return re.sub(r"\s*" + _MARKER.pattern, "", value)
+    if isinstance(value, Mapping):
+        return {k: without_markers(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [without_markers(v) for v in value]
+    return value
+
+
 def evidence_in(value: object, field: str | None = None) -> list[str]:
     """The cites in a field value, in order, once each: each marker's cite, and a value of
     Current Architecture's `evidence` field (a bare cite) as a whole."""

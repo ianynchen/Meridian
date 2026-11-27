@@ -65,6 +65,13 @@ def test_a_fix_that_holds_is_not_reported():
     assert check([fix], [], with_handling("Retry twice.")) == []
 
 
+def test_a_cite_that_meridian_attached_after_the_fix_is_not_a_change():
+    """design-review-loop §6: a true claim's marker lands after the sentence of the fix."""
+    fix = (suggestion(replace_eh("Retry twice. Then alert.")), thread())
+    attached = "Retry twice. [evidence: github.com/a/b@1234567:x.py#L1] Then alert."
+    assert check([fix], [], with_handling(attached)) == []
+
+
 def test_a_field_changed_by_a_later_hand_save_did_not_land():
     answered = thread("blocking")
     fix = (suggestion(replace_eh("Retry twice.")), answered)

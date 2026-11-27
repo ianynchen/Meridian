@@ -62,23 +62,45 @@ def quotable_texts(declaration: Declaration, stored: StoredContent) -> list[str]
     """The texts a quote of the document may come from, as the normalized layer renders
     them: each narrative block's text and each structured item's declared field values,
     one by one. Headings, markers and item ids are not among them."""
+    return [text for _, _, text in quotable_places(declaration, stored)]
+
+
+#: Where a quotable text sits in its block: () a narrative block's text, (field,) an item's
+#: field, (field, n, sub) sub-field `sub` of record `n` of a records field.
+type Place = tuple[str | int, ...]
+
+
+def quotable_places(
+    declaration: Declaration, stored: StoredContent
+) -> list[tuple[str, Place, str]]:
+    """Each text of `quotable_texts`, in its order, with its block id and its place."""
     structured = canonical_form(stored, declaration.normalization)["structured"]
-    texts = [blk.text for blocks in stored.narrative.values() for blk in blocks if blk.text]
+    places: list[tuple[str, Place, str]] = [
+        (str(blk.block_id), (), blk.text)
+        for blocks in stored.narrative.values()
+        for blk in blocks
+        if blk.text
+    ]
     for section in declaration.document_type(stored.document_type).sections:
         if section.item is None:
             continue
         for values in structured.get(section.id, ()):
+            block = str(values.get("block_id"))
             for f in section.item.fields:
                 value = values.get(f.name)
                 if value is None:
                     continue
                 if f.type != "records":
-                    texts.append(_value(value))
+                    places.append((block, (f.name,), _value(value)))
                     continue
-                for record in value if isinstance(value, list | tuple) else ():
+                for n, record in enumerate(value if isinstance(value, list | tuple) else ()):
                     if isinstance(record, Mapping):
-                        texts += [_value(v) for v in record.values() if v is not None]
-    return texts
+                        places += [
+                            (block, (f.name, n, k), _value(v))
+                            for k, v in record.items()
+                            if v is not None
+                        ]
+    return places
 
 
 def _marker(block_id: object) -> str:

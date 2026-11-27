@@ -5,6 +5,7 @@ import re
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
+from meridian.application.assistants.sources import without_markers
 from meridian.application.ports import SuggestionRow, ThreadRow
 from meridian.domain.authoring import StoredContent, normalize_markdown, split_paragraphs
 from meridian.domain.authoring.model import _normalize_value
@@ -29,8 +30,11 @@ def _fields(change: Mapping[str, object]) -> dict[str, object]:
 
 
 def _same(given: object, saved: object, rules: Normalization, narrative: bool) -> bool:
+    """Equal when normalized, evidence markers left out: Meridian attaches a cite after a
+    fix lands (design-review-loop §6), and the fix still holds."""
+    given, saved = without_markers(given), without_markers(saved)
     if narrative:
-        return normalize_markdown(str(given), rules) == saved
+        return normalize_markdown(str(given), rules) == normalize_markdown(str(saved), rules)
     return _normalize_value(given, rules) == _normalize_value(saved, rules)
 
 

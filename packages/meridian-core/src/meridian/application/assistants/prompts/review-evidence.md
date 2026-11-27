@@ -1,14 +1,15 @@
 ---
 description: The part of a review prompt that lists the evidence to read (never found true, or changed since), with each Binnacle record's text, and how to answer for each.
-version: 3
+version: 4
 updated: 2026-11-26
-hash: 1f122f02f0f1
+hash: f7b8f4054982
 ---
 # The evidence to read
 
 The code checked each evidence marker of this document. Read each cite in this list: no
 review has found it true yet, or its cited place changed since a review last did. A cite
-that is not in the list was found true before and did not change since.
+that is not in the list was found true before and did not change since. When one cite of a
+block is in the list, every cite of that block is in it: read each of them again.
 
 $evidence
 

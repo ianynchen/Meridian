@@ -57,7 +57,9 @@ type Conn = psycopg.AsyncConnection[DictRow]
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
-_REVISION = "id, document_id, seq, content, content_hash, declaration_version, saved_by, created_at"
+_REVISION = (
+    "id, document_id, seq, content, content_hash, declaration_version, saved_by, created_at, note"
+)
 _PROPOSAL = (
     "id, document_id, base_revision_id, content, change_list, authored_by, state, state_reason,"
     " saved_revision_id, created_at, decided_at"
@@ -420,6 +422,13 @@ class MeridianStore:
                     raise ProposalNotLive(str(saved_proposal_id))
             return row
 
+    async def attach_revision(self, revision: NewRevision) -> RevisionRow:
+        async with self._tx() as conn:
+            await self._lock(conn, revision.document_id)
+            await self._refuse_foreign_run(conn, revision.document_id, None)
+            latest = await self._latest_seq_is_base(conn, revision)
+            return await self._write_revision(conn, revision, latest, (), ())
+
     async def _latest_seq_is_base(self, conn: Conn, revision: NewRevision) -> int | None:
         """The latest seq, which must be `revision.base_seq` (`StaleBase` otherwise)."""
         cur = await conn.execute(
@@ -439,13 +448,13 @@ class MeridianStore:
         thread_closes: Sequence[ThreadClose],
         thread_reanchors: Sequence[ThreadReanchor],
     ) -> RevisionRow:
-        """The revision after seq `latest`, its 'save' review request, the moves and the
-        closes; the caller holds the document lock and checked the base."""
+        """The revision after seq `latest`, its 'save' review request (none for an attach
+        revision), the moves and the closes; the caller holds the document lock and checked the base."""
         cur = await conn.execute(
             self._q(
                 "INSERT INTO {s}.revision (id, document_id, seq, content, content_hash,"
-                " declaration_version, saved_by, item_hashes, cites)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " declaration_version, saved_by, item_hashes, cites, note)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 f" RETURNING {_REVISION}"
             ),
             (
@@ -458,13 +467,15 @@ class MeridianStore:
                 revision.saved_by,
                 Jsonb(dict(revision.item_hashes)),
                 Jsonb(list(revision.cites)),
+                revision.note,
             ),
         )
         row = RevisionRow(**await _one(cur))
-        await self._insert_review(
-            conn,
-            NewReviewRequest(revision.review_request_id, row.document_id, row.id, "save"),
-        )
+        if revision.review_request_id is not None:
+            await self._insert_review(
+                conn,
+                NewReviewRequest(revision.review_request_id, row.document_id, row.id, "save"),
+            )
         for move in thread_reanchors:
             await self._reanchor(conn, move)
         for close in thread_closes:

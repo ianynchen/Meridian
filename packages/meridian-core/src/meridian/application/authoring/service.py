@@ -15,7 +15,12 @@ from uuid import UUID, uuid4
 from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
-from meridian.application.authoring.render import quotable_texts, render_markdown
+from meridian.application.authoring.render import (
+    Place,
+    quotable_places,
+    quotable_texts,
+    render_markdown,
+)
 from meridian.application.docmodel import (
     check_against_parent,
     check_document,
@@ -1246,9 +1251,12 @@ class AuthoringService:
         base_seq: int | None,
         content: StoredContent,
         saved_by: Actor,
+        *,
+        attach_note: str | None = None,
     ) -> NewRevision:
         """Every revision the service stores: `content` under this service's declaration,
-        with its content hash, its item hashes and its cites."""
+        with its content hash, its item hashes and its cites. An attach revision (with its
+        `attach_note`) opens no review request."""
         rules = self._declaration.normalization
         return NewRevision(
             id=revision_id,
@@ -1258,9 +1266,10 @@ class AuthoringService:
             content_hash=content_hash(content, rules),
             declaration_version=self._declaration.version,
             saved_by=saved_by.as_str(),
-            review_request_id=uuid4(),
+            review_request_id=uuid4() if attach_note is None else None,
             item_hashes=item_hashes(content, rules),
             cites=cite_ids(self._declaration, self._declaration.document_type(doc_type), content),
+            note=attach_note,
         )
 
     async def _parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
@@ -1704,13 +1713,86 @@ class AuthoringService:
     async def changed_since(self, document_id: UUID, revision_id: UUID) -> frozenset[str]:
         """The block ids that differ between revision `revision_id` and the latest revision
         (`block_hashes`): a changed block, and a new or a removed one (design-review-loop §4,
-        the changed set). Raises `LookupError` for an unknown revision."""
+        the changed set). A block that only Meridian's attach revisions changed is not in
+        it: a cite that code attached changes no statement (§6). Raises `LookupError` for
+        an unknown revision."""
         rules = self._declaration.normalization
+        rows = await self._store.revisions(document_id)
+        start = next((n for n, r in enumerate(rows) if r.id == revision_id), None)
+        if start is None:
+            raise LookupError(f"no revision {revision_id}")
+        hashes = [block_hashes(StoredContent.model_validate(r.content), rules) for r in rows]
+        old, new = hashes[start], hashes[-1]
+        touched = {
+            b
+            for n in range(start + 1, len(rows))
+            if rows[n].saved_by != engine().as_str()
+            for b in hashes[n - 1].keys() | hashes[n].keys()
+            if hashes[n - 1].get(b) != hashes[n].get(b)
+        }
+        return frozenset(b for b in old.keys() | new.keys() if old.get(b) != new.get(b)) & touched
+
+    async def evidence_gaps(self, document_id: UUID) -> dict[str, str]:
+        """The `evidence-required` gaps of the latest revision ({} for none): each block id
+        with the field that needs a cite (design-review-loop §6; owner ruling 2026-11-26:
+        the review must claim each, the owner's own items too)."""
+        doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
-        assert latest is not None  # a revision is named
-        old = block_hashes(await self.stored_revision(revision_id), rules)
-        new = block_hashes(StoredContent.model_validate(latest.content), rules)
-        return frozenset(b for b in old.keys() | new.keys() if old.get(b) != new.get(b))
+        if latest is None:
+            return {}
+        stored = StoredContent.model_validate(latest.content)
+        return self._evidence_gaps(stored, await self._ancestors(doc))
+
+    def _evidence_gaps(
+        self, stored: StoredContent, ancestors: Mapping[str, StoredContent]
+    ) -> dict[str, str]:
+        content = stored.as_document_content()
+        gaps: dict[str, str] = {}
+        for f in self._checks(content, ancestors):
+            if f.code != "evidence-required" or f.section is None or f.field is None:
+                continue
+            items: Sequence[Mapping[str, object]] = stored.structured.get(f.section, [])
+            item = next(
+                (i for n, i in enumerate(items, 1) if f.item in (i.get("id"), f"#{n}")), None
+            )
+            if item is not None:
+                gaps.setdefault(str(item["block_id"]), f.field)
+        return gaps
+
+    async def attach_evidence(
+        self, document_id: UUID, run_id: UUID, attaches: Sequence[tuple[str, str, str]]
+    ) -> RevisionRow | None:
+        """Meridian attaches the cites that review run `run_id` found true
+        (design-review-loop §6): each `(block id, quote, cite)` puts `[evidence: <cite>]`
+        after the sentence that holds the quote; on a block with an `evidence-required` gap,
+        in the field that needs it (a list field, as Current Architecture's `evidence`,
+        gets the bare cite). One revision by `engine:meridian` on the run's revision, with
+        the note "Meridian attached N evidence markers (review <run>)", and no review
+        request (else the loop never ends) and no owner Accept (owner ruling). None for no
+        attach. Raises `StaleBase` when a revision came after the run's, `LookupError`."""
+        if not attaches:
+            return None
+        doc = await self._document(document_id)
+        run = await self._store.get_run(run_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None or latest.id != run.base_revision_id:
+            raise StaleBase(f"a revision came after the one that run {run_id} reviewed")
+        stored = StoredContent.model_validate(latest.content)
+        gaps = self._evidence_gaps(stored, await self._ancestors(doc))
+        rules = self._declaration.normalization
+        places = quotable_places(self._declaration, stored)
+        content = stored
+        for block, quote, cite in attaches:
+            normalized = normalize_markdown(quote, rules)
+            place = next((p for b, p, t in places if b == block and normalized in t), None)
+            op = _attach_op(self._declaration, content, block, place, quote, cite, gaps.get(block))
+            content = apply_changes(content, [op], engine().as_str(), declaration=self._declaration)
+        n = len(attaches)
+        note = f"Meridian attached {n} evidence marker{'s' if n > 1 else ''} (review {run_id})"
+        revision = self._new_revision(
+            uuid4(), doc.id, doc.doc_type, latest.seq, content, engine(), attach_note=note
+        )
+        return await self._store.attach_revision(revision)
 
     async def answer_fixes_since(
         self, document_id: UUID, started_at: datetime
@@ -2455,6 +2537,69 @@ def listed(value: object) -> list[object]:
 #: (fix ruling a: the owner may add a contract before the flow that uses it; an uncited fact
 #: about today: the evidence checks read only an agent's cites, design-review-loop §6).
 OWNER_GATE_CODES: frozenset[str] = frozenset({"contract-op-unused", "evidence-required"})
+
+
+#: The end of a sentence: a stop before white space or the end, or the end of a line.
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)|(?=\n)")
+
+
+def _after_sentence(text: str, quote: str, marker: str) -> str:
+    """`text` with `marker` after the sentence that holds `quote`."""
+    at = text.find(quote)
+    if at < 0:
+        # shortcut: a quote that matches only when normalized (folded space, emphasis) gets
+        # the marker at the end of its text; find it in the raw text when a trial shows it.
+        return f"{text.rstrip()} {marker}"
+    found = _SENTENCE_END.search(text, at + len(quote) - 1)
+    cut = found.end() if found is not None else len(text)
+    return f"{text[:cut]} {marker}{text[cut:]}"
+
+
+def _attach_op(
+    declaration: Declaration,
+    content: StoredContent,
+    block: str,
+    place: Place | None,
+    quote: str,
+    cite: str,
+    gap: str | None,
+) -> ReplaceBlock:
+    """The replace that attaches `cite` to `block` (`attach_evidence`). Raises `ValueError`
+    when the quote is not in the block."""
+    marker = f"[evidence: {cite}]"
+    for blocks in content.narrative.values():
+        for blk in blocks:
+            if blk.block_id == block:
+                if place is None:
+                    raise ValueError(f"the quote {quote!r} is not in block {block}")
+                return ReplaceBlock(
+                    block_id=block, markdown=_after_sentence(blk.markdown, quote, marker)
+                )
+    for section_id, items in content.structured.items():
+        for item in items:
+            if item.get("block_id") != block:
+                continue
+            fields = {k: v for k, v in item.items() if k not in ("id", "block_id", "authored_by")}
+            if gap is not None and place != (gap,):  # the cite goes where the gate needs it
+                section = declaration.document_type(content.document_type).section(section_id)
+                assert section.item is not None
+                many = any(f.name == gap and f.many for f in section.item.fields)
+                value = fields.get(gap)
+                if isinstance(value, list) or (value is None and many):
+                    fields[gap] = [*(value or []), cite]  # a bare cite, as `evidence_in` reads it
+                else:
+                    fields[gap] = f"{str(value or '').rstrip()} {marker}".strip()
+            elif place is None or not place:
+                raise ValueError(f"the quote {quote!r} is not in block {block}")
+            elif len(place) == 1:
+                fields[str(place[0])] = _after_sentence(str(fields[str(place[0])]), quote, marker)
+            else:
+                name, n, sub = str(place[0]), int(place[1]), str(place[2])
+                records = [dict(r) for r in fields[name]]  # type: ignore[attr-defined]
+                records[n][sub] = _after_sentence(str(records[n][sub]), quote, marker)
+                fields[name] = records
+            return ReplaceBlock(block_id=block, fields=fields)
+    raise ValueError(f"no block {block}")
 
 
 def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:
