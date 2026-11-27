@@ -303,3 +303,35 @@ def test_to_change_ops_twice_gives_the_same_ops() -> None:
     changes = _inserted_pair()
     first = to_change_ops(D, "tdd", changes, BASE)
     assert to_change_ops(D, "tdd", changes, BASE) == first
+
+
+def test_to_change_ops_replace_does_not_change_its_input() -> None:
+    """MERIDIAN-84: the replace path also rewrites labels inside nested records."""
+    comp = {"label": "NEW-1", "name": "audit", "responsibility": "Audits."}
+    changes = [
+        {"section": "components", "action": "insert", "after": None, "item": comp},
+        _replace([CLOSED, op("loan_lost", writes=["NEW-1"], outside_flows="A nightly job.")]),
+    ]
+    before = copy.deepcopy(changes)
+    ops = to_change_ops(D, "tdd", changes, BASE)
+    assert changes == before
+    replaced = next(o for o in ops if o.fields and "operations" in o.fields)
+    writes = [o.get("writes") for o in replaced.fields["operations"]]  # type: ignore[index, union-attr]
+    assert writes[1] != ["NEW-1"]  # the op's copy holds the rewritten label, not the input's
+
+
+def test_build_first_draft_does_not_change_its_payload() -> None:
+    """MERIDIAN-84: the label rewrite edits nested records (an operation's `writes`) in place,
+    so the stored items must not share them with the agent's payload."""
+    from meridian.domain.authoring.changes import build_first_draft
+
+    con = {**{k: v for k, v in contract(op("audited", writes=["C1"])).items() if k != "id"},
+           "label": "K1", "parties": ["C1"]}  # fmt: skip
+    payload = {"structured": {"components": [{"label": "C1", "name": "audit", "op": "add",
+                                              "responsibility": "Audits."}],
+                              "contracts": [con]}}  # fmt: skip
+    before = copy.deepcopy(payload)
+    stored, _ = build_first_draft(D, "tdd", "LIB", payload, "agent:x")
+    assert payload == before
+    [built] = stored.structured["contracts"]
+    assert built["operations"][0]["writes"] != ["C1"]  # type: ignore[index]  # rewritten in the copy
