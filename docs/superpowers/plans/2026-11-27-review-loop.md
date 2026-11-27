@@ -9,7 +9,7 @@ cites and quotes are checked by code.
 
 **Architecture:** Code builds a ref graph of the stored content (`item_graph`). The slice, the
 coherence groups, the narrow re-check and the changed set all read that one graph. Each new model
-answer that code needs (`coherence`, `decision_checks`, `builder_sort`, `claims`) is a list in the
+answer that code needs (`coherence`, `the calls-list group check (Task 11b)`, `builder_sort`, `claims`) is a list in the
 output schema, one entry per entry that code listed, checked like `evidence_checks` today. Phases
 and scopes come from the document state, as `_design_phase` does.
 
@@ -382,7 +382,7 @@ def test_design_1_needs_each_operation_named_by_a_detail(): ...
 ### Task 11: The decision check before the calls list
 
 **Files:**
-- Modify: `runner.py` (`run_revise` rounds), `schema.py` (`revise_schema(..., rounds=True)` gets `decision_checks`), `service.py` or a store read for item hashes by revision, `prompts/design.md`, `prompts/low-level-design.md` (step 6)
+- Modify: `runner.py` (`run_revise` rounds), `schema.py` (`revise_schema(..., rounds=True)` gets `the calls-list group check (Task 11b)`), `service.py` or a store read for item hashes by revision, `prompts/design.md`, `prompts/low-level-design.md` (step 6)
 - Test: `packages/meridian-core/tests/unit/test_decision_pairs.py`, `packages/meridian-core/tests/integration/test_design_round.py`
 
 **Interfaces:**
@@ -406,8 +406,8 @@ yet, answer it as soon as an option is chosen) and `summary` (low-level TDD). Re
 mechanism (`coherence` answers, `coherence-unanswered`). A `conflict` answer in that round must not come with
 the calls item; the round raises a question item on the later Design Decision whose note quotes each decision
 involved; code checks each quote occurs in a Design Decision of the group (`_quoted`), at least two different
-decisions quoted. Remove the Task 11 pair list: `decided_together` pairs, the `decision_checks` schema field,
-`_decision_checks`, the pair part of the prompt and its lines in design.md / low-level-design.md (hashes). Keep
+decisions quoted. Remove the Task 11 pair list: `decided_together` pairs, the `the calls-list group check (Task 11b)` schema field,
+`_the calls-list group check (Task 11b)`, the pair part of the prompt and its lines in design.md / low-level-design.md (hashes). Keep
 `service.revision_block_hashes` / `block_hashes` (Task 13 uses them). Tests: the calls-list round with no
 group answer is a repair; a three-decision conflict is raised as a question quoting all three; a conflict
 with the calls item is a repair; a round that does not raise the calls list needs no group answer.
