@@ -35,7 +35,7 @@ async def saved_prd(service: AuthoringService) -> UUID:
         doc_type="prd", title="Acme", prefix="ACME", brief_problem="Orders get lost.",
         brief_proposal="Track every order.", actor=operator(),
     )  # fmt: skip
-    item = {"kind": "question", "rating": "major", "section": "goals", "item": "G1",
+    item = {"kind": "question", "rating": "blocking", "section": "goals", "item": "G1",
             "note": "Is zero the right target?", "class": None}  # fmt: skip
     proposal = await service.submit_draft(doc.id, payload(review_items=[item]), agent())
     await service.save(doc.id, base_seq=None, proposal_id=proposal.id, actor=operator())
@@ -142,7 +142,7 @@ async def test_a_good_revise_stores_the_suggestions_and_the_item(service: Author
     (item,) = json.loads(items_json.split("\n\n# ")[0])
     keys = ("kind", "rating", "class", "state", "state_reason", "reopened_at", "block_changed")
     assert {k: item[k] for k in keys} == {
-        "kind": "question", "rating": "major", "class": None, "state": "open",
+        "kind": "question", "rating": "blocking", "class": None, "state": "open",
         "state_reason": None, "reopened_at": None, "block_changed": False,
     }  # fmt: skip
     assert [m["body"] for m in item["messages"]] == ["Is zero the right target?", "Yes, zero."]
@@ -154,7 +154,13 @@ async def test_an_answer_starts_a_revise_whose_note_names_the_item(service: Auth
     doc_id = await saved_prd(service)
     block = await problem_block(service, doc_id)
     (thread,) = (await service.document_view(doc_id)).open_threads
-    fake = FakeEngine([turn(output(block))])
+
+    async def read_then_answer(session: Any) -> EngineTurn:
+        # the item is on G1: the problem block is an outline line until read_items reads it
+        await next(t for t in session.tools if t.name == "read_items").handler(ids=[block])
+        return turn(output(block))
+
+    fake = FakeEngine([read_then_answer])
     revises = runner(service, fake)
 
     run = await revises.start_answer(thread.id)

@@ -1,9 +1,22 @@
 ---
 description: The first prompt of a review run. It gives the document, the parent, the items and the review requests.
-version: 1
-updated: 2026-11-17
-hash: bf94017ba008
+version: 2
+updated: 2026-11-26
+hash: 70658cc62ae3
 ---
+# The scope of this review
+
+`full`: this is a full review. Read the whole document.
+
+Else this is a narrow re-check, and here is the JSON list of the blocks that changed since
+the latest full review, by item id (a block with no item id by its block id). The document
+then shows in full the changed blocks, the blocks next to them in the ref graph and the
+blocks of the open items. Each other block is one outline line. Read it with `read_items`
+when you need its full text. The items part holds only the open items and the items on
+the blocks in full. Example: `["RISK-SHOP-04"]` means that only RISK-SHOP-04 changed.
+
+$changed
+
 # The document
 
 Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id.

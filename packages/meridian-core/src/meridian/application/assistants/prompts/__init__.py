@@ -83,6 +83,18 @@ def decisions_system() -> str:
     return _text("decisions-system.md")
 
 
+def builder_system() -> str:
+    """The builder verb's system prompt: the planner who lists the questions it would have to
+    guess (design-review-loop §5)."""
+    return _text("builder-system.md")
+
+
+def consistency_system() -> str:
+    """The consistency verb's system prompt: what a stale block is, and the record format
+    (consistency-pass §4.2)."""
+    return _text("consistency-system.md")
+
+
 def lookup_system() -> str:
     """The lookup verb's system prompt: the shared rules and one section for each mode (see
     `lookups.lookup_system`)."""
@@ -144,17 +156,63 @@ def review_prompt(
     requests: str,
     parent: str | None,
     parent_diff: str | None,
+    changed: str = "full",
 ) -> str:
     """The review run's first prompt: the latest revision with its block markers, the
-    parent's (`None`: `no-parent.md`), every item, the open review requests and the
-    parent's diff (`None`: `no-parent-change.md`), each verbatim."""
+    parent's (`None`: `no-parent.md`), every item, the open review requests, the
+    parent's diff (`None`: `no-parent-change.md`) and the changed blocks (`full`, or a narrow
+    re-check's JSON list), each verbatim."""
     return Template(_text("review.md")).substitute(
+        changed=changed,
         document=markdown_with_markers,
         parent=_parent(parent),
         items=items,
         requests=requests,
         parent_diff=_text("no-parent-change.md") if parent_diff is None else parent_diff,
     )
+
+
+def builder_prompt(markdown_with_markers: str, parent: str | None) -> str:
+    """The builder run's first prompt: the low-level TDD with its block markers and its
+    ancestors (`None`: `no-parent.md`), each verbatim."""
+    return Template(_text("builder.md")).substitute(
+        document=markdown_with_markers, parent=_parent(parent)
+    )
+
+
+def builder_retry_prompt(reason: str) -> str:
+    """A builder repair turn's prompt after a turn with no usable output."""
+    return Template(_text("builder-retry.md")).substitute(reason=reason)
+
+
+def consistency_prompt(changes: str, document: str, labels: str) -> str:
+    """The consistency run's first prompt: the round's changes, the whole latest document and
+    the labels the records must use, each verbatim (consistency-pass §4.2)."""
+    return Template(_text("consistency.md")).substitute(
+        changes=changes, document=document, labels=labels
+    )
+
+
+def consistency_retry_prompt(reason: str) -> str:
+    """A consistency repair turn's prompt after a turn with no usable output."""
+    return Template(_text("consistency-retry.md")).substitute(reason=reason)
+
+
+def consistency_repair_prompt(findings: list[DocFinding]) -> str:
+    """A consistency repair turn's prompt, its findings as in `repair_prompt`."""
+    return Template(_text("consistency-repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def consistency_fix_note(records: str) -> str:
+    """The note of the revise run after a consistency pass: the fixed note of §4.3 and the
+    records, one BLOCK, TEXT and WHY group for each stale block (consistency-pass §4.3)."""
+    return Template(_text("consistency-fix.md")).substitute(records=records)
+
+
+def review_builder_part(questions: str) -> str:
+    """The part the review after a builder pass adds to its first prompt: the planner's
+    questions (`questions`, JSON, each with its `n`) and how to sort them (§5)."""
+    return Template(_text("review-builder.md")).substitute(questions=questions)
 
 
 def extract_prompt(prd_markdown_with_markers: str) -> str:
@@ -206,6 +264,20 @@ def design_note() -> str:
 def review_web_note() -> str:
     """The part a review with web search adds to its first prompt (tdd-decide-first §2.2)."""
     return _text("review-web.md")
+
+
+def review_evidence_part(evidence: str) -> str:
+    """The part a `verified` review adds to its first prompt: the cites to read (`evidence`,
+    one line each: never verified, or changed since their commit), and the answer for each
+    (design-evidence §1.4)."""
+    return Template(_text("review-evidence.md")).substitute(evidence=evidence)
+
+
+def parent_items_part(items: str) -> str:
+    """The part a low-level round or review adds to its first prompt: how to raise a finding
+    on the parent (`parent_item`) and the open items that the document raised there
+    (`items`, JSON; design-evidence §2)."""
+    return Template(_text("parent-items.md")).substitute(items=items)
 
 
 def design_details_note() -> str:

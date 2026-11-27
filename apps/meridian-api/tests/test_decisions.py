@@ -75,18 +75,29 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) 
     )
 
 
-def draft(item: str) -> dict[str, Any]:
-    return {
-        "item": item,
-        "context": f"Context of {item}.",
-        "decision": f"Decision {item}.",
-        "reasoning": "Because.",
-        "options_considered": [{"option": "Other", "why_rejected": "Slower."}],
-        "consequences": "Some.",
-    }
+def draft(item: str) -> str:
+    """One record in the output format of decisions-system.md."""
+    return (
+        f"RECORD: {item}\nSCENARIO: Scenario of {item}.\nDECISION: Decision {item}.\n"
+        "RATIONALE: Because.\nALTERNATIVE: Other\nREJECTED BECAUSE: Slower.\nCONSEQUENCES: Some."
+    )
 
 
-RECORDS = {"records": [draft(CHOSEN), draft(SETTLED)]}
+RECORDS = {"records": draft(CHOSEN) + "\n\n" + draft(SETTLED)}
+
+
+#: The one operation of CON-ACME-01 (design-review-loop §2a); no key flow uses it.
+READ_ORDERS = {"name": "read_orders", "input": "A customer id.", "output": "The orders.", "errors": "none", "outside_flows": "A test fixture: no key flow."}  # fmt: skip
+
+
+#: A review of the TDD of `complete`: it answers each coherence group (design-review-loop §3).
+TDD_REVIEW = {
+    **EMPTY_REVIEW,
+    "coherence": [
+        {"group": g, "result": "ok", "note": "It agrees."}
+        for g in ("COMP-ACME-01", "CON-ACME-01", "choice")
+    ],
+}
 
 
 async def add(client: httpx.AsyncClient, tdd_id: str, section: str, fields: dict[str, Any]) -> None:
@@ -111,7 +122,7 @@ async def complete(client: httpx.AsyncClient, tdd_id: str) -> None:
     await add(client, tdd_id, "solution-options", {"label": "B", "name": "B", **option, "state": "rejected", "why_rejected": "Slower."})  # fmt: skip
     await add(client, tdd_id, "design-summary", {"summary": "One.", "realizes": reqs})
     await add(client, tdd_id, "components", {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
-    await add(client, tdd_id, "contracts", {"label": "K1", "name": "Orders API", "kind": "api", "parties": "Api, Web", "description": "Reads."})  # fmt: skip
+    await add(client, tdd_id, "contracts", {"label": "K1", "name": "Orders API", "kind": "api", "op": "add", "parties": ["COMP-ACME-01"], "description": "Reads.", "operations": [READ_ORDERS]})  # fmt: skip
     await add(client, tdd_id, "design-decisions", {"label": "D1", "question": "Which queue?", "state": "decided", "alternatives": "None.", "choice": "SQS", "rationale": "Managed."})  # fmt: skip
     await add_cross_cutting(client, tdd_id)
     await add(client, tdd_id, "architecture-delta", {"label": "X1", "op": "add", "kind": "component", "subject": "Api", "driven_by": reqs[:1], "verification": "review-only", "contract": "CON-ACME-01"})  # fmt: skip
@@ -122,7 +133,7 @@ async def ratified_tdd(
 ) -> tuple[str, dict[str, Any]]:
     tdd_id = await new_tdd(client, engine, deps)
     await complete(client, tdd_id)
-    engine.script = [turn(EMPTY_REVIEW)]
+    engine.script = [turn(TDD_REVIEW)]
     assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
     await settle(deps)
     engine.script = [turn(RECORDS)]
@@ -205,7 +216,7 @@ async def test_record_while_a_run_works_is_409(
 ) -> None:
     tdd_id = await new_tdd(client, engine, deps)
     await complete(client, tdd_id)
-    engine.script = [turn(EMPTY_REVIEW)]
+    engine.script = [turn(TDD_REVIEW)]
     assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
     await settle(deps)
     engine.gate = asyncio.Event()
@@ -228,8 +239,35 @@ async def test_a_failing_start_leaves_the_ratification_standing(
     monkeypatch.setattr(deps.runner, "start_decisions", boom)
     tdd_id = await new_tdd(client, engine, deps)
     await complete(client, tdd_id)
-    engine.script = [turn(EMPTY_REVIEW)]
+    engine.script = [turn(TDD_REVIEW)]
     assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
     await settle(deps)
     assert (await ratify_only(client, tdd_id))["decisions_run_id"] is None
     assert (await detail(client, tdd_id))["state"] == "ratified"
+
+
+UNFINISHED = "Ratify is not finished: the decisions are not recorded"
+
+
+async def test_a_failed_decisions_run_shows_the_notice_and_blocks_the_child_until_a_retry(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await new_tdd(client, engine, deps)
+    await complete(client, tdd_id)
+    engine.script = [turn(TDD_REVIEW)]
+    assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
+    await settle(deps)
+    engine.script = [turn({"records": "No records."})] * 3  # three bad turns: the run fails
+    await ratify_only(client, tdd_id)
+    await settle(deps)
+    shown = await detail(client, tdd_id)
+    assert shown["decisions_notice"] == UNFINISHED
+    assert shown["can_record_decisions"] is True  # the retry
+    refused = await client.post(f"/documents/{tdd_id}/child", json={"item": "COMP-ACME-01"})
+    assert refused.status_code == 400 and refused.json()["detail"] == UNFINISHED
+    engine.script = [turn(RECORDS)]
+    assert (await client.post(f"/documents/{tdd_id}/decisions")).status_code == 202
+    await settle(deps)
+    assert (await detail(client, tdd_id))["decisions_notice"] is None
+    started = await client.post(f"/documents/{tdd_id}/child", json={"item": "COMP-ACME-01"})
+    assert started.status_code == 201, started.text

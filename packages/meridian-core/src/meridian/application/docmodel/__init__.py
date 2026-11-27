@@ -9,12 +9,15 @@ rule lives in the declaration or it does not exist.
 
 from meridian.application.docmodel.checks import (
     check_against_parent,
+    check_contracts,
     check_document,
     choice_section,
     cite_ids,
     describe_checks,
+    op_refs,
     settle_section,
 )
+from meridian.application.docmodel.graph import ItemGraph, item_graph
 from meridian.application.docmodel.instructions import format_instructions, review_criteria_part
 from meridian.application.docmodel.loader import (
     DeclarationError,
@@ -22,20 +25,30 @@ from meridian.application.docmodel.loader import (
     load_declaration,
     parse_declaration,
 )
-from meridian.application.docmodel.schema import output_schema, review_schema, revise_schema
+from meridian.application.docmodel.schema import (
+    builder_schema,
+    output_schema,
+    review_schema,
+    revise_schema,
+)
 from meridian.application.docmodel.template import empty_content, render_template
 
 __all__ = [
     "DeclarationError",
+    "ItemGraph",
     "available_versions",
+    "builder_schema",
     "check_against_parent",
+    "check_contracts",
     "check_document",
     "choice_section",
     "cite_ids",
     "describe_checks",
     "empty_content",
     "format_instructions",
+    "item_graph",
     "load_declaration",
+    "op_refs",
     "output_schema",
     "parse_declaration",
     "render_template",

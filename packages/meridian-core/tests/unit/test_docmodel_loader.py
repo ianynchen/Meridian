@@ -292,3 +292,110 @@ def test_covers_on_a_text_is_an_error() -> None:
     )
     with pytest.raises(DeclarationError, match="'covers' is only for refs and tags"):
         parse_declaration(mutated)
+
+
+def test_records_parse_with_key_and_sub_fields() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    terms = parse_declaration(RECORDS).document_type("saga").section("oaths").item.fields[1]  # type: ignore[union-attr]
+    assert terms.type == "records"
+    assert terms.key == "name"
+    assert [f.name for f in terms.fields] == ["name", "price", "witnesses", "seal"]
+
+
+def test_records_without_key_is_refused() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    with pytest.raises(DeclarationError, match="records needs 'key'"):
+        parse_declaration(RECORDS.replace("              key: name\n", ""))
+
+
+def test_records_inside_records_is_refused() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    nested = RECORDS.replace(
+        "                - {name: seal, type: tag, values: [WAX, BLOOD], required: false}\n",
+        "                - {name: seal, type: records, key: x, required: false,"
+        " fields: [{name: x, type: text, required: true}]}\n",
+    )
+    with pytest.raises(DeclarationError, match="a record sub-field is text, tag, ref or mention"):
+        parse_declaration(nested)
+
+
+def test_records_key_names_a_required_text_sub_field() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    with pytest.raises(DeclarationError, match="'key' names a required text sub-field"):
+        parse_declaration(RECORDS.replace("              key: name\n", "              key: seal\n"))
+    with pytest.raises(DeclarationError, match="'key' and 'fields' are only for records"):
+        parse_declaration(
+            RECORDS.replace(
+                "{name: title, type: text, required: true}",
+                "{name: title, type: text, required: true, key: x}",
+            )
+        )
+
+
+def test_a_record_ref_sub_field_needs_a_known_target() -> None:  # R2
+    from docmodel_fixtures import RECORDS
+
+    with pytest.raises(DeclarationError, match="unknown section 'villains'"):
+        parse_declaration(
+            RECORDS.replace(
+                "to: heroes, required: false, many", "to: villains, required: false, many"
+            )
+        )
+
+
+def test_a_ref_to_a_records_field_needs_a_declared_one() -> None:  # D4
+    from docmodel_fixtures import RECORDS
+
+    named = RECORDS.replace(
+        "            - {name: line, type: text, required: true}\n",
+        "            - {name: line, type: text, required: true}\n"
+        "            - {name: swears, type: ref, to: saga.oaths.terms, required: false, many: true}\n",
+    )
+    assert parse_declaration(named).document_type("ballad").section("verses")
+    with pytest.raises(DeclarationError, match="'oaths' has no records field 'vows'"):
+        parse_declaration(named.replace("to: saga.oaths.terms", "to: saga.oaths.vows"))
+
+
+_RIDDLE = "{name: riddle, type: text, required: true}"
+
+
+def _marked(rule: str) -> str:
+    return SYNTHETIC.replace(_RIDDLE, "{name: riddle, type: text, required: true, " + rule + "}")
+
+
+def test_evidence_required_parses_with_its_conditions() -> None:  # design-review-loop §6
+    text = _marked(
+        "evidence: required, evidence_when: [{field: weight, values: [HEAVY]}, {mentions: heroes}]"
+    )
+    riddle = parse_declaration(text).document_type("saga").section("riddles").item.fields[0]  # type: ignore[union-attr]
+    assert riddle.evidence == "required"
+    assert [(c.field, c.values, c.mentions) for c in riddle.evidence_when] == [
+        ("weight", ("HEAVY",), None),
+        (None, (), "heroes"),
+    ]
+
+
+def test_evidence_when_without_evidence_is_refused() -> None:
+    with pytest.raises(DeclarationError, match="'evidence_when' needs 'evidence: required'"):
+        parse_declaration(_marked("evidence_when: [{field: weight, set: true}]"))
+
+
+def test_an_evidence_condition_names_a_field_of_the_item() -> None:
+    with pytest.raises(DeclarationError, match="evidence_when names no field 'size'"):
+        parse_declaration(_marked("evidence: required, evidence_when: [{field: size, set: true}]"))
+
+
+def test_an_evidence_condition_mentions_a_section_of_the_type() -> None:
+    with pytest.raises(DeclarationError, match="evidence_when mentions no section 'giants'"):
+        parse_declaration(_marked("evidence: required, evidence_when: [{mentions: giants}]"))
+
+
+def test_an_evidence_condition_is_one_rule() -> None:
+    with pytest.raises(DeclarationError, match="an evidence condition is one of"):
+        parse_declaration(
+            _marked("evidence: required, evidence_when: [{field: weight, mentions: heroes}]")
+        )

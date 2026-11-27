@@ -460,3 +460,69 @@ def test_tag_uncovered_is_a_completeness_finding_and_runs_without_a_prefix() -> 
 def test_tag_duplicate() -> None:
     findings = check_document(C, _riddles("cost", "speed", "cost"))
     assert tuples(findings) == [("tag-duplicate", "riddles", "#3", "weight")]
+
+
+# -- records (R2) -------------------------------------------------------------
+
+from docmodel_fixtures import OATH, RECORDS
+
+DR = parse_declaration(RECORDS)
+
+
+def with_oath(**changes: Any) -> DocumentContent:
+    """A valid saga under RECORDS with OATH; `terms` replaces the records."""
+    oath = {**OATH, **changes}
+    c = saga()
+    return c.model_copy(update={"structured": {**c.structured, "oaths": (oath,)}})
+
+
+def test_a_valid_records_field_has_no_findings() -> None:
+    assert check_document(DR, with_oath()) == []
+
+
+def test_a_record_missing_a_required_sub_field() -> None:
+    terms = [OATH["terms"][0], {"name": "pay_toll", "price": "  "}]
+    assert tuples(check_document(DR, with_oath(terms=terms))) == [
+        ("record-missing-field", "oaths", "OATH-AB-001", "terms[2].price")
+    ]
+
+
+def test_a_repeated_key() -> None:
+    terms = [OATH["terms"][0], {**OATH["terms"][1], "name": "hold_bridge"}]
+    assert tuples(check_document(DR, with_oath(terms=terms))) == [
+        ("record-key-repeated", "oaths", "OATH-AB-001", "terms[2].name")
+    ]
+
+
+def test_a_key_with_a_dot_is_refused() -> None:
+    terms = [{**OATH["terms"][0], "name": "hold.bridge"}, OATH["terms"][1]]
+    assert tuples(check_document(DR, with_oath(terms=terms))) == [
+        ("record-key-form", "oaths", "OATH-AB-001", "terms[1].name")
+    ]
+
+
+def test_a_record_sub_field_is_checked_as_a_field() -> None:
+    terms = [{"name": "a", "price": "p", "witnesses": ["HERO-AB-009"], "seal": "GOLD", "oath": "x"}]
+    assert tuples(check_document(DR, with_oath(terms=terms))) == [
+        ("field-unknown", "oaths", "OATH-AB-001", "terms[1].oath"),
+        ("ref-unresolved", "oaths", "OATH-AB-001", "terms[1].witnesses"),
+        ("tag-invalid", "oaths", "OATH-AB-001", "terms[1].seal"),
+    ]
+
+
+def test_records_of_the_wrong_shape_and_empty() -> None:
+    assert tuples(check_document(DR, with_oath(terms=["x"]))) == [
+        ("field-type", "oaths", "OATH-AB-001", "terms")
+    ]
+    assert tuples(check_document(DR, with_oath(terms=[]))) == [
+        ("field-missing", "oaths", "OATH-AB-001", "terms")
+    ]
+
+
+def test_describe_checks_states_the_records_rules() -> None:
+    lines = describe_checks(DR, "saga")
+    assert (
+        "oaths: terms is a list of records; each name is unique and like [a-z][a-z0-9_]*" in lines
+    )
+    assert "oaths: terms.price is required" in lines
+    assert "oaths: terms.witnesses names an item in heroes" in lines

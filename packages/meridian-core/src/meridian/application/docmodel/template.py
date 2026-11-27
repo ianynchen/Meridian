@@ -45,6 +45,8 @@ def _field_label(field: Field) -> str:
     notes = []
     if field.type == "tag":
         notes.append(f"one of {', '.join(field.values)}")
+    if field.type == "records":
+        notes.append(f"records of {', '.join(_field_label(sub) for sub in field.fields)}")
     if not field.required:
         notes.append("optional")
     return f"{field.name} ({', '.join(notes)})" if notes else field.name

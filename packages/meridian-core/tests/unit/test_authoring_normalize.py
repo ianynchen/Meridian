@@ -210,3 +210,20 @@ def test_a_block_over_the_size_bound_is_refused() -> None:
     normalize_markdown("a" * MAX_BLOCK_LENGTH, V1)
     with pytest.raises(ValueError, match="longer than"):
         normalize_markdown("a" * (MAX_BLOCK_LENGTH + 1), V1)
+
+
+def test_normalization_strips_emphasis_in_a_sub_field() -> None:  # R2
+    from docmodel_fixtures import OATH
+
+    from meridian.domain.authoring import StoredContent, canonical_form
+
+    stored = StoredContent(
+        document_type="saga",
+        prefix="AB",
+        document_header="h",
+        section_headers={},
+        narrative={},
+        structured={"oaths": ({"block_id": "b", "authored_by": "agent:x", **OATH},)},
+    )
+    form = canonical_form(stored, Normalization(strip=("strong", "emphasis")))
+    assert form["structured"]["oaths"][0]["terms"][0]["price"] == "a life"

@@ -2,11 +2,10 @@
 
 import httpx
 from conftest import FakeEngine
-from test_decisions import add, complete, ratify_only
+from test_decisions import TDD_REVIEW, add, complete, ratify_only
 from test_documents import settle
 from test_options import new_tdd
 from test_slice2 import detail, turn
-from test_slice3 import EMPTY_REVIEW
 
 from meridian.adapters.api import AppDeps
 
@@ -17,7 +16,7 @@ async def ratified_tdd(client: httpx.AsyncClient, engine: FakeEngine, deps: AppD
     """A ratified TDD with COMP-ACME-01, CON-ACME-01 and DELTA-ACME-001."""
     tdd_id = await new_tdd(client, engine, deps)
     await complete(client, tdd_id)
-    engine.script = [turn(EMPTY_REVIEW)]
+    engine.script = [turn(TDD_REVIEW)]
     assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
     await settle(deps)
     await ratify_only(client, tdd_id)
@@ -43,7 +42,12 @@ async def test_start_per_component_and_the_unclaimed_list(
     assert (child["id"], child["item"], child["title"]) == (low_id, COMP, "Api")
     assert tdd["unclaimed"] == [CON, DELTA]
 
-    await add(client, low_id, "contract-details", {"contract": CON, "detail": "Fields."})
+    await add(
+        client,
+        low_id,
+        "contract-details",
+        {"contract": CON, "operations": [f"{CON}.read_orders"], "detail": "Fields."},
+    )
     assert (await detail(client, tdd_id))["unclaimed"] == [DELTA]
 
     again = await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})

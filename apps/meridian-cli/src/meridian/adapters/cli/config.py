@@ -1,9 +1,15 @@
 """`meridian.toml`: what `meridian serve` reads (journey slice 1, Task 7)."""
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from meridian.application.assistants.budget import (
+    DEFAULT_PROMPT_CHARS,
+    DEFAULT_READ_CHARS,
+    SHIPPED_LIMITS,
+    Limits,
+)
 from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile
 from meridian.application.assistants.sources import SOURCE_NAME
 from meridian.application.identity import operator as parse_operator
@@ -25,8 +31,14 @@ RUN_VERBS = frozenset(
         "low-level-design",
         "decisions",
         "lookup",
+        "builder",
+        "consistency",
     }
 )
+
+
+#: The limit keys of `[agents]` and of `[agents.verbs.<verb>]`; each is an integer or "none".
+LIMIT_KEYS = ("time_cap_seconds", "tool_calls", "max_attempts")
 
 
 class ConfigError(ValueError):
@@ -44,6 +56,20 @@ class MeridianConfig:
     sources: dict[str, Path] = field(default_factory=dict)
     web_lookups: bool = False
     delete_transcripts: bool = False
+    source_refs: dict[str, str] = field(default_factory=dict)  # name -> branch read
+    prompt_chars: int | None = DEFAULT_PROMPT_CHARS  # None: no limit
+    read_chars: int | None = DEFAULT_READ_CHARS
+    limits: dict[str, Limits] = field(default_factory=dict)  # every verb and "default"
+    consistency_pass: bool = True
+
+
+def _limit(value: object, key: str, where: str) -> int | None:
+    """A positive integer, or "none" (returned as None: no limit)."""
+    if value == "none":
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ConfigError(f'{where} {key}: a positive integer or "none" is required')
+    return value
 
 
 def _text(data: dict[str, object], key: str) -> str:
@@ -94,24 +120,46 @@ def _profiles(raw: object) -> dict[str, AgentProfile]:
     return profiles
 
 
-def _verbs(raw: object | None, profiles: dict[str, AgentProfile]) -> dict[str, str]:
+def _verbs(
+    raw: object | None, profiles: dict[str, AgentProfile]
+) -> tuple[dict[str, str], dict[str, dict[str, int | None]]]:
+    """The verb to profile name map, and the limits each verb table sets. A verb is a profile
+    name, or a table with an optional `profile` and the `LIMIT_KEYS`."""
     if raw is None:
         raw = {} if len(profiles) > 1 else {"default": next(iter(profiles))}
-    if not isinstance(raw, dict) or not all(isinstance(v, str) for v in raw.values()):
-        raise ConfigError("[agents.verbs]: a table of verb = profile name strings is required")
-    for verb, name in raw.items():
+    if not isinstance(raw, dict) or not all(isinstance(v, str | dict) for v in raw.values()):
+        raise ConfigError(
+            "[agents.verbs]: a table of verb = profile name strings (or verb tables) is required"
+        )
+    for verb in raw:
         if verb != "default" and verb not in RUN_VERBS:
             raise ConfigError(f"[agents.verbs]: unknown verb {verb!r}")
+    tables = {verb: v for verb, v in raw.items() if isinstance(v, dict)}
+    for verb, table in tables.items():
+        where = f"[agents.verbs.{verb}]"
+        if verb == "default":
+            raise ConfigError(f"{where}: default is a profile name, not a table")
+        for key in table.keys() - {"profile", *LIMIT_KEYS}:
+            raise ConfigError(f"{where}: unknown key {key!r}")
+    verb_limits = {
+        verb: {k: _limit(t[k], k, f"[agents.verbs.{verb}]") for k in LIMIT_KEYS if k in t}
+        for verb, t in tables.items()
+    }
+    raw = {v: (t.get("profile") if isinstance(t, dict) else t) for v, t in raw.items()}
+    raw = {v: name for v, name in raw.items() if name is not None}
+    for verb, name in raw.items():
         if name not in profiles:
             raise ConfigError(f"[agents.verbs]: {verb} names unknown profile {name!r}")
     if "default" not in raw:
         if len(profiles) > 1:
             raise ConfigError("[agents.verbs]: default is required with more than one profile")
         raw = {**raw, "default": next(iter(profiles))}
-    return dict(raw)
+    return dict(raw), verb_limits
 
 
-def _agents(data: dict[str, object]) -> tuple[dict[str, AgentProfile], dict[str, str]]:
+def _agents(
+    data: dict[str, object],
+) -> tuple[dict[str, AgentProfile], dict[str, str], dict[str, dict[str, int | None]]]:
     agents = data.get("agents")
     if isinstance(agents, dict) and "verbs" in agents and "profiles" not in agents:
         raise ConfigError("[agents.verbs] needs [agents.profiles]")
@@ -125,23 +173,37 @@ def _agents(data: dict[str, object]) -> tuple[dict[str, AgentProfile], dict[str,
             raise ConfigError("[models]: a table of tier = model id strings is required")
         if "standard" not in raw_models:
             raise ConfigError("[models]: the key 'standard' is required")
-        return {DEFAULT_PROFILE: AgentProfile("claude", raw_models["standard"])}, {
-            "default": DEFAULT_PROFILE
-        }
+        return (
+            {DEFAULT_PROFILE: AgentProfile("claude", raw_models["standard"])},
+            {"default": DEFAULT_PROFILE},
+            {},
+        )
     if not isinstance(agents, dict) or "profiles" not in agents:
         raise ConfigError("[agents.profiles]: required (or the older [models])")
     profiles = _profiles(agents["profiles"])
-    return profiles, _verbs(agents.get("verbs"), profiles)
+    return profiles, *_verbs(agents.get("verbs"), profiles)
+
+
+def _limits(
+    agents: dict[str, object], verb_limits: dict[str, dict[str, int | None]]
+) -> dict[str, Limits]:
+    """Per verb: its own table, else `[agents]`, else the shipped limits."""
+    shared = {k: _limit(agents[k], k, "[agents]") for k in LIMIT_KEYS if k in agents}
+    return {
+        verb: replace(SHIPPED_LIMITS.get(verb, Limits()), **{**shared, **verb_limits.get(verb, {})})
+        for verb in ("default", *RUN_VERBS)
+    }
 
 
 def _inside_git_repository(path: Path) -> bool:
     return any((parent / ".git").exists() for parent in (path, *path.parents))
 
 
-def _sources(raw: object) -> dict[str, Path]:
+def _sources(raw: object) -> tuple[dict[str, Path], dict[str, str]]:
     if not isinstance(raw, list) or not all(isinstance(entry, dict) for entry in raw):
         raise ConfigError("[[sources]]: an array of tables with name and path is required")
     sources: dict[str, Path] = {}
+    refs: dict[str, str] = {}
     for entry in raw:
         name = entry.get("name")
         if not isinstance(name, str) or not SOURCE_NAME.fullmatch(name) or name in sources:
@@ -149,8 +211,11 @@ def _sources(raw: object) -> dict[str, Path]:
         path = Path(_text(entry, "path")).expanduser()
         if not (path / ".git").exists():
             raise ConfigError(f"source {name!r}: {str(path)!r} is not the top of a Git repository")
-        sources[name] = path
-    return sources
+        ref = entry.get("ref", "main")
+        if not isinstance(ref, str) or not ref or ref.startswith("-") or ":" in ref or "\0" in ref:
+            raise ConfigError(f"source {name!r}: ref must be a branch name")
+        sources[name], refs[name] = path, ref
+    return sources, refs
 
 
 def load_config(path: Path) -> MeridianConfig:
@@ -174,7 +239,7 @@ def load_config(path: Path) -> MeridianConfig:
             f"scratch_dir {str(scratch_dir)!r} is inside a Git repository; "
             "choose a folder outside every repository"
         )
-    profiles, verbs = _agents(data)
+    profiles, verbs, verb_limits = _agents(data)
     agents = data.get("agents")
     web_lookups = agents.get("web_lookups", False) if isinstance(agents, dict) else False
     if not isinstance(web_lookups, bool):
@@ -184,9 +249,19 @@ def load_config(path: Path) -> MeridianConfig:
     )
     if not isinstance(delete_transcripts, bool):
         raise ConfigError("[agents] delete_transcripts: true or false is required")
+    table = agents if isinstance(agents, dict) else {}
+    consistency_pass = table.get("consistency_pass", True)
+    if not isinstance(consistency_pass, bool):
+        raise ConfigError("[agents] consistency_pass: true or false is required")
+    prompt_chars = _limit(
+        table.get("prompt_chars", DEFAULT_PROMPT_CHARS), "prompt_chars", "[agents]"
+    )
+    read_chars = _limit(table.get("read_chars", DEFAULT_READ_CHARS), "read_chars", "[agents]")
+    limits = _limits(table, verb_limits)
     portal_origin = data.get("portal_origin", DEFAULT_PORTAL_ORIGIN)
     if not isinstance(portal_origin, str) or not portal_origin:
         raise ConfigError("portal_origin: a non-empty string is required")
+    sources, source_refs = _sources(data.get("sources", []))
     return MeridianConfig(
         dsn,
         operator,
@@ -194,7 +269,12 @@ def load_config(path: Path) -> MeridianConfig:
         profiles,
         verbs,
         portal_origin,
-        _sources(data.get("sources", [])),
+        sources,
         web_lookups,
         delete_transcripts,
+        source_refs,
+        prompt_chars,
+        read_chars,
+        limits,
+        consistency_pass,
     )

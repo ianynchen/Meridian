@@ -186,6 +186,7 @@ The §4 tables this piece creates, amended from ARCHITECTURE's paper sketch
   block's successor (the block newly minted in its section with the same
   normalized content), and an `engine:meridian` message on the thread names
   the old and new block ids, so the historical anchor is still recorded.
+  Migration 0014 later removes `major` from the severity set (see §7b).
 - `ratification`: **an event log, keyed by its own id** (owner ruling,
   2026-11-15 review issue 1). The paper sketch's `revision_id` primary key is
   replaced by `id uuid PRIMARY KEY`; a revision may be ratified more than
@@ -548,6 +549,20 @@ until the operator accepts or rejects them; DEC-0020). It adds `reopened_at`,
 `reopened_reason` and `overruled` to the thread, the review-request reasons `deferral` and
 `requested` (beside `save` and `rejection`), and makes the message timestamp
 `clock_timestamp()`. DEC-0019 sets the item balance; DEC-0020 sets accept-saves-at-once.
+
+## 7b. Evidence, routing and two ratings (migrations 0014-0016)
+
+- **0014**: each `major` thread becomes `blocking`; the `thread.severity` check is now
+  `('blocking','advisory')`.
+  The rollback of 0014 cannot turn threads back to `major`; old `items_snapshot` rows keep `major`.
+- **0015**: `thread.origin_document_id` (nullable, references `document`): the child document
+  that raised the item on this parent document.
+- **0016**: the table `evidence_check`, one row per evidence marker per review run:
+  `document_id`, `revision_id`, `run_id`, `evidence`, `kind` (`git`, `binnacle`, `sextant`),
+  `remote`, `commit_cited`, `path`, `lines`, `record_id`, `commit_checked`, `result`
+  (`current`, `verified`, `changed-true`, `finding`), `thread_id` (only for a finding),
+  `checked_at`. Indexes: (`document_id`, `checked_at`), (`remote`, `path`). See
+  `design-evidence.md`.
 
 ## 8. Out of scope
 

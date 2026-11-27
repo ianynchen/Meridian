@@ -3,13 +3,16 @@
 import asyncio
 import json
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import httpx
 from conftest import PORTAL, FakeEngine, good, nothing
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.api.openapi_dump import dump
-from meridian.application.ports import ProposalPending
+from meridian.application.assistants.engine import EngineTurn
+from meridian.application.identity import operator
+from meridian.application.ports import EvidenceCheck, ProposalPending
 
 NEW = {
     "title": "Order Tracker",
@@ -173,7 +176,17 @@ async def test_a_failed_run_shows_its_reason(
     assert run["state"] == "failed"
     assert run["reason"] == "model said no"
     assert run["attempts"] == 3
-    assert set(run) == {"id", "verb", "state", "reason", "attempts", "started_at", "ended_at"}
+    assert set(run) == {
+        "id",
+        "verb",
+        "state",
+        "reason",
+        "attempts",
+        "started_at",
+        "ended_at",
+        "result",
+    }
+    assert run["result"] is None
 
 
 async def test_a_bad_create_is_400(client: httpx.AsyncClient) -> None:
@@ -294,3 +307,84 @@ async def test_an_unknown_binnacle_decision_is_a_404() -> None:
     from binnacle_core import DecisionNotFound
 
     assert (await _get_with(DecisionNotFound("no such decision"))).status_code == 404
+
+
+async def test_the_read_gives_the_latest_review_runs_evidence_summary(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    shown = (await client.get(f"/documents/{doc_id}")).json()
+    assert shown["evidence_summary"] is None
+    await client.post(
+        f"/documents/{doc_id}/suggestion/accept", json={"suggestion_id": shown["suggestion"]["id"]}
+    )
+    service = deps.service
+    document_id = UUID(doc_id)
+    revision = (await service.document_view(document_id)).latest_revision
+    assert revision is not None
+
+    async def review() -> UUID:
+        await service.request_review(document_id, operator())
+        output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+        engine.script = [EngineTurn(ok=True, structured_output=output, reason=None, usage={})]
+        run = await deps.runner.start_review(document_id)
+        await settle(deps)
+        return run.id
+
+    run_id = await review()
+
+    def row(evidence: str, result: str, commit: str = "c3d4e5f") -> EvidenceCheck:
+        return EvidenceCheck(
+            uuid4(), document_id, revision.id, run_id, evidence, "git", "h/o/r", "abc1234",
+            "a.py", None, None, commit, result,
+        )  # fmt: skip
+
+    await service.insert_evidence_checks(
+        [row("a", "current"), row("b", "verified"), row("c", "changed-true")]
+    )
+    summary = (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"]
+    assert summary.pop("checked_at")
+    assert summary == {
+        "commit": "c3d4e5f", "sources": 1, "verified": 1, "current": 1, "changed_true": 1,
+        "findings": 0,
+    }  # fmt: skip
+    await service.insert_evidence_checks([row("d", "finding", "9e8d7c6")])
+    summary = (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"]
+    assert (summary["commit"], summary["sources"], summary["findings"]) == (None, 2, 1)
+    await review()  # a newer review that checked no evidence
+    assert (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"] is None
+
+
+async def test_review_full_writes_a_full_request(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    shown = (await client.get(f"/documents/{doc_id}")).json()
+    await client.post(
+        f"/documents/{doc_id}/suggestion/accept", json={"suggestion_id": shown["suggestion"]["id"]}
+    )
+    document_id = UUID(doc_id)
+    output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+
+    async def review(body: dict | None) -> object:
+        engine.script = [EngineTurn(ok=True, structured_output=output, reason=None, usage={})]
+        started = await client.post(f"/documents/{doc_id}/review", json=body)
+        assert started.status_code == 202, started.text
+        await settle(deps)
+        run = await deps.service.get_run(UUID(started.json()["run"]["id"]))
+        assert run.usage is not None and run.usage["new_blocking"] == 0
+        return run.usage["review_scope"]
+
+    assert await review(None) == "full"  # the first review is full
+    assert await review(None) == "narrow"  # after a clean full review
+    shown_run = (await client.get(f"/documents/{doc_id}")).json()["run"]
+    assert shown_run["result"] == (
+        "Narrow re-check: 0 blocking; 0 advisory listed (not required for Ratify)"
+    )
+    assert await review({"full": True}) == "full"  # the owner asked for it
+    reasons = [r.reason for r in await deps.service.review_requests(document_id)]
+    assert reasons.count("full") == 1

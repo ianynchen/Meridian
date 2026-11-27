@@ -1,0 +1,201 @@
+"""The code gate of a low-level design phase (trial-drive fixes, Task 1): which TDD items
+name the component."""
+
+from meridian.application.assistants.runner import _phase_missing
+from meridian.application.docmodel import load_declaration
+
+COMPONENT = {"id": "COMP-SRCH-01", "name": "Indexer"}
+#: Design 1 with every section, and no contract detail.
+DESIGN_1 = {
+    "design-summary": [{"summary": "S.", "realizes": ["REQ-SRCH-001"]}],
+    "internal-structure": [{"module": "M", "responsibility": "R."}],
+    "contract-details": [{"contract": "CON-SRCH-09", "detail": "D."}],
+    "error-handling": [{"failure": "F.", "handling": "H."}],
+}
+
+
+def missing(parties: list[str], description: str = "D.") -> list[str | None]:
+    contracts = [{"id": "CON-SRCH-01", "parties": parties, "description": description}]
+    doc_type = load_declaration().document_type("low-level-tdd")
+    findings = _phase_missing(
+        "low-level-design-1", doc_type, DESIGN_1, COMPONENT, {"contracts": contracts}
+    )
+    return [f.item for f in findings]
+
+
+def test_a_contract_whose_parties_name_the_component_needs_a_detail():
+    assert missing(["COMP-SRCH-02", "COMP-SRCH-01"]) == ["CON-SRCH-01"]
+
+
+def test_low_level_takes_a_contract_by_parties_ref_not_by_name():
+    """Design-review-loop §2a: the `parties` ref, not a whole-word name match."""
+    assert missing(["COMP-SRCH-02"], description="Indexer (COMP-SRCH-01) calls it.") == []
+
+
+def test_design_1_needs_each_operation_named_by_a_detail():
+    ops = [{"name": n, "input": "i", "output": "o", "errors": "none"} for n in ("put", "drop")]
+    contracts = [{"id": "CON-SRCH-09", "parties": ["COMP-SRCH-01"], "operations": ops}]
+    detail = {"contract": "CON-SRCH-09", "operations": ["CON-SRCH-09.put"], "detail": "D."}
+    doc_type = load_declaration().document_type("low-level-tdd")
+    findings = _phase_missing(
+        "low-level-design-1",
+        doc_type,
+        {**DESIGN_1, "contract-details": [detail]},
+        COMPONENT,
+        {"contracts": contracts},
+    )
+    assert [(f.section, f.item, f.field, f.message) for f in findings] == [
+        (
+            "contract-details",
+            "CON-SRCH-09",
+            "operations",
+            "name CON-SRCH-09.drop in the operations of a Contracts (detail) item",
+        )
+    ]
+
+
+def test_the_details_phase_comes_from_the_content():
+    """Design-review-loop §2: details 1 while Cross-cutting Concerns has no item, details 2
+    while Architecture Delta has no item, else none (the details are drafted)."""
+    from meridian.application.assistants.runner import _details_phase
+
+    assert _details_phase({"risks": [{}]}) == "details-1"
+    assert _details_phase({"cross-cutting-concerns": [{}]}) == "details-2"
+    assert _details_phase({"cross-cutting-concerns": [{}], "architecture-delta": [{}]}) is None
+
+
+def test_a_details_2_rollout_counts_by_its_narrative_blocks():
+    doc_type = load_declaration().document_type("tdd")
+    delta = {"architecture-delta": [{"op": "add"}]}
+
+    def sections(after: dict[str, list[dict[str, object]]]) -> list[str | None]:
+        return [f.section for f in _phase_missing("design-details-2", doc_type, after, {}, {})]
+
+    assert sections(delta) == ["rollout"]
+    assert sections({**delta, "rollout": [{"markdown": "Ship x first."}]}) == []
+
+
+def test_an_operation_counts_only_in_a_detail_of_its_own_contract():  # fix ruling b
+    put = [{"name": "put", "input": "i", "output": "o", "errors": "none"}]
+    contracts = [
+        {"id": c, "parties": ["COMP-SRCH-01"], "operations": put}
+        for c in ("CON-SRCH-07", "CON-SRCH-08")
+    ]
+    details = [
+        {"contract": "CON-SRCH-07", "operations": ["CON-SRCH-07.put", "CON-SRCH-08.put"]},
+        {"contract": "CON-SRCH-08", "operations": ["CON-SRCH-07.put"]},
+    ]
+    doc_type = load_declaration().document_type("low-level-tdd")
+    findings = _phase_missing(
+        "low-level-design-1",
+        doc_type,
+        {**DESIGN_1, "contract-details": details},
+        COMPONENT,
+        {"contracts": contracts},
+    )
+    assert [(f.item, f.message) for f in findings] == [
+        ("CON-SRCH-08", "name CON-SRCH-08.put in the operations of a Contracts (detail) item")
+    ]
+
+
+def test_realizes_finding_names_the_ids():
+    doc_type = load_declaration().document_type("low-level-tdd")
+    summary = {"design-summary": [{"summary": "S.", "realizes": []}]}
+    component = {**COMPONENT, "realizes": ["REQ-SRCH-001", "REQ-SRCH-004"]}
+    findings = _phase_missing(
+        "low-level-design-1", doc_type, {**DESIGN_1, **summary}, component, {}
+    )
+    assert [(f.field, f.message) for f in findings] == [
+        (
+            "realizes",
+            "name in realizes the REQs that the TDD's item of this component realizes: "
+            + "REQ-SRCH-001, REQ-SRCH-004",
+        )
+    ]
+
+
+#: Design 2 of COMPONENT: a positive and a negative scenario of REQ-SRCH-001, each with a ref.
+SUMMARY_2 = {"design-summary": [{"summary": "S.", "realizes": ["REQ-SRCH-001"]}]}
+POSITIVE = {"id": "IS-SRCH1-01", "kind": "positive", "requirements": ["REQ-SRCH-001"],
+            "contracts": ["CD-SRCH1-01"]}  # fmt: skip
+NEGATIVE = {"id": "IS-SRCH1-02", "kind": "negative", "requirements": ["REQ-SRCH-001"],
+            "errors": ["EH-SRCH1-01"]}  # fmt: skip
+DESIGN_2 = {
+    **SUMMARY_2,
+    "integration-scenarios": [POSITIVE, NEGATIVE],
+    "risks": [{"risk": "R.", "mitigation": "M."}],
+    "architecture-delta": [{"op": "add"}],
+}
+ACS = [{"id": "AC-SRCH-001.1", "requirement": "REQ-SRCH-001"}]
+
+
+def design_2(
+    after: dict[str, object], parent: dict[str, object] | None = None
+) -> list[tuple[str, str | None, str | None, str]]:
+    doc_type = load_declaration().document_type("low-level-tdd")
+    findings = _phase_missing(
+        "low-level-design-2", doc_type, {**DESIGN_2, **after}, COMPONENT, parent or {}, acs=ACS
+    )
+    return [(f.code, f.section, f.item, f.message) for f in findings]
+
+
+def test_design_2_with_both_scenarios_passes():
+    assert design_2({}) == []
+
+
+def test_fr_without_a_negative_scenario_is_missing():
+    assert design_2({"integration-scenarios": [POSITIVE]}) == [
+        (
+            "low-level-design-2-missing",
+            "integration-scenarios",
+            "REQ-SRCH-001",
+            "add a negative Integration Scenario whose requirements name REQ-SRCH-001"
+            + " or one of its ACs",
+        )
+    ]
+
+
+def test_an_ac_of_the_fr_counts_for_the_fr():
+    negative = {**NEGATIVE, "requirements": ["AC-SRCH-001.1"]}
+    assert design_2({"integration-scenarios": [POSITIVE, negative]}) == []
+    other = {**NEGATIVE, "requirements": ["AC-SRCH-002.1"]}
+    assert [f[2] for f in design_2({"integration-scenarios": [POSITIVE, other]})] == [
+        "REQ-SRCH-001"
+    ]
+
+
+def test_scenario_with_no_contract_or_error_is_refused():
+    bare = {**NEGATIVE, "errors": []}
+    assert design_2({"integration-scenarios": [POSITIVE, bare]}) == [
+        (
+            "low-level-design-2-scenario",
+            "integration-scenarios",
+            "IS-SRCH1-02",
+            "name a contract detail in contracts or an error item in errors of IS-SRCH1-02",
+        )
+    ]
+
+
+def test_tdd_delta_of_the_component_needs_a_parent_entry():
+    contracts = [
+        {"id": "CON-SRCH-01", "parties": ["COMP-SRCH-02", "COMP-SRCH-01"]},
+        {"id": "CON-SRCH-02", "parties": ["COMP-SRCH-02"]},
+    ]
+    deltas = [
+        {"id": "DELTA-SRCH-001", "subject": "Queue", "contract": "CON-SRCH-01"},  # by parties
+        {"id": "DELTA-SRCH-002", "subject": "The Indexer cache"},  # by the subject
+        {"id": "DELTA-SRCH-003", "subject": "Queue", "contract": "CON-SRCH-02"},  # not ours
+    ]
+    parent = {"contracts": contracts, "architecture-delta": deltas}
+    message = "add one Architecture Delta item with parent_entry {0}: the TDD entry {0} is of"
+    assert design_2({}, parent) == [
+        (
+            "low-level-design-2-missing",
+            "architecture-delta",
+            d,
+            message.format(d) + " this component",
+        )
+        for d in ("DELTA-SRCH-001", "DELTA-SRCH-002")
+    ]
+    taken = [{"op": "add", "parent_entry": "DELTA-SRCH-001"}]
+    assert [f[2] for f in design_2({"architecture-delta": taken}, parent)] == ["DELTA-SRCH-002"]

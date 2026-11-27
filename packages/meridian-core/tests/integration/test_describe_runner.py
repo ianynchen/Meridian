@@ -3,6 +3,7 @@ fake engine (TDD slice 1, Task 5): the read tools, the note, the evidence check 
 repair loop, the tool-limit finding and the time cap."""
 
 import asyncio
+import logging
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -16,9 +17,11 @@ from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
-from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.prompts import ste_system
+from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.engine import EngineTool, EngineTurn
+from meridian.application.assistants.prompts import open_prompt_record, ste_system
 from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
+from meridian.application.assistants.sources import normalize_remote
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -46,12 +49,16 @@ def git(root: Path, *args: str) -> str:
 
 def repo(root: Path, files: dict[str, str]) -> str:
     root.mkdir()
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "main")
     for name, text in files.items():
         (root / name).write_text(text)
     if files:
         git(root, "add", *files)
         git(root, "commit", "-qm", "first")
+        origin = root.with_name(root.name + ".git")  # the remote the run reads at origin/main
+        git(root, "init", "-q", "--bare", str(origin))
+        git(root, "remote", "add", "origin", str(origin))
+        git(root, "push", "-q", "origin", "main")
         return git(root, "rev-parse", "HEAD")
     return ""
 
@@ -64,15 +71,30 @@ def sources(tmp_path: Path) -> dict[str, tuple[Path, str]]:
     return {"app": (tmp_path / "app", app), "lib": (tmp_path / "lib", lib)}
 
 
-def runner(service: AuthoringService, fake: FakeEngine, sources: dict[str, Any]) -> DraftRunner:
+def runner(
+    service: AuthoringService,
+    fake: FakeEngine,
+    sources: dict[str, Any],
+    limits: dict[str, Limits] | None = None,
+) -> DraftRunner:
     return DraftRunner(
-        service, load_declaration(), fake, {name: path for name, (path, _) in sources.items()}
+        service,
+        load_declaration(),
+        fake,
+        {name: path for name, (path, _) in sources.items()},
+        limits=limits,
     )
 
 
 async def tdd(service: AuthoringService, store: MeridianStore) -> UUID:
     _, frd_id = await ratified_frd(service, store)
     return (await service.start_child(frd_id, operator())).id
+
+
+def cite(sources: dict[str, Any], path: str, name: str = "app") -> str:
+    """The Git cite of `path` in source `name` at its commit: its remote is the bare origin."""
+    root, commit = sources[name]
+    return f"{normalize_remote(str(root.with_name(root.name + '.git')))}@{commit}:{path}"
 
 
 def entry(evidence: list[str]) -> dict[str, object]:
@@ -116,7 +138,7 @@ async def test_describe_passes_the_three_tools_and_the_note_names_each_source_at
     monkeypatch.setattr(runner_module, "_today", lambda: "2031-02-03")
     doc_id = await tdd(service, meridian_store)
     commit = sources["app"][1]
-    fake = FakeEngine([reading("app.py", answer(entry([f"app@{commit}:app.py"])))])
+    fake = FakeEngine([reading("app.py", answer(entry([cite(sources, "app.py")])))])
     describes = runner(service, fake, sources)
     assert describes.source_names == ["app", "lib"]
 
@@ -131,7 +153,7 @@ async def test_describe_passes_the_three_tools_and_the_note_names_each_source_at
     assert system.removeprefix(ste_system() + "\n\n").startswith(
         "You are writing a Technical Design Document."
     )
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     (prompt,) = session.prompts
     note = prompt.split("# The owner's note")[1]
     assert f"app@{commit}" in note and f"lib@{sources['lib'][1]}" in note
@@ -163,7 +185,7 @@ async def test_describe_refuses_no_source_an_unknown_source_and_a_prd(
         ValueError, match="^Only a document with a Current Architecture section can be described$"
     ):
         await describes.start_describe(prd_id, ["app"])
-    with pytest.raises(ValueError, match="^source 'empty' has no commit$"):
+    with pytest.raises(ValueError, match="^source 'empty' has no origin remote or no origin/main$"):
         await describes.start_describe(doc_id, ["empty"])
     assert await service.runs_for(doc_id) == []
     assert "describe" not in [r.verb for r in await service.runs_for(prd_id)]
@@ -173,7 +195,7 @@ async def test_an_entry_citing_an_unread_file_is_repaired_then_accepted(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id = await tdd(service, meridian_store)
-    cited = [f"app@{sources['app'][1]}:db.py"]
+    cited = [cite(sources, "db.py")]
     fake = FakeEngine([answer(entry(cited)), reading("db.py", answer(entry(cited)))])
     describes = runner(service, fake, sources)
 
@@ -192,7 +214,7 @@ async def test_a_change_outside_current_architecture_is_repaired(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id = await tdd(service, meridian_store)
-    good = entry([f"app@{sources['app'][1]}:app.py"])
+    good = entry([cite(sources, "app.py")])
     outside = change("components", {"name": "x", "op": "add", "responsibility": "y"})
     fake = FakeEngine([reading("app.py", answer(good, outside)), answer(good)])
     describes = runner(service, fake, sources)
@@ -209,7 +231,7 @@ async def test_tool_limit_adds_the_verbatim_finding(
     service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
 ):
     doc_id = await tdd(service, meridian_store)
-    good = entry([f"app@{sources['app'][1]}:app.py"])
+    good = entry([cite(sources, "app.py")])
     fake = FakeEngine([reading("app.py", answer(good), limit=True)])
     describes = runner(service, fake, sources)
 
@@ -229,19 +251,23 @@ async def test_the_time_cap_fails_the_run(
     service: AuthoringService,
     meridian_store: MeridianStore,
     sources: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ):
-    monkeypatch.setattr(runner_module, "DESCRIBE_TIME_CAP", 0.05)
     doc_id = await tdd(service, meridian_store)
     fake = FakeEngine([answer()], gate=asyncio.Event())  # the turn never ends
-    describes = runner(service, fake, sources)
+    describes = runner(service, fake, sources, {"describe": Limits(time_cap_seconds=0.05)})
 
-    run = await describes.start_describe(doc_id, ["app"])
-    await describes.wait_idle()
+    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.runner"):
+        run = await describes.start_describe(doc_id, ["app"])
+        await describes.wait_idle()
 
     done = await service.get_run(run.id)
     assert done.state == "failed"
     assert done.reason == "The describe stopped at its time cap of 0.05 seconds"
+    assert any(
+        "turn failed" in m and str(run.id) in m and "kind=time-cap" in m
+        for m in (r.getMessage() for r in caplog.records)
+    )
     ((_, _, _, session),) = fake.sessions
     assert session.closed
 
@@ -254,7 +280,7 @@ async def test_a_tdd_revise_run_reads_every_source_and_its_entries_need_evidence
 ):
     doc_id = await tdd(service, meridian_store)
     repo(tmp_path / "empty", {})
-    cited = [f"app@{sources['app'][1]}:db.py"]
+    cited = [cite(sources, "db.py")]
     fake = FakeEngine([answer(entry(cited)), reading("db.py", answer(entry(cited)))])
     revises = runner(service, fake, {**sources, "empty": (tmp_path / "empty", "")})
 
@@ -264,7 +290,7 @@ async def test_a_tdd_revise_run_reads_every_source_and_its_entries_need_evidence
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("revise", "succeeded", 2)
     ((_, _, _, session),) = fake.sessions
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert f"app@{sources['app'][1]}" in session.prompts[0]
     assert f"lib@{sources['lib'][1]}" in session.prompts[0]
     assert "empty" in session.prompts[0].split("# The source repositories")[1]
@@ -285,10 +311,50 @@ async def test_a_tdd_review_run_reads_the_sources_and_reports_the_tool_limit(
 
     assert (await service.get_run(run.id)).state == "succeeded"
     ((_, _, _, session),) = fake.sessions
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert "Check the entries of the Current Architecture section" in session.prompts[0]
     [message] = await service.thread_messages(doc_id)
     assert message.body == TOOL_LIMIT
+
+
+async def test_a_review_whose_read_budget_is_reached_reports_the_tool_limit(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id = await tdd(service, meridian_store)
+    await service.request_review(doc_id, operator())
+    output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+    fake = FakeEngine([reading("app.py", turn(output))])  # the session's own limit stays off
+    paths = {name: path for name, (path, _) in sources.items()}
+    reviews = DraftRunner(service, load_declaration(), fake, paths, read_chars=5)
+
+    run = await reviews.start_review(doc_id)
+    await reviews.wait_idle()
+
+    assert (await service.get_run(run.id)).state == "succeeded"
+    [message] = await service.thread_messages(doc_id)
+    assert message.body == TOOL_LIMIT
+
+
+async def test_attempts_gives_the_session_the_extra_tools(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await tdd(service, meridian_store)
+    fake = FakeEngine([turn({})])
+    draft = runner(service, fake, {})
+    run = await service.start_run(doc_id, "revise", None)
+    extra = EngineTool("extra", "d", {}, lambda **_: asyncio.sleep(0, ""))
+
+    async def first() -> Any:
+        return "go", runner_module._Verb("s", {}, str, lambda findings: "")
+
+    async def submit(output: Any, attempt: int, usage: Any, session: Any) -> None:
+        await service.succeed_run(run.id, doc_id, attempt, usage)
+
+    open_prompt_record()
+    await draft._attempts(run, first, submit, extra_tools=(extra,))
+
+    ((_, _, _, session),) = fake.sessions
+    assert list(session.tools) == [extra]
 
 
 async def test_prd_and_frd_runs_get_no_tools(
@@ -327,9 +393,101 @@ async def test_a_tdd_run_without_sources_refuses_an_agent_entry(
     done = await service.get_run(run.id)
     assert (done.state, done.reason) == ("succeeded", None)
     ((_, _, _, session),) = fake.sessions
-    assert session.tools == ()
+    assert [t.name for t in session.tools] == ["read_items"]  # every design-stream run
     assert "cannot read the code" in session.prompts[0]
     assert (
         "no-sources — current-architecture/#1/evidence — Current Architecture changes only"
         " through a run that reads the sources, or by hand"
     ) in session.prompts[1]
+
+
+async def test_an_options_run_with_a_bad_marker_gets_a_repair_turn(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    from test_options_runner import OPTIONS, fields
+
+    doc_id = await tdd(service, meridian_store)
+
+    def options(risks: str) -> EngineTurn:
+        return answer(
+            *(
+                change(OPTIONS, {"label": label, **fields(f"Option {label}"), "risks": risks})
+                for label in "ABC"
+            )
+        )
+
+    bad = options("The gateway is shared [evidence: app@abc:app.py].")
+    good = options(f"The gateway is shared [evidence: {cite(sources, 'app.py')}#L1].")
+    fake = FakeEngine([reading("app.py", bad), good])
+    runs = runner(service, fake, sources)
+
+    run = await runs.start_options(doc_id)
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    ((_, _, _, session),) = fake.sessions
+    assert (
+        "evidence-form — solution-options/A/risks — app@abc:app.py is not an evidence cite"
+        in (session.prompts[1])
+    )
+
+
+async def test_an_answer_run_that_keeps_a_stored_marker_reads_nothing_and_saves(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    from test_options_runner import add
+
+    from meridian.application.identity import agent
+    from meridian.domain.docmodel import ReviewItem
+
+    doc_id = await tdd(service, meridian_store)
+    old_form = f"app@{sources['app'][1]}:app.py"  # stored before the new form
+    marker = f"[evidence: {cite(sources, 'db.py')}#L1]"
+    stored = {**entry([old_form])["item"], "description": f"Connects once {marker}."}  # type: ignore[dict-item]
+    await add(service, meridian_store, doc_id, DESCRIBE_SECTION, stored)
+    latest = await meridian_store.latest_revision(doc_id)
+    [saved] = latest.content["structured"][DESCRIBE_SECTION]  # type: ignore[union-attr]
+    (q,) = await service.raise_items(
+        doc_id,
+        [ReviewItem(kind="question", rating="blocking", section=DESCRIBE_SECTION, note="Q?")],
+        agent(),
+    )
+    replace = {
+        "section": DESCRIBE_SECTION,
+        "action": "replace",
+        "block_id": saved["block_id"],
+        "after": None,
+        "item": {**stored, "as_of": "2026-11-26", "description": f"Connects at start {marker}."},
+    }
+    fake = FakeEngine([answer(replace)])  # no tool call: the run reads no file
+    runs = runner(service, fake, sources)
+
+    run = await runs.start_answer(q.id)
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
+
+
+async def test_a_describe_run_with_no_time_cap_sets_no_timeout(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(runner_module, "_today", lambda: "2031-02-03")
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
+    doc_id = await tdd(service, meridian_store)
+    fake = FakeEngine([reading("app.py", answer(entry([cite(sources, "app.py")])))])
+    describes = runner(service, fake, sources, {"describe": Limits(time_cap_seconds=None)})
+
+    run = await describes.start_describe(doc_id, ["app"])
+    await describes.wait_idle()
+
+    assert delays == [None]
+    assert (await service.get_run(run.id)).state == "succeeded"

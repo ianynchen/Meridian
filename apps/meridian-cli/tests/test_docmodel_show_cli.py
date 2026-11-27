@@ -31,11 +31,12 @@ def test_schema_output_is_json(capsys: pytest.CaptureFixture[str]) -> None:
 def test_instructions_of_the_latest_version_do_not_offer_a_majors_acknowledgement(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # Owner ruling (2026-11-15): an open major item refuses ratification; v2 says so.
+    # Owner ruling (2026-11-26): two ratings; v15 has no `major`.
     assert main(["docmodel", "show", "prd", "--instructions"]) == 0
     out = capsys.readouterr().out
     assert "acknowledg" not in out.lower()
-    assert "- major: It matters. Ratification is refused while the item is open." in out
+    assert "- major" not in out
+    assert "would someone who builds from this document build the wrong thing" in out
     assert main(["docmodel", "show", "prd", "--instructions", "--declaration-version", "1"]) == 0
     assert "acknowledgement" in capsys.readouterr().out
 
@@ -57,10 +58,10 @@ def test_unknown_type_is_exit_two(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_absent_version_is_exit_two(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["docmodel", "show", "prd", "--template", "--declaration-version", "15"]) == 2
+    assert main(["docmodel", "show", "prd", "--template", "--declaration-version", "16"]) == 2
     out, err = capsys.readouterr()
     assert out == ""
-    assert "version 15: not found" in err
+    assert "version 16: not found" in err
 
 
 def test_one_artifact_flag_is_required() -> None:

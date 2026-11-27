@@ -12,11 +12,16 @@ Validator messages are contract, not decoration: the loader prefixes them with
 the dotted path, and the tests match on both.
 """
 
+import re
 from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-FieldType = Literal["text", "tag", "ref", "shape", "mention", "block"]
+FieldType = Literal["text", "tag", "ref", "shape", "mention", "block", "records"]
+#: The types a sub-field of a `records` field may have (R2: a record holds no records).
+RECORD_FIELD_TYPES: Final = ("text", "tag", "ref", "mention")
+#: The form of a record's key value; a dot never appears, so `<item id>.<key>` is one name.
+RECORD_KEY: Final = re.compile(r"[a-z][a-z0-9_]*")
 Part = Literal["narrative", "structured"]
 Role = Literal["context", "material", "input", "gate"]
 Holds = Literal["list", "table", "record"]
@@ -43,6 +48,34 @@ class UnknownDocumentType(ValueError):
     """`Declaration.document_type` was asked for a type the declaration lacks."""
 
 
+class Condition(BaseModel):
+    """When a field marked `evidence: required` needs a cite (design-review-loop §6): the
+    item's tag `field` holds one of `values`; or `field` is `set`; or a text field of the item,
+    its records included, holds a #mention of an entity of section `mentions`; or, `field`
+    alone, the parent item that the ref `field` names needs a cite by its own rule."""
+
+    model_config = _STRICT
+
+    field: str | None = None
+    values: tuple[str, ...] = ()
+    set: bool = False
+    mentions: str | None = None
+
+    @model_validator(mode="after")
+    def _one_rule(self) -> "Condition":
+        if (self.field is None) == (self.mentions is None) or (self.values and self.set):
+            raise ValueError(
+                "an evidence condition is one of {field, values}, {field, set: true}, "
+                "{field} (a ref into the parent) or {mentions}"
+            )
+        return self
+
+    @property
+    def parent(self) -> bool:
+        """The rule of the parent item that the ref `field` names."""
+        return self.field is not None and not self.values and not self.set
+
+
 class Field(BaseModel):
     """One field of a structured item."""
 
@@ -59,9 +92,25 @@ class Field(BaseModel):
     covers: bool = False  # ref or tag: every target item or value must be named
     stem: bool = False  # ref only: the item's dotted id is numbered under this ref's target
     claims: bool = False  # ref only: a value takes a parent item
+    # dotted ref only: "section.field" of this type; the ids it names, and the target items
+    # that refer to them, must be named (coverage relative to that field, v15)
+    covers_from: str | None = None
+    # records only (R2): the sub-fields of each record, and the sub-field that names a record
+    fields: tuple["Field", ...] = ()
+    key: str | None = None
+    # the field states a fact about today: it needs an `[evidence: …]` cite (design-review-loop
+    # §6), when any condition holds or none is given
+    evidence: Literal["required"] | None = None
+    evidence_when: tuple[Condition, ...] = ()
 
     @model_validator(mode="after")
     def _structural(self) -> "Field":
+        if self.evidence_when and self.evidence is None:
+            raise ValueError("'evidence_when' needs 'evidence: required'")
+        if self.type == "records":
+            self._check_records()
+        elif self.fields or self.key is not None:
+            raise ValueError("'key' and 'fields' are only for records")
         if self.type == "tag" and not self.values:
             raise ValueError("tag needs 'values'")
         if self.type != "tag" and self.values:
@@ -78,6 +127,12 @@ class Field(BaseModel):
             raise ValueError("'stem' and 'claims' are only for refs")
         if self.stem and self.many:
             raise ValueError("'stem' needs a single ref")
+        if self.covers_from is not None and (
+            self.type != "ref" or self.covers or any("." not in t for t in self.targets)
+        ):
+            raise ValueError(
+                "'covers_from' is only for a ref whose targets are all dotted, not with 'covers'"
+            )
         if isinstance(self.to, tuple):
             if self.type != "ref":
                 raise ValueError("a list 'to' is only for refs")
@@ -86,6 +141,26 @@ class Field(BaseModel):
             if self.stem:
                 raise ValueError("'stem' needs a single target")
         return self
+
+    def _check_records(self) -> None:
+        if self.key is None:
+            raise ValueError("records needs 'key'")
+        if self.many:
+            raise ValueError("records is a list already; it takes no 'many'")
+        names = [f.name for f in self.fields]
+        if len(set(names)) != len(names):
+            raise ValueError("records: a sub-field name is used once")
+        for sub in self.fields:
+            if sub.type not in RECORD_FIELD_TYPES:
+                raise ValueError("a record sub-field is text, tag, ref or mention")
+            if sub.covers or sub.stem or sub.claims or sub.covers_from or sub.values_from:
+                raise ValueError(
+                    "a record sub-field takes no 'covers', 'stem', 'claims', 'covers_from' "
+                    "or 'values_from'"
+                )
+        key = next((f for f in self.fields if f.name == self.key), None)
+        if key is None or key.type != "text" or not key.required or key.many:
+            raise ValueError("records: 'key' names a required text sub-field")
 
     @property
     def targets(self) -> tuple[str, ...]:
@@ -126,6 +201,10 @@ class Item(BaseModel):
             if field.name in seen:
                 raise ValueError(f"duplicate field '{field.name}'")
             seen.add(field.name)
+        for field in self.fields:
+            for condition in field.evidence_when:
+                if condition.field is not None and condition.field not in seen:
+                    raise ValueError(f"evidence_when names no field '{condition.field}'")
         return self
 
 
@@ -284,6 +363,22 @@ class DocumentType(BaseModel):
             if criterion.id in criteria:
                 raise ValueError(f"duplicate criterion id '{criterion.id}'")
             criteria.add(criterion.id)
+        for section in self.sections:
+            for field in section.item.fields if section.item is not None else ():
+                for condition in field.evidence_when:
+                    if condition.mentions is not None and condition.mentions not in seen:
+                        raise ValueError(
+                            f"evidence_when mentions no section '{condition.mentions}'"
+                        )
+                    by_name = {f.name: f for f in section.item.fields}  # type: ignore[union-attr]
+                    ref = by_name.get(str(condition.field))
+                    if condition.parent and (
+                        ref is None or ref.type != "ref" or ref.many or not ref.claims
+                    ):
+                        raise ValueError(
+                            f"evidence_when {{field: {condition.field}}} alone needs a single"
+                            " ref with 'claims' (into the parent)"
+                        )
         return self
 
     def section(self, section_id: str) -> Section:
@@ -291,6 +386,25 @@ class DocumentType(BaseModel):
             if candidate.id == section_id:
                 return candidate
         raise KeyError(section_id)
+
+    def ref_target(self, to: str) -> tuple[str | None, str, str | None]:
+        """(ancestor type, or None for this type; section; records field, or None) of a ref
+        target. `section.records` names the records of a section of this type (an operation
+        `<item id>.<key>`): a declared records field tells it from `ancestor.section` (D4);
+        `ancestor.section.records` names an ancestor's records."""
+        parts = to.split(".")
+        if len(parts) == 3:
+            return parts[0], parts[1], parts[2]
+        if len(parts) == 1:
+            return None, to, None
+        own = next((s for s in self.sections if s.id == parts[0]), None)
+        if (
+            own is not None
+            and own.item is not None
+            and any(f.name == parts[1] and f.type == "records" for f in own.item.fields)
+        ):
+            return None, parts[0], parts[1]
+        return parts[0], parts[1], None
 
 
 class CriterionShape(BaseModel):
@@ -422,9 +536,10 @@ class Declaration(BaseModel):
                 if section.item is None:
                     continue
                 for field in section.item.fields:
-                    if field.type == "ref":
-                        self._check_ref(doc_type, types, field)
-                    elif field.type == "block" and field.to != doc_type.parent:
+                    for ref in (field, *field.fields):  # a records field's ref sub-fields too
+                        if ref.type == "ref":
+                            self._check_ref(doc_type, types, ref)
+                    if field.type == "block" and field.to != doc_type.parent:
                         raise ValueError(f"'{field.to}' is not the parent of '{doc_type.id}'")
         self._check_forced_ratings(types)
         return self
@@ -447,19 +562,22 @@ class Declaration(BaseModel):
         for to in field.targets:
             if field.claims and not to.startswith(f"{doc_type.parent}."):
                 raise ValueError("'claims' needs every target in the parent")
-            if "." in to:
-                ancestor_id, _, section_id = to.partition(".")
+            ancestor_id, section_id, records = doc_type.ref_target(to)
+            if ancestor_id is not None:
                 if ancestor_id not in ancestors:
                     raise ValueError(f"'{ancestor_id}' is not an ancestor of '{doc_type.id}'")
                 target_type = types[ancestor_id]
             else:
-                section_id = to
                 target_type = doc_type
             target = next((s for s in target_type.sections if s.id == section_id), None)
             if target is None:
                 raise ValueError(f"unknown section '{section_id}'")
             if target.item is None or target.item.id_pattern is None:
                 raise ValueError(f"'{section_id}' has no id_pattern")
+            if records is not None and not any(
+                f.name == records and f.type == "records" for f in target.item.fields
+            ):
+                raise ValueError(f"'{section_id}' has no records field '{records}'")
 
     def _check_forced_ratings(self, types: dict[str, DocumentType]) -> None:
         kinds = {k.id for k in self.item_kinds}

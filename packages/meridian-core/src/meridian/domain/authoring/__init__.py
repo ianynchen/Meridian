@@ -24,6 +24,7 @@ from meridian.domain.authoring.changes import (
 )
 from meridian.domain.authoring.model import (
     StoredContent,
+    block_hashes,
     canonical_form,
     content_hash,
     item_hashes,
@@ -53,6 +54,7 @@ __all__ = [
     "StoredContent",
     "UnknownBlock",
     "apply_changes",
+    "block_hashes",
     "build_first_draft",
     "canonical_form",
     "content_hash",

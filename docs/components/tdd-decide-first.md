@@ -63,6 +63,11 @@ The options self-check (`nfr_fit`, `risks`, drop an option that cannot meet a ta
 
 ## 2. Decide: rounds on the decision tree (new)
 
+> **Superseded in part** by `design-evidence.md` §3 and "Built" (2026-11-26): the phase
+> comes from the document state, by code; design phases ask nothing; Accept closes an
+> answered question. Superseded: step 1 below (a round closes the questions), §2.4 and §3.
+> §2.1–2.3 stay valid.
+
 A run of the verb `design` (today's verb, new behavior) is one **round**. Each round:
 
 1. **Closes** each question whose decision is now in the latest revision (the owner
@@ -200,6 +205,8 @@ A round with no suggestion, no item, no close and no reply fails its checks, and
 asks again.
 
 There is no round cap in code. The eval measures the number of rounds (§6).
+
+> **Superseded** by `design-evidence.md` §3 and "Built" (2026-11-26): the phase comes from the document state, by code; design phases ask nothing; Accept closes an answered question. The text below shows the earlier design.
 
 ## 3. Design: written from the decisions
 

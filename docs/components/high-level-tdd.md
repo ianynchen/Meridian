@@ -175,8 +175,8 @@ an act on it; every section can be edited by hand from slice 1.
 | Design Summary | record | yes | summary; `realizes`: refs to the FRD's requirements, many, covers | 3 |
 | Current Architecture | list | no | entity (mention), kind (the delta kinds), description, as of (date), evidence (`repo@commit:path`, many) | 1 |
 | New & Changed Components | list `COMP-{prefix}-NN` | yes | name, op (`add`, `change`), responsibility, the data it owns, the existing entity (for `change`) | 3 |
-| Key Flows | list | no | name, steps, `realizes` refs | 3 |
-| Contracts | list `CON-{prefix}-NN` | no | name, kind (`api`, `event`, `schema`), parties, description | 3 |
+| Key Flows | list `FLOW-{prefix}-NN` | no | name; `uses`: refs to contract operations (`<contract id>.<operation name>`, many, required); steps (a step that crosses components names its operation in that form); `realizes` refs (design-review-loop §2a) | 3 |
+| Contracts | list `CON-{prefix}-NN` | no | name, kind (`api`, `event`, `schema`), op (`add`, `change`), `parties`: refs to New & Changed Components (many, required), `others`: mentions of Current Architecture entities, description, `operations`: records keyed by `name` (input, output, errors; `writes`: component refs; `outside_flows`) (design-review-loop §2a) | 3 |
 | Design Decisions | list `DD-{prefix}-NN` | no | question, state (`pending`, `decided`), choice, alternatives with why rejected, rationale | 3 |
 | NFR Conformance | list | no | the NFR (a PRD NFR or an FRD feature NFR), how it is met, the components | 3 |
 | Cross-cutting Concerns | list | yes | area (tag of the 12 quality areas, `covers`), entry, components; written by `design-details` (slice 3c, v14) | 3 |
@@ -368,11 +368,21 @@ finding on the chosen option, not a patch on the detail. Example: "DD-SRCH-03
 finds the queue cannot meet NFR-SRCH-002 (p95 < 200 ms); option B depends on
 the queue". The operator returns to walk 1.
 
-**Draft the details** (step 3): a run of the new verb `details`, enabled when
-no design decision is `pending`. It suggests Key Flows, Contracts, NFR
-Conformance, Rollout & Migration, Risks and the Architecture Delta.
-Whether `details` reuses the FRD's Draft details verb or is a new one is the
-builder's.
+**Draft the details** (step 3): a run of the verb `design-details`, enabled when
+no design decision is `pending`. It runs twice (design-review-loop §2, built). The
+phase comes from the document. Details 1 writes NFR Conformance, Cross-cutting
+Concerns and Risks, and runs while Cross-cutting Concerns has no item. Details 2 writes
+Rollout & Migration and the Architecture Delta, and runs while Architecture Delta has no
+item. Key Flows and Contracts moved to the design run. A third press is refused: "the
+details are drafted". The button stays "Draft the details". Example: a TDD for a
+library loan system gets its NFR entries on the first press and its delta on the second.
+
+**Contracts are structured** (design-review-loop §2a). Each contract has `parties` (refs to
+New & Changed Components) and `operations`, a nested list of records (`name`, input,
+output, errors, `writes`, `outside_flows`). A flow names an operation as
+`<contract id>.<operation name>` (`CON-LIB-01.reserve_book`). Code checks the refs, that
+each operation is used by a flow (or has `outside_flows`), and that an operation that
+writes a component's data belongs to a contract that the component is a party of.
 
 **Program checks** (the existing parent check, extended):
 - `realizes` refs resolve in the FRD and cover every requirement
@@ -439,7 +449,8 @@ The rulings made while building:
   only through a run that reads the sources, or by hand". A delete stays allowed.
 - **A review on a TDD** checks the Current Architecture entries against the code. Its
   findings can cite files.
-- **The time cap (600 s) and the tool cap (60 calls)** apply to every run with tools.
+- **The time cap (600 s; now 1800 s for every run, cf478c6) and the tool cap (60 calls)** apply to every run with tools;
+  `low-level-design` rounds have 1800 s.
 - **The diff of a `parent_changed` review starts at one generic base.** It is the parent
   revision that the child's last ratification pins. Before the child has a ratification,
   it is the parent's last ratified revision when the child was created. The diff names the
@@ -464,7 +475,7 @@ The rulings made while building:
     read, and the entry is refused (the safe direction).
   - Git error text with the operator's absolute paths can reach the agent.
   - `start_child` checks its guard outside the parent lock.
-  - The 600 s time cap covers all the attempts of a run, not each attempt.
+  - The 600 s time cap (now 1800 s for every run, cf478c6) covers all the attempts of a run, not each attempt.
 
 ## Built in slice 2
 
@@ -563,8 +574,9 @@ The rulings made while building:
   | Verb | May change (and the `role: gate` sections) |
   |---|---|
   | `options` | Solution Options, Open Questions |
-  | `design` | Design Summary, New & Changed Components, Design Decisions |
-  | `design-details` | Key Flows, Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks, Architecture Delta |
+  | `design` | Design Summary, New & Changed Components, Design Decisions, Key Flows, Contracts |
+  | `design-details-1` | NFR Conformance, Cross-cutting Concerns, Risks (`design-details-1-scope`) |
+  | `design-details-2` | Rollout & Migration, Architecture Delta (`design-details-2-scope`) |
 
 - **The ancestors in a prompt.** The parent's markdown stays as before. A higher ancestor
   follows under the heading `## The {TYPE}, the parent's parent`. Example: `## The PRD, the

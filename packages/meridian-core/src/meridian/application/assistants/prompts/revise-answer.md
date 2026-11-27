@@ -1,8 +1,8 @@
 ---
 description: The note of a revise run that puts the answer of the owner on one item into the document.
-version: 1
-updated: 2026-11-25
-hash: f8d191d244db
+version: 3
+updated: 2026-11-26
+hash: ec5d51e80642
 ---
 The owner answered item $item in its replies: the answer to a question, how to
 resolve a finding, or what a comment asks for. Make one suggestion that puts this
@@ -11,6 +11,8 @@ every change it needs and only those. Put each change in the block where it belo
 the item's block, or another block. Example: to resolve a conflict between two
 statements, the suggestion replaces one statement and changes or deletes the other.
 Use the owner's words where you can.
+Change only a block that you have in full text. Read a block with `read_items` before you
+change it.
 Change what exists before you add. When the answer adds a case to an outcome that an item
 already checks, extend that item: for example, add the new input to the `given` of the
 acceptance criterion that has the same `when` and `then`. Add a new item only for a new
@@ -25,3 +27,15 @@ texts.
 Raise no new items, except the question item for each entry that you add to Open
 Questions, and the conflict finding above. If the replies ask a question
 and give no answer, suggest nothing.
+
+When the prompt has the part "Coherence groups", use it. Each line gives the group id, its kind and the ids
+of its blocks. A group holds the blocks that must agree with each other. Before you answer,
+read each group that your change touches. Answer each in `coherence`. A change touches a
+group when it changes a block of the group, or adds a block that the group holds. The group
+of an item that you add has the item's label as its id. Example: you add the contract with
+the label `NEW-2` and a Key Flow that uses `NEW-2.renew`; answer the group `NEW-2`, and the
+group of each component of its `parties`. Each answer has `group`, `result` (`ok` or `conflict`) and
+a `note` of one line. Meridian refuses an output that does not answer a group that it
+touches.
+When a group does not agree and you cannot write the answer so that it agrees, answer
+`conflict` and raise the conflict finding above.

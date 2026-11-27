@@ -7,7 +7,7 @@ assistant's own prompt (spec §5). Like every generator, it names no document
 type and no section: the declaration speaks, this module only phrases it.
 """
 
-from meridian.domain.docmodel import Declaration, DocumentType, Field
+from meridian.domain.docmodel import Declaration, DocumentType, Field, format_id
 
 #: How a lane target that is not a declared type is named to the agent (DEC-0013).
 _DISPLAY = {"tdd": "TDD (technical design document)"}
@@ -81,13 +81,17 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
             )
         for field in section.item.fields:
             lines.append(f"  - {field.name}: {_field_description(declaration, doc_type, field)}")
+            lines.extend(
+                f"    - {sub.name}: {_field_description(declaration, doc_type, sub)}"
+                for sub in field.fields
+            )
         if section.choice is not None:
             rule = section.choice
             lines.append(
                 f"  - At most one item is `{rule.chosen}`. When an item becomes `{rule.chosen}`, "
                 f"set every other item to `{rule.rejected}` and write why in `{rule.reason}`. "
                 f"When a later part of the document cannot work with the `{rule.chosen}` item, "
-                f"raise a finding of class `conflict`, rated `major`, on the `{rule.chosen}` "
+                f"raise a finding of class `conflict`, rated `blocking`, on the `{rule.chosen}` "
                 "item. Do not change the later part to hide it."
             )
         if section.settle is not None:
@@ -106,6 +110,15 @@ def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
 def _field_description(declaration: Declaration, doc_type: DocumentType, field: Field) -> str:
     if field.type == "text":
         description = "text"
+    elif field.type == "records":
+        description = (  # the form of model.py `RECORD_KEY`
+            f"a list of records, each with the sub-fields below; the {field.key} of each "
+            "record is unique in the item, a lowercase letter then lowercase letters, digits "
+            "and underscores (such as add_entry). A replace writes every record of the field; "
+            "copy the records you do not change exactly as they are. To delete a record, put "
+            f"its {field.key} in the `remove` list of the change; a replace that leaves out a "
+            "record and does not list it is refused."
+        )
     elif field.type == "tag":
         description = f"one of {', '.join(field.values)}"
         if field.covers:
@@ -123,7 +136,21 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
         )
     else:
         assert field.to is not None  # refs carry a target (model rule)
-        if "." in field.targets[0]:
+        ancestor, target, records = doc_type.ref_target(field.targets[0])
+        if records is not None:  # an operation (design-review-loop §2a)
+            target_type = declaration.document_type(ancestor) if ancestor else doc_type
+            section = target_type.section(target)
+            assert section.item is not None and section.item.id_pattern is not None
+            spec = next(f for f in section.item.fields if f.name == records)
+            place = section.title if ancestor is None else f"the parent's {section.title}"
+            example = format_id(section.item.id_pattern, "LIB", 2) + ".loan_closed"
+            description = (
+                f"an operation of an item in {place}: the item's "
+                + ("label or id" if ancestor is None else "id")
+                + f", a dot, then the {spec.key} of one record of its {records}, such as "
+                + example
+            )
+        elif ancestor is not None:
             places = []
             for to in field.targets:
                 type_id, _, section_id = to.partition(".")
@@ -134,6 +161,16 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
                     else f"the {type_id.upper()}'s {title}"
                 )
             description = "the id of an item in " + " or ".join(places)
+            if field.covers_from is not None:
+                others = [p for to, p in zip(field.targets, places, strict=True)
+                          if to not in _source(doc_type, field.covers_from).targets]  # fmt: skip
+                section_id, _, name = field.covers_from.partition(".")
+                description += (
+                    f"; name each item that the {doc_type.section(section_id).title}'s "
+                    f"`{name}` names"
+                )
+                if others:
+                    description += f", and each item of {' and '.join(others)} that refers to one"
         else:
             description = f"the label of an item in {doc_type.section(field.targets[0]).title}"
     if not field.required:
@@ -141,6 +178,14 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
     if field.many:
         description += " (one or more)"
     return description
+
+
+def _source(doc_type: DocumentType, covers_from: str) -> Field:
+    """The field that a `covers_from` names ("section.field" of the same type)."""
+    section_id, _, name = covers_from.partition(".")
+    item = doc_type.section(section_id).item
+    assert item is not None
+    return next(f for f in item.fields if f.name == name)
 
 
 def _shapes(declaration: Declaration, doc_type: DocumentType) -> str:

@@ -17,7 +17,7 @@ from binnacle_core import Actor, Binnacle, Decision, NewDecision, OptionConsider
 
 from meridian.application.docmodel import choice_section, settle_section
 from meridian.application.identity import agent
-from meridian.application.ingestion import DEFAULT_DOMAIN
+from meridian.application.ingestion import DEFAULT_DOMAIN, decision_uuid
 from meridian.domain.docmodel import DocumentType
 
 #: Fixed forever: changing it changes every decision id and orphans the stored records.
@@ -52,7 +52,7 @@ class Draft:
     """The agent's prose for one item."""
 
     item: str
-    context: str
+    scenario: str
     decision: str
     reasoning: str
     options_considered: tuple[tuple[str, str], ...]
@@ -127,6 +127,26 @@ class DecisionSweep:
         have = {d.decision_id for d in await self._binnacle.get_many(ids)}
         return [i for i, did in zip(items, ids, strict=True) if did not in have]
 
+    async def exists(self, record_id: str) -> bool:
+        """Whether Binnacle holds record `record_id` (an evidence cite's): its global id
+        (`meridian:DEC-0016`), or its store id."""
+        return await self.record_text(record_id) is not None
+
+    async def record_text(self, record_id: str) -> str | None:
+        """The text of record `record_id` (as `exists`) as Binnacle stores it, for a review
+        to read: its id, its decision as the title, then its context, reasoning and
+        consequences; None when Binnacle does not hold it."""
+        try:
+            did = UUID(record_id)
+        except ValueError:
+            did = decision_uuid(record_id)
+        found = await self._binnacle.get_many([did])
+        if not found:
+            return None
+        d = found[0]
+        parts = [f"{record_id}: {d.outcome}", f"Context: {d.scenario}", f"Reasoning: {d.reasoning}"]
+        return "\n".join(parts + ([f"Consequences: {d.consequences}"] if d.consequences else []))
+
     async def record(
         self,
         *,
@@ -146,7 +166,7 @@ class DecisionSweep:
                     decision_id=did,
                     domain=DEFAULT_DOMAIN,
                     source=SOURCE,
-                    scenario=draft.context,
+                    scenario=draft.scenario,
                     outcome=draft.decision,
                     reasoning=draft.reasoning,
                     consequences=draft.consequences,

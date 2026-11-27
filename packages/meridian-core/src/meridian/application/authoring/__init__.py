@@ -3,6 +3,7 @@
 
 from meridian.application.authoring.render import render_markdown
 from meridian.application.authoring.service import (
+    CALLS_CLASS,
     AuthoringService,
     BlockEdit,
     ChecksFailed,
@@ -10,11 +11,13 @@ from meridian.application.authoring.service import (
     DocumentView,
     RatificationRefused,
     SuggestionView,
+    can_defer,
     parent_covers,
 )
 from meridian.application.ports import ProposalPending
 
 __all__ = [
+    "CALLS_CLASS",
     "AuthoringService",
     "BlockEdit",
     "ChecksFailed",
@@ -23,6 +26,7 @@ __all__ = [
     "ProposalPending",
     "RatificationRefused",
     "SuggestionView",
+    "can_defer",
     "parent_covers",
     "render_markdown",
 ]

@@ -723,9 +723,12 @@ export interface components {
             children: components["schemas"]["ChildOut"][];
             /** Coverage */
             coverage: components["schemas"]["CoverageOut"][];
+            /** Decisions Notice */
+            decisions_notice: string | null;
             /** Describable */
             describable: boolean;
             document: components["schemas"]["DocumentOut"];
+            evidence_summary: components["schemas"]["EvidenceSummaryOut"] | null;
             gate: components["schemas"]["GateOut"];
             /** Items */
             items: components["schemas"]["ItemOut"][];
@@ -810,6 +813,31 @@ export interface components {
             /** Findings */
             findings?: components["schemas"]["FindingOut"][] | null;
         };
+        /**
+         * EvidenceSummaryOut
+         * @description The latest review run's evidence check (design-evidence §1.4): the source commit it
+         *     checked at (None when it checked more than one source commit, or none), how many
+         *     source commits it checked, and the count of each result.
+         */
+        EvidenceSummaryOut: {
+            /** Changed True */
+            changed_true: number;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Commit */
+            commit: string | null;
+            /** Current */
+            current: number;
+            /** Findings */
+            findings: number;
+            /** Sources */
+            sources: number;
+            /** Verified */
+            verified: number;
+        };
         /** FindingOut */
         FindingOut: {
             /** Code */
@@ -857,6 +885,8 @@ export interface components {
         ItemOut: {
             /** Block Id */
             block_id: string;
+            /** Can Defer */
+            can_defer: boolean;
             /**
              * Id
              * Format: uuid
@@ -866,6 +896,10 @@ export interface components {
             item_class: string | null;
             /** Kind */
             kind: string;
+            /** Origin */
+            origin: string | null;
+            /** Owner Replied */
+            owner_replied: boolean;
             /** Reason */
             reason: string | null;
             /** Reopened */
@@ -933,6 +967,13 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** RecordFieldOut */
+        RecordFieldOut: {
+            /** Many */
+            many: boolean;
+            /** Name */
+            name: string;
+        };
         /** RejectIn */
         RejectIn: {
             /** Reason */
@@ -942,6 +983,14 @@ export interface components {
         ReplyIn: {
             /** Body */
             body: string;
+        };
+        /** ReviewIn */
+        ReviewIn: {
+            /**
+             * Full
+             * @default false
+             */
+            full: boolean;
         };
         /** ReviseIn */
         ReviseIn: {
@@ -968,6 +1017,8 @@ export interface components {
             id: string;
             /** Reason */
             reason: string | null;
+            /** Result */
+            result?: string | null;
             /**
              * Started At
              * Format: date-time
@@ -995,6 +1046,10 @@ export interface components {
             list_fields: string[];
             /** Part */
             part: string;
+            /** Record Fields */
+            record_fields: {
+                [key: string]: components["schemas"]["RecordFieldOut"][];
+            };
             /** Shape Fields */
             shape_fields: string[];
             /** System Filled */
@@ -2128,7 +2183,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {

@@ -35,6 +35,14 @@ class ReviewItem(BaseModel):
     `item` anchors inside a structured section: a domain id when the section's
     items carry one, `#<index from 1>` otherwise, or `None` for the section as
     a whole. Block-id anchoring replaces this with storage (piece 3).
+
+    `parent_item` names an item of the parent's latest revision: the item is raised on
+    the parent, anchored on that item (design-evidence §2), and `section` and `item`
+    are not used.
+
+    `quote` and `quote_other` are exact words of the document (a review's finding;
+    `quote_other` of a `conflict`, from the document or the parent), checked by code
+    (design-review-loop §3, §6).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
@@ -45,6 +53,9 @@ class ReviewItem(BaseModel):
     item: str | None = None
     note: str
     class_: str | None = Field(None, alias="class")
+    parent_item: str | None = None
+    quote: str | None = None
+    quote_other: str | None = None
 
 
 class DocumentContent(BaseModel):

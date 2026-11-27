@@ -5,11 +5,24 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { childFor, startableItems } from "@/lib/children";
 import { comparison } from "@/lib/comparison";
-import { fieldsToText, idsOf, textToFields, toggled } from "@/lib/edits";
+import { decisionsNote } from "@/lib/decisions";
+import {
+  addRow,
+  fieldsToText,
+  idsOf,
+  type Row,
+  recordsToRows,
+  removeRow,
+  rowsToRecords,
+  textToFields,
+  toggled,
+} from "@/lib/edits";
+import { evidenceLine } from "@/lib/evidence";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
-import { cited, readable } from "@/lib/readable";
-import { runStatusText } from "@/lib/runStatus";
+import { canAccept } from "@/lib/items";
+import { cited, readable, recordsTable, typeName } from "@/lib/readable";
+import { keepsPolling, runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
@@ -91,12 +104,14 @@ function blockText(b: Block, sec: Section, passages: Passage[]): string {
   if (!b.fields) return readable(b.markdown ?? "");
   const shapeFields = sec.shape_fields;
   const shown = Object.fromEntries(
-    Object.entries(b.fields).map(([k, v]) => [
-      k,
-      sec.block_fields.includes(k) && v != null
-        ? [v].flat().map((x) => cited(String(x), passages, 60))
-        : v,
-    ]),
+    Object.entries(b.fields)
+      .filter(([k]) => !(k in sec.record_fields))
+      .map(([k, v]) => [
+        k,
+        sec.block_fields.includes(k) && v != null
+          ? [v].flat().map((x) => cited(String(x), passages, 60))
+          : v,
+      ]),
   );
   const text = fieldsToText(shown, shapeFields);
   return `${b.label} — ${Object.entries(text)
@@ -108,17 +123,56 @@ function blockText(b: Block, sec: Section, passages: Passage[]): string {
     .join("; ")}`;
 }
 
+// Each `records` field of an item as a table under its line (R2).
+function RecordsTables({ b, sec }: { b: Block; sec: Section }) {
+  if (!b.fields) return null;
+  return Object.entries(sec.record_fields).map(([k, subs]) => {
+    const t = recordsTable(b.fields?.[k], subs);
+    return (
+      <table key={k}>
+        <caption>
+          {b.label} — {k}
+        </caption>
+        <thead>
+          <tr>
+            {t.columns.map((c) => (
+              <th key={c} scope="col">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {t.rows.map((r, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: records have no id; the key sub-field may repeat in a draft
+            <tr key={i}>
+              {r.map((cell, j) => (
+                <td key={t.columns[j]} style={PRE}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  });
+}
+
 function ItemRow({
   item,
   api,
   act,
   busy,
   answerWhy,
+  childType,
 }: {
   item: Item;
   api: Api;
   act: Act;
   busy: boolean;
+  // The type of this document's children, which name a routed item's origin.
+  childType?: string;
   // Why "Answer and suggest the edit" cannot start a run now; undefined when it can.
   answerWhy?: string;
 }) {
@@ -138,6 +192,12 @@ function ItemRow({
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
       {item.severity ?? "no rating"} · {item.state}: {item.text}
       {item.reopened && " (reopened by a review)"}
+      {item.origin && (
+        <p>
+          From the {childType ? typeName(childType) : "child document"} of{" "}
+          {item.origin}
+        </p>
+      )}
       {open && item.reason && <> — reason: {item.reason}</>}
       {!open && (
         <p>
@@ -151,7 +211,7 @@ function ItemRow({
       ))}
       {open && (
         <div>
-          {!isComment && (item.kind !== "question" || item.reopened) && (
+          {canAccept(item) && (
             <button
               type="button"
               disabled={busy}
@@ -192,14 +252,16 @@ function ItemRow({
                   >
                     Reject
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy || noReason}
-                    title={noReason ? "Write a reason first." : undefined}
-                    onClick={byReason("defer")}
-                  >
-                    Defer
-                  </button>
+                  {item.can_defer && (
+                    <button
+                      type="button"
+                      disabled={busy || noReason}
+                      title={noReason ? "Write a reason first." : undefined}
+                      onClick={byReason("defer")}
+                    >
+                      Defer
+                    </button>
+                  )}
                 </>
               )}
               <label>
@@ -294,6 +356,7 @@ export default function DocumentPage() {
   const [editing, setEditing] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
   const [draftFields, setDraftFields] = useState<Record<string, string>>({});
+  const [draftRecords, setDraftRecords] = useState<Record<string, Row[]>>({});
   const [note, setNote] = useState("");
   const [rejectWhy, setRejectWhy] = useState<Record<string, string>>({});
   const [decisions, setDecisions] = useState<Decision[]>([]);
@@ -326,11 +389,13 @@ export default function DocumentPage() {
     void load();
   }, [load]);
 
+  const polling = keepsPolling(detail?.run ?? null);
+
   useEffect(() => {
-    if (!running) return;
+    if (!polling) return;
     const timer = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(timer);
-  }, [running, load]);
+  }, [polling, load]);
 
   async function act(
     call: () => Promise<{ error?: unknown }>,
@@ -359,6 +424,10 @@ export default function DocumentPage() {
   const editOpen = editing !== null;
   const blocked = running || busy || editOpen;
   const blockedWhy = editOpen ? EDIT_FIRST : undefined;
+  const unfinished = decisionsNote(
+    detail.decisions_notice,
+    detail.can_record_decisions,
+  );
   const seq = detail.revision?.seq;
   const startable = detail.can_start_items
     ? startableItems(
@@ -377,15 +446,46 @@ export default function DocumentPage() {
     else groups.push([section, [item]]);
   }
 
-  function startEdit(b: Block, shapeFields: string[]) {
+  function startEdit(b: Block, sec: Section) {
+    const fields = b.fields ?? {};
+    const records = sec.record_fields;
     setEditing(b.block_id);
     setDraftText(b.markdown ? readable(b.markdown) : "");
-    setDraftFields(b.fields ? fieldsToText(b.fields, shapeFields) : {});
+    setDraftFields(
+      b.fields
+        ? fieldsToText(
+            Object.fromEntries(
+              Object.entries(fields).filter(([k]) => !(k in records)),
+            ),
+            sec.shape_fields,
+          )
+        : {},
+    );
+    setDraftRecords(
+      Object.fromEntries(
+        Object.entries(records).map(([k, subs]) => [
+          k,
+          recordsToRows(fields[k], subs),
+        ]),
+      ),
+    );
   }
-  function saveEdit(b: Block, listFields: string[], shapeFields: string[]) {
+  // The text boxes and the records tables, as the API takes them.
+  function draftOut(sec: Section) {
+    return {
+      ...textToFields(draftFields, sec.list_fields, sec.shape_fields),
+      ...Object.fromEntries(
+        Object.entries(sec.record_fields).map(([k, subs]) => [
+          k,
+          rowsToRecords(draftRecords[k] ?? [], subs),
+        ]),
+      ),
+    };
+  }
+  function saveEdit(b: Block, sec: Section) {
     let body: {
       markdown?: string;
-      fields?: ReturnType<typeof textToFields>;
+      fields?: ReturnType<typeof draftOut>;
       base_seq: number;
     };
     try {
@@ -393,7 +493,7 @@ export default function DocumentPage() {
         b.fields === null
           ? { markdown: draftText, base_seq: seq ?? 0 }
           : {
-              fields: textToFields(draftFields, listFields, shapeFields),
+              fields: draftOut(sec),
               base_seq: seq ?? 0,
             };
     } catch (e) {
@@ -409,7 +509,51 @@ export default function DocumentPage() {
       () => setEditing(null),
     );
   }
+  function recordBoxes(sec: Section) {
+    return Object.entries(sec.record_fields).map(([k, subs]) => {
+      const rows = draftRecords[k] ?? [];
+      const set = (next: Row[]) =>
+        setDraftRecords({ ...draftRecords, [k]: next });
+      return (
+        <fieldset key={k}>
+          <legend>{k}</legend>
+          {rows.map((row, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a new row has no key yet
+            <p key={i}>
+              {subs.map((s) => (
+                <label key={s.name} style={{ marginRight: "0.5em" }}>
+                  {s.name}
+                  {s.many ? " (comma-separated)" : ""}{" "}
+                  {/* A textarea: a text sub-field may hold line breaks, kept on save. */}
+                  <textarea
+                    value={row[s.name] ?? ""}
+                    onChange={(e) =>
+                      set(
+                        rows.map((r, j) =>
+                          j === i ? { ...r, [s.name]: e.target.value } : r,
+                        ),
+                      )
+                    }
+                    rows={2}
+                  />
+                </label>
+              ))}
+              <button type="button" onClick={() => set(removeRow(rows, i))}>
+                Remove
+              </button>
+            </p>
+          ))}
+          <button type="button" onClick={() => set(addRow(rows, subs))}>
+            Add
+          </button>
+        </fieldset>
+      );
+    });
+  }
   function fieldBoxes(sec: Section) {
+    return [...textBoxes(sec), ...recordBoxes(sec)];
+  }
+  function textBoxes(sec: Section) {
     const passages = detail?.parent_passages ?? [];
     return Object.keys(draftFields).map((k) =>
       sec.block_fields.includes(k) ? (
@@ -479,19 +623,24 @@ export default function DocumentPage() {
   }
   function startAdd(sec: Section) {
     setEditing(`add:${sec.id}`);
+    setDraftRecords(
+      Object.fromEntries(Object.keys(sec.record_fields).map((k) => [k, []])),
+    );
     setDraftFields(
       Object.fromEntries(
-        sec.item_fields.map((k) => [
-          k,
-          sec.shape_fields.includes(k) ? "shape: behavioural" : "",
-        ]),
+        sec.item_fields
+          .filter((k) => !(k in sec.record_fields))
+          .map((k) => [
+            k,
+            sec.shape_fields.includes(k) ? "shape: behavioural" : "",
+          ]),
       ),
     );
   }
   function saveAdd(sec: Section) {
-    let fields: ReturnType<typeof textToFields>;
+    let fields: ReturnType<typeof draftOut>;
     try {
-      fields = textToFields(draftFields, sec.list_fields, sec.shape_fields);
+      fields = draftOut(sec);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       return;
@@ -521,6 +670,10 @@ export default function DocumentPage() {
         </p>
       )}
       {detail.parent_notice && <p role="status">{detail.parent_notice}</p>}
+      {unfinished && <p role="status">{unfinished.text}</p>}
+      {detail.evidence_summary && (
+        <p>{evidenceLine(detail.evidence_summary)}</p>
+      )}
       {detail.children.map((c) => (
         <p key={c.id}>
           <Link href={`/documents/${c.id}`}>
@@ -621,7 +774,7 @@ export default function DocumentPage() {
             )
           }
         >
-          Record the decisions
+          {unfinished?.retryLabel ?? "Record the decisions"}
         </button>
       )}
       {detail.can_start_child && (
@@ -708,9 +861,7 @@ export default function DocumentPage() {
                       <button
                         type="button"
                         disabled={running || busy}
-                        onClick={() =>
-                          saveEdit(b, sec.list_fields, sec.shape_fields)
-                        }
+                        onClick={() => saveEdit(b, sec)}
                       >
                         Save
                       </button>
@@ -723,11 +874,12 @@ export default function DocumentPage() {
                       <pre style={PRE}>
                         {blockText(b, sec, detail.parent_passages)}
                       </pre>
+                      <RecordsTables b={b} sec={sec} />
                       <button
                         type="button"
                         disabled={running || busy || editOpen}
                         title={blockedWhy}
-                        onClick={() => startEdit(b, sec.shape_fields)}
+                        onClick={() => startEdit(b, sec)}
                       >
                         Edit
                       </button>
@@ -927,20 +1079,29 @@ export default function DocumentPage() {
           >
             Revise
           </button>
-          <button
-            type="button"
-            disabled={blocked}
-            title={blockedWhy}
-            onClick={() =>
-              void act(() =>
-                api.POST("/documents/{document_id}/review", {
-                  params: { path: { document_id: id } },
-                }),
-              )
-            }
-          >
-            Review
-          </button>
+          {(
+            [
+              ["Review", false],
+              ["Full review", true],
+            ] as const
+          ).map(([label, full]) => (
+            <button
+              key={label}
+              type="button"
+              disabled={blocked}
+              title={blockedWhy}
+              onClick={() =>
+                void act(() =>
+                  api.POST("/documents/{document_id}/review", {
+                    params: { path: { document_id: id } },
+                    body: { full },
+                  }),
+                )
+              }
+            >
+              {label}
+            </button>
+          ))}
         </section>
       )}
 
@@ -1071,6 +1232,7 @@ export default function DocumentPage() {
                     api={api}
                     act={act}
                     busy={running || busy}
+                    childType={detail.child_type ?? undefined}
                     answerWhy={
                       editOpen
                         ? EDIT_FIRST

@@ -22,7 +22,11 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.sweep import BLOCK_KIND, DOCUMENT_KIND, RUN_KIND, DecisionSweep
 
-DECISIONS_TIME_CAP_SECONDS = 900
+#: The one operation of CON-ACME-01 (design-review-loop §2a); no key flow uses it.
+READ_ORDERS = {"name": "read_orders", "input": "A customer id.", "output": "The orders.",
+               "errors": "none", "outside_flows": "A test fixture: no key flow."}  # fmt: skip
+
+DECISIONS_TIME_CAP_SECONDS = 2100  # the run cap is 1800 s
 
 
 class FakeEmbedder:
@@ -69,8 +73,9 @@ async def test_a_real_decisions_run_records_a_waiting_decision_for_each_item(
         await add(service, live_store, tdd.id, "components",
                   {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves orders."})  # fmt: skip
         await add(service, live_store, tdd.id, "contracts",
-                  {"label": "K1", "name": "Orders API", "kind": "api", "parties": "Api, Web",
-                   "description": "Reads orders."})  # fmt: skip
+                  {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
+                   "parties": ["COMP-ACME-01"],
+                   "description": "Reads orders.", "operations": [READ_ORDERS]})  # fmt: skip
         await add(service, live_store, tdd.id, "design-decisions",
                   {"label": "D1", "question": "Which store?", "state": "decided",
                    "alternatives": "SQLite or Postgres.", "choice": "Postgres",

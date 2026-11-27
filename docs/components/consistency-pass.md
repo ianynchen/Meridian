@@ -1,0 +1,191 @@
+# The consistency pass (MERIDIAN-87, option B)
+
+Status: built, 2026-11-27. Scope: the low-level TDD only, as a trial (like the builder pass).
+
+## 1. Why
+
+In trial 4 the low-level TDD needed 6 more review rounds after the first review. Of the 14
+blocking findings in those rounds, 10 came from fixes, not from faults in the first draft
+(MERIDIAN-87): an answer run changed a fact in some blocks, and another block that states the
+same fact kept the old text. The answer run sees only a slice of the document, and the narrow
+re-check reads only the changed blocks and their neighbours, so nothing looks for the stale
+copies elsewhere. The next full review finds them, one per round, and each costs the owner a
+reply.
+
+Measured before this design (MERIDIAN-87 comments, 2026-11-27):
+
+- A detect-only pass (the changes, plus the whole document, in; the stale blocks, as plain
+  text, out) named 4 of the 8 stale blocks of 6 trial fixes by majority of 3 runs, with 0-1
+  other blocks per run, in 10-26 seconds. It finds a fact still written in its old form, in
+  the same or other words. It does not find a conflict that must be reasoned out (an order of
+  steps, an example that a new rule makes invalid); only a full review finds those.
+- Options tested and dropped: write each fact once (D: no fewer copies, no shorter draft,
+  less stable design runs); update every mention (M: 2 of 8, larger prompts); two first
+  reviews (E: about 0.4 more faults found early).
+- About half of the copies come from review fixes, not from the first draft (control first
+  drafts: 74-109 extra copies; the ratified trial-4 document: 207).
+
+Goal: move the stale copies that a round of answers leaves into the same round, so that the
+owner accepts one fix and the next review does not find them.
+
+## 2. Goals, non-goals, anti-goals
+
+Goals:
+- After a round of accepted answers, find the blocks that the round's changes made stale, and
+  offer one suggestion that fixes them, before the next review reads the document.
+- Cost the owner at most one Accept for each round.
+- Cheap: one short model pass for each round; one fix run only when the pass finds something.
+
+Non-goals:
+- Conflicts that must be reasoned out (order of steps, invalid examples). They stay with the
+  full review.
+- The TDD, FRD and PRD. Low-level TDD only, until a trial shows the gain.
+- Removing copies from the document (option D failed).
+
+Anti-goals (a failure even if it works):
+- The agent changes the document without the owner's Accept.
+- The pass raises items that the owner must reply to (that moves work, it does not cut it).
+- The fix changes blocks that the pass did not name.
+- The pass runs again and again in one round (a loop).
+
+## 3. Approaches
+
+1. **A consistency step when the owner presses Review (chosen by the owner).** Described
+   below.
+2. After each accepted answer: earlier, but about 50 passes and 50 small suggestions for one
+   low-level TDD, and the fixes of two answers in one round can conflict.
+3. Inside the review, as findings: cheapest to build, but each stale block becomes an item
+   that the owner must reply to, so it saves no owner work.
+
+## 4. The design
+
+### 4.1 When it runs (code decides)
+
+On the owner's Review of a low-level TDD (`start_review`), before the review starts, code
+starts a `consistency` run when all of these are true:
+
+- the document is a low-level TDD;
+- it has a succeeded full or narrow review (the first review has the builder pass instead);
+- the latest revision differs from the revision that the latest succeeded review read (its
+  base revision) in at least one block;
+- no `consistency` run has started since the latest succeeded review started (one pass for
+  each round: this stops the loop after the fix is accepted).
+
+Otherwise the review starts as today. The open review request stays open through the whole
+step; the review answers it.
+
+### 4.2 The pass (turn 1 of the `consistency` run)
+
+Input:
+- The round's changes: each block that differs between the latest review's base revision and
+  the latest revision, before and after, named by its item id (or its section and name when
+  it has no id). A deleted or added block is shown as such.
+- The whole latest document, rendered as the other runs render it.
+
+Task (prompt `consistency.md`, system `consistency-system.md`): find each other block whose
+text the changes made false, out of date or inconsistent (an old signature, argument, value,
+rule or order of steps; a scenario whose example no longer fits). A block that only becomes
+less complete, or that agrees, is not a finding. Report only what the changes caused.
+
+Output: one text field (never an array of objects: MERIDIAN-86). Records:
+
+```
+BLOCK: <item id, or section and name>
+TEXT: <the words that are now wrong>
+WHY: <what the change made them wrong>
+```
+
+or `NONE`. Code parses it as the decisions output is parsed (labels, markdown around a label
+allowed). A name that is not a block of the document, or a block that the round changed, is a
+`consistency-format` finding for the repair turn. The run's usage records the named blocks
+and the counts.
+
+### 4.3 The fix (a revise run that code starts)
+
+- `NONE`: the run succeeds, and code starts the review at once (as the builder pass chains
+  to its review).
+- One or more blocks: the run succeeds, and code starts one revise run (verb `revise`, no
+  item) with a note that code writes from the records: "These blocks no longer agree with the
+  latest accepted changes. Make each agree. Change only these blocks." plus each BLOCK, TEXT
+  and WHY. The run's usage marks it `consistency_fix`, with the named block ids.
+- The fix may only `replace` a named block: code refuses an insert, a delete, or a replace of
+  any other block (finding `consistency-outside`; the `answer-unseen` check alone allows
+  inserts anywhere, so it is not enough). The run raises no item (finding
+  `consistency-item`); the one exception is the tool-limit item that code itself adds. It
+  makes one suggestion.
+- The suggestion waits for the owner, as every suggestion does. The review request stays
+  open.
+
+### 4.4 After the fix
+
+- The owner accepts the fix (`/suggestions/{id}/accept`): code starts the review at once (no
+  second click) when the suggestion's run is marked `consistency_fix`, a review request is
+  open, and no review run has started since that fix run. The consistency condition is false
+  now (one pass for each round), so the review starts. (Builder call: the accept route
+  reaches the runner through the API's dependencies.)
+- The owner rejects it, or the fix run fails or makes no suggestion: the owner presses Review
+  again, and the review starts (the pass does not run twice).
+- A failed `consistency` run (refusal, three bad turns, time cap) never blocks the review:
+  code starts the review, as for a failed builder run.
+
+### 4.5 Suggestions still waiting at Review
+
+The pass reads only accepted text, as the review does. An answer suggestion that still waits
+when the owner presses Review is not part of the round's changes; if the owner accepts it
+later, the next round's pass covers it. (Builder call: the owner normally accepts the
+answers of a round before Review; blocking the pass on waiting suggestions would add a rule
+for a rare case.)
+
+### 4.6 What the owner sees
+
+- A run "consistency" before the review, then either the review, or a suggestion whose reason
+  lists the stale blocks.
+- The page keeps polling between the consistency run, its fix run and the review, as it does
+  between the builder run and its review.
+
+### 4.7 Settings
+
+- Verb `consistency` in the agent limits (`[agents.verbs.consistency]`): the time cap of
+  every run (1800 s), 3 attempts, no tools, no web.
+- A config switch `[agents] consistency_pass = true` (default true) so a trial can turn it
+  off.
+- A migration adds the verb `consistency` to the run verbs, as `0020-builder-verb.py` did for
+  `builder`.
+
+## 5. Measures for the trial
+
+For each low-level TDD drive: consistency runs, blocks named, fixes accepted or rejected, and
+for each review after the first: blocking findings, and how many were stale copies (a block
+that kept a fact that an earlier accepted change changed). Compare with trial 4: 6 more review
+rounds after the first, 14 late blocking findings, 7 of them stale copies. The run counts are
+in each run's usage; which late findings were stale copies is counted by hand, as in
+MERIDIAN-87.
+
+## 6. Left to the builder
+
+- Where the chain lives (`start_review` and the suggestion accept path), the store queries
+  for "changed blocks since the latest review's base", and how the note is rendered.
+- The exact prompt words, within §4.2 and §4.3, and the examples (from another domain).
+- The web page label of the new verb, and `keepsPolling` (`runStatus.ts`) for `consistency`
+  and for a `revise` run with `consistency_fix`, as for `builder`.
+- Tests: unit tests for the condition and the parser; integration tests with the fake engine
+  for the chain (NONE → review; records → fix run → Accept → review; reject → Review →
+  review; a failed pass → review; the pass does not run twice in a round).
+
+## Built
+
+Commits: `73f6be7` (the verb and its switch), `89276cf` and `10e1311` (prompts and the
+stale-block parser), `ce9d39a` (the pass runs before a low-level review), `35c1da5` (the fix
+run and the review after its Accept), `67ffc88` (the fix makes one suggestion).
+
+Settled in the build:
+- The fix run makes one suggestion (`consistency-one-suggestion`). Two suggestions would need
+  two Accepts, and the review could start before the second fix lands.
+- The fix run gets the same read tools as other revise runs.
+- `AuthoringService.get_suggestion` is added.
+
+Known limits (recorded, not fixed):
+- The pass prompt does not use the prompt-size rule. A prompt that is too large fails the
+  pass, and the review still starts.
+- The label of a removed block can equal the positional label of a live block.
+- `consistency-outside` names the block id.

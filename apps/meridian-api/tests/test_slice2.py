@@ -210,7 +210,7 @@ async def test_item_acts(client: httpx.AsyncClient, engine: FakeEngine, deps: Ap
     assert (await client.post(f"/items/{one}/reply", json={"body": "Because."})).status_code == 204
     assert (await client.post(f"/items/{one}/defer", json={"reason": "later"})).status_code == 204
     assert (await client.post(f"/items/{two}/reject", json={"reason": "no"})).status_code == 204
-    # a question is answered, rejected or deferred, never accepted
+    # a question with no owner reply is not accepted
     assert (await client.post(f"/items/{three}/accept")).status_code == 400
     # only a reopened item is overruled
     overrule = await client.post(f"/items/{three}/overrule", json={"reason": "I know"})
@@ -224,17 +224,34 @@ async def test_item_acts(client: httpx.AsyncClient, engine: FakeEngine, deps: Ap
     ]
 
 
+async def test_accept_closes_an_answered_question(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM]))
+    (item,) = shown["items"]
+    assert item["owner_replied"] is False
+    assert (await client.post(f"/items/{item['id']}/accept")).status_code == 400
+    assert (
+        await client.post(f"/items/{item['id']}/reply", json={"body": "Final."})
+    ).status_code == 204
+    assert (await detail(client, doc_id))["items"][0]["owner_replied"] is True
+    assert (await client.post(f"/items/{item['id']}/accept")).status_code == 204
+    (done,) = (await detail(client, doc_id))["items"]
+    assert done["state"] == "accepted"
+
+
 async def test_open_items_come_by_section_then_by_rating(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     doc_id = await ready(client, engine, deps)
-    problem = {**REVIEW_ITEM, "section": "business-problem", "rating": "major"}
+    problem = {**REVIEW_ITEM, "section": "business-problem", "rating": "blocking"}
     blocking = {**REVIEW_ITEM, "rating": "blocking", "note": "Which goal?"}
     shown = await revise(
         client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM, blocking, problem])
     )
     assert [(i["section"], i["severity"]) for i in shown["items"]] == [
-        ("Business Problem", "major"),
+        ("Business Problem", "blocking"),
         ("Goals & Success Metrics", "blocking"),
         ("Goals & Success Metrics", "advisory"),
     ]
@@ -244,7 +261,9 @@ async def test_an_answer_starts_a_revise_run(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     doc_id = await ready(client, engine, deps)
-    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM]))
+    # on the section the answer changes: an answer run changes only a block it has in full
+    on_problem = {**REVIEW_ITEM, "section": "business-problem"}
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[on_problem]))
     (item,) = shown["items"]
     assert (
         await client.post(f"/items/{item['id']}/reply", json={"body": "Zero."})

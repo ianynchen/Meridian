@@ -19,6 +19,7 @@ from meridian.application.ports import (
     ChildExists,
     DocumentNotFound,
     DocumentRow,
+    EvidenceCheck,
     Json,
     LiveProposal,
     NewDocument,
@@ -56,7 +57,9 @@ type Conn = psycopg.AsyncConnection[DictRow]
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
-_REVISION = "id, document_id, seq, content, content_hash, declaration_version, saved_by, created_at"
+_REVISION = (
+    "id, document_id, seq, content, content_hash, declaration_version, saved_by, created_at, note"
+)
 _PROPOSAL = (
     "id, document_id, base_revision_id, content, change_list, authored_by, state, state_reason,"
     " saved_revision_id, created_at, decided_at"
@@ -64,7 +67,7 @@ _PROPOSAL = (
 _THREAD = (
     "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
     " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
-    " created_at, reopened_at, reopened_reason"
+    " created_at, reopened_at, reopened_reason, origin_document_id"
 )
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
@@ -83,8 +86,13 @@ _SUGGESTION = (
     "id, document_id, run_id, base_revision_id, ordinal, reason, changes, read_hashes, state,"
     " state_reason, accepted_revision_id, created_at, decided_at"
 )
+_EVIDENCE = (
+    "id, document_id, revision_id, run_id, evidence, kind, remote, commit_cited, path, lines,"
+    " record_id, commit_checked, result, thread_id, block_hash, checked_at"
+)
 _RUN = (
-    "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at"
+    "id, document_id, verb, base_revision_id, state, reason, attempts, usage, started_at, ended_at,"
+    " item_id"
 )
 
 
@@ -414,6 +422,13 @@ class MeridianStore:
                     raise ProposalNotLive(str(saved_proposal_id))
             return row
 
+    async def attach_revision(self, revision: NewRevision) -> RevisionRow:
+        async with self._tx() as conn:
+            await self._lock(conn, revision.document_id)
+            await self._refuse_foreign_run(conn, revision.document_id, None)
+            latest = await self._latest_seq_is_base(conn, revision)
+            return await self._write_revision(conn, revision, latest, (), ())
+
     async def _latest_seq_is_base(self, conn: Conn, revision: NewRevision) -> int | None:
         """The latest seq, which must be `revision.base_seq` (`StaleBase` otherwise)."""
         cur = await conn.execute(
@@ -433,13 +448,13 @@ class MeridianStore:
         thread_closes: Sequence[ThreadClose],
         thread_reanchors: Sequence[ThreadReanchor],
     ) -> RevisionRow:
-        """The revision after seq `latest`, its 'save' review request, the moves and the
-        closes; the caller holds the document lock and checked the base."""
+        """The revision after seq `latest`, its 'save' review request (none for an attach
+        revision), the moves and the closes; the caller holds the document lock and checked the base."""
         cur = await conn.execute(
             self._q(
                 "INSERT INTO {s}.revision (id, document_id, seq, content, content_hash,"
-                " declaration_version, saved_by, item_hashes, cites)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " declaration_version, saved_by, item_hashes, cites, note)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 f" RETURNING {_REVISION}"
             ),
             (
@@ -452,22 +467,46 @@ class MeridianStore:
                 revision.saved_by,
                 Jsonb(dict(revision.item_hashes)),
                 Jsonb(list(revision.cites)),
+                revision.note,
             ),
         )
         row = RevisionRow(**await _one(cur))
-        await self._insert_review(
-            conn,
-            NewReviewRequest(revision.review_request_id, row.document_id, row.id, "save"),
-        )
+        if revision.review_request_id is not None:
+            await self._insert_review(
+                conn,
+                NewReviewRequest(revision.review_request_id, row.document_id, row.id, "save"),
+            )
         for move in thread_reanchors:
             await self._reanchor(conn, move)
         for close in thread_closes:
             await self._close(conn, close, settled_is_done=True)
+        if revision.cites:
+            await self._rate_cited(conn, revision.document_id, revision.cites)
         await conn.execute(
             self._q("UPDATE {s}.document SET updated_at = now() WHERE id = %s"),
             (revision.document_id,),
         )
         return row
+
+    async def _rate_cited(self, conn: Conn, document_id: UUID, cites: Sequence[str]) -> None:
+        """Each open item routed onto a parent item that `cites` names becomes `blocking`
+        (design-evidence §2.1: a routed item on a cited parent item is blocking). The parent
+        items are those of the parent's latest revision."""
+        await conn.execute(
+            self._q(
+                "UPDATE {s}.thread t SET severity = 'blocking' FROM {s}.document d"
+                " WHERE d.id = %s AND t.document_id = d.parent_id AND t.state = 'open'"
+                " AND t.origin_document_id IS NOT NULL AND t.severity <> 'blocking'"
+                " AND t.block_id IN ("
+                " SELECT e.item->>'block_id' FROM {s}.revision r,"
+                " jsonb_each(r.content->'structured') AS sec(name, items),"
+                " jsonb_array_elements(sec.items) AS e(item)"
+                " WHERE r.document_id = d.parent_id AND r.seq = ("
+                " SELECT max(seq) FROM {s}.revision WHERE document_id = d.parent_id)"
+                " AND e.item->>'id' = ANY(%s))"
+            ),
+            (document_id, list(cites)),
+        )
 
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None:
         async with self._tx() as conn:
@@ -494,6 +533,16 @@ class MeridianStore:
             )
             found = await cur.fetchone()
             return None if found is None else RevisionRow(**found)
+
+    async def revisions(self, document_id: UUID) -> list[RevisionRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_REVISION} FROM {{s}}.revision WHERE document_id = %s ORDER BY seq"
+                ),
+                (document_id,),
+            )
+            return [RevisionRow(**row) for row in await cur.fetchall()]
 
     async def get_revision(self, revision_id: UUID) -> RevisionRow | None:
         async with self._tx() as conn:
@@ -525,7 +574,8 @@ class MeridianStore:
             self._q(
                 "INSERT INTO {s}.thread (id, document_id, block_id, kind, severity,"
                 " class, raised_against, raised_on_proposal, raised_on_revision,"
-                " anchor_meta) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " anchor_meta, origin_document_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 f" RETURNING {_THREAD}"
             ),
             (
@@ -539,6 +589,7 @@ class MeridianStore:
                 t.raised_on_proposal,
                 t.raised_on_revision,
                 _json(t.anchor_meta),
+                t.origin_document_id,
             ),
         )
         return ThreadRow(**await _one(cur))
@@ -661,6 +712,15 @@ class MeridianStore:
         )
         if cur.rowcount == 1:
             await self._insert_message(conn, move.note)
+            if move.text_prefix:
+                await conn.execute(
+                    self._q(
+                        "UPDATE {s}.thread_message SET body = %s || body WHERE id ="
+                        " (SELECT id FROM {s}.thread_message WHERE thread_id = %s"
+                        " ORDER BY created_at, id LIMIT 1)"
+                    ),
+                    (move.text_prefix, move.thread_id),
+                )
         else:
             cur = await conn.execute(
                 self._q("SELECT 1 FROM {s}.thread WHERE id = %s"), (move.thread_id,)
@@ -940,7 +1000,11 @@ class MeridianStore:
     # -- agent runs --------------------------------------------------------
 
     async def start_run(
-        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+        self,
+        document_id: UUID,
+        verb: str,
+        base_revision_id: UUID | None,
+        item_id: UUID | None = None,
     ) -> RunRow:
         async with self._tx() as conn:
             # The document lock makes a run wait for a write in flight, which checked for
@@ -950,9 +1014,9 @@ class MeridianStore:
                 cur = await conn.execute(
                     self._q(
                         "INSERT INTO {s}.agent_run (id, document_id, verb, base_revision_id,"
-                        f" state) VALUES (%s, %s, %s, %s, 'running') RETURNING {_RUN}"
+                        f" item_id, state) VALUES (%s, %s, %s, %s, %s, 'running') RETURNING {_RUN}"
                     ),
-                    (uuid4(), document_id, verb, base_revision_id),
+                    (uuid4(), document_id, verb, base_revision_id, item_id),
                 )
             except psycopg.errors.UniqueViolation as exc:
                 if exc.diag.constraint_name != "agent_run_lock":
@@ -982,6 +1046,18 @@ class MeridianStore:
     ) -> None:
         async with self._tx() as conn:
             await self._succeed_run(conn, run_id, document_id, attempts, usage)
+
+    async def add_run_usage(self, run_id: UUID, usage: dict[str, object]) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.agent_run SET usage = coalesce(usage, '{{}}'::jsonb) || %s::jsonb"
+                    " WHERE id = %s"
+                ),
+                (_json(usage), run_id),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(f"no run {run_id}")
 
     async def fail_running_runs(self, reason: str) -> int:
         async with self._tx() as conn:
@@ -1036,6 +1112,73 @@ class MeridianStore:
                 (document_id,),
             )
             return [RunRow(**r) for r in await cur.fetchall()]
+
+    # -- evidence ----------------------------------------------------------
+
+    async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
+        async with self._tx() as conn:
+            for r in rows:
+                await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.evidence_check (id, document_id, revision_id, run_id,"
+                        " evidence, kind, remote, commit_cited, path, lines, record_id,"
+                        " commit_checked, result, thread_id, block_hash)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                    ),
+                    (
+                        r.id, r.document_id, r.revision_id, r.run_id, r.evidence, r.kind,
+                        r.remote, r.commit_cited, r.path,
+                        None if r.lines is None else list(r.lines),
+                        r.record_id, r.commit_checked, r.result, r.thread_id, r.block_hash,
+                    ),
+                )  # fmt: skip
+
+    async def verified_evidence(
+        self, document_id: UUID
+    ) -> dict[tuple[str, str | None], str | None]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT DISTINCT ON (evidence, block_hash) evidence, block_hash,"
+                    " commit_checked FROM {s}.evidence_check WHERE document_id = %s"
+                    " AND result IN ('verified', 'changed-true')"
+                    " ORDER BY evidence, block_hash, checked_at DESC, id"
+                ),
+                (document_id,),
+            )
+            return {
+                (r["evidence"], r["block_hash"]): r["commit_checked"] for r in await cur.fetchall()
+            }
+
+    async def open_evidence_findings(self, document_id: UUID) -> dict[tuple[str, str | None], UUID]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT DISTINCT ON (e.evidence, e.block_hash) e.evidence, e.block_hash,"
+                    " e.thread_id FROM {s}.evidence_check e"
+                    " JOIN {s}.thread t ON t.id = e.thread_id"
+                    " WHERE e.document_id = %s AND e.result = 'finding' AND t.state = 'open'"
+                    " ORDER BY e.evidence, e.block_hash, e.checked_at DESC, e.id"
+                ),
+                (document_id,),
+            )
+            return {(r["evidence"], r["block_hash"]): r["thread_id"] for r in await cur.fetchall()}
+
+    async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_EVIDENCE} FROM {{s}}.evidence_check WHERE run_id = ("
+                    " SELECT id FROM {s}.agent_run WHERE document_id = %s AND verb = 'review'"
+                    " AND state = 'succeeded' ORDER BY ended_at DESC, id LIMIT 1)"
+                    " ORDER BY evidence, id"
+                ),
+                (document_id,),
+            )
+            return [
+                EvidenceCheck(**{**r, "lines": None if r["lines"] is None else tuple(r["lines"])})
+                for r in await cur.fetchall()
+            ]
 
     # -- suggestions -------------------------------------------------------
 

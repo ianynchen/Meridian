@@ -1,4 +1,9 @@
-from meridian.application.assistants.prompts import design_note, options_note, review_system
+from meridian.application.assistants.prompts import (
+    design_note,
+    low_level_design_note,
+    options_note,
+    review_system,
+)
 
 
 def test_options_asks_two_or_three():
@@ -67,9 +72,16 @@ def test_design_details_prompt_writes_the_area_entries():
 
     t = " ".join(design_details_note().split())
     assert t.startswith(
-        "Draft the details of the design. Make one suggestion that changes only the Key Flows,"
-        " Contracts, NFR Conformance, Cross-cutting Concerns,"
+        "Draft the details of the design in two phases. Make one suggestion that changes only"
+        " the sections of the phase"
     )
+    assert '"Phase: details 1" or "Phase: details 2"' in t
+    assert "Phase details 1: NFR Conformance, Cross-cutting Concerns and Risks." in t
+    assert "Phase details 2: Rollout & Migration and Architecture Delta." in t
+    assert "Add each Key Flow" not in t  # the design phase writes them
+    assert "raise a question item on Design Decisions that names the conflict" not in t
+    assert "The chosen option <X> cannot meet <NFR>: <why>" in t
+    assert "Raise a question item on Design Decisions only for an area that no decision" in t
     assert (
         "In Cross-cutting Concerns, add one entry for each quality area. Take the mechanism"
         " from the decided Design Decisions and the components, and name the components that"
@@ -79,3 +91,32 @@ def test_design_details_prompt_writes_the_area_entries():
         " starts an answer run, which writes the Design Decision and the area's entry."
     ) in t
     assert "An area entry does not repeat an NFR Conformance 'how'." in t
+
+
+def test_design_phase_writes_the_flows_and_the_contracts():
+    t = " ".join(design_note().split())
+    assert (
+        "Design Summary, New & Changed Components, Key Flows and Contracts each need an item."
+    ) in t
+
+
+def test_low_level_design_prompt_is_a_round_that_writes_no_pending_decision():
+    t = " ".join(low_level_design_note().split())
+    for words in (
+        "one round",
+        "The agent's calls",
+        "Integration Scenarios",
+        "`verification`",
+        "Design Decisions and Open Questions",
+        "`parent_entry`",
+        "`extensibility`",
+        "`components`",
+        'For the low-level-design verb, this replaces "decide a smaller choice yourself".',
+        "the data that the component stores: its fields, their types, the keys",
+        "the error rules: each failure of the component, and what the component does;",
+    ):
+        assert words in t, words
+    # `pending` appears only in the rule that forbids it.
+    assert t.count("`pending`") == t.count(
+        "Do not write a Design Decision with the state `pending`."
+    )

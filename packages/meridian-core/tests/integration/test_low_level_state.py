@@ -8,8 +8,8 @@ from uuid import UUID
 
 import psycopg
 import pytest
-from test_frd import accept_all, latest
-from test_tdd_ratify import add, chain, complete_tdd, ratify
+from test_frd import accept_all, latest, reviewed
+from test_tdd_ratify import READ_ORDERS, add, chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.backfill import backfill_revisions
@@ -18,11 +18,23 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 
 C1, C2, C3, K1 = "COMP-ACME-01", "COMP-ACME-02", "COMP-ACME-03", "CON-ACME-01"
+READ = f"{K1}.read_orders"
 
 
 @pytest.fixture
 def service(meridian_store: MeridianStore) -> AuthoringService:
     return AuthoringService(meridian_store, load_declaration())
+
+
+async def add_scenarios(service: AuthoringService, store: MeridianStore, doc_id: UUID) -> None:
+    """One integration scenario that covers each contract detail and error item, as a
+    complete low-level TDD needs (v15)."""
+    content = await latest(store, doc_id)
+    await add(service, store, doc_id, "integration-scenarios", {
+        "name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E.",
+        "contracts": [i["id"] for i in content.structured.get("contract-details", ())],
+        "errors": [i["id"] for i in content.structured.get("error-handling", ())],
+    })  # fmt: skip
 
 
 @dataclass
@@ -34,22 +46,25 @@ class Design:
 
 @pytest.fixture
 async def design(service: AuthoringService, meridian_store: MeridianStore) -> Design:
-    """A ratified TDD with C1, C2, C3 and K1, and a ratified low-level TDD per component;
-    those of C1 and C2 detail K1."""
+    """A ratified TDD with C1, C2, C3 and K1 (parties C1 and C2), and a ratified low-level
+    TDD per component; those of C1 and C2 detail K1."""
     _, frd_id, tdd_id = await chain(service, meridian_store)
     await complete_tdd(service, meridian_store, tdd_id)
     for label, name in (("C2", "Store"), ("C3", "Web")):
         await add(service, meridian_store, tdd_id, "components",
                   {"label": label, "name": name, "op": "add", "responsibility": "Does."})  # fmt: skip
     await add(service, meridian_store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
+    # C2 details K1 too, so it is a party (a detail needs its component in `parties`)
+    await edit(service, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2])
     await ratify(service, meridian_store, tdd_id)
     low: dict[str, UUID] = {}
     for component in (C1, C2, C3):
         doc = await service.start_child(tdd_id, operator(), component)
         if component != C3:
             await add(service, meridian_store, doc.id, "contract-details",
-                      {"contract": K1, "detail": "Fields."})  # fmt: skip
+                      {"contract": K1, "operations": [READ], "detail": "Fields."})  # fmt: skip
         await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
+        await add_scenarios(service, meridian_store, doc.id)
         await ratify(service, meridian_store, doc.id)
         low[component] = doc.id
     return Design(frd_id, tdd_id, low)
@@ -133,6 +148,23 @@ async def test_removed_cited_item_makes_draft(
     assert await states(meridian_store, design) == {C1: "draft", C2: "draft", C3: "ratified"}
 
 
+async def test_parent_ratify_raises_a_conflict_on_a_child_detail_that_names_a_deleted_operation(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    """Design-review-loop §2a: a reference into the parent that no longer resolves."""
+    renamed = [{**READ_ORDERS, "name": "list_orders"}]
+    await edit(service, meridian_store, design.tdd, "contracts", 0, operations=renamed)
+    await ratify(service, meridian_store, design.tdd)
+    for component in (C1, C2):
+        low_id = design.low[component]
+        [detail] = (await latest(meridian_store, low_id)).structured["contract-details"]
+        bodies = {m.thread_id: m.body for m in await service.thread_messages(low_id)}
+        [conflict] = [t for t in await service.threads(low_id) if t.class_ == "conflict"]
+        assert (conflict.block_id, conflict.severity) == (detail["block_id"], "blocking")
+        assert READ in bodies[conflict.id]
+    assert not [t for t in await service.threads(design.low[C3]) if t.class_ == "conflict"]
+
+
 async def test_uncited_change_while_parent_draft(
     service: AuthoringService, meridian_store: MeridianStore, design: Design
 ):
@@ -149,6 +181,31 @@ async def test_only_affected_children_get_parent_changed(
     await ratify(service, meridian_store, design.tdd)
     after = {c: await parent_changed(service, i) - before[c] for c, i in design.low.items()}
     assert after == {C1: 1, C2: 1, C3: 0}
+
+
+async def test_a_never_ratified_child_gets_parent_changed_at_parent_ratify(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    await add(service, meridian_store, design.tdd, "components",
+              {"label": "C4", "name": "Queue", "op": "add", "responsibility": "Does."})  # fmt: skip
+    await ratify(service, meridian_store, design.tdd)
+    fresh = (await service.start_child(design.tdd, operator(), "COMP-ACME-04")).id
+    assert await state(meridian_store, fresh) == "draft"
+    before = await parent_changed(service, fresh)
+    await edit(service, meridian_store, design.tdd, "contracts", 0, description="Writes orders.")
+    await ratify(service, meridian_store, design.tdd)
+    assert await parent_changed(service, fresh) - before == 1
+
+
+async def test_an_edited_child_gets_parent_changed_at_parent_ratify(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    child = design.low[C3]  # cites no changed item, so only the edit makes it unsettled
+    await edit(service, meridian_store, child, "design-summary", 0, summary="It serves more.")
+    before = await parent_changed(service, child)
+    await edit(service, meridian_store, design.tdd, "contracts", 0, description="Writes orders.")
+    await ratify(service, meridian_store, design.tdd)
+    assert await parent_changed(service, child) - before == 1
 
 
 async def test_an_frd_child_keeps_dec_0016(
@@ -211,3 +268,69 @@ async def test_a_prd_save_gives_every_document_below_the_frd_a_notice(
     # Step 4: the TDD is ratified again; no cited item changed, so the notice is gone.
     await ratify(service, meridian_store, design.tdd)
     assert await service.parent_notice(c3) is None
+
+
+async def test_an_uncovered_contract_detail_saves_and_blocks_ratify(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """v15: a contract detail with no Integration Scenario is a gap at the gate, not at save."""
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    await ratify(service, meridian_store, tdd_id)
+    doc = await service.start_child(tdd_id, operator(), C1)
+    await add(
+        service,
+        meridian_store,
+        doc.id,
+        "contract-details",
+        {"contract": K1, "operations": [READ], "detail": "F."},
+    )
+    await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
+    await reviewed(service, doc.id)
+    gaps = (
+        "Contracts (detail): no integration-scenarios.contracts names CD-ACME1-01",
+        "Integration Scenarios: required section has no items",
+    )
+    reasons = (await service.gate(doc.id)).reasons
+    assert set(gaps) <= set(reasons), reasons
+    seq = (await meridian_store.latest_revision(doc.id)).seq  # type: ignore[union-attr]
+    with pytest.raises(RatificationRefused):
+        await service.ratify(doc.id, revision_seq=seq, actor=operator())
+    await add_scenarios(service, meridian_store, doc.id)
+    await reviewed(service, doc.id)
+    assert not set(gaps) & set((await service.gate(doc.id)).reasons)
+
+
+async def test_a_contract_detail_of_a_contract_that_needs_a_cite_needs_one_too(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """design-review-loop §6, the Contracts (detail) row: an agent's detail with no cite is
+    refused; the owner's is saved, and the gate names it."""
+    from test_frd import change
+
+    from meridian.application.authoring import ChecksFailed
+
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    cite = "[evidence: github.com/acme/shop@4f2a91c:orders/api.py#L1-L9]"
+    await edit(service, meridian_store, tdd_id, "contracts", 0, op="change",
+               description=f"Reads orders. {cite}")  # fmt: skip
+    await ratify(service, meridian_store, tdd_id)
+    doc = await service.start_child(tdd_id, operator(), C1)
+    detail = {"contract": K1, "operations": [READ], "detail": "Fields."}
+    base = await meridian_store.latest_revision(doc.id)
+    assert base is not None
+    run = await service.start_run(doc.id, "revise", base.id)
+    with pytest.raises(ChecksFailed) as caught:
+        await service.submit_suggestions(
+            doc.id, [("A detail.", [change("contract-details", {**detail, "label": "X"})])], [],
+            agent(), run_id=run.id, attempts=1, usage=None,
+        )  # fmt: skip
+    assert [f.code for f in caught.value.findings] == ["evidence-required"]
+    await service.fail_run(run.id, "test", 0, None)
+    await add(service, meridian_store, doc.id, "contract-details", detail)
+    await reviewed(service, doc.id)
+    item = (await latest(meridian_store, doc.id)).structured["contract-details"][0]["id"]
+    assert (
+        f"Contracts (detail): {item} detail states a fact about today: cite it with [evidence: …]"
+    ) in (await service.gate(doc.id)).reasons

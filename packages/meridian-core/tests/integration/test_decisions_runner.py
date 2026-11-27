@@ -17,7 +17,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep, Draft, sweep_items
@@ -37,19 +37,16 @@ async def sweep(store: Binnacle) -> DecisionSweep:
     return DecisionSweep(store)
 
 
-def draft(item: str) -> dict[str, object]:
-    return {
-        "item": item,
-        "context": f"Context of {item}.",
-        "decision": f"Decision {item}.",
-        "reasoning": "Because.",
-        "options_considered": [{"option": "Other", "why_rejected": "Slower."}],
-        "consequences": "Some.",
-    }
+def draft(item: str) -> str:
+    """One record in the output format of decisions-system.md."""
+    return (
+        f"RECORD: {item}\nSCENARIO: Scenario of {item}.\nDECISION: Decision {item}.\n"
+        "RATIONALE: Because.\nALTERNATIVE: Other\nREJECTED BECAUSE: Slower.\nCONSEQUENCES: Some."
+    )
 
 
 def records(*items: str) -> EngineTurn:
-    return turn({"records": [draft(i) for i in items]})
+    return turn({"records": "\n\n".join(draft(i) for i in items)})
 
 
 def runner(
@@ -85,13 +82,22 @@ async def test_a_run_records_both_drafts_and_succeeds(
         (SETTLED, "waiting"),
         (CHOSEN, "waiting"),
     ]
+    # MERIDIAN-86: the record's scenario and alternatives come from the renamed fields.
+    assert {d.scenario for d in await sweep.listing(tdd_id)} == {
+        f"Scenario of {CHOSEN}.",
+        f"Scenario of {SETTLED}.",
+    }
     assert not await runs.can_record_decisions(tdd_id)
     # The same ratification has nothing left.
     assert await runs.start_decisions(tdd_id) is None
     (_, system, schema, _) = fake.sessions[0]
     assert "decision record" in system
     assert system.startswith(ste_system())  # every verb's system prompt starts with it
+    # MERIDIAN-86: an array of objects in the output makes the API refuse the turn
+    # (`reasoning_extraction`); the output is one text field that code parses.
     assert schema["required"] == ["records"]
+    assert schema["properties"] == {"records": {"type": "string", "minLength": 1}}
+    assert "array" not in json.dumps(schema)
 
 
 async def test_the_repair_turn_names_a_missing_record(
@@ -218,4 +224,120 @@ async def test_the_run_gets_the_read_tools_when_sources_are_configured(
     await runs.start_decisions(tdd_id)
     await runs.wait_idle()
     session = fake.sessions[0][3]
-    assert {t.name for t in session.tools} == {"list_files", "read_file", "search"}
+    assert {t.name for t in session.tools} == {"list_files", "read_file", "search", "read_items"}
+
+
+UNFINISHED = "Ratify is not finished: the decisions are not recorded"
+COMPONENT = "COMP-ACME-01"
+
+
+async def test_a_failed_decisions_run_leaves_ratify_unfinished(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, *[records(CHOSEN)] * 3)
+    assert await service.decisions_pending(tdd_id)  # ratified, nothing recorded yet
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert await service.decisions_pending(tdd_id)
+    assert await runs.can_record_decisions(tdd_id)  # the owner retries
+
+
+async def test_child_start_is_refused_while_decisions_are_pending(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    runner(service, sweep)
+    with pytest.raises(ValueError, match=UNFINISHED):
+        await service.start_child(tdd_id, operator(), COMPONENT)
+
+
+async def test_child_ratify_is_refused_while_parent_decisions_are_pending(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    child = await service.start_child(tdd_id, operator(), COMPONENT)  # before the runner wires
+    runner(service, sweep)
+    gate = await service.gate(child.id)
+    assert not gate.can_ratify and gate.reasons[0] == UNFINISHED
+    with pytest.raises(RatificationRefused, match=UNFINISHED):
+        await service.ratify(child.id, revision_seq=1, actor=operator())
+
+
+async def test_record_the_decisions_success_clears_it(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert not await service.decisions_pending(tdd_id)
+    await service.start_child(tdd_id, operator(), COMPONENT)
+
+
+async def test_a_second_ratify_with_the_same_content_stays_finished(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    recorded = await sweep.listing(tdd_id)
+    await ratify(service, meridian_store, tdd_id)
+    assert not await service.decisions_pending(tdd_id)
+    assert await sweep.listing(tdd_id) == recorded
+    assert UNFINISHED not in (await service.gate(tdd_id)).reasons
+
+
+async def test_decisions_output_uses_rationale_and_is_stored_as_the_record_reasoning(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep, store: Binnacle
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    shown = await sweep.listing(tdd_id)
+    got = await store.get_many([d.decision_id for d in shown])
+    assert got and all("Because." in repr(d) for d in got)
+    # MERIDIAN-86: the output's `alternatives` are stored as the record's options considered.
+    assert all(
+        [(o.option, o.why_rejected) for o in d.options_considered] == [("Other", "Slower.")]
+        for d in got
+    )
+
+
+async def test_a_record_with_no_rationale_gets_a_repair_turn(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    bad = draft(CHOSEN).replace("RATIONALE:", "REASONING:") + "\n\n" + draft(SETTLED)
+    fake, runs = runner(service, sweep, turn({"records": bad}), records(CHOSEN, SETTLED))
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    repair = fake.sessions[0][3].prompts[1]
+    assert "decisions-format" in repair and f"{CHOSEN} has no RATIONALE" in repair
+
+
+async def test_a_turn_that_loses_its_session_gets_a_new_session(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    """MERIDIAN-86: after an API refusal the session cannot continue ("Start a new session
+    to continue"), so the next attempt opens a new session and sends the full input."""
+    tdd_id = await ratified_tdd(service, meridian_store)
+    lost = EngineTurn(
+        ok=False, structured_output=None, reason="API Error: refused", usage={}, session_lost=True
+    )
+    fake, runs = runner(service, sweep, lost, records(CHOSEN, SETTLED))
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert len(fake.sessions) == 2
+    (first_id, system, schema, first), (second_id, system2, schema2, second) = fake.sessions
+    assert first_id != second_id and (system2, schema2) == (system, schema)
+    assert first.closed  # the lost session is closed, not left open
+    assert first.prompts[0] in second.prompts[0]  # the full input again

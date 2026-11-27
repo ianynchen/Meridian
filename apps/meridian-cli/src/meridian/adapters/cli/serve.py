@@ -81,12 +81,23 @@ async def prepare(
             profiles=config.profiles,
             verbs=config.verbs,
             delete_transcripts=config.delete_transcripts,
+            limits=config.limits,
         )
     )
     stack.push_async_callback(engine.aclose)
     sweep = DecisionSweep(binnacle)
     runner = DraftRunner(
-        service, declaration, engine, config.sources, sweep=sweep, web_lookups=config.web_lookups
+        service,
+        declaration,
+        engine,
+        config.sources,
+        sweep=sweep,
+        web_lookups=config.web_lookups,
+        consistency_pass=config.consistency_pass,
+        source_refs=config.source_refs,
+        prompt_chars=config.prompt_chars,
+        read_chars=config.read_chars,
+        limits=config.limits,
     )
     # LIFO: runs finish first, then the engine closes, then the store.
 

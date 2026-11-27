@@ -19,6 +19,7 @@ class RunOut(BaseModel):
     attempts: int
     started_at: datetime
     ended_at: datetime | None
+    result: str | None = None  # a narrow re-check's result line (design-review-loop §4)
 
 
 class DocumentSummary(BaseModel):
@@ -64,7 +65,10 @@ class ItemOut(BaseModel):
     state: str
     reason: str | None
     reopened: bool
+    can_defer: bool  # False for a blocking item of a low-level TDD, or a routed blocking item
     replies: list[str]
+    owner_replied: bool  # a human wrote a reply: a question can be accepted (owner ruling B)
+    origin: str | None  # the title of the child that raised it here (design-evidence §2)
 
 
 class BlockOut(BaseModel):
@@ -83,6 +87,11 @@ class ChoiceOut(BaseModel):
     reason: str
 
 
+class RecordFieldOut(BaseModel):
+    name: str
+    many: bool  # a list sub-field: its cell holds entries joined by ", "
+
+
 class SectionOut(BaseModel):
     id: str
     title: str
@@ -92,6 +101,8 @@ class SectionOut(BaseModel):
     shape_fields: list[str]  # the names of the item's `shape` fields (acceptance criteria)
     item_fields: list[str]  # the declared field names of the item, in order; [] for narrative
     block_fields: list[str]  # the names of the item's `block` fields (parent passage ids)
+    # each `records` field of the item -> its sub-fields in order (R2: a table under the item)
+    record_fields: dict[str, list[RecordFieldOut]]
     system_filled: bool  # Meridian fills this section; the page offers no Add
     has_details: bool  # the page offers Draft details on the items
     choice: ChoiceOut | None  # the section's choice rule; the page shows its options side by side
@@ -132,6 +143,20 @@ class ChildOut(BaseModel):
     item: str | None  # the parent item a per-item child is started from (its component)
 
 
+class EvidenceSummaryOut(BaseModel):
+    """The latest review run's evidence check (design-evidence §1.4): the source commit it
+    checked at (None when it checked more than one source commit, or none), how many
+    source commits it checked, and the count of each result."""
+
+    commit: str | None
+    sources: int
+    checked_at: datetime
+    verified: int  # read and found true by this review
+    current: int  # verified by an earlier review, unchanged
+    changed_true: int
+    findings: int
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
@@ -157,11 +182,13 @@ class DocumentDetail(BaseModel):
     can_options: bool  # a choice section with no chosen item, a revision, no run working
     can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
-    can_low_level_design: bool  # designs one item of its parent, a revision, idle
+    can_low_level_design: bool  # a child item, no Integration Scenarios item, a revision, idle
     can_record_decisions: bool  # ratified, something not yet in Binnacle, idle
+    decisions_notice: str | None  # "Ratify is not finished" while decisions are not recorded
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while a document above is draft
+    evidence_summary: EvidenceSummaryOut | None  # None: no review checked evidence yet
 
 
 class StartChildIn(BaseModel):
@@ -228,6 +255,10 @@ class BlockEditIn(BaseModel):
 
 class ReviseIn(BaseModel):
     note: str
+
+
+class ReviewIn(BaseModel):
+    full: bool = False  # the owner's Full review (design-review-loop §4)
 
 
 class ReasonIn(BaseModel):

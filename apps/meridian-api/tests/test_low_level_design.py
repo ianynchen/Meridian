@@ -4,6 +4,7 @@ import asyncio
 
 import httpx
 from conftest import FakeEngine
+from test_design import add
 from test_documents import settle
 from test_low_level import COMP, ratified_tdd
 from test_slice2 import detail, turn
@@ -41,6 +42,31 @@ async def test_the_route_starts_a_run(
     assert (await detail(client, low_id))["can_low_level_design"] is True
 
 
+async def test_the_flag_is_true_with_a_design_summary_item(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    await add(client, low_id, "design-summary", {"summary": "One."})
+    assert (await detail(client, low_id))["can_low_level_design"] is True  # phase 2 follows
+
+
+async def test_the_flag_is_false_once_integration_scenarios_has_an_item(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    assert (await detail(client, low_id))["can_low_level_design"] is True
+    await add(client, low_id, "design-summary", {"summary": "One."})
+    await add(
+        client,
+        low_id,
+        "integration-scenarios",
+        {"name": "S.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E."},
+    )
+    assert (await detail(client, low_id))["can_low_level_design"] is False
+
+
 async def test_the_route_on_a_tdd_is_400(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
@@ -51,3 +77,66 @@ async def test_the_route_on_a_tdd_is_400(
     assert refused.json()["detail"] == (
         "Only a document that designs one item of its parent can draft this design"
     )
+
+
+async def test_a_blocking_low_level_item_cannot_be_deferred(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    ask = {"kind": "question", "section": "design-decisions", "note": "Q?"}
+    engine.script = [
+        turn(
+            {
+                "suggestions": [],
+                "answered": [],
+                "replies": [],
+                "review_items": [{**ask, "rating": "blocking"}, {**ask, "rating": "advisory"}],
+            }
+        )
+    ]
+    assert (await client.post(f"/documents/{low_id}/low-level-design")).status_code == 202
+    await settle(deps)
+    items = {i["severity"]: i for i in (await detail(client, low_id))["items"]}
+    assert (items["blocking"]["can_defer"], items["advisory"]["can_defer"]) == (False, True)
+    refused = await client.post(f"/items/{items['blocking']['id']}/defer", json={"reason": "x"})
+    assert refused.status_code == 400
+    assert "answered or rejected, not deferred" in refused.json()["detail"]
+    ok = await client.post(f"/items/{items['advisory']['id']}/defer", json={"reason": "x"})
+    assert ok.status_code == 204
+
+
+async def test_a_finding_on_the_tdd_shows_its_origin_and_cannot_be_deferred(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    child = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()
+    finding = {"kind": "finding", "rating": "advisory", "section": "design-decisions",
+               "class": "conflict", "note": "The TDD is wrong.", "parent_item": COMP}  # fmt: skip
+    engine.script = [turn({"suggestions": [], "answered": [], "replies": [],
+                           "review_items": [finding]})]  # fmt: skip
+    assert (await client.post(f"/documents/{child['id']}/low-level-design")).status_code == 202
+    await settle(deps)
+    [item] = [i for i in (await detail(client, tdd_id))["items"] if i["origin"] is not None]
+    assert (item["origin"], item["severity"], item["can_defer"]) == (
+        child["title"],
+        "blocking",
+        False,
+    )
+    assert all(i["origin"] is None for i in (await detail(client, child["id"]))["items"])
+
+
+async def test_the_route_is_400_once_integration_scenarios_has_an_item(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()["id"]
+    await add(
+        client,
+        low_id,
+        "integration-scenarios",
+        {"name": "S.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E."},
+    )
+    refused = await client.post(f"/documents/{low_id}/low-level-design")
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "Integration Scenarios has an item; the design is drafted"

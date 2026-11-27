@@ -11,6 +11,8 @@ from uuid import UUID
 import pytest
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
     EngineCapabilities,
     EngineTool,
@@ -151,8 +153,10 @@ def tokens(usage: dict[str, object] | None) -> dict[str, object]:
     return {k: v for k, v in (usage or {}).items() if k != "prompts"}
 
 
-def runner(service: AuthoringService, engine: FakeEngine) -> DraftRunner:
-    return DraftRunner(service, load_declaration(), engine)
+def runner(
+    service: AuthoringService, engine: FakeEngine, limits: dict[str, Limits] | None = None
+) -> DraftRunner:
+    return DraftRunner(service, load_declaration(), engine, limits=limits)
 
 
 async def new_prd(service: AuthoringService) -> UUID:
@@ -221,6 +225,41 @@ async def test_no_structured_output_counts_as_an_attempt(service: AuthoringServi
     ((_, _, _, session),) = engine.sessions
     assert "no structured output" in session.prompts[1]
     assert "Return the whole document" in session.prompts[1]
+
+
+async def test_a_run_without_tools_has_the_time_cap(
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch
+):
+    delays: list[float | None] = []
+    timeout = asyncio.timeout
+    monkeypatch.setattr(
+        runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
+    )
+    for limits, expected in ((None, 1800.0), ({"draft": Limits(time_cap_seconds=None)}, None)):
+        doc_id = await new_prd(service)
+        run = await service.start_run(doc_id, "draft", None)
+        await runner(service, FakeEngine([good()]), limits).run_prd_draft(run)
+        assert delays[-1] == expected
+
+
+async def test_no_attempt_limit_repairs_until_the_turn_passes(service: AuthoringService):
+    doc_id = await new_prd(service)
+    engine = FakeEngine([bad(), nothing(), bad(), nothing(), bad(), good()])  # 5 bad turns
+    run = await service.start_run(doc_id, "draft", None)
+
+    done = await runner(service, engine, {"draft": Limits(max_attempts=None)}).run_prd_draft(run)
+
+    assert (done.state, done.attempts) == ("succeeded", 6)
+
+
+async def test_a_set_attempt_limit_replaces_the_default(service: AuthoringService):
+    doc_id = await new_prd(service)
+    engine = FakeEngine([bad(), bad(), bad(), bad(), good()])
+    run = await service.start_run(doc_id, "draft", None)
+
+    done = await runner(service, engine, {"draft": Limits(max_attempts=5)}).run_prd_draft(run)
+
+    assert (done.state, done.attempts) == ("succeeded", 5)
 
 
 async def test_three_failures_fail_the_run_and_store_nothing(service: AuthoringService):
@@ -392,3 +431,47 @@ async def test_a_failed_run_records_each_prompt_file_it_used(service: AuthoringS
     assert await prompts_used(service, run.id) == {
         "ste.md", "prd-draft-system.md", "prd-draft.md", "retry.md"
     }  # fmt: skip
+
+
+async def test_a_retry_after_a_lost_turn_resends_the_first_prompt(service: AuthoringService):
+    doc_id = await new_prd(service)
+    engine = FakeEngine([nothing(), good()])
+    run = await service.start_run(doc_id, "draft", None)
+
+    await runner(service, engine).run_prd_draft(run)
+
+    ((_, _, _, session),) = engine.sessions
+    first, second = session.prompts
+    assert second.startswith("Your last turn produced no usable document")
+    assert second.endswith("\n\n" + first)
+
+
+async def test_a_repair_turn_does_not_resend_the_first_prompt(service: AuthoringService):
+    doc_id = await new_prd(service)
+    engine = FakeEngine([bad(), good()])
+    run = await service.start_run(doc_id, "draft", None)
+
+    await runner(service, engine).run_prd_draft(run)
+
+    ((_, _, _, session),) = engine.sessions
+    first, second = session.prompts
+    assert first not in second
+
+
+async def test_each_failed_turn_is_logged_with_run_attempt_kind_and_reason(
+    service: AuthoringService, caplog: pytest.LogCaptureFixture
+):
+    doc_id = await new_prd(service)
+    run = await service.start_run(doc_id, "draft", None)
+
+    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.runner"):
+        await runner(
+            service, FakeEngine([nothing("cut at max_tokens"), bad(), good()])
+        ).run_prd_draft(run)
+
+    lost, checks = [r.getMessage() for r in caplog.records if "turn failed" in r.getMessage()]
+    assert str(run.id) in lost
+    assert "attempt=1 kind=no-output" in lost
+    assert "cut at max_tokens" in lost
+    assert "attempt=2 kind=checks-failed" in checks
+    assert "id-duplicate" in checks

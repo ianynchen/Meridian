@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunOut } from "./runStatus";
-import { runStatusText } from "./runStatus";
+import { keepsPolling, runStatusText } from "./runStatus";
 
 function run(state: string, over: Partial<RunOut> = {}): RunOut {
   return {
@@ -8,6 +8,7 @@ function run(state: string, over: Partial<RunOut> = {}): RunOut {
     verb: "draft",
     state,
     reason: null,
+    result: null,
     attempts: 1,
     started_at: "2026-11-16T00:00:00Z",
     ended_at: null,
@@ -47,6 +48,13 @@ describe("runStatusText", () => {
 
   it("is empty when the run succeeded", () => {
     expect(runStatusText(run("succeeded"))).toBe("");
+  });
+  it("shows the result line of a succeeded run", () => {
+    const result =
+      "Narrow re-check: 0 blocking; 2 advisory listed (not required for Ratify)";
+    expect(runStatusText(run("succeeded", { verb: "review", result }))).toBe(
+      result,
+    );
   });
   it("names the extract and detail runs", () => {
     expect(runStatusText(run("running", { verb: "extract" }))).toBe(
@@ -90,10 +98,29 @@ describe("runStatusText", () => {
 
   it("names the low-level design run", () => {
     expect(runStatusText(run("running", { verb: "low-level-design" }))).toBe(
-      "The agent is drafting the design…",
+      "The agent is running a design round…",
     );
     expect(
       runStatusText(run("failed", { verb: "low-level-design", reason: "x" })),
-    ).toBe("The design draft failed: x");
+    ).toBe("The design round failed: x");
+  });
+});
+
+describe("consistency verb", () => {
+  it("says what the agent does", () => {
+    expect(runStatusText(run("running", { verb: "consistency" }))).toBe(
+      "The agent is checking the round's changes against the document…",
+    );
+  });
+});
+
+describe("keepsPolling", () => {
+  it("polls while a run is running, and after a builder run (its review follows)", () => {
+    expect(keepsPolling(null)).toBe(false);
+    expect(keepsPolling(run("running"))).toBe(true);
+    expect(keepsPolling(run("succeeded"))).toBe(false);
+    expect(keepsPolling(run("succeeded", { verb: "builder" }))).toBe(true);
+    expect(keepsPolling(run("failed", { verb: "builder" }))).toBe(true);
+    expect(keepsPolling(run("succeeded", { verb: "consistency" }))).toBe(true);
   });
 });

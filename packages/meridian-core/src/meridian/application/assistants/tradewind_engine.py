@@ -23,6 +23,7 @@ from tradewind.domain.models import (
 )
 from tradewind.domain.policy import Matcher, Rule
 
+from meridian.application.assistants.budget import DEFAULT_TOOL_CALLS, limits_for
 from meridian.application.assistants.engine import (
     AgentProfile,
     AgentSession,
@@ -34,8 +35,7 @@ from meridian.application.assistants.engine import (
 )
 
 TIER = "standard"
-TOOL_CAP = 60
-TOOL_CAPS: dict[str, int] = {"describe": 150, "design": 150}
+TOOL_CAP = DEFAULT_TOOL_CALLS
 
 
 class DenyAll:
@@ -46,9 +46,9 @@ class DenyAll:
 
 
 class AllowOnly:
-    """Allows the named tools up to `limit` calls; refuses every call after that."""
+    """Allows the named tools up to `limit` calls (None: no limit); refuses every call after."""
 
-    def __init__(self, names: set[str], limit: int = TOOL_CAP) -> None:
+    def __init__(self, names: set[str], limit: int | None = TOOL_CAP) -> None:
         self._names = names
         self._limit = limit
         self._count = 0
@@ -57,7 +57,7 @@ class AllowOnly:
     async def decide(self, tool_name: str, tool_input: dict[str, Any]) -> BrokerDecision:
         if tool_name not in self._names:
             return Denial(reason="Meridian agents have no tools.")
-        if self._count >= self._limit:
+        if self._limit is not None and self._count >= self._limit:
             self.limit_reached = True
             return Denial(reason="tool limit reached; write your answer now")
         self._count += 1
@@ -162,7 +162,9 @@ class _TradewindSession:
         try:
             result = await self._session.run(prompt, output_schema=self._output_schema)
         except TurnExecutionFailed as exc:
-            return EngineTurn(ok=False, structured_output=None, reason=str(exc), usage={})
+            return EngineTurn(
+                ok=False, structured_output=None, reason=str(exc), usage={}, session_lost=True
+            )
         usage: dict[str, object] = dict(result.usage)
         if result.status != "completed":
             reason = f"turn {result.status} ({result.end_reason})"
@@ -231,7 +233,7 @@ class TradewindEngine:
         folder.mkdir(parents=True)
         profile = self._settings.profile_for(verb)
         broker = (
-            AllowOnly({t.name for t in tools}, TOOL_CAPS.get(verb or "default", TOOL_CAP))
+            AllowOnly({t.name for t in tools}, limits_for(self._settings.limits, verb).tool_calls)
             if tools
             else None
         )

@@ -39,7 +39,7 @@ def test_a_dot_inside_a_word_does_not_end_a_sentence() -> None:
     ("verdict", "kind", "rating", "class_"),
     [
         ("confirmed", "confirmation", "advisory", None),
-        ("contradicted", "finding", "major", "conflict"),
+        ("contradicted", "finding", "blocking", "conflict"),
         ("not_found", "confirmation", "advisory", None),
     ],
 )

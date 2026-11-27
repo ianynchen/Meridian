@@ -1,6 +1,7 @@
-"""A real design run suggests a Design Summary that realizes every requirement and at least
-one component; a real details run suggests delta entries with `driven_by` and `review-only`
-verification, and the advisory finding about Sextant (high-level TDD §4, TDD slice 3)."""
+"""A real first design round asks blocking questions (the agent's calls item has no rating
+rule, so the check leaves it out) and writes no Design Summary; a real details run suggests
+delta entries with `driven_by` and `review-only` verification, and the advisory finding about
+Sextant (high-level TDD §4, TDD slice 3)."""
 
 import asyncio
 from uuid import UUID
@@ -10,12 +11,12 @@ from test_describe_live import accept_all, ratified_frd
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.domain.authoring import StoredContent
 
-DESIGN_TIME_CAP_SECONDS = 900  # the run's own cap is 600 s
+DESIGN_TIME_CAP_SECONDS = 2100  # the run's own cap is 1800 s
 REQS = ["REQ-ACME-001", "REQ-ACME-002"]  # the two requirements of `ratified_frd`
 OPTION = {"summary": "One small service.", "components": "An API.", "decisions": "None yet.",
           "nfr_fit": "No NFR.", "risks": "None.", "current_cost": "None."}  # fmt: skip
@@ -50,7 +51,11 @@ async def test_a_real_first_design_round_asks_blocking_questions_and_writes_no_s
 
         done = await service.get_run(run.id)
         assert done.state == "succeeded", done.reason
-        questions = [t for t in await service.threads(tdd_id) if t.kind == "question"]
+        questions = [
+            t
+            for t in await service.threads(tdd_id)
+            if t.kind == "question" and t.class_ != CALLS_CLASS
+        ]
         assert questions
         assert all(t.severity == "blocking" for t in questions)
         await accept_all(service, tdd_id)

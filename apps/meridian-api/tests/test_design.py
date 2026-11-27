@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx
 from conftest import FakeEngine
+from test_decisions import READ_ORDERS
 from test_documents import settle
 from test_options import NO_OPTIONS, chosen, new_tdd
 from test_slice2 import detail, turn
@@ -47,6 +48,9 @@ async def test_can_design_details_after_the_decisions_only(
         client, tdd_id, "design-summary", {"summary": "A queue.", "realizes": ["REQ-ACME-001"]}
     )
     await add(client, tdd_id, "design-decisions", DECISION)
+    await add(client, tdd_id, "components", {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
+    await add(client, tdd_id, "contracts", {"label": "K1", "name": "Orders API", "kind": "api", "op": "add", "parties": ["COMP-ACME-01"], "description": "Reads.", "operations": [READ_ORDERS]})  # fmt: skip
+    await add(client, tdd_id, "key-flows", {"name": "Order", "steps": "1. Queue it.", "uses": ["CON-ACME-01.read_orders"]})  # fmt: skip
     assert (await detail(client, tdd_id))["can_design_details"] is False
     refused = await client.post(f"/documents/{tdd_id}/design-details")
     assert refused.status_code == 400

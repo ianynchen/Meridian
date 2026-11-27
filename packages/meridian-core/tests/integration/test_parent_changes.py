@@ -58,7 +58,7 @@ async def engine_conflicts(service: AuthoringService, frd_id: UUID) -> list[tupl
     return [
         (t.block_id, first[t.id][0])
         for t in await service.threads(frd_id)
-        if (t.state, t.kind, t.class_, t.severity) == ("open", "finding", "conflict", "major")
+        if (t.state, t.kind, t.class_, t.severity) == ("open", "finding", "conflict", "blocking")
         and first[t.id][1] == "engine:meridian"
     ]
 

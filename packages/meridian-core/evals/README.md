@@ -222,3 +222,242 @@ Known issue: a document drafted under an earlier declaration has no header for a
 later declaration adds, so a run cannot write that section (the first details run failed with
 "review item names unknown section"). No such document exists outside test data; the trial
 documents were removed.
+
+## Evidence and routing drive (2026-11-26)
+
+By hand on a trial instance (`feat/lltdd-decide` at `a0948be`, web lookups on), on drive 2's
+TDD "Import PRD" (12b6eb54) and a new low-level TDD for its ImportRunner (COMP-PRI-04,
+ed1f22ee). The earlier ImportRunner low-level TDD (ccbf03dd) was kept; its `component` was set
+to null by hand, because one component has one low-level TDD. The start applied migrations
+0014 to 0017 with no error. 10 model runs, the cap.
+
+| Run | Phase | Minutes | Outcome |
+|---|---|---|---|
+| 1 TDD review | — | 3.7 | 5 new findings (2 blocking, 3 advisory) and the Sextant note; 0 evidence rows |
+| 2 low-level | round 1 | 4.7 | parent check: 5 items routed to the TDD; Q1, Q2 |
+| 3 low-level | round 2 | 1.3 | answers written; Q3; 1 more routed item |
+| 4 low-level | round 3 | 1.7 | Q4, Q5; 1 more routed item |
+| 5 low-level | round 4 | 1.9 | Q6, Q7, Q8 |
+| 6 low-level | round 5 | 3.2 | Q9, Q10; 1 more routed item |
+| 7 low-level | round 6 | 0.7 | the agent's calls (5); kept by Accept |
+| 8 low-level | design 1 | 7.9 | 9 decisions, 5 modules, 3 contract details, 5 entities, 7 errors; 2 findings, 3 recommendations |
+| 9 low-level | design 2 | 9.2 | no suggestion; 4 blocking findings on design 1 |
+| 10 low-level review | — | 3.7 | 11 new findings (9 blocking, 2 advisory); evidence 4 verified, 1 finding |
+
+| | |
+|---|---|
+| Questions (owner answers) | 10 (9 answered, 1 rejected as outside the component) |
+| Items routed to the TDD | 9 (6 blocking, 3 advisory); child gate: "The TDD has 9 open items from this document" |
+| CON-PRI-03 (agent writes ids; the code writes labels) | TDD review: no. Low-level round 1 parent check: yes, blocking, with two cites |
+| Open on the low-level TDD at the end | 14 blocking, 3 advisory |
+| Planner questions on the final low-level TDD | 18 (target 0) |
+| Wall time | 42 min (agent minutes 38) |
+
+The parent check works: round 1 read the code before any design and raised the CON-PRI-03
+fact on the TDD (`changes.py#L267-L290`, `schema.py`), with three other real contract gaps
+(a split table loses its header row; an id-shaped token in the source fails the content
+checks; the check call of CON-PRI-06 cannot take the earlier labels). The TDD review did not
+find it: it read the same TDD and raised the proposal-merge gap, the missing quote display, a
+config verb and a multipart library fact. Its cites in Current Architecture use the old form
+`meridian@<commit>:<path>`, so no evidence row was written and the TDD shows no evidence line;
+the review rated the form an advisory `weak` finding.
+
+The rounds did not settle the merge in one pass: each answer opened the next merge case (Q2 to
+Q5, Q9, Q10), 10 questions in 5 rounds. Q7 (the PDF library) belongs to the Text extractor
+(COMP-PRI-03), not to ImportRunner. After the calls were kept, Q9 and Q10 stayed open
+(answered, decisions accepted), so the next press would start one more round; the owner has
+no Close for a question (Accept answers 400), and the drive used Reject to free them.
+
+Design 1 wrote its sections, but after a repair turn (`review-anchor-unresolved` x3) it left
+CON-PRI-03, CON-PRI-04 and CON-PRI-07 without detail and `realizes` empty ("could not
+confirm"), and asked the owner to confirm three of its choices as recommendation items.
+Design 2 wrote no suggestion: it raised 4 blocking findings on design 1 and the run succeeded,
+so Integration Scenarios, NFR Conformance, Risks and the Architecture Delta stayed empty. The
+review found real conflicts in design 1: the splitter rule against the TDD and the owner's
+table rule, two gap-item rules, `origin` with two meanings, a cancel that ends `failed`, and
+the low-level Design Decisions reuse the TDD's ids (DD-PRI-01 names two items).
+
+Issues:
+- A design phase run can end with no suggestion (design 2, run 9); the check requires at most
+  one suggestion, not one.
+- Answered round questions block design 1 until a round or a Reject closes them.
+- A low-level TDD's item ids share the series of its TDD.
+- Old-form cites in a TDD give no evidence row and only an advisory finding.
+- A round asks a choice of another component (Q7).
+
+Fixed after this drive (branch `feat/lltdd-decide`): design phases write their sections and
+ask nothing (design 1 gaps, design 2 with no suggestion); Accept closes an answered question
+(the Q9/Q10 block); the TDD rounds end by code; an old-form cite is a blocking finding
+(`evidence-form`); a low-level TDD has its own id prefix; a round question stays in its
+component (Q7). See `docs/components/design-evidence.md`, "Built".
+
+## Trial 2: clean TDD, then low-level TDD (2026-11-26)
+
+By hand on a trial instance (`feat/lltdd-decide`, web lookups on, sources read at `origin/main`
+`b1c9509`), with the controller as the owner and the decisions of the ratified PRD-import PRD
+and FRD as the owner intent. One TDD can exist for each FRD, so the drive copied the ratified PRD
+b99dc283 and FRD 37f99191 into a new pair by SQL (6908aaa3, 6ea9318e): the latest revision and
+its ratification of each, with the PRD id in the FRD's parent link replaced and the content hash
+computed again. The new TDD (b17e6015) and its low-level TDD for COMP-PRI-04 "Import run in the
+draft runner" (41eff5c1) come from that copy. The caps were rounds (one owner press and the
+answers to it): 20 for each document. The drive paused twice for code fixes (`275f1a4`,
+`d666e04`, `cf478c6`: 1800 s for every agent run), and the server restarted each time.
+
+| TDD | |
+|---|---|
+| Rounds | 20 of 20: describe, options, choose, 8 decide rounds (the last is the calls list), design (1 failed at the 600 s cap + 1), Details (1 failed at the 600 s cap, 1 failed after 3 turns, + 1), 3 reviews, 1 revise |
+| Questions | options 1, Open Questions 3 + 1, decide rounds 1, 1, 2, 1, 1, 1, 1, then the calls list (6), Details 2 |
+| Review findings (new) | review 1: 2 blocking, 7 advisory; review 2: 2 blocking (raised on the FRD), 1 advisory; review 3: 1 advisory |
+| Evidence rows | 56 verified, 76 current, 0 findings |
+| Code mismatches found by the TDD review | 5: `create_document` is for humans and refuses a blank brief, `submit_draft` refuses after a revision; the transcript helper is a test shortcut and `delete_transcripts` defaults to false; the skeleton and title checks run only at save; the time cap applies only with tools or web; the owner's "the runner's 1800 s cap" is not in the code read |
+| CON-PRI-03 (labels and ids) | TDD review: no (the TDD leaves item ids to the low-level TDD) |
+| Ratified | yes (revision 30, 1 advisory deferred to the low-level TDD) |
+| Agent runs / minutes | 34 (with the decisions run) / 103 |
+
+| Low-level TDD | |
+|---|---|
+| Rounds | 11 of 20: 3 rounds, design 1 (1 failed + 1), design 2, 5 reviews |
+| Questions | round 1: 4 (after the parent check); round 2: the calls list (7), the owner named call 1; round 3: the corrected call 1 in the thread |
+| Routed to the TDD | 5 (all blocking at the end): round 1 2 (the draft schema has no title; `open_session` takes no environment), design 1 3 (two missing store and check calls, the rule that joins the parts) |
+| Review findings (new) | 14 (8 blocking, 6 advisory), 7 (1, 6), 6 (1, 5), 2 (0, 2), 3 (0, 3) |
+| Evidence rows | 25 verified, 50 current, 0 findings |
+| CON-PRI-03 | yes, in round 3 from the code (`changes.py` `build_first_draft`), when the owner named call 1: code-made digest ids, labels renamed for each part, Meridian numbers once |
+| Ratified | no: the only gate reason is "The TDD has 5 open items from this document"; the TDD fix needs a TDD review round, and the TDD cap was used |
+| Planner questions | 6 (target 0; the evidence-routing drive: 18) |
+| Agent runs / minutes | 40 / 70 |
+
+Compared with the evidence-routing drive: the low-level TDD asked 4 questions and one calls
+list (10 questions in 5 rounds before), reached design 2 with every section written, and its
+blocking findings went from 8 to 0 in four reviews. Its planner questions fell from 18 to 6. The
+parent check again raised real TDD contract gaps from the code. The high-level decide rounds did
+not converge fast: from round 2 each round asked one question, 8 rounds for 9 questions. The
+TDD design phases are long: the design and Details runs passed the old 600 s cap, and one
+Details run failed its checks three times (166k output tokens).
+
+Issues:
+- The TDD `design` and `design-details` runs stopped at 600 s (fixed in `275f1a4`, `d666e04`, then
+  `cf478c6` for every run).
+- Details run e29d948f failed after 3 turns: `change-unknown-block`, `review-anchor-unresolved` x3,
+  then no structured output.
+- A TDD review raised two TDD defects on the FRD (run 300cbf07: section Functional Requirements,
+  origin the TDD); the TDD gate then said "The FRD has 2 open items from this document". The owner
+  rejected them on the FRD and fixed the TDD with a revise note.
+- Low-level design 1 (f07a5da9) failed 3 turns on an empty `realizes`; the next press worked.
+- A routed item on a ratified TDD needs a TDD fix and a TDD review before the low-level TDD can
+  ratify; a round cap on the TDD then stops the low-level TDD.
+
+## Trial 3: fix the ratified TDD, then finish the low-level TDD (2026-11-26)
+
+Same trial instance and documents as trial 2, at `5c5788a`, sources read at `origin/main`
+`b1c9509`. The start applied the migrations with no error. The owner fixed the 5 routed items on
+the ratified TDD b17e6015 through answer runs, reviewed it and ratified it again, then finished
+the low-level TDD 41eff5c1. Caps: 10 TDD rounds; 9 more low-level rounds (20 in total).
+
+| TDD | |
+|---|---|
+| Rounds | 6 of 10: answer runs on the 5 routed items and the deferred cancel item; 4 reviews (each with its answer runs); Ratify |
+| What the product did with the ratified TDD | an answer run on it is allowed; the first accepted suggestion made it draft at once ("Review needed"); the low-level gate showed "The TDD changed (revision 31, not ratified)", and its routed-items reason fell with each accepted item; TDD Ratify again (revision 39) started a decisions run (succeeded on attempt 3) |
+| Review findings (new) | 2, 1, 1, 0 (all advisory; 0 blocking) |
+| Evidence rows (last check) | 3 verified, 42 current, 0 findings |
+| Ratified | yes (revision 39) |
+| Agent runs / minutes | 15 / about 13 |
+
+| Low-level TDD | |
+|---|---|
+| Rounds | 20 of 20 (9 in this trial): revise (TDD sync, ref rule, exact scenarios), review, review, revise (the eval), review, comment (judge output), review, review, Ratify |
+| Review findings (new) | 1, 0, 0, 2, 3 (all advisory; 0 blocking). The two revise runs raised items on their own work: 8 blocking + 4 advisory, then 1 blocking + 5 advisory |
+| Evidence rows (last check) | 15 current, 0 findings (4 verified at round 13) |
+| Ratified | yes (revision 62), with 3 advisory items open (answered in their threads) |
+| Planner questions | 2 (trial 2: 6; the evidence-routing drive: 18): CancelledError through PartSessions, and where the session timeout starts. Each of the six of trial 2 is answered in the text |
+| Agent runs / minutes | 33 / about 27 |
+
+Compared with trial 2: both documents ratified inside the cap, and no review raised a blocking
+item. The routed items closed with one answer run each. The cost moved to the revise runs on the
+large low-level TDD (about 120,000 characters): after a repair turn they edited less than the note
+asked and wrote lossy replaces, which the owner had to catch.
+
+Issues:
+- After the TDD Ratify, the low-level TDD (never ratified) got no `parent_changed` request and no
+  child check: its gate was empty at once, with text that did not yet match the TDD.
+  `ratify` checks a low-level child only when `_went_draft` (it needs a child ratification).
+- Revise runs a001f6ef and 002c5ac5 (each after a `review-anchor-unresolved` repair turn) said
+  "I could not read the current text in this session" and raised items in place of edits. 002c5ac5
+  also replaced IS-PRI4-53, NC-PRI4-05 and NC-PRI4-06 with shorter text (fields and ACs lost); the
+  coverage gate caught the lost ACs.
+- An answer run on item b99bf0db replaced DD-PRI4-13 (the brief rule) with the text of
+  DD-PRI4-17; the next review found it.
+- Review beb40229 attempt 1: "Prompt is too long".
+- The low-level decisions run e5a6c6ed failed 3 attempts on an API refusal (`reasoning_extraction`);
+  the TDD decisions run 6d7b4a95 hit the same refusal once.
+- One suggestion can change several blocks, and Accept takes all of them.
+- Minor: an answer run can end with no suggestion and no reply (ea0627fd); a deferred item that a fix
+  resolved cannot be accepted (400 "is deferred, not open"); a replace shows `CON-PRI-05 → NEW-1`
+  though the id stays.
+
+Fixed by the design review loop (`docs/components/design-review-loop.md`, "Built"; the next
+trial checks each one):
+- The low-level child that got no `parent_changed` request and no check after the TDD Ratify:
+  a parent re-Ratify now checks a never-ratified child and an edited child.
+- Revise runs that said "I could not read the current text" and wrote lossy replaces: the
+  runs read blocks with `read_items`, a replace that is not in the slice is refused
+  (`answer-unseen`), and a suggestion that drops a record needs `remove`.
+- An answer run that replaced one Design Decision with the text of another: the coherence
+  check of the group, and the fix-landed check of a narrow re-check.
+- "Prompt is too long": the first prompt is cut to `prompt_chars` for every design-stream run.
+- The decisions run that failed on the refusal `reasoning_extraction`: the field is now
+  `rationale`, and Ratify is not finished until the decisions are recorded.
+Not fixed: one suggestion with many blocks is accepted all or nothing; an answer run can end
+with no suggestion and no reply; a deferred item that a fix resolved cannot be accepted.
+
+## Trial 4: a new TDD and low-level TDD after the review loop (2026-11-27)
+
+By hand on the trial instance (`feat/lltdd-decide` at `905ef3c`, then `2dcb770`), sources read
+at `origin/main` `b1c9509`, with the controller as the owner and the trial-2 owner answers as
+the owner intent. The drive deleted the earlier trial TDDs and low-level TDDs (backup in
+`~/meridian-backups/trial-tdds-before-trial4-2026-11-27.json`) and started a new TDD
+(8d32a367) from the ratified FRD 37f99191, then the low-level TDD of COMP-PRI-03 "Import
+mapper" (21275a2c). Caps: 20 rounds for each document.
+
+| TDD | |
+|---|---|
+| Rounds | 20 of 20, then 3 more for the items that the low-level TDD routed back: describe, options, choice, 6 decide rounds and the calls list, design, an answer on its own conflict, Details 1, Details 2, review, answers, review, answers, review, Ratify; then answers on 3 routed items, review, Ratify again |
+| Decide rounds | 7 rounds for 9 questions and the calls list (trial 2: 8 for 9) |
+| Review findings (new) | 4 blocking + 5 advisory, 1 + 8, 0 + 3; after the routed fixes 0 + 3 |
+| Runs over the time cap | 0 (trial 2: 2) |
+| Evidence rows | 148; 0 evidence findings |
+| Ratified | yes (revision 30), again at revision 33 |
+| Decisions run | revision 30: failed twice on the refusal `reasoning_extraction`, succeeded on the 3rd run (9 attempts); revision 33: 1 attempt |
+| Agent runs / minutes | 40 / 75 |
+
+| Low-level TDD | |
+|---|---|
+| Rounds | 20 of 20, not ratified: 5 rounds (11 questions, then the calls list), design 1, design 2, builder + review, then 6 cycles of answers and review |
+| Routed to the TDD | design 1: 3 (2 blocking); review 7: 1 |
+| Review findings (new, blocking + advisory) | 8 + 11 (13 of them planner questions), 5 + 5, 5 + 3, 1 + 3, 0 + 3, 1 + 3, 2 + 2 |
+| Evidence rows | 106; 0 evidence findings |
+| Agent runs / minutes | 61 / 109 |
+
+What worked: every design and Details run finished inside the cap with at most one repair
+turn; the I1 fix (every stage's findings in one repair turn) is visible in each repair; the
+TDD reviews found cross-section gaps inside the TDD (4 blocking in review 1) where trial 2
+found them only from the low-level TDD; the fix-landed check named an accepted item whose fix
+did not land; the quote rule set a finding with no quote to advisory; the parent check found
+a low-level text that ran the parts one after another against TDD DD-PRI-10; answer runs
+asked back twice when an owner answer did not match the parent or the code; design 2 met the
+new checks (a positive and a negative scenario for each FR).
+
+Issues:
+- Accept of the TDD design failed with 10 `ref-unresolved`: the ref rewrite changed the
+  suggestion's nested records in place (MERIDIAN-84, fixed in `2dcb770`; the stored suggestion
+  was repaired with a backup).
+- An answer run did not call `read_items` after `answer-unseen`, then missed coherence, and
+  failed (MERIDIAN-85). The driver accepted its item; the fix-landed check found it.
+- The decisions run is refused (`reasoning_extraction`), and its repair turns reuse the refused
+  session (MERIDIAN-86).
+- The long tail: an answer run fixes the block that its item names and leaves the same fact
+  in other blocks of the group (`fmt` removed from CD-PRI3-01 stayed in a module and a
+  scenario). The coherence answers said `ok`. Replies that said "change every block that
+  states the same fact" cut the next review to 1 blocking item.
+- The TDD coherence check did not see DD-PRI-08 (the completion session removes duplicates)
+  against DD-PRI-09 (it holds only summaries); the low-level design found it.
+- The deleted trial documents left their provisional decisions in Binnacle; a review cited them.

@@ -12,7 +12,7 @@ from test_revise_runner import change, turn
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineCapabilities, WebScope
 from meridian.application.assistants.lookups import MARKER, fact_line
-from meridian.application.assistants.runner import MAX_ATTEMPTS, DraftRunner
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
@@ -154,25 +154,25 @@ async def test_an_observed_search_lists_every_call_also_when_not_found(service: 
     assert "Queries and URLs used: q1; https://e.com" in msg.body
 
 
-async def test_contradicted_raises_a_major_conflict(service: AuthoringService):
+async def test_contradicted_raises_a_blocking_conflict(service: AuthoringService):
     doc_id, suggestion = await waiting(service)
     drafts = lookups(service, FakeEngine([result("contradicted")], caps=GATED))
     await drafts.start_lookup(doc_id, suggestion, FACT, query="q")
     await drafts.wait_idle()
     (item,) = await items(service, doc_id)
-    assert (item.kind, item.class_, item.severity) == ("finding", "conflict", "major")
+    assert (item.kind, item.class_, item.severity) == ("finding", "conflict", "blocking")
 
 
 async def test_four_sources_fail_the_attempt_and_store_nothing(service: AuthoringService):
     doc_id, suggestion = await waiting(service)
-    fake = FakeEngine([result(sources=[SOURCE] * 4)] * MAX_ATTEMPTS, caps=GATED)
+    fake = FakeEngine([result(sources=[SOURCE] * 4)] * 3, caps=GATED)
     drafts = lookups(service, fake)
 
     run = await drafts.start_lookup(doc_id, suggestion, FACT, query="q")
     await drafts.wait_idle()
 
     done = await service.get_run(run.id)
-    assert (done.state, done.attempts) == ("failed", MAX_ATTEMPTS)
+    assert (done.state, done.attempts) == ("failed", 3)
     assert await items(service, doc_id) == []
     assert "more than 3" in fake.sessions[0][3].prompts[1]
 

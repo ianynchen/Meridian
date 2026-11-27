@@ -4,12 +4,163 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- **The consistency pass** (`docs/components/consistency-pass.md`, built; low-level TDD only):
+  - Before a low-level review, one run finds blocks that state a changed fact with the old
+    text. If it finds none, the review starts. If it finds some, a fix run replaces only the
+    named blocks (`consistency-outside`, `consistency-item`, `consistency-one-suggestion`).
+  - The review starts when the owner accepts the fix.
+  - A failed pass never blocks the review.
+  - `[agents] consistency_pass` (default `true`) turns the pass on or off.
+  - Migration 0022.
+- **The design review loop** (`docs/components/design-review-loop.md`, built):
+  - Runs see slices: code builds a ref graph and gives each run the blocks it needs in full
+    text and the rest as one line each; `read_items` reads a block by id; the prompt and the
+    reads are cut to `[agents] prompt_chars` and `read_chars`.
+  - Every agent limit is in the config file: `[agents]` `time_cap_seconds` (1800),
+    `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`, and per verb under
+    `[agents.verbs.<verb>]`. Each is a positive integer or `"none"`. Every run has the time
+    cap, also a run with no tools.
+  - TDD Details run twice (`design-details-1`, `design-details-2`); Key Flows and Contracts
+    moved to the design run.
+  - Contracts and flows are structured (declaration v15): `parties` refs, nested
+    `operations` records, flows that name `<CON>.<op>`. Code checks the refs, that each
+    operation is used, and that a writer is a party. An agent suggestion that drops a record
+    must list its key in `remove`.
+  - Coherence groups: each writing run answers a check for each group that holds a changed
+    block (`coherence-unanswered`, `coherence-conflict`); the calls-list round checks the
+    group of all Design Decisions.
+  - Full review and narrow re-check, with the **Full review** button; a narrow re-check
+    checks that each accepted fix landed.
+  - The builder pass before the first review of a low-level TDD (`builder-unsorted`,
+    `builder-quote`).
+  - Claims, cites and quotes: required cites on contracts (`evidence-required`), the claim
+    list of a review (code attaches the marker of a true claim; `claim-*` codes), and the quote
+    rule (a finding with no valid quote is advisory; a routed one is a repair,
+    `review-quote-missing`).
+  - Design 2 checks (`low-level-design-2-missing`, `low-level-design-2-scenario`).
+  - Ratify is not finished until the decisions are recorded; the decisions field `reasoning`
+    is now `rationale`.
+  - Migrations 0018 to 0021.
+
+### Changed
+- A parent re-Ratify checks a child that was never ratified, and a child edited after its
+  ratification.
+- A writing run gets the findings of every check, the save checks included, in one repair
+  turn. Before, a design phase got one check per turn and could use all its turns.
+
 ### Fixed
+- An open advisory item that a child raised on its parent no longer refuses the child's
+  Ratify; only a blocking one does (owner ruling 2026-11-27).
+- The decisions run is no longer refused by the API (`reasoning_extraction`, MERIDIAN-86):
+  an array of objects in the output caused the refusal (a controlled test: 11 of 15 runs
+  refused, against 0 of 15 with one text field). The output is now one text field of
+  labelled records (`RECORD:`, `SCENARIO:`, `DECISION:`, `RATIONALE:`, `ALTERNATIVE:` with
+  `REJECTED BECAUSE:`, `CONSEQUENCES:`); code parses it, and a record with a missing or
+  repeated label is a `decisions-format` finding for the repair turn. A record keeps
+  `scenario` (the situation the decision applies to). After a turn that loses its session
+  (an API refusal), the next attempt runs in a new session.
+- The lane check of a low-level round no longer refuses the conflict question that code
+  writes from the model's note.
+- A builder question that names an item id goes on that item, not to Open Questions.
+- The document page keeps polling between the builder run and its review.
+- Every agent run that has a time cap has 1800 seconds (owner ruling). Before, describe, review and
+  decisions runs had 600 seconds. The per-verb cap table is gone.
+- The TDD design run and the TDD details run have a 1800-second time cap, as the low-level
+  design run. Before, they had 600 seconds and failed in live trials, as the design run now
+  writes the whole design in one run and the details run writes the cross-cutting concerns
+  and the Architecture Delta over a large design.
+- The TDD design rounds end by code, as on a low-level TDD. Before, the model ended the
+  rounds and wrote the design when it judged the frontier empty. Now the phase comes from
+  the document: rounds while a question is open or the owner has not accepted the item
+  "The agent's calls" (`design-round-scope`: Design Decisions and Open Questions only);
+  then one design run that writes Design Summary and New & Changed Components
+  (`design-missing`) and raises no item except a defect of the FRD with `parent_item`
+  (`design-scope`). The code marks the calls item, so only the owner closes it.
+- Accept closes an answered question (owner ruling B). Before, Accept on a question gave
+  HTTP 400, so an answered question stayed open and the run stayed in rounds. Accept on a
+  question needs an owner reply; code reads the item state.
+  A design run (both TDD levels) must write a decided Design Decision for each accepted
+  question (its rationale starts with the item ref), or the save check refuses it. An item
+  now has `owner_replied`.
+- A design phase writes its sections and asks nothing. Design 1 and design 2 must make one
+  suggestion and fill their required sections (`low-level-design-1-missing`,
+  `low-level-design-2-missing`); the TDD phase also makes one suggestion. A design phase
+  raises only items with `parent_item`; every local item is refused. NFR Conformance is
+  required only when a TDD item names the component, and `realizes` only when the TDD
+  component has it.
+- A Design Decision for an accepted question starts its rationale with the first 8
+  characters of the question's ref; a design run writes one for each accepted question
+  that has none.
+- An old-form or unparseable cite is a blocking finding raised by code (`evidence-form`),
+  once for each cite. Before, it was left out.
+- A low-level TDD has its own id prefix: the parent prefix plus the component number
+  (`COMP-PRI-04` gives `PRI4`), so its ids no longer repeat the TDD's.
+- A low-level round question that names another component as its source is refused
+  (`low-level-round-lane`); the prompt asks only questions that change what the component
+  builds. A choice that a TDD leaves to a low-level design names its owner component.
 - A design round with no suggestion, item, close or reply now fails its checks, so the
   repair loop asks again (drive 2 had one empty round). A review run whose document read
   fails is now marked failed, not left running.
 
 ### Added
+- **The design in two phases.** After the rounds, `low-level-design` runs design 1 and then
+  design 2. The code chooses the phase from the document state. Rounds run while a question
+  is open or the calls are not kept. The calls are kept only when the owner presses
+  **Accept** on the item "The agent's calls"; a reply alone keeps the rounds, and the next
+  round asks the calls that the reply names. The code marks that item (class
+  `agent-calls`) when a round raises it, and no run can close it. The design phases ask no question; a new choice that the design needs is a
+  decided Design Decision with its reason (design 2 may now write Design Decisions). `covers_from`
+  coverage is a Ratify check, not a save check. A retry after a lost turn resends the first
+  prompt. Each failed turn logs a WARNING. A Binnacle cite is `binnacle:<source>:<id>`, for example `binnacle:meridian:DEC-0016`.
+- **A child's finding on its parent goes to the parent.** A review item may name a parent
+  item (`parent_item`, in the schema of each type with a parent). Meridian raises it on the
+  parent, anchored on that item, with the child as its origin (migration 0015 adds
+  `thread.origin_document_id`); nothing is raised on the child. Its rating is `blocking`
+  when a child of the parent cites the item, else as given, and an open routed item becomes
+  `blocking` when a child's new revision cites its item; a routed blocking item cannot be
+  deferred. The child's Ratify waits for the blocking ones: "The TDD has N open items from this
+  document". When
+  the parent item is deleted, the item moves to its section header, its text starts with
+  "<id> (now removed)", and it stays open. The low-level rounds check the TDD first, and the low-level
+  rounds and review get the open routed items; the page shows "From the low-level TDD of
+  <title>".
+- **The `verified` review and the evidence record.** Declaration v15 adds the criterion
+  `verified` to `tdd` and `low-level-tdd`. Each cite is verified once: the review reads
+  every cite that no earlier review found true, and such a cite again only when its place
+  changed since the commit where a review last found it true (the old side of
+  `git diff -U0` for a line range, carried to that commit; the blob for a whole file); the
+  code records the others `current`. A Binnacle cite goes to the review with its record
+  text. The review answers each listed
+  cite in `evidence_checks` with `verified` or `finding` (a finding cites it in its note); a
+  changed place found true is recorded `changed-true`. A cite that the code cannot check
+  becomes a blocking finding. Migration 0016 adds the table
+  `evidence_check` (one row per marker per review run); the document read gives
+  `evidence_summary` and the page shows one line. The read tools take an optional `commit`
+  on the source's remote, so a run can read the cited version. Migration 0017 adds
+  `evidence_check.block_hash`: a verified cite is skipped only while the text of its
+  statement is the same, so a rewritten claim that keeps its cite is read again. A cite with
+  an open finding item is not read again and gets no second item; its row links to that item.
+  A review's new items come back in the order given, so each evidence row links to its own
+  item.
+- **Two ratings.** `major` is removed: an item is `blocking` or `advisory`, by one test
+  question ("If this item stays as it is, would someone who builds from this document build
+  the wrong thing, or be unable to build it?"). Declaration v15 and the prompts say it;
+  migration 0014 turns each stored `major` thread into `blocking`; the gate reads "N blocking
+  items open". Declarations v1-v14 keep `major`; a `major` raised under them is stored
+  `blocking`.
+- **Low-level TDD slice 3: decide first, plannable.** Declaration v15: the required section
+  Integration Scenarios (kind positive, negative or boundary; given, input, expected;
+  `requirements`, `contracts`, `errors`, `nfrs`; the Field key `covers_from` sets the
+  coverage against Design Summary `realizes`), `verification` on NFR Conformance, the item
+  ids CD, EH, NC and IS, and the review criteria `plannable`, `fits`, `failure` and
+  `meets`. `low-level-design` runs as rounds on the design round path: at most one
+  suggestion; a round that asks changes only Design Decisions and Open Questions; an empty
+  round fails; "Draft the design" is refused once Design Summary has an item. The note
+  `low-level-design.md` v2 adds the walk. Web search is on for the rounds and the review
+  under `[agents] web_lookups`; the round tool cap is 150 and the round time cap is 1800
+  seconds. The review closes the open round questions after the last round. A blocking item on a low-level TDD cannot be deferred
+  (API 400, no Defer button); an advisory item can.
 - **The upstream notice** (DEC-0016 amendment). While any document above is draft, a document
   shows a notice that names the nearest draft ancestor, and its Ratify is refused. Example:
   after a PRD save, the TDD and each low-level TDD say "The FRD is draft until a change above

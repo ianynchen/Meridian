@@ -54,11 +54,19 @@ def output_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
 
 
 def revise_schema(
-    declaration: Declaration, type_id: str, *, rounds: bool = False
+    declaration: Declaration,
+    type_id: str,
+    *,
+    rounds: bool = False,
+    coherence: bool = False,
+    quotes: bool = False,
 ) -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for a revise run's output on `type_id`: each
     suggestion a reason and its changes, one `anyOf` variant per agent-populated section.
-    With `rounds` (a design round) it also has the review's `answered` and `replies`."""
+    With `rounds` (a design round) it also has the review's `answered` and `replies`; with
+    `coherence` (a writing run that checks its groups, design-review-loop §3) one answer
+    `{group, result, note}` for each group; with `quotes` (a round that answers the group of every
+    Design Decision) each answer also has `quotes`, the exact words of a conflict."""
     doc_type = declaration.document_type(type_id)
     variants = [
         _object(
@@ -72,6 +80,12 @@ def revise_schema(
                     {"markdown": dict(_OPTIONAL_STRING)}
                     if section.part == "narrative"
                     else {"item": {"anyOf": [_item_schema(declaration, section), {"type": "null"}]}}
+                ),
+                # The record keys a replace deletes (owner ruling B, design-review-loop §2a).
+                **(
+                    {"remove": {"type": ["array", "null"], "items": dict(_STRING)}}
+                    if section.item and any(f.type == "records" for f in section.item.fields)
+                    else {}
                 ),
             }
         )
@@ -90,14 +104,37 @@ def revise_schema(
         properties["answered"] = {"type": "array", "items": answered}
         reply = _object({"item": dict(_STRING), "body": dict(_STRING)})
         properties["replies"] = {"type": "array", "items": reply}
+    if coherence:
+        properties["coherence"] = _coherence(quotes=quotes)
     return _object(properties)
 
 
-def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
+def _coherence(*, quotes: bool = False) -> dict[str, object]:
+    """The self-check's answers: one `{group, result, note}` for each coherence group; with
+    `quotes` also the `quotes` array (empty for `ok`)."""
+    fields: dict[str, object] = {
+        "group": dict(_STRING),
+        "result": {"enum": ["ok", "conflict"]},
+        "note": dict(_STRING),
+    }
+    if quotes:
+        fields["quotes"] = {"type": "array", "items": dict(_STRING)}
+    answer = _object(fields)
+    return {"type": "array", "items": answer}
+
+
+def review_schema(
+    declaration: Declaration, type_id: str, *, coherence: bool = False, builder: bool = False
+) -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for a review run's output on `type_id`. A new item
-    is of the declaration's `classed_kind` and carries one of its `finding_classes`; the
-    other parts name existing items by thread id. Raises `ValueError` when the declaration
-    has no classed kind (a review raises nothing else)."""
+    is of the declaration's `classed_kind` and carries one of its `finding_classes`, and
+    its `quote` and `quote_other`; the other parts name existing items by thread id. With
+    `coherence` (a document with coherence groups, design-review-loop §3) one answer
+    `{group, result, note}` for each group. With `builder` (the review after a builder pass,
+    design-review-loop §5) one `builder_sort` entry `{n, pile, quote, call}` for each
+    planner's question. A type with the `verified` criterion also gets `evidence_checks` and
+    `claims` (`{quote, verdict, cite, note}`, design-review-loop §6). Raises `ValueError`
+    when the declaration has no classed kind (a review raises nothing else)."""
     doc_type = declaration.document_type(type_id)
     if declaration.classed_kind is None:
         raise ValueError(f"declaration v{declaration.version} has no classed kind to review with")
@@ -109,6 +146,9 @@ def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
             "item": dict(_OPTIONAL_STRING),
             "note": dict(_STRING),
             "class": {"enum": list(declaration.finding_classes)},
+            **_parent_item(doc_type),
+            "quote": dict(_OPTIONAL_STRING),
+            "quote_other": dict(_OPTIONAL_STRING),
         }
     )
     reply = _object({"item": dict(_STRING), "body": dict(_STRING)})
@@ -120,14 +160,51 @@ def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
             "evidence": dict(_STRING),
         }
     )
-    return _object(
-        {
-            "new_items": {"type": "array", "items": new_item},
-            "replies": {"type": "array", "items": reply},
-            "answered": {"type": "array", "items": answered},
-            "judgements": {"type": "array", "items": judgement},
-        }
-    )
+    parts: dict[str, object] = {
+        "new_items": {"type": "array", "items": new_item},
+        "replies": {"type": "array", "items": reply},
+        "answered": {"type": "array", "items": answered},
+        "judgements": {"type": "array", "items": judgement},
+    }
+    if any(c.id == "verified" for c in doc_type.review_criteria):
+        # the answer for each piece of evidence that changed since its commit (design-evidence §1.4)
+        answer = _object({"evidence": dict(_STRING), "result": {"enum": ["verified", "finding"]}})
+        parts["evidence_checks"] = {"type": "array", "items": answer}
+        # each statement about today's system with its cite or none (design-review-loop §6)
+        claim = _object(
+            {
+                "quote": dict(_STRING),
+                "verdict": {"enum": ["cited", "true", "false"]},
+                "cite": dict(_OPTIONAL_STRING),
+                "note": dict(_STRING),
+            }
+        )
+        parts["claims"] = {"type": "array", "items": claim}
+    if coherence:
+        parts["coherence"] = _coherence()
+    if builder:
+        entry = _object(
+            {
+                "n": {"type": "integer"},
+                "pile": {"enum": ["answered", "agent-call", "owner"]},
+                "quote": dict(_OPTIONAL_STRING),
+                "call": dict(_OPTIONAL_STRING),
+            }
+        )
+        parts["builder_sort"] = {"type": "array", "items": entry}
+    return _object(parts)
+
+
+def builder_schema() -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for a builder run's output (design-review-loop §5):
+    the planner's questions, each `{question, why, block}` (`block`: a block id)."""
+    question = _object({"question": dict(_STRING), "why": dict(_STRING), "block": dict(_STRING)})
+    return _object({"questions": {"type": "array", "items": question}})
+
+
+def _parent_item(doc_type: DocumentType) -> dict[str, object]:
+    """The review item's `parent_item` (design-evidence §2), for a type with a parent."""
+    return {} if doc_type.parent is None else {"parent_item": dict(_OPTIONAL_STRING)}
 
 
 def _object(properties: dict[str, object]) -> dict[str, object]:
@@ -151,6 +228,9 @@ def _item_schema(declaration: Declaration, section: Section) -> dict[str, object
 
 
 def _field_schema(declaration: Declaration, field: Field) -> dict[str, object]:
+    if field.type == "records":  # R2: an array of closed records, nullable when optional
+        record = _object({sub.name: _field_schema(declaration, sub) for sub in field.fields})
+        return {"type": "array" if field.required else ["array", "null"], "items": record}
     if field.type == "shape":
         element: dict[str, object] = {
             "anyOf": [
@@ -185,6 +265,7 @@ def _review_item_schema(declaration: Declaration, doc_type: DocumentType) -> dic
         "section": {"enum": [section.id for section in doc_type.sections]},
         "item": dict(_OPTIONAL_STRING),
         "note": dict(_STRING),
+        **_parent_item(doc_type),
     }
     if declaration.finding_classes:
         # Strict mode requires every property, so "optional" is a nullable enum.
@@ -194,4 +275,4 @@ def _review_item_schema(declaration: Declaration, doc_type: DocumentType) -> dic
     return _object(properties)
 
 
-__all__ = ["output_schema", "review_schema", "revise_schema"]
+__all__ = ["builder_schema", "output_schema", "review_schema", "revise_schema"]

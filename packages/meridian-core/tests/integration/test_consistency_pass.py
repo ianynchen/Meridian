@@ -1,0 +1,319 @@
+"""The consistency pass before a low-level review (consistency-pass §4.1, §4.2, §4.4): when
+blocks changed since the latest succeeded review, one model pass lists the blocks that the
+changes made stale, then the review starts."""
+
+from collections.abc import Callable
+from typing import Any
+from uuid import UUID
+
+import pytest
+from test_answer_slice import answered, replace
+from test_builder_pass import built, first_review, reviewed, runs_by_verb
+from test_design_runner import detailing
+from test_draft_runner import FakeEngine
+from test_low_level_sources import low
+from test_review_coherence import answers
+from test_review_runner import review
+from test_revise_runner import turn
+from test_tdd_ratify import add
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+
+RISK = {"risk": "Queue lag.", "mitigation": "Alert."}
+
+
+@pytest.fixture
+def service(meridian_store: MeridianStore) -> AuthoringService:
+    return AuthoringService(meridian_store, load_declaration())
+
+
+async def second_review(
+    service: AuthoringService, store: MeridianStore, *script: Any, **runner: Any
+) -> tuple[UUID, FakeEngine, Any]:
+    """A low-level TDD after its first review, one Risks item added, and Review again with
+    `script`: (document id, engine, the started run)."""
+    doc_id, _, _ = await first_review(service, store, built(), reviewed())
+    await add(service, store, doc_id, "risks", RISK)
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine(list(script))
+    runs = DraftRunner(service, load_declaration(), fake, **runner)
+    started = await runs.start_review(doc_id)
+    await runs.wait_idle()
+    return doc_id, fake, started
+
+
+async def test_a_second_review_with_changes_runs_the_pass_first(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, fake, started = await second_review(
+        service, meridian_store, turn({"records": "NONE"}), reviewed()
+    )
+
+    assert started.verb == "consistency"
+    assert fake.verbs == ["consistency", "review"]
+    done = await runs_by_verb(service, doc_id)
+    assert done["consistency"].state == "succeeded" and done["review"].state == "succeeded"
+    assert done["consistency"].usage["consistency"] == {"stale": [], "changed": 1}
+    assert fake.sessions[0][3].tools == ()  # no sources, no web
+    assert fake.webs[0] is None
+
+
+async def test_the_pass_sees_the_changes_and_the_labels(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, fake, _ = await second_review(service, meridian_store, turn({"records": "NONE"}), reviewed())
+
+    prompt = fake.sessions[0][3].prompts[0]
+    assert "risks: Queue lag.\nbefore: added\nafter: {" in prompt  # the change, by its label
+    assert '"mitigation": "Alert."' in prompt
+    assert "\nrisks: Queue lag.\n" in prompt.split("risks: Queue lag.\nbefore:")[1]  # labels
+
+
+async def test_no_change_since_the_review_runs_no_pass(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, _, _ = await first_review(service, meridian_store, built(), reviewed())
+    await service.request_review(doc_id, operator(), full=True)
+    fake = FakeEngine([reviewed()])
+    runs = DraftRunner(service, load_declaration(), fake)
+
+    started = await runs.start_review(doc_id)
+    await runs.wait_idle()
+
+    assert started.verb == "review" and fake.verbs == ["review"]
+
+
+async def test_the_switch_off_runs_no_pass(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, fake, started = await second_review(
+        service, meridian_store, reviewed(), consistency_pass=False
+    )
+
+    assert started.verb == "review" and fake.verbs == ["review"]
+
+
+async def test_a_tdd_runs_no_pass(service: AuthoringService, meridian_store: MeridianStore):
+    tdd_id = await detailing(service, meridian_store)
+    await service.request_review(tdd_id, operator())
+    first = DraftRunner(
+        service, load_declaration(), FakeEngine([turn(review(coherence=answers()))])
+    )
+    await first.start_review(tdd_id)
+    await first.wait_idle()
+    await add(service, meridian_store, tdd_id, "risks", RISK)
+    await service.request_review(tdd_id, operator())
+    fake = FakeEngine([turn(review(coherence=answers()))])
+    runs = DraftRunner(service, load_declaration(), fake)
+
+    started = await runs.start_review(tdd_id)
+    await runs.wait_idle()
+
+    assert started.verb == "review" and fake.verbs == ["review"]
+
+
+async def test_a_failed_pass_still_starts_the_review(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, fake, _ = await second_review(
+        service, meridian_store, turn(None), turn(None), turn(None), reviewed()
+    )
+
+    done = await runs_by_verb(service, doc_id)
+    assert done["consistency"].state == "failed"
+    assert done["review"].state == "succeeded"
+    assert fake.verbs == ["consistency", "review"]
+
+
+async def test_a_bad_label_gets_a_repair_turn(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, fake, _ = await second_review(
+        service,
+        meridian_store,
+        turn({"records": "BLOCK: Nothing\nTEXT: x\nWHY: y"}),
+        turn({"records": "NONE"}),
+        reviewed(),
+    )
+
+    done = await runs_by_verb(service, doc_id)
+    assert done["consistency"].state == "succeeded" and done["consistency"].attempts == 2
+    assert "consistency-format" in fake.sessions[0][3].prompts[1]
+
+
+# The fix run and the review after its Accept (consistency-pass §4.3, §4.4, §4.5).
+
+OLD = {"risk": "Disk full.", "mitigation": "Page."}
+STALE = turn({"records": "BLOCK: risks: Disk full.\nTEXT: Page.\nWHY: The queue lags first."})
+QUESTION = {"kind": "question", "rating": "advisory", "section": "risks", "item": None,
+            "note": "Which queue?", "class": None}  # fmt: skip
+
+
+def fixed(*changes: dict[str, Any], items: list[dict[str, Any]] | None = None) -> Any:
+    """A fix turn: one suggestion with `changes`, and the review items `items`."""
+    return turn(
+        {
+            "suggestions": [{"reason": "It agrees now.", "changes": list(changes)}],
+            "review_items": items or [],
+        }
+    )
+
+
+def replacing(block: str) -> dict[str, Any]:
+    return {"section": "risks", "action": "replace", "block_id": block, "after": None,
+            "item": {"risk": "Disk full.", "mitigation": "Page on queue lag."}}  # fmt: skip
+
+
+async def stale_round(
+    service: AuthoringService, store: MeridianStore, script: Callable[[str], list[Any]]
+) -> tuple[UUID, FakeEngine, DraftRunner, str]:
+    """A low-level TDD with the Risks item OLD at its first review, then RISK added, and
+    Review again with `script(OLD's block id)`: (document id, engine, runner, the block id)."""
+    doc_id = await low(service, store)
+    await add(service, store, doc_id, "risks", OLD)
+    await service.request_review(doc_id, operator())
+    first = DraftRunner(service, load_declaration(), FakeEngine([built(), reviewed()]))
+    await first.start_review(doc_id)
+    await first.wait_idle()
+    content = (await store.latest_revision(doc_id)).content  # type: ignore[union-attr]
+    block = str(content["structured"]["risks"][0]["block_id"])
+    await add(service, store, doc_id, "risks", RISK)
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine(script(block))
+    runs = DraftRunner(service, load_declaration(), fake)
+    await runs.start_review(doc_id)
+    await runs.wait_idle()
+    return doc_id, fake, runs, block
+
+
+async def waiting(service: AuthoringService, doc_id: UUID) -> UUID:
+    [view] = [v for v in await service.suggestions(doc_id) if v.row.state == "waiting"]
+    return view.row.id
+
+
+async def test_stale_blocks_start_a_fix_run(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, fake, _, block = await stale_round(
+        service, meridian_store, lambda b: [STALE, fixed(replacing(b))]
+    )
+
+    done = await runs_by_verb(service, doc_id)
+    fix = done["revise"]
+    assert (fix.state, fix.item_id) == ("succeeded", None)
+    assert done["consistency"].usage["consistency"]["stale"] == ["risks: Disk full."]
+    assert fix.usage["consistency_fix"] == {
+        "blocks": [block],
+        "pass_run": str(done["consistency"].id),
+    }
+    note = fake.sessions[1][3].prompts[0]
+    assert "Change only these blocks." in note
+    assert (
+        f"BLOCK: risks: Disk full. (mdid:{block})\nTEXT: Page.\nWHY: The queue lags first." in note
+    )
+    [view] = await service.suggestions(doc_id)
+    assert view.row.run_id == fix.id and view.row.changes[0]["action"] == "replace"
+    assert all(  # no review yet
+        r.started_at < done["consistency"].started_at
+        for r in await service.runs_for(doc_id)
+        if r.verb == "review"
+    )
+    assert [r.completed_at for r in await service.review_requests(doc_id)][-1] is None
+
+
+async def test_the_fix_may_not_insert_or_change_another_block(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    insert = {"section": "risks", "action": "insert", "block_id": None, "after": None,
+              "item": {"risk": "Disk slow.", "mitigation": "Page."}}  # fmt: skip
+    doc_id, fake, _, _ = await stale_round(
+        service,
+        meridian_store,
+        lambda b: [STALE, fixed({**insert, "after": b}), fixed(replacing(b))],
+    )
+
+    fix = (await runs_by_verb(service, doc_id))["revise"]
+    assert (fix.state, fix.attempts) == ("succeeded", 2)
+    assert "consistency-outside" in fake.sessions[1][3].prompts[1]
+
+
+async def test_the_fix_raises_no_item(service: AuthoringService, meridian_store: MeridianStore):
+    doc_id, fake, _, _ = await stale_round(
+        service,
+        meridian_store,
+        lambda b: [STALE, fixed(replacing(b), items=[QUESTION]), fixed(replacing(b))],
+    )
+
+    assert (await runs_by_verb(service, doc_id))["revise"].attempts == 2
+    assert "consistency-item" in fake.sessions[1][3].prompts[1]
+
+
+async def test_the_fix_makes_one_suggestion(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    def two(block: str) -> Any:
+        out = fixed(replacing(block))
+        out.structured_output["suggestions"] *= 2
+        return out
+
+    doc_id, fake, _, _ = await stale_round(
+        service, meridian_store, lambda b: [STALE, two(b), fixed(replacing(b))]
+    )
+
+    fix = (await runs_by_verb(service, doc_id))["revise"]
+    assert (fix.state, fix.attempts) == ("succeeded", 2)
+    assert "consistency-one-suggestion" in fake.sessions[1][3].prompts[1]
+
+
+async def test_accepting_the_fix_starts_the_review(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, fake, runs, _ = await stale_round(
+        service, meridian_store, lambda b: [STALE, fixed(replacing(b)), turn(review())]
+    )  # a narrow review: the open requests are of saves
+    suggestion = await waiting(service, doc_id)
+    await service.accept_suggestion(suggestion, operator())
+
+    run = await runs.review_after_fix(suggestion)
+    await runs.wait_idle()
+
+    assert run is not None and run.verb == "review"
+    assert (await service.get_run(run.id)).state == "succeeded"
+    assert fake.verbs == ["consistency", "revise", "review"]
+
+
+async def test_review_while_the_fix_waits_runs_the_review(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, fake, runs, _ = await stale_round(
+        service, meridian_store, lambda b: [STALE, fixed(replacing(b)), turn(review())]
+    )
+
+    started = await runs.start_review(doc_id)
+    await runs.wait_idle()
+    suggestion = await waiting(service, doc_id)
+    await service.accept_suggestion(suggestion, operator())
+
+    assert started.verb == "review"
+    assert (await service.get_run(started.id)).state == "succeeded"
+    assert await runs.review_after_fix(suggestion) is None
+    assert fake.verbs == ["consistency", "revise", "review"]
+
+
+async def test_accepting_an_answer_suggestion_starts_no_review(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, item_id, blocks = await answered(service, meridian_store, "Use the short brief.")
+    fake = FakeEngine([replace(blocks[min(blocks)])])
+    runs = DraftRunner(service, load_declaration(), fake)
+    await runs.start_answer(item_id)
+    await runs.wait_idle()
+    suggestion = await waiting(service, doc_id)
+    await service.accept_suggestion(suggestion, operator())
+
+    assert await runs.review_after_fix(suggestion) is None
+    assert fake.verbs == ["revise"]

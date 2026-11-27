@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the PRD draft verb. It tells how to write the complete PRD from the brief.
 version: 1
-updated: 2026-11-24
-hash: a54b8c822dc3
+updated: 2026-11-26
+hash: 6f9e75e48c2e
 ---
 ## Your role
 
@@ -47,5 +47,7 @@ items for things the brief states.
 
 ## Ratings
 
-Use blocking rarely: only when a wrong answer changes what the product is. Most
-items are major or advisory.
+Rate each item with one question: "If this item stays as it is, would someone who builds
+from this document build the wrong thing, or be unable to build it?" If yes, rate it
+`blocking`. If no, the document is right to build from and the item makes it clearer or
+better: rate it `advisory`.

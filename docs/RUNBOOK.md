@@ -385,6 +385,50 @@ default = "sonnet"                        # every verb not listed
 review = "codex"                          # one example verb on the Codex profile
 ```
 
+Every agent limit is set in the file. Each value is a positive integer or the string
+`"none"` (no limit). A key that is absent keeps its default.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `time_cap_seconds` | 1800 | Time cap of every run |
+| `tool_calls` | 60 (150 for `describe`, `design`, `low-level-design`) | Tool calls in one session |
+| `max_attempts` | 3 | Turns in one run, the first included |
+| `prompt_chars` | 300000 | Size of the prompt; over it, parts are reduced |
+| `read_chars` | 300000 | Size of all tool results in one run |
+
+The first three keys go in `[agents]` (all verbs) or in a verb table, which wins over
+`[agents]`. `prompt_chars` and `read_chars` go in `[agents]` only. Every run has the time
+cap, also a run that has no tools. The verbs are `draft`, `revise`, `review`, `extract`,
+`detail`, `describe`, `options`, `design`, `design-details`, `low-level-design`,
+`decisions`, `lookup` and `builder` (the builder pass, see "The design review loop").
+The two Details phases and the design phases use the verb of their run, not the name of the
+phase. Example: details 1 and details 2 both read `[agents.verbs.design-details]` (there is
+no `design-details-1` table); design 1 and design 2 of a low-level TDD read
+`[agents.verbs.low-level-design]`. Limits are used in
+this order: the verb table, `[agents]`, the shipped default of the verb, the global default.
+Example: `tool_calls = 40` in `[agents]` also lowers `design` from 150 to 40; add
+`tool_calls = 150` in `[agents.verbs.design]` to keep 150 for it. A verb table can also
+name the profile:
+
+```toml
+[agents]
+max_attempts = 5
+prompt_chars = "none"
+
+[agents.verbs.describe]
+profile = "codex"            # optional; `describe = "codex"` still works
+tool_calls = "none"
+time_cap_seconds = 3600
+```
+
+`"none"` means: no timeout; no tool-call cap; no attempt limit (a run ends only on success
+or the time cap); the prompt is never reduced; no read is refused.
+
+Risk: with `max_attempts = "none"`, a run whose output never passes repeats until its time
+cap. With `time_cap_seconds = "none"` too, it repeats until the API stops. The product has no
+run cancel. Stop it with `scripts/service.sh restart api`; the run is marked failed at the next
+start.
+
 - `[models]` alone still works: it is one Claude profile. It does not work together with
   `[agents.profiles]`; keep one.
 - Codex always runs read-only. It can still read files on the machine.
@@ -402,7 +446,9 @@ review = "codex"                          # one example verb on the Codex profil
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
-- `[agents] web_lookups` or `[agents] delete_transcripts` is not `true` or `false`.
+- `[agents] web_lookups`, `[agents] delete_transcripts` or `[agents] consistency_pass` is not `true` or `false`;
+- a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
+  not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
 Start the API and the web app:
 
@@ -454,6 +500,11 @@ out `-n`.
   closes. Set it only on a test or trial instance. The default is `false`: the server keeps
   the transcripts. The evals and the live tests always delete them.
 
+### Consistency pass
+
+- `[agents] consistency_pass = true` is the default. With `false`, a low-level review starts
+  with no consistency pass first.
+
 ### Web lookups
 
 - `[agents] web_lookups = false` is the default. With `true`, a lookup can run. The portal
@@ -465,7 +516,7 @@ out `-n`.
   - URL: only that URL. No redirect is followed.
 - A lookup stores the URL and a short quote. It never stores a page in Meridian's database. Tradewind's session history (a SQLite store in the scratch folder) keeps the tool results.
 - The item: `confirmed` and `not found` give an advisory confirmation. `contradicted`
-  gives a major finding that is a conflict; the owner settles it before ratification.
+  gives a blocking finding that is a conflict; the owner settles it before ratification.
 - A URL lookup of a fact that has a lookup item replies on that item and raises no new
   item. `contradicted` also raises a new conflict finding.
 - The evals measure the other verbs. No eval measures a lookup yet.
@@ -485,14 +536,15 @@ Open a document page. Each block has its own actions.
   date" when a block it read has changed since; reject it or run revise again.
 - **Review.** Review asks for a review of the latest revision, then starts the run. The
   agent raises findings (items) and may answer, close or reopen items.
-- **Items.** An open item has **Accept** (not shown for questions), **Reject** and
-  **Defer** (both need a Reason), and a **Reply** box, then **Send reply**. A deferral asks for
+- **Items.** An open item has **Accept** (on a question, only after your reply: press it
+  when the answer is final), **Reject** and **Defer** (both need a Reason), and a **Reply**
+  box, then **Send reply**. A deferral asks for
   a review. The agent may reopen a rejected or deferred item once, with a reason. A
   reopened item has only **Accept the point** and **Overrule** (Overrule needs a Reason):
   Overrule ends the argument, and the agent cannot reopen the item again (DEC-0019).
 - **Ratify.** Ratify is open when the gate has no reason. The gate shows the reasons:
   "No saved revision yet", "A suggestion is waiting", "Review needed",
-  "N blocking or major items open", and the completeness messages of the sections
+  "N blocking items open", and the completeness messages of the sections
   (for example a missing section or an uncovered reference). Fix each reason, then Ratify.
 
 While a block's Edit box is open, Revise, Review, Ratify and the Accept of a suggestion
@@ -542,14 +594,14 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   shows "The PRD changed (revision N, not ratified)", and FRD Ratify refuses with the same
   words until you ratify the PRD again. Then ratify the FRD: it pins the new PRD ratification.
 - **A PRD Ratify checks the FRD.** For each reference in the FRD that no longer resolves in
-  the PRD, Meridian adds a finding (class `conflict`, rating `major`, author
+  the PRD, Meridian adds a finding (class `conflict`, rating `blocking`, author
   `engine:meridian`) on the block with the reference. It does not add a second finding for
   the same failure. It also asks for a review of the FRD, with the reason `parent_changed`.
 - **Ratify is refused while a run works on the FRD.** The PRD Ratify says "The FRD has a
   run working; wait for it to finish". Wait, then ratify again.
 - **Clear an engine finding.** Edit the block: the save closes the finding. If you fixed it
   by accepting a suggestion, Accept the finding. You can also accept or reject it, as for
-  any item (see the balance rules above). An open major finding stops FRD Ratify.
+  any item (see the balance rules above). An open blocking finding stops FRD Ratify.
 - **Ratify stays disabled while any reference into the PRD is broken.** The reason names
   it, for example "Features: GOAL-ACME-009 names no item in the parent's Goals & Success Metrics".
 - **PRD Ratify stays disabled while a run works on the FRD.** The reason is the same text
@@ -574,19 +626,25 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   [[sources]]
   name = "shop"
   path = "~/programming/shop"
+  ref = "main"   # optional; the branch the agent reads, default "main"
   ```
+
+  The agent reads each source at `origin/<ref>`, never at your local `HEAD`: at the start of
+  a run Meridian runs `git fetch origin <ref>`. A commit you did not push is not read. When
+  the fetch fails (offline), the run uses the last fetched commit and its prompt says "as of
+  the last fetch". A source with no `origin` remote or no `origin/<ref>` is skipped.
 
 - **Start the TDD.** A ratified FRD shows **Start the TDD**. It makes the TDD with a link
   to the FRD. An FRD has one TDD; after it exists, the FRD shows **Open the TDD**.
 - **Describe the current architecture.** On the TDD, choose one or more sources and press
-  **Describe**. The run reads the files of each source at its latest commit, and suggests
-  entries for Current Architecture. Each entry has evidence: `<source>@<commit>:<path>`.
+  **Describe**. The run reads the files of each source at `origin/<ref>`, and suggests
+  entries for Current Architecture. Each entry has evidence: `<host>/<owner>/<repo>@<commit>:<path>` (an old entry in the form `<source>@<commit>:<path>` stays readable).
   **Accept** saves an entry. With no `[[sources]]`, Describe is off and says "No source
   repositories in meridian.toml".
 - **Every agent run on the TDD reads the sources.** Describe, Revise, the answer to an
   item and Review all get the three read tools. They read every source in
-  `meridian.toml` at its latest commit (Describe reads the sources you choose). A source
-  with no commit is skipped, and the prompt says so. A Review checks the Current
+  `meridian.toml` at `origin/<ref>` (Describe reads the sources you choose). A source
+  with no origin commit is skipped, and the prompt says so. A Review checks the Current
   Architecture entries against the code, and its findings cite files. PRD and FRD runs
   do not read the sources (DEC-0023).
 - **The agent reads only tracked files.** The tools cannot read a file that Git does not
@@ -647,24 +705,39 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   shows when the TDD has a revision, no run works, Solution Options has exactly one
   `chosen` option, and no Design Summary item exists yet. A round raises the open decisions as question items in the item list.
   Answer them there. Then press **Next design round** again (a low-level TDD keeps the label
-  **Draft the design**). A question closes in the round after you accept its decision. A round can reply
+  **Draft the design**). Accept on an answered question closes it at once; the next run writes its Design Decision. A round can reply
   in the threads (`replies`). The run status shows "running a design round". When the frontier is
   empty (every decision is decided or deferred), the round raises one item "The agent's
-  calls". Keep all of them, or name the ones to change. The next round writes the kept
-  calls, then the Design Summary and the New & Changed Components. When `[agents] web_lookups` is
+  calls". To keep the list, press **Accept** on it; to change a call, name it in a reply
+  (the next round asks it). When you are satisfied with the changed calls, press **Accept** on
+  the calls item. Meridian chooses the phase from the document: rounds while a
+  question is open or the list is not accepted, then the design. The options question on
+  Solution Options does not count once one option is `chosen`. Press **Accept** on each
+  answered question when the answer is final. The design run writes the kept calls, the
+  Design Summary and the New & Changed Components, and asks nothing (`design-scope`); a
+  run that leaves one of the two sections empty is sent back (`design-missing`). A round
+  that asks changes only Design Decisions and Open Questions (`design-round-scope`). When `[agents] web_lookups` is
   true and the profile offers search, a round and a TDD review can search the web. The web queries
   and URLs of a run are in the run's `usage["web_calls"]` (API only; also on a failed run). A design
   run changes only those sections (and the review sections). Meridian refuses any other change
   (`design-scope`). Each run also saves `usage["prompts"]`: the prompt files it used, each with a
   12-character hash of its text.
-- **Draft the details.** Press **Draft the details**. The button shows when the TDD has a
-  revision, no run works, Design Summary has an item, and no Design Decision is `pending`.
-  The run suggests Key Flows, Contracts, NFR Conformance, Cross-cutting Concerns (one entry for
-  each of the 12 quality areas), Rollout & Migration, Risks, and the Architecture Delta. Every
-  delta entry has `verification: review-only`. The run adds one advisory finding on the
-  Architecture Delta: "Sextant is absent: every delta entry is review-only, and no entry is
-  checked against the code (FR-2.1, FR-3.5)." Meridian
-  refuses any change outside those sections (`design-details-scope`).
+- **Draft the details (twice).** Press **Draft the details**. The button shows when the TDD
+  has a revision, no run works, Design Summary has an item, and no Design Decision is
+  `pending`. The design run now writes Key Flows and Contracts. The details run has two
+  phases, and Meridian chooses the phase from the document. Press the button once for each
+  phase. Details 1 suggests NFR Conformance (one entry for each PRD NFR and FRD feature NFR),
+  Cross-cutting Concerns (one entry for each of the 12 quality areas) and Risks. It runs
+  while Cross-cutting Concerns has no item. Details 2 suggests Rollout & Migration and the
+  Architecture Delta. It runs while Architecture Delta has no item. A third press is
+  refused: "the details are drafted". Example: on a TDD for a library loan system, the first
+  press fills the NFR entries; the second fills the delta. Every delta entry has
+  `verification: review-only`. Details 2 adds one advisory finding on the Architecture
+  Delta: "Sextant is absent: every delta entry is review-only, and no entry is checked
+  against the code (FR-2.1, FR-3.5)." Meridian refuses any change outside the sections of
+  the phase (`design-details-1-scope`, `design-details-2-scope`). A TDD with a design but no
+  Key Flows (old trial data) is refused: "Key Flows has no item". Add them by hand, or start
+  a new TDD.
 - **When a button is refused.** The API answers 400 with the reason. Examples: "Solution
   Options has no chosen item"; "Design Summary has an item; the design is drafted"; "Design
   Summary has no item"; "Design Decisions has an item that is pending".
@@ -683,7 +756,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   - `Contracts: no architecture-delta.contract names CON-ACME-01`. Fix: name the contract
     in the `contract` field of a delta entry.
   - A Solution Option that a later part cannot work with: the review raises a `conflict`
-    finding, rated `major`, on the `chosen` option. Go back to the options.
+    finding, rated `blocking`, on the `chosen` option. Go back to the options.
 - **The coverage list.** The TDD page shows one list for each section it covers: `Coverage
   of Functional Requirements`, `Coverage of Product-wide NFRs`, and `Coverage of
   Feature-specific NFRs`. Each shows the entries that name each item. An item that no
@@ -722,7 +795,7 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
 - **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted
   decisions and the provisional decisions (the newest 50 of each, in the domain
   `architecture`). A contradiction of a promoted decision is a finding of class
-  `conflict`, rated `major`. A contradiction of a provisional decision is a `conflict`
+  `conflict`, rated `blocking`. A contradiction of a provisional decision is a `conflict`
   rated `advisory`, and the finding says the decision is provisional. With no promoted
   decision, the prompt says that the document is not checked against standing decisions.
 - **Not checked.** The gate shows "Not checked:" with two lines. They name what Meridian
@@ -756,6 +829,9 @@ revision). Migration 0011 fills the hashes and the cites of every revision that 
   title is the component's name. Example: on `COMP-ACME-01` "Api", Start makes the
   low-level TDD "Api". After it exists, the component shows a link to it, and the TDD
   shows **Open the LOW-LEVEL-TDD: Api**.
+- **The id prefix.** The low-level TDD gets the parent's prefix plus the component's number.
+  Example: `COMP-ACME-01` gives `ACME1`, so its ids are `DD-ACME1-01`. A parent prefix of
+  more than 6 characters fails at Start.
 - **One low-level TDD for each component.** A second Start of the same component gives
   400. The API needs the item: `POST /documents/{id}/child` with `{"item":
   "COMP-ACME-01"}`. Without it, the API answers 400 "Start the LOW-LEVEL-TDD needs an item
@@ -790,8 +866,9 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   the existing items and changes them. It does not add a second item for the same thing.
 - **The run reads the sources.** Every run on a TDD or a low-level TDD gets the
   configured sources. When a source has a commit, the run reads it with the three read
-  tools and has a time cap of 600 seconds. This includes the low-level review and decisions runs. Example: a component with `op:
-  change` is read in the code before the agent designs it. Without a source, the prompt
+  tools and has a time cap of 1800 seconds. This includes every verb: describe, review, decisions,
+  design and details runs. Example: a component with
+  `op: change` is read in the code before the agent designs it. Without a source, the prompt
   says the code cannot be read.
 - **The tool limit.** When the agent reaches the tool limit, the run still succeeds. The
   finding "The tool limit was reached before the agent read all the files it asked for.
@@ -803,6 +880,111 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   with the finding `low-level-design-one` ("A low-level-design run makes exactly one
   suggestion"). Three bad turns fail the run.
 - **Live tests to run** (owner only, see "Live agent tests"): `test_low_level_design_live.py`.
+
+### Low-level TDD (slice 3)
+
+After you pull this change, restart `meridian serve`. The start applies migrations 0014 to
+0017. For the design, see `docs/components/design-evidence.md`.
+
+- **Two ratings.** An item is `blocking` or `advisory`. Test: "If this item stays as it is,
+  would someone who builds from this document build the wrong thing, or be unable to build
+  it?" Yes is blocking. Migration 0014 turns each stored `major` item into `blocking`.
+- **Evidence.** A statement about how the existing system works today carries a cite:
+  `[evidence: github.com/<owner>/<repo>@<commit>:<path>#L<a>-L<b>]`, or a Binnacle record:
+  `[evidence: binnacle:meridian:DEC-0016]`. Meridian checks at save that the cite names a
+  source of the run, a commit on its remote, and a file the run read. The review (criterion
+  `verified`) reads each cite once and records the result. The document shows one line. Example:
+  "Evidence checked at c3d4e5f on 2026-11-26: 3 verified, 14 current, 2 changed and still
+  true, 1 finding". A cite that the code cannot check is a blocking finding. A cite is read
+  again only when its place changed since the last check, or when the text of its statement
+  changed. A cite with an open finding item is not read again, and no second item is raised:
+  close the item, and the next review reads the cite again.
+- **A cite the code cannot read.** An old-form cite (`meridian@<commit>:<path>`) or any
+  `[evidence: ...]` text that does not parse is a blocking finding raised by code
+  (`evidence-form`), once for each cite.
+- **Routing.** When a low-level run finds a defect in a TDD item, the item is raised on the
+  TDD, with the line "From the low-level TDD of <title>". It is blocking when the low-level
+  TDD cites that item. The low-level TDD cannot be ratified while such a blocking item is
+  open: "The TDD has N open items from this document". An open advisory one does not hold it. Fix the item on the TDD. If the TDD item is
+  deleted, the routed item moves to the section header and its text starts with "<id> (now
+  removed)".
+- **Two design phases.** Press **Draft the design** again for each phase. Meridian
+  chooses the phase from the document. First come rounds: they run while a question is
+  open or the calls are not kept. To keep the calls, press **Accept** on the item "The
+  agent's calls". A reply alone does not close a question: press **Accept** on each
+  answered question when the answer is final. A reply alone does not keep the calls: the
+  next round asks each call that you name in the reply. Then design 1 writes Design
+  Decisions, Design Summary, Internal Structure, Data Model, Contracts and Error
+  Handling. Then design 2 writes Integration Scenarios, NFR Conformance, Risks and the
+  Architecture Delta. The design phases ask no question: a new choice that the design
+  needs is a decided Design Decision with its reason. A design phase can raise only an item
+  for the TDD (`parent_item`); it refuses any local item. A phase that leaves a required
+  section empty is sent back (`low-level-design-1-missing`, `low-level-design-2-missing`).
+  A Design Decision for an accepted question starts its rationale with the first 8
+  characters of the question's ref. Once Integration Scenarios has an
+  item, the button is refused: "the design is drafted".
+- **A lost turn.** The retry sends the first prompt again with the reason. Each failed turn
+  is a WARNING in the server log (run id, attempt, kind, reason).
+- **The source branch.** A trial that needs unmerged code: push a branch and set `ref` on
+  the `[[sources]]` entry.
+
+- **Rounds.** **Draft the design** on a low-level TDD now starts decide rounds, as on a TDD.
+  Each round walks the component's parts and asks the choices that are ready. A round makes at
+  most one suggestion. A round that asks changes only Design Decisions and Open Questions.
+  Press the button again after you answer.
+- **The calls list.** A question item can be "The agent's calls" (class `agent-calls`).
+  Read it. To change a call, name it in a reply and press **Draft the design**: the next
+  round asks it. To keep the list, press **Accept** on the item. Only you close this item.
+- **A question stays in its component.** Meridian refuses a round question that names
+  another component's id as its source ("from COMP-ACME-03: ..."). Ask the contract value
+  instead (example: a time limit), not the other component's internals.
+- **The review** closes the open round questions ("Items now answered") after the last round.
+- **No Defer for a blocking item.** On a low-level TDD, a blocking item has no Defer
+  button. The API answers 400. An advisory item can be deferred.
+- **Web search.** With `[agents] web_lookups = true`, the rounds and the low-level review can
+  search the web. The round tool cap is 150 (the review keeps 60). The round time cap is 1800 seconds.
+
+### The design review loop
+
+The design is in `docs/components/design-review-loop.md`. After you pull this change,
+restart `meridian serve`. The start applies migrations 0018 to 0021.
+
+- **Full review and narrow re-check.** A review is **full** when the document has no full
+  review yet, when you press **Full review**, when its parent changed after Ratify, when
+  any blocking item (raised by a review, a round or you) came or was reopened since the last
+  full review started, or when the last full review itself raised a new blocking item. Else it is a **narrow re-check**: it reads
+  only the blocks that changed since the last full review, and one hop of neighbours. A
+  narrow re-check checks that each accepted fix landed, and lists new advisory items that
+  are not needed for Ratify. The run result shows it. Example: "Narrow re-check: 0 blocking;
+  2 advisory listed (not required for Ratify)". The API of the button is
+  `POST /documents/{id}/review` with `{"full": true}`.
+- **The builder pass.** The first review of a low-level TDD starts a `builder` run first.
+  It reads the document as a planner who cannot ask anyone, and lists the questions that a
+  wrong guess would turn into wrong code. The review then sorts each question. An answered
+  question raises no item. A question for the agent raises an advisory item that starts with
+  `[plannable]` and holds a proposed call. A question for you raises a blocking `[plannable]`
+  item. The counts by pile are in the builder run's usage. If the builder run fails, the
+  page says so, and the review runs without it. The next review runs no builder pass.
+  Example: the planner asks "does a late return fine the member?". The FRD says so, so it
+  is answered; no item.
+- **Attached markers.** A review lists each statement about how the system works today.
+  When a statement is true and has no cite, Meridian adds `[evidence: ...]` after it, in a
+  new revision with the note "Meridian attached 2 evidence markers (review <run>)". No
+  review request opens, and you need not accept it. A false statement is a blocking item
+  with the cite that shows it. An item that needs a cite and has none, also one that you
+  wrote, is listed by the review the same way.
+- **Slices.** A run sees some blocks in full text and the rest as one line each. A tool
+  `read_items` gives a block by id. All tool results of a run count against `read_chars`;
+  the prompt is cut to `prompt_chars` (see Limits above). A run that hits the limit adds an
+  advisory item that says so.
+- **The Ratify notice.** After Ratify, the page can show "Ratify is not finished: the
+  decisions are not recorded". Meridian stores the ratification, but the decisions run did
+  not succeed. A child cannot start or ratify until it succeeds. Press **Record the
+  decisions** to run it again.
+- **Contracts.** The contracts of a TDD have `parties` and `operations` (a list of records
+  in the form). Press Save on the form to edit one operation. An agent suggestion that
+  drops an operation must list its key in `remove`, or it is refused. Your own edits are
+  not refused: a gap shows as a reason at Ratify.
 
 ## Document storage
 
@@ -882,25 +1064,25 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 - `test_describe_live.py` proves a real describe run on a fixture repository suggests
   Current Architecture entries with checked evidence. It also proves that the three tools
   cannot read an untracked `.env` or a file outside the repository: the agent tries, and
-  the tool refuses. The describe run has a time cap of 600 seconds, so the describe test
-  stops after 900 seconds.
+  the tool refuses. The describe run has a time cap of 1800 seconds, so the describe test
+  stops after 2100 seconds.
 - `test_options_live.py` proves a real options run on a TDD with no sources suggests 3 to
   5 options with the state `candidate` and every required field filled, and changes
   nothing outside Solution Options and Open Questions. The run has no sources, so it has
-  no tools and no 600 second cap; the test stops after 900 seconds.
+  no tools and no time cap; the test stops after 900 seconds.
 - `test_design_live.py` has two tests. The design run suggests a Design Summary that
   realizes every REQ, and at least one component. The details run suggests delta entries
   with `driven_by` and `review-only`, and the advisory finding about Sextant. Each test
-  stops after 900 seconds.
+  stops after 2100 seconds.
 - `test_decisions_live.py` proves a real decisions run on a ratified TDD records one waiting
   decision for the chosen option and one for each decided design decision in Binnacle, each
   with the three evidence refs. It builds a Binnacle scratch schema on `MERIDIAN_TEST_DSN`
-  and drops it at the end. The test stops after 900 seconds.
+  and drops it at the end. The test stops after 2100 seconds.
 - `test_low_level_design_live.py` proves a real low-level design run on one component of a
   ratified TDD, with a fixture repository as source, succeeds. After Accept, the low-level
   TDD has a Design Summary, an Internal Structure item, a contract item for
   `CON-ACME-01`, and a delta entry with `parent_entry` `DELTA-ACME-001`. The test stops
-  after 900 seconds.
+  after 2100 seconds, times the number of rounds.
 - `test_prd_draft_live.py` proves a real PRD draft succeeds, arrives as one suggestion, and
   that the operator can save it as revision 1.
 - `test_revise_live.py` proves a real revise run (note: "Make every goal's success metric a
@@ -910,9 +1092,9 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
-describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the
-options test, the two design tests, the decisions test and the low-level design test stop
-after 900. The default model is
+describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the two
+design tests and the decisions test stop after 2100; the options test after 900, and the
+low-level design test after 2100 times the rounds (4 at most). The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```

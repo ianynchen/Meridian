@@ -138,7 +138,9 @@ class DocumentRow:
 class NewRevision:
     """A save. `base_seq` is the latest seq the saver saw (None: the first revision).
     `review_request_id` is the id of the review request every save opens for the revision
-    it makes (spec §6), written in the save's transaction. `item_hashes` maps each item id
+    it makes (spec §6), written in the save's transaction; None for Meridian's attach
+    revision, which opens none (design-review-loop §6). `note` is its line in the revision
+    history. `item_hashes` maps each item id
     to its hash and `cites` lists the parent items the content names (`document_state` reads
     both for a low-level TDD)."""
 
@@ -149,9 +151,10 @@ class NewRevision:
     content_hash: str
     declaration_version: int
     saved_by: str
-    review_request_id: UUID
+    review_request_id: UUID | None
     item_hashes: Mapping[str, str]
     cites: Sequence[str]
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -164,6 +167,7 @@ class RevisionRow:
     declaration_version: int
     saved_by: str
     created_at: datetime
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -205,11 +209,14 @@ class ThreadClose:
 class ThreadReanchor:
     """Move an open thread to `block_id`: the successor carrying its deleted block's
     normalized content (document-storage §5). `note` is the engine's message naming the
-    old and new block ids, written with the move so the original anchor is never lost."""
+    old and new block ids, written with the move so the original anchor is never lost.
+    `text_prefix` goes before the item's own text (its first message): "<id> (now removed): "
+    for a routed item whose parent item was deleted (design-evidence §2)."""
 
     thread_id: UUID
     block_id: str
     note: "NewThreadMessage"
+    text_prefix: str = ""
 
 
 @dataclass(frozen=True)
@@ -224,6 +231,7 @@ class NewThread:
     raised_on_proposal: UUID | None = None
     raised_on_revision: UUID | None = None
     anchor_meta: Json = None
+    origin_document_id: UUID | None = None  # the child that raised it on this parent
 
 
 @dataclass(frozen=True)
@@ -244,6 +252,7 @@ class ThreadRow:
     created_at: datetime
     reopened_at: datetime | None  # set when a review reopened the item (once, DEC-0019)
     reopened_reason: str | None  # the operator's reason that reopen challenged
+    origin_document_id: UUID | None = None  # the child that raised it (design-evidence §2)
 
 
 @dataclass(frozen=True)
@@ -266,9 +275,10 @@ class ThreadMessageRow:
 @dataclass(frozen=True)
 class NewReviewRequest:
     """A review the agent owes on `revision_id` (spec §6): `reason` is 'save' (every save
-    requests one), 'rejection' or 'deferral' (the rejection or deferral of a blocking or
-    major item, `thread_id`, whose reason this review judges; DEC-0019) or 'requested'
-    (the operator's Review) or 'parent_changed' (the parent was ratified again; journey §7)."""
+    requests one), 'rejection' or 'deferral' (the rejection or deferral of a blocking
+    item, `thread_id`, whose reason this review judges; DEC-0019) or 'requested'
+    (the operator's Review) or 'parent_changed' (the parent was ratified again; journey §7)
+    or 'full' (the owner's Full review; design-review-loop §4)."""
 
     id: UUID
     document_id: UUID
@@ -320,7 +330,8 @@ class RatificationRow:
 class RunRow:
     """One agent run on a document (journey §2). `base_revision_id` is the revision the
     agent read (None for a first draft); `reason` is set exactly when the run failed;
-    `ended_at` is None exactly while it is running. `usage` is Tradewind's usage."""
+    `ended_at` is None exactly while it is running. `usage` is Tradewind's usage.
+    `item_id` is the item an answer run answers (None for any other run)."""
 
     id: UUID
     document_id: UUID
@@ -332,6 +343,33 @@ class RunRow:
     usage: dict[str, object] | None
     started_at: datetime
     ended_at: datetime | None
+    item_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class EvidenceCheck:
+    """One evidence marker as a review run checked it (design-evidence §1.4 rule 4):
+    `result` is `current` (verified before, unchanged), `verified`, `changed-true` or
+    `finding` (`thread_id`, the finding's item). `block_hash` is the hash of the text of the
+    block that holds the marker: a verified cite is skipped only while it is the same.
+    `checked_at` is the store's time of the insert; None before it."""
+
+    id: UUID
+    document_id: UUID
+    revision_id: UUID
+    run_id: UUID
+    evidence: str
+    kind: str
+    remote: str | None
+    commit_cited: str | None
+    path: str | None
+    lines: tuple[int, int] | None
+    record_id: str | None
+    commit_checked: str | None
+    result: str
+    thread_id: UUID | None = None
+    block_hash: str | None = None
+    checked_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -492,9 +530,20 @@ class DocumentStore(Protocol):
         settled since the closes were computed keeps its settlement (it is skipped)."""
         ...
 
+    async def attach_revision(self, revision: NewRevision) -> RevisionRow:
+        """Writes `revision` (Meridian's attach revision: no review request, no thread
+        change; design-review-loop §6) under the document lock. Raises `StaleBase` unless
+        `revision.base_seq` is the latest seq, `RunInProgress` while a run works on the
+        document."""
+        ...
+
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None: ...
 
     async def revision(self, document_id: UUID, seq: int) -> RevisionRow | None: ...
+
+    async def revisions(self, document_id: UUID) -> list[RevisionRow]:
+        """Every revision of the document, oldest first."""
+        ...
 
     async def get_revision(self, revision_id: UUID) -> RevisionRow | None: ...
 
@@ -624,9 +673,14 @@ class DocumentStore(Protocol):
         ...
 
     async def start_run(
-        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+        self,
+        document_id: UUID,
+        verb: str,
+        base_revision_id: UUID | None,
+        item_id: UUID | None = None,
     ) -> RunRow:
-        """Record a `running` run of `verb` on the document, which takes the run lock.
+        """Record a `running` run of `verb` on the document (an answer run names its item
+        `item_id`), which takes the run lock.
         Raises `RunInProgress` when a run already works on it, and `DocumentNotFound`."""
         ...
 
@@ -645,6 +699,11 @@ class DocumentStore(Protocol):
         `LookupError` for an unknown run and `ValueError` when it is not running."""
         ...
 
+    async def add_run_usage(self, run_id: UUID, usage: dict[str, object]) -> None:
+        """Merge `usage` into an ended run's usage, key by key (a builder run gets its sort
+        counts from the review after it). Raises `LookupError` for an unknown run."""
+        ...
+
     async def fail_running_runs(self, reason: str) -> int:
         """Mark every running run `failed` with `reason` (at start: no run survives a
         restart) and return how many there were."""
@@ -656,6 +715,28 @@ class DocumentStore(Protocol):
 
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
         """Every run of the document, newest first."""
+        ...
+
+    async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
+        """Store a review run's evidence rows, `checked_at` now."""
+        ...
+
+    async def verified_evidence(
+        self, document_id: UUID
+    ) -> dict[tuple[str, str | None], str | None]:
+        """Each (cite, block hash) of the document that a review run read and found true
+        (`verified` or `changed-true`), with the source commit of its latest such row (None:
+        Binnacle)."""
+        ...
+
+    async def open_evidence_findings(self, document_id: UUID) -> dict[tuple[str, str | None], UUID]:
+        """Each (cite, block hash) of the document whose finding row names an item that is
+        still open, with that item (the latest such row)."""
+        ...
+
+    async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
+        """The rows of the document's latest succeeded review run, by `evidence`; [] when
+        that run wrote none (or there is no such run)."""
         ...
 
     async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:

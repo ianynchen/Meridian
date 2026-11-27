@@ -3,7 +3,7 @@
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.domain.docmodel import DocumentContent
 
-D = load_declaration()
+D = load_declaration(14)
 SECTION = "cross-cutting-concerns"
 CRITERION = "cross-cutting"
 
@@ -17,7 +17,7 @@ def _without_new_parts(declaration: object) -> dict:  # type: ignore[type-arg]
     return d
 
 
-def test_v14_is_the_default() -> None:
+def test_v14_is_version_14() -> None:
     assert D.version == 14
 
 

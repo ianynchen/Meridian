@@ -18,7 +18,11 @@ from meridian.application.identity import operator
 
 SOURCES = "# The source repositories"  # the parent TDD above it has the section
 EMPTY = turn({"suggestions": [], "review_items": []})
-REVIEW = turn({"new_items": [], "replies": [], "answered": [], "judgements": []})
+#: A low-level TDD review: the summary group is its one coherence group (design-review-loop §3).
+SUMMARY_OK = {"group": "summary", "result": "ok", "note": "It agrees."}
+REVIEW = turn(
+    {"new_items": [], "replies": [], "answered": [], "judgements": [], "coherence": [SUMMARY_OK]}
+)
 LIMIT = (
     "The tool limit was reached before the agent read all the files it asked for. "
     "Run it again, or add the missing parts by hand."
@@ -49,7 +53,7 @@ async def test_a_low_level_revise_run_reads_the_sources(
 
     assert (await service.get_run(run.id)).state == "succeeded"
     ((_, _, _, session),) = fake.sessions
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert f"app@{sources['app'][1]}" in session.prompts[0]
     assert SOURCES in session.prompts[0]
     assert "Current Architecture" not in session.prompts[0].split(SOURCES)[1]
@@ -60,15 +64,19 @@ async def test_a_low_level_review_run_reads_the_sources(
 ):
     doc_id = await low(service, meridian_store)
     await service.request_review(doc_id, operator())
-    fake = FakeEngine([REVIEW])
+    fake = FakeEngine([turn({"questions": []}), REVIEW])  # the builder pass first (§5)
     runs = runner(service, fake, sources)
 
-    run = await runs.start_review(doc_id)
+    await runs.start_review(doc_id)
     await runs.wait_idle()
 
-    assert (await service.get_run(run.id)).state == "succeeded"
-    ((_, _, _, session),) = fake.sessions
-    assert [t.name for t in session.tools] == ["list_files", "read_file", "search"]
+    assert {r.verb: r.state for r in await service.runs_for(doc_id)} == {
+        "builder": "succeeded",
+        "review": "succeeded",
+    }
+    (_, _, _, builder), (_, _, _, session) = fake.sessions
+    assert [t.name for t in builder.tools] == ["list_files", "read_file", "search", "read_items"]
+    assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert SOURCES in session.prompts[0]
     assert "Current Architecture" not in session.prompts[0].split(SOURCES)[1]
 
@@ -84,7 +92,7 @@ async def test_a_low_level_run_without_sources_names_no_current_architecture(
     await runs.wait_idle()
 
     ((_, _, _, session),) = fake.sessions
-    assert session.tools == ()
+    assert [t.name for t in session.tools] == ["read_items"]  # every design-stream run
     assert "you cannot read the code" in " ".join(session.prompts[0].split())
     assert "Current Architecture" not in session.prompts[0].split(SOURCES)[1]
 

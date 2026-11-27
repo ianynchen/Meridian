@@ -47,11 +47,11 @@ variables in front). The default model is `claude-haiku-5-5`. To use another one
 | A3 | `test_revise_live.py` | A revise run stores at least one suggestion, and its Accept makes a new revision. | 300 s |
 | A4 | `test_review_live.py` | A review run completes every open review request, and raises only findings with a declared class. | 300 s |
 | A5 | `test_extract_live.py` | An extract run creates the FRD, and its features claim every PRD goal. | 300 s |
-| A6 | `test_describe_live.py` (2 tests) | A describe run suggests Current Architecture entries with checked evidence. The tools refuse an untracked `.env` and a file outside the repository. | 900 s and 300 s |
+| A6 | `test_describe_live.py` (2 tests) | A describe run suggests Current Architecture entries with checked evidence. The tools refuse an untracked `.env` and a file outside the repository. | 2100 s and 300 s |
 | A7 | `test_options_live.py` | An options run suggests 2 or 3 `candidate` options with every required field, and changes only Solution Options and Open Questions. | 900 s |
-| A8 | `test_design_live.py` (2 tests) | A design run realizes every REQ and gives at least one component. A details run gives delta entries with `driven_by` and `review-only`, and the Sextant finding. | 900 s each |
-| A9 | `test_decisions_live.py` | A decisions run on a ratified TDD records one `waiting` decision for the chosen option and one for each decided design decision in Binnacle, each with three evidence refs. | 900 s |
-| A10 | `test_low_level_design_live.py` | A low-level design run on one component of a ratified TDD succeeds. After Accept, the low-level TDD has a Design Summary, an Internal Structure item, a `contract-details` item for `CON-ACME-01` and an Architecture Delta entry with `parent_entry` `DELTA-ACME-001`. The Parent TDD link is unchanged. | 900 s |
+| A8 | `test_design_live.py` (2 tests) | A design run realizes every REQ and gives at least one component. A details run gives delta entries with `driven_by` and `review-only`, and the Sextant finding. | 2100 s each |
+| A9 | `test_decisions_live.py` | A decisions run on a ratified TDD records one `waiting` decision for the chosen option and one for each decided design decision in Binnacle, each with three evidence refs. | 2100 s |
+| A10 | `test_low_level_design_live.py` | Low-level design rounds on one component of a ratified TDD succeed. Between rounds the test replies to each question with its recommended option and accepts the list of the agent's calls; it stops when Design Summary has an item or after 4 rounds. The low-level TDD then has a Design Summary, an Internal Structure item, Integration Scenarios, no `pending` Design Decision, a `contract-details` item for `CON-ACME-01` and an Architecture Delta entry with `parent_entry` `DELTA-ACME-001`. The Parent TDD link is unchanged. | 3600 s |
 
 - [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8 — [ ] A9 — [ ] A10
 

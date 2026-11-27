@@ -20,6 +20,7 @@ from tradewind.domain.models import (
 )
 from tradewind.domain.policy import Matcher, Rule
 
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
     AgentProfile,
     EngineCapabilities,
@@ -156,6 +157,8 @@ async def test_outcome_rule(
     else:
         assert turn.structured_output is None
         assert turn.reason is not None and reason is not None and reason in turn.reason
+    # MERIDIAN-86: only a failed turn (an API error such as a refusal) loses the session.
+    assert turn.session_lost is isinstance(outcome, TurnExecutionFailed)
 
 
 async def test_a_session_id_that_is_not_a_uuid_is_refused_and_creates_nothing(
@@ -224,6 +227,56 @@ async def test_allow_only_counts_and_refuses_at_the_cap() -> None:
     assert denial.reason == "tool limit reached; write your answer now"
     assert denial.terminate is False
     assert TOOL_CAP == 60
+
+
+async def test_allow_only_with_no_limit_never_refuses() -> None:
+    broker = AllowOnly({"list_files"}, limit=None)
+    for _ in range(TOOL_CAP * 3):
+        assert await broker.decide("list_files", {}) == "allow"
+    assert broker.limit_reached is False
+
+
+async def test_the_session_broker_takes_the_limit_of_its_verb(tmp_path: Path) -> None:
+    limits = {
+        "describe": Limits(tool_calls=1),
+        "design": Limits(tool_calls=None),
+        "draft": Limits(),
+    }
+    settings = EngineSettings(
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-x")},
+        limits=limits,
+    )
+    engine = TradewindEngine(settings)
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    for verb in ("describe", "design", "draft"):
+        await engine.open_session(
+            session_id=str(uuid.uuid4()),
+            system_prompt="sp",
+            output_schema=SCHEMA,
+            tools=[_TOOL],
+            verb=verb,
+        )
+    one, none, default = (o.permission_broker for _, o in fake.ensured)
+    assert await one.decide("list_files", {}) == "allow"
+    assert isinstance(await one.decide("list_files", {}), Denial)
+    for _ in range(500):
+        assert await none.decide("list_files", {}) == "allow"
+    for _ in range(TOOL_CAP):
+        assert await default.decide("list_files", {}) == "allow"
+    assert isinstance(await default.decide("list_files", {}), Denial)
+
+
+async def test_the_shipped_tool_limit_of_a_describe_run_is_150(tmp_path: Path) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
+    await engine.open_session(
+        session_id=SID, system_prompt="sp", output_schema=SCHEMA, tools=[_TOOL], verb="describe"
+    )
+    broker = fake.ensured[0][1].permission_broker
+    for _ in range(150):
+        assert await broker.decide("list_files", {}) == "allow"
+    assert isinstance(await broker.decide("list_files", {}), Denial)
 
 
 async def test_the_broker_denies_after_its_own_limit() -> None:

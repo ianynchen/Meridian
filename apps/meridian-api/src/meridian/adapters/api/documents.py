@@ -6,7 +6,7 @@ raise is mapped to a status by `install_error_handlers`.
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -32,6 +32,7 @@ from meridian.adapters.api.schemas import (
     DocumentOut,
     DocumentSummary,
     ErrorOut,
+    EvidenceSummaryOut,
     GateOut,
     ItemOut,
     NewDocumentIn,
@@ -40,8 +41,10 @@ from meridian.adapters.api.schemas import (
     Ratified,
     RatifyIn,
     ReasonIn,
+    RecordFieldOut,
     RejectIn,
     ReplyIn,
+    ReviewIn,
     ReviseIn,
     RevisionOut,
     RunOut,
@@ -63,12 +66,14 @@ from meridian.application.authoring import (
     BlockEdit,
     ChecksFailed,
     RatificationRefused,
+    can_defer,
     parent_covers,
     render_markdown,
 )
 from meridian.application.docmodel import choice_section
 from meridian.application.ports import (
     DocumentRow,
+    EvidenceCheck,
     ProposalPending,
     RunInProgress,
     RunRow,
@@ -111,6 +116,7 @@ def _run_out(run: RunRow) -> RunOut:
         attempts=run.attempts,
         started_at=run.started_at,
         ended_at=run.ended_at,
+        result=result if isinstance(result := (run.usage or {}).get("result"), str) else None,
     )
 
 
@@ -125,7 +131,14 @@ def _summary(doc: DocumentRow, running: RunRow | None) -> DocumentSummary:
     )
 
 
-def _item_out(thread: ThreadRow, section: str | None, replies: list[str]) -> ItemOut:
+def _item_out(
+    thread: ThreadRow,
+    section: str | None,
+    replies: list[str],
+    doc_type: str,
+    origin: str | None = None,
+    owner_replied: bool = False,
+) -> ItemOut:
     return ItemOut(
         id=thread.id,
         kind=thread.kind,
@@ -137,7 +150,12 @@ def _item_out(thread: ThreadRow, section: str | None, replies: list[str]) -> Ite
         state=thread.state,
         reason=thread.state_reason,
         reopened=thread.reopened_at is not None,
+        can_defer=can_defer(
+            doc_type, thread.severity, routed=thread.origin_document_id is not None
+        ),
         replies=replies,
+        owner_replied=owner_replied,
+        origin=origin,
     )
 
 
@@ -195,6 +213,13 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 block_fields=[f.name for f in section.item.fields if f.type == "block"]
                 if section.item
                 else [],
+                record_fields={
+                    f.name: [RecordFieldOut(name=sub.name, many=sub.many) for sub in f.fields]
+                    for f in section.item.fields
+                    if f.type == "records"
+                }
+                if section.item
+                else {},
                 system_filled=section.populated_by == "system",
                 has_details=section.id in featured,
                 choice=ChoiceOut(**section.choice.model_dump()) if section.choice else None,
@@ -223,7 +248,7 @@ def _shown(value: object) -> str:
         rest = "; ".join(f"{k}: {v}" for k, v in value.items() if k != "shape")
         return f"{value['shape']} — {rest}" if "shape" in value else rest
     if isinstance(value, list):
-        return ", ".join(map(str, value))
+        return ", ".join(map(_shown, value))  # a records field: its records as `k: v; …`
     return "" if value is None else str(value)
 
 
@@ -233,6 +258,23 @@ def _item_text(fields: Mapping[str, object]) -> str:
     text = "; ".join(f"{k}: {_shown(v)}" for k, v in shown.items())
     label = fields.get("label") or fields.get("id")
     return f"{label} — {text}" if label else text
+
+
+def _evidence_summary(rows: Sequence[EvidenceCheck]) -> EvidenceSummaryOut | None:
+    """The page's summary line of the latest review run's evidence rows; None without one."""
+    if not rows:
+        return None
+    results = [r.result for r in rows]
+    commits = {r.commit_checked for r in rows if r.commit_checked}
+    return EvidenceSummaryOut(
+        commit=next(iter(commits)) if len(commits) == 1 else None,
+        sources=len(commits),
+        checked_at=min(r.checked_at for r in rows if r.checked_at is not None),
+        verified=results.count("verified"),
+        current=results.count("current"),
+        changed_true=results.count("changed-true"),
+        findings=results.count("finding"),
+    )
 
 
 def _passages(declaration: Declaration, parent: StoredContent | None) -> list[PassageOut]:
@@ -392,8 +434,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
             )
 
         replies: dict[UUID, list[str]] = {}
+        by_owner: set[UUID] = set()
         for message in await service.thread_messages(document_id):
             replies.setdefault(message.thread_id, []).append(message.body)
+            if message.author.startswith("human:"):
+                by_owner.add(message.thread_id)
         gate = await service.gate(document_id)
         runs = await service.runs_for(document_id)
         rev, live = view.latest_revision, view.live_proposal
@@ -464,7 +509,15 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 if s.row.state == "waiting"
             ],
             items=[
-                _item_out(t, where.get(t.block_id, (0, None))[1], replies.get(t.id, []))
+                _item_out(
+                    t,
+                    where.get(t.block_id, (0, None))[1],
+                    replies.get(t.id, []),
+                    doc.doc_type,
+                    # A routed item comes from a child of this document.
+                    next((c.title for c in children if c.id == t.origin_document_id), None),
+                    t.id in by_owner,
+                )
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.
                 for t in sorted(
@@ -503,8 +556,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and can_design_details(doc_type, structured),
             can_low_level_design=rev is not None
             and idle
+            and not structured.get("integration-scenarios")
             and can_low_level_design(service, doc_type),
             can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
+            decisions_notice=await service.decisions_notice(document_id),
             coverage=[
                 CoverageOut(
                     target_id=c.target_id,
@@ -516,6 +571,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             ],
             parent_passages=_passages(deps.declaration, await service.parent_content(document_id)),
             parent_notice=await service.parent_notice(document_id),
+            evidence_summary=_evidence_summary(await service.latest_evidence_checks(document_id)),
         )
 
     @router.post(
@@ -712,6 +768,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def accept_suggestion(suggestion_id: UUID) -> Accepted:
         revision = await service.accept_suggestion(suggestion_id, deps.operator)
+        try:
+            await deps.runner.review_after_fix(suggestion_id)  # consistency-pass §4.4
+        except RunInProgress:  # the owner presses Review later
+            pass
+        except Exception:  # noqa: BLE001 -- the accept is saved; a failed follow-up is only logged
+            _log.exception("The review after the fix did not start for %s", suggestion_id)
         return Accepted(revision_seq=revision.seq)
 
     @router.post(
@@ -739,9 +801,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
         responses=_ERRORS,
         summary="Request the agent's review and start it",
     )
-    async def review(document_id: UUID) -> Started:
+    async def review(document_id: UUID, body: ReviewIn | None = None) -> Started:
         await refuse_while_running(document_id)
-        await service.request_review(document_id, deps.operator)
+        await service.request_review(
+            document_id, deps.operator, full=body is not None and body.full
+        )
         return Started(run=_run_out(await deps.runner.start_review(document_id)))
 
     @router.post(
@@ -805,9 +869,16 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def add_comment(document_id: UUID, block_id: str, body: CommentIn) -> ItemOut:
         thread = await service.comment(document_id, block_id, body.body, deps.operator)
-        latest = (await service.document_view(document_id)).latest_revision
+        view = await service.document_view(document_id)
+        latest = view.latest_revision
         where = {} if latest is None else _block_sections(deps.declaration, latest.content)
-        return _item_out(thread, where.get(thread.block_id, (0, None))[1], [body.body])
+        return _item_out(
+            thread,
+            where.get(thread.block_id, (0, None))[1],
+            [body.body],
+            view.document.doc_type,
+            owner_replied=True,  # the operator wrote the comment
+        )
 
     @router.post(
         "/items/{item_id}/close", status_code=204, responses=_ERRORS, summary="Close a comment"

@@ -4,8 +4,9 @@ Driver-free: everything here talks to the `DocumentStore` port. Each act checks 
 it stores, so a refused submission leaves nothing behind (FR-1.15).
 """
 
+import itertools
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -15,7 +16,12 @@ from uuid import UUID, uuid4
 from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
-from meridian.application.authoring.render import quotable_texts, render_markdown
+from meridian.application.authoring.render import (
+    Place,
+    quotable_places,
+    quotable_texts,
+    render_markdown,
+)
 from meridian.application.docmodel import (
     check_against_parent,
     check_document,
@@ -29,6 +35,7 @@ from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
     DocumentStore,
+    EvidenceCheck,
     LiveProposal,
     NewDocument,
     NewProposal,
@@ -71,6 +78,7 @@ from meridian.domain.authoring import (
     StoredContent,
     UnknownBlock,
     apply_changes,
+    block_hashes,
     build_first_draft,
     canonical_form,
     content_hash,
@@ -85,6 +93,7 @@ from meridian.domain.authoring import (
     to_change_ops,
 )
 from meridian.domain.docmodel import (
+    RECORD_KEY,
     Declaration,
     DocumentContent,
     DocumentType,
@@ -170,6 +179,13 @@ _BLOCK_PREFIX, _FIELD_PREFIX = (
     re.compile(indent + _PREFIX) for indent in (_BLOCK_INDENT, _FIELD_INDENT)
 )
 
+
+#: The class the code sets on the question item "The agent's calls" of a low-level-design
+#: round (design-evidence §3). Only the owner closes that item, with Accept.
+CALLS_CLASS: Final = "agent-calls"
+
+#: The reason on the page, on Start of a child and on a child's Ratify (owner ruling R1).
+DECISIONS_PENDING: Final = "Ratify is not finished: the decisions are not recorded"
 
 #: What the gate of a deciding document type cannot check (FR-2.1, FR-3.5).
 NOT_CHECKED: Final = (
@@ -300,6 +316,20 @@ class AuthoringService:
     def __init__(self, store: DocumentStore, declaration: Declaration) -> None:
         self._store = store
         self._declaration = declaration
+        self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
+
+    def on_decisions_pending(self, check: Callable[[UUID], Awaitable[bool]]) -> None:
+        """Set at wiring: `check(document_id)` is whether the decision sweep has items left."""
+        self._decisions_left = check
+
+    async def decisions_pending(self, document_id: UUID) -> bool:
+        """Whether Ratify is not finished: a deciding type, ratified, with decisions not yet
+        recorded in Binnacle (owner ruling R1). False when no sweep is wired."""
+        return self._decisions_left is not None and await self._decisions_left(document_id)
+
+    async def decisions_notice(self, document_id: UUID) -> str | None:
+        """`DECISIONS_PENDING` while `decisions_pending`, else None."""
+        return DECISIONS_PENDING if await self.decisions_pending(document_id) else None
 
     async def create_document(
         self,
@@ -495,7 +525,7 @@ class AuthoringService:
                 else None
             )
         findings = _door_findings(final, rules) + self._new_failures(
-            final, before, await self._ancestors(doc)
+            final, before, await self._ancestors(doc), owner=True
         )
         if findings:
             raise ChecksFailed(findings)
@@ -503,7 +533,7 @@ class AuthoringService:
         revision_id = uuid4()
         moved = successors(carried, final, rules=rules) if carried is not None else {}
         closes, reanchors = await self._save_closes(
-            doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved
+            doc.id, revision_id, seq, final, diff(before, final, rules=rules), live, moved, carried
         )
         return await self._store.save_revision(
             self._new_revision(revision_id, doc.id, doc.doc_type, base_seq, final, actor),
@@ -524,6 +554,12 @@ class AuthoringService:
             SuggestionView(row, row.state == "waiting" and is_out_of_date(row.read_hashes, stored))
             for row in await self._store.suggestions(document_id)
         ]
+
+    async def get_suggestion(self, suggestion_id: UUID) -> SuggestionRow:
+        """Raises `LookupError` for an unknown suggestion."""
+        if (suggestion := await self._store.get_suggestion(suggestion_id)) is None:
+            raise LookupError(f"no suggestion {suggestion_id}")
+        return suggestion
 
     async def accept_suggestion(self, suggestion_id: UUID, actor: Actor) -> RevisionRow:
         """Accept a waiting suggestion: apply it to the latest revision and save, in one
@@ -577,7 +613,7 @@ class AuthoringService:
         revision_id = uuid4()
         moved = successors(before, final, rules=rules)
         closes, reanchors = await self._save_closes(
-            doc.id, revision_id, seq, final, (), None, moved
+            doc.id, revision_id, seq, final, (), None, moved, before
         )
         return await self._store.accept_suggestion(
             suggestion_id,
@@ -642,14 +678,16 @@ class AuthoringService:
         run_id: UUID,
         attempts: int,
         usage: dict[str, object] | None,
+        calls: ReviewItem | None = None,
     ) -> list[SuggestionRow]:
         """A design round's result (TDD decide-first §2), stored as `submit_suggestions`
         stores a revise run's, in the same transaction with its `answered` closes and its
         `replies` (`review_schema`'s shapes, checked as `apply_review` checks them). A round
         may have no suggestion. A close `apply_review` refuses is skipped, not failed (a
         wrong close only leaves an item open): its finding's message goes in the run's
-        `usage["skipped_closes"]`. A bad reply raises `ChecksFailed`; otherwise raises as
-        `submit_suggestions`."""
+        `usage["skipped_closes"]`. `calls`, one of `review_items`, is the list "The agent's
+        calls": its thread gets `CALLS_CLASS`. A bad reply raises `ChecksFailed`; otherwise
+        raises as `submit_suggestions`."""
         doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is None:
@@ -661,7 +699,13 @@ class AuthoringService:
             doc.doc_type, stored, before, suggestions, author, await self._ancestors(doc)
         )
         rows = [row for row, _ in checked]
-        threads = self._item_threads(document_id, stored, review_items, author, revision=latest)
+        local, threads = await self._routed(doc, review_items, author)
+        mine = self._item_threads(document_id, stored, local, author, revision=latest)
+        mine = [
+            (replace(t, class_=CALLS_CLASS) if item is calls else t, m)
+            for item, (t, m) in zip(local, mine, strict=True)
+        ]
+        threads = mine + threads
         known = {str(t.id): t for t in await self._store.threads(document_id)}
         messages, bad_replies = _reply_messages(
             known, [_Reply.model_validate(r) for r in replies], author
@@ -688,6 +732,33 @@ class AuthoringService:
             attempts=attempts,
             usage=usage,
         )
+
+    async def suggestion_findings(
+        self,
+        document_id: UUID,
+        suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
+        author: Actor,
+    ) -> list[DocFinding]:
+        """The `ChecksFailed` findings that `submit_suggestions` raises on `suggestions`,
+        read-only, so a writing run can give them in the same repair turn as its own (final
+        review I1). None when a change cannot apply (`UnknownBlock`, `IllegalOp`): the save
+        then raises that alone."""
+        doc = await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            return []
+        stored = StoredContent.model_validate(latest.content)
+        try:
+            with _nesting_as_finding():
+                before = self._current(stored, latest)
+            self._checked_suggestions(
+                doc.doc_type, stored, before, suggestions, author, await self._ancestors(doc)
+            )
+        except ChecksFailed as exc:
+            return exc.findings
+        except (UnknownBlock, IllegalOp):
+            return []
+        return []
 
     def _checked_suggestions(
         self,
@@ -777,7 +848,7 @@ class AuthoringService:
             raise ChildExists(f"document {prd_id} already has an FRD")
         child = next(t for t in self._declaration.document_types if t.parent == prd.doc_type)
         parent = StoredContent.model_validate(latest.content)
-        content = self._first_content(child, prd, None)
+        content = self._first_content(child, prd, None, prd.prefix)
         ancestors = {prd.doc_type: parent}
         checked = self._checked_suggestions(
             child.id, content, content, suggestions, author, ancestors
@@ -833,13 +904,13 @@ class AuthoringService:
         )
 
     def _first_content(
-        self, child: DocumentType, parent: DocumentRow, item: str | None
+        self, child: DocumentType, parent: DocumentRow, item: str | None, prefix: str
     ) -> StoredContent:
         """A child's skeleton with only its system sections filled: the parent link, whose
         ref into the parent names `item` and whose other fields name the parent, authored by
         Meridian (the only system section so far)."""
         meridian = engine().as_str()
-        skeleton, _ = build_first_draft(self._declaration, child.id, parent.prefix, {}, meridian)
+        skeleton, _ = build_first_draft(self._declaration, child.id, prefix, {}, meridian)
         ref = _item_ref(child)
         system = {
             s.id: (
@@ -891,6 +962,8 @@ class AuthoringService:
                 f"Start the {child.id.upper()} needs the {parent.doc_type.upper()}'s"
                 " latest revision ratified"
             )
+        if (unfinished := await self.decisions_notice(parent_id)) is not None:
+            raise ValueError(unfinished)
         title = parent.title
         section = self.item_section(child)
         if section is None:
@@ -908,14 +981,23 @@ class AuthoringService:
                 raise ValueError(f"{item} is not an item of {where}")
             title = str(found[section.item.fields[0].name])
             # A second Start of the same item: the store's document_one_per_component refuses.
-        content = self._first_content(child, parent, item)
+        prefix = parent.prefix
+        if item is not None:
+            # The child's own ids (DD-ACME1-01) never collide with the parent's or a sibling's.
+            number = re.search(r"-(\d+)$", item)
+            prefix = f"{parent.prefix}{int(number.group(1))}" if number else ""
+            if not is_prefix(prefix):
+                raise ValueError(
+                    f"{item} gives no valid prefix ({prefix!r}) for its {child.id.upper()}"
+                )
+        content = self._first_content(child, parent, item, prefix)
         child_id = uuid4()
         return await self._store.insert_child(
             NewDocument(
                 id=child_id,
                 doc_type=child.id,
                 stream=_STREAMS[child.id],
-                prefix=parent.prefix,
+                prefix=prefix,
                 title=title,
                 created_by=operator.as_str(),
                 parent_id=parent_id,
@@ -972,7 +1054,7 @@ class AuthoringService:
             content = StoredContent.model_validate(revision.content).structured
             for section_id, field in claims:
                 for item in content.get(section_id, ()):
-                    claimed.update(_listed(item.get(field.name)))
+                    claimed.update(listed(item.get(field.name)))
         structured = StoredContent.model_validate(latest.content).structured
         return [
             str(item["id"])
@@ -1013,7 +1095,7 @@ class AuthoringService:
                                 dict.fromkeys(
                                     str(i.get("id", section.title))
                                     for i in items
-                                    if target_id in _listed(i.get(field.name))
+                                    if target_id in listed(i.get(field.name))
                                 )
                             ),
                             target_section.title,
@@ -1059,7 +1141,7 @@ class AuthoringService:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
         findings = _door_findings(final, self._declaration.normalization) + self._new_failures(
-            final, before, ancestors
+            final, before, ancestors, owner=True
         )
         if findings:
             raise ChecksFailed(findings)
@@ -1079,7 +1161,7 @@ class AuthoringService:
         attempts: int,
         usage: dict[str, object] | None,
         started_at: datetime,
-    ) -> None:
+    ) -> list[UUID]:
         """A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
         shape, stored in one transaction: the new items (checked at the item level, of the
         declaration's classed kind, anchored to the latest revision), the replies, each
@@ -1094,10 +1176,11 @@ class AuthoringService:
         heading, marker or id); an answered item that is not open or is a
         comment; a judgement on an item no open rejection or deferral request names; a
         second judgement of one item; a reopen of an item that is not a rejected or
-        deferred blocking or major item, or a second reopen; a blank or control character in a reply or evidence. Raises
+        deferred blocking item, or a second reopen; a blank or control character in a reply or evidence. Raises
         `ChecksFailed` (nothing stored, the run stays running), `ValueError` (no revision
-        yet), `DocumentNotFound`, `StaleBase`, `RunInProgress`."""
-        await self._document(document_id)
+        yet), `DocumentNotFound`, `StaleBase`, `RunInProgress`. Returns the new items'
+        thread ids, in the order of `new_items`."""
+        doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is None:
             raise ValueError("the document has no revision; nothing to review")
@@ -1146,8 +1229,8 @@ class AuthoringService:
                 continue
             elif (bad := _text_problem(j.evidence)) is not None:
                 problem(bad[0], where, f"the evidence {bad[1]}")
-            elif thread.severity not in ("blocking", "major"):
-                problem("review-target-illegal", where, "only a blocking or major item is reopened")
+            elif thread.severity != "blocking":
+                problem("review-target-illegal", where, "only a blocking item is reopened")
             elif thread.reopened_at is not None:
                 problem("review-target-illegal", where, f"item {j.item} is reopened at most once")
             elif thread.state not in ("rejected", "deferred"):
@@ -1164,7 +1247,11 @@ class AuthoringService:
         ]
         pairs: list[tuple[NewThread, NewThreadMessage]] = []
         try:
-            pairs = self._item_threads(document_id, stored, items, author, revision=latest)
+            local, routed = await self._routed(doc, items, author)
+            here = iter(self._item_threads(document_id, stored, local, author, revision=latest))
+            there = iter(routed)
+            # in the order of `new_items`: the runner links its evidence rows by it
+            pairs = [next(there if i.parent_item is not None else here) for i in items]
         except ChecksFailed as exc:
             findings = exc.findings + findings
         if findings:
@@ -1182,16 +1269,23 @@ class AuthoringService:
             started_at=started_at,
             completed_by=engine().as_str(),
         )
+        return [thread.id for thread, _ in pairs]
 
     def _new_failures(
-        self, final: StoredContent, base: StoredContent, ancestors: Mapping[str, StoredContent]
+        self,
+        final: StoredContent,
+        base: StoredContent,
+        ancestors: Mapping[str, StoredContent],
+        *,
+        owner: bool = False,
     ) -> list[DocFinding]:
-        """The save-level findings of `final` that `base` does not already have."""
+        """The save-level findings of `final` that `base` does not already have. The owner's
+        own edit is not refused for an `OWNER_GATE_CODES` finding: the gate reads it."""
         had = set(_save_findings(self._checks(base.as_document_content(), ancestors)))
         return [
             f
             for f in _save_findings(self._checks(final.as_document_content(), ancestors))
-            if f not in had
+            if f not in had and not (owner and f.code in OWNER_GATE_CODES)
         ]
 
     def _checks(
@@ -1210,9 +1304,12 @@ class AuthoringService:
         base_seq: int | None,
         content: StoredContent,
         saved_by: Actor,
+        *,
+        attach_note: str | None = None,
     ) -> NewRevision:
         """Every revision the service stores: `content` under this service's declaration,
-        with its content hash, its item hashes and its cites."""
+        with its content hash, its item hashes and its cites. An attach revision (with its
+        `attach_note`) opens no review request."""
         rules = self._declaration.normalization
         return NewRevision(
             id=revision_id,
@@ -1222,9 +1319,10 @@ class AuthoringService:
             content_hash=content_hash(content, rules),
             declaration_version=self._declaration.version,
             saved_by=saved_by.as_str(),
-            review_request_id=uuid4(),
+            review_request_id=uuid4() if attach_note is None else None,
             item_hashes=item_hashes(content, rules),
             cites=cite_ids(self._declaration, self._declaration.document_type(doc_type), content),
+            note=attach_note,
         )
 
     async def _parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
@@ -1289,10 +1387,23 @@ class AuthoringService:
         first = (
             await self._child_running(await self._store.children_of(document_id)),
             await self._parent_changed(doc) if ancestors else None,
+            await self.decisions_notice(doc.parent_id) if doc.parent_id else None,
         )
         if reasons := tuple(r for r in first if r is not None):
             return replace(status, can_ratify=False, reasons=(*reasons, *status.reasons))
         return status
+
+    async def raised_on_parent(self, document_id: UUID) -> list[ThreadRow]:
+        """The open items that the document raised on its parent (design-evidence §2):
+        a blocking one holds its Ratify (`_gate`). Raises `DocumentNotFound`."""
+        doc = await self._document(document_id)
+        if doc.parent_id is None:
+            return []
+        return [
+            t
+            for t in await self._store.open_threads(doc.parent_id)
+            if t.origin_document_id == document_id
+        ]
 
     async def _child_running(self, children: Sequence[DocumentRow]) -> str | None:
         """The gate reason while a run works on a child (journey §7; the first such child),
@@ -1393,6 +1504,17 @@ class AuthoringService:
             reasons.append("A suggestion is waiting")
         if any(r.completed_at is None for r in await self._store.review_requests(document_id)):
             reasons.append("Review needed")
+        # Only a routed item whose rating gates holds the child: an advisory one does not
+        # (owner ruling 2026-11-27; advisory never refuses Ratify, design-evidence §2a).
+        gating = {r.id for r in (decl or self._declaration).ratings if r.ratification != "none"}
+        routed = [t for t in await self.raised_on_parent(document_id) if t.severity in gating]
+        if routed:
+            parent = await self._document(routed[0].document_id)
+            n = len(routed)
+            reasons.append(
+                f"The {parent.doc_type.upper()} has {n} open item{'s' if n > 1 else ''}"
+                " from this document"
+            )
         if latest is not None and decl is not None:
             # `decl` is the rules the revision was written under (piece 2 §3). Which ratings gate is the declaration's fact. "acknowledge" gates like "refuse":
             # the acknowledgement was removed by owner ruling (2026-11-15).
@@ -1400,7 +1522,7 @@ class AuthoringService:
             threads = await self._store.threads(document_id)
             n = sum(t.state == "open" and t.severity in gates for t in threads)
             if n:
-                reasons.append(f"{n} blocking or major item{'s' if n > 1 else ''} open")
+                reasons.append(f"{n} blocking item{'s' if n > 1 else ''} open")
             stored = StoredContent.model_validate(latest.content)
             titles = {s.id: s.title for s in decl.document_type(stored.document_type).sections}
             content = stored.as_document_content()
@@ -1408,7 +1530,11 @@ class AuthoringService:
             reasons += [
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
                 for f in [
-                    *(f for f in check_document(decl, content) if f.code in COMPLETENESS_CODES),
+                    *(
+                        f
+                        for f in check_document(decl, content)
+                        if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES
+                    ),
                     *check_against_parent(decl, content, ancestors),
                 ]
             ]
@@ -1426,9 +1552,10 @@ class AuthoringService:
         """Ratify the latest revision (spec §6; human-only).
 
         The gate, in order: no live proposal and no waiting suggestion; `revision_seq` is the latest revision; no
-        incomplete review request (a review is in progress); no open item whose rating's
+        incomplete review request (a review is in progress); no open item that the document
+        raised on its parent (`raised_on_parent`) with a rating that gates; no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
-        blocking and major, which leave the gate only by being closed (deferred included);
+        blocking items, which leave the gate only by being closed (deferred included);
         advisory items have no effect (FR-1.6); no required section empty, no target
         uncovered and no reference into the parent unresolved (`gate` reads these, as `ratify`
         does); the stored hash. The row snapshots every
@@ -1460,6 +1587,8 @@ class AuthoringService:
                 raise RatificationRefused(f"The {parent_doc.doc_type.upper()} is not ratified")
             if (changed := await self._parent_changed(doc)) is not None:
                 raise RatificationRefused(changed)
+            if (unfinished := await self.decisions_notice(doc.parent_id)) is not None:
+                raise RatificationRefused(unfinished)
             parent_ratification_id = ratification.id
         decl = load_declaration(latest.declaration_version) if latest is not None else None
         status, threads = await self._gate(document_id, latest, decl, await self._ancestors(doc))
@@ -1509,7 +1638,7 @@ class AuthoringService:
                 " them and ratify again"
             ) from exc
         for child in children:
-            if child.doc_type == "low-level-tdd" and not await self._went_draft(child):
+            if child.doc_type == "low-level-tdd" and await self._settled(child):
                 continue
             # shortcut: the child's items and request commit after the ratification, so a
             # crash, or a run started on the child, between the two leaves the parent
@@ -1517,19 +1646,20 @@ class AuthoringService:
             await self._check_child(child)
         return row
 
-    async def _went_draft(self, child: DocumentRow) -> bool:
-        """The child's latest ratification covers its latest revision, and it is draft now
-        (read after the parent's new ratification): an item it cites changed."""
+    async def _settled(self, child: DocumentRow) -> bool:
+        """The child's latest ratification covers its latest revision, and it is not draft
+        now (read after the parent's new ratification): no item it cites changed. A child
+        with no ratification, or edited since its last one, is not settled."""
         ratified = await self._store.ratifications(child.id)
         latest = await self._store.latest_revision(child.id)
         if not ratified or latest is None or ratified[-1].revision_id != latest.id:
             return False
-        return (await self._document(child.id)).state == "draft"
+        return (await self._document(child.id)).state != "draft"
 
     async def _check_child(self, child: DocumentRow) -> None:
         """At a parent ratification (journey §7): the child's latest revision checked at
-        the save level against its ancestors, each failure raised as an open `engine:` major
-        conflict finding on its block (one already open with the same note on the same
+        the save level against its ancestors, each failure raised as an open `engine:`
+        blocking conflict finding on its block (one already open with the same note on the same
         block is not raised again), and a `parent_changed` review request."""
         latest = await self._store.latest_revision(child.id)
         if latest is None:
@@ -1579,26 +1709,38 @@ class AuthoringService:
         """Every review request of the document, complete or not, oldest first."""
         return await self._store.review_requests(document_id)
 
-    async def request_review(self, document_id: UUID, actor: Actor) -> ReviewRequestRow:
+    async def request_review(
+        self, document_id: UUID, actor: Actor, full: bool = False
+    ) -> ReviewRequestRow:
         """The operator's Review: request the agent's review of the latest revision
         (reason 'requested') when no request is open, else return the oldest open one,
-        which the next review answers anyway. Human only. Raises `ValueError` (no revision
-        yet), `DocumentNotFound`, `RunInProgress`."""
+        which the next review answers anyway. `full` (the owner's Full review) always writes
+        a request with the reason 'full', which makes the next review full
+        (design-review-loop §4). Human only. Raises `ValueError` (no revision yet),
+        `DocumentNotFound`, `RunInProgress`."""
         _require_human(actor, "request a review")
         await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is None:
             raise ValueError("the document has no saved revision yet; nothing to review")
+        if full:
+            return await self._store.add_review_request(
+                NewReviewRequest(uuid4(), document_id, latest.id, "full")
+            )
         return await self._store.request_review(
             NewReviewRequest(uuid4(), document_id, latest.id, "requested")
         )
 
     async def start_run(
-        self, document_id: UUID, verb: str, base_revision_id: UUID | None
+        self,
+        document_id: UUID,
+        verb: str,
+        base_revision_id: UUID | None,
+        item_id: UUID | None = None,
     ) -> RunRow:
-        """Record a running run, which takes the document's run lock (journey §2). Raises
-        `RunInProgress` and `DocumentNotFound`."""
-        return await self._store.start_run(document_id, verb, base_revision_id)
+        """Record a running run, which takes the document's run lock (journey §2); an answer
+        run names its item `item_id`. Raises `RunInProgress` and `DocumentNotFound`."""
+        return await self._store.start_run(document_id, verb, base_revision_id, item_id)
 
     async def succeed_run(
         self, run_id: UUID, document_id: UUID, attempts: int, usage: dict[str, object] | None
@@ -1620,12 +1762,130 @@ class AuthoringService:
             raise LookupError(f"no revision {revision_id}")
         return StoredContent.model_validate(row.content)
 
+    async def revision_block_hashes(self, document_id: UUID) -> list[tuple[int, dict[str, str]]]:
+        """(seq, block hashes) of each revision of the document, oldest first: the one read
+        of the review loop for "which blocks changed in which revision" (`block_hashes`)."""
+        rules = self._declaration.normalization
+        return [
+            (row.seq, block_hashes(StoredContent.model_validate(row.content), rules))
+            for row in await self._store.revisions(document_id)
+        ]
+
+    async def changed_since(self, document_id: UUID, revision_id: UUID) -> frozenset[str]:
+        """The block ids that differ between revision `revision_id` and the latest revision
+        (`block_hashes`): a changed block, and a new or a removed one (design-review-loop §4,
+        the changed set). A block that only Meridian's attach revisions changed is not in
+        it: a cite that code attached changes no statement (§6). Raises `LookupError` for
+        an unknown revision."""
+        rules = self._declaration.normalization
+        rows = await self._store.revisions(document_id)
+        start = next((n for n, r in enumerate(rows) if r.id == revision_id), None)
+        if start is None:
+            raise LookupError(f"no revision {revision_id}")
+        hashes = [block_hashes(StoredContent.model_validate(r.content), rules) for r in rows]
+        old, new = hashes[start], hashes[-1]
+        touched = {
+            b
+            for n in range(start + 1, len(rows))
+            if rows[n].saved_by != engine().as_str()
+            for b in hashes[n - 1].keys() | hashes[n].keys()
+            if hashes[n - 1].get(b) != hashes[n].get(b)
+        }
+        return frozenset(b for b in old.keys() | new.keys() if old.get(b) != new.get(b)) & touched
+
+    async def evidence_gaps(self, document_id: UUID) -> dict[str, str]:
+        """The `evidence-required` gaps of the latest revision ({} for none): each block id
+        with the field that needs a cite (design-review-loop §6; owner ruling 2026-11-26:
+        the review must claim each, the owner's own items too)."""
+        doc = await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            return {}
+        stored = StoredContent.model_validate(latest.content)
+        return self._evidence_gaps(stored, await self._ancestors(doc))
+
+    def _evidence_gaps(
+        self, stored: StoredContent, ancestors: Mapping[str, StoredContent]
+    ) -> dict[str, str]:
+        content = stored.as_document_content()
+        gaps: dict[str, str] = {}
+        for f in self._checks(content, ancestors):
+            if f.code != "evidence-required" or f.section is None or f.field is None:
+                continue
+            items: Sequence[Mapping[str, object]] = stored.structured.get(f.section, [])
+            item = next(
+                (i for n, i in enumerate(items, 1) if f.item in (i.get("id"), f"#{n}")), None
+            )
+            if item is not None:
+                gaps.setdefault(str(item["block_id"]), f.field)
+        return gaps
+
+    async def attach_evidence(
+        self, document_id: UUID, run_id: UUID, attaches: Sequence[tuple[str, str, str]]
+    ) -> RevisionRow | None:
+        """Meridian attaches the cites that review run `run_id` found true
+        (design-review-loop §6): each `(block id, quote, cite)` puts `[evidence: <cite>]`
+        after the sentence that holds the quote; on a block with an `evidence-required` gap,
+        in the field that needs it (a list field, as Current Architecture's `evidence`,
+        gets the bare cite). One revision by `engine:meridian` on the run's revision, with
+        the note "Meridian attached N evidence markers (review <run>)", and no review
+        request (else the loop never ends) and no owner Accept (owner ruling). None for no
+        attach. Raises `StaleBase` when a revision came after the run's, `LookupError`."""
+        if not attaches:
+            return None
+        doc = await self._document(document_id)
+        run = await self._store.get_run(run_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None or latest.id != run.base_revision_id:
+            raise StaleBase(f"a revision came after the one that run {run_id} reviewed")
+        stored = StoredContent.model_validate(latest.content)
+        gaps = self._evidence_gaps(stored, await self._ancestors(doc))
+        rules = self._declaration.normalization
+        places = quotable_places(self._declaration, stored)
+        content = stored
+        for block, quote, cite in attaches:
+            normalized = folded(quote, rules)  # as `_check_claims` found it
+            place = next(
+                (p for b, p, t in places if b == block and normalized in t.replace("`", "")), None
+            )
+            op = _attach_op(self._declaration, content, block, place, quote, cite, gaps.get(block))
+            content = apply_changes(content, [op], engine().as_str(), declaration=self._declaration)
+        n = len(attaches)
+        note = f"Meridian attached {n} evidence marker{'s' if n > 1 else ''} (review {run_id})"
+        revision = self._new_revision(
+            uuid4(), doc.id, doc.doc_type, latest.seq, content, engine(), attach_note=note
+        )
+        return await self._store.attach_revision(revision)
+
+    async def answer_fixes_since(
+        self, document_id: UUID, started_at: datetime
+    ) -> list[tuple[SuggestionRow, ThreadRow]]:
+        """Each suggestion of an answer run (`RunRow.item_id`) accepted at or after
+        `started_at`, oldest first, with the item it answers (design-review-loop §4)."""
+        answers = {r.id: r.item_id for r in await self._store.runs_for(document_id) if r.item_id}
+        threads = {t.id: t for t in await self._store.threads(document_id)}
+        return sorted(
+            (
+                (s, threads[answers[s.run_id]])
+                for s in await self._store.suggestions(document_id)
+                if s.state == "accepted"
+                and s.decided_at is not None
+                and s.decided_at >= started_at
+                and answers.get(s.run_id) in threads
+            ),
+            key=lambda pair: pair[0].decided_at or started_at,
+        )
+
     async def fail_run(
         self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None
     ) -> RunRow:
         """Mark a running run failed, which releases the lock. Raises `LookupError` (no such
         run) and `ValueError` (not running)."""
         return await self._store.fail_run(run_id, reason, attempts, usage)
+
+    async def add_run_usage(self, run_id: UUID, usage: dict[str, object]) -> None:
+        """Merge `usage` into run `run_id`'s usage, key by key. Raises `LookupError`."""
+        await self._store.add_run_usage(run_id, usage)
 
     async def fail_running_runs(self, reason: str) -> int:
         """Mark every running run failed (at start); returns how many."""
@@ -1650,7 +1910,8 @@ class AuthoringService:
     async def changed_blocks(self, document_id: UUID) -> set[UUID]:
         """The settled items whose block changed since they were decided: the block's
         (for an item on a section heading, its whole section's) normalized content in the latest revision differs from (or is gone since) that in
-        `decided_on_revision`, each revision read under its own declaration. An open item,
+        `decided_on_revision`, each revision read under its own declaration, and a revision
+        other than Meridian's attach revisions changed it. An open item,
         or one with no deciding revision or no such block in it, is never in the set.
         Raises `DocumentNotFound`."""
         threads = await self.threads(document_id)
@@ -1658,6 +1919,7 @@ class AuthoringService:
         if latest is None:
             return set()
         contents = {latest.id: _block_contents(latest)}
+        rows: list[RevisionRow] | None = None
         changed = set()
         for thread in threads:
             decided = thread.decided_on_revision
@@ -1667,8 +1929,24 @@ class AuthoringService:
                 row = await self._store.get_revision(decided)
                 contents[decided] = {} if row is None else _block_contents(row)
             then = contents[decided].get(thread.block_id)
-            if then is not None and contents[latest.id].get(thread.block_id) != then:
-                changed.add(thread.id)
+            if then is None or contents[latest.id].get(thread.block_id) == then:
+                continue
+            if rows is None:
+                rows = await self._store.revisions(document_id)
+            # A block that only Meridian's attach revisions changed is unchanged (§6).
+            start = next((n for n, r in enumerate(rows) if r.id == decided), len(rows))
+            after = rows[start:]
+            for before, now in itertools.pairwise(after):
+                if now.saved_by == engine().as_str():
+                    continue
+                for r in (before, now):
+                    if r.id not in contents:
+                        contents[r.id] = _block_contents(r)
+                if contents[before.id].get(thread.block_id) != contents[now.id].get(
+                    thread.block_id
+                ):
+                    changed.add(thread.id)
+                    break
         return changed
 
     async def get_run(self, run_id: UUID) -> RunRow:
@@ -1678,6 +1956,25 @@ class AuthoringService:
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
         """Every run of the document, newest first."""
         return await self._store.runs_for(document_id)
+
+    async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
+        """Store a review run's evidence rows (design-evidence §1.4 rule 4)."""
+        await self._store.insert_evidence_checks(rows)
+
+    async def verified_evidence(
+        self, document_id: UUID
+    ) -> dict[tuple[str, str | None], str | None]:
+        """Each (cite, block hash) that a review read and found true, with the commit it was
+        read at."""
+        return await self._store.verified_evidence(document_id)
+
+    async def open_evidence_findings(self, document_id: UUID) -> dict[tuple[str, str | None], UUID]:
+        """Each (cite, block hash) with an open finding item, and that item."""
+        return await self._store.open_evidence_findings(document_id)
+
+    async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
+        """The evidence rows of the document's latest succeeded review run ([] for none)."""
+        return await self._store.latest_evidence_checks(document_id)
 
     async def document_view(self, document_id: UUID) -> DocumentView:
         """The document with its derived state, latest revision, live proposal and open
@@ -1748,13 +2045,17 @@ class AuthoringService:
         edited: Sequence[BlockChange],
         live: ProposalRow | None,
         moved: Mapping[str, str],
+        old: StoredContent | None,
     ) -> tuple[list[ThreadClose], list[ThreadReanchor]]:
         """The thread closes and moves riding in a save. `edited` is the operator's edits
         only (final against the content before them), so the agent's own change never
         closes the items raised on its proposal. A comment closes by citation or by hand,
         never by an edit. A thread on a deleted block follows its successor (`moved`: the
         block newly minted in its section with the same normalized content), noted on the
-        thread, and is judged there; with none, it is withdrawn."""
+        thread, and is judged there; with none, it is withdrawn -- except an item a child
+        raised on a deleted item of `old` (the latest revision before the save), which moves
+        to its section header with "<id> (now removed)" before its text and in its note, and
+        stays open (design-evidence §2)."""
         cited = {
             str(ref)
             for op in (live.change_list or [] if live is not None else [])
@@ -1766,6 +2067,18 @@ class AuthoringService:
         reanchors: list[ThreadReanchor] = []
         for thread in await self._store.open_threads(document_id):
             anchor = thread.block_id if thread.block_id in present else moved.get(thread.block_id)
+            if anchor is None and thread.origin_document_id is not None and old is not None:
+                section, item_id = _item_at(old, thread.block_id)
+                if section is not None:
+                    anchor = final.section_headers[section]
+                    body = (
+                        f"{item_id} (now removed): the item was deleted in revision {seq}."
+                        f" Re-anchored from block {thread.block_id} to the section header."
+                    )
+                    note = NewThreadMessage(uuid4(), thread.id, body, _ENGINE)
+                    prefix = f"{item_id} (now removed): "
+                    reanchors.append(ThreadReanchor(thread.id, anchor, note, prefix))
+                    continue
             if anchor is not None and anchor != thread.block_id:
                 reanchors.append(_reanchor(thread, anchor, f"revision {seq}"))
             if thread.kind == "comment" and str(thread.id) in cited:
@@ -1835,16 +2148,21 @@ class AuthoringService:
         """
         if not review_items:
             raise ValueError("no review items to raise")
-        await self._document(document_id)
+        doc = await self._document(document_id)
         live = await self._store.live_proposal(document_id)
         latest = await self._store.latest_revision(document_id)
         row: ProposalRow | RevisionRow | None = live if live is not None else latest
         if row is None:
             raise ValueError("the document has no content yet; nothing to review")
         content = StoredContent.model_validate(row.content)
-        pairs = self._item_threads(
-            document_id, content, review_items, author, proposal=live, revision=latest
-        )
+        local, pairs = await self._routed(doc, review_items, author)
+        if local:
+            pairs = (
+                self._item_threads(
+                    document_id, content, local, author, proposal=live, revision=latest
+                )
+                + pairs
+            )
         return await self._store.insert_threads(
             [t for t, _ in pairs], [m for _, m in pairs], run_id
         )
@@ -1877,7 +2195,7 @@ class AuthoringService:
                 document_id=document_id,
                 block_id=_anchor(content, item),
                 kind=item.kind,
-                severity=item.rating,
+                severity=_severity(item.rating),
                 class_=item.class_,
                 raised_on_proposal=proposal.id if proposal is not None else None,
                 raised_on_revision=(
@@ -1889,6 +2207,76 @@ class AuthoringService:
             )
             pairs.append((thread, message))
         return pairs
+
+    async def _routed(
+        self, doc: DocumentRow, review_items: Sequence[ReviewItem], author: Actor
+    ) -> tuple[list[ReviewItem], list[tuple[NewThread, NewThreadMessage]]]:
+        """The items with no `parent_item`, and the others as threads on the parent
+        (design-evidence §2): each anchored on its item in the parent's latest revision,
+        checked at the item level there, with `doc` as its origin. Its rating is
+        `blocking` when the latest revision of any child of the parent cites the item, else
+        as given (§2.1). Raises `ChecksFailed` (`doc` has no parent, an item the parent's
+        latest revision does not have, a failed item check)."""
+        review_items = [_op_anchor(i) for i in review_items]
+        local = [i for i in review_items if i.parent_item is None]
+        routed = [i for i in review_items if i.parent_item is not None]
+        if not routed:
+            return local, []
+        if doc.parent_id is None:
+            raise ChecksFailed(
+                [
+                    _finding(
+                        "review-anchor-unresolved",
+                        "parent_item",
+                        f"a {doc.doc_type.upper()} has no parent; give no parent_item",
+                    )
+                    for i in routed
+                ]
+            )
+        latest = await self._store.latest_revision(doc.parent_id)
+        assert latest is not None  # a child is made from its parent's ratified revision
+        parent = StoredContent.model_validate(latest.content)
+        home = {
+            str(entry.get("id")): section
+            for section, entries in parent.structured.items()
+            for entry in entries
+        }
+        missing = [i for i in routed if i.parent_item not in home]
+        if missing:
+            raise ChecksFailed(
+                [
+                    _finding(
+                        "review-anchor-unresolved",
+                        "parent_item",
+                        f"the parent's latest revision has no item {i.parent_item}",
+                    )
+                    for i in missing
+                ]
+            )
+        cited: set[str] = set()
+        for child in await self._store.children_of(doc.parent_id):
+            if (revision := await self._store.latest_revision(child.id)) is not None:
+                cited |= set(
+                    cite_ids(
+                        self._declaration,
+                        self._declaration.document_type(child.doc_type),
+                        StoredContent.model_validate(revision.content),
+                    )
+                )
+        anchored = [
+            i.model_copy(
+                update={
+                    "section": home[i.parent_item],
+                    "item": i.parent_item,
+                    "parent_item": None,
+                    "rating": "blocking" if i.parent_item in cited else i.rating,
+                }
+            )
+            for i in routed
+            if i.parent_item is not None  # for mypy: `routed` has only such items
+        ]
+        pairs = self._item_threads(doc.parent_id, parent, anchored, author, revision=latest)
+        return local, [(replace(t, origin_document_id=doc.id), m) for t, m in pairs]
 
     async def thread(self, thread_id: UUID) -> ThreadRow:
         """One item. Raises `ThreadNotFound`."""
@@ -1910,12 +2298,23 @@ class AuthoringService:
         )
 
     async def accept_item(self, thread_id: UUID, actor: Actor) -> None:
-        """Accept an open review item. A question is answered, rejected or deferred
-        (spec §5) and a comment is closed, so both raise `ValueError`; a reopened item of
-        any kind is accepted ("Accept the point", DEC-0019)."""
+        """Accept an open review item. A comment is closed, so it raises `ValueError`. A
+        question is accepted once the owner has replied to it: the owner closes an answered
+        question with Accept when the answer is final (owner ruling B, 2026-11-26); one with
+        no owner reply raises `ValueError`. A reopened item of any kind is accepted ("Accept
+        the point", DEC-0019), and so is the list "The agent's calls" (`CALLS_CLASS`): the
+        owner keeps the list (design-evidence §3)."""
         thread = await self._open_thread(thread_id, actor, "accept")
-        if thread.kind == "question" and thread.reopened_at is None:
-            raise ValueError("a question is answered, rejected or deferred, not accepted")
+        if (
+            thread.kind == "question"
+            and thread.reopened_at is None
+            and thread.class_ != CALLS_CLASS
+            and not any(
+                m.thread_id == thread_id and m.author.startswith("human:")
+                for m in await self._store.thread_messages(thread.document_id)
+            )
+        ):
+            raise ValueError("a question with no owner reply is answered, rejected or deferred")
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment, not accepted")
         await self._store.set_thread_state(
@@ -1925,7 +2324,7 @@ class AuthoringService:
     async def reject_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
         """Reject an open item with a typed reason (`ValueError` when blank).
 
-        Rejecting a blocking or major item requests the agent's review of the latest
+        Rejecting a blocking item requests the agent's review of the latest
         revision in the same transaction (reason 'rejection', naming the thread): the
         agent's one response comes from it (piece-4 decision 6), and ratification waits
         for it. An advisory rejection is not re-examined and requests nothing; nor does a
@@ -1934,17 +2333,19 @@ class AuthoringService:
         await self._settle(thread_id, "rejected", reason, actor)
 
     async def defer_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
-        """Defer an open item of any kind, a blocking one included: the recorded lowering
-        that takes it out of the ratification gate (`ValueError` when the reason is blank).
-        A blocking or major deferral requests a review like a rejection (reason
-        'deferral'; DEC-0019), and a reopened item cannot be deferred again."""
+        """Defer an open item, a blocking one included except in a low-level TDD: the
+        recorded lowering that takes it out of the ratification gate (`ValueError` when the
+        reason is blank). A blocking deferral requests a review like a rejection (reason
+        'deferral'; DEC-0019), and a reopened item cannot be deferred again. A blocking item
+        of a low-level TDD, or one a child raised on its parent, is not deferred
+        (`can_defer`): it is answered or rejected."""
         await self._settle(thread_id, "deferred", reason, actor)
 
     async def reopen_item(
         self, thread_id: UUID, evidence: str, actor: Actor, *, run_id: UUID | None = None
     ) -> ThreadRow:
         """The review's challenge of a reason (DEC-0019): reopen a rejected or deferred
-        blocking or major item, once, with `evidence` as a reply; it gates again. Engine
+        blocking item, once, with `evidence` as a reply; it gates again. Engine
         or agent only; `run_id` is the run making the write, exempt from its own lock.
         Raises `ValueError` (a human actor, blank evidence, any other item, a second
         reopen), `ThreadNotFound`, `RunInProgress`."""
@@ -1954,8 +2355,8 @@ class AuthoringService:
             raise ValueError("a reopen needs evidence")
         _require_plain(evidence, "the evidence")
         thread = await self._thread(thread_id)
-        if thread.severity not in ("blocking", "major"):
-            raise ValueError("only a blocking or major item is reopened")
+        if thread.severity != "blocking":
+            raise ValueError("only a blocking item is reopened")
         return await self._store.reopen_thread(
             NewThreadMessage(id=uuid4(), thread_id=thread_id, body=evidence, author=actor.as_str()),
             run_id,
@@ -1993,13 +2394,22 @@ class AuthoringService:
             raise ValueError("a comment is closed with close_comment")
         if thread.reopened_at is not None:
             raise ValueError("A reopened item can only be accepted or overruled")
+        routed = thread.origin_document_id is not None
+        if state == "deferred" and not can_defer(
+            (await self._document(thread.document_id)).doc_type, thread.severity, routed=routed
+        ):
+            raise ValueError(
+                "A blocking item from a child document is answered or rejected, not deferred"
+                if routed
+                else "A blocking item of a low-level TDD is answered or rejected, not deferred"
+            )
         review = None
         # The revision the item is decided on: the review reads whether its block changed
         # since (`changed_blocks`).
         latest = await self._store.latest_revision(thread.document_id)
         # Which rejections and deferrals the review judges is DEC-0019, a separate fact
         # from which ratings gate (the declaration's ratification effects).
-        if thread.severity in ("blocking", "major") and latest is not None:
+        if thread.severity == "blocking" and latest is not None:
             reason_ = "rejection" if state == "rejected" else "deferral"
             review = NewReviewRequest(uuid4(), thread.document_id, latest.id, reason_, thread.id)
         await self._store.set_thread_state(
@@ -2039,11 +2449,26 @@ class AuthoringService:
         usage: dict[str, object] | None = None,
     ) -> ProposalRow:
         """Check, translate the items to threads, then store; refuses before storing."""
+        items, routed = await self._routed(doc, items, author)
         view = content.as_document_content().model_copy(update={"review_items": tuple(items)})
+        ancestors = await self._ancestors(doc)
+        base = live if live is not None else await self._store.latest_revision(doc.id)
+        # An unused operation that the base already has is the owner's: it gates Ratify only.
+        left = (
+            {
+                f
+                for f in self._checks(
+                    StoredContent.model_validate(base.content).as_document_content(), ancestors
+                )
+                if f.code in OWNER_GATE_CODES
+            }
+            if base is not None
+            else set()
+        )
         findings = (
             _door_findings(content, self._declaration.normalization)
             + _note_findings(items)
-            + _save_findings(self._checks(view, await self._ancestors(doc)))
+            + [f for f in _save_findings(self._checks(view, ancestors)) if f not in left]
         )
         if findings:
             raise ChecksFailed(findings)
@@ -2063,7 +2488,7 @@ class AuthoringService:
                 document_id=doc.id,
                 block_id=block_id,
                 kind=item.kind,
-                severity=item.rating,
+                severity=_severity(item.rating),
                 class_=item.class_,
                 raised_on_proposal=proposal_id,
             )
@@ -2071,6 +2496,7 @@ class AuthoringService:
                 id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()
             )
             threads.append((thread, message))
+        threads += routed
         return await self._store.insert_proposal(
             NewProposal(
                 id=proposal_id,
@@ -2123,6 +2549,27 @@ class AuthoringService:
         return closes, reanchors
 
 
+def _severity(rating: str) -> str:
+    """The stored severity: a revision under a declaration before v15 may rate `major`,
+    which is stored as `blocking` (migration 0014; both refuse Ratify)."""
+    return "blocking" if rating == "major" else rating
+
+
+def can_defer(doc_type: str, severity: str | None, *, routed: bool = False) -> bool:
+    """False for a blocking item of a low-level TDD (its plan needs the answer) and for a
+    blocking item that a child raised on its parent (`routed`; design-evidence §2.1)."""
+    return not (severity == "blocking" and (routed or doc_type == "low-level-tdd"))
+
+
+def _item_at(content: StoredContent, block_id: str) -> tuple[str | None, str]:
+    """(section, item id) of the structured item with block `block_id`, else (None, "")."""
+    for section, entries in content.structured.items():
+        for entry in entries:
+            if entry.get("block_id") == block_id:
+                return section, str(entry.get("id"))
+    return None, ""
+
+
 def _reanchor(thread: ThreadRow, block_id: str, where: str) -> ThreadReanchor:
     """The move of `thread` to `block_id`, with the engine's note recording it."""
     body = (
@@ -2160,9 +2607,80 @@ def _item_ref(child: DocumentType) -> Field | None:
     )
 
 
-def _listed(value: object) -> list[object]:
-    """A ref field's value as a list: one id, or many."""
-    return value if isinstance(value, list) else [value]
+def listed(value: object) -> list[object]:
+    """A ref field's value as a list: one id, or many; none for a missing value."""
+    if isinstance(value, list | tuple):
+        return list(value)
+    return [] if value is None else [value]
+
+
+#: Findings that refuse an agent's save but never the owner's own edit; the gate reads them
+#: (fix ruling a: the owner may add a contract before the flow that uses it; an uncited fact
+#: about today: the evidence checks read only an agent's cites, design-review-loop §6).
+OWNER_GATE_CODES: frozenset[str] = frozenset({"contract-op-unused", "evidence-required"})
+
+
+#: The end of a sentence: a stop before white space or the end, or the end of a line.
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)|(?=\n)")
+
+
+def _after_sentence(text: str, quote: str, marker: str) -> str:
+    """`text` with `marker` after the sentence that holds `quote`."""
+    at = text.find(quote)
+    if at < 0:
+        # shortcut: a quote that matches only when normalized (folded space, emphasis) gets
+        # the marker at the end of its text; find it in the raw text when a trial shows it.
+        return f"{text.rstrip()} {marker}"
+    found = _SENTENCE_END.search(text, at + len(quote) - 1)
+    cut = found.end() if found is not None else len(text)
+    return f"{text[:cut]} {marker}{text[cut:]}"
+
+
+def _attach_op(
+    declaration: Declaration,
+    content: StoredContent,
+    block: str,
+    place: Place | None,
+    quote: str,
+    cite: str,
+    gap: str | None,
+) -> ReplaceBlock:
+    """The replace that attaches `cite` to `block` (`attach_evidence`). Raises `ValueError`
+    when the quote is not in the block."""
+    marker = f"[evidence: {cite}]"
+    for blocks in content.narrative.values():
+        for blk in blocks:
+            if blk.block_id == block:
+                if place is None:
+                    raise ValueError(f"the quote {quote!r} is not in block {block}")
+                return ReplaceBlock(
+                    block_id=block, markdown=_after_sentence(blk.markdown, quote, marker)
+                )
+    for section_id, items in content.structured.items():
+        for item in items:
+            if item.get("block_id") != block:
+                continue
+            fields = {k: v for k, v in item.items() if k not in ("id", "block_id", "authored_by")}
+            if gap is not None and place != (gap,):  # the cite goes where the gate needs it
+                section = declaration.document_type(content.document_type).section(section_id)
+                assert section.item is not None
+                many = any(f.name == gap and f.many for f in section.item.fields)
+                value = fields.get(gap)
+                if isinstance(value, list) or (value is None and many):
+                    fields[gap] = [*(value or []), cite]  # a bare cite, as `evidence_in` reads it
+                else:
+                    fields[gap] = f"{str(value or '').rstrip()} {marker}".strip()
+            elif place is None or not place:
+                raise ValueError(f"the quote {quote!r} is not in block {block}")
+            elif len(place) == 1:
+                fields[str(place[0])] = _after_sentence(str(fields[str(place[0])]), quote, marker)
+            else:
+                name, n, sub = str(place[0]), int(place[1]), str(place[2])
+                records = [dict(r) for r in fields[name]]  # type: ignore[attr-defined]
+                records[n][sub] = _after_sentence(str(records[n][sub]), quote, marker)
+                fields[name] = records
+            return ReplaceBlock(block_id=block, fields=fields)
+    raise ValueError(f"no block {block}")
 
 
 def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:
@@ -2217,9 +2735,10 @@ def _answered_closes(
     answered: Sequence[_Answered],
 ) -> tuple[list[ThreadClose], list[DocFinding]]:
     """Each answered item closed `answered` on `latest` with its quote as the reason, and a
-    finding ("answered 2: ...") for each that is skipped: an unknown item, a comment, an
-    item that is not open (or is closed twice), a quote not in the normalized text of a
-    narrative block or an item's field of `stored`."""
+    finding ("answered 2: ...") for each that is skipped: an unknown item, a comment, the
+    list "The agent's calls" (`CALLS_CLASS`: only the owner closes it), an item that is not
+    open (or is closed twice), a quote not in the normalized text of a narrative block or an
+    item's field of `stored`."""
     texts = quotable_texts(decl, stored)
     closes: list[ThreadClose] = []
     problems: list[DocFinding] = []
@@ -2232,9 +2751,17 @@ def _answered_closes(
             problems.append(
                 _finding("review-target-illegal", where, "a comment is closed by the operator")
             )
+        elif thread.class_ == CALLS_CLASS:
+            problems.append(
+                _finding(
+                    "review-target-illegal",
+                    where,
+                    "only the owner closes The agent's calls, with Accept",
+                )
+            )
         elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
             problems.append(_finding("review-target-illegal", where, f"item {a.item} is not open"))
-        elif not _quoted(a.quote, texts, decl.normalization):
+        elif not quoted(a.quote, texts, decl.normalization):
             problems.append(
                 _finding(
                     "review-quote-missing",
@@ -2263,13 +2790,20 @@ def _text_problem(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
-    """Whether `quote`, normalized as a block is, occurs in one of the normalized `texts`."""
+def folded(text: object, rules: Normalization) -> str:
+    """`text` normalized as a block is, with no backticks (the normalizer keeps code spans,
+    and a quote often drops them); "" for a text too long or too deep to be one block's."""
     try:
-        normalized = normalize_markdown(quote, rules)
-    except ValueError:  # too long or too deep to be a quote of one block
-        return False
-    return bool(normalized) and any(normalized in text for text in texts)
+        return normalize_markdown(str(text or ""), rules).replace("`", "")
+    except ValueError:
+        return ""
+
+
+def quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
+    """Whether `quote`, `folded`, occurs in one of the normalized `texts`, backticks not
+    counted."""
+    normalized = folded(quote, rules)
+    return bool(normalized) and any(normalized in text.replace("`", "") for text in texts)
 
 
 def _require_plain(text: str, what: str) -> None:
@@ -2499,13 +3033,24 @@ def _conflict(finding: DocFinding) -> ReviewItem:
     return ReviewItem.model_validate(
         {
             "kind": "finding",
-            "rating": "major",
+            "rating": "blocking",
             "section": finding.section,
             "item": finding.item,
             "note": finding.message,
             "class": "conflict",
         }
     )
+
+
+def _op_anchor(item: ReviewItem) -> ReviewItem:
+    """An item on an operation (`CON-PRI-06.add_failed_cleanups` in `item` or `parent_item`)
+    anchored on its contract item, with the operation's name kept in the note
+    (design-review-loop §2a). A dotted id (`AC-ACME-01.1`) ends in digits: it stays."""
+    for key in ("item", "parent_item"):
+        head, dot, name = (getattr(item, key) or "").rpartition(".")
+        if dot and head and RECORD_KEY.fullmatch(name):
+            item = item.model_copy(update={key: head, "note": f"Operation {name}: {item.note}"})
+    return item
 
 
 def _anchor(content: StoredContent, item: ReviewItem) -> str:

@@ -1,0 +1,30 @@
+---
+description: The first prompt of a consistency run. It gives the accepted changes, the whole document and the labels of its blocks.
+version: 1
+updated: 2026-11-27
+hash: 82b851e6c28e
+---
+# The changes
+
+The blocks that changed since the last review, each before and after. A deleted or added
+block is shown as such.
+
+$changes
+
+# The document
+
+The whole latest document, with the changes in it.
+
+$document
+
+# The labels of the blocks
+
+Name a block only with one of these labels, exactly as written here.
+
+$labels
+
+# What to do
+
+Find each other block whose text the changes made false, out of date or inconsistent. Do
+not name a block that the changes changed. Write one record for each stale block in
+`records`, or write `NONE` when no block is stale.

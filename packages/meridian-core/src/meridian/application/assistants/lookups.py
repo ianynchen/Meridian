@@ -107,7 +107,7 @@ def lookup_item(
     contradicted = output["verdict"] == "contradicted"
     return ReviewItem(
         kind="finding" if contradicted else "confirmation",
-        rating="major" if contradicted else "advisory",
+        rating="blocking" if contradicted else "advisory",
         section=section,
         item=None,
         note=lookup_note(fact, output, web_calls),
@@ -146,7 +146,7 @@ def lookup_prompt(fact: str, reason: str, scope: str) -> str:
 def lookup_retry_prompt(reason: str) -> str:
     return (
         f"Your last turn produced no usable output: {reason}\n\n"
-        "Give the verdict, at most 3 sources with a short quote each, and a short note."
+        "Give the verdict, at most 3 sources with a short quote each, and a short note. Here is the full input again."
     )
 
 

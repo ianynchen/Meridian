@@ -105,6 +105,7 @@ async def test_the_frd_page_reads_after_the_features_are_accepted(
     assert sections["features"]["has_details"] is True
     assert sections["features"]["item_fields"] == ["name", "summary", "goals", "derived_from"]
     assert sections["features"]["system_filled"] is False
+    assert sections["features"]["record_fields"] == {}  # v15 has no records field yet
     assert sections["parent-prd-link"]["system_filled"] is True
     assert sections["functional-requirements"]["has_details"] is False
 

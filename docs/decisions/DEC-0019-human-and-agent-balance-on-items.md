@@ -68,6 +68,14 @@ ratification, to the operator and to the agents of later documents.
 - **A second agent decides disputes.** Not adopted: the operator must still
   accept or overrule its verdict, so it adds a run without a new outcome.
 
+## Amendment (2026-11-26): two ratings
+
+`major` is removed ([design-evidence.md](../components/design-evidence.md) §2a). Every rule
+above that reads "blocking or major" now reads "blocking": a deferral or rejection of a
+blocking item requests the agent's review, and only a blocking item is reopened. A stored
+`major` thread became `blocking` (migration 0014); both refused Ratify, so no gate state
+changed.
+
 ## Consequences
 
 - authoring-pipeline piece 4, decisions 4, 6 and 7 are amended as above.

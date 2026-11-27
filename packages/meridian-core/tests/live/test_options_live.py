@@ -15,7 +15,7 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.domain.authoring import StoredContent
 
-OPTIONS_TIME_CAP_SECONDS = 900  # the run's own cap is 600 s
+OPTIONS_TIME_CAP_SECONDS = 900  # no sources, so no tools and no cap
 
 
 async def test_a_real_options_run_suggests_candidate_options(

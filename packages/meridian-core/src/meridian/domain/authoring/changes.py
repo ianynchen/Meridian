@@ -9,6 +9,7 @@ as a split, and a blank one is refused (deleting is what `delete` is for).
 nothing here does I/O.
 """
 
+import copy
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -28,6 +29,7 @@ from meridian.domain.docmodel import (
     DocumentType,
     Normalization,
     ReviewItem,
+    Section,
     format_id,
     id_regex,
     stem,
@@ -318,7 +320,9 @@ def build_first_draft(
                     raise ValueError(  # noqa: TRY004 - contract is ValueError
                         f"structured {section.id!r} item #{position} is not a mapping"
                     )
-                built.append({**item, "block_id": mint(), "authored_by": author})
+                built.append(
+                    {**copy.deepcopy(dict(item)), "block_id": mint(), "authored_by": author}
+                )
             structured[section.id] = built
     raw_items = agent_payload.get("review_items")
     review_items = tuple(
@@ -465,28 +469,81 @@ def _rewrite_refs(
     for section in doc_type.sections:
         if section.id not in structured or section.item is None:
             continue
+        # each same-document ref, and each such ref sub-field of a records field (R2)
         refs = [
-            f for f in section.item.fields if f.type == "ref" and f.to and "." not in f.targets[0]
+            (f, records)
+            for f, records in [(f, None) for f in section.item.fields]
+            + [(sub, f.name) for f in section.item.fields for sub in f.fields]
+            if f.type == "ref" and f.to and doc_type.ref_target(f.targets[0])[0] is None
         ]
         for position, item in enumerate(structured[section.id], 1):
             own_id = item.get("id")
             where = own_id if isinstance(own_id, str) else f"#{position}"
 
-            for field in refs:
-                if field.name not in item:
-                    continue
-                value = item[field.name]
-                listed = field.many and isinstance(value, list)
-                rewritten: list[object] = []
-                for entry in value if listed and isinstance(value, list) else [value]:
-                    found = _resolve(labels, field.targets[0], entry)
-                    if found is None and isinstance(entry, str) and entry.strip():
-                        findings.append(DocFinding(
-                            code="ref-unresolved", section=section.id, item=where,
-                            field=field.name, message=f"{entry!r} names no label in {field.targets[0]}",
-                        ))  # fmt: skip
-                    rewritten.append(entry if found is None else found)
-                item[field.name] = rewritten if listed else rewritten[0]
+            for field, records in refs:
+                for at, holder in _holders(item, field.name, records):
+                    if field.name not in holder:
+                        continue
+                    value = holder[field.name]
+                    listed = field.many and isinstance(value, list)
+                    rewritten: list[object] = []
+                    _, target, held = doc_type.ref_target(field.targets[0])
+                    for entry in value if listed and isinstance(value, list) else [value]:
+                        if held is not None:  # `<label>.<name>`: `check_contracts` resolves it
+                            rewritten.append(_rewrite_op(labels, target, entry))
+                            continue
+                        found = _resolve(labels, target, entry)
+                        if found is None and isinstance(entry, str) and entry.strip():
+                            findings.append(DocFinding(
+                                code="ref-unresolved", section=section.id, item=where,
+                                field=at, message=f"{entry!r} names no label in {field.targets[0]}",
+                            ))  # fmt: skip
+                        rewritten.append(entry if found is None else found)
+                    holder[field.name] = rewritten if listed else rewritten[0]
+
+
+def _dropped(
+    section: Section, old: Mapping[str, object], new: Mapping[str, object], remove: object
+) -> list[DocFinding]:
+    """`record-dropped` for each record of a records field of `old` (by its key) that the
+    replace `new` leaves out and the change's `remove` list does not name (owner ruling B,
+    2026-11-26). Only a change list reaches here: the owner's own edits are never refused."""
+    assert section.item is not None
+    listed = set(remove) if isinstance(remove, list) else set()
+    findings = []
+    for field in section.item.fields:
+        if field.type != "records" or field.key is None:
+            continue
+        kept = {r.get(field.key) for r in _rows(new.get(field.name))}
+        for row in _rows(old.get(field.name)):
+            key = row.get(field.key)
+            if isinstance(key, str) and key not in kept and key not in listed:
+                findings.append(DocFinding(
+                    code="record-dropped", section=section.id, item=str(old.get("id")),
+                    field=field.name,
+                    message=f"the change drops {key} from {field.name}: list it in remove to"
+                    " delete it, or copy it back",
+                ))  # fmt: skip
+    return findings
+
+
+def _rows(value: object) -> list[Mapping[str, object]]:
+    return [r for r in value if isinstance(r, Mapping)] if isinstance(value, list | tuple) else []
+
+
+def _holders(
+    item: dict[str, object], name: str, records: str | None
+) -> list[tuple[str, dict[str, object]]]:
+    """Where field `name` lives, with the finding field for it: the item itself, or each
+    record of the records field `records` (`<records>[<n>].<name>`)."""
+    if records is None:
+        return [(name, item)]
+    rows = item.get(records)
+    return [
+        (f"{records}[{n}].{name}", row)
+        for n, row in enumerate(rows if isinstance(rows, list) else [], 1)
+        if isinstance(row, dict)
+    ]
 
 
 def _rewrite_anchor(
@@ -533,6 +590,15 @@ def _major(
         return stem(value)  # a parent ref is already an id as written
     covered = _resolve(labels, ref.targets[0], value)
     return stem(covered) if covered else None
+
+
+def _rewrite_op(labels: Mapping[str, Mapping[str, str]], section: str, entry: object) -> object:
+    """An operation ref `<label>.<name>` as `<id>.<name>`; any other value as it is."""
+    if not isinstance(entry, str):
+        return entry
+    label, dot, name = entry.rpartition(".")
+    found = _resolve(labels, section, label)
+    return f"{found}.{name}" if dot and found is not None else entry
 
 
 def _resolve(
@@ -615,7 +681,7 @@ def to_change_ops(
             item = change.get("item")
             if not isinstance(item, Mapping):
                 raise IllegalOp(f"change {index}: needs an item")
-            fields = dict(item)
+            fields = copy.deepcopy(dict(item))  # the ref rewrite also edits nested records
             if action == "insert":
                 inserted.setdefault(section_id, []).append(fields)
                 slot = len(inserted[section_id]) - 1
@@ -635,6 +701,7 @@ def to_change_ops(
                 replaced.setdefault(section_id, []).append(fields)
                 if isinstance(old.get("id"), str):
                     saved[id(fields)] = str(old["id"])
+                findings += _dropped(section, old, fields, change.get("remove"))
         steps.append((str(action), section_id, block, markdown, fields, slot))
     _number_items(
         doc_type, base.prefix, inserted, findings, counters=_highest(doc_type, base), labels=labels
@@ -773,13 +840,21 @@ def _rewrite_item_text(
         section = doc_type.section(section_id)
         if section.item is None:
             continue
-        fields = [f.name for f in section.item.fields if f.type in ("text", "shape")]
+        fields = [
+            (f.name, None) for f in section.item.fields if f.type in ("text", "shape")
+        ] + [  # the text sub-fields of a records field (R2)
+            (sub.name, f.name)
+            for f in section.item.fields
+            for sub in f.fields
+            if sub.type == "text"
+        ]
         for position, item in enumerate(items, 1):
             own_id = item.get("id", saved.get(id(item)))
             where = own_id if isinstance(own_id, str) else f"#{position}"
-            for name in fields:
-                if name in item:
-                    item[name] = rewrite(item[name], section_id, where, name)
+            for name, records in fields:
+                for at, holder in _holders(item, name, records):
+                    if name in holder:
+                        holder[name] = rewrite(holder[name], section_id, where, at)
 
 
 def _highest(doc_type: DocumentType, base: StoredContent) -> dict[tuple[str, int | None], int]:

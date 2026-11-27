@@ -372,12 +372,33 @@
             "title": "Coverage",
             "type": "array"
           },
+          "decisions_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Notice"
+          },
           "describable": {
             "title": "Describable",
             "type": "boolean"
           },
           "document": {
             "$ref": "#/components/schemas/DocumentOut"
+          },
+          "evidence_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "gate": {
             "$ref": "#/components/schemas/GateOut"
@@ -520,9 +541,11 @@
           "can_design_details",
           "can_low_level_design",
           "can_record_decisions",
+          "decisions_notice",
           "coverage",
           "parent_passages",
-          "parent_notice"
+          "parent_notice",
+          "evidence_summary"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -691,6 +714,58 @@
         "title": "ErrorOut",
         "type": "object"
       },
+      "EvidenceSummaryOut": {
+        "description": "The latest review run's evidence check (design-evidence \u00a71.4): the source commit it\nchecked at (None when it checked more than one source commit, or none), how many\nsource commits it checked, and the count of each result.",
+        "properties": {
+          "changed_true": {
+            "title": "Changed True",
+            "type": "integer"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "commit",
+          "sources",
+          "checked_at",
+          "verified",
+          "current",
+          "changed_true",
+          "findings"
+        ],
+        "title": "EvidenceSummaryOut",
+        "type": "object"
+      },
       "FindingOut": {
         "properties": {
           "code": {
@@ -808,6 +883,10 @@
             "title": "Block Id",
             "type": "string"
           },
+          "can_defer": {
+            "title": "Can Defer",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -827,6 +906,21 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "owner_replied": {
+            "title": "Owner Replied",
+            "type": "boolean"
           },
           "reason": {
             "anyOf": [
@@ -892,7 +986,10 @@
           "state",
           "reason",
           "reopened",
-          "replies"
+          "can_defer",
+          "replies",
+          "owner_replied",
+          "origin"
         ],
         "title": "ItemOut",
         "type": "object"
@@ -1021,6 +1118,24 @@
         "title": "ReasonIn",
         "type": "object"
       },
+      "RecordFieldOut": {
+        "properties": {
+          "many": {
+            "title": "Many",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "many"
+        ],
+        "title": "RecordFieldOut",
+        "type": "object"
+      },
       "RejectIn": {
         "properties": {
           "reason": {
@@ -1045,6 +1160,17 @@
           "body"
         ],
         "title": "ReplyIn",
+        "type": "object"
+      },
+      "ReviewIn": {
+        "properties": {
+          "full": {
+            "default": false,
+            "title": "Full",
+            "type": "boolean"
+          }
+        },
+        "title": "ReviewIn",
         "type": "object"
       },
       "ReviseIn": {
@@ -1111,6 +1237,17 @@
               }
             ],
             "title": "Reason"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
           },
           "started_at": {
             "format": "date-time",
@@ -1190,6 +1327,16 @@
             "title": "Part",
             "type": "string"
           },
+          "record_fields": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RecordFieldOut"
+              },
+              "type": "array"
+            },
+            "title": "Record Fields",
+            "type": "object"
+          },
           "shape_fields": {
             "items": {
               "type": "string"
@@ -1215,6 +1362,7 @@
           "shape_fields",
           "item_fields",
           "block_fields",
+          "record_fields",
           "system_filled",
           "has_details",
           "choice"
@@ -2688,6 +2836,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {

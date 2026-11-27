@@ -1,9 +1,11 @@
 """The agent engine protocol (DEC-0018): what the assistant runner needs from a model."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol
+
+from meridian.application.assistants.budget import Limits
 
 
 @dataclass(frozen=True)
@@ -14,6 +16,9 @@ class EngineTurn:
     structured_output: dict[str, object] | None
     reason: str | None
     usage: dict[str, object]
+    #: The turn failed in a way that ends its session, such as an API refusal ("Start a new
+    #: session to continue"); the next attempt needs a new session.
+    session_lost: bool = False
 
 
 @dataclass(frozen=True)
@@ -94,6 +99,8 @@ class EngineSettings:
     #: Test runs only (evals, live tests, trial instances): delete each session's Claude
     #: transcript when the session closes, so test runs leave no prompt text on disk.
     delete_transcripts: bool = False
+    #: Per verb ("default" for none); a verb not listed has its shipped limits.
+    limits: Mapping[str, Limits] = field(default_factory=dict)
 
     def profile_for(self, verb: str | None) -> str:
         return self.verbs.get(verb or "default", self.verbs["default"])
