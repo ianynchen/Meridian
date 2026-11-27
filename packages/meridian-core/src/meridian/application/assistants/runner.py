@@ -73,6 +73,7 @@ from meridian.application.assistants.prompts import (
     builder_prompt,
     builder_retry_prompt,
     builder_system,
+    consistency_fix_note,
     consistency_prompt,
     consistency_repair_prompt,
     consistency_retry_prompt,
@@ -340,6 +341,35 @@ def _unseen(
         if change.get("action") in ("replace", "delete")
         and (block := change.get("block_id")) not in allowed
     ]
+
+
+def _outside_fix(changes: Sequence[Mapping[str, object]], fix: Collection[str]) -> list[DocFinding]:
+    """A `consistency-outside` finding for each change of a fix run that is not a replace
+    of a block in `fix` (consistency-pass §4.3): an insert, a delete or another block."""
+    return [
+        DocFinding(
+            code="consistency-outside",
+            section=str(change.get("section")),
+            item=None,
+            field=None,
+            message=f"change only the blocks the note names: {block} is not one of them"
+            if action == "replace"
+            else f"change only the blocks the note names, with replace: do not {action}",
+        )
+        for change in changes
+        if (action := change.get("action")) != "replace"
+        or (block := change.get("block_id")) not in fix
+    ]
+
+
+#: The finding of a fix run that raised an item (consistency-pass §4.3).
+_FIX_ITEM = DocFinding(
+    code="consistency-item",
+    section=None,
+    item=None,
+    field=None,
+    message="raise no item: put each change in the suggestion",
+)
 
 
 _PILES = ("answered", "agent-call", "owner")
@@ -1995,10 +2025,14 @@ class DraftRunner:
         verb: str,
         sources: _Sources | None = None,
         item_id: UUID | None = None,
+        *,
+        fix: frozenset[str] | None = None,
+        pass_run: UUID | None = None,
     ) -> RunRow:
-        """`start_revise`, recording the run with `verb`; a describe run gives its `sources`,
-        any other run reads `_sources_for` the document. An answer run names its item
-        `item_id`; on a document outside the `design` stream it gets its own `read_items`."""
+        """`start_revise`, recording the run with `verb`; a describe or fix run gives its
+        `sources`, any other run reads `_sources_for` the document. An answer run names its item
+        `item_id`; on a document outside the `design` stream it gets its own `read_items`. A
+        fix run (`_start_fix`) gives its blocks `fix` and its consistency run `pass_run`."""
         if not note.strip():
             raise ValueError("a revise needs a note")
         latest = (await self._service.document_view(document_id)).latest_revision
@@ -2010,7 +2044,7 @@ class DraftRunner:
         if item_id is not None and sources is None:
             items = await self._item_reads(document_id, ReadBudget(self._read_chars))
         run = await self._service.start_run(document_id, verb, latest.id, item_id)
-        self._schedule(self.run_revise(run, note, sources, items))
+        self._schedule(self.run_revise(run, note, sources, items, fix=fix, pass_run=pass_run))
         return run
 
     async def _to_record(self, document_id: UUID) -> tuple[RatificationRow, list[SweepItem]] | None:
@@ -2200,10 +2234,16 @@ class DraftRunner:
     async def _consistency_then(self, run: RunRow, sources: _Sources | None) -> RunRow:
         """The consistency run `run`, then, when it has ended (failed too: §4.4), the review
         run, as `_build_then_review`. Returns the review run; the consistency run when the
-        review cannot start (a run started in the gap: the request stays open). `sources`
-        are for the fix run of stale blocks; the review reads its own."""
-        await self.run_consistency(run)
-        # Stale blocks: Task 4 replaces this with the fix run (`_start_fix`) instead of the review.
+        review cannot start (a run started in the gap: the request stays open). With stale
+        blocks it starts the fix run instead (`_start_fix`, with `sources`) and returns it; the
+        review then waits for the owner's Accept (`review_after_fix`). The review reads its
+        own sources."""
+        if stale := await self.run_consistency(run):
+            try:
+                return await self._start_fix(run.document_id, stale, run, sources)
+            except Exception:
+                logger.exception("run %s: the fix of the stale blocks did not start", run.id)
+                return await self._service.get_run(run.id)
         open_prompt_record()  # the review's own record of prompt files
         try:  # the lock first: no other run starts in the gap
             latest = (await self._service.document_view(run.document_id)).latest_revision
@@ -2217,6 +2257,44 @@ class DraftRunner:
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_review(review, sources)
+
+    async def _start_fix(
+        self,
+        document_id: UUID,
+        stale: Sequence[Stale],
+        pass_run: RunRow,
+        sources: _Sources | None = None,
+    ) -> RunRow:
+        """Start the revise run (no item) that makes the `stale` blocks of consistency run
+        `pass_run` agree (consistency-pass §4.3): its note lists each block by its label, with
+        its TEXT and WHY, and it may only replace those blocks. Raises as `_start_revise`."""
+        records = "\n\n".join(f"BLOCK: {s.label}\nTEXT: {s.text}\nWHY: {s.why}" for s in stale)
+        return await self._start_revise(
+            document_id,
+            consistency_fix_note(records),
+            "revise",
+            sources,
+            fix=frozenset(s.block_id for s in stale),
+            pass_run=pass_run.id,
+        )
+
+    async def review_after_fix(self, suggestion_id: UUID) -> RunRow | None:
+        """After the owner accepts suggestion `suggestion_id` (consistency-pass §4.4): start
+        the review when its run is a consistency fix, a review request is open and no review
+        run started after that fix run started; else None. Raises `LookupError` for an
+        unknown suggestion, and as `start_review` does."""
+        suggestion = await self._service.get_suggestion(suggestion_id)
+        fix = await self._service.get_run(suggestion.run_id)
+        if "consistency_fix" not in (fix.usage or {}):
+            return None
+        document_id = suggestion.document_id
+        requests = await self._service.review_requests(document_id)
+        runs = await self._service.runs_for(document_id)
+        if all(r.completed_at is not None for r in requests) or any(
+            r.verb == "review" and r.started_at > fix.started_at for r in runs
+        ):
+            return None
+        return await self.start_review(document_id)
 
     def _open_web(self, verb: str) -> WebScope | None:
         """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
@@ -2397,6 +2475,9 @@ class DraftRunner:
         note: str,
         sources: _Sources | None = None,
         items: ItemReads | None = None,
+        *,
+        fix: frozenset[str] | None = None,
+        pass_run: UUID | None = None,
     ) -> RunRow:
         """Do the work of revise (or detail) run `run` with the owner's `note`, as
         `run_prd_draft` does, with the verb of the document's type. Attempt 1 sends the
@@ -2430,7 +2511,11 @@ class DraftRunner:
 
         An answer run (`run.item_id`) sees a slice (`_answer_prompt`) and has `read_items`
         (`items`, or the one in `sources`); a replace or delete of a block it has not seen in
-        full goes back as `answer-unseen`."""
+        full goes back as `answer-unseen`.
+
+        A fix run (`fix`, the stale blocks of consistency run `pass_run`) may only replace a
+        block of `fix` (else `consistency-outside`) and raises no item of its own (else
+        `consistency-item`); its usage records `consistency_fix`."""
         rounds = run.verb in ("design", "low-level-design")
         web = self._open_web(run.verb) if rounds else None
         phase = "rounds"  # of a design round: `first_prompt` sets it, `submit` reads it
@@ -2625,6 +2710,12 @@ class DraftRunner:
                     binnacle_ids=None if self._sweep is None else self._sweep.exists,
                     describe=run.verb == "describe",
                 )
+            if fix is not None:
+                found += _outside_fix(
+                    [change for _, changes in suggestions for change in changes], fix
+                )
+                if items:  # the model's own; the runner adds its tool-limit item below
+                    found.append(_FIX_ITEM)
             if found:
                 # the save's own findings of the same output, which it would raise next turn
                 if suggestions:
@@ -2658,6 +2749,8 @@ class DraftRunner:
                     usage=usage,
                     calls=calls,
                 )
+            if fix is not None:
+                usage["consistency_fix"] = {"blocks": sorted(fix), "pass_run": str(pass_run)}
             return await self._service.submit_suggestions(
                 run.document_id,
                 suggestions,

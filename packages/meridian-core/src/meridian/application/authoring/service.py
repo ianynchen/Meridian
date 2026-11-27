@@ -555,6 +555,12 @@ class AuthoringService:
             for row in await self._store.suggestions(document_id)
         ]
 
+    async def get_suggestion(self, suggestion_id: UUID) -> SuggestionRow:
+        """Raises `LookupError` for an unknown suggestion."""
+        if (suggestion := await self._store.get_suggestion(suggestion_id)) is None:
+            raise LookupError(f"no suggestion {suggestion_id}")
+        return suggestion
+
     async def accept_suggestion(self, suggestion_id: UUID, actor: Actor) -> RevisionRow:
         """Accept a waiting suggestion: apply it to the latest revision and save, in one
         transaction (DEC-0020; human only).
