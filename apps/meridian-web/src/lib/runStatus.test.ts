@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunOut } from "./runStatus";
-import { runStatusText } from "./runStatus";
+import { keepsPolling, runStatusText } from "./runStatus";
 
 function run(state: string, over: Partial<RunOut> = {}): RunOut {
   return {
@@ -103,5 +103,15 @@ describe("runStatusText", () => {
     expect(
       runStatusText(run("failed", { verb: "low-level-design", reason: "x" })),
     ).toBe("The design round failed: x");
+  });
+});
+
+describe("keepsPolling", () => {
+  it("polls while a run is running, and after a builder run (its review follows)", () => {
+    expect(keepsPolling(null)).toBe(false);
+    expect(keepsPolling(run("running"))).toBe(true);
+    expect(keepsPolling(run("succeeded"))).toBe(false);
+    expect(keepsPolling(run("succeeded", { verb: "builder" }))).toBe(true);
+    expect(keepsPolling(run("failed", { verb: "builder" }))).toBe(true);
   });
 });

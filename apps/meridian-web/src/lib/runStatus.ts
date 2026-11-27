@@ -26,3 +26,9 @@ export function runStatusText(run: RunOut | null): string {
   if (run.state === "failed") return `The ${noun} failed: ${run.reason}`;
   return run.result ?? "";
 }
+
+/** Whether the page keeps polling: a run is running, or the latest run is a builder run,
+ * whose review the runner starts when it ends (a poll in that gap sees no running run). */
+export function keepsPolling(run: RunOut | null): boolean {
+  return run !== null && (run.state === "running" || run.verb === "builder");
+}

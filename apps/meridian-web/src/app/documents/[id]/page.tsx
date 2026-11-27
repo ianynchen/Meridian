@@ -22,7 +22,7 @@ import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
 import { canAccept } from "@/lib/items";
 import { cited, readable, recordsTable, typeName } from "@/lib/readable";
-import { runStatusText } from "@/lib/runStatus";
+import { keepsPolling, runStatusText } from "@/lib/runStatus";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
@@ -389,11 +389,13 @@ export default function DocumentPage() {
     void load();
   }, [load]);
 
+  const polling = keepsPolling(detail?.run ?? null);
+
   useEffect(() => {
-    if (!running) return;
+    if (!polling) return;
     const timer = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(timer);
-  }, [running, load]);
+  }, [polling, load]);
 
   async function act(
     call: () => Promise<{ error?: unknown }>,
