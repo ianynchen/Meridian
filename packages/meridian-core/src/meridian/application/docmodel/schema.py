@@ -54,13 +54,19 @@ def output_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
 
 
 def revise_schema(
-    declaration: Declaration, type_id: str, *, rounds: bool = False, coherence: bool = False
+    declaration: Declaration,
+    type_id: str,
+    *,
+    rounds: bool = False,
+    coherence: bool = False,
+    decision_checks: bool = False,
 ) -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for a revise run's output on `type_id`: each
     suggestion a reason and its changes, one `anyOf` variant per agent-populated section.
     With `rounds` (a design round) it also has the review's `answered` and `replies`; with
     `coherence` (a writing run that checks its groups, design-review-loop §3) one answer
-    `{group, result, note}` for each group."""
+    `{group, result, note}` for each group; with `decision_checks` (a round that has pairs of
+    decisions decided together) one answer `{pair, result, note}` for each pair."""
     doc_type = declaration.document_type(type_id)
     variants = [
         _object(
@@ -100,6 +106,12 @@ def revise_schema(
         properties["replies"] = {"type": "array", "items": reply}
     if coherence:
         properties["coherence"] = _coherence()
+    if decision_checks:
+        pair = {"type": "array", "items": dict(_STRING)}  # the two ids; the subset has no length
+        answer = _object(
+            {"pair": pair, "result": {"enum": ["ok", "conflict"]}, "note": dict(_STRING)}
+        )
+        properties["decision_checks"] = {"type": "array", "items": answer}
     return _object(properties)
 
 

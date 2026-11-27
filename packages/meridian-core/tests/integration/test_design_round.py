@@ -4,7 +4,18 @@ decisions settled, replies in threads, and may store items with no suggestion.""
 from uuid import UUID
 
 import pytest
-from test_design_runner import COMPONENT_CHANGE, tdd_with_choice, with_decision
+from test_design_runner import (
+    CALLS,
+    COMPONENT_CHANGE,
+    DECISION_CHANGE,
+    QUESTION,
+    ask,
+    runner,
+    tdd_with_choice,
+    with_decision,
+)
+from test_frd import change
+from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, ChecksFailed
@@ -154,3 +165,109 @@ async def test_a_round_reply_to_an_unknown_item_fails_and_stores_nothing(
     assert thread.state == "open"
     (run,) = await service.runs_for(tdd_id)
     assert run.state == "running"
+
+
+async def test_revision_block_hashes_list_each_revision_by_block_id(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, _ = await decided_tdd(service, meridian_store)
+    revisions = await service.revision_block_hashes(tdd_id)
+    seqs = [seq for seq, _ in revisions]
+    assert seqs == sorted(seqs) and len(seqs) >= 2
+    first, last = revisions[0][1], revisions[-1][1]
+    assert set(first) < set(last)  # each block has a hash; later revisions add blocks
+
+
+DD2_CHANGE = change(
+    "design-decisions",
+    {"label": "D2", "question": "Which db?", "state": "decided", "choice": "PG",
+     "alternatives": "None.", "rationale": "Known."},
+)  # fmt: skip
+PAIR = ("DD-ACME-01", "DD-ACME-02")
+CONFLICT_Q = {"kind": "question", "rating": "blocking", "section": "design-decisions",
+              "item": "DD-ACME-02", "note": "DD-ACME-01 says SQS; DD-ACME-02 says PG. Which holds?"}  # fmt: skip
+
+
+def checks(*results: str) -> dict[str, object]:
+    return {
+        "decision_checks": [{"pair": list(PAIR), "result": r, "note": "One line."} for r in results]
+    }
+
+
+async def paired(service: AuthoringService, store: MeridianStore) -> UUID:
+    """A TDD in the rounds whose latest revision holds two decided decisions that one accepted
+    suggestion made (DD-ACME-01 and DD-ACME-02)."""
+    tdd_id = await tdd_with_choice(service, store)
+    _, runs = runner(
+        service,
+        turn({"suggestions": [{"reason": "Two.", "changes": [DECISION_CHANGE, DD2_CHANGE]}],
+              "review_items": [], "answered": [], "replies": []}),
+    )  # fmt: skip
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    [waiting] = await service.suggestions(tdd_id)
+    await service.accept_suggestion(waiting.row.id, operator())
+    return tdd_id
+
+
+async def round_prompts(
+    service: AuthoringService, tdd_id: UUID, *script: object
+) -> tuple[list[str], str]:
+    """(the prompts of the session, the state of the run) of a design round playing `script`."""
+    fake, runs = runner(service, *script)  # type: ignore[arg-type]
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    return fake.sessions[0][3].prompts, (await service.get_run(run.id)).state
+
+
+async def test_the_first_prompt_lists_the_pairs_decided_together(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await paired(service, meridian_store)
+    prompts, _ = await round_prompts(service, tdd_id, ask(CONFLICT_Q))
+    assert "Decided together; check these first" in prompts[0]
+    assert "DD-ACME-01 and DD-ACME-02" in prompts[0]
+
+
+async def test_calls_item_with_a_missing_pair_answer_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await paired(service, meridian_store)
+    prompts, state = await round_prompts(service, tdd_id, ask(CALLS), ask(CALLS, **checks("ok")))
+    assert "decision-check-missing" in prompts[1]
+    assert state == "succeeded"
+
+
+async def test_calls_item_with_a_conflict_answer_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await paired(service, meridian_store)
+    prompts, state = await round_prompts(
+        service,
+        tdd_id,
+        ask(CALLS, CONFLICT_Q, **checks("conflict")),
+        ask(CONFLICT_Q, **checks("conflict")),
+    )
+    assert "decision-check-conflict" in prompts[1]
+    assert state == "succeeded"
+    assert [t.block_id is not None for t in await service.threads(tdd_id)] == [True]
+
+
+async def test_a_conflict_answer_needs_a_question_on_the_later_decision(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await paired(service, meridian_store)
+    other = {**CONFLICT_Q, "item": "DD-ACME-01"}
+    prompts, state = await round_prompts(
+        service, tdd_id, ask(other, **checks("conflict")), ask(CONFLICT_Q, **checks("conflict"))
+    )
+    assert "decision-check-conflict" in prompts[1] and "DD-ACME-02" in prompts[1]
+    assert state == "succeeded"
+
+
+async def test_a_round_without_the_calls_item_needs_no_answers(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await paired(service, meridian_store)
+    prompts, state = await round_prompts(service, tdd_id, ask(QUESTION))
+    assert len(prompts) == 1 and state == "succeeded"

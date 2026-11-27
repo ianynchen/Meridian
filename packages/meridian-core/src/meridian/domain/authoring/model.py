@@ -151,6 +151,23 @@ def content_hash(stored: StoredContent, rules: Normalization) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+def block_hashes(stored: StoredContent, rules: Normalization) -> dict[str, str]:
+    """Each narrative block's and each structured item's block id mapped to the sha256 hex
+    of its canonical form without `block_id`: the text of a narrative block, every field of
+    an item (also one with no `id`). Headers are left out: they are fixed. Two revisions
+    differ in a block when its hash differs, or the block is in one only (the changed set of
+    the review loop, spec §6; D8)."""
+    form = canonical_form(stored, rules)
+    found: dict[str, str] = {}
+    blocks = [b for bs in form["narrative"].values() for b in bs]
+    blocks += [i for items in form["structured"].values() for i in items]
+    for block in blocks:
+        body = {k: v for k, v in block.items() if k != "block_id"}
+        blob = json.dumps(body, sort_keys=True, separators=(",", ":"))
+        found[str(block["block_id"])] = hashlib.sha256(blob.encode("utf-8")).hexdigest()
+    return found
+
+
 def item_hashes(stored: StoredContent, rules: Normalization) -> dict[str, str]:
     """Each structured item's id mapped to the sha256 hex of its canonical form without
     `block_id`, so a whitespace-only edit or a new block id keeps the hash. Items with no

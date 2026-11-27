@@ -72,6 +72,7 @@ from meridian.domain.authoring import (
     StoredContent,
     UnknownBlock,
     apply_changes,
+    block_hashes,
     build_first_draft,
     canonical_form,
     content_hash,
@@ -1682,6 +1683,15 @@ class AuthoringService:
         if row is None:
             raise LookupError(f"no revision {revision_id}")
         return StoredContent.model_validate(row.content)
+
+    async def revision_block_hashes(self, document_id: UUID) -> list[tuple[int, dict[str, str]]]:
+        """(seq, block hashes) of each revision of the document, oldest first: the one read
+        of the review loop for "which blocks changed in which revision" (`block_hashes`)."""
+        rules = self._declaration.normalization
+        return [
+            (row.seq, block_hashes(StoredContent.model_validate(row.content), rules))
+            for row in await self._store.revisions(document_id)
+        ]
 
     async def fail_run(
         self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None

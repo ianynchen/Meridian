@@ -51,6 +51,7 @@ from meridian.application.assistants.engine import (
 from meridian.application.assistants.groups import (
     Group,
     coherence_groups,
+    decided_together,
     groups_part,
     touched,
 )
@@ -854,6 +855,53 @@ def _coherence_findings(
     return findings
 
 
+def _decision_checks(
+    pairs: Sequence[tuple[str, str]],
+    answers: object,
+    items: Sequence[ReviewItem],
+    calls: ReviewItem | None,
+) -> list[DocFinding]:
+    """The decision check of a round (design-review-loop §3), on the `pairs` of decisions
+    decided together: `decision-check-missing` for each pair with no answer when the round
+    raises the calls list (`calls`); `decision-check-conflict` for a `conflict` answer that
+    comes with the calls list, or with no question item on the later decision of its pair
+    (the owner decides which of the two holds). The model judges each pair. A round that
+    raises no calls list needs no answer."""
+    assert isinstance(answers, list)  # the schema's
+    given = {tuple(a.get("pair", ())): a.get("result") for a in answers}
+    findings = [
+        DocFinding(
+            code="decision-check-missing",
+            section="design-decisions",
+            item=later,
+            field=None,
+            message=f"read {first} and {later} together and answer them in decision_checks"
+            ' before you raise the list "The agent\'s calls"',
+        )
+        for first, later in pairs
+        if calls is not None and (first, later) not in given
+    ]
+    findings += [
+        DocFinding(
+            code="decision-check-conflict",
+            section="design-decisions",
+            item=later,
+            field=None,
+            message=f"{first} and {later} conflict: "
+            + (
+                f'do not raise the list "The agent\'s calls" yet; raise one question item on'
+                f" {later} that quotes both texts"
+                if calls is not None
+                else f"raise one question item on {later} that quotes both texts, or answer ok"
+            ),
+        )
+        for first, later in pairs
+        if given.get((first, later)) == "conflict"
+        and (calls is not None or not any(i.kind == "question" and i.item == later for i in items))
+    ]
+    return findings
+
+
 def _group_quotes(
     declaration: Declaration, stored: StoredContent, ancestors: Mapping[str, StoredContent]
 ) -> Callable[[Group, ReviewItem], bool]:
@@ -1185,7 +1233,7 @@ class DraftRunner:
             )
         )
         #: The revise and review verbs of each document type, built on first use.
-        self._typed: dict[tuple[str, str, bool], _Verb] = {}
+        self._typed: dict[tuple[str, str, bool, bool], _Verb] = {}
         self._tasks: set[asyncio.Task[RunRow]] = set()
 
     @property
@@ -1193,16 +1241,19 @@ class DraftRunner:
         """The names of the configured source repositories, sorted."""
         return sorted(self._sources)
 
-    def _verb(self, verb: str, doc_type: str, *, coherence: bool = False) -> _Verb:
+    def _verb(
+        self, verb: str, doc_type: str, *, coherence: bool = False, checks: bool = False
+    ) -> _Verb:
         """The `revise`, `design` (a revise with the round fields) or `review` verb for
-        `doc_type`, built once; with `coherence` the output has the self-check's answers."""
-        if (verb, doc_type, coherence) not in self._typed:
+        `doc_type`, built once; with `coherence` the output has the self-check's answers, with
+        `checks` (a round) the answers of the decision check."""
+        if (verb, doc_type, coherence, checks) not in self._typed:
             instructions = (
                 format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
             )
             criteria = review_criteria_part(self._declaration, doc_type)
             review_head = instructions + (criteria + "\n" if criteria else "")
-            self._typed[verb, doc_type, coherence] = _built(
+            self._typed[verb, doc_type, coherence, checks] = _built(
                 lambda: (
                     _Verb(
                         _head(self._declaration, doc_type) + revise_system(),
@@ -1211,6 +1262,7 @@ class DraftRunner:
                             doc_type,
                             rounds=verb == "design",
                             coherence=coherence,
+                            decision_checks=checks,
                         ),
                         revise_retry_prompt,
                         revise_repair_prompt,
@@ -1224,7 +1276,7 @@ class DraftRunner:
                     )
                 )
             )
-        return self._typed[verb, doc_type, coherence]
+        return self._typed[verb, doc_type, coherence, checks]
 
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
@@ -1756,10 +1808,11 @@ class DraftRunner:
         full: frozenset[str] = frozenset()  # of an answer run: `first_prompt` sets it
         item_ids: dict[str, str] = {}  # of an answer run: block id -> item id
         coherence = False  # a writing run on a document with groups: `first_prompt` sets it
+        pairs: list[tuple[str, str]] = []  # of a round: the decisions decided together
         reads = items if items is not None else None if sources is None else sources.items
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal phase, full, item_ids, coherence
+            nonlocal phase, full, item_ids, coherence, pairs
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
@@ -1798,6 +1851,16 @@ class DraftRunner:
                     tail.append(
                         "\n\nCoherence groups (the group id, its kind and the ids of its"
                         " blocks):\n" + groups_part(groups, graph)
+                    )
+            if rounds and phase == "rounds":
+                pairs = decided_together(
+                    await self._service.revision_block_hashes(run.document_id), stored
+                )
+                if pairs:
+                    tail.append(
+                        "\n\nDecided together; check these first (each pair needs an answer in"
+                        ' decision_checks before you raise the list "The agent\'s calls"):\n'
+                        + "\n".join(f"- {a} and {b}" for a, b in pairs)
                     )
             if rounds and (
                 open_refs := [
@@ -1845,7 +1908,9 @@ class DraftRunner:
                 prompt = revise_prompt(document, shown_items, _json(waiting), note, parent)
             prompt += "".join(tail)
             verb = "design" if rounds else "revise"
-            return prompt, self._verb(verb, view.document.doc_type, coherence=coherence)
+            return prompt, self._verb(
+                verb, view.document.doc_type, coherence=coherence, checks=bool(pairs)
+            )
 
         async def submit(
             output: Mapping[str, object],
@@ -1869,6 +1934,12 @@ class DraftRunner:
                 if run.verb == "design" and phase != "rounds" and len(suggestions) > 1:
                     raise ChecksFailed([_DESIGN_ONE])
                 calls = _calls_item(items)
+                if pairs and (
+                    found := _decision_checks(
+                        pairs, output.get("decision_checks", []), items, calls
+                    )
+                ):
+                    raise ChecksFailed(found)
                 if run.verb == "low-level-design" and phase == "rounds":
                     view = await self._service.document_view(run.document_id)
                     if lane := _off_lane(items, view.document.component):

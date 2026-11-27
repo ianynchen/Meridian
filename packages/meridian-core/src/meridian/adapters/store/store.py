@@ -523,6 +523,16 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else RevisionRow(**found)
 
+    async def revisions(self, document_id: UUID) -> list[RevisionRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_REVISION} FROM {{s}}.revision WHERE document_id = %s ORDER BY seq"
+                ),
+                (document_id,),
+            )
+            return [RevisionRow(**row) for row in await cur.fetchall()]
+
     async def get_revision(self, revision_id: UUID) -> RevisionRow | None:
         async with self._tx() as conn:
             cur = await conn.execute(
