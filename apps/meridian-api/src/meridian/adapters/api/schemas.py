@@ -255,6 +255,10 @@ class ReviseIn(BaseModel):
     note: str
 
 
+class ReviewIn(BaseModel):
+    full: bool = False  # the owner's Full review (design-review-loop §4)
+
+
 class ReasonIn(BaseModel):
     reason: str
 

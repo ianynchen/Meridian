@@ -1071,20 +1071,29 @@ export default function DocumentPage() {
           >
             Revise
           </button>
-          <button
-            type="button"
-            disabled={blocked}
-            title={blockedWhy}
-            onClick={() =>
-              void act(() =>
-                api.POST("/documents/{document_id}/review", {
-                  params: { path: { document_id: id } },
-                }),
-              )
-            }
-          >
-            Review
-          </button>
+          {(
+            [
+              ["Review", false],
+              ["Full review", true],
+            ] as const
+          ).map(([label, full]) => (
+            <button
+              key={label}
+              type="button"
+              disabled={blocked}
+              title={blockedWhy}
+              onClick={() =>
+                void act(() =>
+                  api.POST("/documents/{document_id}/review", {
+                    params: { path: { document_id: id } },
+                    body: { full },
+                  }),
+                )
+              }
+            >
+              {label}
+            </button>
+          ))}
         </section>
       )}
 

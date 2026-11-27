@@ -982,6 +982,14 @@ export interface components {
             /** Body */
             body: string;
         };
+        /** ReviewIn */
+        ReviewIn: {
+            /**
+             * Full
+             * @default false
+             */
+            full: boolean;
+        };
         /** ReviseIn */
         ReviseIn: {
             /** Note */
@@ -2171,7 +2179,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {

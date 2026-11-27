@@ -1150,6 +1150,17 @@
         "title": "ReplyIn",
         "type": "object"
       },
+      "ReviewIn": {
+        "properties": {
+          "full": {
+            "default": false,
+            "title": "Full",
+            "type": "boolean"
+          }
+        },
+        "title": "ReviewIn",
+        "type": "object"
+      },
       "ReviseIn": {
         "properties": {
           "note": {
@@ -2802,6 +2813,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {

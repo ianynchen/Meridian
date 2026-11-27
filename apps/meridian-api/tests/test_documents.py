@@ -345,3 +345,32 @@ async def test_the_read_gives_the_latest_review_runs_evidence_summary(
     assert (summary["commit"], summary["sources"], summary["findings"]) == (None, 2, 1)
     await review()  # a newer review that checked no evidence
     assert (await client.get(f"/documents/{doc_id}")).json()["evidence_summary"] is None
+
+
+async def test_review_full_writes_a_full_request(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    shown = (await client.get(f"/documents/{doc_id}")).json()
+    await client.post(
+        f"/documents/{doc_id}/suggestion/accept", json={"suggestion_id": shown["suggestion"]["id"]}
+    )
+    document_id = UUID(doc_id)
+    output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+
+    async def review(body: dict | None) -> object:
+        engine.script = [EngineTurn(ok=True, structured_output=output, reason=None, usage={})]
+        started = await client.post(f"/documents/{doc_id}/review", json=body)
+        assert started.status_code == 202, started.text
+        await settle(deps)
+        run = await deps.service.get_run(UUID(started.json()["run"]["id"]))
+        assert run.usage is not None and run.usage["new_blocking"] == 0
+        return run.usage["review_scope"]
+
+    assert await review(None) == "full"  # the first review is full
+    assert await review(None) == "narrow"  # after a clean full review
+    assert await review({"full": True}) == "full"  # the owner asked for it
+    reasons = [r.reason for r in await deps.service.review_requests(document_id)]
+    assert reasons.count("full") == 1

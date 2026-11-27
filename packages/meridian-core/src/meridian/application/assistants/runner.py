@@ -140,6 +140,7 @@ from meridian.application.ports import (
     DocumentRow,
     EvidenceCheck,
     RatificationRow,
+    ReviewRequestRow,
     RevisionRow,
     RunRow,
     SuggestionRow,
@@ -631,6 +632,33 @@ def _design_phase(
     kept = any(t.class_ == CALLS_CLASS and t.state == "accepted" for t in questions)
     others_open = any(t.state == "open" for t in questions if t.class_ != CALLS_CLASS)
     return "design-1" if kept and not others_open else "rounds"
+
+
+def review_scope(
+    runs: Sequence[RunRow], requests: Sequence[ReviewRequestRow], threads: Sequence[ThreadRow]
+) -> Literal["full", "narrow"]:
+    """The scope of the next review (design-review-loop §4): "full" when the document has no
+    succeeded full review, an open request has the reason `full` or `parent_changed` (R5), a
+    blocking item was raised since the latest succeeded full review started (its own items
+    too), or that review raised a new blocking item; else "narrow". A review run with no
+    `review_scope` in its usage ran before the scope was stored, and was full."""
+    fulls = [
+        r
+        for r in runs
+        if r.verb == "review"
+        and r.state == "succeeded"
+        and (r.usage or {}).get("review_scope", "full") == "full"
+    ]
+    if not fulls:
+        return "full"
+    latest = max(fulls, key=lambda r: r.started_at)
+    if any(r.completed_at is None and r.reason in ("full", "parent_changed") for r in requests):
+        return "full"
+    if any(t.severity == "blocking" and t.created_at >= latest.started_at for t in threads):
+        return "full"
+    if (latest.usage or {}).get("new_blocking", 0):
+        return "full"
+    return "narrow"
 
 
 def _unrecorded(
@@ -2477,6 +2505,14 @@ class DraftRunner:
             c.id == "verified"
             for c in self._declaration.document_type(doc.doc_type).review_criteria
         )
+        try:
+            scope = review_scope(
+                [r for r in await self._service.runs_for(run.document_id) if r.id != run.id],
+                await self._service.review_requests(run.document_id),
+                await self._service.threads(run.document_id),
+            )
+        except Exception as exc:  # noqa: BLE001 - as the read above
+            return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         markers: list[_Marker] = []
         groups: list[Group] = []  # the coherence groups: `first_prompt` sets them
         quotes: Callable[[Group, ReviewItem], bool] | None = None
@@ -2572,6 +2608,13 @@ class DraftRunner:
                     raise ChecksFailed([*found, *failed.findings]) from None
             if found:
                 raise ChecksFailed(found)
+            new_items = output["new_items"]
+            assert isinstance(new_items, list)
+            # Task 13 builds the narrow prompt; until then a narrow review sends the full one.
+            usage["review_scope"] = scope
+            usage["new_blocking"] = sum(
+                i.get("rating") == "blocking" and not i.get("parent_item") for i in new_items
+            )
             threads = await self._service.apply_review(
                 run.document_id,
                 output,

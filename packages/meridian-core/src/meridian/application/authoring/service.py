@@ -1639,16 +1639,24 @@ class AuthoringService:
         """Every review request of the document, complete or not, oldest first."""
         return await self._store.review_requests(document_id)
 
-    async def request_review(self, document_id: UUID, actor: Actor) -> ReviewRequestRow:
+    async def request_review(
+        self, document_id: UUID, actor: Actor, full: bool = False
+    ) -> ReviewRequestRow:
         """The operator's Review: request the agent's review of the latest revision
         (reason 'requested') when no request is open, else return the oldest open one,
-        which the next review answers anyway. Human only. Raises `ValueError` (no revision
-        yet), `DocumentNotFound`, `RunInProgress`."""
+        which the next review answers anyway. `full` (the owner's Full review) always writes
+        a request with the reason 'full', which makes the next review full
+        (design-review-loop §4). Human only. Raises `ValueError` (no revision yet),
+        `DocumentNotFound`, `RunInProgress`."""
         _require_human(actor, "request a review")
         await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         if latest is None:
             raise ValueError("the document has no saved revision yet; nothing to review")
+        if full:
+            return await self._store.add_review_request(
+                NewReviewRequest(uuid4(), document_id, latest.id, "full")
+            )
         return await self._store.request_review(
             NewReviewRequest(uuid4(), document_id, latest.id, "requested")
         )

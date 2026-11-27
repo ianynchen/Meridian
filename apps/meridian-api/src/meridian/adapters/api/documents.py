@@ -44,6 +44,7 @@ from meridian.adapters.api.schemas import (
     RecordFieldOut,
     RejectIn,
     ReplyIn,
+    ReviewIn,
     ReviseIn,
     RevisionOut,
     RunOut,
@@ -792,9 +793,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
         responses=_ERRORS,
         summary="Request the agent's review and start it",
     )
-    async def review(document_id: UUID) -> Started:
+    async def review(document_id: UUID, body: ReviewIn | None = None) -> Started:
         await refuse_while_running(document_id)
-        await service.request_review(document_id, deps.operator)
+        await service.request_review(
+            document_id, deps.operator, full=body is not None and body.full
+        )
         return Started(run=_run_out(await deps.runner.start_review(document_id)))
 
     @router.post(

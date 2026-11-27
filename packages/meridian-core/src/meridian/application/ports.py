@@ -273,7 +273,8 @@ class NewReviewRequest:
     """A review the agent owes on `revision_id` (spec §6): `reason` is 'save' (every save
     requests one), 'rejection' or 'deferral' (the rejection or deferral of a blocking
     item, `thread_id`, whose reason this review judges; DEC-0019) or 'requested'
-    (the operator's Review) or 'parent_changed' (the parent was ratified again; journey §7)."""
+    (the operator's Review) or 'parent_changed' (the parent was ratified again; journey §7)
+    or 'full' (the owner's Full review; design-review-loop §4)."""
 
     id: UUID
     document_id: UUID
