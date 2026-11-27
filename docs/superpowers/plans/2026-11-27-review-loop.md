@@ -397,6 +397,22 @@ def test_design_1_needs_each_operation_named_by_a_detail(): ...
 - [ ] **Step 4: Run them to verify they pass.**
 - [ ] **Step 5: Gate and commit** — `-m "feat: decided decisions are checked against each other before the calls list"`
 
+### Task 11b: The calls-list round answers the choice/summary group (owner ruling; replaces the pair list)
+
+**Rule (owner, 2026-11-26):** a conflict can involve more than two decisions, so a pair list does not cover
+it. The round that raises "The agent's calls" (TDD `design` and `low-level-design`, phase rounds) must answer
+the coherence check for the group that holds every Design Decision: `choice` (TDD; when no option is chosen
+yet, answer it as soon as an option is chosen) and `summary` (low-level TDD). Reuse the Task 9 coherence
+mechanism (`coherence` answers, `coherence-unanswered`). A `conflict` answer in that round must not come with
+the calls item; the round raises a question item on the later Design Decision whose note quotes each decision
+involved; code checks each quote occurs in a Design Decision of the group (`_quoted`), at least two different
+decisions quoted. Remove the Task 11 pair list: `decided_together` pairs, the `decision_checks` schema field,
+`_decision_checks`, the pair part of the prompt and its lines in design.md / low-level-design.md (hashes). Keep
+`service.revision_block_hashes` / `block_hashes` (Task 13 uses them). Tests: the calls-list round with no
+group answer is a repair; a three-decision conflict is raised as a question quoting all three; a conflict
+with the calls item is a repair; a round that does not raise the calls list needs no group answer.
+Commit `fix: the calls-list round checks every decision together`.
+
 ### Task 12: The review scope and the owner's full review
 
 **Files:**
