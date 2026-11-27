@@ -2,7 +2,7 @@
 description: The part of a review prompt that lists the planner's questions of the builder pass, and how to sort each one in builder_sort.
 version: 1
 updated: 2026-11-26
-hash: c18f766fc9de
+hash: d3f5d7ae650a
 ---
 # The planner's questions
 
@@ -14,7 +14,7 @@ $questions
 Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`:
 
 - `answered`: the document answers the question. Give in `quote` the exact words of the
-  document, or of the parent, that answer it. Meridian checks the quote and raises no item.
+  document, or of a document above it (the TDD, the FRD, the PRD), that answer it. Meridian checks the quote and raises no item.
 - `agent-call`: the documents do not answer it, and the coding agent can make the call. Give
   in `call` the call that you propose. Meridian raises an advisory `[plannable]` finding on
   the question's block, with your call.

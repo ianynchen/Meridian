@@ -55,7 +55,7 @@ from meridian.application.assistants.groups import (
     touched,
 )
 from meridian.application.assistants.item_reads import ItemReads
-from meridian.application.assistants.landed import unlanded
+from meridian.application.assistants.landed import _blocks, unlanded
 from meridian.application.assistants.lookups import (
     LOOKUP_SCHEMA,
     check_lookup,
@@ -378,15 +378,7 @@ def _builder_sort(
     anchors: dict[str, tuple[str, str | None]] = {
         v: (s, None) for s, v in stored.section_headers.items()
     }
-    for section, entries in stored.structured.items():
-        for position, entry in enumerate(entries, 1):
-            ref = entry.get("id")
-            anchors[str(entry["block_id"])] = (
-                section,
-                ref if isinstance(ref, str) else f"#{position}",
-            )
-    for section, blocks in stored.narrative.items():
-        anchors.update({str(b.block_id): (section, None) for b in blocks})
+    anchors.update({b: (s, a) for b, (s, a, _, _) in _blocks(stored).items()})
     gate = next(s.id for s in doc_type.sections if s.role == "gate")
     raised: list[dict[str, object]] = []
     for e in sort:
@@ -1773,14 +1765,27 @@ class DraftRunner:
         latest = view.latest_revision
         assert latest is not None  # a review request names a revision
         sources = await self._sources_for(document_id)
-        if view.document.doc_type == "low-level-tdd" and (  # R6: the low-level TDD only, a trial
-            _latest_full(await self._service.runs_for(document_id)) is None
-        ):
-            run = await self._service.start_run(document_id, "builder", latest.id)
-            self._schedule(self._build_then_review(run, sources))
-            return run
+        built: RunRow | None = None
+        if view.document.doc_type == "low-level-tdd":  # R6: the low-level TDD only, a trial
+            runs = await self._service.runs_for(document_id)  # newest first
+            if _latest_full(runs) is None:
+                # A builder run on this revision (its review failed) is used again.
+                built = next(
+                    (
+                        r
+                        for r in runs
+                        if r.verb == "builder"
+                        and r.state == "succeeded"
+                        and r.base_revision_id == latest.id
+                    ),
+                    None,
+                )
+                if built is None:
+                    run = await self._service.start_run(document_id, "builder", latest.id)
+                    self._schedule(self._build_then_review(run, sources))
+                    return run  # the first review of a low-level TDD: the builder pass (§5)
         run = await self._service.start_run(document_id, "review", latest.id)
-        self._schedule(self.run_review(run, sources))
+        self._schedule(self.run_review(run, sources, built))
         return run
 
     async def _build_then_review(self, run: RunRow, sources: _Sources | None) -> RunRow:
@@ -1789,14 +1794,17 @@ class DraftRunner:
         when the review cannot start (a run started in the gap: the request stays open)."""
         built = await self.run_builder(run, sources)
         open_prompt_record()  # the review's own record of prompt files
-        try:
+        try:  # the lock first: no other run starts in the gap
             latest = (await self._service.document_view(run.document_id)).latest_revision
             assert latest is not None
-            sources = await self._sources_for(run.document_id)  # a fresh read budget
             review = await self._service.start_run(run.document_id, "review", latest.id)
         except Exception:
             logger.exception("run %s: the review after the builder pass did not start", run.id)
             return built
+        try:
+            sources = await self._sources_for(run.document_id)  # a fresh read budget
+        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
+            return await self._fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_review(review, sources, built)
 
     def _open_web(self, verb: str) -> WebScope | None:
@@ -2720,7 +2728,10 @@ class DraftRunner:
         ) -> None:
             questions = output["questions"]
             assert isinstance(questions, list)  # the schema's shape
-            usage["builder"] = {"questions": questions}
+            built: dict[str, object] = {"questions": questions}
+            if session.tool_limit_reached or (sources is not None and sources.budget_reached):
+                built["tool_limit"] = True
+            usage["builder"] = built
             await self._service.succeed_run(run.id, run.document_id, attempt, usage)
 
         return await self._attempts(run, first_prompt, submit, sources)
@@ -2776,11 +2787,9 @@ class DraftRunner:
             groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
             quotes = _group_quotes(self._declaration, stored, ancestors)
             stored_now[:] = [stored]
-            parent_content = next(iter(ancestors.values()), None)
-            sort_texts[:] = [
+            sort_texts[:] = [  # the document and every ancestor (the FRD's ACs too)
                 t
-                for c in (stored, parent_content)
-                if c is not None
+                for c in (stored, *ancestors.values())
                 for t in quotable_texts(self._declaration, c)
             ]
             full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all

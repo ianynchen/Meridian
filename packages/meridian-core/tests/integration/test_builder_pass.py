@@ -12,12 +12,14 @@ from test_low_level_sources import low
 from test_review_coherence import answers
 from test_review_runner import review
 from test_revise_runner import turn
+from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.render import quotable_texts
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
@@ -260,3 +262,96 @@ async def test_builder_counts_by_pile_in_usage(
     assert done["review"].state == "succeeded"
     assert done["builder"].usage["builder"]["piles"] == {"answered": 1, "agent-call": 1, "owner": 1}
     assert len(await service.threads(doc_id)) == 2  # an answered question raises no item
+
+
+async def test_a_failed_review_reuses_the_builder_run_of_the_same_revision(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await low(service, meridian_store)
+    block = await header(meridian_store, doc_id, "open-questions")
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine([built(block), turn(None)])
+    runs = DraftRunner(service, load_declaration(), fake, limits={"review": Limits(max_attempts=1)})
+    await runs.start_review(doc_id)
+    await runs.wait_idle()
+    assert (await runs_by_verb(service, doc_id))["review"].state == "failed"
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine([reviewed(sort(1, "owner"))])
+    runs = DraftRunner(service, load_declaration(), fake)
+
+    started = await runs.start_review(doc_id)
+    await runs.wait_idle()
+
+    assert started.verb == "review" and fake.verbs == ["review"]
+    assert "Question 1?" in fake.sessions[0][3].prompts[0]
+    assert (await service.get_run(started.id)).state == "succeeded"
+    assert sum(r.verb == "builder" for r in await service.runs_for(doc_id)) == 1
+
+
+async def test_an_answered_quote_may_come_from_any_ancestor(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await low(service, meridian_store)
+    block = await header(meridian_store, doc_id, "open-questions")
+    await service.request_review(doc_id, operator())
+    declaration = load_declaration()
+    parent, *grand = (await service.ancestors(doc_id)).values()
+    near = set(quotable_texts(declaration, parent))
+    quote = next(t for a in grand for t in quotable_texts(declaration, a) if t not in near)
+    fake = FakeEngine([built(block), reviewed(sort(1, "answered", quote=quote))])
+    runs = DraftRunner(service, declaration, fake)
+
+    await runs.start_review(doc_id)
+    await runs.wait_idle()
+
+    done = await runs_by_verb(service, doc_id)
+    assert done["review"].state == "succeeded" and done["review"].attempts == 1
+
+
+async def test_a_question_on_a_structured_entry_is_on_that_item(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await low(service, meridian_store)
+    await add(service, meridian_store, doc_id, "design-decisions",
+              {"question": "Which queue?", "state": "pending", "alternatives": "Alternatives."})  # fmt: skip
+    content = (await meridian_store.latest_revision(doc_id)).content  # type: ignore[union-attr]
+    [entry] = content["structured"]["design-decisions"]
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine([built(str(entry["block_id"])), reviewed(sort(1, "owner"))])
+    runs = DraftRunner(service, load_declaration(), fake)
+
+    await runs.start_review(doc_id)
+    await runs.wait_idle()
+
+    [thread] = await service.threads(doc_id)
+    assert thread.block_id == entry["block_id"]
+
+
+async def test_a_question_on_a_parent_block_goes_to_open_questions(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await low(service, meridian_store)
+    parent, *_ = (await service.ancestors(doc_id)).values()
+    parent_block = next(iter(parent.section_headers.values()))
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine([built(parent_block), reviewed(sort(1, "owner"))])
+    runs = DraftRunner(service, load_declaration(), fake)
+
+    await runs.start_review(doc_id)
+    await runs.wait_idle()
+
+    [thread] = await service.threads(doc_id)
+    assert thread.block_id == await header(meridian_store, doc_id, "open-questions")
+
+
+async def test_a_builder_at_its_tool_limit_says_so(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    async def limited(session: Any) -> EngineTurn:
+        session.tool_limit_reached = True
+        return built()
+
+    doc_id, _, _ = await first_review(service, meridian_store, limited, reviewed())
+
+    builder = (await runs_by_verb(service, doc_id))["builder"]
+    assert builder.usage["builder"]["tool_limit"] is True
