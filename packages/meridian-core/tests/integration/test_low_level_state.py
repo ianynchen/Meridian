@@ -197,6 +197,17 @@ async def test_a_never_ratified_child_gets_parent_changed_at_parent_ratify(
     assert await parent_changed(service, fresh) - before == 1
 
 
+async def test_an_edited_child_gets_parent_changed_at_parent_ratify(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    child = design.low[C3]  # cites no changed item, so only the edit makes it unsettled
+    await edit(service, meridian_store, child, "design-summary", 0, summary="It serves more.")
+    before = await parent_changed(service, child)
+    await edit(service, meridian_store, design.tdd, "contracts", 0, description="Writes orders.")
+    await ratify(service, meridian_store, design.tdd)
+    assert await parent_changed(service, child) - before == 1
+
+
 async def test_an_frd_child_keeps_dec_0016(
     service: AuthoringService, meridian_store: MeridianStore, design: Design
 ):

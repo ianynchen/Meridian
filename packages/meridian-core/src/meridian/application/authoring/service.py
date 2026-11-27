@@ -1601,11 +1601,7 @@ class AuthoringService:
                 " them and ratify again"
             ) from exc
         for child in children:
-            if (
-                child.doc_type == "low-level-tdd"
-                and await self._store.ratifications(child.id)
-                and not await self._went_draft(child)
-            ):
+            if child.doc_type == "low-level-tdd" and await self._settled(child):
                 continue
             # shortcut: the child's items and request commit after the ratification, so a
             # crash, or a run started on the child, between the two leaves the parent
@@ -1613,14 +1609,15 @@ class AuthoringService:
             await self._check_child(child)
         return row
 
-    async def _went_draft(self, child: DocumentRow) -> bool:
-        """The child's latest ratification covers its latest revision, and it is draft now
-        (read after the parent's new ratification): an item it cites changed."""
+    async def _settled(self, child: DocumentRow) -> bool:
+        """The child's latest ratification covers its latest revision, and it is not draft
+        now (read after the parent's new ratification): no item it cites changed. A child
+        with no ratification, or edited since its last one, is not settled."""
         ratified = await self._store.ratifications(child.id)
         latest = await self._store.latest_revision(child.id)
         if not ratified or latest is None or ratified[-1].revision_id != latest.id:
             return False
-        return (await self._document(child.id)).state == "draft"
+        return (await self._document(child.id)).state != "draft"
 
     async def _check_child(self, child: DocumentRow) -> None:
         """At a parent ratification (journey §7): the child's latest revision checked at
