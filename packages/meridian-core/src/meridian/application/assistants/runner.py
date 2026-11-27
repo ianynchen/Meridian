@@ -73,6 +73,10 @@ from meridian.application.assistants.prompts import (
     builder_prompt,
     builder_retry_prompt,
     builder_system,
+    consistency_prompt,
+    consistency_repair_prompt,
+    consistency_retry_prompt,
+    consistency_system,
     decisions_prompt,
     decisions_repair_prompt,
     decisions_retry_prompt,
@@ -747,6 +751,24 @@ def _latest_full(runs: Sequence[RunRow]) -> RunRow | None:
         and (r.usage or {}).get("review_scope", "full") == "full"
     ]
     return max(fulls, key=lambda r: r.started_at, default=None)
+
+
+def _latest_review(runs: Sequence[RunRow]) -> RunRow | None:
+    """The latest succeeded review of `runs`, of any scope, or None."""
+    reviews = [r for r in runs if r.verb == "review" and r.state == "succeeded"]
+    return max(reviews, key=lambda r: r.started_at, default=None)
+
+
+def consistency_due(runs: Sequence[RunRow], changed: frozenset[str]) -> bool:
+    """Whether a consistency pass runs before the next review (consistency-pass §4.1): the
+    document has a succeeded review, `changed` (the blocks changed since that review's base
+    revision) is not empty, and no consistency run started since that review started."""
+    latest = _latest_review(runs)
+    return (
+        latest is not None
+        and bool(changed)
+        and not any(r.verb == "consistency" and r.started_at > latest.started_at for r in runs)
+    )
 
 
 def review_scope(
@@ -1746,6 +1768,14 @@ class DraftRunner:
                 repair_prompt,  # never sent: a builder output has no check
             )
         )
+        self._consistency = _built(
+            lambda: _Verb(
+                consistency_system(),
+                _CONSISTENCY_SCHEMA,
+                consistency_retry_prompt,
+                consistency_repair_prompt,
+            )
+        )
         #: The revise and review verbs of each document type, built on first use.
         self._typed: dict[tuple[str, str, bool, bool, bool], _Verb] = {}
         self._tasks: set[asyncio.Task[RunRow]] = set()
@@ -2132,6 +2162,18 @@ class DraftRunner:
                     run = await self._service.start_run(document_id, "builder", latest.id)
                     self._schedule(self._build_then_review(run, sources))
                     return run  # the first review of a low-level TDD: the builder pass (§5)
+            since = _latest_review(runs)
+            if (
+                self._consistency_pass
+                and since is not None
+                and since.base_revision_id is not None
+                and consistency_due(
+                    runs, await self._service.changed_since(document_id, since.base_revision_id)
+                )
+            ):
+                run = await self._service.start_run(document_id, "consistency", latest.id)
+                self._schedule(self._consistency_then(run, sources))
+                return run  # a later review: the consistency pass first (consistency-pass §4.1)
         run = await self._service.start_run(document_id, "review", latest.id)
         self._schedule(self.run_review(run, sources, built))
         return run
@@ -2154,6 +2196,27 @@ class DraftRunner:
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_review(review, sources, built)
+
+    async def _consistency_then(self, run: RunRow, sources: _Sources | None) -> RunRow:
+        """The consistency run `run`, then, when it has ended (failed too: §4.4), the review
+        run, as `_build_then_review`. Returns the review run; the consistency run when the
+        review cannot start (a run started in the gap: the request stays open). `sources`
+        are for the fix run of stale blocks; the review reads its own."""
+        await self.run_consistency(run)
+        # Stale blocks: Task 4 replaces this with the fix run (`_start_fix`) instead of the review.
+        open_prompt_record()  # the review's own record of prompt files
+        try:  # the lock first: no other run starts in the gap
+            latest = (await self._service.document_view(run.document_id)).latest_revision
+            assert latest is not None
+            review = await self._service.start_run(run.document_id, "review", latest.id)
+        except Exception:
+            logger.exception("run %s: the review after the consistency pass did not start", run.id)
+            return await self._service.get_run(run.id)
+        try:
+            sources = await self._sources_for(run.document_id)  # a fresh read budget
+        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
+            return await self._fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+        return await self.run_review(review, sources)
 
     def _open_web(self, verb: str) -> WebScope | None:
         """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
@@ -3245,6 +3308,74 @@ class DraftRunner:
             await self._service.succeed_run(run.id, run.document_id, attempt, usage)
 
         return await self._attempts(run, first_prompt, submit, sources)
+
+    async def run_consistency(self, run: RunRow) -> list[Stale] | None:
+        """Do the work of consistency run `run` (consistency-pass §4.2), as `run_decisions`
+        does, with no sources and no web. Attempt 1 sends the blocks changed since the latest
+        succeeded review's base revision (each by its label, before and after as JSON, "added"
+        or "removed" when it is not on that side), the whole latest document and the block
+        labels; the output's records are parsed (`_stale_records`). Returns the stale blocks,
+        or None when the run failed."""
+        labels: dict[str, str] = {}
+        changed: set[str] = set()
+        stale: list[Stale] = []
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            view = await self._service.document_view(run.document_id)
+            # The run lock: nothing saves between `start_review` and here.
+            assert view.latest_revision is not None
+            stored = StoredContent.model_validate(view.latest_revision.content)
+            since = _latest_review(await self._service.runs_for(run.document_id))
+            assert since is not None and since.base_revision_id is not None  # `consistency_due`
+            base = await self._service.stored_revision(since.base_revision_id)
+            changed.update(
+                await self._service.changed_since(run.document_id, since.base_revision_id)
+            )
+            ancestors = await self._service.ancestors(run.document_id)
+            old = _block_labels(
+                self._declaration, base, item_graph(self._declaration, base, ancestors).ids
+            )
+            labels.update(
+                _block_labels(
+                    self._declaration, stored, item_graph(self._declaration, stored, ancestors).ids
+                )
+            )
+            # A removed block keeps the label it had in the base revision.
+            named = {b: label for label, b in (*old.items(), *labels.items())}
+            then, now = (
+                {b: {k: v for k, v in f.items() if k not in ("block_id", "authored_by")}
+                 for b, (_, _, f, _) in _blocks(c).items()}
+                for c in (base, stored)
+            )  # fmt: skip
+
+            def side(blocks: Mapping[str, Mapping[str, object]], block: str, absent: str) -> str:
+                return _json(blocks[block]) if block in blocks else absent
+
+            changes = "\n\n".join(
+                f"{named[b]}\nbefore: {side(then, b, 'added')}\nafter: {side(now, b, 'removed')}"
+                for b in dict.fromkeys((*labels.values(), *old.values()))  # document order
+                if b in changed
+            )
+            document = render_markdown(self._declaration, view.document.title, stored)
+            return consistency_prompt(changes, document, "\n".join(labels)), self._consistency
+
+        async def submit(
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
+        ) -> None:
+            raw = output["records"]
+            assert isinstance(raw, str)  # the schema's shape
+            found, findings = _stale_records(raw, labels, changed)
+            if findings:
+                raise ChecksFailed(findings)
+            usage["consistency"] = {"stale": [s.label for s in found], "changed": len(changed)}
+            await self._service.succeed_run(run.id, run.document_id, attempt, usage)
+            stale[:] = found
+
+        done = await self._attempts(run, first_prompt, submit)
+        return stale if done.state == "succeeded" else None
 
     async def run_review(
         self, run: RunRow, sources: _Sources | None = None, builder: RunRow | None = None
