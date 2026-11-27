@@ -144,11 +144,14 @@ def review_prompt(
     requests: str,
     parent: str | None,
     parent_diff: str | None,
+    changed: str = "full",
 ) -> str:
     """The review run's first prompt: the latest revision with its block markers, the
-    parent's (`None`: `no-parent.md`), every item, the open review requests and the
-    parent's diff (`None`: `no-parent-change.md`), each verbatim."""
+    parent's (`None`: `no-parent.md`), every item, the open review requests, the
+    parent's diff (`None`: `no-parent-change.md`) and the changed blocks (`full`, or a narrow
+    re-check's JSON list), each verbatim."""
     return Template(_text("review.md")).substitute(
+        changed=changed,
         document=markdown_with_markers,
         parent=_parent(parent),
         items=items,

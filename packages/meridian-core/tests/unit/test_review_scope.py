@@ -82,3 +82,10 @@ def test_a_blocking_item_since_the_full_review_is_full() -> None:
 
 def test_a_full_review_with_new_blocking_is_full() -> None:
     assert review_scope([review("full", new_blocking=2)], [], []) == "full"
+
+
+def test_a_blocking_item_reopened_since_the_full_review_is_full() -> None:
+    earlier = item("blocking", T0 - timedelta(hours=1))
+    reopened = replace(earlier, reopened_at=LATER)
+    assert review_scope([review("full")], [], [earlier]) == "narrow"
+    assert review_scope([review("full")], [], [reopened]) == "full"

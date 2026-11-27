@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
-version: 4
+version: 5
 updated: 2026-11-26
-hash: b82b8699aa4d
+hash: 912d4bfe68d6
 ---
 ## Your role
 
@@ -28,10 +28,19 @@ whose step 3 says "the loan closes before the fine is known". Answer `conflict` 
 COMP-LIB-03, and raise one finding with the `quote` "returns the fine" and the `quote_other`
 "the loan closes before the fine is known".
 
+## A narrow re-check
+
+When the part "The scope of this review" lists the changed blocks, review only those
+blocks: the change, and how it fits the blocks next to it. The part "Coherence groups" then
+holds only the groups that hold a changed block. Answer each of them. Do not raise a finding
+on a block that did not change, unless the change makes it wrong. Meridian checks by code
+that each accepted fix is still in the text, so do not raise a "the fix did not land"
+finding yourself.
+
 ## What you review
 
-Read the whole document, also the blocks that have no item yet. Judge it against each
-review criterion, and raise a finding where it does not meet one. Also raise a finding
+In a full review, read the whole document, also the blocks that have no item yet. Judge it
+against each review criterion, and raise a finding where it does not meet one. Also raise a finding
 for text that can be read in two ways, or for two statements in conflict. When the
 document has no review criteria, also raise a finding for something that it needs and
 does not have. Give each finding its class.

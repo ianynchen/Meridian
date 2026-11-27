@@ -55,6 +55,7 @@ from meridian.application.assistants.groups import (
     touched,
 )
 from meridian.application.assistants.item_reads import ItemReads
+from meridian.application.assistants.landed import unlanded
 from meridian.application.assistants.lookups import (
     LOOKUP_SCHEMA,
     check_lookup,
@@ -633,14 +634,9 @@ def _design_phase(
     return "design-1" if kept and not others_open else "rounds"
 
 
-def review_scope(
-    runs: Sequence[RunRow], requests: Sequence[ReviewRequestRow], threads: Sequence[ThreadRow]
-) -> Literal["full", "narrow"]:
-    """The scope of the next review (design-review-loop §4): "full" when the document has no
-    succeeded full review, an open request has the reason `full` or `parent_changed` (R5), a
-    blocking item was raised since the latest succeeded full review started (its own items
-    too), or that review raised a new blocking item; else "narrow". A review run with no
-    `review_scope` in its usage ran before the scope was stored, and was full."""
+def _latest_full(runs: Sequence[RunRow]) -> RunRow | None:
+    """The latest succeeded full review of `runs` (one with no stored scope was full), or
+    None."""
     fulls = [
         r
         for r in runs
@@ -648,12 +644,28 @@ def review_scope(
         and r.state == "succeeded"
         and (r.usage or {}).get("review_scope", "full") == "full"
     ]
-    if not fulls:
+    return max(fulls, key=lambda r: r.started_at, default=None)
+
+
+def review_scope(
+    runs: Sequence[RunRow], requests: Sequence[ReviewRequestRow], threads: Sequence[ThreadRow]
+) -> Literal["full", "narrow"]:
+    """The scope of the next review (design-review-loop §4): "full" when the document has no
+    succeeded full review, an open request has the reason `full` or `parent_changed` (R5), a
+    blocking item was raised since the latest succeeded full review started (its own items
+    too), or that review raised a new blocking item; else "narrow". A review run with no
+    `review_scope` in its usage ran before the scope was stored, and was full. A blocking
+    item reopened since that review started counts as raised then."""
+    latest = _latest_full(runs)
+    if latest is None:
         return "full"
-    latest = max(fulls, key=lambda r: r.started_at)
     if any(r.completed_at is None and r.reason in ("full", "parent_changed") for r in requests):
         return "full"
-    if any(t.severity == "blocking" and t.created_at >= latest.started_at for t in threads):
+    if any(
+        t.severity == "blocking"
+        and max(t.created_at, t.reopened_at or t.created_at) >= latest.started_at
+        for t in threads
+    ):
         return "full"
     if (latest.usage or {}).get("new_blocking", 0):
         return "full"
@@ -2111,19 +2123,30 @@ class DraftRunner:
         return await self._attempts(run, first_prompt, submit, sources, web, extra)
 
     async def _fit_first(
-        self, doc: DocumentRow, stored: StoredContent, rest: Sequence[str], label: str
+        self,
+        doc: DocumentRow,
+        stored: StoredContent,
+        rest: Sequence[str],
+        label: str,
+        full: Collection[str] | None = None,
     ) -> tuple[str, str | None]:
         """The items part and the parent part of the first prompt of a full revise or review
         (spec §1, the size rule), as `_answer_prompt` does for a slice. `rest` is the text of
         the other parts, which is never reduced: the document, the requests, the diff. Over
         `prompt_chars`, code drops in order: the messages of closed items (`_items(short=True)`);
         the grandparents, then the parent, to the blocks that the document names in full and an
-        outline line for the others. The `prompt_chars` of None reduces nothing."""
-        threads = await self._service.threads(doc.id)
+        outline line for the others. The `prompt_chars` of None reduces nothing. With `full` (a
+        narrow re-check's slice), only the open items and the items on `full` are given, and the
+        ancestors keep the blocks that `full` names."""
+        threads = [
+            t
+            for t in await self._service.threads(doc.id)
+            if full is None or t.state == "open" or t.block_id in full
+        ]
         messages = await self._service.thread_messages(doc.id)
         changed = await self._service.changed_blocks(doc.id)
         graph = item_graph(self._declaration, stored, await self._service.ancestors(doc.id))
-        named = frozenset().union(*(graph.names.get(b, ()) for b in stored.block_ids()))
+        named = _named(graph, stored.block_ids() if full is None else full)
         wide = await self._ancestor_markdowns(doc)
         narrow = await self._ancestor_markdowns(doc, named)
         parts: list[tuple[str, str | None]] = [
@@ -2552,13 +2575,16 @@ class DraftRunner:
             for c in self._declaration.document_type(doc.doc_type).review_criteria
         )
         try:
+            runs = [r for r in await self._service.runs_for(run.document_id) if r.id != run.id]
             scope = review_scope(
-                [r for r in await self._service.runs_for(run.document_id) if r.id != run.id],
+                runs,
                 await self._service.review_requests(run.document_id),
                 await self._service.threads(run.document_id),
             )
         except Exception as exc:  # noqa: BLE001 - as the read above
             return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+        since = _latest_full(runs) if scope == "narrow" else None
+        landed: list[ReviewItem] = []  # the code's fix-landed findings of a narrow re-check
         markers: list[_Marker] = []
         groups: list[Group] = []  # the coherence groups: `first_prompt` sets them
         quotes: Callable[[Group, ReviewItem], bool] | None = None
@@ -2573,12 +2599,42 @@ class DraftRunner:
             graph = item_graph(self._declaration, stored, ancestors)
             groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
             quotes = _group_quotes(self._declaration, stored, ancestors)
+            full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
+            changed_part = "full"
+            if since is not None:
+                assert since.base_revision_id is not None  # a review's is set
+                changed = await self._service.changed_since(run.document_id, since.base_revision_id)
+                old = item_graph(
+                    self._declaration,
+                    await self._service.stored_revision(since.base_revision_id),
+                    ancestors,
+                )
+                # A removed block's neighbours are read where it was.
+                touch = changed | (old.hop(changed - stored.block_ids()) & stored.block_ids())
+                groups[:] = touched(groups, touch)
+                threads = await self._service.threads(run.document_id)
+                full = graph.hop(touch) | {t.block_id for t in threads if t.state == "open"}
+                by_block = {b: i for g in (old, graph) for i, b in g.ids.items()}
+                changed_part = _json(sorted(by_block.get(b, b) for b in changed))
+                landed[:] = [
+                    i.model_copy(update={"kind": self._declaration.classed_kind})
+                    for i in unlanded(
+                        await self._service.answer_fixes_since(run.document_id, since.started_at),
+                        [
+                            v.row
+                            for v in await self._service.suggestions(run.document_id)
+                            if v.row.state == "accepted"
+                        ],
+                        stored,
+                        self._declaration.normalization,
+                    )
+                ]
             requests = [
                 {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}
                 for r in await self._service.review_requests(run.document_id)
                 if r.completed_at is None
             ]
-            document = render_markdown(self._declaration, view.document.title, stored)
+            document = render_markdown(self._declaration, view.document.title, stored, full=full)
             parent_diff = await self._parent_diff(run.document_id, requests)
             # Every part after the document is built first: the size rule weighs them all.
             tail: list[str] = []
@@ -2612,12 +2668,16 @@ class DraftRunner:
                     document,
                     _json(requests),
                     parent_diff or "",
-                    review_prompt("", "", "", "", None if parent_diff is None else ""),
+                    changed_part,
+                    review_prompt("", "", "", "", None if parent_diff is None else "", ""),
                     *tail,
                 ],
                 f"run {run.id}",
+                full,
             )
-            prompt = review_prompt(document, shown_items, _json(requests), parent, parent_diff)
+            prompt = review_prompt(
+                document, shown_items, _json(requests), parent, parent_diff, changed_part
+            )
             prompt += "".join(tail)
             return prompt, self._verb("review", view.document.doc_type, coherence=bool(groups))
 
@@ -2628,7 +2688,14 @@ class DraftRunner:
             session: AgentSession,
         ) -> None:
             found: list[DocFinding] = []  # raised with the evidence findings: one repair turn
-            if groups:  # a full review answers every group (design-review-loop §3)
+            if landed:  # the code's findings, as `_evidence_output` adds its own
+                new = output["new_items"]
+                assert isinstance(new, list)  # the schema's shape
+                output = {
+                    **output,
+                    "new_items": [*new, *(i.model_dump(by_alias=True) for i in landed)],
+                }
+            if groups:  # a full review answers every group; a narrow one the touched (§3)
                 given = output["coherence"]
                 assert isinstance(given, list) and isinstance(output["new_items"], list)
                 found = _coherence_findings(
@@ -2656,11 +2723,18 @@ class DraftRunner:
                 raise ChecksFailed(found)
             new_items = output["new_items"]
             assert isinstance(new_items, list)
-            # Task 13 builds the narrow prompt; until then a narrow review sends the full one.
             usage["review_scope"] = scope
             usage["new_blocking"] = sum(
                 i.get("rating") == "blocking" and not i.get("parent_item") for i in new_items
             )
+            if scope == "narrow":
+                advisory = sum(
+                    i.get("rating") == "advisory" and not i.get("parent_item") for i in new_items
+                )
+                usage["result"] = (
+                    f"Narrow re-check: {usage['new_blocking']} blocking; {advisory} advisory"
+                    " listed (not required for Ratify)"
+                )
             threads = await self._service.apply_review(
                 run.document_id,
                 output,

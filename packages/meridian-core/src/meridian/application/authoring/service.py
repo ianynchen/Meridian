@@ -1701,6 +1701,36 @@ class AuthoringService:
             for row in await self._store.revisions(document_id)
         ]
 
+    async def changed_since(self, document_id: UUID, revision_id: UUID) -> frozenset[str]:
+        """The block ids that differ between revision `revision_id` and the latest revision
+        (`block_hashes`): a changed block, and a new or a removed one (design-review-loop §4,
+        the changed set). Raises `LookupError` for an unknown revision."""
+        rules = self._declaration.normalization
+        latest = await self._store.latest_revision(document_id)
+        assert latest is not None  # a revision is named
+        old = block_hashes(await self.stored_revision(revision_id), rules)
+        new = block_hashes(StoredContent.model_validate(latest.content), rules)
+        return frozenset(b for b in old.keys() | new.keys() if old.get(b) != new.get(b))
+
+    async def answer_fixes_since(
+        self, document_id: UUID, started_at: datetime
+    ) -> list[tuple[SuggestionRow, ThreadRow]]:
+        """Each suggestion of an answer run (`RunRow.item_id`) accepted at or after
+        `started_at`, oldest first, with the item it answers (design-review-loop §4)."""
+        answers = {r.id: r.item_id for r in await self._store.runs_for(document_id) if r.item_id}
+        threads = {t.id: t for t in await self._store.threads(document_id)}
+        return sorted(
+            (
+                (s, threads[answers[s.run_id]])
+                for s in await self._store.suggestions(document_id)
+                if s.state == "accepted"
+                and s.decided_at is not None
+                and s.decided_at >= started_at
+                and answers.get(s.run_id) in threads
+            ),
+            key=lambda pair: pair[0].decided_at or started_at,
+        )
+
     async def fail_run(
         self, run_id: UUID, reason: str, attempts: int, usage: dict[str, object] | None
     ) -> RunRow:
