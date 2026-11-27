@@ -45,10 +45,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - An open advisory item that a child raised on its parent no longer refuses the child's
   Ratify; only a blocking one does (owner ruling 2026-11-27).
 - The decisions run is no longer refused by the API (`reasoning_extraction`, MERIDIAN-86):
-  a schema list named `options_considered` caused the refusal. The output fields are now
-  `scenario` (the situation the decision applies to) and `alternatives`; code maps them to
-  Binnacle. After a turn that loses its session (an API refusal), the next attempt runs in a
-  new session.
+  an array of objects in the output caused the refusal (a controlled test: 11 of 15 runs
+  refused, against 0 of 15 with one text field). The output is now one text field of
+  labelled records (`RECORD:`, `SCENARIO:`, `DECISION:`, `RATIONALE:`, `ALTERNATIVE:` with
+  `REJECTED BECAUSE:`, `CONSEQUENCES:`); code parses it, and a record with a missing or
+  repeated label is a `decisions-format` finding for the repair turn. A record keeps
+  `scenario` (the situation the decision applies to). After a turn that loses its session
+  (an API refusal), the next attempt runs in a new session.
 - The lane check of a low-level round no longer refuses the conflict question that code
   writes from the model's note.
 - A builder question that names an item id goes on that item, not to Open Questions.

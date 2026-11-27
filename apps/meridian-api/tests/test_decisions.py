@@ -75,18 +75,15 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) 
     )
 
 
-def draft(item: str) -> dict[str, Any]:
-    return {
-        "item": item,
-        "scenario": f"Scenario of {item}.",
-        "decision": f"Decision {item}.",
-        "rationale": "Because.",
-        "alternatives": [{"option": "Other", "why_rejected": "Slower."}],
-        "consequences": "Some.",
-    }
+def draft(item: str) -> str:
+    """One record in the output format of decisions-system.md."""
+    return (
+        f"RECORD: {item}\nSCENARIO: Scenario of {item}.\nDECISION: Decision {item}.\n"
+        "RATIONALE: Because.\nALTERNATIVE: Other\nREJECTED BECAUSE: Slower.\nCONSEQUENCES: Some."
+    )
 
 
-RECORDS = {"records": [draft(CHOSEN), draft(SETTLED)]}
+RECORDS = {"records": draft(CHOSEN) + "\n\n" + draft(SETTLED)}
 
 
 #: The one operation of CON-ACME-01 (design-review-loop §2a); no key flow uses it.
@@ -260,7 +257,7 @@ async def test_a_failed_decisions_run_shows_the_notice_and_blocks_the_child_unti
     engine.script = [turn(TDD_REVIEW)]
     assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
     await settle(deps)
-    engine.script = [turn({"records": []})] * 3  # three bad turns: the run fails
+    engine.script = [turn({"records": "No records."})] * 3  # three bad turns: the run fails
     await ratify_only(client, tdd_id)
     await settle(deps)
     shown = await detail(client, tdd_id)

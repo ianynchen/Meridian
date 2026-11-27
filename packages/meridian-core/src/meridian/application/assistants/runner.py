@@ -1396,47 +1396,105 @@ def _scope(doc_type: DocumentType, verb: str) -> list[Section]:
 
 
 _TEXT: dict[str, object] = {"type": "string", "minLength": 1}
-#: The decisions verb's output: one record per item to record (global constraints).
+#: The decisions verb's output: one text field of labelled records (decisions-system.md),
+#: which `_decision_records` parses. Never an array of objects: with one, the API refused
+#: the turn as `reasoning_extraction` in 11 of 15 runs, with one text field in 0 of 15
+#: (MERIDIAN-86).
 _DECISIONS_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
     "required": ["records"],
-    "properties": {
-        "records": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": [
-                    "item",
-                    "scenario",
-                    "decision",
-                    "rationale",
-                    "alternatives",
-                    "consequences",
-                ],
-                # Never name a list of objects `options_considered`: the API refuses the
-                # turn as `reasoning_extraction` (MERIDIAN-86). `submit` maps it to Binnacle.
-                "properties": {
-                    "item": _TEXT,
-                    "scenario": _TEXT,
-                    "decision": _TEXT,
-                    "rationale": _TEXT,
-                    "alternatives": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "additionalProperties": False,
-                            "required": ["option", "why_rejected"],
-                            "properties": {"option": _TEXT, "why_rejected": _TEXT},
-                        },
-                    },
-                    "consequences": _TEXT,
-                },
-            },
-        }
-    },
+    "properties": {"records": _TEXT},
 }
+_RECORD_FIELDS = ("SCENARIO", "DECISION", "RATIONALE", "CONSEQUENCES")
+_RECORD_LABEL = re.compile(  # markdown around a label and its case are allowed
+    r"^[\s>#*_-]*(RECORD|SCENARIO|DECISION|RATIONALE|ALTERNATIVE|REJECTED BECAUSE|CONSEQUENCES)"
+    r"[*_]*\s*:[*_]*\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+def _decision_records(
+    text: str,
+) -> tuple[list[Draft], list[tuple[str, str | None, str]]]:
+    """The drafts of a decisions output, one per `RECORD:` line (a record with a problem
+    too, so the run's counts see it), and its format problems as (code, item, message).
+    A line with no label continues the field before it. Text before the first record is
+    ignored; unlabelled text after an empty line or a code fence is a problem, so that it
+    is never stored."""
+    records: list[list[tuple[str, str]]] = []
+    stray: list[list[str]] = []  # each record's unlabelled lines that belong to no field
+    gap = False  # an empty line or a code fence since the last line of a field
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("```"):
+            gap = True
+            continue
+        m = _RECORD_LABEL.match(line)
+        label = m.group(1).upper() if m else None
+        if label == "RECORD":
+            assert m is not None
+            records.append([("RECORD", m.group(2).strip().strip("`").strip())])
+            stray.append([])
+        elif not records:
+            pass  # text before the first record
+        elif m and label:
+            records[-1].append((label, m.group(2).strip()))
+        elif len(records[-1]) == 1:
+            stray[-1].append(f"the line `{line}` has no known label")
+        elif gap:
+            stray[-1].append(
+                f"the text `{line}` is outside a field; write each field on its own lines,"
+                " with no empty line inside it"
+            )
+        else:  # a continuation of the field before it
+            name, value = records[-1][-1]
+            records[-1][-1] = (name, f"{value}\n{line}".strip())
+        gap = False
+    if not records:
+        return [], [("decisions-format", None, "the output has no RECORD: line")]
+    drafts: list[Draft] = []
+    problems: list[tuple[str, str | None, str]] = []
+    for fields, notes in zip(records, stray, strict=True):
+        item = fields[0][1]
+        if not item:
+            problems.append(("decisions-format", None, "a RECORD: line has no item id"))
+            continue
+        problems += [("decisions-format", item, f"{item}: {n}") for n in notes]
+        values = {label: [v for x, v in fields[1:] if x == label] for label in _RECORD_FIELDS}
+        for label in _RECORD_FIELDS:
+            if not any(values[label]):
+                problems.append(("decisions-format", item, f"{item} has no {label}"))
+            elif len(values[label]) > 1:
+                problems.append(("decisions-format", item, f"{item} has {label} twice"))
+        pairs = [(x, v) for x, v in fields[1:] if x in ("ALTERNATIVE", "REJECTED BECAUSE")]
+        options = tuple((pairs[k][1], pairs[k + 1][1]) for k in range(0, len(pairs) - 1, 2))
+        if len(pairs) % 2 or any(
+            x != want or not v
+            for (x, v), want in zip(pairs, ("ALTERNATIVE", "REJECTED BECAUSE") * len(pairs))
+        ):
+            problems.append(
+                (
+                    "decisions-format",
+                    item,
+                    (
+                        f"{item}: each ALTERNATIVE needs one REJECTED BECAUSE line after it,"
+                        " or remove the ALTERNATIVE line if the document names no alternative"
+                    ),
+                )
+            )
+        first = {label: (values[label] or [""])[0] for label in _RECORD_FIELDS}
+        drafts.append(
+            Draft(
+                item=item,
+                scenario=first["SCENARIO"],
+                decision=first["DECISION"],
+                reasoning=first["RATIONALE"],  # the record keeps its name `reasoning`
+                options_considered=options,
+                consequences=first["CONSEQUENCES"],
+            )
+        )
+    return drafts, problems
 
 
 def _head(declaration: Declaration, doc_type: str) -> str:
@@ -3405,8 +3463,9 @@ class DraftRunner:
         self, run: RunRow, items: Sequence[SweepItem], sources: _Sources | None = None
     ) -> RunRow:
         """Do the work of decisions run `run`, as `run_extract` does. Attempt 1 sends the
-        ratified revision the run is based on and `items` as JSON; the output is checked
-        (each item has one record, no other item has one), recorded in Binnacle, and the
+        ratified revision the run is based on and `items` as JSON; the output's text is
+        parsed (`_decision_records`) and checked (each record has every field, each item
+        has one record, no other item has one), recorded in Binnacle, and the
         run marked succeeded. A Binnacle error fails the run; a new run skips what is
         recorded."""
         assert self._sweep is not None
@@ -3435,22 +3494,10 @@ class DraftRunner:
             session: AgentSession,
         ) -> object:
             raw = output["records"]
-            assert isinstance(raw, list)  # the schema's shape
-            drafts = [
-                Draft(
-                    item=r["item"],
-                    scenario=r["scenario"],
-                    decision=r["decision"],
-                    reasoning=r["rationale"],  # the record keeps its name `reasoning`
-                    options_considered=tuple(
-                        (o["option"], o["why_rejected"]) for o in r["alternatives"]
-                    ),
-                    consequences=r["consequences"],
-                )
-                for r in raw
-            ]
+            assert isinstance(raw, str)  # the schema's shape
+            drafts, problems = _decision_records(raw)
             counts = {i: sum(d.item == i for d in drafts) for i in {d.item for d in drafts}}
-            problems = [
+            problems += [
                 ("decisions-missing", i, f"{i} has no record") for i in wanted if i not in counts
             ]
             problems += [

@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 from uuid import UUID
 
-import jsonschema
 import pytest
 from binnacle_core import Binnacle
 from test_describe_runner import repo
@@ -38,19 +37,16 @@ async def sweep(store: Binnacle) -> DecisionSweep:
     return DecisionSweep(store)
 
 
-def draft(item: str) -> dict[str, object]:
-    return {
-        "item": item,
-        "scenario": f"Scenario of {item}.",
-        "decision": f"Decision {item}.",
-        "rationale": "Because.",
-        "alternatives": [{"option": "Other", "why_rejected": "Slower."}],
-        "consequences": "Some.",
-    }
+def draft(item: str) -> str:
+    """One record in the output format of decisions-system.md."""
+    return (
+        f"RECORD: {item}\nSCENARIO: Scenario of {item}.\nDECISION: Decision {item}.\n"
+        "RATIONALE: Because.\nALTERNATIVE: Other\nREJECTED BECAUSE: Slower.\nCONSEQUENCES: Some."
+    )
 
 
 def records(*items: str) -> EngineTurn:
-    return turn({"records": [draft(i) for i in items]})
+    return turn({"records": "\n\n".join(draft(i) for i in items)})
 
 
 def runner(
@@ -97,19 +93,11 @@ async def test_a_run_records_both_drafts_and_succeeds(
     (_, system, schema, _) = fake.sessions[0]
     assert "decision record" in system
     assert system.startswith(ste_system())  # every verb's system prompt starts with it
+    # MERIDIAN-86: an array of objects in the output makes the API refuse the turn
+    # (`reasoning_extraction`); the output is one text field that code parses.
     assert schema["required"] == ["records"]
-    # MERIDIAN-86: a schema list named `options_considered` makes the API refuse the turn
-    # (`reasoning_extraction`); the record fields are `scenario` and `alternatives`.
-    assert "options_considered" not in json.dumps(schema)
-    record = schema["properties"]["records"]["items"]  # type: ignore[index]
-    assert set(record["required"]) == {
-        "item",
-        "scenario",
-        "decision",
-        "rationale",
-        "alternatives",
-        "consequences",
-    }
+    assert schema["properties"] == {"records": {"type": "string", "minLength": 1}}
+    assert "array" not in json.dumps(schema)
 
 
 async def test_the_repair_turn_names_a_missing_record(
@@ -318,19 +306,19 @@ async def test_decisions_output_uses_rationale_and_is_stored_as_the_record_reaso
     )
 
 
-async def test_decisions_output_with_reasoning_is_refused_by_the_schema(
+async def test_a_record_with_no_rationale_gets_a_repair_turn(
     service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
 ):
     tdd_id = await ratified_tdd(service, meridian_store)
-    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED))
-    await runs.start_decisions(tdd_id)
+    bad = draft(CHOSEN).replace("RATIONALE:", "REASONING:") + "\n\n" + draft(SETTLED)
+    fake, runs = runner(service, sweep, turn({"records": bad}), records(CHOSEN, SETTLED))
+    run = await runs.start_decisions(tdd_id)
     await runs.wait_idle()
-    schema = fake.sessions[0][2]
-    old = {**draft(CHOSEN), "reasoning": "Because."}
-    del old["rationale"]
-    validator = jsonschema.Draft202012Validator(schema)
-    assert validator.is_valid({"records": [draft(CHOSEN)]})
-    assert not validator.is_valid({"records": [old]})
+    assert run is not None
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    repair = fake.sessions[0][3].prompts[1]
+    assert "decisions-format" in repair and f"{CHOSEN} has no RATIONALE" in repair
 
 
 async def test_a_turn_that_loses_its_session_gets_a_new_session(
