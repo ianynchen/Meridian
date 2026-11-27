@@ -15,6 +15,10 @@ const WORDS: Record<string, [string, string]> = {
   decisions: ["recording the decisions", "decision records"],
   "low-level-design": ["running a design round", "design round"],
   builder: ["listing the planner's questions", "builder pass"],
+  consistency: [
+    "checking the round's changes against the document",
+    "consistency pass",
+  ],
 };
 
 /** The one line the document page shows about the latest agent run: a succeeded run
@@ -27,8 +31,13 @@ export function runStatusText(run: RunOut | null): string {
   return run.result ?? "";
 }
 
-/** Whether the page keeps polling: a run is running, or the latest run is a builder run,
- * whose review the runner starts when it ends (a poll in that gap sees no running run). */
+/** Whether the page keeps polling: a run is running, or the latest run is a builder or
+ * consistency run, whose next run the runner starts when it ends (a poll in that gap sees no running run). */
 export function keepsPolling(run: RunOut | null): boolean {
-  return run !== null && (run.state === "running" || run.verb === "builder");
+  return (
+    run !== null &&
+    (run.state === "running" ||
+      run.verb === "builder" ||
+      run.verb === "consistency")
+  );
 }

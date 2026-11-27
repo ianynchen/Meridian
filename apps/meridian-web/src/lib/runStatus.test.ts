@@ -106,6 +106,14 @@ describe("runStatusText", () => {
   });
 });
 
+describe("consistency verb", () => {
+  it("says what the agent does", () => {
+    expect(runStatusText(run("running", { verb: "consistency" }))).toBe(
+      "The agent is checking the round's changes against the document…",
+    );
+  });
+});
+
 describe("keepsPolling", () => {
   it("polls while a run is running, and after a builder run (its review follows)", () => {
     expect(keepsPolling(null)).toBe(false);
@@ -113,5 +121,6 @@ describe("keepsPolling", () => {
     expect(keepsPolling(run("succeeded"))).toBe(false);
     expect(keepsPolling(run("succeeded", { verb: "builder" }))).toBe(true);
     expect(keepsPolling(run("failed", { verb: "builder" }))).toBe(true);
+    expect(keepsPolling(run("succeeded", { verb: "consistency" }))).toBe(true);
   });
 });

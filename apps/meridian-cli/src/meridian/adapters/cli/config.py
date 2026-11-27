@@ -32,6 +32,7 @@ RUN_VERBS = frozenset(
         "decisions",
         "lookup",
         "builder",
+        "consistency",
     }
 )
 
@@ -59,6 +60,7 @@ class MeridianConfig:
     prompt_chars: int | None = DEFAULT_PROMPT_CHARS  # None: no limit
     read_chars: int | None = DEFAULT_READ_CHARS
     limits: dict[str, Limits] = field(default_factory=dict)  # every verb and "default"
+    consistency_pass: bool = True
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -248,6 +250,9 @@ def load_config(path: Path) -> MeridianConfig:
     if not isinstance(delete_transcripts, bool):
         raise ConfigError("[agents] delete_transcripts: true or false is required")
     table = agents if isinstance(agents, dict) else {}
+    consistency_pass = table.get("consistency_pass", True)
+    if not isinstance(consistency_pass, bool):
+        raise ConfigError("[agents] consistency_pass: true or false is required")
     prompt_chars = _limit(
         table.get("prompt_chars", DEFAULT_PROMPT_CHARS), "prompt_chars", "[agents]"
     )
@@ -271,4 +276,5 @@ def load_config(path: Path) -> MeridianConfig:
         prompt_chars,
         read_chars,
         limits,
+        consistency_pass,
     )

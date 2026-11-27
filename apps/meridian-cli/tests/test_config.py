@@ -335,3 +335,16 @@ def test_the_builder_verb_takes_a_profile_and_limits(tmp_path: Path) -> None:
     )
     assert cfg.verbs["builder"] == "codex"
     assert cfg.limits["builder"] == Limits(1800.0, 9, 3)
+
+
+def test_consistency_pass_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
+    one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+    assert load(tmp_path, one).consistency_pass is True
+    assert load(tmp_path, "[agents]\nconsistency_pass = false\n" + one).consistency_pass is False
+    with pytest.raises(ConfigError, match=r"\[agents\] consistency_pass"):
+        load(tmp_path, '[agents]\nconsistency_pass = "no"\n' + one)
+
+
+def test_a_consistency_verb_table_is_accepted(tmp_path: Path) -> None:
+    cfg = load(tmp_path, ONE + "[agents.verbs.consistency]\ntime_cap_seconds = 600\n")
+    assert cfg.limits["consistency"].time_cap_seconds == 600

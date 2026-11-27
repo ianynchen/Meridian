@@ -93,6 +93,7 @@ async def prepare(
         config.sources,
         sweep=sweep,
         web_lookups=config.web_lookups,
+        consistency_pass=config.consistency_pass,
         source_refs=config.source_refs,
         prompt_chars=config.prompt_chars,
         read_chars=config.read_chars,

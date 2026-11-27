@@ -1572,6 +1572,7 @@ class DraftRunner:
         source_refs: Mapping[str, str] | None = None,
         prompt_chars: int | None = DEFAULT_PROMPT_CHARS,
         read_chars: int | None = DEFAULT_READ_CHARS,
+        consistency_pass: bool = True,
         limits: Mapping[str, Limits] | None = None,
     ) -> None:
         self._limits = limits or {}
@@ -1579,6 +1580,7 @@ class DraftRunner:
         self._read_chars = read_chars
         self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
         self._web_lookups = web_lookups
+        self._consistency_pass = consistency_pass
         self._sweep = sweep
         self._service = service
         if sweep is not None:
