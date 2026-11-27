@@ -382,11 +382,15 @@ that component reads (owner addition). The review reads it as the low-level roun
 - The first prompt of a round lists that group (the part "Decision group"). The output gets
   `coherence` as a writing run does. A round with the calls item and no answer for the group
   is a repair (`coherence-unanswered`). A round without the calls item needs no answer.
-- A `conflict` answer with the calls item in the same output is refused
-  (`coherence-conflict`). The round asks first: one question item on the last decision
-  involved, whose note quotes each decision involved in double quotation marks. Code checks
-  that each quoted text occurs in a Design Decision of the group (`_quoted`) and that at least
-  two different decisions are quoted, else repair `coherence-conflict`.
+- The group is built from the content after the round's changes: a Design Decision that the
+  round writes is in it under its label. The answer of the group has `quotes`.
+- A `conflict` answer with the calls item in the same output is refused (`coherence-conflict`).
+  Without the calls item, code checks `quotes`: each occurs in a Design Decision of the group
+  (`_quoted`), and at least two quotes are held by two different decisions (a quote that
+  several decisions hold counts for one); else repair `coherence-conflict`. Then code raises
+  the question to the owner itself: on the last saved decision that a quote occurs in (when
+  only new decisions are involved, on the Design Decisions section header), its note the
+  answer's note and the quotes.
 
 ### Example
 
@@ -412,7 +416,8 @@ conflict finding, or it writes a correct text and answers `ok`.
 - Integration: a review with a `conflict` answer and no conflict finding gets a repair turn.
 - Integration: a round with the calls item and no group answer gets `coherence-unanswered`; a
   three-decision conflict is raised as one question that quotes all three; a `conflict` answer
-  with the calls item, or with quotes from fewer than two decisions, gets `coherence-conflict`.
+  with the calls item, or with quotes from fewer than two decisions, gets `coherence-conflict`;
+  the calls round that writes a decision that conflicts with a saved one asks instead.
 
 ## 4. The stop rule (owner ruling, accepted as stated)
 

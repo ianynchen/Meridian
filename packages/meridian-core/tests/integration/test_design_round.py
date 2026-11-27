@@ -18,7 +18,7 @@ from test_frd import change
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService, ChecksFailed
+from meridian.application.authoring import CALLS_CLASS, AuthoringService, ChecksFailed
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 from meridian.application.ports import ThreadClose
@@ -188,16 +188,34 @@ DD3_CHANGE = change(
     {"label": "D3", "question": "Which cache?", "state": "decided", "choice": "None",
      "alternatives": "None.", "rationale": "Cheap."},
 )  # fmt: skip
-OK = {"coherence": [{"group": "choice", "result": "ok", "note": "One line."}]}
-CONFLICT = {"coherence": [{"group": "choice", "result": "conflict", "note": "One line."}]}
 
 
-def conflict_q(note: str, item: str = "DD-ACME-03") -> dict[str, object]:
-    return {"kind": "question", "rating": "blocking", "section": "design-decisions",
-            "item": item, "note": note}  # fmt: skip
+def group(result: str, *quotes: str) -> dict[str, object]:
+    """The answer of the group `choice`, with its `quotes`."""
+    answer = {"group": "choice", "result": result, "note": "One line.", "quotes": list(quotes)}
+    return {"coherence": [answer]}
 
 
-THREE = conflict_q('DD-ACME-01 says "Managed."; DD-ACME-02 says "Known."; DD-ACME-03 says "Cheap."')
+OK = group("ok")
+CONFLICT = group("conflict", "Managed.", "Known.", "Cheap.")
+LATE = change(
+    "design-decisions",
+    {"label": "D4", "question": "Which log?", "state": "decided", "choice": "None",
+     "alternatives": "None.", "rationale": "Late."},
+)  # fmt: skip
+LATER = change(
+    "design-decisions",
+    {"label": "D5", "question": "Which mail?", "state": "decided", "choice": "None",
+     "alternatives": "None.", "rationale": "Later."},
+)  # fmt: skip
+
+
+def writes(*changes: dict[str, object], items: list[dict[str, object]], **round_: object) -> object:
+    """A round that suggests `changes`, raises `items` and answers as `round_` says."""
+    return turn(
+        {"suggestions": [{"reason": "Write.", "changes": list(changes)}], "review_items": items,
+         "answered": [], "replies": [], **round_}
+    )  # fmt: skip
 
 
 async def decided_three(service: AuthoringService, store: MeridianStore) -> UUID:
@@ -246,53 +264,80 @@ async def test_calls_item_with_no_group_answer_is_refused(
     assert state == "succeeded"
 
 
-async def test_a_three_decision_conflict_is_raised_as_a_question_quoting_all_three(
+async def question_notes(service: AuthoringService, tdd_id: UUID) -> list[str]:
+    return [m.body for m in await service.thread_messages(tdd_id) if "Managed." in m.body
+            or "Late." in m.body]  # fmt: skip
+
+
+async def test_a_three_decision_conflict_is_asked_with_all_three_quotes(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await decided_three(service, meridian_store)
-    prompts, state = await round_prompts(service, tdd_id, ask(THREE, **CONFLICT))
+    prompts, state = await round_prompts(service, tdd_id, ask(**CONFLICT))
     assert len(prompts) == 1 and state == "succeeded"
     [thread] = await service.threads(tdd_id)
-    assert thread.block_id is not None
+    assert thread.kind == "question"
+    [note] = await question_notes(service, tdd_id)
+    assert all(q in note for q in ("Managed.", "Known.", "Cheap."))
+    view = await service.document_view(tdd_id)
+    [dd3] = [i for i in view.latest_revision.content["structured"]["design-decisions"]  # type: ignore[union-attr]
+             if i["id"] == "DD-ACME-03"]  # fmt: skip
+    assert thread.block_id == dd3["block_id"]  # on the last saved decision quoted
 
 
 async def test_a_conflict_answer_with_the_calls_item_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await decided_three(service, meridian_store)
-    prompts, state = await round_prompts(
-        service, tdd_id, ask(CALLS, THREE, **CONFLICT), ask(THREE, **CONFLICT)
-    )
+    prompts, state = await round_prompts(service, tdd_id, ask(CALLS, **CONFLICT), ask(**CONFLICT))
     assert "coherence-conflict" in prompts[1] and "agent's calls" in prompts[1]
     assert state == "succeeded"
 
 
-async def test_a_conflict_answer_needs_a_question_on_the_later_decision(
+async def test_conflict_quotes_that_do_not_hold_two_decisions_are_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await decided_three(service, meridian_store)
-    early = conflict_q(THREE["note"], item="DD-ACME-02")
-    prompts, state = await round_prompts(
-        service, tdd_id, ask(early, **CONFLICT), ask(THREE, **CONFLICT)
-    )
-    assert "coherence-conflict" in prompts[1] and "DD-ACME-03" in prompts[1]
-    assert state == "succeeded"
-
-
-async def test_conflict_quotes_that_are_not_in_two_decisions_are_refused(
-    service: AuthoringService, meridian_store: MeridianStore
-):
-    tdd_id = await decided_three(service, meridian_store)
-    for note in (
-        'DD-ACME-01 says "Managed." and DD-ACME-03 says "Not in the document."',  # a stray quote
-        'DD-ACME-01 says "Managed."; which holds?',  # one decision only
-        "DD-ACME-01 and DD-ACME-03 do not agree. Which holds?",  # no quote
+    for bad in (
+        group("conflict", "Managed.", "Not in the document."),  # a stray quote
+        group("conflict", "Managed."),  # one quote
+        group("conflict", "Managed.", "Managed."),  # one quote twice
+        group("conflict", "Managed.", "Manage"),  # two quotes of one decision
+        group("conflict"),  # no quote
     ):
-        prompts, state = await round_prompts(
-            service, tdd_id, ask(conflict_q(note), **CONFLICT), ask(THREE, **CONFLICT)
-        )
-        assert "coherence-conflict" in prompts[1] and "quote" in prompts[1]
+        prompts, state = await round_prompts(service, tdd_id, ask(**bad), ask(**CONFLICT))
+        assert "coherence-conflict" in prompts[1] and "quotes" in prompts[1]
         assert state == "succeeded"
+
+
+async def test_the_calls_round_that_writes_a_conflicting_decision_asks_instead(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await decided_three(service, meridian_store)
+    late = group("conflict", "Managed.", "Late.")
+    prompts, state = await round_prompts(
+        service, tdd_id, writes(LATE, items=[CALLS], **late), writes(LATE, items=[], **late)
+    )
+    assert "coherence-conflict" in prompts[1] and state == "succeeded"
+    [thread] = await service.threads(tdd_id)
+    assert thread.kind == "question" and thread.class_ != CALLS_CLASS
+    view = await service.document_view(tdd_id)
+    [dd1] = [i for i in view.latest_revision.content["structured"]["design-decisions"]  # type: ignore[union-attr]
+             if i["id"] == "DD-ACME-01"]  # fmt: skip
+    assert thread.block_id == dd1["block_id"]  # the last SAVED decision quoted
+
+
+async def test_a_conflict_between_two_new_decisions_is_asked_on_the_section_header(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await decided_three(service, meridian_store)
+    both = group("conflict", "Late.", "Later.")
+    prompts, state = await round_prompts(service, tdd_id, writes(LATE, LATER, items=[], **both))
+    assert len(prompts) == 1 and state == "succeeded"
+    [thread] = await service.threads(tdd_id)
+    view = await service.document_view(tdd_id)
+    blocks = {i["block_id"] for i in view.latest_revision.content["structured"]["design-decisions"]}  # type: ignore[union-attr]
+    assert thread.kind == "question" and thread.block_id not in blocks
 
 
 async def test_a_round_without_the_calls_item_needs_no_group_answer(

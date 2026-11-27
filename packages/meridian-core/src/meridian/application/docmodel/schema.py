@@ -59,12 +59,14 @@ def revise_schema(
     *,
     rounds: bool = False,
     coherence: bool = False,
+    quotes: bool = False,
 ) -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for a revise run's output on `type_id`: each
     suggestion a reason and its changes, one `anyOf` variant per agent-populated section.
     With `rounds` (a design round) it also has the review's `answered` and `replies`; with
     `coherence` (a writing run that checks its groups, design-review-loop §3) one answer
-    `{group, result, note}` for each group."""
+    `{group, result, note}` for each group; with `quotes` (a round that answers the group of every
+    Design Decision) each answer also has `quotes`, the exact words of a conflict."""
     doc_type = declaration.document_type(type_id)
     variants = [
         _object(
@@ -103,15 +105,21 @@ def revise_schema(
         reply = _object({"item": dict(_STRING), "body": dict(_STRING)})
         properties["replies"] = {"type": "array", "items": reply}
     if coherence:
-        properties["coherence"] = _coherence()
+        properties["coherence"] = _coherence(quotes=quotes)
     return _object(properties)
 
 
-def _coherence() -> dict[str, object]:
-    """The self-check's answers: one `{group, result, note}` for each coherence group."""
-    answer = _object(
-        {"group": dict(_STRING), "result": {"enum": ["ok", "conflict"]}, "note": dict(_STRING)}
-    )
+def _coherence(*, quotes: bool = False) -> dict[str, object]:
+    """The self-check's answers: one `{group, result, note}` for each coherence group; with
+    `quotes` also the `quotes` array (empty for `ok`)."""
+    fields: dict[str, object] = {
+        "group": dict(_STRING),
+        "result": {"enum": ["ok", "conflict"]},
+        "note": dict(_STRING),
+    }
+    if quotes:
+        fields["quotes"] = {"type": "array", "items": dict(_STRING)}
+    answer = _object(fields)
     return {"type": "array", "items": answer}
 
 
