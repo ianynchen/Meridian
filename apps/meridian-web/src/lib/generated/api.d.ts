@@ -723,6 +723,8 @@ export interface components {
             children: components["schemas"]["ChildOut"][];
             /** Coverage */
             coverage: components["schemas"]["CoverageOut"][];
+            /** Decisions Notice */
+            decisions_notice: string | null;
             /** Describable */
             describable: boolean;
             document: components["schemas"]["DocumentOut"];

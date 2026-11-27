@@ -6,7 +6,7 @@ it stores, so a refused submission leaves nothing behind (FR-1.15).
 
 import itertools
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -185,6 +185,8 @@ _BLOCK_PREFIX, _FIELD_PREFIX = (
 CALLS_CLASS: Final = "agent-calls"
 
 #: What the gate of a deciding document type cannot check (FR-2.1, FR-3.5).
+#: The reason on the page, on Start of a child and on a child's Ratify (owner ruling R1).
+DECISIONS_PENDING: Final = "Ratify is not finished: the decisions are not recorded"
 NOT_CHECKED: Final = (
     "The architecture delta against the code: Sextant is absent (FR-2.1, FR-3.5).",
     "The design against the system model: the node store is absent (FR-2.1).",
@@ -313,6 +315,20 @@ class AuthoringService:
     def __init__(self, store: DocumentStore, declaration: Declaration) -> None:
         self._store = store
         self._declaration = declaration
+        self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
+
+    def on_decisions_pending(self, check: Callable[[UUID], Awaitable[bool]]) -> None:
+        """Set at wiring: `check(document_id)` is whether the decision sweep has items left."""
+        self._decisions_left = check
+
+    async def decisions_pending(self, document_id: UUID) -> bool:
+        """Whether Ratify is not finished: a deciding type, ratified, with decisions not yet
+        recorded in Binnacle (owner ruling R1). False when no sweep is wired."""
+        return self._decisions_left is not None and await self._decisions_left(document_id)
+
+    async def decisions_notice(self, document_id: UUID) -> str | None:
+        """`DECISIONS_PENDING` while `decisions_pending`, else None."""
+        return DECISIONS_PENDING if await self.decisions_pending(document_id) else None
 
     async def create_document(
         self,
@@ -912,6 +928,8 @@ class AuthoringService:
                 f"Start the {child.id.upper()} needs the {parent.doc_type.upper()}'s"
                 " latest revision ratified"
             )
+        if (unfinished := await self.decisions_notice(parent_id)) is not None:
+            raise ValueError(unfinished)
         title = parent.title
         section = self.item_section(child)
         if section is None:
@@ -1335,6 +1353,7 @@ class AuthoringService:
         first = (
             await self._child_running(await self._store.children_of(document_id)),
             await self._parent_changed(doc) if ancestors else None,
+            await self.decisions_notice(doc.parent_id) if doc.parent_id else None,
         )
         if reasons := tuple(r for r in first if r is not None):
             return replace(status, can_ratify=False, reasons=(*reasons, *status.reasons))
@@ -1530,6 +1549,8 @@ class AuthoringService:
                 raise RatificationRefused(f"The {parent_doc.doc_type.upper()} is not ratified")
             if (changed := await self._parent_changed(doc)) is not None:
                 raise RatificationRefused(changed)
+            if (unfinished := await self.decisions_notice(doc.parent_id)) is not None:
+                raise RatificationRefused(unfinished)
             parent_ratification_id = ratification.id
         decl = load_declaration(latest.declaration_version) if latest is not None else None
         status, threads = await self._gate(document_id, latest, decl, await self._ancestors(doc))

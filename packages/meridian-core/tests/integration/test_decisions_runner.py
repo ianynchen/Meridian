@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 
+import jsonschema
 import pytest
 from binnacle_core import Binnacle
 from test_describe_runner import repo
@@ -17,7 +18,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep, Draft, sweep_items
@@ -42,7 +43,7 @@ def draft(item: str) -> dict[str, object]:
         "item": item,
         "context": f"Context of {item}.",
         "decision": f"Decision {item}.",
-        "reasoning": "Because.",
+        "rationale": "Because.",
         "options_considered": [{"option": "Other", "why_rejected": "Slower."}],
         "consequences": "Some.",
     }
@@ -219,3 +220,78 @@ async def test_the_run_gets_the_read_tools_when_sources_are_configured(
     await runs.wait_idle()
     session = fake.sessions[0][3]
     assert {t.name for t in session.tools} == {"list_files", "read_file", "search", "read_items"}
+
+
+UNFINISHED = "Ratify is not finished: the decisions are not recorded"
+COMPONENT = "COMP-ACME-01"
+
+
+async def test_a_failed_decisions_run_leaves_ratify_unfinished(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, *[records(CHOSEN)] * 3)
+    assert await service.decisions_pending(tdd_id)  # ratified, nothing recorded yet
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert await service.decisions_pending(tdd_id)
+    assert await runs.can_record_decisions(tdd_id)  # the owner retries
+
+
+async def test_child_start_is_refused_while_decisions_are_pending(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    runner(service, sweep)
+    with pytest.raises(ValueError, match=UNFINISHED):
+        await service.start_child(tdd_id, operator(), COMPONENT)
+
+
+async def test_child_ratify_is_refused_while_parent_decisions_are_pending(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    child = await service.start_child(tdd_id, operator(), COMPONENT)  # before the runner wires
+    runner(service, sweep)
+    gate = await service.gate(child.id)
+    assert not gate.can_ratify and gate.reasons[0] == UNFINISHED
+    with pytest.raises(RatificationRefused, match=UNFINISHED):
+        await service.ratify(child.id, revision_seq=1, actor=operator())
+
+
+async def test_record_the_decisions_success_clears_it(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert not await service.decisions_pending(tdd_id)
+    await service.start_child(tdd_id, operator(), COMPONENT)
+
+
+async def test_decisions_output_uses_rationale_and_is_stored_as_the_record_reasoning(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep, store: Binnacle
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    shown = await sweep.listing(tdd_id)
+    got = await store.get_many([d.decision_id for d in shown])
+    assert got and all("Because." in repr(d) for d in got)
+
+
+async def test_decisions_output_with_reasoning_is_refused_by_the_schema(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    schema = fake.sessions[0][2]
+    old = {**draft(CHOSEN), "reasoning": "Because."}
+    del old["rationale"]
+    validator = jsonschema.Draft202012Validator(schema)
+    assert validator.is_valid({"records": [draft(CHOSEN)]})
+    assert not validator.is_valid({"records": [old]})

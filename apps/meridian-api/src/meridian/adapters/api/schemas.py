@@ -184,6 +184,7 @@ class DocumentDetail(BaseModel):
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
     can_low_level_design: bool  # a child item, no Integration Scenarios item, a revision, idle
     can_record_decisions: bool  # ratified, something not yet in Binnacle, idle
+    decisions_notice: str | None  # "Ratify is not finished" while decisions are not recorded
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while a document above is draft

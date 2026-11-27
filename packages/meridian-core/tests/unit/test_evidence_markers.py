@@ -3,6 +3,7 @@ code cannot check, and the exact link of an answer to its item."""
 
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -98,7 +99,7 @@ class FakeSweep:
 
 
 async def test_a_binnacle_cite_is_read_with_its_record_text_until_verified() -> None:
-    runner = DraftRunner(None, load_declaration(), None, sweep=FakeSweep())  # type: ignore[arg-type]
+    runner = DraftRunner(MagicMock(), load_declaration(), None, sweep=FakeSweep())  # type: ignore[arg-type]
     markers = [
         m for m in await runner._markers(content(), None, {}, {}) if m.cite.kind == "binnacle"
     ]

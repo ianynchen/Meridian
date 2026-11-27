@@ -1336,7 +1336,7 @@ _DECISIONS_SCHEMA: dict[str, object] = {
                     "item",
                     "context",
                     "decision",
-                    "reasoning",
+                    "rationale",
                     "options_considered",
                     "consequences",
                 ],
@@ -1344,7 +1344,7 @@ _DECISIONS_SCHEMA: dict[str, object] = {
                     "item": _TEXT,
                     "context": _TEXT,
                     "decision": _TEXT,
-                    "reasoning": _TEXT,
+                    "rationale": _TEXT,
                     "options_considered": {
                         "type": "array",
                         "items": {
@@ -1446,6 +1446,8 @@ class DraftRunner:
         self._web_lookups = web_lookups
         self._sweep = sweep
         self._service = service
+        if sweep is not None:
+            service.on_decisions_pending(self._decisions_left)
         self._sources = dict(sources or {})
         self._engine = engine
         self._declaration = declaration
@@ -1734,6 +1736,9 @@ class DraftRunner:
         stored = await self._service.stored_revision(ratification.revision_id)
         items = await self._sweep.pending(document_id, sweep_items(doc_type, stored.structured))
         return (ratification, items) if items else None
+
+    async def _decisions_left(self, document_id: UUID) -> bool:
+        return await self._to_record(document_id) is not None
 
     async def can_record_decisions(self, document_id: UUID) -> bool:
         """Whether `start_decisions` would start a run: a deciding type with a
@@ -3357,7 +3362,7 @@ class DraftRunner:
                     item=r["item"],
                     context=r["context"],
                     decision=r["decision"],
-                    reasoning=r["reasoning"],
+                    reasoning=r["rationale"],  # the record keeps its name `reasoning`
                     options_considered=tuple(
                         (o["option"], o["why_rejected"]) for o in r["options_considered"]
                     ),

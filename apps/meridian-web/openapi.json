@@ -372,6 +372,17 @@
             "title": "Coverage",
             "type": "array"
           },
+          "decisions_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Notice"
+          },
           "describable": {
             "title": "Describable",
             "type": "boolean"
@@ -530,6 +541,7 @@
           "can_design_details",
           "can_low_level_design",
           "can_record_decisions",
+          "decisions_notice",
           "coverage",
           "parent_passages",
           "parent_notice",

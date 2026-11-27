@@ -559,6 +559,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and not structured.get("integration-scenarios")
             and can_low_level_design(service, doc_type),
             can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
+            decisions_notice=await service.decisions_notice(document_id),
             coverage=[
                 CoverageOut(
                     target_id=c.target_id,

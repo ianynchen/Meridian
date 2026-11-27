@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { childFor, startableItems } from "@/lib/children";
 import { comparison } from "@/lib/comparison";
+import { decisionsNote } from "@/lib/decisions";
 import {
   addRow,
   fieldsToText,
@@ -421,6 +422,10 @@ export default function DocumentPage() {
   const editOpen = editing !== null;
   const blocked = running || busy || editOpen;
   const blockedWhy = editOpen ? EDIT_FIRST : undefined;
+  const unfinished = decisionsNote(
+    detail.decisions_notice,
+    detail.can_record_decisions,
+  );
   const seq = detail.revision?.seq;
   const startable = detail.can_start_items
     ? startableItems(
@@ -663,6 +668,7 @@ export default function DocumentPage() {
         </p>
       )}
       {detail.parent_notice && <p role="status">{detail.parent_notice}</p>}
+      {unfinished && <p role="status">{unfinished.text}</p>}
       {detail.evidence_summary && (
         <p>{evidenceLine(detail.evidence_summary)}</p>
       )}
@@ -766,7 +772,7 @@ export default function DocumentPage() {
             )
           }
         >
-          Record the decisions
+          {unfinished?.retryLabel ?? "Record the decisions"}
         </button>
       )}
       {detail.can_start_child && (
