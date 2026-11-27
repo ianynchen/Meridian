@@ -212,7 +212,9 @@ async def test_stale_blocks_start_a_fix_run(
     }
     note = fake.sessions[1][3].prompts[0]
     assert "Change only these blocks." in note
-    assert "BLOCK: risks: Disk full.\nTEXT: Page.\nWHY: The queue lags first." in note
+    assert (
+        f"BLOCK: risks: Disk full. (mdid:{block})\nTEXT: Page.\nWHY: The queue lags first." in note
+    )
     [view] = await service.suggestions(doc_id)
     assert view.row.run_id == fix.id and view.row.changes[0]["action"] == "replace"
     assert all(  # no review yet

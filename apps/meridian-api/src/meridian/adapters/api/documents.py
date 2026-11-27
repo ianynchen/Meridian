@@ -4,7 +4,6 @@ Transport only: every rule lives in `AuthoringService` and `DraftRunner`; a refu
 raise is mapped to a status by `install_error_handlers`.
 """
 
-import contextlib
 import logging
 import math
 from collections.abc import Mapping, Sequence
@@ -769,8 +768,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def accept_suggestion(suggestion_id: UUID) -> Accepted:
         revision = await service.accept_suggestion(suggestion_id, deps.operator)
-        with contextlib.suppress(RunInProgress):  # the owner presses Review later
+        try:
             await deps.runner.review_after_fix(suggestion_id)  # consistency-pass §4.4
+        except RunInProgress:  # the owner presses Review later
+            pass
+        except Exception:  # noqa: BLE001 -- the accept is saved; a failed follow-up is only logged
+            _log.exception("The review after the fix did not start for %s", suggestion_id)
         return Accepted(revision_seq=revision.seq)
 
     @router.post(

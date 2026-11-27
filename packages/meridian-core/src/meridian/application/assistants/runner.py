@@ -2172,9 +2172,9 @@ class DraftRunner:
         )
 
     async def start_review(self, document_id: UUID) -> RunRow:
-        """Start a review run of the latest revision in the background and return its
-        `running` row (journey §3: the operator's Review writes a request first). Raises
-        `ValueError` when no review request is open, `RunInProgress` and
+        """Start a run of the latest revision in the background and return its `running` row
+        (a review, builder or consistency run; journey §3: the operator's Review writes a request
+        first). Raises `ValueError` when no review request is open, `RunInProgress` and
         `DocumentNotFound`. Nothing is started when it raises."""
         open_prompt_record()
         if all(
@@ -2274,9 +2274,11 @@ class DraftRunner:
         sources: _Sources | None = None,
     ) -> RunRow:
         """Start the revise run (no item) that makes the `stale` blocks of consistency run
-        `pass_run` agree (consistency-pass §4.3): its note lists each block by its label, with
+        `pass_run` agree (consistency-pass §4.3): its note lists each block by its label and mdid, with
         its TEXT and WHY, and it may only replace those blocks. Raises as `_start_revise`."""
-        records = "\n\n".join(f"BLOCK: {s.label}\nTEXT: {s.text}\nWHY: {s.why}" for s in stale)
+        records = "\n\n".join(
+            f"BLOCK: {s.label} (mdid:{s.block_id})\nTEXT: {s.text}\nWHY: {s.why}" for s in stale
+        )
         return await self._start_revise(
             document_id,
             consistency_fix_note(records),
@@ -2289,7 +2291,8 @@ class DraftRunner:
     async def review_after_fix(self, suggestion_id: UUID) -> RunRow | None:
         """After the owner accepts suggestion `suggestion_id` (consistency-pass §4.4): start
         the review when its run is a consistency fix, a review request is open and no review
-        run started after that fix run started; else None. Raises `LookupError` for an
+        run started after that fix run started (the real guard: an accept opens a save request,
+        so a request is always open); else None. Raises `LookupError` for an
         unknown suggestion, and as `start_review` does."""
         suggestion = await self._service.get_suggestion(suggestion_id)
         fix = await self._service.get_run(suggestion.run_id)

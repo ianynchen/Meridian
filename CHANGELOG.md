@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
     text. If it finds none, the review starts. If it finds some, a fix run replaces only the
     named blocks (`consistency-outside`, `consistency-item`, `consistency-one-suggestion`).
   - The review starts when the owner accepts the fix.
+  - A failed pass never blocks the review.
   - `[agents] consistency_pass` (default `true`) turns the pass on or off.
   - Migration 0022.
 - **The design review loop** (`docs/components/design-review-loop.md`, built):
