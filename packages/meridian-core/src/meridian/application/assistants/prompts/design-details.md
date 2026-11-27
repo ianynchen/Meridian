@@ -1,8 +1,8 @@
 ---
 description: The note of a design-details run. It tells the agent to draft the details in two phases set by code - the NFRs, areas and risks, then the rollout and the delta.
-version: 5
-updated: 2026-11-26
-hash: 65caec0dd6af
+version: 6
+updated: 2026-11-27
+hash: 6eab3f1cf0eb
 ---
 Draft the details of the design in two phases. Make one suggestion that changes only
 the sections of the phase and, for the facts that you do not have, the Open Questions
@@ -94,6 +94,8 @@ the commit of the source as the list of sources gives them, and cite only a file
 `read_file` or `search` returned to you in this run. Cite a Binnacle record by its global
 id, `binnacle:<source>:<id>`, for example `binnacle:shop:DEC-0007`. A new design choice
 needs no cite. Meridian refuses a cite that it cannot check.
+Meridian refuses an Architecture Delta entry with `op` `change` or `remove` and no cite in
+its `from`.
 
 Example: "The search API returns at most 50 results for each page
 [evidence: github.com/acme/shop@4f2a91c:search/api/routes.py#L88-L95]."

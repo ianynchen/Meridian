@@ -106,7 +106,7 @@ async def complete_tdd(
               {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
     await add(service, store, tdd_id, "contracts",
               {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
-               "parties": ["COMP-ACME-01"], "others": ["#web"], "description": "Reads orders.",
+               "parties": ["COMP-ACME-01"], "description": "Reads orders.",
                "operations": [READ_ORDERS]})  # fmt: skip
     decision = {"label": "D1", "question": "Which queue?", "state": state, "alternatives": "None."}
     if state == "decided":
@@ -269,3 +269,18 @@ async def test_an_agent_that_adds_an_unused_operation_is_refused(
             attempts=1, usage=None,
         )  # fmt: skip
     assert [f.code for f in caught.value.findings] == ["contract-op-unused"]
+
+
+async def test_the_owner_saves_an_uncited_fact_about_today_and_the_gate_names_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """design-review-loop §6: `evidence-required` never refuses the owner's own edit (the
+    evidence checks read only an agent's cites); Ratify waits for the cite."""
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    await add(service, meridian_store, tdd_id, "contracts", {**UNUSED, "op": "change"})
+    await reviewed(service, tdd_id)
+    assert (
+        "Contracts: Contracts CON-ACME-02 description states a fact about today: cite it with"
+        " [evidence: …]"
+    ) in (await service.gate(tdd_id)).reasons

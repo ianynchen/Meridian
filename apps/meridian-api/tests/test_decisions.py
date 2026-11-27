@@ -125,7 +125,7 @@ async def complete(client: httpx.AsyncClient, tdd_id: str) -> None:
     await add(client, tdd_id, "solution-options", {"label": "B", "name": "B", **option, "state": "rejected", "why_rejected": "Slower."})  # fmt: skip
     await add(client, tdd_id, "design-summary", {"summary": "One.", "realizes": reqs})
     await add(client, tdd_id, "components", {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
-    await add(client, tdd_id, "contracts", {"label": "K1", "name": "Orders API", "kind": "api", "op": "add", "parties": ["COMP-ACME-01"], "others": ["#web"], "description": "Reads.", "operations": [READ_ORDERS]})  # fmt: skip
+    await add(client, tdd_id, "contracts", {"label": "K1", "name": "Orders API", "kind": "api", "op": "add", "parties": ["COMP-ACME-01"], "description": "Reads.", "operations": [READ_ORDERS]})  # fmt: skip
     await add(client, tdd_id, "design-decisions", {"label": "D1", "question": "Which queue?", "state": "decided", "alternatives": "None.", "choice": "SQS", "rationale": "Managed."})  # fmt: skip
     await add_cross_cutting(client, tdd_id)
     await add(client, tdd_id, "architecture-delta", {"label": "X1", "op": "add", "kind": "component", "subject": "Api", "driven_by": reqs[:1], "verification": "review-only", "contract": "CON-ACME-01"})  # fmt: skip

@@ -13,9 +13,11 @@ or it is not; nothing here inspects wording.
 import re
 from collections.abc import Mapping, Sequence
 
+from meridian.application.assistants.sources import evidence_in
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
     RECORD_KEY,
+    Condition,
     Declaration,
     DocFinding,
     DocumentContent,
@@ -64,7 +66,124 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
     review items.
     """
     doc_type = declaration.document_type(content.document_type)
-    return _Checker(declaration, doc_type, content).run() + check_contracts(declaration, content)
+    return (
+        _Checker(declaration, doc_type, content).run()
+        + check_contracts(declaration, content)
+        + _evidence_required(doc_type, content.structured)
+    )
+
+
+def _evidence_required(
+    doc_type: DocumentType,
+    structured: Mapping[str, Sequence[object]],
+    parent: tuple[DocumentType, Mapping[str, Sequence[object]]] | None = None,
+) -> list[DocFinding]:
+    """`evidence-required` (design-review-loop §6): a field marked `evidence: required` whose
+    rule holds and that holds no cite. With no `parent`, the item's own conditions; with
+    `parent` (the parent type and its content), the conditions on the parent item a ref names,
+    for an item that its own conditions do not already catch."""
+    findings: list[DocFinding] = []
+    for section in doc_type.sections:
+        if section.item is None:
+            continue
+        for field in section.item.fields:
+            if field.evidence is None:
+                continue
+            own = [c for c in field.evidence_when if not c.parent]
+            refs = [c for c in field.evidence_when if c.parent]
+            if parent is not None and not refs:
+                continue
+            for index, item in enumerate(structured.get(section.id, ()), start=1):
+                if not isinstance(item, Mapping):
+                    continue
+                if any(evidence_in(item.get(field.name), field.name)):
+                    continue
+                if parent is None:
+                    needed = not field.evidence_when or _holds(
+                        doc_type, structured, section, item, own
+                    )
+                else:
+                    needed = not _holds(doc_type, structured, section, item, own) and any(
+                        _parent_needs(doc_type, section, item, c, parent) for c in refs
+                    )
+                if needed:
+                    label = item.get("id") if isinstance(item.get("id"), str) else f"#{index}"
+                    findings.append(_finding(
+                        "evidence-required", section.id, str(label), field.name,
+                        f"{section.title} {label} {field.name} states a fact about today:"
+                        " cite it with [evidence: …]",
+                    ))  # fmt: skip
+    return findings
+
+
+def _parent_needs(
+    doc_type: DocumentType,
+    section: Section,
+    item: Mapping[str, object],
+    condition: Condition,
+    parent: tuple[DocumentType, Mapping[str, Sequence[object]]],
+) -> bool:
+    """Whether the parent item that the ref `condition.field` of `item` names needs a cite by
+    its own rule (it need not hold the cite: the child states the same fact in more detail)."""
+    assert section.item is not None
+    ref = next(f for f in section.item.fields if f.name == condition.field)
+    _, target, _ = doc_type.ref_target(ref.targets[0])
+    parent_type, structured = parent
+    held = next(
+        (
+            i
+            for i in structured.get(target, ())
+            if isinstance(i, Mapping) and i.get("id") == item.get(ref.name)
+        ),
+        None,
+    )
+    target_section = parent_type.section(target)
+    assert target_section.item is not None
+    return held is not None and any(
+        not f.evidence_when
+        or _holds(parent_type, structured, target_section, held, f.evidence_when)
+        for f in target_section.item.fields
+        if f.evidence is not None
+    )
+
+
+def _holds(
+    doc_type: DocumentType,
+    structured: Mapping[str, Sequence[object]],
+    section: Section,
+    item: Mapping[str, object],
+    conditions: Sequence[Condition],
+) -> bool:
+    """Whether any of the item's own `conditions` is true."""
+    assert section.item is not None
+    for condition in conditions:
+        if condition.mentions is not None:
+            mentioned = doc_type.section(condition.mentions).item
+            names = [f.name for f in mentioned.fields if f.type == "mention"] if mentioned else []
+            entities = {
+                v
+                for held in structured.get(condition.mentions, ())
+                if isinstance(held, Mapping)
+                for name in names
+                for v in _ref_values(held, name)
+            }
+            texts = [f.name for f in section.item.fields if f.type == "text"]
+            values = [item.get(t) for t in texts]
+            for records in (f for f in section.item.fields if f.type == "records"):
+                subs = [f.name for f in records.fields if f.type == "text"]
+                rows = item.get(records.name)
+                if isinstance(rows, Sequence) and not isinstance(rows, str):
+                    values += [r.get(t) for r in rows if isinstance(r, Mapping) for t in subs]
+            if any(entities & set(_MENTION.findall(v)) for v in values if isinstance(v, str)):
+                return True
+            continue
+        value = item.get(str(condition.field))
+        if condition.set:
+            if value.strip() if isinstance(value, str) else value:
+                return True
+        elif any(v in condition.values for v in _ref_values(item, str(condition.field))):
+            return True
+    return False
 
 
 #: The record sub-field that says why no flow uses an operation, the record sub-field and the
@@ -272,6 +391,12 @@ def check_against_parent(
                 )
                 for missing in sorted(required - named)
             )
+    if doc_type.parent is not None and doc_type.parent in ancestors:
+        parent = (
+            declaration.document_type(doc_type.parent),
+            ancestors[doc_type.parent].structured,
+        )
+        findings += _evidence_required(doc_type, content.structured, parent)
     return findings + _contract_owners(declaration, doc_type, content, ancestors)
 
 
@@ -1320,6 +1445,18 @@ def _filled(value: str | list[object] | tuple[object, ...]) -> bool:
     return bool(value.strip()) if isinstance(value, str) else bool(value)
 
 
+def _when(field: Field) -> str:
+    """When a marked field needs its cite, as a clause (design-review-loop §6)."""
+    rules = [
+        f"{c.field} is {' or '.join(c.values)}" if c.values
+        else f"{c.field} is not empty" if c.set
+        else f"a text names a #mention of a {c.mentions} entity" if c.mentions
+        else f"the item that {c.field} names needs one"
+        for c in field.evidence_when
+    ]  # fmt: skip
+    return f" when {', or '.join(rules)}" if rules else ""
+
+
 def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
     """One line per check `check_document` would run for this type, in order."""
     doc_type = declaration.document_type(type_id)
@@ -1383,6 +1520,10 @@ def _field_lines(
     lines = []
     if field.required:
         lines.append(f"{section.id}: {field.name} is required")
+    if field.evidence is not None:
+        # Current Architecture's `evidence` holds bare cites (`sources.evidence_in`)
+        cite = "a cite" if field.name == "evidence" else "an [evidence: …] cite"
+        lines.append(f"{section.id}: {field.name} holds {cite}{_when(field)}")
     if field.type == "records":
         lines.append(
             f"{section.id}: {field.name} is a list of records; each {field.key} is unique "

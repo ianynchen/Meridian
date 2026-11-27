@@ -2452,8 +2452,9 @@ def listed(value: object) -> list[object]:
 
 
 #: Findings that refuse an agent's save but never the owner's own edit; the gate reads them
-#: (fix ruling a: the owner may add a contract before the flow that uses it).
-OWNER_GATE_CODES: frozenset[str] = frozenset({"contract-op-unused"})
+#: (fix ruling a: the owner may add a contract before the flow that uses it; an uncited fact
+#: about today: the evidence checks read only an agent's cites, design-review-loop §6).
+OWNER_GATE_CODES: frozenset[str] = frozenset({"contract-op-unused", "evidence-required"})
 
 
 def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:

@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 18
+version: 19
 updated: 2026-11-27
-hash: 57377aec2baa
+hash: 6a5b9a6934e9
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -279,6 +279,9 @@ the commit of the source as the list of sources gives them, and cite only a file
 `read_file` or `search` returned to you in this run. Cite a Binnacle record by its global
 id, `binnacle:<source>:<id>`, for example `binnacle:shop:DEC-0007`. A new design choice
 needs no cite. Meridian refuses a cite that it cannot check.
+Meridian refuses an Architecture Delta entry with `op` `change` or `remove` and no cite in
+its `from`, and a Contracts (detail) item with no cite in its `detail` when its TDD
+contract needs a cite.
 
 Example: "The order table has no index on `customer_id`
 [evidence: github.com/acme/shop@4f2a91c:orders/schema.sql#L1-L20]."

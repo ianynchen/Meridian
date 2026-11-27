@@ -122,7 +122,7 @@ FLOW = {"name": "Place an order", "steps": "1. The web calls x."}
 FLOW_CHANGE = change("key-flows", {**FLOW, "uses": ["C1.place"]})
 PLACE = {"name": "place", "input": "An order.", "output": "The order id.", "errors": "none"}
 CONTRACT = {"label": "C1", "name": "orders", "kind": "api", "op": "add", "parties": ["X"],
-            "others": ["#web"], "description": "D.", "operations": [PLACE]}  # fmt: skip
+            "description": "D.", "operations": [PLACE]}  # fmt: skip
 CONTRACT_CHANGE = change("contracts", CONTRACT)
 #: A complete design run: the sections that the design phase must write.
 DESIGN = [SUMMARY_CHANGE, COMPONENT_CHANGE, FLOW_CHANGE, CONTRACT_CHANGE]

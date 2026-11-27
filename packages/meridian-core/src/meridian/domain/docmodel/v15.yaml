@@ -349,7 +349,7 @@ document_types:
             - {name: kind, type: tag, values: [component, endpoint, dependency, data-contract, boundary-property], required: true}
             - {name: description, type: text, required: true}
             - {name: as_of, type: text, required: true}
-            - {name: evidence, type: text, many: true, required: false}
+            - {name: evidence, type: text, many: true, required: true, evidence: required}
       - id: components
         title: New & Changed Components
         part: structured
@@ -392,7 +392,11 @@ document_types:
             - {name: op, type: tag, values: [add, change], required: true}
             - {name: parties, type: ref, to: components, many: true, required: true}
             - {name: others, type: mention, many: true, required: false}
-            - {name: description, type: text, required: true}
+            - name: description
+              type: text
+              required: true
+              evidence: required  # R4
+              evidence_when: [{field: op, values: [change]}, {field: others, set: true}, {mentions: current-architecture}]
             - name: operations
               type: records
               key: name
@@ -478,7 +482,7 @@ document_types:
             - {name: subject, type: text, required: true}
             - {name: driven_by, type: ref, to: [frd.functional-requirements, frd.feature-nfrs, prd.nfrs], many: true, required: true}
             - {name: contract, type: ref, to: contracts, required: false, covers: true}
-            - {name: from, type: text, required: false}
+            - {name: from, type: text, required: false, evidence: required, evidence_when: [{field: op, values: [change, remove]}]}
             - {name: to, type: text, required: false}
             - {name: verification, type: tag, values: [observable, review-only], required: true}
             - {name: downgrade_reason, type: text, required: false}
@@ -540,7 +544,7 @@ document_types:
           fields:
             - {name: contract, type: ref, to: tdd.contracts, required: true, claims: true}
             - {name: operations, type: ref, to: tdd.contracts.operations, many: true, required: true}
-            - {name: detail, type: text, required: true}
+            - {name: detail, type: text, required: true, evidence: required, evidence_when: [{field: contract}]}
       - id: data-model
         title: Data Model
         part: structured
@@ -645,7 +649,7 @@ document_types:
             - {name: subject, type: text, required: true}
             - {name: driven_by, type: ref, to: [frd.functional-requirements, frd.feature-nfrs, prd.nfrs], many: true, required: true}
             - {name: contract, type: ref, to: tdd.contracts, required: false, claims: true}
-            - {name: from, type: text, required: false}
+            - {name: from, type: text, required: false, evidence: required, evidence_when: [{field: op, values: [change, remove]}]}
             - {name: to, type: text, required: false}
             - {name: verification, type: tag, values: [observable, review-only], required: true}
             - {name: downgrade_reason, type: text, required: false}

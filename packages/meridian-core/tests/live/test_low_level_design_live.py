@@ -62,7 +62,7 @@ async def test_low_level_design_rounds_design_their_component(
                    "responsibility": "Serves orders from the database module."})  # fmt: skip
         await add(service, live_store, tdd.id, "contracts",
                   {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
-                   "parties": ["COMP-ACME-01"], "others": ["#web"],
+                   "parties": ["COMP-ACME-01"],
                    "description": "Reads orders.", "operations": [READ_ORDERS]})  # fmt: skip
         await add(service, live_store, tdd.id, "design-decisions",
                   {"label": "D1", "question": "Which store?", "state": "decided",

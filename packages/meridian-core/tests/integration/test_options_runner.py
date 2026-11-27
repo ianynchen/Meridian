@@ -149,7 +149,8 @@ async def test_with_current_architecture_no_finding(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     doc_id = await tdd(service, meridian_store)
-    entry = {"entity": "#app", "kind": "component", "description": "A service.", "as_of": "x"}
+    entry = {"entity": "#app", "kind": "component", "description": "A service.", "as_of": "x",
+             "evidence": ["github.com/acme/shop@4f2a91c:app/main.py"]}  # fmt: skip
     await add(service, meridian_store, doc_id, DESCRIBE_SECTION, entry)
     _, run = await options_run(service, doc_id, THREE)
     assert run.state == "succeeded"  # type: ignore[attr-defined]

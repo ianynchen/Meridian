@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 15
+version: 16
 updated: 2026-11-27
-hash: 260359db430a
+hash: d969e185ca7e
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -254,6 +254,8 @@ the commit of the source as the list of sources gives them, and cite only a file
 `read_file` or `search` returned to you in this run. Cite a Binnacle record by its global
 id, `binnacle:<source>:<id>`, for example `binnacle:shop:DEC-0007`. A new design choice
 needs no cite. Meridian refuses a cite that it cannot check.
+Meridian refuses a contract with no cite in its `description` when its `op` is `change`,
+when it has `others`, or when one of its texts names a Current Architecture entity.
 
 Example: "The cart service keeps each cart in Redis for 24 hours
 [evidence: github.com/acme/shop@4f2a91c:cart/store.py#L12-L30]."

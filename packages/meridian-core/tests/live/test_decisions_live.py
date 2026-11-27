@@ -74,7 +74,7 @@ async def test_a_real_decisions_run_records_a_waiting_decision_for_each_item(
                   {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves orders."})  # fmt: skip
         await add(service, live_store, tdd.id, "contracts",
                   {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
-                   "parties": ["COMP-ACME-01"], "others": ["#web"],
+                   "parties": ["COMP-ACME-01"],
                    "description": "Reads orders.", "operations": [READ_ORDERS]})  # fmt: skip
         await add(service, live_store, tdd.id, "design-decisions",
                   {"label": "D1", "question": "Which store?", "state": "decided",

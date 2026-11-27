@@ -48,6 +48,34 @@ class UnknownDocumentType(ValueError):
     """`Declaration.document_type` was asked for a type the declaration lacks."""
 
 
+class Condition(BaseModel):
+    """When a field marked `evidence: required` needs a cite (design-review-loop §6): the
+    item's tag `field` holds one of `values`; or `field` is `set`; or a text field of the item,
+    its records included, holds a #mention of an entity of section `mentions`; or, `field`
+    alone, the parent item that the ref `field` names needs a cite by its own rule."""
+
+    model_config = _STRICT
+
+    field: str | None = None
+    values: tuple[str, ...] = ()
+    set: bool = False
+    mentions: str | None = None
+
+    @model_validator(mode="after")
+    def _one_rule(self) -> "Condition":
+        if (self.field is None) == (self.mentions is None) or (self.values and self.set):
+            raise ValueError(
+                "an evidence condition is one of {field, values}, {field, set: true}, "
+                "{field} (a ref into the parent) or {mentions}"
+            )
+        return self
+
+    @property
+    def parent(self) -> bool:
+        """The rule of the parent item that the ref `field` names."""
+        return self.field is not None and not self.values and not self.set
+
+
 class Field(BaseModel):
     """One field of a structured item."""
 
@@ -70,9 +98,15 @@ class Field(BaseModel):
     # records only (R2): the sub-fields of each record, and the sub-field that names a record
     fields: tuple["Field", ...] = ()
     key: str | None = None
+    # the field states a fact about today: it needs an `[evidence: …]` cite (design-review-loop
+    # §6), when any condition holds or none is given
+    evidence: Literal["required"] | None = None
+    evidence_when: tuple[Condition, ...] = ()
 
     @model_validator(mode="after")
     def _structural(self) -> "Field":
+        if self.evidence_when and self.evidence is None:
+            raise ValueError("'evidence_when' needs 'evidence: required'")
         if self.type == "records":
             self._check_records()
         elif self.fields or self.key is not None:
@@ -167,6 +201,10 @@ class Item(BaseModel):
             if field.name in seen:
                 raise ValueError(f"duplicate field '{field.name}'")
             seen.add(field.name)
+        for field in self.fields:
+            for condition in field.evidence_when:
+                if condition.field is not None and condition.field not in seen:
+                    raise ValueError(f"evidence_when names no field '{condition.field}'")
         return self
 
 
@@ -325,6 +363,22 @@ class DocumentType(BaseModel):
             if criterion.id in criteria:
                 raise ValueError(f"duplicate criterion id '{criterion.id}'")
             criteria.add(criterion.id)
+        for section in self.sections:
+            for field in section.item.fields if section.item is not None else ():
+                for condition in field.evidence_when:
+                    if condition.mentions is not None and condition.mentions not in seen:
+                        raise ValueError(
+                            f"evidence_when mentions no section '{condition.mentions}'"
+                        )
+                    by_name = {f.name: f for f in section.item.fields}  # type: ignore[union-attr]
+                    ref = by_name.get(str(condition.field))
+                    if condition.parent and (
+                        ref is None or ref.type != "ref" or ref.many or not ref.claims
+                    ):
+                        raise ValueError(
+                            f"evidence_when {{field: {condition.field}}} alone needs a single"
+                            " ref with 'claims' (into the parent)"
+                        )
         return self
 
     def section(self, section_id: str) -> Section:

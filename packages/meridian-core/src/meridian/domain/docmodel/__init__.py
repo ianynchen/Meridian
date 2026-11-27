@@ -15,6 +15,7 @@ from meridian.domain.docmodel.ids import PREFIX_PATTERN, format_id, id_regex, is
 from meridian.domain.docmodel.model import (
     RECORD_KEY,
     STREAM_TYPES,
+    Condition,
     CreatedFrom,
     CriterionShape,
     Declaration,
@@ -42,6 +43,7 @@ __all__ = [
     "PREFIX_PATTERN",
     "RECORD_KEY",
     "STREAM_TYPES",
+    "Condition",
     "CreatedFrom",
     "CriterionShape",
     "Declaration",

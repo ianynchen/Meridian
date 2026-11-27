@@ -1,8 +1,8 @@
 ---
 description: The note of a describe run. It tells the agent to read the sources and write the Current Architecture entries.
-version: 2
-updated: 2026-11-26
-hash: e1075cdb7b08
+version: 3
+updated: 2026-11-27
+hash: 7a1b6e61cf42
 ---
 Describe the current architecture: the parts of the system as they are today. Read the
 source repositories with your three tools, then make one suggestion that changes only the
@@ -28,7 +28,7 @@ $prd_current_state
   `#L<a>-L<b>` when they help. Use the remote and the commit of the source as the list
   above gives them. Cite only a file that `read_file` or `search` returned to you in this
   run. A file that you only listed does not count. Do not write the `[evidence: ...]`
-  marker in this field: each value is one cite.
+  marker in this field: each value is one cite. Meridian refuses an entry with no cite.
 - When an existing entry is not true at this commit, change it or delete it.
 - Give `kind` one of these values: `component`, `endpoint`, `dependency`,
   `data-contract`, `boundary-property`.

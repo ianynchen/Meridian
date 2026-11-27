@@ -358,3 +358,44 @@ def test_a_ref_to_a_records_field_needs_a_declared_one() -> None:  # D4
     assert parse_declaration(named).document_type("ballad").section("verses")
     with pytest.raises(DeclarationError, match="'oaths' has no records field 'vows'"):
         parse_declaration(named.replace("to: saga.oaths.terms", "to: saga.oaths.vows"))
+
+
+_RIDDLE = "{name: riddle, type: text, required: true}"
+
+
+def _marked(rule: str) -> str:
+    return SYNTHETIC.replace(_RIDDLE, "{name: riddle, type: text, required: true, " + rule + "}")
+
+
+def test_evidence_required_parses_with_its_conditions() -> None:  # design-review-loop §6
+    text = _marked(
+        "evidence: required, evidence_when: [{field: weight, values: [HEAVY]}, {mentions: heroes}]"
+    )
+    riddle = parse_declaration(text).document_type("saga").section("riddles").item.fields[0]  # type: ignore[union-attr]
+    assert riddle.evidence == "required"
+    assert [(c.field, c.values, c.mentions) for c in riddle.evidence_when] == [
+        ("weight", ("HEAVY",), None),
+        (None, (), "heroes"),
+    ]
+
+
+def test_evidence_when_without_evidence_is_refused() -> None:
+    with pytest.raises(DeclarationError, match="'evidence_when' needs 'evidence: required'"):
+        parse_declaration(_marked("evidence_when: [{field: weight, set: true}]"))
+
+
+def test_an_evidence_condition_names_a_field_of_the_item() -> None:
+    with pytest.raises(DeclarationError, match="evidence_when names no field 'size'"):
+        parse_declaration(_marked("evidence: required, evidence_when: [{field: size, set: true}]"))
+
+
+def test_an_evidence_condition_mentions_a_section_of_the_type() -> None:
+    with pytest.raises(DeclarationError, match="evidence_when mentions no section 'giants'"):
+        parse_declaration(_marked("evidence: required, evidence_when: [{mentions: giants}]"))
+
+
+def test_an_evidence_condition_is_one_rule() -> None:
+    with pytest.raises(DeclarationError, match="an evidence condition is one of"):
+        parse_declaration(
+            _marked("evidence: required, evidence_when: [{field: weight, mentions: heroes}]")
+        )
