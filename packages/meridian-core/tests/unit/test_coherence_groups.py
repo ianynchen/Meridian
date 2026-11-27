@@ -1,3 +1,4 @@
+import pytest
 from docmodel_fixtures import _stored
 
 from meridian.application.assistants.groups import (
@@ -133,7 +134,7 @@ def test_choice_group_holds_the_chosen_option_summary_and_components() -> None:
     )
 
 
-def _lltdd():  # type: ignore[no-untyped-def]
+def _lltdd(**extra):  # type: ignore[no-untyped-def]
     return _stored(
         "low-level-tdd",
         "PRI4",
@@ -178,6 +179,7 @@ def _lltdd():  # type: ignore[no-untyped-def]
                     "errors": [],
                 },
             ],
+            **extra,
         },
     )
 
@@ -234,3 +236,29 @@ def test_groups_part_lists_each_group_with_its_item_ids() -> None:
     part = groups_part([groups["CON-PRI-06"]], g)
     assert part == "- CON-PRI-06 (contract): COMP-PRI-02, CON-PRI-06, DELTA-PRI-001, FLOW-PRI-02"
     assert "blk-summary" in groups_part([groups["choice"]], g)  # an item with no id: its block
+
+
+def test_low_level_dds_are_in_the_summary_and_in_the_cd_group_they_name() -> None:
+    dds = [
+        {"id": "DD-PRI4-12", "question": "batch CD-PRI4-01 writes?", "state": "decided"},
+        {"id": "DD-PRI4-13", "question": "the brief rule", "state": "decided"},
+    ]
+    groups, g = _groups(_lltdd(**{"design-decisions": dds}), {"frd": _frd(), "tdd": _tdd()})
+    ids = g.ids
+    assert ids["DD-PRI4-12"] in groups["CD-PRI4-01"].blocks
+    assert ids["DD-PRI4-13"] not in groups["CD-PRI4-01"].blocks
+    assert {ids["DD-PRI4-12"], ids["DD-PRI4-13"]} <= groups["summary"].blocks
+
+
+def test_a_scenario_that_names_a_cd_in_its_text_is_in_that_cd_group() -> None:
+    scenario = {"id": "IS-PRI4-01", "name": "is1", "kind": "negative", "contracts": [],
+                "expected": "CD-PRI4-02 refuses it"}  # fmt: skip
+    groups, g = _groups(
+        _lltdd(**{"integration-scenarios": [scenario]}), {"frd": _frd(), "tdd": _tdd()}
+    )
+    assert g.ids["IS-PRI4-01"] in groups["CD-PRI4-02"].blocks
+
+
+def test_a_low_level_tdd_needs_the_frd_among_its_ancestors() -> None:
+    with pytest.raises(KeyError):
+        _groups(_lltdd(), {"tdd": _tdd()})

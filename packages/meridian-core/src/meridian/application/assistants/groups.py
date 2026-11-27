@@ -142,18 +142,18 @@ def _low_level_groups(
 ) -> list[Group]:
     summary = _items(stored, "design-summary")
     realized = {r for item in summary for r in _values(item, "realizes")}
-    frd = ancestors.get("frd")
+    frd = ancestors["frd"]  # the caller passes the full chain
     acs = [
-        a
-        for a in (frd.structured.get("acceptance-criteria", ()) if frd else ())
-        if a.get("requirement") in realized
+        a for a in frd.structured.get("acceptance-criteria", ()) if a.get("requirement") in realized
     ]
     component = {c for i in _items(stored, "parent-tdd-link") for c in _values(i, "component")}
     held = {graph.ids[i] for i in component | realized if i in graph.ids}
-    groups = [Group("summary", "summary", frozenset(_blocks(summary) | held | _blocks(acs)))]
+    dds = _blocks(_items(stored, "design-decisions"))
+    groups = [Group("summary", "summary", frozenset(_blocks(summary) | held | _blocks(acs) | dds))]
     errors = _blocks(_items(stored, "error-handling"))
     details = _blocks(_items(stored, "contract-details"))
     scenarios = _items(stored, "integration-scenarios")
+    scenario_blocks = _blocks(scenarios)
 
     def refs(field: str, item_id: str) -> set[str]:
         return _blocks([s for s in scenarios if item_id in _values(s, field)])
@@ -168,7 +168,9 @@ def _low_level_groups(
         }
         contract = {graph.ids[c] for c in named if c in graph.ids}
         near = graph.names.get(block, frozenset()) | graph.named_by.get(block, frozenset())
+        by = graph.named_by.get(block, frozenset())
         blocks = {block, *contract, *refs("contracts", cd), *(near & errors)}
+        blocks |= by & (dds | scenario_blocks)  # a DD or a scenario that names it in its text
         groups.append(Group(cd, "contract-detail", frozenset(blocks)))
     for error in _items(stored, "error-handling"):
         if not isinstance(eh := error.get("id"), str):
