@@ -116,6 +116,7 @@ def _run_out(run: RunRow) -> RunOut:
         attempts=run.attempts,
         started_at=run.started_at,
         ended_at=run.ended_at,
+        result=result if isinstance(result := (run.usage or {}).get("result"), str) else None,
     )
 
 

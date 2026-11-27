@@ -1226,6 +1226,17 @@
             ],
             "title": "Reason"
           },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
           "started_at": {
             "format": "date-time",
             "title": "Started At",

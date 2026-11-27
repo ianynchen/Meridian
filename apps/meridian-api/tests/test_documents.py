@@ -176,7 +176,17 @@ async def test_a_failed_run_shows_its_reason(
     assert run["state"] == "failed"
     assert run["reason"] == "model said no"
     assert run["attempts"] == 3
-    assert set(run) == {"id", "verb", "state", "reason", "attempts", "started_at", "ended_at"}
+    assert set(run) == {
+        "id",
+        "verb",
+        "state",
+        "reason",
+        "attempts",
+        "started_at",
+        "ended_at",
+        "result",
+    }
+    assert run["result"] is None
 
 
 async def test_a_bad_create_is_400(client: httpx.AsyncClient) -> None:
@@ -371,6 +381,10 @@ async def test_review_full_writes_a_full_request(
 
     assert await review(None) == "full"  # the first review is full
     assert await review(None) == "narrow"  # after a clean full review
+    shown_run = (await client.get(f"/documents/{doc_id}")).json()["run"]
+    assert shown_run["result"] == (
+        "Narrow re-check: 0 blocking; 0 advisory listed (not required for Ratify)"
+    )
     assert await review({"full": True}) == "full"  # the owner asked for it
     reasons = [r.reason for r in await deps.service.review_requests(document_id)]
     assert reasons.count("full") == 1

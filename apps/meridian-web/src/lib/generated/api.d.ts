@@ -1015,6 +1015,8 @@ export interface components {
             id: string;
             /** Reason */
             reason: string | null;
+            /** Result */
+            result?: string | null;
             /**
              * Started At
              * Format: date-time

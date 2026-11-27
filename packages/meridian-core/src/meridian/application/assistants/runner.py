@@ -122,7 +122,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.render import quotable_texts
-from meridian.application.authoring.service import NOT_CHECKED, _quoted, listed
+from meridian.application.authoring.service import NOT_CHECKED, _anchor, _quoted, listed
 from meridian.application.docmodel import (
     ItemGraph,
     choice_section,
@@ -2616,18 +2616,29 @@ class DraftRunner:
                 full = graph.hop(touch) | {t.block_id for t in threads if t.state == "open"}
                 by_block = {b: i for g in (old, graph) for i, b in g.ids.items()}
                 changed_part = _json(sorted(by_block.get(b, b) for b in changed))
+                fixes = await self._service.answer_fixes_since(run.document_id, since.started_at)
+                accepted = [
+                    v.row
+                    for v in await self._service.suggestions(run.document_id)
+                    if v.row.state == "accepted"
+                    and v.row.decided_at is not None
+                    and v.row.decided_at >= since.started_at
+                ]
+                bases = {
+                    r: await self._service.stored_revision(r)
+                    for r in {s.base_revision_id for s in [*(f for f, _ in fixes), *accepted]}
+                }
+                first: dict[UUID, str] = {}
+                for m in await self._service.thread_messages(run.document_id):
+                    first.setdefault(m.thread_id, m.body)
+                # A finding raised before, in any state (a rejected one too), is not raised again.
+                raised = {(t.block_id, first.get(t.id)) for t in threads}
                 landed[:] = [
                     i.model_copy(update={"kind": self._declaration.classed_kind})
                     for i in unlanded(
-                        await self._service.answer_fixes_since(run.document_id, since.started_at),
-                        [
-                            v.row
-                            for v in await self._service.suggestions(run.document_id)
-                            if v.row.state == "accepted"
-                        ],
-                        stored,
-                        self._declaration.normalization,
+                        fixes, accepted, stored, bases, self._declaration.normalization
                     )
+                    if (_anchor(stored, i), i.note) not in raised
                 ]
             requests = [
                 {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}

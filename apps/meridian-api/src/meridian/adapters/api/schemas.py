@@ -19,6 +19,7 @@ class RunOut(BaseModel):
     attempts: int
     started_at: datetime
     ended_at: datetime | None
+    result: str | None = None  # a narrow re-check's result line (design-review-loop §4)
 
 
 class DocumentSummary(BaseModel):

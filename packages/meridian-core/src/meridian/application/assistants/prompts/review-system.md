@@ -2,7 +2,7 @@
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
 version: 5
 updated: 2026-11-26
-hash: 912d4bfe68d6
+hash: 18f750ecac1b
 ---
 ## Your role
 
@@ -33,9 +33,10 @@ COMP-LIB-03, and raise one finding with the `quote` "returns the fine" and the `
 When the part "The scope of this review" lists the changed blocks, review only those
 blocks: the change, and how it fits the blocks next to it. The part "Coherence groups" then
 holds only the groups that hold a changed block. Answer each of them. Do not raise a finding
-on a block that did not change, unless the change makes it wrong. Meridian checks by code
-that each accepted fix is still in the text, so do not raise a "the fix did not land"
-finding yourself.
+on a block that did not change, unless the change makes it wrong. Do not raise "the fix did
+not land" for text that changed after the fix: Meridian checks that by code. Raise it when
+the accepted change does not do what its item asked. Example: the item asks for a retry
+limit, and the accepted change adds a retry with no limit.
 
 ## What you review
 

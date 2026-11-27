@@ -51,15 +51,20 @@ async def hand_edit(
     )  # fmt: skip
 
 
-async def fixed(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID]:
-    """(tdd_id, item id): a designed TDD after a clean full review that raised one advisory
-    item on its Design Decision, and an accepted answer fix of that item (a new rationale)."""
+async def fixed(
+    service: AuthoringService, store: MeridianStore, rating: str = "advisory"
+) -> tuple[UUID, UUID]:
+    """(tdd_id, item id): a designed TDD after a full review that raised one item of `rating`
+    on its Design Decision (a blocking one: and a second, clean full review), and an accepted
+    answer fix of that item (a new rationale)."""
     tdd_id = await detailing(service, store)
-    await service.request_review(tdd_id, operator())
-    _, runs = runner(service, reviewed(answers(), ADVISORY))
-    run = await runs.start_review(tdd_id)
-    await runs.wait_idle()
-    assert (await service.get_run(run.id)).usage["review_scope"] == "full"  # type: ignore[index]
+    script = [reviewed(answers(), {**ADVISORY, "rating": rating})]
+    if rating == "blocking":
+        script.append(reviewed(answers()))
+    for step in script:
+        await service.request_review(tdd_id, operator())
+        _, run = await narrow(service, tdd_id, step)
+        assert run.usage["review_scope"] == "full"
     [item] = await service.threads(tdd_id)
     revision = await store.latest_revision(tdd_id)
     assert revision is not None
@@ -187,3 +192,32 @@ async def test_new_blocking_counts_blocking_items_but_not_routed_ones(
 
     assert run.state == "succeeded"
     assert (run.usage["review_scope"], run.usage["new_blocking"]) == ("full", 1)
+
+
+async def test_a_finding_the_owner_rejected_is_not_raised_again(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, item_id = await fixed(service, meridian_store)
+    await hand_edit(service, meridian_store, tdd_id, "design-decisions", rationale="Managed.")
+    await narrow(service, tdd_id, turn(review()))
+    [code] = [t for t in await service.threads(tdd_id) if t.id != item_id]
+    await service.reject_item(code.id, "The short rationale is enough.", operator())
+    await service.request_review(tdd_id, operator())
+
+    _, run = await narrow(service, tdd_id, turn(review()))
+
+    assert run.state == "succeeded" and run.usage["review_scope"] == "narrow"
+    assert len(await service.threads(tdd_id)) == 2  # the answered item and the rejected one
+
+
+async def test_a_blocking_fix_that_did_not_land_makes_the_next_review_full(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, _ = await fixed(service, meridian_store, "blocking")
+    await hand_edit(service, meridian_store, tdd_id, "design-decisions", rationale="Managed.")
+    _, run = await narrow(service, tdd_id, turn(review()))
+
+    assert (run.usage["review_scope"], run.usage["new_blocking"]) == ("narrow", 1)
+    await service.request_review(tdd_id, operator())
+    _, after = await narrow(service, tdd_id, reviewed(answers()))
+    assert after.usage["review_scope"] == "full"

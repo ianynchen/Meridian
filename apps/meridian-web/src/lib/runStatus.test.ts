@@ -8,6 +8,7 @@ function run(state: string, over: Partial<RunOut> = {}): RunOut {
     verb: "draft",
     state,
     reason: null,
+    result: null,
     attempts: 1,
     started_at: "2026-11-16T00:00:00Z",
     ended_at: null,
@@ -47,6 +48,13 @@ describe("runStatusText", () => {
 
   it("is empty when the run succeeded", () => {
     expect(runStatusText(run("succeeded"))).toBe("");
+  });
+  it("shows the result line of a succeeded run", () => {
+    const result =
+      "Narrow re-check: 0 blocking; 2 advisory listed (not required for Ratify)";
+    expect(runStatusText(run("succeeded", { verb: "review", result }))).toBe(
+      result,
+    );
   });
   it("names the extract and detail runs", () => {
     expect(runStatusText(run("running", { verb: "extract" }))).toBe(
