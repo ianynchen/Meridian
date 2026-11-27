@@ -337,3 +337,28 @@ async def test_migration_0017_adds_the_block_hash_and_rolls_back(meridian_store:
     assert not await has_column()
     await asyncio.to_thread(run, "apply")
     assert await has_column()
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0021_adds_the_revision_note_and_rolls_back(meridian_store: MeridianStore):
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0021-engine-revision")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    async def has_column() -> bool:
+        try:
+            await meridian_store.latest_revision(uuid4())
+        except UndefinedColumn:
+            return False
+        return True
+
+    assert await has_column()
+    await asyncio.to_thread(run, "rollback")
+    assert not await has_column()
+    await asyncio.to_thread(run, "apply")
+    assert await has_column()

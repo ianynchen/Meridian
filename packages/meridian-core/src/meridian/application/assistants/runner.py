@@ -117,6 +117,7 @@ from meridian.application.assistants.sources import (
     evidence_in,
     parse_cite,
     remote_commit,
+    without_markers,
 )
 from meridian.application.authoring import (
     CALLS_CLASS,
@@ -490,27 +491,44 @@ class _Marker:
     record: str | None = None  # a Binnacle cite's record text, for the review to read
 
 
+#: What a block's hash leaves out: identity, provenance and the cites (`_text_hash`).
+_UNHASHED = frozenset({"block_id", "authored_by", "evidence"})
+
+
 def _text_hash(text: object) -> str:
-    """The hash of a block's text: an item's fields without its block id, or a narrative
-    block's markdown."""
+    """The hash of a block's statements: an item's fields without its block id, author and
+    `evidence`, or a narrative block's markdown, each with its markers left out. A cite that
+    code attaches (design-review-loop §6) leaves the block's other cites verified."""
     if isinstance(text, Mapping):
-        text = json.dumps({k: v for k, v in text.items() if k != "block_id"}, sort_keys=True)
-    return hashlib.sha256(str(text).encode()).hexdigest()
+        text = json.dumps(
+            without_markers({k: v for k, v in text.items() if k not in _UNHASHED}),
+            sort_keys=True,
+        )
+    return hashlib.sha256(str(without_markers(text)).encode()).hexdigest()
+
+
+def _block_text_hashes(content: StoredContent) -> dict[str, str]:
+    """Each block id of `content` with its `_text_hash`."""
+    hashes = {str(i["block_id"]): _text_hash(i) for v in content.structured.values() for i in v}
+    for blocks in content.narrative.values():
+        hashes |= {str(b.block_id): _text_hash(b.markdown) for b in blocks}
+    return hashes
 
 
 def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None, str]]:
     """Each evidence cite of `content`, once, with the place where it first occurs and the
     hash of that block's text."""
     places: dict[str, tuple[str, str | None, str]] = {}
+    hashes = _block_text_hashes(content)
     for section, items in content.structured.items():
         for position, item in enumerate(items, 1):
             for raw in evidence_in(item):
                 where = str(item.get("id") or f"#{position}")
-                places.setdefault(raw, (section, where, _text_hash(item)))
+                places.setdefault(raw, (section, where, hashes[str(item["block_id"])]))
     for section, blocks in content.narrative.items():
         for block in blocks:
             for raw in evidence_in(block.markdown):
-                places.setdefault(raw, (section, None, _text_hash(block.markdown)))
+                places.setdefault(raw, (section, None, hashes[str(block.block_id)]))
     return places
 
 
@@ -2637,9 +2655,10 @@ class DraftRunner:
         """The findings on a review's `claims` (design-review-loop §6), and the attaches of
         its true ones, each (block id, quote, cite). A quote is in the text of one block or
         field of `stored` (`claim-quote`; a true one in one block only, a gap block first); a
-        `cited` claim's block holds a marker, a `true` claim's cite passes the save check of
-        an agent's cite, and a `false` one has a cite (`claim-cite`); a new item quotes each
-        `false` claim (`claim-unraised`); each block of `gaps` has a true or false claim
+        `cited` claim's block holds a marker, and the cite of a `true` or `false` claim passes
+        the save check of an agent's cite (`claim-cite`); a new blocking item quotes each
+        `false` claim and names its cite in its note (`claim-unraised`); a true cite that its
+        block holds already is not attached again; each block of `gaps` has a true or false claim
         (`claim-missing`, owner ruling 2026-11-26)."""
         rules = self._declaration.normalization
         places = quotable_places(self._declaration, stored)
@@ -2651,7 +2670,6 @@ class DraftRunner:
             except ValueError:  # too long or too deep to be a quote of one block
                 return ""
 
-        quoted = [q for q in (normal(i.get("quote")) for i in new_items) if q]
         problems: list[DocFinding] = []
 
         def problem(code: str, message: str) -> None:
@@ -2683,17 +2701,8 @@ class DraftRunner:
             if not raw:
                 problem("claim-cite", f"{where}: a {verdict} claim needs the cite that you read")
                 continue
-            if verdict == "false":
-                claimed.update(held)
-                if not any(text in q or q in text for q in quoted):
-                    problem(
-                        "claim-unraised",
-                        f"{where} is false, but no new item quotes {quote!r}: raise a blocking"
-                        " finding with that quote and the cite in its note",
-                    )
-                continue
             target = [b for b in held if b in gaps] or held
-            if len(target) > 1:
+            if verdict == "true" and len(target) > 1:
                 problem(
                     "claim-quote", f"{where}: {quote!r} is in more than one block; quote more words"
                 )
@@ -2712,8 +2721,25 @@ class DraftRunner:
             )
             for f in refused:
                 problem("claim-cite", f"{where}: {f.message}")
-            if not refused:
-                claimed.add(target[0])
+            if refused:
+                continue
+            if verdict == "false":  # a blocking finding with the cite (owner rule)
+                claimed.update(held)
+                if not any(
+                    i.get("rating") == "blocking"
+                    and _names(i.get("note"), raw)
+                    and (q := normal(i.get("quote")))
+                    and (text in q or q in text)
+                    for i in new_items
+                ):
+                    problem(
+                        "claim-unraised",
+                        f"{where} is false, but no new blocking item quotes {quote!r} with"
+                        f" {raw} in its note: raise that finding",
+                    )
+                continue
+            claimed.add(target[0])
+            if raw not in evidence_in(blocks[target[0]][2]):  # a cite held is not attached again
                 attaches.append((target[0], quote, evidence))
         for block, gap_field in gaps.items():
             if block not in claimed:
@@ -2818,19 +2844,7 @@ class DraftRunner:
             run.document_id, run.id, [(b, q, e.raw) for b, q, e in attaches]
         )
         assert revision is not None  # `attaches` is not empty
-        content = StoredContent.model_validate(revision.content)
-        hashes = {  # as `_marker_places` hashes a block
-            **{
-                str(i["block_id"]): _text_hash(i)
-                for items in content.structured.values()
-                for i in items
-            },
-            **{
-                str(blk.block_id): _text_hash(blk.markdown)
-                for blocks in content.narrative.values()
-                for blk in blocks
-            },
-        }
+        hashes = _block_text_hashes(StoredContent.model_validate(revision.content))
         reads = None if sources is None else sources.reads
 
         def commit(e: Evidence) -> str | None:

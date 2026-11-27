@@ -226,3 +226,111 @@ async def test_false_claim_without_a_finding_is_claim_unraised(
     assert thread.severity == "blocking"
     latest = await meridian_store.latest_revision(doc_id)
     assert latest is not None and before is not None and latest.seq == before.seq  # no attach
+
+
+def false_finding(rating: str, note: str) -> dict[str, Any]:
+    return {"kind": "finding", "rating": rating, "class": "conflict",
+            "section": DESCRIBE_SECTION, "item": None, "quote": "It is small",
+            "quote_other": None, "note": note}  # fmt: skip
+
+
+async def test_false_claim_needs_a_blocking_finding_that_names_its_cite(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id, _, on_db = await pooled(service, meridian_store, sources)
+    false = [claim("It is small", "false", on_db)]
+
+    run, prompts = await run_review(
+        service,
+        doc_id,
+        sources,
+        reading("db.py", claims=false, new_items=[false_finding("advisory", f"{on_db} no.")]),
+        reading("db.py", claims=false, new_items=[false_finding("blocking", "No pool size.")]),
+        reading("db.py", claims=false, new_items=[false_finding("blocking", f"{on_db} no.")]),
+    )
+
+    assert run.state == "succeeded" and run.attempts == 3
+    assert "claim-unraised" in prompts[1] and "claim-unraised" in prompts[2]
+    [thread] = [t for t in await service.threads(doc_id) if t.state == "open"]
+    assert thread.severity == "blocking"
+
+
+async def test_false_claim_cite_is_checked_as_a_true_one(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id, _, on_db = await pooled(service, meridian_store, sources)
+    false = [claim("It is small", "false", on_db)]
+    finding = [false_finding("blocking", f"{on_db} sets no pool size.")]
+
+    run, prompts = await run_review(
+        service,
+        doc_id,
+        sources,
+        turn(review(claims=false, new_items=finding)),  # db.py not read
+        reading("db.py", claims=false, new_items=finding),
+    )
+
+    assert run.state == "succeeded" and run.attempts == 2
+    assert "claim-cite" in prompts[1] and "did not read" in prompts[1]
+
+
+async def test_a_true_claim_whose_cite_is_in_the_block_is_not_attached_again(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id, _, on_db = await pooled(service, meridian_store, sources)
+    true = [claim("It connects once", "true", on_db)]
+    await run_review(service, doc_id, sources, reading("db.py", claims=true))
+    before = await meridian_store.latest_revision(doc_id)
+
+    run, _ = await run_review(service, doc_id, sources, reading("db.py", claims=true))
+
+    assert run.state == "succeeded"
+    after = await meridian_store.latest_revision(doc_id)
+    assert before is not None and after is not None and after.seq == before.seq
+
+
+async def test_attaching_a_marker_leaves_the_blocks_other_cites_verified(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id, on_app, on_db = await described(service, meridian_store, sources)
+    whole = cite(sources, "app.py")  # a cite of its own: the #app entry cites app.py#L1
+    entry = {"entity": "#pool", "kind": "dependency", "description": POOL,
+             "as_of": "2026-11-17", "evidence": [whole]}  # fmt: skip
+    await add(service, meridian_store, doc_id, DESCRIBE_SECTION, entry)
+    checks = [{"evidence": c, "result": "verified"} for c in (on_app, on_db, whole)]
+    await run_review(service, doc_id, sources, turn(review(evidence_checks=checks)))
+
+    run, _ = await run_review(
+        service,
+        doc_id,
+        sources,
+        reading("db.py", claims=[claim("It connects once", "true", on_db)]),
+    )
+    assert run.state == "succeeded"
+    assert f"[evidence: {on_db}]" in (await pool(meridian_store, doc_id))["description"]
+
+    _, prompts = await run_review(service, doc_id, sources, turn(review()))
+    assert TO_READ not in prompts[0]
+
+
+async def test_a_rejected_item_on_a_block_that_got_a_cite_is_not_changed(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id, _, on_db = await pooled(service, meridian_store, sources)
+    weak = {"kind": "finding", "rating": "advisory", "class": "weak",
+            "section": DESCRIBE_SECTION, "item": "#3", "quote": None, "quote_other": None,
+            "note": "The pool size is vague."}  # fmt: skip
+    await run_review(service, doc_id, sources, turn(review(new_items=[weak])))
+    [thread] = await service.threads(doc_id)
+    await service.reject_item(thread.id, "It is clear.", operator())
+
+    run, _ = await run_review(
+        service,
+        doc_id,
+        sources,
+        reading("db.py", claims=[claim("It connects once", "true", on_db)]),
+    )
+
+    assert run.state == "succeeded"
+    assert (await meridian_store.latest_revision(doc_id)).saved_by == "engine:meridian"  # type: ignore[union-attr]
+    assert thread.id not in await service.changed_blocks(doc_id)

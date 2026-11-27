@@ -4,6 +4,7 @@ Driver-free: everything here talks to the `DocumentStore` port. Each act checks 
 it stores, so a refused submission leaves nothing behind (FR-1.15).
 """
 
+import itertools
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -1847,7 +1848,8 @@ class AuthoringService:
     async def changed_blocks(self, document_id: UUID) -> set[UUID]:
         """The settled items whose block changed since they were decided: the block's
         (for an item on a section heading, its whole section's) normalized content in the latest revision differs from (or is gone since) that in
-        `decided_on_revision`, each revision read under its own declaration. An open item,
+        `decided_on_revision`, each revision read under its own declaration, and a revision
+        other than Meridian's attach revisions changed it. An open item,
         or one with no deciding revision or no such block in it, is never in the set.
         Raises `DocumentNotFound`."""
         threads = await self.threads(document_id)
@@ -1855,6 +1857,7 @@ class AuthoringService:
         if latest is None:
             return set()
         contents = {latest.id: _block_contents(latest)}
+        rows: list[RevisionRow] | None = None
         changed = set()
         for thread in threads:
             decided = thread.decided_on_revision
@@ -1864,8 +1867,24 @@ class AuthoringService:
                 row = await self._store.get_revision(decided)
                 contents[decided] = {} if row is None else _block_contents(row)
             then = contents[decided].get(thread.block_id)
-            if then is not None and contents[latest.id].get(thread.block_id) != then:
-                changed.add(thread.id)
+            if then is None or contents[latest.id].get(thread.block_id) == then:
+                continue
+            if rows is None:
+                rows = await self._store.revisions(document_id)
+            # A block that only Meridian's attach revisions changed is unchanged (§6).
+            start = next((n for n, r in enumerate(rows) if r.id == decided), len(rows))
+            after = rows[start:]
+            for before, now in itertools.pairwise(after):
+                if now.saved_by == engine().as_str():
+                    continue
+                for r in (before, now):
+                    if r.id not in contents:
+                        contents[r.id] = _block_contents(r)
+                if contents[before.id].get(thread.block_id) != contents[now.id].get(
+                    thread.block_id
+                ):
+                    changed.add(thread.id)
+                    break
         return changed
 
     async def get_run(self, run_id: UUID) -> RunRow:
