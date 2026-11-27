@@ -155,7 +155,7 @@ async def test_design_phase_answers_the_group_of_a_new_item_by_its_label(
     assert "the group X;" in repair and "the group C1;" in repair
 
 
-async def test_a_round_that_asks_has_no_coherence_field(
+async def test_a_round_that_asks_answers_only_the_decision_group(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
@@ -166,8 +166,10 @@ async def test_a_round_that_asks_has_no_coherence_field(
 
     assert (await service.get_run(run.id)).state == "succeeded"
     ((_, _, schema, session),) = fake.sessions
-    assert "coherence" not in schema["properties"]  # type: ignore[operator]
+    assert "coherence" in schema["properties"]  # type: ignore[operator]
     assert "Coherence groups (" not in session.prompts[0]
+    assert "- choice (choice):" in session.prompts[0]
+    assert "- COMP-" not in session.prompts[0]
 
 
 async def test_low_level_design_2_scenario_answers_the_group_of_its_contract_detail(

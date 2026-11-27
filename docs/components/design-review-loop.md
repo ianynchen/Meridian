@@ -373,16 +373,20 @@ that component reads (owner addition). The review reads it as the low-level roun
 - Code: a missing answer is a repair finding. A `conflict` answer needs a new finding of class
   `conflict` whose two quotes (item 6) come from blocks of that group (or the parent).
 
-### Rule: the decision check before the calls list (both levels)
+### Rule: the group check before the calls list (both levels)
 
-- When a round raises "The agent's calls", the prompt says: "Read every decided Design
-  Decision together; for each pair that cannot both hold, raise one `conflict` question on the
-  later one, with both quotes, and do not raise the list yet."
-- Code lists the pairs decided together: two decided Design Decisions whose item hash changed
-  in the same revision (one accepted suggestion). The output gets `decision_checks`: a list of
-  `{pair: [id, id], result: ok | conflict, note}`. Each listed pair needs an answer (repair
-  `decision-check-missing`). A `conflict` result with the calls item in the same output is
-  refused (`decision-check-conflict`): the round asks the conflict first.
+- A round that raises "The agent's calls" answers the coherence check for the group that holds
+  every Design Decision: `choice` (TDD; it exists once an option is chosen) or `summary` (low
+  level). A conflict can involve more than two decisions, so one group answer covers all of
+  them (owner ruling, 2026-11-26).
+- The first prompt of a round lists that group (the part "Decision group"). The output gets
+  `coherence` as a writing run does. A round with the calls item and no answer for the group
+  is a repair (`coherence-unanswered`). A round without the calls item needs no answer.
+- A `conflict` answer with the calls item in the same output is refused
+  (`coherence-conflict`). The round asks first: one question item on the last decision
+  involved, whose note quotes each decision involved in double quotation marks. Code checks
+  that each quoted text occurs in a Design Decision of the group (`_quoted`) and that at least
+  two different decisions are quoted, else repair `coherence-conflict`.
 
 ### Example
 
@@ -406,8 +410,9 @@ conflict finding, or it writes a correct text and answers `ok`.
 - Integration: an answer run that changes a block of two groups and answers one gets
   `coherence-unanswered`; a design phase with a `conflict` answer gets `coherence-conflict`.
 - Integration: a review with a `conflict` answer and no conflict finding gets a repair turn.
-- Unit: the decided-together pairs from three fixture revisions; integration: a round with the
-  calls item and a missing pair answer gets `decision-check-missing`.
+- Integration: a round with the calls item and no group answer gets `coherence-unanswered`; a
+  three-decision conflict is raised as one question that quotes all three; a `conflict` answer
+  with the calls item, or with quotes from fewer than two decisions, gets `coherence-conflict`.
 
 ## 4. The stop rule (owner ruling, accepted as stated)
 

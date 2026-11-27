@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 16
+version: 17
 updated: 2026-11-27
-hash: 10a2e5ddcba0
+hash: 9992c8479ef3
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -101,18 +101,18 @@ path of a TDD item impossible.
      question. Do not raise the list again.
    - When the list waits for the owner and no question is open, reply on the list: "To
      keep the list, accept this item. To ask a call, name it in a reply."
-   - Before you raise the list, read every decided Design Decision together. When the
-     first prompt has the part "Decided together; check these first", answer each pair
-     in `decision_checks`: `pair` (the two ids), `result` (`ok` or `conflict`) and `note`
-     (one line). Answer `conflict` for a pair that cannot hold together. Then give
-     `quote` and `quote_other`: the exact words of the first decision and the exact words
-     of the later one (null for `ok`). Raise one
-     question item on the later decision of the pair, quote both texts in its note, and do
-     not raise the list in that round. Meridian refuses the list with a pair that has no
-     answer, and the list with a `conflict` answer. Example: DD-LOAN-02 says "the fee is
-     charged at approval" and DD-LOAN-05 says "the fee is charged at payout". Answer
-     `conflict` and ask on DD-LOAN-05: "DD-LOAN-02 says 'the fee is charged at approval';
-     DD-LOAN-05 says 'the fee is charged at payout'. Which one holds?"
+   - Before you raise the list, read every Design Decision together. When the first prompt
+     has the part "Decision group", the group `summary` holds every Design Decision. Answer it
+     in `coherence`: `group`, `result` (`ok` or `conflict`) and `note` (one line). Answer
+     `conflict` when two or more decisions cannot hold together. Then raise one question
+     item on the last of the decisions involved, and do not raise the list in that round. In
+     its note, write the exact words of each decision involved in double quotation marks.
+     Use double quotation marks for nothing else. Meridian refuses the list with no answer,
+     and the list with a `conflict` answer. Example: DD-LOAN-02 says "the fee is charged at
+     approval", DD-LOAN-05 says "the fee is charged at payout" and DD-LOAN-07 says "the fee
+     is charged once". Answer `conflict` and ask on DD-LOAN-07: `DD-LOAN-02 says "the fee is
+     charged at approval"; DD-LOAN-05 says "the fee is charged at payout"; DD-LOAN-07 says
+     "the fee is charged once". Which one holds?`
 
 A round always ends with at least one of: a question, the list "The agent's calls", a
 Design Decision, a close, a reply, or the design. A round with none of these fails.

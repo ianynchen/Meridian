@@ -149,9 +149,16 @@ CALLS = {**QUESTION, "note": "The agent's calls: a, b."}
 
 
 def ask(*items: dict[str, object], **round_: object) -> EngineTurn:
-    """A round that raises `items` and suggests nothing."""
+    """A round that raises `items` and suggests nothing; it answers the group `choice`."""
     return turn(
-        {"suggestions": [], "review_items": list(items), "answered": [], "replies": [], **round_}
+        {
+            "suggestions": [],
+            "review_items": list(items),
+            "answered": [],
+            "replies": [],
+            "coherence": [{"group": "choice", "result": "ok", "note": "It agrees."}],
+            **round_,
+        }
     )
 
 

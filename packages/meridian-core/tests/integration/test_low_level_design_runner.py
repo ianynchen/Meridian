@@ -204,6 +204,21 @@ async def test_a_round_with_only_questions_is_valid(
     assert len([i for i in await service.threads(low_id) if i.kind == "question"]) == 2
 
 
+async def test_the_calls_round_answers_the_summary_group(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    bare = suggest(items=[CALLS])
+    bare.structured_output.pop("coherence")  # type: ignore[union-attr]
+    fake, runs = runner(service, bare, suggest(items=[CALLS]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    ((_, _, _, session),) = fake.sessions
+    assert "- summary (summary):" in session.prompts[0]
+    assert "coherence-unanswered" in session.prompts[1]
+
+
 async def test_an_asking_round_that_writes_the_design_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ):

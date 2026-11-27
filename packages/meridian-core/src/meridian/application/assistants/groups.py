@@ -8,7 +8,6 @@ as the runner writes its per-type section tables.
 import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import combinations
 from typing import Literal
 
 from meridian.application.docmodel import ItemGraph
@@ -196,29 +195,3 @@ def touched(groups: Sequence[Group], changed: Collection[str]) -> list[Group]:
     """The groups that hold a block of `changed`."""
     hit = set(changed)
     return [g for g in groups if g.blocks & hit]
-
-
-def decided_together(
-    revisions: Sequence[tuple[int, Mapping[str, str]]], latest: StoredContent
-) -> list[tuple[str, str]]:
-    """The pairs of decided Design Decisions of `latest` whose block hash changed in the same
-    revision (one accepted suggestion; design-review-loop §3, the decision check).
-    `revisions` is (seq, block hashes) oldest first (`block_hashes`); a block is changed in a
-    revision when its hash differs from the one before, or is new. A pair is in document
-    order; a pending decision is in no pair."""
-    decided = {
-        str(i["block_id"]): str(i["id"])
-        for i in latest.structured.get("design-decisions", ())
-        if i.get("state") == "decided" and isinstance(i.get("id"), str)
-    }
-    order = {d: n for n, d in enumerate(decided.values())}
-    pairs: set[tuple[str, str]] = set()
-    before: Mapping[str, str] = {}
-    for _, hashes in revisions:
-        changed = sorted(
-            (decided[b] for b, h in hashes.items() if b in decided and before.get(b) != h),
-            key=order.__getitem__,
-        )
-        pairs.update(combinations(changed, 2))
-        before = hashes
-    return sorted(pairs, key=lambda p: (order[p[0]], order[p[1]]))

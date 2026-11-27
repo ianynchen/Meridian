@@ -183,39 +183,30 @@ DD2_CHANGE = change(
     {"label": "D2", "question": "Which db?", "state": "decided", "choice": "PG",
      "alternatives": "None.", "rationale": "Known."},
 )  # fmt: skip
-PAIR = ("DD-ACME-01", "DD-ACME-02")
-CONFLICT_Q = {"kind": "question", "rating": "blocking", "section": "design-decisions",
-              "item": "DD-ACME-02", "note": "DD-ACME-01 says SQS; DD-ACME-02 says PG. Which holds?"}  # fmt: skip
+DD3_CHANGE = change(
+    "design-decisions",
+    {"label": "D3", "question": "Which cache?", "state": "decided", "choice": "None",
+     "alternatives": "None.", "rationale": "Cheap."},
+)  # fmt: skip
+OK = {"coherence": [{"group": "choice", "result": "ok", "note": "One line."}]}
+CONFLICT = {"coherence": [{"group": "choice", "result": "conflict", "note": "One line."}]}
 
 
-def checks(
-    *results: str,
-    pair: tuple[str, str] = PAIR,
-    quote: str | None = "Managed.",
-    quote_other: str | None = "Known.",
-) -> dict[str, object]:
-    """The answers of the decision check; `quote` is of DD-ACME-01, `quote_other` of DD-ACME-02."""
-    return {
-        "decision_checks": [
-            {
-                "pair": list(pair),
-                "result": r,
-                "note": "One line.",
-                "quote": quote,
-                "quote_other": quote_other,
-            }
-            for r in results
-        ]
-    }
+def conflict_q(note: str, item: str = "DD-ACME-03") -> dict[str, object]:
+    return {"kind": "question", "rating": "blocking", "section": "design-decisions",
+            "item": item, "note": note}  # fmt: skip
 
 
-async def paired(service: AuthoringService, store: MeridianStore) -> UUID:
-    """A TDD in the rounds whose latest revision holds two decided decisions that one accepted
-    suggestion made (DD-ACME-01 and DD-ACME-02)."""
+THREE = conflict_q('DD-ACME-01 says "Managed."; DD-ACME-02 says "Known."; DD-ACME-03 says "Cheap."')
+
+
+async def decided_three(service: AuthoringService, store: MeridianStore) -> UUID:
+    """A TDD in the rounds with three decided decisions (DD-ACME-01 to DD-ACME-03)."""
     tdd_id = await tdd_with_choice(service, store)
     _, runs = runner(
         service,
-        turn({"suggestions": [{"reason": "Two.", "changes": [DECISION_CHANGE, DD2_CHANGE]}],
+        turn({"suggestions": [{"reason": "Three.",
+                               "changes": [DECISION_CHANGE, DD2_CHANGE, DD3_CHANGE]}],
               "review_items": [], "answered": [], "replies": []}),
     )  # fmt: skip
     await runs.start_design(tdd_id)
@@ -235,95 +226,78 @@ async def round_prompts(
     return fake.sessions[0][3].prompts, (await service.get_run(run.id)).state
 
 
-async def test_the_first_prompt_lists_the_pairs_decided_together(
+async def test_the_first_prompt_lists_the_decision_group(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await paired(service, meridian_store)
-    prompts, _ = await round_prompts(service, tdd_id, ask(CONFLICT_Q))
-    assert "Decided together; check these first" in prompts[0]
-    assert "DD-ACME-01 and DD-ACME-02" in prompts[0]
+    tdd_id = await decided_three(service, meridian_store)
+    prompts, _ = await round_prompts(service, tdd_id, ask(QUESTION))
+    assert "- choice (choice):" in prompts[0]
+    assert "DD-ACME-03" in prompts[0]
 
 
-async def test_calls_item_with_a_missing_pair_answer_is_refused(
+async def test_calls_item_with_no_group_answer_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await paired(service, meridian_store)
-    prompts, state = await round_prompts(service, tdd_id, ask(CALLS), ask(CALLS, **checks("ok")))
-    assert "decision-check-missing" in prompts[1]
-    assert state == "succeeded"
-
-
-async def test_calls_item_with_a_conflict_answer_is_refused(
-    service: AuthoringService, meridian_store: MeridianStore
-):
-    tdd_id = await paired(service, meridian_store)
+    tdd_id = await decided_three(service, meridian_store)
     prompts, state = await round_prompts(
-        service,
-        tdd_id,
-        ask(CALLS, CONFLICT_Q, **checks("conflict")),
-        ask(CONFLICT_Q, **checks("conflict")),
+        service, tdd_id, ask(CALLS, coherence=[]), ask(CALLS, **OK)
     )
-    assert "decision-check-conflict" in prompts[1]
+    assert "coherence-unanswered" in prompts[1] and "choice" in prompts[1]
     assert state == "succeeded"
-    assert [t.block_id is not None for t in await service.threads(tdd_id)] == [True]
+
+
+async def test_a_three_decision_conflict_is_raised_as_a_question_quoting_all_three(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await decided_three(service, meridian_store)
+    prompts, state = await round_prompts(service, tdd_id, ask(THREE, **CONFLICT))
+    assert len(prompts) == 1 and state == "succeeded"
+    [thread] = await service.threads(tdd_id)
+    assert thread.block_id is not None
+
+
+async def test_a_conflict_answer_with_the_calls_item_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await decided_three(service, meridian_store)
+    prompts, state = await round_prompts(
+        service, tdd_id, ask(CALLS, THREE, **CONFLICT), ask(THREE, **CONFLICT)
+    )
+    assert "coherence-conflict" in prompts[1] and "agent's calls" in prompts[1]
+    assert state == "succeeded"
 
 
 async def test_a_conflict_answer_needs_a_question_on_the_later_decision(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await paired(service, meridian_store)
-    other = {**CONFLICT_Q, "item": "DD-ACME-01"}
+    tdd_id = await decided_three(service, meridian_store)
+    early = conflict_q(THREE["note"], item="DD-ACME-02")
     prompts, state = await round_prompts(
-        service, tdd_id, ask(other, **checks("conflict")), ask(CONFLICT_Q, **checks("conflict"))
+        service, tdd_id, ask(early, **CONFLICT), ask(THREE, **CONFLICT)
     )
-    assert "decision-check-conflict" in prompts[1] and "DD-ACME-02" in prompts[1]
+    assert "coherence-conflict" in prompts[1] and "DD-ACME-03" in prompts[1]
     assert state == "succeeded"
 
 
-async def test_a_round_without_the_calls_item_needs_no_answers(
+async def test_conflict_quotes_that_are_not_in_two_decisions_are_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await paired(service, meridian_store)
-    prompts, state = await round_prompts(service, tdd_id, ask(QUESTION))
-    assert len(prompts) == 1 and state == "succeeded"
-
-
-async def test_a_reversed_pair_answer_matches_the_pair(
-    service: AuthoringService, meridian_store: MeridianStore
-):
-    tdd_id = await paired(service, meridian_store)
-    reverse = (PAIR[1], PAIR[0])
-    prompts, state = await round_prompts(service, tdd_id, ask(CALLS, **checks("ok", pair=reverse)))
-    assert len(prompts) == 1 and state == "succeeded"
-    prompts, state = await round_prompts(
-        service,
-        tdd_id,
-        ask(CALLS, CONFLICT_Q, **checks("conflict", pair=reverse)),
-        ask(CONFLICT_Q, **checks("conflict")),
-    )
-    assert "decision-check-conflict" in prompts[1] and state == "succeeded"
-
-
-async def test_conflict_quotes_from_the_wrong_decisions_are_refused(
-    service: AuthoringService, meridian_store: MeridianStore
-):
-    tdd_id = await paired(service, meridian_store)
-    for bad in (
-        checks("conflict", quote="Managed.", quote_other="Managed."),  # both from one DD
-        checks("conflict", quote="Not in the document.", quote_other="Known."),
-        checks("conflict", quote=None, quote_other=None),
+    tdd_id = await decided_three(service, meridian_store)
+    for note in (
+        'DD-ACME-01 says "Managed." and DD-ACME-03 says "Not in the document."',  # a stray quote
+        'DD-ACME-01 says "Managed."; which holds?',  # one decision only
+        "DD-ACME-01 and DD-ACME-03 do not agree. Which holds?",  # no quote
     ):
         prompts, state = await round_prompts(
-            service, tdd_id, ask(CONFLICT_Q, **bad), ask(CONFLICT_Q, **checks("conflict"))
+            service, tdd_id, ask(conflict_q(note), **CONFLICT), ask(THREE, **CONFLICT)
         )
-        assert "decision-check-conflict" in prompts[1] and "quote" in prompts[1]
+        assert "coherence-conflict" in prompts[1] and "quote" in prompts[1]
         assert state == "succeeded"
 
 
-async def test_conflict_quotes_in_the_other_order_pass(
+async def test_a_round_without_the_calls_item_needs_no_group_answer(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    tdd_id = await paired(service, meridian_store)
-    swapped = checks("conflict", quote="Known.", quote_other="Managed.")
-    prompts, state = await round_prompts(service, tdd_id, ask(CONFLICT_Q, **swapped))
+    tdd_id = await decided_three(service, meridian_store)
+    prompts, state = await round_prompts(service, tdd_id, ask(QUESTION))
     assert len(prompts) == 1 and state == "succeeded"

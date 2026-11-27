@@ -51,7 +51,6 @@ from meridian.application.assistants.engine import (
 from meridian.application.assistants.groups import (
     Group,
     coherence_groups,
-    decided_together,
     groups_part,
     touched,
 )
@@ -890,77 +889,74 @@ def _coherence_findings(
     return findings
 
 
-def _decision_checks(
-    pairs: Sequence[tuple[str, str]],
-    answers: object,
+_DOUBLE_QUOTED = re.compile(r'"([^"]+)"|“([^”]+)”')
+
+
+def _decision_group_findings(
+    group: Group,
+    answers: Sequence[Mapping[str, object]],
     items: Sequence[ReviewItem],
     calls: ReviewItem | None,
-    texts: Callable[[str], list[str]],
+    decisions: Sequence[tuple[str, list[str]]],
     rules: Normalization,
 ) -> list[DocFinding]:
-    """The decision check of a round (design-review-loop §3), on the `pairs` of decisions
-    decided together (an answer names its pair in either order): `decision-check-missing` for
-    each pair with no answer when the round raises the calls list (`calls`);
-    `decision-check-conflict` for a `conflict` answer that comes with the calls list, with no
-    question item on the later decision of its pair (the owner decides which of the two
-    holds), or whose `quote` and `quote_other` are not exact words of the two decisions (one
-    of each; `texts` gives the texts of a decision, as `_quoted` reads them). The model
-    judges each pair. A round that raises no calls list needs no answer."""
-    assert isinstance(answers, list)  # the schema's
-    given = {frozenset(a.get("pair", ())): a for a in answers}
-    findings = [
-        DocFinding(
-            code="decision-check-missing",
-            section="design-decisions",
-            item=later,
-            field=None,
-            message=f"read {first} and {later} together and answer them in decision_checks"
-            ' before you raise the list "The agent\'s calls"',
-        )
-        for first, later in pairs
-        if calls is not None and frozenset((first, later)) not in given
-    ]
-    for first, later in pairs:
-        answer = given.get(frozenset((first, later)), {})
-        if answer.get("result") != "conflict":
-            continue
-        one, other = answer.get("quote"), answer.get("quote_other")
-        in_first, in_later = texts(first), texts(later)
-        quoted = (
-            isinstance(one, str)
-            and isinstance(other, str)
-            and any(
-                _quoted(x, a, rules) and _quoted(y, b, rules)
-                for (x, y), (a, b) in (
-                    ((one, other), (in_first, in_later)),
-                    ((other, one), (in_first, in_later)),
+    """The group check of a round (design-review-loop §3) on `group`, which holds every Design
+    Decision (`decisions`: id and texts of each, in document order). A round that raises the
+    calls list (`calls`) needs an answer for the group (`coherence-unanswered`). A `conflict`
+    answer (`coherence-conflict`) must not come with the calls list, and needs one question
+    item on the last decision that it quotes: the words in its note between double quotation
+    marks are each an exact text of a decision (`_quoted`), of at least two decisions. The
+    model judges the group."""
+    answer = next((a for a in answers if a.get("group") == group.id), None)
+    if answer is None:
+        return (
+            []
+            if calls is None
+            else [
+                DocFinding(
+                    code="coherence-unanswered",
+                    section=None,
+                    item=None,
+                    field=None,
+                    message=f"read the group {group.id} (every Design Decision) together and"
+                    ' answer it in coherence before you raise the list "The agent\'s calls"',
                 )
-            )
+            ]
         )
-        if calls is not None:
-            how = (
-                f'do not raise the list "The agent\'s calls" yet; raise one question item on'
-                f" {later} that quotes both texts"
-            )
-        elif not any(i.kind == "question" and i.item == later for i in items):
-            how = f"raise one question item on {later} that quotes both texts, or answer ok"
-        elif not quoted:
-            how = (
-                f"`quote` and `quote_other` must be exact words of {first} and of {later}, one"
-                " from each; or answer ok"
-            )
-        else:
-            continue
-        findings.append(
-            DocFinding(
-                code="decision-check-conflict",
-                section="design-decisions",
-                item=later,
-                field=None,
-                message=f"{first} and {later} conflict: {how}",
-            )
+    if answer.get("result") != "conflict":
+        return []
+    if calls is not None:
+        how = (
+            'do not raise the list "The agent\'s calls" yet; raise one question item on the last'
+            " decision involved that quotes the decisions"
         )
-    return findings
+    else:
+        last = ""
+        for item in items:
+            quotes = [a or b for a, b in _DOUBLE_QUOTED.findall(item.note)]
+            held = [{d for d, t in decisions if _quoted(q, t, rules)} for q in quotes]
+            by = set().union(*held)
+            if item.kind != "question" or len(by) < 2 or not all(held):
+                continue  # not a question, one decision quoted, or a quote in no decision
+            last = next(d for d, _ in reversed(decisions) if d in by)
+            if item.item == last:
+                return []
+        how = (
+            "raise one question item on the last decision involved"
+            + (f" ({last})" if last else "")
+            + ", whose note quotes the exact words of each decision involved in double quotation"
+            " marks, from at least two decisions, and no other words in double quotation marks;"
+            " or answer ok"
+        )
+    return [
+        DocFinding(
+            code="coherence-conflict",
+            section=None,
+            item=None,
+            field=None,
+            message=f"the group {group.id} has a conflict: {how}",
+        )
+    ]
 
 
 def _group_quotes(
@@ -1294,7 +1290,7 @@ class DraftRunner:
             )
         )
         #: The revise and review verbs of each document type, built on first use.
-        self._typed: dict[tuple[str, str, bool, bool], _Verb] = {}
+        self._typed: dict[tuple[str, str, bool], _Verb] = {}
         self._tasks: set[asyncio.Task[RunRow]] = set()
 
     @property
@@ -1302,19 +1298,16 @@ class DraftRunner:
         """The names of the configured source repositories, sorted."""
         return sorted(self._sources)
 
-    def _verb(
-        self, verb: str, doc_type: str, *, coherence: bool = False, checks: bool = False
-    ) -> _Verb:
+    def _verb(self, verb: str, doc_type: str, *, coherence: bool = False) -> _Verb:
         """The `revise`, `design` (a revise with the round fields) or `review` verb for
-        `doc_type`, built once; with `coherence` the output has the self-check's answers, with
-        `checks` (a round) the answers of the decision check."""
-        if (verb, doc_type, coherence, checks) not in self._typed:
+        `doc_type`, built once; with `coherence` the output has the self-check's answers."""
+        if (verb, doc_type, coherence) not in self._typed:
             instructions = (
                 format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
             )
             criteria = review_criteria_part(self._declaration, doc_type)
             review_head = instructions + (criteria + "\n" if criteria else "")
-            self._typed[verb, doc_type, coherence, checks] = _built(
+            self._typed[verb, doc_type, coherence] = _built(
                 lambda: (
                     _Verb(
                         _head(self._declaration, doc_type) + revise_system(),
@@ -1323,7 +1316,6 @@ class DraftRunner:
                             doc_type,
                             rounds=verb == "design",
                             coherence=coherence,
-                            decision_checks=checks,
                         ),
                         revise_retry_prompt,
                         revise_repair_prompt,
@@ -1337,7 +1329,7 @@ class DraftRunner:
                     )
                 )
             )
-        return self._typed[verb, doc_type, coherence, checks]
+        return self._typed[verb, doc_type, coherence]
 
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
@@ -1869,11 +1861,11 @@ class DraftRunner:
         full: frozenset[str] = frozenset()  # of an answer run: `first_prompt` sets it
         item_ids: dict[str, str] = {}  # of an answer run: block id -> item id
         coherence = False  # a writing run on a document with groups: `first_prompt` sets it
-        pairs: list[tuple[str, str]] = []  # of a round: the decisions decided together
+        decision_group: Group | None = None  # of a round: the group of every Design Decision
         reads = items if items is not None else None if sources is None else sources.items
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal phase, full, item_ids, coherence, pairs
+            nonlocal phase, full, item_ids, coherence, decision_group
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
@@ -1913,15 +1905,23 @@ class DraftRunner:
                         "\n\nCoherence groups (the group id, its kind and the ids of its"
                         " blocks):\n" + groups_part(groups, graph)
                     )
-            if rounds and phase == "rounds":
-                pairs = decided_together(
-                    await self._service.revision_block_hashes(run.document_id), stored
-                )
-                if pairs:
+            if rounds and phase == "rounds" and run.item_id is None:
+                ancestors = await self._service.ancestors(run.document_id)
+                graph = item_graph(self._declaration, stored, ancestors)
+                decision_group = next(
+                    (
+                        g
+                        for g in coherence_groups(self._declaration, stored, ancestors, graph)
+                        if g.kind in ("choice", "summary")
+                    ),
+                    None,
+                )  # the TDD group exists once an option is chosen
+                coherence = decision_group is not None
+                if decision_group is not None:
                     tail.append(
-                        "\n\nDecided together; check these first (each pair needs an answer in"
-                        ' decision_checks before you raise the list "The agent\'s calls"):\n'
-                        + "\n".join(f"- {a} and {b}" for a, b in pairs)
+                        "\n\nDecision group (it holds every Design Decision; answer it in"
+                        ' coherence before you raise the list "The agent\'s calls"):\n'
+                        + groups_part([decision_group], graph)
                     )
             if rounds and (
                 open_refs := [
@@ -1969,9 +1969,7 @@ class DraftRunner:
                 prompt = revise_prompt(document, shown_items, _json(waiting), note, parent)
             prompt += "".join(tail)
             verb = "design" if rounds else "revise"
-            return prompt, self._verb(
-                verb, view.document.doc_type, coherence=coherence, checks=bool(pairs)
-            )
+            return prompt, self._verb(verb, view.document.doc_type, coherence=coherence)
 
         async def submit(
             output: Mapping[str, object],
@@ -1995,13 +1993,15 @@ class DraftRunner:
                 if run.verb == "design" and phase != "rounds" and len(suggestions) > 1:
                     raise ChecksFailed([_DESIGN_ONE])
                 calls = _calls_item(items)
-                if pairs and (
-                    found := _decision_checks(
-                        pairs,
-                        output.get("decision_checks", []),
+                answers = output.get("coherence", [])
+                assert isinstance(answers, list)  # the schema's
+                if decision_group is not None and (
+                    found := _decision_group_findings(
+                        decision_group,
+                        answers,
                         items,
                         calls,
-                        await self._decision_texts(run.document_id),
+                        await self._group_decisions(run.document_id, decision_group),
                         self._declaration.normalization,
                     )
                 ):
@@ -2031,8 +2031,10 @@ class DraftRunner:
                     raise ChecksFailed(missing)
             elif run.verb in ("options", *_VERB_SECTIONS):
                 await self._check_scope(run.document_id, run.verb, suggestions)
-            if coherence and (
-                findings := await self._check_coherence(run, output, suggestions, items)
+            if (
+                coherence
+                and decision_group is None
+                and (findings := await self._check_coherence(run, output, suggestions, items))
             ):
                 raise ChecksFailed(findings)
             if run.verb == "options":
@@ -2228,22 +2230,32 @@ class DraftRunner:
             groups, answers, changed, may_raise=run.item_id is not None, items=items
         )
 
-    async def _decision_texts(self, document_id: UUID) -> Callable[[str], list[str]]:
-        """The texts of a Design Decision of the latest revision by its id, as `_group_quotes`
-        reads the texts of a block (`quotable_texts` of the content with that item only)."""
+    async def _group_decisions(
+        self, document_id: UUID, group: Group
+    ) -> list[tuple[str, list[str]]]:
+        """The Design Decisions of `group` in the latest revision, in document order: each id
+        with its texts, as `_group_quotes` reads the texts of a block (`quotable_texts` of the
+        content with that item only)."""
         latest = (await self._service.document_view(document_id)).latest_revision
         assert latest is not None  # the run lock keeps the revision
         stored = StoredContent.model_validate(latest.content)
-
-        def texts(decision: str) -> list[str]:
-            only = {
-                s: tuple(i for i in items if i.get("id") == decision)
-                for s, items in stored.structured.items()
-            }
-            update = {"narrative": {}, "structured": only}
-            return quotable_texts(self._declaration, stored.model_copy(update=update))
-
-        return texts
+        held = [
+            i
+            for i in stored.structured.get("design-decisions", ())
+            if i["block_id"] in group.blocks
+        ]
+        return [
+            (
+                str(item.get("id")),
+                quotable_texts(
+                    self._declaration,
+                    stored.model_copy(
+                        update={"narrative": {}, "structured": {"design-decisions": (item,)}}
+                    ),
+                ),
+            )
+            for item in held
+        ]
 
     async def _check_recorded(
         self,
