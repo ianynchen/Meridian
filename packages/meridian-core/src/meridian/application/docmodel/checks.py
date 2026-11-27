@@ -272,6 +272,77 @@ def check_against_parent(
                 )
                 for missing in sorted(required - named)
             )
+    return findings + _contract_owners(declaration, doc_type, content, ancestors)
+
+
+def _contract_owners(
+    declaration: Declaration,
+    doc_type: DocumentType,
+    content: DocumentContent,
+    ancestors: Mapping[str, StoredContent],
+) -> list[DocFinding]:
+    """Fix ruling b (design-review-loop §2a), for an item with a single ref into a parent
+    section (a Contracts (detail) item's `contract`):
+
+    - `op-ref-contract`: an operation ref of the same item names an operation of another
+      item of that section;
+    - `contract-not-party`: the component of the document's system link to the parent is not
+      in the `parties` of the parent item that the ref names."""
+    parent = doc_type.parent
+    if parent is None or parent not in ancestors:
+        return []
+    link: tuple[str, str] | None = None  # (component id, its parent section)
+    for section in doc_type.sections:
+        if section.populated_by != "system" or section.item is None:
+            continue
+        for field in section.item.fields:
+            to = doc_type.ref_target(field.targets[0]) if field.type == "ref" else None
+            if to is not None and to[0] == parent and to[2] is None:
+                for item in content.structured.get(section.id, ()):
+                    value = item.get(field.name) if isinstance(item, Mapping) else None
+                    if isinstance(value, str):
+                        link = (value, to[1])
+    findings: list[DocFinding] = []
+    for section in doc_type.sections:
+        if section.item is None or section.populated_by == "system":
+            continue
+        refs = [(f, doc_type.ref_target(f.targets[0])) for f in section.item.fields
+                if f.type == "ref" and len(f.targets) == 1]  # fmt: skip
+        for owner, (type_id, target, held) in refs:
+            if type_id != parent or held is not None or owner.many:
+                continue
+            ops = [f for f, t in refs if t[:2] == (parent, target) and t[2] is not None]
+            target_item = declaration.document_type(parent).section(target).item
+            assert target_item is not None
+            parties = next((f for f in target_item.fields if f.name == _PARTIES), None)
+            by_id = {i.get("id"): i for i in ancestors[parent].structured.get(target, ())}
+            for index, item in enumerate(content.structured.get(section.id, ()), start=1):
+                if not isinstance(item, Mapping) or not isinstance(
+                    named := item.get(owner.name), str
+                ):
+                    continue
+                label = item.get("id") if isinstance(item.get("id"), str) else f"#{index}"
+                for op_field in ops:
+                    for value in _ref_values(item, op_field.name):
+                        other = value.rpartition(".")[0]
+                        if other != named:
+                            findings.append(_finding(
+                                "op-ref-contract", section.id, label, op_field.name,
+                                f"{value} is an operation of {other}; this item details {named}",
+                            ))  # fmt: skip
+                held_item = by_id.get(named)
+                if (
+                    link is not None
+                    and parties is not None
+                    and parties.to == link[1]
+                    and isinstance(held_item, Mapping)
+                    and link[0] not in _ref_values(held_item, _PARTIES)
+                ):
+                    findings.append(_finding(
+                        "contract-not-party", section.id, label, owner.name,
+                        f"{link[0]} is not a party of {named}; a {section.title} item details"
+                        " a contract of this component",
+                    ))  # fmt: skip
     return findings
 
 

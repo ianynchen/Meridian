@@ -2,7 +2,7 @@
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
 version: 10
 updated: 2026-11-26
-hash: a94341c2591f
+hash: 699f84be399f
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -191,6 +191,8 @@ one.
   digits and `_`), its `input`, its `output` and its `errors` ("none" when it has none).
   In `writes`, name each component whose owned data the operation writes. Each component
   of `writes` is a party of the same contract.
+- A `schema` contract has one operation for each read or write of the shape, so its
+  `operations` is never empty.
 - Add each Key Flow with its steps. In `uses`, name each operation that the flow calls,
   as `<contract>.<operation name>`. When a step goes from one component to another, name
   its operation in the step in the same form. Its `realizes` field names the REQs of the

@@ -501,7 +501,7 @@ class AuthoringService:
                 else None
             )
         findings = _door_findings(final, rules) + self._new_failures(
-            final, before, await self._ancestors(doc)
+            final, before, await self._ancestors(doc), owner=True
         )
         if findings:
             raise ChecksFailed(findings)
@@ -995,7 +995,7 @@ class AuthoringService:
             content = StoredContent.model_validate(revision.content).structured
             for section_id, field in claims:
                 for item in content.get(section_id, ()):
-                    claimed.update(_listed(item.get(field.name)))
+                    claimed.update(listed(item.get(field.name)))
         structured = StoredContent.model_validate(latest.content).structured
         return [
             str(item["id"])
@@ -1036,7 +1036,7 @@ class AuthoringService:
                                 dict.fromkeys(
                                     str(i.get("id", section.title))
                                     for i in items
-                                    if target_id in _listed(i.get(field.name))
+                                    if target_id in listed(i.get(field.name))
                                 )
                             ),
                             target_section.title,
@@ -1082,7 +1082,7 @@ class AuthoringService:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
         findings = _door_findings(final, self._declaration.normalization) + self._new_failures(
-            final, before, ancestors
+            final, before, ancestors, owner=True
         )
         if findings:
             raise ChecksFailed(findings)
@@ -1213,14 +1213,20 @@ class AuthoringService:
         return [thread.id for thread, _ in pairs]
 
     def _new_failures(
-        self, final: StoredContent, base: StoredContent, ancestors: Mapping[str, StoredContent]
+        self,
+        final: StoredContent,
+        base: StoredContent,
+        ancestors: Mapping[str, StoredContent],
+        *,
+        owner: bool = False,
     ) -> list[DocFinding]:
-        """The save-level findings of `final` that `base` does not already have."""
+        """The save-level findings of `final` that `base` does not already have. The owner's
+        own edit is not refused for an `OWNER_GATE_CODES` finding: the gate reads it."""
         had = set(_save_findings(self._checks(base.as_document_content(), ancestors)))
         return [
             f
             for f in _save_findings(self._checks(final.as_document_content(), ancestors))
-            if f not in had
+            if f not in had and not (owner and f.code in OWNER_GATE_CODES)
         ]
 
     def _checks(
@@ -1456,7 +1462,11 @@ class AuthoringService:
             reasons += [
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
                 for f in [
-                    *(f for f in check_document(decl, content) if f.code in COMPLETENESS_CODES),
+                    *(
+                        f
+                        for f in check_document(decl, content)
+                        if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES
+                    ),
                     *check_against_parent(decl, content, ancestors),
                 ]
             ]
@@ -2226,10 +2236,24 @@ class AuthoringService:
         """Check, translate the items to threads, then store; refuses before storing."""
         items, routed = await self._routed(doc, items, author)
         view = content.as_document_content().model_copy(update={"review_items": tuple(items)})
+        ancestors = await self._ancestors(doc)
+        base = live if live is not None else await self._store.latest_revision(doc.id)
+        # An unused operation that the base already has is the owner's: it gates Ratify only.
+        left = (
+            {
+                f
+                for f in self._checks(
+                    StoredContent.model_validate(base.content).as_document_content(), ancestors
+                )
+                if f.code in OWNER_GATE_CODES
+            }
+            if base is not None
+            else set()
+        )
         findings = (
             _door_findings(content, self._declaration.normalization)
             + _note_findings(items)
-            + _save_findings(self._checks(view, await self._ancestors(doc)))
+            + [f for f in _save_findings(self._checks(view, ancestors)) if f not in left]
         )
         if findings:
             raise ChecksFailed(findings)
@@ -2368,9 +2392,16 @@ def _item_ref(child: DocumentType) -> Field | None:
     )
 
 
-def _listed(value: object) -> list[object]:
-    """A ref field's value as a list: one id, or many."""
-    return value if isinstance(value, list) else [value]
+def listed(value: object) -> list[object]:
+    """A ref field's value as a list: one id, or many; none for a missing value."""
+    if isinstance(value, list | tuple):
+        return list(value)
+    return [] if value is None else [value]
+
+
+#: Findings that refuse an agent's save but never the owner's own edit; the gate reads them
+#: (fix ruling a: the owner may add a contract before the flow that uses it).
+OWNER_GATE_CODES: frozenset[str] = frozenset({"contract-op-unused"})
 
 
 def _save_findings(findings: list[DocFinding]) -> list[DocFinding]:

@@ -604,11 +604,17 @@ async def test_accept_closes_an_answered_question_on_a_tdd(
     assert (await service.thread(question.id)).state == "accepted"
 
 
-async def repair_prompt(service: AuthoringService, low_id: UUID, first: EngineTurn) -> str:
-    """The repair prompt of a design-phase run whose `first` turn fails the checks; the
-    complete design of the phase follows and succeeds."""
+async def repair_prompt(
+    service: AuthoringService,
+    low_id: UUID,
+    first: EngineTurn,
+    then: list[dict[str, Any]] | None = None,
+) -> str:
+    """The repair prompt of a design-phase run whose `first` turn fails the checks; `then`
+    (by default the complete design of C1 for the phase) follows and succeeds."""
     design_2 = bool((await latest(service, low_id)).structured.get("design-summary"))
-    fake, runs = runner(service, first, suggest(DESIGN_2 if design_2 else DESIGN_1))
+    fallback = DESIGN_2 if design_2 else DESIGN_1
+    fake, runs = runner(service, first, suggest(then if then is not None else fallback))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     done = await service.get_run(run.id)
@@ -678,7 +684,8 @@ async def test_design_1_with_empty_realizes_is_refused(
     _, low_id = await designing(
         service, meridian_store, component=C2, store_realizes=["REQ-ACME-001"]
     )
-    prompt = await repair_prompt(service, low_id, suggest(STORE_1))
+    # C2 is no party of CON-ACME-01: its repaired design details no contract
+    prompt = await repair_prompt(service, low_id, suggest(STORE_1), [SUMMARY, STRUCTURE, ERROR])
     assert "low-level-design-1-missing — design-summary/-/realizes" in prompt
 
 

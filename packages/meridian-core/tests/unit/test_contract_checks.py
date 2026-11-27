@@ -152,18 +152,56 @@ def test_rename_of_an_operation_flags_each_flow_that_names_the_old_one() -> None
 # -- the low-level TDD: operation refs into the parent ----------------------------------------
 
 
-def _low(operations: list[str]) -> DocumentContent:
+def _low(operations: list[str], component: str | None = None) -> DocumentContent:
     detail = {"id": "CD-LIB3-01", "contract": "CON-LIB-02", "operations": operations,
               "detail": "The fields."}  # fmt: skip
+    link = {"parent-tdd-link": ({"tdd": "t", "component": component},)} if component else {}
     return DocumentContent(
         document_type="low-level-tdd",
         prefix="LIB3",
         narrative={},
-        structured={"contract-details": (detail,)},
+        structured={"contract-details": (detail,), **link},
     )
 
 
-PARENT = _stored("tdd", "LIB", {"contracts": [contract(CLOSED)]})
+PARENT = _stored(
+    "tdd",
+    "LIB",
+    {
+        "components": list(COMPONENTS),
+        "contracts": [contract(CLOSED), contract(op("loan_lost"), id="CON-LIB-05")],
+    },
+)
+
+
+def _against_parent(content: DocumentContent) -> list[DocFinding]:
+    return [
+        f for f in check_against_parent(D, content, {"tdd": PARENT}) if f.code != "ref-uncovered"
+    ]
+
+
+def test_a_low_level_operation_of_another_contract_is_refused() -> None:  # fix ruling b
+    [other] = [
+        f for f in _against_parent(_low(["CON-LIB-05.loan_lost"])) if f.code == "op-ref-contract"
+    ]
+    assert (other.item, other.field) == ("CD-LIB3-01", "operations")
+    assert other.message == (
+        "CON-LIB-05.loan_lost is an operation of CON-LIB-05; this item details CON-LIB-02"
+    )
+
+
+def test_the_component_of_the_parent_link_is_a_party_of_each_contract_it_details() -> None:
+    assert _against_parent(_low(["CON-LIB-02.loan_closed"], "COMP-LIB-01")) == []
+    [not_party] = _against_parent(_low(["CON-LIB-02.loan_closed"], "COMP-LIB-04"))
+    assert (not_party.code, not_party.item, not_party.field) == (
+        "contract-not-party",
+        "CD-LIB3-01",
+        "contract",
+    )
+    assert not_party.message == (
+        "COMP-LIB-04 is not a party of CON-LIB-02; a Contracts (detail) item details a"
+        " contract of this component"
+    )
 
 
 def test_low_level_operation_not_in_the_parent_is_unknown() -> None:

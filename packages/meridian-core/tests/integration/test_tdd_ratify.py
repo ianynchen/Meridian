@@ -210,3 +210,62 @@ async def test_coverage_of_the_tdd_lists_each_req_and_nfr_with_the_entries_that_
     frd = await service.coverage(frd_id)
     assert {c.section for c in frd} == {"Goals & Success Metrics"}
     assert [c.claimed_by for c in frd] == [("FEAT-ACME-01",), ("FEAT-ACME-02",)]
+
+
+#: A second contract whose one operation no flow uses and that gives no `outside_flows`.
+UNUSED = {"label": "K2", "name": "Stock API", "kind": "api", "op": "add",
+          "parties": ["COMP-ACME-01"], "description": "Reads stock.",
+          "operations": [{"name": "read_stock", "input": "An item id.", "output": "The stock.",
+                          "errors": "none"}]}  # fmt: skip
+UNUSED_REASON = (
+    "Contracts: no flow uses CON-ACME-02.read_stock: name it in the uses of a flow, or say in"
+    " outside_flows why no flow uses it"
+)
+
+
+async def test_the_owner_saves_a_contract_before_its_flow_and_the_gate_names_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Fix ruling a: `contract-op-unused` never refuses the owner's own edit; Ratify waits."""
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    await add(service, meridian_store, tdd_id, "contracts", UNUSED)
+    await reviewed(service, tdd_id)
+    assert UNUSED_REASON in (await service.gate(tdd_id)).reasons
+
+
+async def test_an_agent_is_not_refused_for_an_unused_operation_that_the_owner_left(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    from meridian.domain.authoring import InsertAfter
+
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    await add(service, meridian_store, tdd_id, "contracts", UNUSED)
+    risk = {"risk": "Lag.", "mitigation": "Alert."}
+    base = await meridian_store.latest_revision(tdd_id)
+    assert base is not None
+    run = await service.start_run(tdd_id, "revise", base.id)
+    await service.submit_suggestions(
+        tdd_id, [("A risk.", [change("risks", risk)])], [], agent(), run_id=run.id, attempts=1,
+        usage=None,
+    )  # fmt: skip
+    await service.submit_changes(
+        tdd_id, [InsertAfter(section_id="risks", fields=risk)], [], agent()
+    )
+
+
+async def test_an_agent_that_adds_an_unused_operation_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    base = await meridian_store.latest_revision(tdd_id)
+    assert base is not None
+    run = await service.start_run(tdd_id, "revise", base.id)
+    with pytest.raises(ChecksFailed) as caught:
+        await service.submit_suggestions(
+            tdd_id, [("Stock.", [change("contracts", UNUSED)])], [], agent(), run_id=run.id,
+            attempts=1, usage=None,
+        )  # fmt: skip
+    assert [f.code for f in caught.value.findings] == ["contract-op-unused"]

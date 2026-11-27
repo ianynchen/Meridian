@@ -46,14 +46,16 @@ class Design:
 
 @pytest.fixture
 async def design(service: AuthoringService, meridian_store: MeridianStore) -> Design:
-    """A ratified TDD with C1, C2, C3 and K1, and a ratified low-level TDD per component;
-    those of C1 and C2 detail K1."""
+    """A ratified TDD with C1, C2, C3 and K1 (parties C1 and C2), and a ratified low-level
+    TDD per component; those of C1 and C2 detail K1."""
     _, frd_id, tdd_id = await chain(service, meridian_store)
     await complete_tdd(service, meridian_store, tdd_id)
     for label, name in (("C2", "Store"), ("C3", "Web")):
         await add(service, meridian_store, tdd_id, "components",
                   {"label": label, "name": name, "op": "add", "responsibility": "Does."})  # fmt: skip
     await add(service, meridian_store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
+    # C2 details K1 too, so it is a party (a detail needs its component in `parties`)
+    await edit(service, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2])
     await ratify(service, meridian_store, tdd_id)
     low: dict[str, UUID] = {}
     for component in (C1, C2, C3):

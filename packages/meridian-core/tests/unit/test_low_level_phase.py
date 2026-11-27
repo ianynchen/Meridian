@@ -73,3 +73,26 @@ def test_a_details_2_rollout_counts_by_its_narrative_blocks():
 
     assert sections(delta) == ["rollout"]
     assert sections({**delta, "rollout": [{"markdown": "Ship x first."}]}) == []
+
+
+def test_an_operation_counts_only_in_a_detail_of_its_own_contract():  # fix ruling b
+    put = [{"name": "put", "input": "i", "output": "o", "errors": "none"}]
+    contracts = [
+        {"id": c, "parties": ["COMP-SRCH-01"], "operations": put}
+        for c in ("CON-SRCH-07", "CON-SRCH-08")
+    ]
+    details = [
+        {"contract": "CON-SRCH-07", "operations": ["CON-SRCH-07.put", "CON-SRCH-08.put"]},
+        {"contract": "CON-SRCH-08", "operations": ["CON-SRCH-07.put"]},
+    ]
+    doc_type = load_declaration().document_type("low-level-tdd")
+    findings = _phase_missing(
+        "low-level-design-1",
+        doc_type,
+        {**DESIGN_1, "contract-details": details},
+        COMPONENT,
+        {"contracts": contracts},
+    )
+    assert [(f.item, f.message) for f in findings] == [
+        ("CON-SRCH-08", "name CON-SRCH-08.put in the operations of a Contracts (detail) item")
+    ]

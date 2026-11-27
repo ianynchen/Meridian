@@ -262,6 +262,13 @@ Cause: in v15 a TDD contract has `parties` and `description` as free text, and a
   low-level `operations` value (checked against the parent TDD, `check_against_parent`).
 - `flow-op-unlisted`: a step text names an operation that `uses` does not hold.
 - `contract-op-unused`: an operation that no flow uses and that has no `outside_flows`.
+  It refuses an agent's save only when the base does not already have it; it never refuses
+  the owner's own edit (the owner may add a contract before its flow). The Ratify gate
+  names it (fix ruling a, 2026-11-26).
+- `op-ref-contract`: a low-level Contracts (detail) `operations` value names an operation of
+  another contract than the item's `contract` (fix ruling b).
+- `contract-not-party`: the component of the low-level TDD's Parent TDD link is not in the
+  `parties` of the contract that a Contracts (detail) item details (fix ruling b).
 - `contract-writes-party`: an operation `writes` a component that is not a party of its
   contract (R3).
 - `record-dropped` (owner ruling B, 2026-11-26): an agent's change list that replaces an

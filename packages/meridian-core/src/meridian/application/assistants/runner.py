@@ -114,7 +114,7 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
-from meridian.application.authoring.service import NOT_CHECKED
+from meridian.application.authoring.service import NOT_CHECKED, listed
 from meridian.application.docmodel import (
     ItemGraph,
     choice_section,
@@ -821,9 +821,15 @@ def _phase_missing(
         )
     details = after.get("contract-details", ())
     detailed = {item.get("contract") for item in details}
-    named_ops = {op for item in details for op in _listed(item.get("operations"))}
+    # an operation counts only in a detail of its own contract (fix ruling b)
+    named_ops = {
+        op
+        for item in details
+        for op in listed(item.get("operations"))
+        if isinstance(op, str) and op.startswith(f"{item.get('contract')}.")
+    }
     for contract in parent.get("contracts", ()):
-        if component.get("id") not in _listed(contract.get("parties")):
+        if component.get("id") not in listed(contract.get("parties")):
             continue
         if contract.get("id") not in detailed:
             findings.append(
@@ -847,19 +853,12 @@ def _phase_missing(
             )
             for op in (
                 f"{contract['id']}.{o.get('name')}"
-                for o in _listed(contract.get("operations"))
+                for o in listed(contract.get("operations"))
                 if isinstance(o, Mapping)
             )
             if op not in named_ops
         ]
     return findings
-
-
-def _listed(value: object) -> list[object]:
-    """A list value as it is; a missing or a single value as a list of none or one."""
-    if isinstance(value, list | tuple):
-        return list(value)
-    return [] if value is None else [value]
 
 
 def _header_finding(section: str, note: str) -> ReviewItem:
