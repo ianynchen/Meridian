@@ -128,3 +128,25 @@ def test_the_fix_note_lists_the_records() -> None:
         " Change only these blocks."
     )
     assert note.endswith("BLOCK: IS-ACME3-04\nTEXT: t\nWHY: w")
+
+
+def test_prose_after_the_last_record_is_not_part_of_why() -> None:
+    text = "BLOCK: IS-ACME3-04\nTEXT: t\nWHY: w\n\nNote: these are all.\nI checked the rest.\n"
+    assert _stale_records(text, LABELS, CHANGED) == ([Stale("b3", "IS-ACME3-04", "t", "w")], [])
+
+
+def test_a_fenced_text_keeps_all_its_lines() -> None:
+    text = "BLOCK: IS-ACME3-04\nTEXT:\n```\ndef f(a)\nreturn a\n```\nWHY: w"
+    assert _stale_records(text, LABELS, CHANGED) == (
+        [Stale("b3", "IS-ACME3-04", "def f(a)\nreturn a", "w")],
+        [],
+    )
+
+
+def test_a_label_with_backticks_resolves_when_copied_exactly() -> None:
+    labels = {"internal-structure: `Assembler`": "b4"}
+    text = "BLOCK: internal-structure: `Assembler`\nTEXT: t\nWHY: w"
+    assert _stale_records(text, labels, CHANGED) == (
+        [Stale("b4", "internal-structure: `Assembler`", "t", "w")],
+        [],
+    )

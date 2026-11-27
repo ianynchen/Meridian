@@ -1562,27 +1562,34 @@ def _stale_records(
 ) -> tuple[list[Stale], list[DocFinding]]:
     """The stale blocks of a consistency output, one per block (the TEXT and WHY of records
     that name the same block joined by a line break), and its `consistency-format` findings.
-    A line with no label continues the field before it; text before the first record, and
-    unlabelled text after an empty line or a code fence, is ignored."""
+    A line with no label continues the field before it, and so does each line inside a code
+    fence (the fence lines dropped). Text before the first record, and unlabelled text
+    outside a fence after an empty line, is ignored."""
     records: list[list[tuple[str, str]]] = []
     none = False
-    gap = False
+    gap = False  # an empty line outside a fence since the last labelled line
+    fenced = False
     for raw in text.splitlines():
         line = raw.strip()
-        if not line or line.startswith("```"):
-            gap = True
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        if not line:
+            gap = gap or not fenced
             continue
         m = _STALE_LABEL.match(line)
         if m and m.group(1).upper() == "BLOCK":
-            records.append([("BLOCK", m.group(2).strip().strip("`*_").strip())])
+            name = m.group(2).strip()  # the label as written, else without markdown around it
+            records.append([("BLOCK", name if name in labels else name.strip("`*_").strip())])
+            gap = False
         elif not records:
             none = none or bool(_NONE.match(line))
         elif m:
             records[-1].append((m.group(1).upper(), m.group(2).strip()))
-        elif not gap:
-            name, value = records[-1][-1]
-            records[-1][-1] = (name, f"{value}\n{line}".strip())
-        gap = False
+            gap = False
+        elif fenced or not gap:
+            field_name, value = records[-1][-1]
+            records[-1][-1] = (field_name, f"{value}\n{line}".strip())
 
     def finding(message: str) -> DocFinding:
         return DocFinding(
