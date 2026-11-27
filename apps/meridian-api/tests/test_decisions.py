@@ -93,6 +93,16 @@ RECORDS = {"records": [draft(CHOSEN), draft(SETTLED)]}
 READ_ORDERS = {"name": "read_orders", "input": "A customer id.", "output": "The orders.", "errors": "none", "outside_flows": "A test fixture: no key flow."}  # fmt: skip
 
 
+#: A review of the TDD of `complete`: it answers each coherence group (design-review-loop §3).
+TDD_REVIEW = {
+    **EMPTY_REVIEW,
+    "coherence": [
+        {"group": g, "result": "ok", "note": "It agrees."}
+        for g in ("COMP-ACME-01", "CON-ACME-01", "choice")
+    ],
+}
+
+
 async def add(client: httpx.AsyncClient, tdd_id: str, section: str, fields: dict[str, Any]) -> None:
     seq = (await detail(client, tdd_id))["revision"]["seq"]
     added = await client.post(
@@ -126,7 +136,7 @@ async def ratified_tdd(
 ) -> tuple[str, dict[str, Any]]:
     tdd_id = await new_tdd(client, engine, deps)
     await complete(client, tdd_id)
-    engine.script = [turn(EMPTY_REVIEW)]
+    engine.script = [turn(TDD_REVIEW)]
     assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
     await settle(deps)
     engine.script = [turn(RECORDS)]
@@ -209,7 +219,7 @@ async def test_record_while_a_run_works_is_409(
 ) -> None:
     tdd_id = await new_tdd(client, engine, deps)
     await complete(client, tdd_id)
-    engine.script = [turn(EMPTY_REVIEW)]
+    engine.script = [turn(TDD_REVIEW)]
     assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
     await settle(deps)
     engine.gate = asyncio.Event()
@@ -232,7 +242,7 @@ async def test_a_failing_start_leaves_the_ratification_standing(
     monkeypatch.setattr(deps.runner, "start_decisions", boom)
     tdd_id = await new_tdd(client, engine, deps)
     await complete(client, tdd_id)
-    engine.script = [turn(EMPTY_REVIEW)]
+    engine.script = [turn(TDD_REVIEW)]
     assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
     await settle(deps)
     assert (await ratify_only(client, tdd_id))["decisions_run_id"] is None

@@ -18,7 +18,11 @@ from meridian.application.identity import operator
 
 SOURCES = "# The source repositories"  # the parent TDD above it has the section
 EMPTY = turn({"suggestions": [], "review_items": []})
-REVIEW = turn({"new_items": [], "replies": [], "answered": [], "judgements": []})
+#: A low-level TDD review: the summary group is its one coherence group (design-review-loop §3).
+SUMMARY_OK = {"group": "summary", "result": "ok", "note": "It agrees."}
+REVIEW = turn(
+    {"new_items": [], "replies": [], "answered": [], "judgements": [], "coherence": [SUMMARY_OK]}
+)
 LIMIT = (
     "The tool limit was reached before the agent read all the files it asked for. "
     "Run it again, or add the missing parts by hand."

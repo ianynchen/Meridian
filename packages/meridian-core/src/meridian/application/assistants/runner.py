@@ -120,7 +120,8 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
-from meridian.application.authoring.service import NOT_CHECKED, listed
+from meridian.application.authoring.render import quotable_texts
+from meridian.application.authoring.service import NOT_CHECKED, _quoted, listed
 from meridian.application.docmodel import (
     ItemGraph,
     choice_section,
@@ -796,11 +797,13 @@ def _coherence_findings(
     *,
     may_raise: bool,
     items: Sequence[ReviewItem],
+    quotes: Callable[[Group, ReviewItem], bool] | None = None,
 ) -> list[DocFinding]:
     """The self-check of a writing run (design-review-loop §3): `coherence-unanswered` for each
     group that holds a block of `changed` and has no answer; `coherence-conflict` for each
     `conflict` answer of a run that asks nothing (not `may_raise`), or of an answer run whose
-    `items` have no finding of class `conflict`."""
+    `items` have no finding of class `conflict`. With `quotes` (a review), each `conflict`
+    group needs its own finding of class `conflict` for which `quotes(group, item)` holds."""
     given = {str(a.get("group")): a for a in answers}
     findings = [
         DocFinding(
@@ -814,7 +817,14 @@ def _coherence_findings(
         if g.id not in given
     ]
     conflicts = [g for g, a in given.items() if a.get("result") == "conflict"]
-    if may_raise and any(i.class_ == "conflict" for i in items):
+    if quotes is not None:
+        by_id = {g.id: g for g in groups}
+        conflicts = [
+            g
+            for g in conflicts
+            if g in by_id and not any(i.class_ == "conflict" and quotes(by_id[g], i) for i in items)
+        ]
+    elif may_raise and any(i.class_ == "conflict" for i in items):
         conflicts = []
     findings += [
         DocFinding(
@@ -824,7 +834,11 @@ def _coherence_findings(
             field=None,
             message=f"the group {g} has a conflict: "
             + (
-                "make no change for that part and raise one finding of class `conflict` that"
+                "raise one finding of class `conflict` whose `quote` holds the exact words of"
+                " one block of the group, and whose `quote_other` holds the exact words of"
+                " another block of the group or of the parent; or answer ok"
+                if quotes is not None
+                else "make no change for that part and raise one finding of class `conflict` that"
                 " quotes both texts, or write a text that agrees and answer ok"
                 if may_raise
                 else "fix it in the suggestion, or route it with `parent_item` when the parent"
@@ -834,6 +848,39 @@ def _coherence_findings(
         for g in conflicts
     ]
     return findings
+
+
+def _group_quotes(
+    declaration: Declaration, stored: StoredContent, ancestors: Mapping[str, StoredContent]
+) -> Callable[[Group, ReviewItem], bool]:
+    """Whether a conflict finding quotes a group (design-review-loop §3, §6), as `answered`
+    quotes are checked (`_quoted`): `quote` from a block of the group, `quote_other` from a
+    block of the group or from the parent (the first of `ancestors`)."""
+    parent = next(iter(ancestors.values()), None)
+    whole = [] if parent is None else quotable_texts(declaration, parent)
+
+    def held(content: StoredContent, blocks: frozenset[str]) -> list[str]:
+        narrative = {
+            s: tuple(b for b in bs if b.block_id in blocks) for s, bs in content.narrative.items()
+        }
+        structured = {
+            s: tuple(i for i in items if i.get("block_id") in blocks)
+            for s, items in content.structured.items()
+        }
+        update = {"narrative": narrative, "structured": structured}
+        return quotable_texts(declaration, content.model_copy(update=update))
+
+    def quotes(group: Group, item: ReviewItem) -> bool:
+        texts = [t for c in (stored, *ancestors.values()) for t in held(c, group.blocks)]
+        rules = declaration.normalization
+        return (
+            item.quote is not None
+            and item.quote_other is not None
+            and _quoted(item.quote, texts, rules)
+            and _quoted(item.quote_other, [*texts, *whole], rules)
+        )
+
+    return quotes
 
 
 def _phase_missing(
@@ -1165,7 +1212,7 @@ class DraftRunner:
                     if verb in ("revise", "design")
                     else _Verb(
                         review_head + review_system(),
-                        review_schema(self._declaration, doc_type),
+                        review_schema(self._declaration, doc_type, coherence=coherence),
                         review_retry_prompt,
                         review_repair_prompt,
                     )
@@ -2299,12 +2346,19 @@ class DraftRunner:
             for c in self._declaration.document_type(doc.doc_type).review_criteria
         )
         markers: list[_Marker] = []
+        groups: list[Group] = []  # the coherence groups: `first_prompt` sets them
+        quotes: Callable[[Group, ReviewItem], bool] | None = None
 
         async def first_prompt() -> tuple[str, _Verb]:
+            nonlocal quotes
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_review` and here.
             assert view.latest_revision is not None
             stored = StoredContent.model_validate(view.latest_revision.content)
+            ancestors = await self._service.ancestors(run.document_id)
+            graph = item_graph(self._declaration, stored, ancestors)
+            groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
+            quotes = _group_quotes(self._declaration, stored, ancestors)
             requests = [
                 {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}
                 for r in await self._service.review_requests(run.document_id)
@@ -2331,6 +2385,12 @@ class DraftRunner:
                 tail.append("\n\n" + review_web_note())
             if view.document.doc_type == "low-level-tdd":
                 tail.append("\n\n" + await self._parent_items(run.document_id))
+            if groups:
+                tail.append(
+                    "\n\nCoherence groups (the group id, its kind and the ids of its blocks; a"
+                    " component group is the child preview of that component):\n"
+                    + groups_part(groups, graph)
+                )
             shown_items, parent = await self._fit_first(
                 view.document,
                 stored,
@@ -2345,7 +2405,7 @@ class DraftRunner:
             )
             prompt = review_prompt(document, shown_items, _json(requests), parent, parent_diff)
             prompt += "".join(tail)
-            return prompt, self._verb("review", view.document.doc_type)
+            return prompt, self._verb("review", view.document.doc_type, coherence=bool(groups))
 
         async def submit(
             output: Mapping[str, object],
@@ -2353,6 +2413,19 @@ class DraftRunner:
             usage: dict[str, object],
             session: AgentSession,
         ) -> None:
+            if groups:  # a full review answers every group (design-review-loop §3)
+                given = output["coherence"]
+                assert isinstance(given, list) and isinstance(output["new_items"], list)
+                if findings := _coherence_findings(
+                    groups,
+                    given,
+                    {b for g in groups for b in g.blocks},
+                    may_raise=True,
+                    items=[ReviewItem.model_validate(i) for i in output["new_items"]],
+                    quotes=quotes,
+                ):
+                    raise ChecksFailed(findings)
+                output = {k: v for k, v in output.items() if k != "coherence"}
             if session.tool_limit_reached or (sources is not None and sources.budget_reached):
                 new = output["new_items"]
                 assert isinstance(new, list)  # the schema's shape

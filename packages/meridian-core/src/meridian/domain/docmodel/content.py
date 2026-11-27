@@ -39,6 +39,10 @@ class ReviewItem(BaseModel):
     `parent_item` names an item of the parent's latest revision: the item is raised on
     the parent, anchored on that item (design-evidence §2), and `section` and `item`
     are not used.
+
+    `quote` and `quote_other` are exact words of the document (a review's finding;
+    `quote_other` of a `conflict`, from the document or the parent), checked by code
+    (design-review-loop §3, §6).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
@@ -50,6 +54,8 @@ class ReviewItem(BaseModel):
     note: str
     class_: str | None = Field(None, alias="class")
     parent_item: str | None = None
+    quote: str | None = None
+    quote_other: str | None = None
 
 
 class DocumentContent(BaseModel):

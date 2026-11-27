@@ -110,7 +110,11 @@ async def test_a_low_level_review_routes_a_finding_and_gets_the_open_ones(
     _, low_id = await cited(service, meridian_store)
     await raise_on_parent(service, low_id, **routed("CON-ACME-01"))
     new = routed("DELTA-ACME-001", item=None)
-    fake, runs = runner(service, turn(review(new_items=[new])))
+    groups = [
+        {"group": g, "result": "ok", "note": "It agrees."}
+        for g in ("summary", "CD-ACME1-01", "EH-ACME1-01")
+    ]
+    fake, runs = runner(service, turn(review(new_items=[new], coherence=groups)))
     await service.request_review(low_id, operator())
     run = await runs.start_review(low_id)
     await runs.wait_idle()

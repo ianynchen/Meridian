@@ -99,18 +99,27 @@ def revise_schema(
         reply = _object({"item": dict(_STRING), "body": dict(_STRING)})
         properties["replies"] = {"type": "array", "items": reply}
     if coherence:
-        answer = _object(
-            {"group": dict(_STRING), "result": {"enum": ["ok", "conflict"]}, "note": dict(_STRING)}
-        )
-        properties["coherence"] = {"type": "array", "items": answer}
+        properties["coherence"] = _coherence()
     return _object(properties)
 
 
-def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
+def _coherence() -> dict[str, object]:
+    """The self-check's answers: one `{group, result, note}` for each coherence group."""
+    answer = _object(
+        {"group": dict(_STRING), "result": {"enum": ["ok", "conflict"]}, "note": dict(_STRING)}
+    )
+    return {"type": "array", "items": answer}
+
+
+def review_schema(
+    declaration: Declaration, type_id: str, *, coherence: bool = False
+) -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for a review run's output on `type_id`. A new item
-    is of the declaration's `classed_kind` and carries one of its `finding_classes`; the
-    other parts name existing items by thread id. Raises `ValueError` when the declaration
-    has no classed kind (a review raises nothing else)."""
+    is of the declaration's `classed_kind` and carries one of its `finding_classes`, and
+    its `quote` and `quote_other`; the other parts name existing items by thread id. With
+    `coherence` (a document with coherence groups, design-review-loop §3) one answer
+    `{group, result, note}` for each group. Raises `ValueError` when the declaration has no
+    classed kind (a review raises nothing else)."""
     doc_type = declaration.document_type(type_id)
     if declaration.classed_kind is None:
         raise ValueError(f"declaration v{declaration.version} has no classed kind to review with")
@@ -123,6 +132,8 @@ def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
             "note": dict(_STRING),
             "class": {"enum": list(declaration.finding_classes)},
             **_parent_item(doc_type),
+            "quote": dict(_OPTIONAL_STRING),
+            "quote_other": dict(_OPTIONAL_STRING),
         }
     )
     reply = _object({"item": dict(_STRING), "body": dict(_STRING)})
@@ -144,6 +155,8 @@ def review_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
         # the answer for each piece of evidence that changed since its commit (design-evidence §1.4)
         answer = _object({"evidence": dict(_STRING), "result": {"enum": ["verified", "finding"]}})
         parts["evidence_checks"] = {"type": "array", "items": answer}
+    if coherence:
+        parts["coherence"] = _coherence()
     return _object(parts)
 
 
