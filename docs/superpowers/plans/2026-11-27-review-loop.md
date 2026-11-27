@@ -34,7 +34,7 @@ R5 A, R6 A).
 - Each model answer that code lists (coherence groups, decision pairs, builder questions, claims,
   evidence markers) needs one entry in the output; a missing entry is a repair finding.
 - One item for each answer run. No batch answer run.
-- Reuse `_design_phase`, `_phase_verb`, `_check_scope`, `_phase_missing`, `_after`, `_quoted`,
+- Reuse `_design_phase`, `_phase_verb`, `_check_scope`, `_phase_missing`, `_after`, `quoted`,
   `check_evidence`, `render_markdown`, `_markers`; do not add a second mechanism for one job.
 - Declaration v15 is edited in place (not merged). Every schema-describing file changes with it
   (GUIDELINES §5.1): `v15.yaml`, `schema.py`, `instructions.py` output, the prompts, the specs.
@@ -55,7 +55,7 @@ R5 A, R6 A).
   set holds it through the item hashes. Test in Task 13.
 - Ratify right after a review that attached markers: the page reads the new revision seq, and
   Ratify on it passes the gate (the attach opens no review request). Test in Task 16.
-- A quote with folded white space or emphasis marks: `_quoted` normalizes it and the finding
+- A quote with folded white space or emphasis marks: `quoted` normalizes it and the finding
   stays blocking. Test in Task 17.
 
 ---
@@ -405,7 +405,7 @@ the coherence check for the group that holds every Design Decision: `choice` (TD
 yet, answer it as soon as an option is chosen) and `summary` (low-level TDD). Reuse the Task 9 coherence
 mechanism (`coherence` answers, `coherence-unanswered`). A `conflict` answer in that round must not come with
 the calls item; the round raises a question item on the later Design Decision whose note quotes each decision
-involved; code checks each quote occurs in a Design Decision of the group (`_quoted`), at least two different
+involved; code checks each quote occurs in a Design Decision of the group (`quoted`), at least two different
 decisions quoted. Remove the Task 11 pair list: `decided_together` pairs, the `the calls-list group check (Task 11b)` schema field,
 `_the calls-list group check (Task 11b)`, the pair part of the prompt and its lines in design.md / low-level-design.md (hashes). Keep
 `service.revision_block_hashes` / `block_hashes` (Task 13 uses them). Tests: the calls-list round with no
@@ -513,18 +513,18 @@ API: `test_review_full_writes_a_full_request`.
 
 - [ ] **Step 1: Write the failing tests** — `test_true_claim_attaches_the_marker_after_the_sentence`; `test_attach_opens_no_review_request_and_ratify_on_the_new_seq_passes`; `test_attach_writes_a_verified_row_with_the_new_block_hash`; `test_true_claim_with_an_unread_file_is_a_repair`; `test_false_claim_without_a_finding_is_claim_unraised`; `test_one_changed_marker_sends_all_markers_of_its_block`.
 - [ ] **Step 2: Run them to verify they fail.**
-- [ ] **Step 3: Implement** — the attach runs after `apply_review` in the same `submit`; the cite check reuses `check_evidence`.
+- [ ] **Step 3: Implement** — the attach (`_attach` in `runner.py`, then `attach_evidence` in `service.py`) runs after `apply_review` in the same run; the cite check reuses `check_evidence`.
 - [ ] **Step 4: Run them to verify they pass.**
 - [ ] **Step 5: Gate and commit** — `-m "feat: the claim list; code attaches a true cite"`
 
 ### Task 17: The quote rule and the duplicate rule
 
 **Files:**
-- Modify: `schema.py` (review `new_items` get `quote`, `quote_other`), `packages/meridian-core/src/meridian/domain/docmodel/content.py` (`ReviewItem.quote: str | None = None`, `quote_other: str | None = None`), `service.py` (`apply_review` downgrade), `prompts/review-system.md`
+- Modify: `schema.py` (review `new_items` get `quote`, `quote_other`), `packages/meridian-core/src/meridian/domain/docmodel/content.py` (`ReviewItem.quote: str | None = None`, `quote_other: str | None = None`), `runner.py` (`_quote_rule`, the downgrade; `_group_quotes`), `prompts/review-system.md`
 - Test: `packages/meridian-core/tests/integration/test_review_quotes.py`
 
 **Interfaces:**
-- Produces: in `apply_review`, a non-engine new item whose `quote` is not `_quoted` in the latest revision (or a conflict whose `quote_other` is in neither the revision nor the parent) is stored `advisory` with its note starting "(quote not found) ".
+- Produces: in `_quote_rule` (`runner.py`, before `apply_review` stores the items), a non-engine new item whose `quote` is not `quoted` (public, `service.py`) in the latest revision (or a conflict whose `quote_other` is in neither the revision nor the parent) is stored `advisory` with its note starting "(quote not found) ".
 
 - [ ] **Step 1: Write the failing tests** — `test_a_finding_with_a_bad_quote_is_stored_advisory`; `test_a_conflict_with_quote_other_from_the_parent_stays_blocking`; `test_a_quote_with_folded_white_space_and_emphasis_passes`; `test_a_code_finding_needs_no_quote`.
 - [ ] **Step 2: Run them to verify they fail.**

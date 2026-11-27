@@ -397,7 +397,15 @@ Every agent limit is set in the file. Each value is a positive integer or the st
 | `read_chars` | 300000 | Size of all tool results in one run |
 
 The first three keys go in `[agents]` (all verbs) or in a verb table, which wins over
-`[agents]`. A verb table can also name the profile:
+`[agents]`. `prompt_chars` and `read_chars` go in `[agents]` only. Every run has the time
+cap, also a run that has no tools. The verbs are `draft`, `revise`, `review`, `extract`,
+`detail`, `describe`, `options`, `design`, `design-details`, `low-level-design`,
+`decisions`, `lookup` and `builder` (the builder pass, see "The design review loop").
+The two Details phases and the design phases use the verb of their run. Limits are used in
+this order: the verb table, `[agents]`, the shipped default of the verb, the global default.
+Example: `tool_calls = 40` in `[agents]` also lowers `design` from 150 to 40; add
+`tool_calls = 150` in `[agents.verbs.design]` to keep 150 for it. A verb table can also
+name the profile:
 
 ```toml
 [agents]
@@ -706,14 +714,22 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   run changes only those sections (and the review sections). Meridian refuses any other change
   (`design-scope`). Each run also saves `usage["prompts"]`: the prompt files it used, each with a
   12-character hash of its text.
-- **Draft the details.** Press **Draft the details**. The button shows when the TDD has a
-  revision, no run works, Design Summary has an item, and no Design Decision is `pending`.
-  The run suggests Key Flows, Contracts, NFR Conformance, Cross-cutting Concerns (one entry for
-  each of the 12 quality areas), Rollout & Migration, Risks, and the Architecture Delta. Every
-  delta entry has `verification: review-only`. The run adds one advisory finding on the
-  Architecture Delta: "Sextant is absent: every delta entry is review-only, and no entry is
-  checked against the code (FR-2.1, FR-3.5)." Meridian
-  refuses any change outside those sections (`design-details-scope`).
+- **Draft the details (twice).** Press **Draft the details**. The button shows when the TDD
+  has a revision, no run works, Design Summary has an item, and no Design Decision is
+  `pending`. The design run now writes Key Flows and Contracts. The details run has two
+  phases, and Meridian chooses the phase from the document. Press the button once for each
+  phase. Details 1 suggests NFR Conformance (one entry for each PRD NFR and FRD feature NFR),
+  Cross-cutting Concerns (one entry for each of the 12 quality areas) and Risks. It runs
+  while Cross-cutting Concerns has no item. Details 2 suggests Rollout & Migration and the
+  Architecture Delta. It runs while Architecture Delta has no item. A third press is
+  refused: "the details are drafted". Example: on a TDD for a library loan system, the first
+  press fills the NFR entries; the second fills the delta. Every delta entry has
+  `verification: review-only`. Details 2 adds one advisory finding on the Architecture
+  Delta: "Sextant is absent: every delta entry is review-only, and no entry is checked
+  against the code (FR-2.1, FR-3.5)." Meridian refuses any change outside the sections of
+  the phase (`design-details-1-scope`, `design-details-2-scope`). A TDD with a design but no
+  Key Flows (old trial data) is refused: "Key Flows has no item". Add them by hand, or start
+  a new TDD.
 - **When a button is refused.** The API answers 400 with the reason. Examples: "Solution
   Options has no chosen item"; "Design Summary has an item; the design is drafted"; "Design
   Summary has no item"; "Design Decisions has an item that is pending".
@@ -919,6 +935,47 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   button. The API answers 400. An advisory item can be deferred.
 - **Web search.** With `[agents] web_lookups = true`, the rounds and the low-level review can
   search the web. The round tool cap is 150 (the review keeps 60). The round time cap is 1800 seconds.
+
+### The design review loop
+
+The design is in `docs/components/design-review-loop.md`. After you pull this change,
+restart `meridian serve`. The start applies migrations 0018 to 0021.
+
+- **Full review and narrow re-check.** A review is **full** when the document has no full
+  review yet, when you press **Full review**, when its parent changed after Ratify, or when
+  a blocking item came since the last full review. Else it is a **narrow re-check**: it reads
+  only the blocks that changed since the last full review, and one hop of neighbours. A
+  narrow re-check checks that each accepted fix landed, and lists new advisory items that
+  are not needed for Ratify. The run result shows it. Example: "Narrow re-check: 0 blocking;
+  2 advisory listed (not required for Ratify)". The API of the button is
+  `POST /documents/{id}/review` with `{"full": true}`.
+- **The builder pass.** The first review of a low-level TDD starts a `builder` run first.
+  It reads the document as a planner who cannot ask anyone, and lists the questions that a
+  wrong guess would turn into wrong code. The review then sorts each question. An answered
+  question raises no item. A question for the agent raises an advisory item that starts with
+  `[plannable]` and holds a proposed call. A question for you raises a blocking `[plannable]`
+  item. The counts by pile are in the builder run's usage. If the builder run fails, the
+  page says so, and the review runs without it. The next review runs no builder pass.
+  Example: the planner asks "does a late return fine the member?". The FRD says so, so it
+  is answered; no item.
+- **Attached markers.** A review lists each statement about how the system works today.
+  When a statement is true and has no cite, Meridian adds `[evidence: ...]` after it, in a
+  new revision with the note "Meridian attached 2 evidence markers (review <run>)". No
+  review request opens, and you need not accept it. A false statement is a blocking item
+  with the cite that shows it. An item that needs a cite and has none, also one that you
+  wrote, is listed by the review the same way.
+- **Slices.** A run sees some blocks in full text and the rest as one line each. A tool
+  `read_items` gives a block by id. All tool results of a run count against `read_chars`;
+  the prompt is cut to `prompt_chars` (see Limits above). A run that hits the limit adds an
+  advisory item that says so.
+- **The Ratify notice.** After Ratify, the page can show "Ratify is not finished: the
+  decisions are not recorded". Meridian stores the ratification, but the decisions run did
+  not succeed. A child cannot start or ratify until it succeeds. Press **Record the
+  decisions** to run it again.
+- **Contracts.** The contracts of a TDD have `parties` and `operations` (a list of records
+  in the form). Press Save on the form to edit one operation. An agent suggestion that
+  drops an operation must list its key in `remove`, or it is refused. Your own edits are
+  not refused: a gap shows as a reason at Ratify.
 
 ## Document storage
 

@@ -395,8 +395,14 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 
 ## Known issues, recorded and not designed for
 
-- A statement about today that has no cite is found only by the review, not by the save
-  check: only the model can tell such a statement from a design choice.
+- A statement about today that has no cite is found by the review, not by the save
+  check: only the model can tell such a statement from a design choice. The claim list
+  (design-review-loop §6) now makes the review list each such statement. Code checks the
+  quote of each claim and attaches the cite of a true one. A false one is a blocking
+  finding. A statement that the model leaves out of the list stays unseen, and an item
+  with a gap in a required cite always has an entry (`claim-missing`). Example: "the
+  loan service already sends a mail on each late return" with no cite is a claim; the
+  review reads the code and marks it true (code adds the cite) or false (a blocking finding).
 - A cite proves a place was read; only the review checks that it says the same.
 - A trial drive that needs unmerged code must push a branch and set `ref` on the source.
 - Stored Current Architecture entries in the old `source@commit:path` form are not rewritten.

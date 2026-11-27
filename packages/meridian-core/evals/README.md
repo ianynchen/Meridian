@@ -393,3 +393,18 @@ Issues:
 - Minor: an answer run can end with no suggestion and no reply (ea0627fd); a deferred item that a fix
   resolved cannot be accepted (400 "is deferred, not open"); a replace shows `CON-PRI-05 → NEW-1`
   though the id stays.
+
+Fixed by the design review loop (`docs/components/design-review-loop.md`, "Built"; the next
+trial checks each one):
+- The low-level child that got no `parent_changed` request and no check after the TDD Ratify:
+  a parent re-Ratify now checks a never-ratified child and an edited child.
+- Revise runs that said "I could not read the current text" and wrote lossy replaces: the
+  runs read blocks with `read_items`, a replace that is not in the slice is refused
+  (`answer-unseen`), and a suggestion that drops a record needs `remove`.
+- An answer run that replaced one Design Decision with the text of another: the coherence
+  check of the group, and the fix-landed check of a narrow re-check.
+- "Prompt is too long": the first prompt is cut to `prompt_chars` for every design-stream run.
+- The decisions run that failed on the refusal `reasoning_extraction`: the field is now
+  `rationale`, and Ratify is not finished until the decisions are recorded.
+Not fixed: one suggestion with many blocks is accepted all or nothing; an answer run can end
+with no suggestion and no reply; a deferred item that a fix resolved cannot be accepted.

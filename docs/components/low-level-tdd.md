@@ -311,9 +311,13 @@ DEC-0022's consequence: "A new high-level item that a component must take up
   The v9 fields are required, so an entry with `parent_entry` repeats `op`,
   `kind` and `subject`. If the restatement disagrees with the high-level
   entry, the review reports it.
-- **A contract cite is not checked against the contract's parties.**
-  `parties` is free text, so a low-level TDD can detail a contract its
-  component is not a party to. The review reads both and can report it.
+- **A contract cite is checked against the contract's parties** (design-review-loop §2a).
+  The TDD contracts are structured: `parties` is a list of refs to New & Changed
+  Components, each contract has nested `operations` records, and a flow or a detail names
+  an operation as `<CON>.<op>` (example: `CON-LIB-02.renew_loan`). Code refuses a
+  Contract Detail whose operation refs name an operation of another contract
+  (`op-ref-contract`), or whose component is not a party of the contract
+  (`contract-not-party`). Before this, `parties` was free text.
 
 ## Left to the builder
 
@@ -709,3 +713,25 @@ document state). The rulings are in "Built" of that document. `covers_from` cove
 Ratify check, not a save check.
 
 The known issues of the slice 3 design stay as recorded there.
+
+## Built in slice 4 (the design review loop)
+
+Design: `design-review-loop.md` (its "Built" section lists the rulings and the finding
+codes). What changed for a low-level TDD:
+
+- **Design 2 checks, by code** (`low-level-design-2-missing`, `low-level-design-2-scenario`).
+  Each FR in Design Summary `realizes` needs a `positive` and a `negative` Integration
+  Scenario whose `requirements` name the FR or one of its ACs. Each scenario needs `contracts`
+  or `errors`. Each TDD delta entry of the component needs a delta entry with the matching
+  `parent_entry`. Example: a component `fine-calculator` that realizes `FR-LIB-03` (late
+  fees) gets a `positive` scenario ("a return one day late: fee 0.50") and a `negative`
+  scenario ("a return with no loan: refused") before the phase ends.
+- **Contract refs.** A Contract Detail names operations of its own contract only, and its
+  component is a party of that contract (see Known issues above).
+- **The builder pass** (design-review-loop §5, a trial, this level only). The first review
+  of a low-level TDD starts a `builder` run: a fresh session that is told to write the
+  implementation plan and may only ask questions. The review that follows sorts each
+  question (`answered` with a quote, `agent-call`, `owner`), and code raises the
+  `[plannable]` items. A second review runs no builder.
+- **A review is full or a narrow re-check.** A parent that changes after its Ratify makes
+  the next review full.

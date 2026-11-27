@@ -368,11 +368,21 @@ finding on the chosen option, not a patch on the detail. Example: "DD-SRCH-03
 finds the queue cannot meet NFR-SRCH-002 (p95 < 200 ms); option B depends on
 the queue". The operator returns to walk 1.
 
-**Draft the details** (step 3): a run of the new verb `details`, enabled when
-no design decision is `pending`. It suggests Key Flows, Contracts, NFR
-Conformance, Rollout & Migration, Risks and the Architecture Delta.
-Whether `details` reuses the FRD's Draft details verb or is a new one is the
-builder's.
+**Draft the details** (step 3): a run of the verb `design-details`, enabled when
+no design decision is `pending`. It runs twice (design-review-loop §2, built). The
+phase comes from the document. Details 1 writes NFR Conformance, Cross-cutting
+Concerns and Risks, and runs while Cross-cutting Concerns has no item. Details 2 writes
+Rollout & Migration and the Architecture Delta, and runs while Architecture Delta has no
+item. Key Flows and Contracts moved to the design run. A third press is refused: "the
+details are drafted". The button stays "Draft the details". Example: a TDD for a
+library loan system gets its NFR entries on the first press and its delta on the second.
+
+**Contracts are structured** (design-review-loop §2a). Each contract has `parties` (refs to
+New & Changed Components) and `operations`, a nested list of records (`name`, input,
+output, errors, `writes`, `outside_flows`). A flow names an operation as
+`<contract id>.<operation name>` (`CON-LIB-01.reserve_book`). Code checks the refs, that
+each operation is used by a flow (or has `outside_flows`), and that an operation that
+writes a component's data belongs to a contract that the component is a party of.
 
 **Program checks** (the existing parent check, extended):
 - `realizes` refs resolve in the FRD and cover every requirement
@@ -564,8 +574,9 @@ The rulings made while building:
   | Verb | May change (and the `role: gate` sections) |
   |---|---|
   | `options` | Solution Options, Open Questions |
-  | `design` | Design Summary, New & Changed Components, Design Decisions |
-  | `design-details` | Key Flows, Contracts, NFR Conformance, Cross-cutting Concerns, Rollout & Migration, Risks, Architecture Delta |
+  | `design` | Design Summary, New & Changed Components, Design Decisions, Key Flows, Contracts |
+  | `design-details-1` | NFR Conformance, Cross-cutting Concerns, Risks (`design-details-1-scope`) |
+  | `design-details-2` | Rollout & Migration, Architecture Delta (`design-details-2-scope`) |
 
 - **The ancestors in a prompt.** The parent's markdown stays as before. A higher ancestor
   follows under the heading `## The {TYPE}, the parent's parent`. Example: `## The PRD, the

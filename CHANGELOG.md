@@ -4,6 +4,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- **The design review loop** (`docs/components/design-review-loop.md`, built):
+  - Runs see slices: code builds a ref graph and gives each run the blocks it needs in full
+    text and the rest as one line each; `read_items` reads a block by id; the prompt and the
+    reads are cut to `[agents] prompt_chars` and `read_chars`.
+  - Every agent limit is in the config file: `[agents]` `time_cap_seconds` (1800),
+    `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`, and per verb under
+    `[agents.verbs.<verb>]`. Each is a positive integer or `"none"`. Every run has the time
+    cap, also a run with no tools.
+  - TDD Details run twice (`design-details-1`, `design-details-2`); Key Flows and Contracts
+    moved to the design run.
+  - Contracts and flows are structured (declaration v15): `parties` refs, nested
+    `operations` records, flows that name `<CON>.<op>`. Code checks the refs, that each
+    operation is used, and that a writer is a party. An agent suggestion that drops a record
+    must list its key in `remove`.
+  - Coherence groups: each writing run answers a check for each group that holds a changed
+    block (`coherence-unanswered`, `coherence-conflict`); the calls-list round checks the
+    group of all Design Decisions.
+  - Full review and narrow re-check, with the **Full review** button; a narrow re-check
+    checks that each accepted fix landed.
+  - The builder pass before the first review of a low-level TDD (`builder-unsorted`,
+    `builder-quote`).
+  - Claims, cites and quotes: required cites on contracts (`evidence-required`), the claim
+    list of a review (code attaches the marker of a true claim; `claim-*` codes), and the quote
+    rule (a finding with no valid quote is advisory; a routed one is a repair,
+    `review-quote-missing`).
+  - Design 2 checks (`low-level-design-2-missing`, `low-level-design-2-scenario`).
+  - Ratify is not finished until the decisions are recorded; the decisions field `reasoning`
+    is now `rationale`.
+  - Migrations 0018 to 0021.
+
+### Changed
+- A parent re-Ratify checks a child that was never ratified, and a child edited after its
+  ratification.
+
 ### Fixed
 - Every agent run that has a time cap has 1800 seconds (owner ruling). Before, describe, review and
   decisions runs had 600 seconds. The per-verb cap table is gone.

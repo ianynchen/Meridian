@@ -1,6 +1,6 @@
 # Component: the design review loop (design, 2026-11-27)
 
-**Status: design.** Plan: `docs/superpowers/plans/2026-11-27-review-loop.md`. It comes from
+**Status: built (2026-11-27).** The "Built" section at the end lists the rulings made while building and the finding codes. Plan: `docs/superpowers/plans/2026-11-27-review-loop.md`. It comes from
 trials 2 and 3 (`.superpowers/sdd/2026-11-26-trial-fixes/trial-2-report.md`,
 `trial-3-report.md`, the trial sections of `packages/meridian-core/evals/README.md`), the
 research report `.superpowers/research/self-review-borrow.md`, and the owner rulings in
@@ -512,13 +512,22 @@ pass; the reviewer is not put in the planner's role.
   stop the review; the page shows the failure.
 - **The sort (in the review that follows):** its prompt lists the questions ("The planner's
   questions"). The output gets `builder_sort`, one entry per question:
-  - `answered`: `quote` holds the words of the document that answer it. Code checks the quote.
-    No item is raised; the run records it.
+  - `answered`: `quote` holds the words that answer it. The words can come from the document
+    or from any ancestor (the parent, the grandparent, and so on). Code checks the quote
+    (`builder-quote`). No item is raised; the run records it. Example: a question "does a
+    late return fine the member?" is `answered` by a quote from the FRD, the parent.
   - `agent-call`: the review raises an advisory finding `[plannable]` on the block, with the
-    proposed call. The owner answers it like any item.
+    proposed call. The owner answers it like any item. An `agent-call` entry needs its `call`.
   - `owner`: the review raises a blocking finding `[plannable]` on the block.
-  Code: each question needs one entry (repair `builder-unsorted`); an `answered` entry with a
-  quote that is not in the text is a repair finding.
+  Code raises both items, so the model cannot forget one. The item sits on the block that
+  the question names. A structured item or a narrative block that is in the document
+  gets the item on that block (a narrative block: on its section header). A question whose
+  block is not in the document (the block of a parent, or a wrong id) goes to the section
+  with `role: gate` (Open Questions). Example: a question on `LOAN-SVC` that the planner
+  could not place gives an item on Open Questions.
+  Code: each question needs exactly one entry (repair `builder-unsorted`: no entry, two
+  entries, an `n` of no question, an `agent-call` with no call); an `answered` entry with
+  a quote that is in no text is a repair finding (`builder-quote`).
 - Code records the counts by pile in `usage["builder"]` of the builder run, so the owner sees
   the trend.
 
@@ -642,8 +651,11 @@ Tests: unit tests of each `_phase_missing` rule on fixtures; integration for the
 - Migrations (yoyo, the `meridian` set, with rollback steps): `0018` `agent_run.item_id`
   (nullable, a thread id); `0019` `review_request.reason` gains `full`; `0020` the verb `builder` in the
   `agent_run.verb` CHECK. R1 needs no migration.
-- Config: `[agents] prompt_chars` and `[agents] read_chars` (positive integers; defaults
-  300,000).
+- Config: every agent limit is in the config file (owner ruling, 2026-11-26): `[agents]`
+  `time_cap_seconds` (1800), `tool_calls` (60; 150 for `describe`, `design`,
+  `low-level-design`), `max_attempts` (3), `prompt_chars` and `read_chars` (300,000). Each
+  is a positive integer or `"none"` (no limit). The first three also go in
+  `[agents.verbs.<verb>]`, and a verb table wins over `[agents]`. `builder` is a verb.
 - Declaration v15 (edited in place, not merged): contracts (`parties` ref, `op`, `others`,
   `operations` records), the field type `records`, key flows (`FLOW` id, `uses`), `evidence: required` on the fields of
   item 6, Current Architecture `evidence` required.
@@ -664,3 +676,94 @@ the planner questions after Ratify (target 0).
 - The model can answer `ok` for a group with no real check.
 - A deferred item that a fix resolved cannot be accepted (400); an answer run can end with no
   suggestion and no reply (trial 3, minor).
+
+## Built
+
+All 21 tasks of the plan are built on one branch. The design above stands. These are the
+rulings made while building, and the finding codes that the plan added.
+
+### Rulings made while building
+
+- **Order of limits.** A verb table wins over `[agents]`, which wins over the shipped
+  per-verb default, which wins over the global default. Example: an operator who sets
+  `tool_calls = 40` in `[agents]` also lowers `design` from 150 to 40.
+- **The time cap is on every agent run** (default 1800 s, `"none"` = no timeout). Before,
+  a run with no tools had no time cap.
+- **Where the groups live.** `application/assistants/groups.py`, next to the runner that
+  owns the section tables. The document model package stays generic.
+- **The group of an item that a run adds is named by the item's label**, because the model
+  knows only labels. Groups are built from the content after the run, so a run that
+  chooses an option or writes a Design Decision is checked too.
+- **The low-level summary group.** A low-level Design Decision belongs to a group (the
+  worked example of item 3 is binding over the table wording).
+- **The calls-list check is a group check** (owner ruling). The round that raises the calls
+  list answers the coherence check of the `choice` (TDD) or `summary` (low-level) group,
+  which holds every Design Decision. The pair list is gone. A conflict becomes a question
+  to the owner. Code writes the question on the last saved Design Decision that is quoted
+  (else on the Design Decisions header). It needs at least 2 quotes from at least 2
+  decisions, and code checks each quote.
+- **Details 1 asks no conflict question.** A chosen option that a detail breaks is a Risk
+  or an NFR Conformance entry marked "Not met", and the review raises the conflict.
+- **Owner edits are never refused; agent saves are.** An agent suggestion that drops a
+  record of a records field (by key) is refused unless the change lists the key in `remove`.
+  `contract-op-unused` refuses an agent save but is a Ratify gate reason for the owner's own
+  page edit. A missing cite on an owner entry (Current Architecture, `evidence-required`) is
+  a Ratify gate reason too, and the gate message has no section title.
+- **A low-level Contract Detail** names operations of the contract it details, and its
+  component is a party of that contract (`op-ref-contract`, `contract-not-party`; R2).
+- **Owner cites.** The claim list includes every item with an evidence-required gap, owner
+  entries too. A true one gets its cite attached by code, which clears the gate reason; a
+  false one is a blocking finding (`claim-missing`).
+- **Attached markers.** The verify-once hash ignores the markers that code attached, so the
+  attach does not make the block "changed". An existing row is read once more after the
+  upgrade. The attach revision is made by `engine:meridian`, opens no review request, and
+  is not part of the changed set of a narrow re-check.
+- **A routed finding with no valid quote is a repair turn** (`review-quote-missing`), not an
+  advisory downgrade (owner ruling A). Other findings keep the downgrade. One backtick
+  rule holds for every quote check: backticks do not count.
+- **The code-raised builder items are exempt from the quote rule.** The owner pile stays
+  blocking.
+- **Ratify is not finished until the decisions are recorded** (R1). A parent re-Ratify
+  checks a child that was never ratified and a child whose text was edited after its
+  ratification, as for any other changed child.
+- **Reads count against `read_chars`.** `read_items` and the source reads share one
+  `ReadBudget`; a run that reaches the budget gets an advisory item (`budget_reached`).
+- **A narrow re-check after a reopened blocking item is full.** A review run with no
+  `usage["review_scope"]` counts as full (runs of older versions).
+- **Migrations.** `0018` to `0020` as above, and `0021` (engine `saved_by` and
+  `revision.note`) for the attach revisions.
+
+### Finding codes this plan added
+
+Code makes each finding; the model never does. Each is a repair finding (the run gets a
+second turn) unless the line says "gate" (a Ratify reason) or "advisory".
+
+| Code | Meaning |
+|---|---|
+| `record-missing-field` | A record in a records field lacks a required sub-field. |
+| `record-key-form` | A record key is not a lowercase letter, then lowercase letters, digits and `_`. |
+| `record-key-repeated` | Two records of one field have the same key. |
+| `op-ref-unknown` | A ref to `<contract>.<operation>` names no contract, or no operation of it. |
+| `flow-op-unlisted` | A flow step names an operation that the flow's `uses` does not hold. |
+| `contract-op-unused` | An operation is in no flow `uses` and has no `outside_flows` (agent save: repair; owner edit: gate). |
+| `contract-writes-party` | An operation writes the data of a component that is not a party of its contract (R3). |
+| `op-ref-contract` | A low-level Contract Detail names an operation of another contract. |
+| `contract-not-party` | The component of a low-level TDD is not a party of the contract it details. |
+| `evidence-required` | A field that needs a cite has none (agent save: repair; owner edit: gate). |
+| `answer-unseen` | An answer run replaces or deletes a block that its slice did not show in full. |
+| `coherence-unanswered` | A coherence group that holds a changed block has no answer. |
+| `coherence-conflict` | A `conflict` answer has no matching finding, or no quotes. |
+| `low-level-design-2-missing` | Design 2 lacks a scenario kind for an FR, or a delta entry that no `parent_entry` takes up. |
+| `low-level-design-2-scenario` | An Integration Scenario has neither `contracts` nor `errors`. |
+| `builder-unsorted` | A builder question has no entry, two entries, or an `agent-call` with no call. |
+| `builder-quote` | An `answered` quote is in no text. |
+| `claim-quote` | A claim quote is in no block, or in more than one block. |
+| `claim-cite` | A `true` or `false` claim has no cite that passes the save check, or a `cited` claim has no marker. |
+| `claim-unraised` | A `false` claim has no new blocking finding that quotes it and names its cite. |
+| `claim-missing` | An evidence-required gap block has no `true` or `false` claim. |
+| `review-quote-missing` | A routed finding (`parent_item`) has no valid quote. |
+| `decisions-missing`, `decisions-twice`, `decisions-unknown` | A decisions run lacks a record for a wanted decision, has two for one, or has one for none. |
+
+The gate reason "Ratify is not finished: the decisions are not recorded" (`DECISIONS_PENDING`)
+is a message, not a code. The fix-landed finding of a narrow re-check has no code: its note is
+"the fix of item <ref> did not land".
