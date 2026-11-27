@@ -25,13 +25,19 @@ from meridian.application.docmodel.loader import (
     load_declaration,
     parse_declaration,
 )
-from meridian.application.docmodel.schema import output_schema, review_schema, revise_schema
+from meridian.application.docmodel.schema import (
+    builder_schema,
+    output_schema,
+    review_schema,
+    revise_schema,
+)
 from meridian.application.docmodel.template import empty_content, render_template
 
 __all__ = [
     "DeclarationError",
     "ItemGraph",
     "available_versions",
+    "builder_schema",
     "check_against_parent",
     "check_contracts",
     "check_document",

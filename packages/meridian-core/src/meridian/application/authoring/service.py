@@ -1738,6 +1738,10 @@ class AuthoringService:
         run) and `ValueError` (not running)."""
         return await self._store.fail_run(run_id, reason, attempts, usage)
 
+    async def add_run_usage(self, run_id: UUID, usage: dict[str, object]) -> None:
+        """Merge `usage` into run `run_id`'s usage, key by key. Raises `LookupError`."""
+        await self._store.add_run_usage(run_id, usage)
+
     async def fail_running_runs(self, reason: str) -> int:
         """Mark every running run failed (at start); returns how many."""
         return await self._store.fail_running_runs(reason)

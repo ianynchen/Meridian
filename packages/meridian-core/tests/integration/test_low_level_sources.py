@@ -64,14 +64,18 @@ async def test_a_low_level_review_run_reads_the_sources(
 ):
     doc_id = await low(service, meridian_store)
     await service.request_review(doc_id, operator())
-    fake = FakeEngine([REVIEW])
+    fake = FakeEngine([turn({"questions": []}), REVIEW])  # the builder pass first (§5)
     runs = runner(service, fake, sources)
 
-    run = await runs.start_review(doc_id)
+    await runs.start_review(doc_id)
     await runs.wait_idle()
 
-    assert (await service.get_run(run.id)).state == "succeeded"
-    ((_, _, _, session),) = fake.sessions
+    assert {r.verb: r.state for r in await service.runs_for(doc_id)} == {
+        "builder": "succeeded",
+        "review": "succeeded",
+    }
+    (_, _, _, builder), (_, _, _, session) = fake.sessions
+    assert [t.name for t in builder.tools] == ["list_files", "read_file", "search", "read_items"]
     assert [t.name for t in session.tools] == ["list_files", "read_file", "search", "read_items"]
     assert SOURCES in session.prompts[0]
     assert "Current Architecture" not in session.prompts[0].split(SOURCES)[1]

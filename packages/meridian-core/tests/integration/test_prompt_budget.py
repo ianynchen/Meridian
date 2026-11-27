@@ -76,14 +76,14 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 async def first_prompt(
     service: AuthoringService, low_id: UUID, verb: str, prompt_chars: int | None, spy: list[int]
 ) -> Prompt:
-    fake = FakeEngine([nothing()] * 3)
+    fake = FakeEngine([nothing()] * 6)  # a first low-level review: a builder run first (§5)
     runs = DraftRunner(service, load_declaration(), fake, prompt_chars=prompt_chars)
     if verb == "review":
         await runs.start_review(low_id)
     else:
         await runs.start_revise(low_id, "Change it.")
     await runs.wait_idle()
-    prompt = Prompt(fake.sessions[0][3].prompts[0])
+    prompt = Prompt(fake.sessions[-1][3].prompts[0])
     prompt.parts = spy[-1]
     return prompt
 

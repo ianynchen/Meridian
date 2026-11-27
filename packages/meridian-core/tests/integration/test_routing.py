@@ -114,12 +114,14 @@ async def test_a_low_level_review_routes_a_finding_and_gets_the_open_ones(
         {"group": g, "result": "ok", "note": "It agrees."}
         for g in ("summary", "CD-ACME1-01", "EH-ACME1-01")
     ]
-    fake, runs = runner(service, turn(review(new_items=[new], coherence=groups)))
+    built = turn({"questions": []})  # the builder pass of a first low-level review (§5)
+    fake, runs = runner(service, built, turn(review(new_items=[new], coherence=groups)))
     await service.request_review(low_id, operator())
-    run = await runs.start_review(low_id)
+    await runs.start_review(low_id)
     await runs.wait_idle()
-    assert (await service.get_run(run.id)).state == "succeeded"
-    ((_, _, _, session),) = fake.sessions
+    [run] = [r for r in await service.runs_for(low_id) if r.verb == "review"]
+    assert run.state == "succeeded"
+    (_, (_, _, _, session)) = fake.sessions
     assert "CON-ACME-01 does not match the code." in session.prompts[0]
     assert len(await service.raised_on_parent(low_id)) == 2
 

@@ -688,6 +688,11 @@ class DocumentStore(Protocol):
         `LookupError` for an unknown run and `ValueError` when it is not running."""
         ...
 
+    async def add_run_usage(self, run_id: UUID, usage: dict[str, object]) -> None:
+        """Merge `usage` into an ended run's usage, key by key (a builder run gets its sort
+        counts from the review after it). Raises `LookupError` for an unknown run."""
+        ...
+
     async def fail_running_runs(self, reason: str) -> int:
         """Mark every running run `failed` with `reason` (at start: no run survives a
         restart) and return how many there were."""

@@ -1036,6 +1036,18 @@ class MeridianStore:
         async with self._tx() as conn:
             await self._succeed_run(conn, run_id, document_id, attempts, usage)
 
+    async def add_run_usage(self, run_id: UUID, usage: dict[str, object]) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.agent_run SET usage = coalesce(usage, '{{}}'::jsonb) || %s::jsonb"
+                    " WHERE id = %s"
+                ),
+                (_json(usage), run_id),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(f"no run {run_id}")
+
     async def fail_running_runs(self, reason: str) -> int:
         async with self._tx() as conn:
             cur = await conn.execute(

@@ -70,6 +70,9 @@ from meridian.application.assistants.lookups import (
 )
 from meridian.application.assistants.prompts import (
     answer_note,
+    builder_prompt,
+    builder_retry_prompt,
+    builder_system,
     decisions_prompt,
     decisions_repair_prompt,
     decisions_retry_prompt,
@@ -89,6 +92,7 @@ from meridian.application.assistants.prompts import (
     prompt_record,
     repair_prompt,
     retry_prompt,
+    review_builder_part,
     review_decisions_part,
     review_evidence_part,
     review_no_binnacle_part,
@@ -125,6 +129,7 @@ from meridian.application.authoring.render import quotable_texts
 from meridian.application.authoring.service import NOT_CHECKED, _anchor, _quoted, listed
 from meridian.application.docmodel import (
     ItemGraph,
+    builder_schema,
     choice_section,
     format_instructions,
     item_graph,
@@ -330,6 +335,90 @@ def _unseen(
         if change.get("action") in ("replace", "delete")
         and (block := change.get("block_id")) not in allowed
     ]
+
+
+_PILES = ("answered", "agent-call", "owner")
+
+
+def _builder_questions(builder: RunRow | None) -> list[Mapping[str, object]]:
+    """The questions of a succeeded builder run (design-review-loop §5); [] for none."""
+    if builder is None or builder.state != "succeeded":
+        return []
+    built = (builder.usage or {}).get("builder")
+    questions = built.get("questions") if isinstance(built, Mapping) else None
+    return list(questions) if isinstance(questions, list) else []
+
+
+def _builder_sort(
+    asked: Sequence[Mapping[str, object]],
+    sort: Sequence[Mapping[str, object]],
+    texts: Sequence[str],
+    rules: Normalization,
+    stored: StoredContent,
+    doc_type: DocumentType,
+) -> tuple[list[DocFinding], list[dict[str, object]]]:
+    """The check of a review's `builder_sort` (§5) and the items it raises. Each question
+    needs one entry (`builder-unsorted`: none, two, an `n` of no question, or an
+    `agent-call` with no call); an `answered` quote must be in `texts` (`builder-quote`).
+    An `agent-call` raises an advisory `[plannable]` finding with the call, an `owner` a
+    blocking one, on the question's block (a block not in `stored`: the gate section)."""
+    problems: list[tuple[str, str]] = []
+    count = {n: sum(e.get("n") == n for e in sort) for n in range(1, len(asked) + 1)}
+    problems += [
+        ("builder-unsorted", f"question {n} has no entry") for n, c in count.items() if not c
+    ]
+    problems += [
+        ("builder-unsorted", f"question {n} has {c} entries") for n, c in count.items() if c > 1
+    ]
+    problems += [
+        ("builder-unsorted", f"builder_sort names no question {e.get('n')}")
+        for e in sort
+        if e.get("n") not in count
+    ]
+    anchors: dict[str, tuple[str, str | None]] = {
+        v: (s, None) for s, v in stored.section_headers.items()
+    }
+    for section, entries in stored.structured.items():
+        for position, entry in enumerate(entries, 1):
+            ref = entry.get("id")
+            anchors[str(entry["block_id"])] = (
+                section,
+                ref if isinstance(ref, str) else f"#{position}",
+            )
+    for section, blocks in stored.narrative.items():
+        anchors.update({str(b.block_id): (section, None) for b in blocks})
+    gate = next(s.id for s in doc_type.sections if s.role == "gate")
+    raised: list[dict[str, object]] = []
+    for e in sort:
+        n, pile, call, quote = e.get("n"), e.get("pile"), e.get("call"), e.get("quote")
+        if not isinstance(n, int) or count.get(n) != 1:
+            continue
+        q = asked[n - 1]
+        if pile == "answered":
+            if not isinstance(quote, str) or not _quoted(quote, texts, rules):
+                problems.append(
+                    ("builder-quote", f"question {n}: the quote {quote!r} is not in the text")
+                )
+            continue
+        if pile == "agent-call" and not (isinstance(call, str) and call.strip()):
+            problems.append(("builder-unsorted", f"question {n}: an agent-call needs its call"))
+            continue
+        section, item = anchors.get(str(q.get("block")), (gate, None))
+        note = f"[plannable] {q.get('question')} {q.get('why')}"
+        raised.append(
+            {
+                "kind": "finding",  # the declaration's classed kind
+                "rating": "advisory" if pile == "agent-call" else "blocking",
+                "class": "missing",
+                "section": section,
+                "item": item,
+                "note": note + (f" Proposed call: {call}" if pile == "agent-call" else ""),
+            }
+        )
+    findings = [
+        DocFinding(code=c, section=None, item=None, field=None, message=m) for c, m in problems
+    ]
+    return findings, raised
 
 
 def _tool_limit_item(doc_type: DocumentType) -> dict[str, object]:
@@ -1312,8 +1401,16 @@ class DraftRunner:
                 decisions_repair_prompt,
             )
         )
+        self._builder = _built(
+            lambda: _Verb(
+                builder_system(),
+                builder_schema(),
+                builder_retry_prompt,
+                repair_prompt,  # never sent: a builder output has no check
+            )
+        )
         #: The revise and review verbs of each document type, built on first use.
-        self._typed: dict[tuple[str, str, bool, bool], _Verb] = {}
+        self._typed: dict[tuple[str, str, bool, bool, bool], _Verb] = {}
         self._tasks: set[asyncio.Task[RunRow]] = set()
 
     @property
@@ -1322,18 +1419,26 @@ class DraftRunner:
         return sorted(self._sources)
 
     def _verb(
-        self, verb: str, doc_type: str, *, coherence: bool = False, quotes: bool = False
+        self,
+        verb: str,
+        doc_type: str,
+        *,
+        coherence: bool = False,
+        quotes: bool = False,
+        builder: bool = False,
     ) -> _Verb:
         """The `revise`, `design` (a revise with the round fields) or `review` verb for
         `doc_type`, built once; with `coherence` the output has the self-check's answers, with `quotes` (a
-        round) each answer also has the quotes of a conflict."""
-        if (verb, doc_type, coherence, quotes) not in self._typed:
+        round) each answer also has the quotes of a conflict, with `builder` (a review after a
+        builder pass) the review's output has `builder_sort`."""
+        key = (verb, doc_type, coherence, quotes, builder)
+        if key not in self._typed:
             instructions = (
                 format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
             )
             criteria = review_criteria_part(self._declaration, doc_type)
             review_head = instructions + (criteria + "\n" if criteria else "")
-            self._typed[verb, doc_type, coherence, quotes] = _built(
+            self._typed[key] = _built(
                 lambda: (
                     _Verb(
                         _head(self._declaration, doc_type) + revise_system(),
@@ -1350,13 +1455,15 @@ class DraftRunner:
                     if verb in ("revise", "design")
                     else _Verb(
                         review_head + review_system(),
-                        review_schema(self._declaration, doc_type, coherence=coherence),
+                        review_schema(
+                            self._declaration, doc_type, coherence=coherence, builder=builder
+                        ),
                         review_retry_prompt,
                         review_repair_prompt,
                     )
                 )
             )
-        return self._typed[verb, doc_type, coherence, quotes]
+        return self._typed[key]
 
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
@@ -1662,12 +1769,35 @@ class DraftRunner:
             r.completed_at is not None for r in await self._service.review_requests(document_id)
         ):
             raise ValueError("no review request is open; request a review first")
-        latest = (await self._service.document_view(document_id)).latest_revision
+        view = await self._service.document_view(document_id)
+        latest = view.latest_revision
         assert latest is not None  # a review request names a revision
         sources = await self._sources_for(document_id)
+        if view.document.doc_type == "low-level-tdd" and (  # R6: the low-level TDD only, a trial
+            _latest_full(await self._service.runs_for(document_id)) is None
+        ):
+            run = await self._service.start_run(document_id, "builder", latest.id)
+            self._schedule(self._build_then_review(run, sources))
+            return run
         run = await self._service.start_run(document_id, "review", latest.id)
         self._schedule(self.run_review(run, sources))
         return run
+
+    async def _build_then_review(self, run: RunRow, sources: _Sources | None) -> RunRow:
+        """The builder run `run`, then, when it has ended (failed too), the review run that
+        sorts its questions (design-review-loop §5). Returns the review run; the builder run
+        when the review cannot start (a run started in the gap: the request stays open)."""
+        built = await self.run_builder(run, sources)
+        open_prompt_record()  # the review's own record of prompt files
+        try:
+            latest = (await self._service.document_view(run.document_id)).latest_revision
+            assert latest is not None
+            sources = await self._sources_for(run.document_id)  # a fresh read budget
+            review = await self._service.start_run(run.document_id, "review", latest.id)
+        except Exception:
+            logger.exception("run %s: the review after the builder pass did not start", run.id)
+            return built
+        return await self.run_review(review, sources, built)
 
     def _open_web(self, verb: str) -> WebScope | None:
         """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
@@ -2129,6 +2259,8 @@ class DraftRunner:
         rest: Sequence[str],
         label: str,
         full: Collection[str] | None = None,
+        *,
+        with_items: bool = True,
     ) -> tuple[str, str | None]:
         """The items part and the parent part of the first prompt of a full revise or review
         (spec §1, the size rule), as `_answer_prompt` does for a slice. `rest` is the text of
@@ -2137,7 +2269,8 @@ class DraftRunner:
         the grandparents, then the parent, to the blocks that the document names in full and an
         outline line for the others. The `prompt_chars` of None reduces nothing. With `full` (a
         narrow re-check's slice), only the open items and the items on `full` are given, and the
-        ancestors keep the blocks that `full` names."""
+        ancestors keep the blocks that `full` names. With no `with_items` (a builder run) the items
+        part is ""."""
         threads = [
             t
             for t in await self._service.threads(doc.id)
@@ -2151,8 +2284,8 @@ class DraftRunner:
         narrow = await self._ancestor_markdowns(doc, named)
         parts: list[tuple[str, str | None]] = [
             (
-                _json(_items(threads, messages, changed)),
-                _json(_items(threads, messages, changed, short=True)),
+                _json(_items(threads, messages, changed)) if with_items else "",
+                _json(_items(threads, messages, changed, short=True)) if with_items else None,
             ),
             *zip(wide[1:], narrow[1:], strict=True),  # the grandparents first
             *zip(wide[:1], narrow[:1], strict=True),
@@ -2557,14 +2690,53 @@ class DraftRunner:
 
         return {**out, "new_items": new}, rows
 
-    async def run_review(self, run: RunRow, sources: _Sources | None = None) -> RunRow:
+    async def run_builder(self, run: RunRow, sources: _Sources | None) -> RunRow:
+        """Do the work of builder run `run` (design-review-loop §5), as `run_extract` does. A
+        fresh planner session: attempt 1 sends the low-level TDD with its block markers and its
+        ancestors under the size rule (`_fit_first`, with no item threads), and the read
+        tools of `sources`. The output's `questions` are stored in `usage["builder"]`."""
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            view = await self._service.document_view(run.document_id)
+            # The run lock: nothing saves between `start_review` and here.
+            assert view.latest_revision is not None
+            stored = StoredContent.model_validate(view.latest_revision.content)
+            document = render_markdown(self._declaration, view.document.title, stored)
+            tail = "" if sources is None else "\n\n" + sources.part(review=False)
+            _, parent = await self._fit_first(
+                view.document,
+                stored,
+                [document, builder_prompt("", None), tail],
+                f"run {run.id}",
+                with_items=False,
+            )
+            return builder_prompt(document, parent) + tail, self._builder
+
+        async def submit(
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
+        ) -> None:
+            questions = output["questions"]
+            assert isinstance(questions, list)  # the schema's shape
+            usage["builder"] = {"questions": questions}
+            await self._service.succeed_run(run.id, run.document_id, attempt, usage)
+
+        return await self._attempts(run, first_prompt, submit, sources)
+
+    async def run_review(
+        self, run: RunRow, sources: _Sources | None = None, builder: RunRow | None = None
+    ) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
         document's type. Attempt 1 sends the latest revision with its block markers, its
         parent's, every item with its state, reason, replies and reopen, and the open
         review requests (journey §3, full context); an illegal target or a quote not in
         the text goes back as a finding, as failed checks do. With `sources`, as
         `run_revise`: the read tools, the time cap and the tool-limit finding. A TDD or low-level TDD
-        review gets the web search of `_open_web`."""
+        review gets the web search of `_open_web`. After the builder run `builder` (§5), the
+        prompt lists its questions and the output sorts each one (`builder_sort`): code raises
+        the `[plannable]` items and adds the counts by pile to the builder run's usage."""
         try:  # outside `_attempts`, so a failed read must fail the run here
             doc = (await self._service.document_view(run.document_id)).document
         except Exception as exc:  # noqa: BLE001 - as in `_attempts`
@@ -2588,6 +2760,10 @@ class DraftRunner:
         markers: list[_Marker] = []
         groups: list[Group] = []  # the coherence groups: `first_prompt` sets them
         quotes: Callable[[Group, ReviewItem], bool] | None = None
+        asked = _builder_questions(builder)
+        reviewed_type = self._declaration.document_type(doc.doc_type)
+        sort_texts: list[str] = []  # the texts an `answered` quote may come from
+        stored_now: list[StoredContent] = []
 
         async def first_prompt() -> tuple[str, _Verb]:
             nonlocal quotes
@@ -2599,6 +2775,14 @@ class DraftRunner:
             graph = item_graph(self._declaration, stored, ancestors)
             groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
             quotes = _group_quotes(self._declaration, stored, ancestors)
+            stored_now[:] = [stored]
+            parent_content = next(iter(ancestors.values()), None)
+            sort_texts[:] = [
+                t
+                for c in (stored, parent_content)
+                if c is not None
+                for t in quotable_texts(self._declaration, c)
+            ]
             full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
             changed_part = "full"
             if since is not None:
@@ -2672,6 +2856,9 @@ class DraftRunner:
                     " component group is the child preview of that component):\n"
                     + groups_part(groups, graph)
                 )
+            if asked:
+                listed = [{"n": n, **q} for n, q in enumerate(asked, 1)]
+                tail.append("\n\n" + review_builder_part(_json(listed)))
             shown_items, parent = await self._fit_first(
                 view.document,
                 stored,
@@ -2690,7 +2877,9 @@ class DraftRunner:
                 document, shown_items, _json(requests), parent, parent_diff, changed_part
             )
             prompt += "".join(tail)
-            return prompt, self._verb("review", view.document.doc_type, coherence=bool(groups))
+            return prompt, self._verb(
+                "review", view.document.doc_type, coherence=bool(groups), builder=bool(asked)
+            )
 
         async def submit(
             output: Mapping[str, object],
@@ -2718,6 +2907,25 @@ class DraftRunner:
                     quotes=quotes,
                 )
                 output = {k: v for k, v in output.items() if k != "coherence"}
+            piles: dict[str, int] = {}
+            sort: list[Mapping[str, object]] = []
+            if asked:  # each question sorted once; code raises the items (§5)
+                sort = output["builder_sort"]  # type: ignore[assignment]
+                assert isinstance(sort, list) and isinstance(output["new_items"], list)
+                problems, raised = _builder_sort(
+                    asked,
+                    sort,
+                    sort_texts,
+                    self._declaration.normalization,
+                    stored_now[0],
+                    reviewed_type,
+                )
+                found = [*found, *problems]
+                piles = {p: sum(e.get("pile") == p for e in sort) for p in _PILES}
+                output = {
+                    **{k: v for k, v in output.items() if k != "builder_sort"},
+                    "new_items": [*output["new_items"], *raised],
+                }
             if session.tool_limit_reached or (sources is not None and sources.budget_reached):
                 new = output["new_items"]
                 assert isinstance(new, list)  # the schema's shape
@@ -2735,6 +2943,11 @@ class DraftRunner:
             new_items = output["new_items"]
             assert isinstance(new_items, list)
             usage["review_scope"] = scope
+            if builder is not None and builder.state == "failed":  # the page shows it (§5)
+                usage["result"] = (
+                    f"The builder pass failed: {builder.reason}. The review ran without the"
+                    " planner's questions."
+                )
             usage["new_blocking"] = sum(
                 i.get("rating") == "blocking" and not i.get("parent_item") for i in new_items
             )
@@ -2760,6 +2973,15 @@ class DraftRunner:
                     await self._service.insert_evidence_checks(rows(threads))
                 except Exception:
                     logger.exception("run %s: the evidence rows were not stored", run.id)
+            if asked:  # the owner sees the trend on the builder run (§5)
+                assert builder is not None
+                try:
+                    await self._service.add_run_usage(
+                        builder.id,
+                        {"builder": {"questions": asked, "piles": piles, "sort": sort}},
+                    )
+                except Exception:
+                    logger.exception("run %s: the builder counts were not stored", run.id)
 
         return await self._attempts(run, first_prompt, submit, sources, web)
 

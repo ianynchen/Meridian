@@ -31,6 +31,7 @@ RUN_VERBS = frozenset(
         "low-level-design",
         "decisions",
         "lookup",
+        "builder",
     }
 )
 

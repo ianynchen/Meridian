@@ -275,14 +275,15 @@ async def test_low_level_rounds_and_review_get_open_web(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, low_id = await designing(service, meridian_store)
-    fake = FakeEngine([suggest(DESIGN_1), turn(review())], caps=GATED)
+    built = turn({"questions": []})  # the builder pass of a first low-level review (§5)
+    fake = FakeEngine([suggest(DESIGN_1), built, turn(review())], caps=GATED)
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     await service.request_review(low_id, operator())
     await runs.start_review(low_id)
     await runs.wait_idle()
-    assert fake.webs == [WebScope("open", ""), WebScope("open", "")]
+    assert fake.webs == [WebScope("open", ""), None, WebScope("open", "")]  # no web: builder
 
 
 async def test_a_change_to_the_parent_tdd_link_is_refused(

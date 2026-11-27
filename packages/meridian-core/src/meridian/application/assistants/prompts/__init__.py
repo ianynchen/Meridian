@@ -83,6 +83,12 @@ def decisions_system() -> str:
     return _text("decisions-system.md")
 
 
+def builder_system() -> str:
+    """The builder verb's system prompt: the planner who lists the questions it would have to
+    guess (design-review-loop §5)."""
+    return _text("builder-system.md")
+
+
 def lookup_system() -> str:
     """The lookup verb's system prompt: the shared rules and one section for each mode (see
     `lookups.lookup_system`)."""
@@ -158,6 +164,25 @@ def review_prompt(
         requests=requests,
         parent_diff=_text("no-parent-change.md") if parent_diff is None else parent_diff,
     )
+
+
+def builder_prompt(markdown_with_markers: str, parent: str | None) -> str:
+    """The builder run's first prompt: the low-level TDD with its block markers and its
+    ancestors (`None`: `no-parent.md`), each verbatim."""
+    return Template(_text("builder.md")).substitute(
+        document=markdown_with_markers, parent=_parent(parent)
+    )
+
+
+def builder_retry_prompt(reason: str) -> str:
+    """A builder repair turn's prompt after a turn with no usable output."""
+    return Template(_text("builder-retry.md")).substitute(reason=reason)
+
+
+def review_builder_part(questions: str) -> str:
+    """The part the review after a builder pass adds to its first prompt: the planner's
+    questions (`questions`, JSON, each with its `n`) and how to sort them (§5)."""
+    return Template(_text("review-builder.md")).substitute(questions=questions)
 
 
 def extract_prompt(prd_markdown_with_markers: str) -> str:

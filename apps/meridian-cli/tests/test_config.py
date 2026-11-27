@@ -324,3 +324,14 @@ def test_a_verb_table_refuses_an_unknown_key_and_a_default_table(tmp_path: Path)
 def test_a_verb_table_for_an_unknown_verb_refuses_the_start(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="unknown verb 'descibe'"):
         load(tmp_path, ONE + "[agents.verbs.descibe]\ntool_calls = 3\n")
+
+
+def test_the_builder_verb_takes_a_profile_and_limits(tmp_path: Path) -> None:
+    cfg = load(
+        tmp_path,
+        TWO
+        + '[agents.verbs]\ndefault = "sonnet"\n'
+        + '[agents.verbs.builder]\ntool_calls = 9\nprofile = "codex"\n',
+    )
+    assert cfg.verbs["builder"] == "codex"
+    assert cfg.limits["builder"] == Limits(1800.0, 9, 3)

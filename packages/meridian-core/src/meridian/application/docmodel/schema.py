@@ -124,14 +124,16 @@ def _coherence(*, quotes: bool = False) -> dict[str, object]:
 
 
 def review_schema(
-    declaration: Declaration, type_id: str, *, coherence: bool = False
+    declaration: Declaration, type_id: str, *, coherence: bool = False, builder: bool = False
 ) -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for a review run's output on `type_id`. A new item
     is of the declaration's `classed_kind` and carries one of its `finding_classes`, and
     its `quote` and `quote_other`; the other parts name existing items by thread id. With
     `coherence` (a document with coherence groups, design-review-loop §3) one answer
-    `{group, result, note}` for each group. Raises `ValueError` when the declaration has no
-    classed kind (a review raises nothing else)."""
+    `{group, result, note}` for each group. With `builder` (the review after a builder pass,
+    design-review-loop §5) one `builder_sort` entry `{n, pile, quote, call}` for each
+    planner's question. Raises `ValueError` when the declaration has no classed kind (a review
+    raises nothing else)."""
     doc_type = declaration.document_type(type_id)
     if declaration.classed_kind is None:
         raise ValueError(f"declaration v{declaration.version} has no classed kind to review with")
@@ -169,7 +171,24 @@ def review_schema(
         parts["evidence_checks"] = {"type": "array", "items": answer}
     if coherence:
         parts["coherence"] = _coherence()
+    if builder:
+        entry = _object(
+            {
+                "n": {"type": "integer"},
+                "pile": {"enum": ["answered", "agent-call", "owner"]},
+                "quote": dict(_OPTIONAL_STRING),
+                "call": dict(_OPTIONAL_STRING),
+            }
+        )
+        parts["builder_sort"] = {"type": "array", "items": entry}
     return _object(parts)
+
+
+def builder_schema() -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for a builder run's output (design-review-loop §5):
+    the planner's questions, each `{question, why, block}` (`block`: a block id)."""
+    question = _object({"question": dict(_STRING), "why": dict(_STRING), "block": dict(_STRING)})
+    return _object({"questions": {"type": "array", "items": question}})
 
 
 def _parent_item(doc_type: DocumentType) -> dict[str, object]:
@@ -245,4 +264,4 @@ def _review_item_schema(declaration: Declaration, doc_type: DocumentType) -> dic
     return _object(properties)
 
 
-__all__ = ["output_schema", "review_schema", "revise_schema"]
+__all__ = ["builder_schema", "output_schema", "review_schema", "revise_schema"]
