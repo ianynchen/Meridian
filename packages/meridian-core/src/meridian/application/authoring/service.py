@@ -184,9 +184,10 @@ _BLOCK_PREFIX, _FIELD_PREFIX = (
 #: round (design-evidence §3). Only the owner closes that item, with Accept.
 CALLS_CLASS: Final = "agent-calls"
 
-#: What the gate of a deciding document type cannot check (FR-2.1, FR-3.5).
 #: The reason on the page, on Start of a child and on a child's Ratify (owner ruling R1).
 DECISIONS_PENDING: Final = "Ratify is not finished: the decisions are not recorded"
+
+#: What the gate of a deciding document type cannot check (FR-2.1, FR-3.5).
 NOT_CHECKED: Final = (
     "The architecture delta against the code: Sextant is absent (FR-2.1, FR-3.5).",
     "The design against the system model: the node store is absent (FR-2.1).",
@@ -1600,7 +1601,11 @@ class AuthoringService:
                 " them and ratify again"
             ) from exc
         for child in children:
-            if child.doc_type == "low-level-tdd" and not await self._went_draft(child):
+            if (
+                child.doc_type == "low-level-tdd"
+                and await self._store.ratifications(child.id)
+                and not await self._went_draft(child)
+            ):
                 continue
             # shortcut: the child's items and request commit after the ratification, so a
             # crash, or a run started on the child, between the two leaves the parent

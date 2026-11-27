@@ -270,6 +270,20 @@ async def test_record_the_decisions_success_clears_it(
     await service.start_child(tdd_id, operator(), COMPONENT)
 
 
+async def test_a_second_ratify_with_the_same_content_stays_finished(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    recorded = await sweep.listing(tdd_id)
+    await ratify(service, meridian_store, tdd_id)
+    assert not await service.decisions_pending(tdd_id)
+    assert await sweep.listing(tdd_id) == recorded
+    assert UNFINISHED not in (await service.gate(tdd_id)).reasons
+
+
 async def test_decisions_output_uses_rationale_and_is_stored_as_the_record_reasoning(
     service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep, store: Binnacle
 ):

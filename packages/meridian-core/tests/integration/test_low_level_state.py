@@ -183,6 +183,20 @@ async def test_only_affected_children_get_parent_changed(
     assert after == {C1: 1, C2: 1, C3: 0}
 
 
+async def test_a_never_ratified_child_gets_parent_changed_at_parent_ratify(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    await add(service, meridian_store, design.tdd, "components",
+              {"label": "C4", "name": "Queue", "op": "add", "responsibility": "Does."})  # fmt: skip
+    await ratify(service, meridian_store, design.tdd)
+    fresh = (await service.start_child(design.tdd, operator(), "COMP-ACME-04")).id
+    assert await state(meridian_store, fresh) == "draft"
+    before = await parent_changed(service, fresh)
+    await edit(service, meridian_store, design.tdd, "contracts", 0, description="Writes orders.")
+    await ratify(service, meridian_store, design.tdd)
+    assert await parent_changed(service, fresh) - before == 1
+
+
 async def test_an_frd_child_keeps_dec_0016(
     service: AuthoringService, meridian_store: MeridianStore, design: Design
 ):
