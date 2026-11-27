@@ -362,7 +362,8 @@ def _builder_sort(
     needs one entry (`builder-unsorted`: none, two, an `n` of no question, or an
     `agent-call` with no call); an `answered` quote must be in `texts` (`builder-quote`).
     An `agent-call` raises an advisory `[plannable]` finding with the call, an `owner` a
-    blocking one, on the question's block (a block not in `stored`: the gate section)."""
+    blocking one, on the question's block or item id (one not in `stored`: the gate
+    section)."""
     problems: list[tuple[str, str]] = []
     count = {n: sum(e.get("n") == n for e in sort) for n in range(1, len(asked) + 1)}
     problems += [
@@ -380,6 +381,8 @@ def _builder_sort(
         v: (s, None) for s, v in stored.section_headers.items()
     }
     anchors.update({b: (s, a) for b, (s, a, _, _) in _blocks(stored).items()})
+    # an item id in place of its block id (final review M4), as `read_items` takes either
+    anchors.update({a: (s, a) for s, a, _, _ in _blocks(stored).values() if a and a[0] != "#"})
     gate = next(s.id for s in doc_type.sections if s.role == "gate")
     raised: list[dict[str, object]] = []
     for e in sort:

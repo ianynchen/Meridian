@@ -308,8 +308,9 @@ async def test_an_answered_quote_may_come_from_any_ancestor(
     assert done["review"].state == "succeeded" and done["review"].attempts == 1
 
 
+@pytest.mark.parametrize("by", ["block_id", "id"])  # final review M4: the item id too
 async def test_a_question_on_a_structured_entry_is_on_that_item(
-    service: AuthoringService, meridian_store: MeridianStore
+    service: AuthoringService, meridian_store: MeridianStore, by: str
 ):
     doc_id = await low(service, meridian_store)
     await add(service, meridian_store, doc_id, "design-decisions",
@@ -317,7 +318,7 @@ async def test_a_question_on_a_structured_entry_is_on_that_item(
     content = (await meridian_store.latest_revision(doc_id)).content  # type: ignore[union-attr]
     [entry] = content["structured"]["design-decisions"]
     await service.request_review(doc_id, operator())
-    fake = FakeEngine([built(str(entry["block_id"])), reviewed(sort(1, "owner"))])
+    fake = FakeEngine([built(str(entry[by])), reviewed(sort(1, "owner"))])
     runs = DraftRunner(service, load_declaration(), fake)
 
     await runs.start_review(doc_id)
