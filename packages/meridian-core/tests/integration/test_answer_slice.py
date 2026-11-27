@@ -160,7 +160,8 @@ async def test_a_parent_item_named_in_the_messages_is_in_the_parent_part(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     low_id, item_id, _ = await answered(service, meridian_store, "Use CON-ACME-01 for it.")
-    detail = {"contract": "CON-ACME-01", "detail": "Reads orders by id."}
+    detail = {"contract": "CON-ACME-01", "operations": ["CON-ACME-01.read_orders"],
+              "detail": "Reads orders by id."}  # fmt: skip
     await add(service, meridian_store, low_id, "contract-details", detail)
     latest = await meridian_store.latest_revision(low_id)
     assert latest is not None
@@ -175,7 +176,9 @@ async def test_a_parent_item_named_in_the_messages_is_in_the_parent_part(
     assert (run.state, run.attempts) == ("succeeded", 1)  # no answer-unseen
     assert "Reads orders by id." in fake.sessions[0][3].prompts[0]  # the detail in full
     parent = fake.sessions[0][3].prompts[0].split("# The parent document")[1]
-    assert "- id: CON-ACME-01; name: Orders API; kind: api; parties: Api, Web" in parent  # in full
+    assert (
+        "- id: CON-ACME-01; name: Orders API; kind: api; op: add; parties: COMP-ACME-01" in parent
+    )  # in full
     assert "- id: DD-ACME-01; question: Which queue?…" in parent  # not named: an outline line
     assert "Quality 1." in parent  # the PRD's NFRs are always in full
 

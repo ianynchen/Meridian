@@ -216,6 +216,34 @@ async def test_a_deleted_parent_item_moves_the_routed_item_to_the_section_header
     assert any("DELTA-ACME-001 (now removed)" in body for body in bodies[1:])  # the move note
 
 
+async def test_a_routed_item_on_an_operation_anchors_on_the_tdd_contract(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Design-review-loop §2a: the item anchors on its contract; the note keeps the name."""
+    tdd_id, low_id = await cited(service, meridian_store)
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01.read_orders"))
+    [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id is not None]
+    _, block = await block_of(meridian_store, tdd_id, "CON-ACME-01")
+    assert (thread.block_id, thread.severity) == (block, "blocking")
+    [body] = [m.body for m in await service.thread_messages(tdd_id) if m.thread_id == thread.id]
+    assert body == "Operation read_orders: CON-ACME-01.read_orders does not match the code."
+
+
+async def test_a_review_item_on_an_operation_anchors_on_its_contract(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, _ = await cited(service, meridian_store)
+    before = {t.id for t in await service.threads(tdd_id)}
+    item = {"kind": "finding", "rating": "advisory", "class": "conflict", "section": "contracts",
+            "item": "CON-ACME-01.read_orders", "note": "No paging."}  # fmt: skip
+    await raise_on_parent(service, tdd_id, **item)
+    [thread] = [t for t in await service.threads(tdd_id) if t.id not in before]
+    _, block = await block_of(meridian_store, tdd_id, "CON-ACME-01")
+    assert thread.block_id == block
+    [body] = [m.body for m in await service.thread_messages(tdd_id) if m.thread_id == thread.id]
+    assert body == "Operation read_orders: No paging."
+
+
 async def test_parent_item_on_a_document_without_a_parent_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ):

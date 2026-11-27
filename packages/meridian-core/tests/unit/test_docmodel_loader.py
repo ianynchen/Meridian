@@ -345,3 +345,16 @@ def test_a_record_ref_sub_field_needs_a_known_target() -> None:  # R2
                 "to: heroes, required: false, many", "to: villains, required: false, many"
             )
         )
+
+
+def test_a_ref_to_a_records_field_needs_a_declared_one() -> None:  # D4
+    from docmodel_fixtures import RECORDS
+
+    named = RECORDS.replace(
+        "            - {name: line, type: text, required: true}\n",
+        "            - {name: line, type: text, required: true}\n"
+        "            - {name: swears, type: ref, to: saga.oaths.terms, required: false, many: true}\n",
+    )
+    assert parse_declaration(named).document_type("ballad").section("verses")
+    with pytest.raises(DeclarationError, match="'oaths' has no records field 'vows'"):
+        parse_declaration(named.replace("to: saga.oaths.terms", "to: saga.oaths.vows"))

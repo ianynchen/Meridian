@@ -264,6 +264,12 @@ Cause: in v15 a TDD contract has `parties` and `description` as free text, and a
 - `contract-op-unused`: an operation that no flow uses and that has no `outside_flows`.
 - `contract-writes-party`: an operation `writes` a component that is not a party of its
   contract (R3).
+- `record-dropped` (owner ruling B, 2026-11-26): an agent's change list that replaces an
+  item and leaves out an existing record of a records field (matched by its key) is refused
+  with a repair turn, unless the change lists that key in its `remove` list. The message
+  names the dropped key and both ways out: "list it in remove to delete it, or copy it back".
+  The owner's own edits on the page are never refused. It applies to every records field;
+  `operations` is the first.
 - **Rename or delete of an operation.** In the TDD, a save that renames or deletes an operation
   that a flow still names gets `op-ref-unknown` on each such flow (a suggestion must change
   the flows in the same suggestion; an owner edit is refused as for any bad reference). In a

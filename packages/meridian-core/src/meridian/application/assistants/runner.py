@@ -758,11 +758,12 @@ def _phase_missing(
     each `required` section of the phase with no item (a narrative section: no block). In
     details 1 each id of `nfrs` (the ancestors' NFRs) needs an NFR Conformance item. A TDD
     item names the `component` when its text holds the component's id or name as a whole
-    word. In design 2 NFR Conformance needs an
+    word (the NFR Conformance `components` text). In design 2 NFR Conformance needs an
     item when a TDD `nfr-conformance` entry names the component in `components`. In design
     1 also: a Design Summary with an empty `realizes` when the TDD's `component` has
-    `realizes`, and each TDD contract whose `parties` name the component with no Contracts
-    (detail) item."""
+    `realizes`, each TDD contract whose `parties` ref holds the component with no Contracts
+    (detail) item, and each operation of such a contract that no Contracts (detail)
+    `operations` value names (design-review-loop §2a)."""
     code = f"{verb}-missing"
     names = [str(n) for n in (component.get("id"), component.get("name")) if n]
     party = re.compile("|".join(rf"\b{re.escape(n)}\b" for n in names), re.IGNORECASE)
@@ -818,20 +819,47 @@ def _phase_missing(
                 message="name in realizes the REQs that the TDD's item of this component realizes",
             )
         )
-    detailed = {item.get("contract") for item in after.get("contract-details", ())}
-    findings += [
-        DocFinding(
-            code=code,
-            section="contract-details",
-            item=str(contract["id"]),
-            field=None,
-            message=f"add one Contracts (detail) item for {contract['id']}: its parties"
-            " name this component",
-        )
-        for contract in named(parent.get("contracts", ()), "parties")
-        if contract.get("id") not in detailed
-    ]
+    details = after.get("contract-details", ())
+    detailed = {item.get("contract") for item in details}
+    named_ops = {op for item in details for op in _listed(item.get("operations"))}
+    for contract in parent.get("contracts", ()):
+        if component.get("id") not in _listed(contract.get("parties")):
+            continue
+        if contract.get("id") not in detailed:
+            findings.append(
+                DocFinding(
+                    code=code,
+                    section="contract-details",
+                    item=str(contract["id"]),
+                    field=None,
+                    message=f"add one Contracts (detail) item for {contract['id']}: its parties"
+                    " name this component",
+                )
+            )
+            continue
+        findings += [
+            DocFinding(
+                code=code,
+                section="contract-details",
+                item=str(contract["id"]),
+                field="operations",
+                message=f"name {op} in the operations of a Contracts (detail) item",
+            )
+            for op in (
+                f"{contract['id']}.{o.get('name')}"
+                for o in _listed(contract.get("operations"))
+                if isinstance(o, Mapping)
+            )
+            if op not in named_ops
+        ]
     return findings
+
+
+def _listed(value: object) -> list[object]:
+    """A list value as it is; a missing or a single value as a list of none or one."""
+    if isinstance(value, list | tuple):
+        return list(value)
+    return [] if value is None else [value]
 
 
 def _header_finding(section: str, note: str) -> ReviewItem:

@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 9
+version: 10
 updated: 2026-11-26
-hash: ce65a9c685f9
+hash: a94341c2591f
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -183,9 +183,35 @@ one.
   line on what evidence would change the call.
 - Add one item to New & Changed Components for each component that the design adds or
   changes. When a component realizes REQs, name them in its `realizes` field.
-- Add each Key Flow with its steps. Its `realizes` field names the REQs of the FRD that
-  the flow realizes.
-- Add each Contract between two components, with its parties.
+- Add each Contract between two components. `parties` names the New & Changed
+  Components that are parties, by their labels or ids. `others` names each Current
+  Architecture entity that is a party, by its #mention. `op` is `add` for a new contract
+  and `change` for a change to a contract that exists.
+- Give each Contract its operations. An operation has a `name` (lowercase letters,
+  digits and `_`), its `input`, its `output` and its `errors` ("none" when it has none).
+  In `writes`, name each component whose owned data the operation writes. Each component
+  of `writes` is a party of the same contract.
+- Add each Key Flow with its steps. In `uses`, name each operation that the flow calls,
+  as `<contract>.<operation name>`. When a step goes from one component to another, name
+  its operation in the step in the same form. Its `realizes` field names the REQs of the
+  FRD that the flow realizes.
+- Each operation is in the `uses` of a flow. When no key flow shows an operation, say why
+  in its `outside_flows`.
+
+Example (the ids are illustrative):
+
+> Contract CON-LIB-02, "loan events": kind `event`, op `add`, parties COMP-LIB-01 (the
+> desk) and COMP-LIB-03 (the reminder service). Operation `loan_closed`: input "the loan
+> id and the time it closed"; output "none"; errors "a repeated event is ignored";
+> writes COMP-LIB-03.
+>
+> Key Flow "return a book": uses CON-LIB-02.loan_closed. Steps: "1. The desk closes the
+> loan. 2. The desk sends CON-LIB-02.loan_closed to the reminder service. 3. The reminder
+> service stops the reminders of the loan."
+
+Meridian checks each `<contract>.<operation name>`: the contract has that operation, a
+step names only operations of `uses`, each operation is used or has `outside_flows`, and
+each component of `writes` is a party.
 
 ## Evidence
 

@@ -175,8 +175,8 @@ an act on it; every section can be edited by hand from slice 1.
 | Design Summary | record | yes | summary; `realizes`: refs to the FRD's requirements, many, covers | 3 |
 | Current Architecture | list | no | entity (mention), kind (the delta kinds), description, as of (date), evidence (`repo@commit:path`, many) | 1 |
 | New & Changed Components | list `COMP-{prefix}-NN` | yes | name, op (`add`, `change`), responsibility, the data it owns, the existing entity (for `change`) | 3 |
-| Key Flows | list | no | name, steps, `realizes` refs | 3 |
-| Contracts | list `CON-{prefix}-NN` | no | name, kind (`api`, `event`, `schema`), parties, description | 3 |
+| Key Flows | list `FLOW-{prefix}-NN` | no | name; `uses`: refs to contract operations (`<contract id>.<operation name>`, many, required); steps (a step that crosses components names its operation in that form); `realizes` refs (design-review-loop §2a) | 3 |
+| Contracts | list `CON-{prefix}-NN` | no | name, kind (`api`, `event`, `schema`), op (`add`, `change`), `parties`: refs to New & Changed Components (many, required), `others`: mentions of Current Architecture entities, description, `operations`: records keyed by `name` (input, output, errors; `writes`: component refs; `outside_flows`) (design-review-loop §2a) | 3 |
 | Design Decisions | list `DD-{prefix}-NN` | no | question, state (`pending`, `decided`), choice, alternatives with why rejected, rationale | 3 |
 | NFR Conformance | list | no | the NFR (a PRD NFR or an FRD feature NFR), how it is met, the components | 3 |
 | Cross-cutting Concerns | list | yes | area (tag of the 12 quality areas, `covers`), entry, components; written by `design-details` (slice 3c, v14) | 3 |

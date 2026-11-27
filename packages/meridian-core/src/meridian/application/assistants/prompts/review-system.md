@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
-version: 2
+version: 3
 updated: 2026-11-26
-hash: c4ebfa8eeffb
+hash: ad80ccaa9a45
 ---
 ## Your role
 
@@ -49,6 +49,7 @@ Rules for a decided design decision and for the design notes:
 - Do not raise a finding that asks which implementation details are missing. A gap that a requirement needs is still a finding.
 - Do not raise a finding on an entry of `not_built` unless you give the evidence that its line says would change the call.
 - When a finding quotes text that an accepted suggestion had to change, as its thread says, say "the fix did not land" and name the suggestion.
+- A finding on one operation of a contract names it in `item` (or in `parent_item`) as `<contract id>.<operation name>`, for example `CON-LIB-02.loan_closed`. Meridian puts the finding on the contract and keeps the operation's name in the note.
 
 For each finding on a criterion:
 

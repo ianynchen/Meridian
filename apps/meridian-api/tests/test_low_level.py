@@ -43,7 +43,12 @@ async def test_start_per_component_and_the_unclaimed_list(
     assert (child["id"], child["item"], child["title"]) == (low_id, COMP, "Api")
     assert tdd["unclaimed"] == [CON, DELTA]
 
-    await add(client, low_id, "contract-details", {"contract": CON, "detail": "Fields."})
+    await add(
+        client,
+        low_id,
+        "contract-details",
+        {"contract": CON, "operations": [f"{CON}.read_orders"], "detail": "Fields."},
+    )
     assert (await detail(client, tdd_id))["unclaimed"] == [DELTA]
 
     again = await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})

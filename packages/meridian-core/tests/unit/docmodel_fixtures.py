@@ -143,8 +143,10 @@ def _stored(document_type: str, prefix: str, structured: dict, narrative: dict |
 
 
 def tdd_fixture():  # type: ignore[no-untyped-def]
-    """A TDD (prefix PRI) with two contracts and one flow (no id) that uses an operation."""
-    contract = {"kind": "api", "parties": "A and B", "description": "d"}
+    """A TDD (prefix PRI) with two contracts and one flow that uses an operation."""
+    ops = [{"name": "add_failed_cleanups", "input": "i", "output": "o", "errors": "none"}]
+    contract = {"kind": "api", "op": "add", "parties": ["COMP-PRI-01"], "description": "d",
+                "operations": ops}  # fmt: skip
     return _stored(
         "tdd",
         "PRI",
@@ -154,7 +156,13 @@ def tdd_fixture():  # type: ignore[no-untyped-def]
                 {"id": "CON-PRI-06", "name": "c6", **contract},
             ],
             "key-flows": [
-                {"name": "cleanup", "steps": "1. call CON-PRI-06.add_failed_cleanups. 2. stop."}
+                {
+                    "id": "FLOW-PRI-02",
+                    "name": "cleanup",
+                    "uses": ["CON-PRI-06.add_failed_cleanups"],
+                    "steps": "1. call CON-PRI-06.add_failed_cleanups. 2. stop.",
+                },
+                {"id": "FLOW-PRI-03", "name": "quiet", "uses": ["CON-PRI-05.x"], "steps": "1."},
             ],
         },
     )
@@ -196,8 +204,10 @@ def content_with_text(text: str):  # type: ignore[no-untyped-def]
                     "id": "CON-PRI-05",
                     "name": "c5",
                     "kind": "api",
-                    "parties": "p",
+                    "op": "add",
+                    "parties": ["COMP-PRI-01"],
                     "description": "d",
+                    "operations": [{"name": "x", "input": "i", "output": "o", "errors": "none"}],
                 }
             ]
         },

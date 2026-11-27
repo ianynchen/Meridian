@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the revise verb. It tells how to write suggestions and when to ask or decide.
-version: 1
-updated: 2026-11-24
-hash: 61f1fae1cb2b
+version: 2
+updated: 2026-11-26
+hash: ed3fe6bec023
 ---
 Each suggestion is one item with the items that belong to it; a split or merge is one suggestion. Refer to existing blocks by their block id; give new items a label.
 
@@ -10,6 +10,7 @@ Each suggestion is one item with the items that belong to it; a split or merge i
 - Merge: one `replace` of the first block and one `delete` of each other block, in the same suggestion.
 - Delete: give the block id; the payload (`markdown` or `item`) is null.
 - Insert: `after` is the block id to insert after; with `after: null`, the new block goes to the end of its section.
+- Delete a record of a list of records (an operation of a contract): `replace` the item without the record, and put the record's name in `remove`. A replace that leaves out a record and does not list it in `remove` is refused. Give `remove: null` when no record goes.
 
 ## Review items on your own suggestions
 

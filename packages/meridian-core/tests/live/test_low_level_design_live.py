@@ -18,6 +18,10 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.domain.authoring import StoredContent
 
+#: The one operation of CON-ACME-01 (design-review-loop §2a); no key flow uses it.
+READ_ORDERS = {"name": "read_orders", "input": "A customer id.", "output": "The orders.",
+               "errors": "none", "outside_flows": "A test fixture: no key flow."}  # fmt: skip
+
 ROUNDS = 4  # the most rounds the test runs before it stops
 LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 2100 * ROUNDS  # each run's own cap is 1800 s
 
@@ -57,8 +61,9 @@ async def test_low_level_design_rounds_design_their_component(
                   {"label": "C1", "name": "Api", "op": "change", "existing": "#db-py",
                    "responsibility": "Serves orders from the database module."})  # fmt: skip
         await add(service, live_store, tdd.id, "contracts",
-                  {"label": "K1", "name": "Orders API", "kind": "api", "parties": "Api, Web",
-                   "description": "Reads orders."})  # fmt: skip
+                  {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
+                   "parties": ["COMP-ACME-01"], "others": ["#web"],
+                   "description": "Reads orders.", "operations": [READ_ORDERS]})  # fmt: skip
         await add(service, live_store, tdd.id, "design-decisions",
                   {"label": "D1", "question": "Which store?", "state": "decided",
                    "alternatives": "SQLite or Postgres.", "choice": "Postgres",

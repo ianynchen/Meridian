@@ -7,7 +7,7 @@ assistant's own prompt (spec §5). Like every generator, it names no document
 type and no section: the declaration speaks, this module only phrases it.
 """
 
-from meridian.domain.docmodel import Declaration, DocumentType, Field
+from meridian.domain.docmodel import Declaration, DocumentType, Field, format_id
 
 #: How a lane target that is not a declared type is named to the agent (DEC-0013).
 _DISPLAY = {"tdd": "TDD (technical design document)"}
@@ -115,7 +115,9 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
             f"a list of records, each with the sub-fields below; the {field.key} of each "
             "record is unique in the item, a lowercase letter then lowercase letters, digits "
             "and underscores (such as add_entry). A replace writes every record of the field; "
-            "copy the records you do not change exactly as they are."
+            "copy the records you do not change exactly as they are. To delete a record, put "
+            f"its {field.key} in the `remove` list of the change; a replace that leaves out a "
+            "record and does not list it is refused."
         )
     elif field.type == "tag":
         description = f"one of {', '.join(field.values)}"
@@ -134,7 +136,21 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
         )
     else:
         assert field.to is not None  # refs carry a target (model rule)
-        if "." in field.targets[0]:
+        ancestor, target, records = doc_type.ref_target(field.targets[0])
+        if records is not None:  # an operation (design-review-loop §2a)
+            target_type = declaration.document_type(ancestor) if ancestor else doc_type
+            section = target_type.section(target)
+            assert section.item is not None and section.item.id_pattern is not None
+            spec = next(f for f in section.item.fields if f.name == records)
+            place = section.title if ancestor is None else f"the parent's {section.title}"
+            example = format_id(section.item.id_pattern, "LIB", 2) + ".loan_closed"
+            description = (
+                f"an operation of an item in {place}: the item's "
+                + ("label or id" if ancestor is None else "id")
+                + f", a dot, then the {spec.key} of one record of its {records}, such as "
+                + example
+            )
+        elif ancestor is not None:
             places = []
             for to in field.targets:
                 type_id, _, section_id = to.partition(".")

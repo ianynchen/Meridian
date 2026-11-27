@@ -64,12 +64,122 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
     review items.
     """
     doc_type = declaration.document_type(content.document_type)
-    return _Checker(declaration, doc_type, content).run()
+    return _Checker(declaration, doc_type, content).run() + check_contracts(declaration, content)
+
+
+#: The record sub-field that says why no flow uses an operation, the record sub-field and the
+#: item field of the component refs that R3 compares (design-review-loop §2a).
+_OUTSIDE_FLOWS, _WRITES, _PARTIES = "outside_flows", "writes", "parties"
+
+
+def check_contracts(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
+    """The operation references of this document (design-review-loop §2a), for each ref field
+    whose target is a records field of the same type (a flow's `uses`):
+
+    - `op-ref-unknown`: a value, or a reference in a text field of the same item (a step),
+      names no item of the target section, or an item with no record of that name;
+    - `flow-op-unlisted`: a step names an operation that the item's ref field does not hold;
+    - `contract-op-unused`: no ref field names an operation, and it has no `outside_flows`;
+    - `contract-writes-party`: an operation `writes` a component that is not a party (R3)."""
+    doc_type = declaration.document_type(content.document_type)
+    if not is_prefix(content.prefix):
+        return []  # prefix-malformed says so
+    findings: list[DocFinding] = []
+    used: dict[tuple[str, str], set[str]] = {}  # (section, records) -> the names refs hold
+    for section in doc_type.sections:
+        if section.item is None:
+            continue
+        texts = [f.name for f in section.item.fields if f.type == "text"]
+        for field in section.item.fields:
+            if field.type != "ref" or field.to is None:
+                continue
+            ancestor, target, records = doc_type.ref_target(field.targets[0])
+            if ancestor is not None or records is None:
+                continue
+            target_item = doc_type.section(target).item
+            assert target_item is not None and target_item.id_pattern is not None
+            spec = _records(declaration, doc_type.id, target, records)
+            items = [i for i in content.structured.get(target, ()) if isinstance(i, Mapping)]
+            known = {n for i in items for n in _op_names(i, spec)}
+            contracts = {i.get("id") for i in items}
+            title = doc_type.section(target).title
+            names = used.setdefault((target, records), set())
+            pattern = id_regex(target_item.id_pattern, content.prefix)
+            for index, item in enumerate(content.structured.get(section.id, ()), start=1):
+                if not isinstance(item, Mapping):
+                    continue
+                own = item.get("id")
+                label = own if isinstance(own, str) else f"#{index}"
+                listed = _ref_values(item, field.name)
+                names.update(listed)
+                found = [(field.name, v) for v in listed]
+                for text in texts:
+                    value = item.get(text)
+                    refs = op_refs(value, pattern) if isinstance(value, str) else []
+                    found += [(text, r) for r in dict.fromkeys(".".join(r) for r in refs)]
+                for at, ref in found:
+                    contract, _, name = ref.rpartition(".")
+                    if ref not in known:
+                        message = (
+                            f"{contract} has no operation {name}"
+                            if contract in contracts
+                            else f"{ref} names no item of {title}"
+                        )
+                        findings.append(_finding("op-ref-unknown", section.id, label, at, message))
+                    elif at != field.name and ref not in listed:
+                        findings.append(_finding(
+                            "flow-op-unlisted", section.id, label, at,
+                            f"the text names {ref}; add it to {field.name}",
+                        ))  # fmt: skip
+    for (target, records), names in used.items():
+        findings += _unused_and_writes(declaration, doc_type, content, target, records, names)
+    return findings
+
+
+def _unused_and_writes(
+    declaration: Declaration,
+    doc_type: DocumentType,
+    content: DocumentContent,
+    target: str,
+    records: str,
+    names: set[str],
+) -> list[DocFinding]:
+    """`contract-op-unused` and `contract-writes-party` of each record of `target`."""
+    spec = _records(declaration, doc_type.id, target, records)
+    findings = []
+    for item in content.structured.get(target, ()):
+        if not isinstance(item, Mapping) or not isinstance(item_id := item.get("id"), str):
+            continue
+        rows = item.get(records)
+        if not isinstance(rows, Sequence) or isinstance(rows, str):
+            continue
+        parties = set(_ref_values(item, _PARTIES))
+        for n, row in enumerate(rows, start=1):
+            key = row.get(spec.key) if isinstance(row, Mapping) else None
+            if not isinstance(key, str):
+                continue
+            where = f"{records}[{n}]"
+            if f"{item_id}.{key}" not in names and not _has_text(row.get(_OUTSIDE_FLOWS)):
+                findings.append(_finding(
+                    "contract-op-unused", target, item_id, f"{where}.{spec.key}",
+                    f"no flow uses {item_id}.{key}: name it in the uses of a flow, or say in"
+                    f" {_OUTSIDE_FLOWS} why no flow uses it",
+                ))  # fmt: skip
+            for component in _ref_values(row, _WRITES):
+                if component not in parties:
+                    findings.append(_finding(
+                        "contract-writes-party", target, item_id, f"{where}.{_WRITES}",
+                        f"{item_id}.{key} writes the data of {component}, which is not a party"
+                        f" of {item_id}: add it to {_PARTIES}, or move the operation to a"
+                        f" contract that {component} is a party of",
+                    ))  # fmt: skip
+    return findings
 
 
 def _place(declaration: Declaration, doc_type: DocumentType, to: str) -> str:
     """How a message names a dotted target: the parent's {title}, or the {TYPE}'s {title}."""
-    type_id, _, section_id = to.partition(".")
+    type_id, section_id, _ = doc_type.ref_target(to)
+    assert type_id is not None  # a dotted target names an ancestor here
     title = declaration.document_type(type_id).section(section_id).title
     return (
         f"the parent's {title}"
@@ -102,24 +212,36 @@ def check_against_parent(
             continue
         items = content.structured.get(section.id, ())
         for field, records in _ref_paths(section.item.fields):
-            dotted = field.type == "ref" and field.to is not None and "." in field.targets[0]
+            dotted = field.type == "ref" and all(
+                doc_type.ref_target(t)[0] is not None for t in field.targets
+            )
             if not dotted and field.type != "block":
                 continue
             assert field.to is not None
-            targets = [t.partition(".") for t in field.targets]
+            targets = [doc_type.ref_target(t) for t in field.targets] if dotted else []
             if not all(type_id in ancestors for type_id, _, _ in targets):
                 continue
+            if field.type == "block" and field.targets[0] not in ancestors:
+                continue
             known: set[str]
+            code = "ref-unresolved"
             if dotted:
                 known = set()
                 places = _places(declaration, doc_type, field)
-                for type_id, _, target_id in targets:
-                    known.update(
-                        i
-                        for item in ancestors[type_id].structured.get(target_id, ())
-                        if isinstance(i := item.get("id"), str)
-                    )
-                where = f"item in {' or '.join(places)}"
+                for type_id, target_id, held in targets:
+                    assert type_id is not None
+                    for held_item in ancestors[type_id].structured.get(target_id, ()):
+                        if held is None:
+                            known.update([i] if isinstance(i := held_item.get("id"), str) else [])
+                        else:  # an operation: `<item id>.<key>` (design-review-loop §2a)
+                            known.update(
+                                _op_names(
+                                    held_item, _records(declaration, type_id, target_id, held)
+                                )
+                            )
+                            code = "op-ref-unknown"
+                what = "an operation of an item" if code == "op-ref-unknown" else "item"
+                where = f"{what} in {' or '.join(places)}"
             else:
                 known, where = set(ancestors[field.targets[0]].block_ids()), "block of the parent"
             named: set[str] = set()
@@ -132,13 +254,7 @@ def check_against_parent(
                     named.add(entry)
                     if entry not in known:
                         findings.append(
-                            _finding(
-                                "ref-unresolved",
-                                section.id,
-                                label,
-                                at,
-                                f"{entry} names no {where}",
-                            )
+                            _finding(code, section.id, label, at, f"{entry} names no {where}")
                         )
             if dotted and field.covers:
                 required = known
@@ -157,6 +273,33 @@ def check_against_parent(
                 for missing in sorted(required - named)
             )
     return findings
+
+
+def _records(declaration: Declaration, type_id: str, section_id: str, name: str) -> Field:
+    """The records field `name` of a section (a ref target that names records)."""
+    item = declaration.document_type(type_id).section(section_id).item
+    assert item is not None  # the model checked the target
+    return next(f for f in item.fields if f.name == name)
+
+
+def _op_names(item: Mapping[str, object], records: Field) -> list[str]:
+    """`<item id>.<key>` of each record of the records field `records` of `item`."""
+    item_id, rows = item.get("id"), item.get(records.name)
+    if not isinstance(item_id, str) or not isinstance(rows, Sequence) or isinstance(rows, str):
+        return []
+    return [
+        f"{item_id}.{key}"
+        for row in rows
+        if isinstance(row, Mapping) and isinstance(key := row.get(records.key), str)
+    ]
+
+
+def op_refs(text: str, contract: re.Pattern[str]) -> list[tuple[str, str]]:
+    """(contract id, operation name) of each operation reference in `text`, in order: an id
+    that `contract` matches whole, a dot, then a name like `RECORD_KEY` (design-review-loop
+    §2a). A dot with no name after it ends a sentence; it is not a reference."""
+    found = re.compile(rf"(?<![\w-])({contract.pattern})\.({RECORD_KEY.pattern})(?!\w)", re.ASCII)
+    return [(m.group(1), m.group(2)) for m in found.finditer(text)]
 
 
 def _ref_paths(fields: Sequence[Field]) -> list[tuple[Field, str | None]]:
@@ -227,13 +370,16 @@ def cite_ids(declaration: Declaration, doc_type: DocumentType, content: StoredCo
         if section.item is None:
             continue
         fields = [
-            (f.name, records)
+            (f.name, records, any(doc_type.ref_target(t)[2] for t in f.targets))
             for f, records in _ref_paths(section.item.fields)
             if f.type == "ref" and all(t.startswith(into_parent) for t in f.targets)
         ]
         for item in content.structured.get(section.id, ()):
-            for name, records in fields:
-                found.update(v for _, v in _path_values(item, name, records))
+            for name, records, ops in fields:
+                # an operation cites its item: the state view reads item hashes (DEC-0022)
+                found.update(
+                    v.rpartition(".")[0] if ops else v for _, v in _path_values(item, name, records)
+                )
     return sorted(found)
 
 
@@ -783,14 +929,21 @@ class _Checker:
         assert field.to is not None  # the model validated refs carry a target
         assert section.item is not None
         own_id = (item if owner is None else owner).get("id")
-        if "." in field.targets[0]:
+        ancestor, _, records = self.doc_type.ref_target(field.targets[0])
+        if ancestor is None and records is not None:
+            pass  # an operation of this document: `check_contracts` resolves it
+        elif ancestor is not None:
             patterns = []
             for to in field.targets:
-                parent_id, _, target_id = to.partition(".")
+                parent_id, target_id, held = self.doc_type.ref_target(to)
+                assert parent_id is not None
                 target_section = self.declaration.document_type(parent_id).section(target_id)
                 assert target_section.item is not None
                 assert target_section.item.id_pattern is not None
-                patterns.append(id_regex(target_section.item.id_pattern, None))
+                pattern = id_regex(target_section.item.id_pattern, None)
+                if held is not None:  # `<item id>.<key>` (design-review-loop §2a)
+                    pattern = re.compile(rf"{pattern.pattern}\.{RECORD_KEY.pattern}", re.ASCII)
+                patterns.append(pattern)
             for value in values:  # a dotted ref points into another document: no ref-self
                 if not any(p.fullmatch(value) for p in patterns):
                     self.findings.append(
@@ -799,7 +952,9 @@ class _Checker:
                             section.id,
                             label,
                             field.name,
-                            f"{value!r} does not look like an id from "
+                            f"{value!r} does not look like "
+                            + ("<item id>.<operation name> of an item" if records else "an id")
+                            + " from "
                             + " or ".join(_places(self.declaration, self.doc_type, field)),
                         )
                     )
@@ -1178,7 +1333,24 @@ def _field_lines(
         lines.append(f"{section.id}: {field.name} names a block of the parent")
     elif field.type == "ref":
         assert field.to is not None
-        if "." in field.targets[0]:
+        ancestor, target, records = doc_type.ref_target(field.targets[0])
+        if records is not None:  # design-review-loop §2a
+            place = target if ancestor is None else " or ".join(
+                _places(declaration, doc_type, field))  # fmt: skip
+            lines.append(
+                f"{section.id}: {field.name} names an operation of an item in {place}, as"
+                f" <item id>.<the name of a record of {records}>"
+            )
+            if ancestor is None:
+                lines.append(
+                    f"{section.id}: each <item id>.<name> in a text names an operation of"
+                    f" {target} that {field.name} holds"
+                )
+                lines.append(
+                    f"{target}: each record of {records} is named by a {section.id}.{field.name},"
+                    f" or has {_OUTSIDE_FLOWS}; each {_WRITES} value is one of {_PARTIES}"
+                )
+        elif ancestor is not None:
             places = _places(declaration, doc_type, field)
             lines.append(f"{section.id}: {field.name} names an item in {' or '.join(places)}")
             if field.covers:

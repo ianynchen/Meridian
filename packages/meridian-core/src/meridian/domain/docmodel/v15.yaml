@@ -369,26 +369,41 @@ document_types:
         title: Key Flows
         part: structured
         required: false
-        guidance: "The main flows through the components, step by step, and the requirements each realizes."
+        guidance: "The main flows through the components, step by step, and the requirements each realizes. `uses` names each contract operation that the flow calls. A step that crosses from one component to another names its operation as <contract id>.<operation name>."
         holds: list
         item:
+          id_pattern: "FLOW-{prefix}-NN"
           fields:
             - {name: name, type: text, required: true}
+            - {name: uses, type: ref, to: contracts.operations, many: true, required: true}
             - {name: steps, type: text, required: true}
             - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
       - id: contracts
         title: Contracts
         part: structured
         required: false
-        guidance: "The contracts between components: APIs, events and schemas, and the parties to each."
+        guidance: "The contracts between components: APIs, events and schemas, the parties to each, and its operations. `parties` names the new and changed components; `others` names the Current Architecture entities that are parties. Each operation gives its input, its output, its errors, and in `writes` the components whose owned data it writes. An operation that no key flow uses says why in `outside_flows`."
         holds: list
         item:
           id_pattern: "CON-{prefix}-NN"
           fields:
             - {name: name, type: text, required: true}
             - {name: kind, type: tag, values: [api, event, schema], required: true}
-            - {name: parties, type: text, required: true}
+            - {name: op, type: tag, values: [add, change], required: true}
+            - {name: parties, type: ref, to: components, many: true, required: true}
+            - {name: others, type: mention, many: true, required: false}
             - {name: description, type: text, required: true}
+            - name: operations
+              type: records
+              key: name
+              required: true
+              fields:
+                - {name: name, type: text, required: true}
+                - {name: input, type: text, required: true}
+                - {name: output, type: text, required: true}
+                - {name: errors, type: text, required: true}
+                - {name: writes, type: ref, to: components, many: true, required: false}
+                - {name: outside_flows, type: text, required: false}
       - id: design-decisions
         title: Design Decisions
         part: structured
@@ -518,12 +533,13 @@ document_types:
         title: Contracts (detail)
         part: structured
         required: false
-        guidance: "The detail of each contract this component provides or uses: fields, errors, versions."
+        guidance: "The detail of each contract this component provides or uses: fields, errors, versions. `operations` names each operation of the contract that the item details."
         holds: list
         item:
           id_pattern: "CD-{prefix}-NN"
           fields:
             - {name: contract, type: ref, to: tdd.contracts, required: true, claims: true}
+            - {name: operations, type: ref, to: tdd.contracts.operations, many: true, required: true}
             - {name: detail, type: text, required: true}
       - id: data-model
         title: Data Model

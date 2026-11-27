@@ -73,6 +73,12 @@ def revise_schema(
                     if section.part == "narrative"
                     else {"item": {"anyOf": [_item_schema(declaration, section), {"type": "null"}]}}
                 ),
+                # The record keys a replace deletes (owner ruling B, design-review-loop §2a).
+                **(
+                    {"remove": {"type": ["array", "null"], "items": dict(_STRING)}}
+                    if section.item and any(f.type == "records" for f in section.item.fields)
+                    else {}
+                ),
             }
         )
         for section in doc_type.sections

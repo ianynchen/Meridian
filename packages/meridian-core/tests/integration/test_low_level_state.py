@@ -9,7 +9,7 @@ from uuid import UUID
 import psycopg
 import pytest
 from test_frd import accept_all, latest, reviewed
-from test_tdd_ratify import add, chain, complete_tdd, ratify
+from test_tdd_ratify import READ_ORDERS, add, chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.backfill import backfill_revisions
@@ -18,6 +18,7 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 
 C1, C2, C3, K1 = "COMP-ACME-01", "COMP-ACME-02", "COMP-ACME-03", "CON-ACME-01"
+READ = f"{K1}.read_orders"
 
 
 @pytest.fixture
@@ -59,7 +60,7 @@ async def design(service: AuthoringService, meridian_store: MeridianStore) -> De
         doc = await service.start_child(tdd_id, operator(), component)
         if component != C3:
             await add(service, meridian_store, doc.id, "contract-details",
-                      {"contract": K1, "detail": "Fields."})  # fmt: skip
+                      {"contract": K1, "operations": [READ], "detail": "Fields."})  # fmt: skip
         await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
         await add_scenarios(service, meridian_store, doc.id)
         await ratify(service, meridian_store, doc.id)
@@ -143,6 +144,23 @@ async def test_removed_cited_item_makes_draft(
     await accept_all(service, design.tdd)
     assert K1 not in str((await latest(meridian_store, design.tdd)).structured)
     assert await states(meridian_store, design) == {C1: "draft", C2: "draft", C3: "ratified"}
+
+
+async def test_parent_ratify_raises_a_conflict_on_a_child_detail_that_names_a_deleted_operation(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    """Design-review-loop §2a: a reference into the parent that no longer resolves."""
+    renamed = [{**READ_ORDERS, "name": "list_orders"}]
+    await edit(service, meridian_store, design.tdd, "contracts", 0, operations=renamed)
+    await ratify(service, meridian_store, design.tdd)
+    for component in (C1, C2):
+        low_id = design.low[component]
+        [detail] = (await latest(meridian_store, low_id)).structured["contract-details"]
+        bodies = {m.thread_id: m.body for m in await service.thread_messages(low_id)}
+        [conflict] = [t for t in await service.threads(low_id) if t.class_ == "conflict"]
+        assert (conflict.block_id, conflict.severity) == (detail["block_id"], "blocking")
+        assert READ in bodies[conflict.id]
+    assert not [t for t in await service.threads(design.low[C3]) if t.class_ == "conflict"]
 
 
 async def test_uncited_change_while_parent_draft(
@@ -233,7 +251,13 @@ async def test_an_uncovered_contract_detail_saves_and_blocks_ratify(
     await complete_tdd(service, meridian_store, tdd_id)
     await ratify(service, meridian_store, tdd_id)
     doc = await service.start_child(tdd_id, operator(), C1)
-    await add(service, meridian_store, doc.id, "contract-details", {"contract": K1, "detail": "F."})
+    await add(
+        service,
+        meridian_store,
+        doc.id,
+        "contract-details",
+        {"contract": K1, "operations": [READ], "detail": "F."},
+    )
     await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
     await reviewed(service, doc.id)
     gaps = (

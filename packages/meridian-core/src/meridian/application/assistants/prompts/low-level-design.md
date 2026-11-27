@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 12
+version: 13
 updated: 2026-11-26
-hash: c53434e215dd
+hash: 4346fa2f49cb
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -113,8 +113,8 @@ item, not a Design Decision.
 Walk these parts of the TDD, and find the local choices that each one leaves open:
 
 - the TDD's item of this component in Components;
-- each TDD contract whose `parties` name this component: its fields, its errors, its
-  versions;
+- each TDD contract whose `parties` hold the id of this component: its operations, their
+  fields, their errors, their versions;
 - each TDD Architecture Delta entry about this component;
 - each TDD Design Decision that binds this component: how the component carries it out;
 - each TDD Cross-cutting Concerns entry whose `components` names this component: the
@@ -149,7 +149,7 @@ Walk these parts of the TDD, and find the local choices that each one leaves ope
   index".
 - **Stay in the lane of this component.** Ask a question only when its answer changes
   what this component builds. The source of a question is a TDD item of this component:
-  its Components item, a contract whose `parties` name it, a delta entry, a Design
+  its Components item, a contract whose `parties` hold its id, a delta entry, a Design
   Decision or a requirement. Do not name another component (its `COMP-...` id) as the
   source. Meridian refuses that question. For a part of another component, ask the value
   of the contract that this component needs, not the internals of the other component.
@@ -198,8 +198,9 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
    detail for later. When you could not check a fact, write the detail and mark it "From
    general knowledge, not checked against a source:".
    - Design 1: Design Summary, Internal Structure and Error Handling each need an item.
-     Contracts (detail) needs one item for each TDD contract whose `parties` name this
-     component. When the TDD's item of this component has `realizes`, the Design
+     Contracts (detail) needs one item for each TDD contract whose `parties` hold the id
+     of this component, and each operation of those contracts is in the `operations` of
+     an item. When the TDD's item of this component has `realizes`, the Design
      Summary's `realizes` is not empty.
    - Design 2: Integration Scenarios, Risks and Architecture Delta each need an item. NFR
      Conformance needs an item when a TDD NFR Conformance entry names this component in
@@ -209,8 +210,11 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
   `realizes` field names the REQs that the TDD's item of this component realizes. Its
   `follows` field names each TDD Design Decisions item that binds this component. Name
   each TDD item by its full id.
-- In Contracts (detail), add one item for each TDD contract whose `parties` name this
-  component. Its `contract` field is the full id of the TDD contract.
+- In Contracts (detail), add one item for each TDD contract whose `parties` hold the id of
+  this component. Its `contract` field is the full id of the TDD contract. Its
+  `operations` field names each operation of the contract that the item details, as
+  `<contract id>.<operation name>`, for example `CON-LIB-02.loan_closed`. Meridian checks
+  that the TDD contract has each operation.
 - In Architecture Delta, add one entry for each TDD delta entry about this component.
   Its `parent_entry` field is the full id of that TDD entry. Write `op`, `kind`,
   `subject`, `driven_by` and `verification` again: they are required. For a change

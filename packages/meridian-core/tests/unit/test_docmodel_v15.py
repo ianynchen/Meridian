@@ -141,3 +141,78 @@ def test_the_verified_criterion_and_its_answer(type_id: str) -> None:
 
 def test_a_type_without_verified_has_no_evidence_answer() -> None:
     assert "evidence_checks" not in review_schema(D, "frd")["properties"]  # type: ignore[operator]
+
+
+def _fields(type_id: str, section: str) -> dict[str, Field]:
+    item = D.document_type(type_id).section(section).item
+    assert item is not None
+    return {f.name: f for f in item.fields}
+
+
+def test_v15_structured_contracts_and_flows() -> None:  # design-review-loop §2a
+    contracts = _fields("tdd", "contracts")
+    assert list(contracts) == ["name", "kind", "op", "parties", "others", "description",
+                               "operations"]  # fmt: skip
+    assert contracts["op"].values == ("add", "change") and contracts["op"].required
+    assert (contracts["parties"].type, contracts["parties"].to) == ("ref", "components")
+    assert contracts["parties"].many and contracts["parties"].required
+    assert (contracts["others"].type, contracts["others"].required) == ("mention", False)
+    operations = contracts["operations"]
+    assert (operations.type, operations.key, operations.required) == ("records", "name", True)
+    subs = {f.name: f for f in operations.fields}
+    assert list(subs) == ["name", "input", "output", "errors", "writes", "outside_flows"]
+    assert all(subs[n].required for n in ("name", "input", "output", "errors"))
+    assert (subs["writes"].to, subs["writes"].many, subs["writes"].required) == (
+        "components",
+        True,
+        False,
+    )
+    assert subs["outside_flows"].required is False
+    flows = D.document_type("tdd").section("key-flows")
+    assert flows.item is not None and flows.item.id_pattern == "FLOW-{prefix}-NN"
+    uses = _fields("tdd", "key-flows")["uses"]
+    assert (uses.to, uses.many, uses.required) == ("contracts.operations", True, True)
+    detail = _fields("low-level-tdd", "contract-details")["operations"]
+    assert (detail.to, detail.many, detail.required) == ("tdd.contracts.operations", True, True)
+
+
+def test_a_ref_target_tells_a_records_field_from_an_ancestor_section() -> None:  # D4
+    tdd, low = D.document_type("tdd"), D.document_type("low-level-tdd")
+    assert tdd.ref_target("contracts.operations") == (None, "contracts", "operations")
+    assert tdd.ref_target("frd.functional-requirements") == ("frd", "functional-requirements", None)
+    assert tdd.ref_target("components") == (None, "components", None)
+    assert low.ref_target("tdd.contracts.operations") == ("tdd", "contracts", "operations")
+
+
+def test_the_instructions_and_checks_say_the_operation_reference() -> None:
+    text = format_instructions(D, "tdd")
+    assert (
+        "an operation of an item in Contracts: the item's label or id, a dot, then the name of"
+        " one record of its operations, such as CON-LIB-02.loan_closed"
+    ) in text
+    assert any(
+        line.startswith("key-flows: uses names an operation of an item in contracts")
+        for line in describe_checks(D, "tdd")
+    )
+    low = format_instructions(D, "low-level-tdd")
+    assert "an operation of an item in the parent's Contracts: the item's id, a dot," in low
+    assert any(
+        line.startswith(
+            "contract-details: operations names an operation of an item in the parent's"
+        )
+        for line in describe_checks(D, "low-level-tdd")
+    )
+
+
+def test_a_records_replace_can_list_the_keys_it_removes() -> None:  # owner ruling B
+    from meridian.application.docmodel import revise_schema
+
+    variants = revise_schema(D, "tdd")["properties"]["suggestions"]["items"]["properties"][  # type: ignore[index]
+        "changes"
+    ]["items"]["anyOf"]
+    by_section = {v["properties"]["section"]["const"]: v for v in variants}
+    assert by_section["contracts"]["properties"]["remove"] == {
+        "type": ["array", "null"],
+        "items": {"type": "string"},
+    }
+    assert "remove" not in by_section["components"]["properties"]

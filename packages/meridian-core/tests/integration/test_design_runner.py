@@ -70,7 +70,12 @@ async def detailing(service: AuthoringService, store: MeridianStore) -> UUID:
     runs details 1."""
     tdd_id = await tdd_with_choice(service, store)
     await with_decision(service, store, tdd_id, "decided")
-    await add(service, store, tdd_id, "key-flows", FLOW)
+    await add(service, store, tdd_id, "components",
+              {"label": "X", "name": "x", "op": "add", "responsibility": "y"})  # fmt: skip
+    await add(service, store, tdd_id, "contracts",
+              {**CONTRACT, "parties": ["COMP-ACME-01"],
+               "operations": [{**PLACE, "outside_flows": "Until the flow is added."}]})  # fmt: skip
+    await add(service, store, tdd_id, "key-flows", {**FLOW, "uses": ["CON-ACME-01.place"]})
     return tdd_id
 
 
@@ -105,11 +110,11 @@ DECISION_CHANGE = change(
      "alternatives": "None.", "rationale": "Managed."},
 )  # fmt: skip
 FLOW = {"name": "Place an order", "steps": "1. The web calls x."}
-FLOW_CHANGE = change("key-flows", FLOW)
-CONTRACT_CHANGE = change(
-    "contracts",
-    {"label": "C1", "name": "orders", "kind": "api", "parties": "web, x", "description": "D."},
-)
+FLOW_CHANGE = change("key-flows", {**FLOW, "uses": ["C1.place"]})
+PLACE = {"name": "place", "input": "An order.", "output": "The order id.", "errors": "none"}
+CONTRACT = {"label": "C1", "name": "orders", "kind": "api", "op": "add", "parties": ["X"],
+            "others": ["#web"], "description": "D.", "operations": [PLACE]}  # fmt: skip
+CONTRACT_CHANGE = change("contracts", CONTRACT)
 #: A complete design run: the sections that the design phase must write.
 DESIGN = [SUMMARY_CHANGE, COMPONENT_CHANGE, FLOW_CHANGE, CONTRACT_CHANGE]
 QUESTION = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}

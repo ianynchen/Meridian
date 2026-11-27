@@ -35,6 +35,11 @@ def test_an_operation_reference_is_an_edge_to_its_contract() -> None:
     assert g.ids["CON-PRI-06"] in g.names[flow]
 
 
+def test_a_uses_value_is_an_edge_to_its_contract() -> None:  # D3: the steps do not name it
+    g = item_graph(DECL, tdd_fixture())
+    assert g.ids["CON-PRI-05"] in g.names[g.ids["FLOW-PRI-03"]]
+
+
 def test_hop_is_one_step_both_ways() -> None:
     g = item_graph(DECL, lltdd_fixture())
     assert g.hop({g.ids["EH-PRI4-17"]}) >= {g.ids["EH-PRI4-17"], g.ids["IS-PRI4-53"]}

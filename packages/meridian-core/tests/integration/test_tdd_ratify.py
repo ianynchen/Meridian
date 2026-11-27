@@ -78,6 +78,9 @@ async def chain(service: AuthoringService, store: MeridianStore) -> tuple[UUID, 
 
 
 NFR_IDS = ["NFR-ACME-001", "NFR-ACME-002", "NFR-ACME-001.1"]
+#: The one operation of CON-ACME-01 (design-review-loop §2a); no key flow uses it.
+READ_ORDERS = {"name": "read_orders", "input": "A customer id.", "output": "The orders.",
+               "errors": "none", "outside_flows": "A test fixture: no key flow."}  # fmt: skip
 
 
 async def complete_tdd(
@@ -102,8 +105,9 @@ async def complete_tdd(
     await add(service, store, tdd_id, "components",
               {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
     await add(service, store, tdd_id, "contracts",
-              {"label": "K1", "name": "Orders API", "kind": "api", "parties": "Api, Web",
-               "description": "Reads orders."})  # fmt: skip
+              {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
+               "parties": ["COMP-ACME-01"], "others": ["#web"], "description": "Reads orders.",
+               "operations": [READ_ORDERS]})  # fmt: skip
     decision = {"label": "D1", "question": "Which queue?", "state": state, "alternatives": "None."}
     if state == "decided":
         decision |= {"choice": "SQS", "rationale": "Managed."}

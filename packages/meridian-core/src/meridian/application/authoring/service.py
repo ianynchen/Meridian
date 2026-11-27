@@ -86,6 +86,7 @@ from meridian.domain.authoring import (
     to_change_ops,
 )
 from meridian.domain.docmodel import (
+    RECORD_KEY,
     Declaration,
     DocumentContent,
     DocumentType,
@@ -1991,6 +1992,7 @@ class AuthoringService:
         `blocking` when the latest revision of any child of the parent cites the item, else
         as given (§2.1). Raises `ChecksFailed` (`doc` has no parent, an item the parent's
         latest revision does not have, a failed item check)."""
+        review_items = [_op_anchor(i) for i in review_items]
         local = [i for i in review_items if i.parent_item is None]
         routed = [i for i in review_items if i.parent_item is not None]
         if not routed:
@@ -2721,6 +2723,17 @@ def _conflict(finding: DocFinding) -> ReviewItem:
             "class": "conflict",
         }
     )
+
+
+def _op_anchor(item: ReviewItem) -> ReviewItem:
+    """An item on an operation (`CON-PRI-06.add_failed_cleanups` in `item` or `parent_item`)
+    anchored on its contract item, with the operation's name kept in the note
+    (design-review-loop §2a). A dotted id (`AC-ACME-01.1`) ends in digits: it stays."""
+    for key in ("item", "parent_item"):
+        head, dot, name = (getattr(item, key) or "").rpartition(".")
+        if dot and head and RECORD_KEY.fullmatch(name):
+            item = item.model_copy(update={key: head, "note": f"Operation {name}: {item.note}"})
+    return item
 
 
 def _anchor(content: StoredContent, item: ReviewItem) -> str:

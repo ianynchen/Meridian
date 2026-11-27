@@ -30,7 +30,14 @@ SUMMARY = change(
     "design-summary",
     {"summary": "Serves orders.", "realizes": ["REQ-ACME-001"], "follows": ["DD-ACME-01"]},
 )
-CONTRACT = change("contract-details", {"contract": "CON-ACME-01", "detail": "GET /orders."})
+CONTRACT = change(
+    "contract-details",
+    {
+        "contract": "CON-ACME-01",
+        "operations": ["CON-ACME-01.read_orders"],
+        "detail": "GET /orders.",
+    },
+)
 DELTA = change(
     "architecture-delta",
     {"label": "X1", "parent_entry": "DELTA-ACME-001", "op": "add", "kind": "component",

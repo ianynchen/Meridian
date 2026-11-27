@@ -28,6 +28,7 @@ from meridian.domain.docmodel import (
     DocumentType,
     Normalization,
     ReviewItem,
+    Section,
     format_id,
     id_regex,
     stem,
@@ -470,7 +471,7 @@ def _rewrite_refs(
             (f, records)
             for f, records in [(f, None) for f in section.item.fields]
             + [(sub, f.name) for f in section.item.fields for sub in f.fields]
-            if f.type == "ref" and f.to and "." not in f.targets[0]
+            if f.type == "ref" and f.to and doc_type.ref_target(f.targets[0])[0] is None
         ]
         for position, item in enumerate(structured[section.id], 1):
             own_id = item.get("id")
@@ -483,8 +484,12 @@ def _rewrite_refs(
                     value = holder[field.name]
                     listed = field.many and isinstance(value, list)
                     rewritten: list[object] = []
+                    _, target, held = doc_type.ref_target(field.targets[0])
                     for entry in value if listed and isinstance(value, list) else [value]:
-                        found = _resolve(labels, field.targets[0], entry)
+                        if held is not None:  # `<label>.<name>`: `check_contracts` resolves it
+                            rewritten.append(_rewrite_op(labels, target, entry))
+                            continue
+                        found = _resolve(labels, target, entry)
                         if found is None and isinstance(entry, str) and entry.strip():
                             findings.append(DocFinding(
                                 code="ref-unresolved", section=section.id, item=where,
@@ -492,6 +497,35 @@ def _rewrite_refs(
                             ))  # fmt: skip
                         rewritten.append(entry if found is None else found)
                     holder[field.name] = rewritten if listed else rewritten[0]
+
+
+def _dropped(
+    section: Section, old: Mapping[str, object], new: Mapping[str, object], remove: object
+) -> list[DocFinding]:
+    """`record-dropped` for each record of a records field of `old` (by its key) that the
+    replace `new` leaves out and the change's `remove` list does not name (owner ruling B,
+    2026-11-26). Only a change list reaches here: the owner's own edits are never refused."""
+    assert section.item is not None
+    listed = set(remove) if isinstance(remove, list) else set()
+    findings = []
+    for field in section.item.fields:
+        if field.type != "records" or field.key is None:
+            continue
+        kept = {r.get(field.key) for r in _rows(new.get(field.name))}
+        for row in _rows(old.get(field.name)):
+            key = row.get(field.key)
+            if isinstance(key, str) and key not in kept and key not in listed:
+                findings.append(DocFinding(
+                    code="record-dropped", section=section.id, item=str(old.get("id")),
+                    field=field.name,
+                    message=f"the change drops {key} from {field.name}: list it in remove to"
+                    " delete it, or copy it back",
+                ))  # fmt: skip
+    return findings
+
+
+def _rows(value: object) -> list[Mapping[str, object]]:
+    return [r for r in value if isinstance(r, Mapping)] if isinstance(value, list | tuple) else []
 
 
 def _holders(
@@ -553,6 +587,15 @@ def _major(
         return stem(value)  # a parent ref is already an id as written
     covered = _resolve(labels, ref.targets[0], value)
     return stem(covered) if covered else None
+
+
+def _rewrite_op(labels: Mapping[str, Mapping[str, str]], section: str, entry: object) -> object:
+    """An operation ref `<label>.<name>` as `<id>.<name>`; any other value as it is."""
+    if not isinstance(entry, str):
+        return entry
+    label, dot, name = entry.rpartition(".")
+    found = _resolve(labels, section, label)
+    return f"{found}.{name}" if dot and found is not None else entry
 
 
 def _resolve(
@@ -655,6 +698,7 @@ def to_change_ops(
                 replaced.setdefault(section_id, []).append(fields)
                 if isinstance(old.get("id"), str):
                     saved[id(fields)] = str(old["id"])
+                findings += _dropped(section, old, fields, change.get("remove"))
         steps.append((str(action), section_id, block, markdown, fields, slot))
     _number_items(
         doc_type, base.prefix, inserted, findings, counters=_highest(doc_type, base), labels=labels

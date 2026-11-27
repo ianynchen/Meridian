@@ -9,10 +9,12 @@ rule lives in the declaration or it does not exist.
 
 from meridian.application.docmodel.checks import (
     check_against_parent,
+    check_contracts,
     check_document,
     choice_section,
     cite_ids,
     describe_checks,
+    op_refs,
     settle_section,
 )
 from meridian.application.docmodel.graph import ItemGraph, item_graph
@@ -31,6 +33,7 @@ __all__ = [
     "ItemGraph",
     "available_versions",
     "check_against_parent",
+    "check_contracts",
     "check_document",
     "choice_section",
     "cite_ids",
@@ -39,6 +42,7 @@ __all__ = [
     "format_instructions",
     "item_graph",
     "load_declaration",
+    "op_refs",
     "output_schema",
     "parse_declaration",
     "render_template",

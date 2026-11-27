@@ -333,6 +333,25 @@ class DocumentType(BaseModel):
                 return candidate
         raise KeyError(section_id)
 
+    def ref_target(self, to: str) -> tuple[str | None, str, str | None]:
+        """(ancestor type, or None for this type; section; records field, or None) of a ref
+        target. `section.records` names the records of a section of this type (an operation
+        `<item id>.<key>`): a declared records field tells it from `ancestor.section` (D4);
+        `ancestor.section.records` names an ancestor's records."""
+        parts = to.split(".")
+        if len(parts) == 3:
+            return parts[0], parts[1], parts[2]
+        if len(parts) == 1:
+            return None, to, None
+        own = next((s for s in self.sections if s.id == parts[0]), None)
+        if (
+            own is not None
+            and own.item is not None
+            and any(f.name == parts[1] and f.type == "records" for f in own.item.fields)
+        ):
+            return None, parts[0], parts[1]
+        return parts[0], parts[1], None
+
 
 class CriterionShape(BaseModel):
     """One declared shape of an acceptance criterion (FR-1.3b)."""
@@ -489,19 +508,22 @@ class Declaration(BaseModel):
         for to in field.targets:
             if field.claims and not to.startswith(f"{doc_type.parent}."):
                 raise ValueError("'claims' needs every target in the parent")
-            if "." in to:
-                ancestor_id, _, section_id = to.partition(".")
+            ancestor_id, section_id, records = doc_type.ref_target(to)
+            if ancestor_id is not None:
                 if ancestor_id not in ancestors:
                     raise ValueError(f"'{ancestor_id}' is not an ancestor of '{doc_type.id}'")
                 target_type = types[ancestor_id]
             else:
-                section_id = to
                 target_type = doc_type
             target = next((s for s in target_type.sections if s.id == section_id), None)
             if target is None:
                 raise ValueError(f"unknown section '{section_id}'")
             if target.item is None or target.item.id_pattern is None:
                 raise ValueError(f"'{section_id}' has no id_pattern")
+            if records is not None and not any(
+                f.name == records and f.type == "records" for f in target.item.fields
+            ):
+                raise ValueError(f"'{section_id}' has no records field '{records}'")
 
     def _check_forced_ratings(self, types: dict[str, DocumentType]) -> None:
         kinds = {k.id for k in self.item_kinds}

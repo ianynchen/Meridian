@@ -1,8 +1,6 @@
 """The code gate of a low-level design phase (trial-drive fixes, Task 1): which TDD items
 name the component."""
 
-import pytest
-
 from meridian.application.assistants.runner import _phase_missing
 from meridian.application.docmodel import load_declaration
 
@@ -16,8 +14,8 @@ DESIGN_1 = {
 }
 
 
-def missing(parties: str) -> list[str | None]:
-    contracts = [{"id": "CON-SRCH-01", "parties": parties}]
+def missing(parties: list[str], description: str = "D.") -> list[str | None]:
+    contracts = [{"id": "CON-SRCH-01", "parties": parties, "description": description}]
     doc_type = load_declaration().document_type("low-level-tdd")
     findings = _phase_missing(
         "low-level-design-1", doc_type, DESIGN_1, COMPONENT, {"contracts": contracts}
@@ -25,15 +23,35 @@ def missing(parties: str) -> list[str | None]:
     return [f.item for f in findings]
 
 
-@pytest.mark.parametrize("parties", ["Indexer, Web", "the indexer and the API", "COMP-SRCH-01"])
-def test_a_contract_whose_parties_name_the_component_needs_a_detail(parties: str):
-    assert missing(parties) == ["CON-SRCH-01"]
+def test_a_contract_whose_parties_name_the_component_needs_a_detail():
+    assert missing(["COMP-SRCH-02", "COMP-SRCH-01"]) == ["CON-SRCH-01"]
 
 
-@pytest.mark.parametrize("parties", ["Web, Api", "ReIndexer, Web", "Indexers"])
-def test_a_contract_whose_parties_do_not_name_the_component_needs_none(parties: str):
-    """ "ReIndexer" holds the name inside a longer word: it is another component."""
-    assert missing(parties) == []
+def test_low_level_takes_a_contract_by_parties_ref_not_by_name():
+    """Design-review-loop §2a: the `parties` ref, not a whole-word name match."""
+    assert missing(["COMP-SRCH-02"], description="Indexer (COMP-SRCH-01) calls it.") == []
+
+
+def test_design_1_needs_each_operation_named_by_a_detail():
+    ops = [{"name": n, "input": "i", "output": "o", "errors": "none"} for n in ("put", "drop")]
+    contracts = [{"id": "CON-SRCH-09", "parties": ["COMP-SRCH-01"], "operations": ops}]
+    detail = {"contract": "CON-SRCH-09", "operations": ["CON-SRCH-09.put"], "detail": "D."}
+    doc_type = load_declaration().document_type("low-level-tdd")
+    findings = _phase_missing(
+        "low-level-design-1",
+        doc_type,
+        {**DESIGN_1, "contract-details": [detail]},
+        COMPONENT,
+        {"contracts": contracts},
+    )
+    assert [(f.section, f.item, f.field, f.message) for f in findings] == [
+        (
+            "contract-details",
+            "CON-SRCH-09",
+            "operations",
+            "name CON-SRCH-09.drop in the operations of a Contracts (detail) item",
+        )
+    ]
 
 
 def test_the_details_phase_comes_from_the_content():
