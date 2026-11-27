@@ -1497,6 +1497,125 @@ def _decision_records(
     return drafts, problems
 
 
+#: The consistency verb's output: one text field of BLOCK/TEXT/WHY records or NONE
+#: (consistency-system.md), which `_stale_records` parses; one text field for the reason of
+#: `_DECISIONS_SCHEMA` (MERIDIAN-86).
+_CONSISTENCY_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["records"],
+    "properties": {"records": _TEXT},
+}
+_STALE_LABEL = re.compile(  # markdown around a label and its case are allowed
+    r"^[\s>#*_-]*(BLOCK|TEXT|WHY)[*_]*\s*:[*_]*\s*(.*)$", re.IGNORECASE
+)
+_NONE = re.compile(r"^[\s>#*_`-]*NONE[*_`.]*$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Stale:
+    """One block that a consistency pass found stale: its block id, the label the pass
+    named it by, the words that are now wrong and why."""
+
+    block_id: str
+    label: str
+    text: str
+    why: str
+
+
+def _block_labels(
+    declaration: Declaration, stored: StoredContent, ids: Mapping[str, str]
+) -> dict[str, str]:
+    """Label -> block id for each block of `stored`, the labels a consistency pass names
+    blocks by: the item id (from `ids`, item id -> block id) when the block has one, else
+    "<section>: <first field value>" (60 characters at most), else "<section> paragraph <n>"
+    for a narrative block. A label that two blocks give gets " (2)", " (3)" on the later."""
+    item_of = {block: item for item, block in ids.items()}
+    labels: dict[str, str] = {}
+
+    def add(label: str, block_id: str) -> None:
+        unique, n = label, 1
+        while unique in labels:
+            n += 1
+            unique = f"{label} ({n})"
+        labels[unique] = block_id
+
+    for section in declaration.document_type(stored.document_type).sections:
+        for index, block in enumerate(stored.narrative.get(section.id, ()), 1):
+            assert block.block_id is not None  # stored content is minted
+            add(f"{section.id} paragraph {index}", block.block_id)
+        for item in stored.structured.get(section.id, ()):
+            block_id = str(item["block_id"])
+            if block_id in item_of:
+                add(item_of[block_id], block_id)
+                continue
+            first = next(
+                (v for k, v in item.items() if k not in ("id", "block_id", "authored_by")), ""
+            )
+            # one line, so that the agent can write it after BLOCK:
+            add(f"{section.id}: {' '.join(str(first).split())[:60].strip()}", block_id)
+    return labels
+
+
+def _stale_records(
+    text: str, labels: Mapping[str, str], changed: Collection[str]
+) -> tuple[list[Stale], list[DocFinding]]:
+    """The stale blocks of a consistency output, one per block (the TEXT and WHY of records
+    that name the same block joined by a line break), and its `consistency-format` findings.
+    A line with no label continues the field before it; text before the first record, and
+    unlabelled text after an empty line or a code fence, is ignored."""
+    records: list[list[tuple[str, str]]] = []
+    none = False
+    gap = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("```"):
+            gap = True
+            continue
+        m = _STALE_LABEL.match(line)
+        if m and m.group(1).upper() == "BLOCK":
+            records.append([("BLOCK", m.group(2).strip().strip("`*_").strip())])
+        elif not records:
+            none = none or bool(_NONE.match(line))
+        elif m:
+            records[-1].append((m.group(1).upper(), m.group(2).strip()))
+        elif not gap:
+            name, value = records[-1][-1]
+            records[-1][-1] = (name, f"{value}\n{line}".strip())
+        gap = False
+
+    def finding(message: str) -> DocFinding:
+        return DocFinding(
+            code="consistency-format", section=None, item=None, field=None, message=message
+        )
+
+    if not records:
+        return [], [] if none else [finding("the output has no BLOCK: line and no NONE")]
+    found: dict[str, Stale] = {}
+    findings: list[DocFinding] = []
+    for fields in records:
+        label = fields[0][1]
+        values = {x: "\n".join(v for k, v in fields[1:] if k == x and v) for x in ("TEXT", "WHY")}
+        block_id = labels.get(label)
+        if not label:
+            findings.append(finding("a BLOCK: line names no block"))
+        elif block_id is None:
+            findings.append(finding(f"{label} is not a block label of the list"))
+        elif block_id in changed:
+            findings.append(
+                finding(f"{label} is a block that the changes changed; name only other blocks")
+            )
+        elif missing := [x for x in ("TEXT", "WHY") if not values[x]]:
+            findings += [finding(f"{label} has no {x}") for x in missing]
+        elif (old := found.get(block_id)) is not None:
+            found[block_id] = replace(
+                old, text=f"{old.text}\n{values['TEXT']}", why=f"{old.why}\n{values['WHY']}"
+            )
+        else:
+            found[block_id] = Stale(block_id, label, values["TEXT"], values["WHY"])
+    return list(found.values()), findings
+
+
 def _head(declaration: Declaration, doc_type: str) -> str:
     """The format instructions and the drafting criteria that open a write verb's prompt."""
     criteria = review_criteria_part(declaration, doc_type, drafting=True)

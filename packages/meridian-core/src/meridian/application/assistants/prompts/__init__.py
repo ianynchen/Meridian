@@ -89,6 +89,12 @@ def builder_system() -> str:
     return _text("builder-system.md")
 
 
+def consistency_system() -> str:
+    """The consistency verb's system prompt: what a stale block is, and the record format
+    (consistency-pass §4.2)."""
+    return _text("consistency-system.md")
+
+
 def lookup_system() -> str:
     """The lookup verb's system prompt: the shared rules and one section for each mode (see
     `lookups.lookup_system`)."""
@@ -177,6 +183,30 @@ def builder_prompt(markdown_with_markers: str, parent: str | None) -> str:
 def builder_retry_prompt(reason: str) -> str:
     """A builder repair turn's prompt after a turn with no usable output."""
     return Template(_text("builder-retry.md")).substitute(reason=reason)
+
+
+def consistency_prompt(changes: str, document: str, labels: str) -> str:
+    """The consistency run's first prompt: the round's changes, the whole latest document and
+    the labels the records must use, each verbatim (consistency-pass §4.2)."""
+    return Template(_text("consistency.md")).substitute(
+        changes=changes, document=document, labels=labels
+    )
+
+
+def consistency_retry_prompt(reason: str) -> str:
+    """A consistency repair turn's prompt after a turn with no usable output."""
+    return Template(_text("consistency-retry.md")).substitute(reason=reason)
+
+
+def consistency_repair_prompt(findings: list[DocFinding]) -> str:
+    """A consistency repair turn's prompt, its findings as in `repair_prompt`."""
+    return Template(_text("consistency-repair.md")).substitute(findings=_finding_lines(findings))
+
+
+def consistency_fix_note(records: str) -> str:
+    """The note of the revise run after a consistency pass: the fixed note of §4.3 and the
+    records, one BLOCK, TEXT and WHY group for each stale block (consistency-pass §4.3)."""
+    return Template(_text("consistency-fix.md")).substitute(records=records)
 
 
 def review_builder_part(questions: str) -> str:
