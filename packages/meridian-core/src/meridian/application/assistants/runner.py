@@ -2309,14 +2309,14 @@ class DraftRunner:
             session: AgentSession,
         ) -> object:
             suggestions, items = _suggestions(output)
-            if run.item_id is not None and (
-                unseen := _unseen(
+            # Final review I1: every stage's findings go back in one repair turn.
+            found: list[DocFinding] = []
+            if run.item_id is not None:
+                found += _unseen(
                     [change for _, changes in suggestions for change in changes],
                     full | (set() if reads is None else reads.seen),
                     item_ids,
                 )
-            ):
-                raise ChecksFailed(unseen)
             calls = None
             if rounds:
                 if run.verb == "low-level-design" and len(suggestions) > 1:
@@ -2327,44 +2327,35 @@ class DraftRunner:
                 answers = output.get("coherence", [])
                 assert isinstance(answers, list)  # the schema's
                 if decision_group is not None:
-                    found, asked = await self._check_decision_group(
+                    group_found, asked = await self._check_decision_group(
                         run, decision_group, answers, suggestions, calls
                     )
-                    if found:
-                        raise ChecksFailed(found)
+                    found += group_found
                     if asked is not None:
                         items.append(asked)
                 if run.verb == "low-level-design" and phase == "rounds":
                     view = await self._service.document_view(run.document_id)
-                    if lane := _off_lane(items, view.document.component):
-                        raise ChecksFailed(lane)
+                    found += _off_lane(items, view.document.component)
                 key = _phase_verb(run.verb, phase)
                 if phase != "rounds" and any(item.parent_item is None for item in items):
-                    raise ChecksFailed([_phase_asks(key)])
-                await self._check_scope(run.document_id, key, suggestions)
-                if phase != "rounds" and (
-                    missing := await self._check_phase(run.document_id, key, suggestions)
-                ):
-                    raise ChecksFailed(missing)
+                    found.append(_phase_asks(key))
+                found += await self._check_scope(run.document_id, key, suggestions)
+                if phase != "rounds":
+                    found += await self._check_phase(run.document_id, key, suggestions)
                 if phase in ("rounds", "design-1"):
-                    await self._check_recorded(run, suggestions)
+                    found += await self._check_recorded(run, suggestions)
             elif run.verb == "design-details":
                 key = _phase_verb(run.verb, phase)
                 if len(suggestions) > 1:
                     raise ChecksFailed([_DETAILS_ONE])
                 if _details_asks(key, items):
-                    raise ChecksFailed([_phase_asks(key)])
-                await self._check_scope(run.document_id, key, suggestions)
-                if missing := await self._check_phase(run.document_id, key, suggestions):
-                    raise ChecksFailed(missing)
+                    found.append(_phase_asks(key))
+                found += await self._check_scope(run.document_id, key, suggestions)
+                found += await self._check_phase(run.document_id, key, suggestions)
             elif run.verb in ("options", *_VERB_SECTIONS):
-                await self._check_scope(run.document_id, run.verb, suggestions)
-            if (
-                coherence
-                and decision_group is None
-                and (findings := await self._check_coherence(run, output, suggestions, items))
-            ):
-                raise ChecksFailed(findings)
+                found += await self._check_scope(run.document_id, run.verb, suggestions)
+            if coherence and decision_group is None:
+                found += await self._check_coherence(run, output, suggestions, items)
             if run.verb == "options":
                 items.extend(await self._check_options(run.document_id))
             if run.verb == "design-details" and phase == "details-2":
@@ -2373,15 +2364,21 @@ class DraftRunner:
                 changes = [change for _, changes in suggestions for change in changes]
                 latest = (await self._service.document_view(run.document_id)).latest_revision
                 assert latest is not None  # the run lock keeps the revision
-                if findings := await check_evidence(
+                found += await check_evidence(
                     changes,
                     sources.reads,
                     DESCRIBE_SECTION,
                     stored=_stored_evidence(StoredContent.model_validate(latest.content)),
                     binnacle_ids=None if self._sweep is None else self._sweep.exists,
                     describe=run.verb == "describe",
-                ):
-                    raise ChecksFailed(findings)
+                )
+            if found:
+                # the save's own findings of the same output, which it would raise next turn
+                if suggestions:
+                    found += await self._service.suggestion_findings(
+                        run.document_id, suggestions, agent()
+                    )
+                raise ChecksFailed(found)
             # `reads` alone: the `read_items` of a PRD or FRD answer run
             used = (sources is not None and sources.budget_reached) or (
                 reads is not None and reads.budget.reached
@@ -2523,8 +2520,8 @@ class DraftRunner:
         document_id: UUID,
         verb: str,
         suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
-    ) -> None:
-        """Raise `ChecksFailed` (`{verb}-scope`) for each change outside the sections of
+    ) -> list[DocFinding]:
+        """The findings (`{verb}-scope`) of each change outside the sections of
         `verb` and the gate sections (a missing fact is an Open Questions entry; owner
         ruling, 2026-11-17)."""
         view = await self._service.document_view(document_id)
@@ -2545,8 +2542,7 @@ class DraftRunner:
             for change in changes
             if change.get("section") not in {s.id for s in allowed}
         ]
-        if outside:
-            raise ChecksFailed(outside)
+        return outside
 
     async def _check_coherence(
         self,
@@ -2620,8 +2616,8 @@ class DraftRunner:
         self,
         run: RunRow,
         suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
-    ) -> None:
-        """Raise `ChecksFailed` (`{verb}-decision-missing`) when the output leaves an
+    ) -> list[DocFinding]:
+        """The findings (`{verb}-decision-missing`) when the output leaves an
         owner-accepted question with no Design Decision (`_unrecorded`)."""
         view = await self._service.document_view(run.document_id)
         assert view.latest_revision is not None  # the run lock keeps the revision
@@ -2635,7 +2631,8 @@ class DraftRunner:
             await self._service.thread_messages(run.document_id),
             after,
         ):
-            raise ChecksFailed(_decision_missing(run.verb, missing))
+            return _decision_missing(run.verb, missing)
+        return []
 
     async def _check_phase(
         self,

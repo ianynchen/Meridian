@@ -7,6 +7,8 @@ from uuid import UUID
 import pytest
 from test_answer_slice import run_answer
 from test_design_runner import (
+    CONTRACT,
+    CONTRACT_CHANGE,
     DESIGN,
     DETAILS_1,
     RISK_CHANGE,
@@ -153,6 +155,33 @@ async def test_design_phase_answers_the_group_of_a_new_item_by_its_label(
     repair = fake.sessions[0][3].prompts[1]
     assert "coherence-unanswered" in repair
     assert "the group X;" in repair and "the group C1;" in repair
+
+
+async def test_design_phase_raises_every_stage_in_one_repair_turn(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Final review I1: a coherence miss and a save-level miss in one output come back in
+    one repair turn, not one stage per turn."""
+    tdd_id = await designing(service, meridian_store)
+    cancel = {"name": "cancel", "input": "An order id.", "output": "None.", "errors": "none"}
+    extra = {
+        **CONTRACT_CHANGE,
+        "item": {**CONTRACT, "operations": [*CONTRACT["operations"], cancel]},
+    }
+    both_wrong = [extra if c is CONTRACT_CHANGE else c for c in DESIGN]
+    fake, runs = runner(
+        service,
+        answer(*both_wrong, coherence=ok("choice")),
+        answer(*DESIGN, coherence=ok("choice", "X", "C1")),
+    )
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    repair = fake.sessions[0][3].prompts[1]
+    assert "coherence-unanswered" in repair
+    assert "contract-op-unused" in repair
 
 
 async def test_a_round_that_asks_answers_only_the_decision_group(

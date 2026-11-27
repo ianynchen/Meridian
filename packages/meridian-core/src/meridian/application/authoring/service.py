@@ -727,6 +727,33 @@ class AuthoringService:
             usage=usage,
         )
 
+    async def suggestion_findings(
+        self,
+        document_id: UUID,
+        suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
+        author: Actor,
+    ) -> list[DocFinding]:
+        """The `ChecksFailed` findings that `submit_suggestions` raises on `suggestions`,
+        read-only, so a writing run can give them in the same repair turn as its own (final
+        review I1). None when a change cannot apply (`UnknownBlock`, `IllegalOp`): the save
+        then raises that alone."""
+        doc = await self._document(document_id)
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            return []
+        stored = StoredContent.model_validate(latest.content)
+        try:
+            with _nesting_as_finding():
+                before = self._current(stored, latest)
+            self._checked_suggestions(
+                doc.doc_type, stored, before, suggestions, author, await self._ancestors(doc)
+            )
+        except ChecksFailed as exc:
+            return exc.findings
+        except (UnknownBlock, IllegalOp):
+            return []
+        return []
+
     def _checked_suggestions(
         self,
         doc_type: str,
