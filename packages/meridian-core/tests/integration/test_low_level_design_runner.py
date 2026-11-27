@@ -45,10 +45,18 @@ DELTA = change(
 )  # fmt: skip
 RISK = change("risks", {"risk": "Slow reads.", "mitigation": "A cache."})
 STRUCTURE = change("internal-structure", {"module": "Reader", "responsibility": "Reads."})
+#: A positive and a negative scenario of REQ-ACME-001 (Design Summary `realizes`), each with
+#: a ref to the saved design 1 (CD-ACME1-01, EH-ACME1-01).
 SCENARIO = change(
     "integration-scenarios",
-    {"name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E."},
-)
+    {"name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E.",
+     "requirements": ["REQ-ACME-001"], "contracts": ["CD-ACME1-01"]},
+)  # fmt: skip
+NEGATIVE = change(
+    "integration-scenarios",
+    {"name": "Store down.", "kind": "negative", "given": "G.", "input": "I.", "expected": "503.",
+     "requirements": ["REQ-ACME-001"], "errors": ["EH-ACME1-01"]},
+)  # fmt: skip
 ERROR = change("error-handling", {"failure": "The store is down.", "handling": "Return 503."})
 NFR = change(
     "nfr-conformance",
@@ -56,7 +64,7 @@ NFR = change(
 )
 #: A complete design 1 and design 2 of C1 ("Api", a party of CON-ACME-01).
 DESIGN_1 = [SUMMARY, STRUCTURE, CONTRACT, ERROR]
-DESIGN_2 = [SCENARIO, NFR, RISK, DELTA]
+DESIGN_2 = [SCENARIO, NEGATIVE, NFR, RISK, DELTA]
 QUESTION = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}
 CALLS = {**QUESTION, "note": "The agent's calls: a, b."}
 
@@ -75,8 +83,12 @@ def suggest(
             "review_items": items or [],
             "answered": [],
             "replies": [],
-            # the self-check of a design phase: Design Summary is in the summary group
-            "coherence": [{"group": "summary", "result": "ok", "note": "It agrees."}],
+            # the self-check of a design phase: Design Summary is in the summary group, and a
+            # design 2 scenario is in the group of each contract detail and error it names
+            "coherence": [
+                {"group": g, "result": "ok", "note": "It agrees."}
+                for g in ("summary", "CD-ACME1-01", "EH-ACME1-01", "EH-ACME2-01")
+            ],
         }
     )
 
@@ -469,7 +481,7 @@ async def test_phase_2_scenarios_are_checked_against_the_summary(
     ratification gate, as `COMPLETENESS_CODES` says.)"""
     low_id = await with_summary(service, meridian_store)
     stray = change("integration-scenarios", {**SCENARIO["item"], "requirements": ["REQ-ACME-999"]})
-    fake, runs = runner(service, suggest([stray, *DESIGN_2[1:]]), suggest(DESIGN_2))
+    fake, runs = runner(service, suggest([stray, *DESIGN_2]), suggest(DESIGN_2))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
@@ -685,7 +697,11 @@ NO_REALIZES = change("design-summary", {**SUMMARY["item"], "realizes": []})
 #: A design of C2 "Store": no TDD contract, NFR Conformance entry or delta entry names it.
 STORE_1 = [NO_REALIZES, STRUCTURE, ERROR]
 STORE_2 = [
-    SCENARIO,
+    change(
+        "integration-scenarios",
+        {"name": "Keeps.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E.",
+         "errors": ["EH-ACME2-01"]},
+    ),
     RISK,
     change(
         "architecture-delta",
@@ -705,6 +721,43 @@ async def test_design_1_with_empty_realizes_is_refused(
     # C2 is no party of CON-ACME-01: its repaired design details no contract
     prompt = await repair_prompt(service, low_id, suggest(STORE_1), [SUMMARY, STRUCTURE, ERROR])
     assert "low-level-design-1-missing — design-summary/-/realizes" in prompt
+
+
+async def test_design_1_prompt_lists_the_realized_ids(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await designing(
+        service, meridian_store, component=C2, store_realizes=["REQ-ACME-001", "REQ-ACME-002"]
+    )
+    fake, runs = runner(service, nothing())
+    await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    assert "Phase: design 1" in prompt
+    assert (
+        f"The TDD's item {C2} realizes: REQ-ACME-001, REQ-ACME-002. Copy these ids into"
+        " Design Summary realizes." in prompt
+    )
+
+
+async def test_design_2_without_a_negative_scenario_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    low_id = await with_summary(service, meridian_store)
+    prompt = await repair_prompt(service, low_id, suggest([SCENARIO, NFR, RISK, DELTA]))
+    assert "low-level-design-2-missing — integration-scenarios/REQ-ACME-001/kind" in prompt
+
+
+async def test_design_2_without_the_tdd_delta_entry_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """DELTA-ACME-001 has the contract CON-ACME-01, whose parties hold C1."""
+    low_id = await with_summary(service, meridian_store)
+    own = change(
+        "architecture-delta", {k: v for k, v in DELTA["item"].items() if k != "parent_entry"}
+    )
+    prompt = await repair_prompt(service, low_id, suggest([*DESIGN_2[:-1], own]))
+    assert "low-level-design-2-missing — architecture-delta/DELTA-ACME-001/parent_entry" in prompt
 
 
 async def test_a_component_that_the_tdd_gives_nothing_needs_none_of_it(
@@ -728,7 +781,7 @@ async def test_design_2_without_the_nfr_of_the_component_is_refused(
 ):
     """The TDD's NFR Conformance entries name "Api" (C1) in `components`."""
     low_id = await with_summary(service, meridian_store)
-    prompt = await repair_prompt(service, low_id, suggest([SCENARIO, RISK, DELTA]))
+    prompt = await repair_prompt(service, low_id, suggest([SCENARIO, NEGATIVE, RISK, DELTA]))
     assert "low-level-design-2-missing — nfr-conformance/-/-" in prompt
 
 

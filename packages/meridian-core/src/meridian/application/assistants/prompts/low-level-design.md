@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 19
+version: 20
 updated: 2026-11-27
-hash: 6a5b9a6934e9
+hash: 8d02276f5b86
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -214,10 +214,20 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
      Contracts (detail) needs one item for each TDD contract whose `parties` hold the id
      of this component, and each operation of those contracts is in the `operations` of
      an item. When the TDD's item of this component has `realizes`, the Design
-     Summary's `realizes` is not empty.
+     Summary's `realizes` is not empty. The prompt then gives the ids in one line, for
+     example "The TDD's item COMP-LIB-03 realizes: REQ-LIB-002, REQ-LIB-005. Copy these
+     ids into Design Summary realizes." Copy each id of that line.
    - Design 2: Integration Scenarios, Risks and Architecture Delta each need an item. NFR
      Conformance needs an item when a TDD NFR Conformance entry names this component in
-     its `components`.
+     its `components`. Each FR in the Design Summary's `realizes` needs a `positive` and
+     a `negative` scenario whose `requirements` name the FR or one of its ACs. Each
+     scenario names at least one contract detail in `contracts` or one error item in
+     `errors`. Each TDD delta entry of this component needs an Architecture Delta item
+     whose `parent_entry` is that entry. A TDD delta entry is of this component when its
+     `contract` is a contract whose `parties` hold the id of this component, or when its
+     `subject` names this component. Example: REQ-LIB-002 gets IS-LIB3-01 (`positive`,
+     `requirements: [REQ-LIB-002]`, `contracts: [CD-LIB3-01]`) and IS-LIB3-02
+     (`negative`, `requirements: [AC-LIB-002.1]`, `errors: [EH-LIB3-02]`).
 
 - Write one Design Summary item. It tells what the component does in this design. Its
   `realizes` field names the REQs that the TDD's item of this component realizes. Its

@@ -1185,6 +1185,7 @@ def _phase_missing(
     component: Mapping[str, object],
     parent: Mapping[str, Sequence[Mapping[str, object]]],
     nfrs: Collection[str] = (),
+    acs: Sequence[Mapping[str, object]] = (),
 ) -> list[DocFinding]:
     """The findings (`{verb}-missing`) of a design phase (`_phase_verb` key `verb`) whose
     output leaves the document without its sections: each section of `_PHASE_SECTIONS` and
@@ -1196,7 +1197,12 @@ def _phase_missing(
     1 also: a Design Summary with an empty `realizes` when the TDD's `component` has
     `realizes`, each TDD contract whose `parties` ref holds the component with no Contracts
     (detail) item, and each operation of such a contract that no Contracts (detail)
-    `operations` value names (design-review-loop §2a)."""
+    `operations` value names (design-review-loop §2a). In design 2 also (§7): each FR of
+    Design Summary `realizes` with no `positive` or no `negative` scenario whose
+    `requirements` name the FR or one of its ACs (`acs`, the FRD's Acceptance Criteria); each
+    scenario with no `contracts` and no `errors` (`low-level-design-2-scenario`); and each TDD
+    delta entry of the component (its `contract` has the component in `parties`, or its
+    `subject` names the component) that no `parent_entry` takes up."""
     code = f"{verb}-missing"
     names = [str(n) for n in (component.get("id"), component.get("name")) if n]
     party = re.compile("|".join(rf"\b{re.escape(n)}\b" for n in names), re.IGNORECASE)
@@ -1238,9 +1244,16 @@ def _phase_missing(
             for nfr in nfrs
             if nfr not in named_nfrs
         ]
+    ours = {
+        str(c.get("id"))
+        for c in parent.get("contracts", ())
+        if component.get("id") in listed(c.get("parties"))
+    }
+    if verb == "low-level-design-2":
+        return findings + _design_2_missing(after, parent, ours, named, acs)
     if verb != "low-level-design-1":
         return findings
-    if component.get("realizes") and any(
+    if (realizes := listed(component.get("realizes"))) and any(
         not item.get("realizes") for item in after.get(_SUMMARY_SECTION, ())
     ):
         findings.append(
@@ -1249,7 +1262,8 @@ def _phase_missing(
                 section=_SUMMARY_SECTION,
                 item=None,
                 field="realizes",
-                message="name in realizes the REQs that the TDD's item of this component realizes",
+                message="name in realizes the REQs that the TDD's item of this component"
+                f" realizes: {', '.join(map(str, realizes))}",
             )
         )
     details = after.get("contract-details", ())
@@ -1262,7 +1276,7 @@ def _phase_missing(
         if isinstance(op, str) and op.startswith(f"{item.get('contract')}.")
     }
     for contract in parent.get("contracts", ()):
-        if component.get("id") not in listed(contract.get("parties")):
+        if contract.get("id") not in ours:
             continue
         if contract.get("id") not in detailed:
             findings.append(
@@ -1291,6 +1305,66 @@ def _phase_missing(
             )
             if op not in named_ops
         ]
+    return findings
+
+
+def _design_2_missing(
+    after: Mapping[str, Sequence[Mapping[str, object]]],
+    parent: Mapping[str, Sequence[Mapping[str, object]]],
+    ours: Collection[str],
+    named: Callable[[Sequence[Mapping[str, object]], str], list[Mapping[str, object]]],
+    acs: Sequence[Mapping[str, object]],
+) -> list[DocFinding]:
+    """The design 2 rules of `_phase_missing` (design-review-loop §7): `ours` are the ids of
+    the TDD contracts whose `parties` hold the component, `named` its name match."""
+    code = "low-level-design-2-missing"
+    fr_of = {str(a.get("id")): str(a.get("requirement")) for a in acs}
+    scenarios = after.get(_SCENARIOS_SECTION, ())
+    findings = [
+        DocFinding(
+            code=code,
+            section=_SCENARIOS_SECTION,
+            item=fr,
+            field="kind",
+            message=f"add a {kind} Integration Scenario whose requirements name {fr}"
+            " or one of its ACs",
+        )
+        for fr in dict.fromkeys(
+            str(r) for item in after.get(_SUMMARY_SECTION, ()) for r in listed(item.get("realizes"))
+        )
+        for kind in ("positive", "negative")
+        if not any(
+            s.get("kind") == kind
+            and any(fr in (r, fr_of.get(str(r))) for r in listed(s.get("requirements")))
+            for s in scenarios
+        )
+    ]
+    findings += [
+        DocFinding(
+            code="low-level-design-2-scenario",
+            section=_SCENARIOS_SECTION,
+            item=(ref := str(s.get("id") or s.get("label") or s.get("name"))),
+            field=None,
+            message=f"name a contract detail in contracts or an error item in errors of {ref}",
+        )
+        for s in scenarios
+        if not listed(s.get("contracts")) and not listed(s.get("errors"))
+    ]
+    taken = {item.get("parent_entry") for item in after.get(_DELTA_SECTION, ())}
+    deltas = parent.get(_DELTA_SECTION, ())
+    mine = [d for d in deltas if d.get("contract") in ours] + named(deltas, "subject")
+    findings += [
+        DocFinding(
+            code=code,
+            section=_DELTA_SECTION,
+            item=entry,
+            field="parent_entry",
+            message=f"add one Architecture Delta item with parent_entry {entry}: the TDD entry"
+            f" {entry} is of this component",
+        )
+        for entry in dict.fromkeys(str(d.get("id")) for d in mine)
+        if entry not in taken
+    ]
     return findings
 
 
@@ -2141,6 +2215,8 @@ class DraftRunner:
                 phase = _design_phase(stored.structured, threads)
                 shown = "design" if run.verb == "design" and phase != "rounds" else phase
                 tail.append("\n\nPhase: " + shown.replace("-", " "))
+                if run.verb == "low-level-design" and phase == "design-1":
+                    tail += await self._realizes_line(run.document_id, view.document.component)
             elif run.verb == "design-details":
                 # `start_design_details` refused a document with no phase left.
                 phase = _details_phase(stored.structured) or "details-2"
@@ -2570,7 +2646,8 @@ class DraftRunner:
         """`_phase_missing` (`_phase_verb` key `verb`) of a design phase run's output on the
         latest revision, with the component and the contracts of the parent's latest
         ratified revision (a TDD has no component: it needs neither); in details 1 also the
-        NFRs of the ancestors that NFR Conformance covers (the gate's `covers` targets)."""
+        NFRs of the ancestors that NFR Conformance covers (the gate's `covers` targets); the
+        FRD's Acceptance Criteria for the design 2 scenario rule."""
         view = await self._service.document_view(document_id)
         assert view.latest_revision is not None  # the run lock keeps the revision
         stored = StoredContent.model_validate(view.latest_revision.content)
@@ -2605,6 +2682,7 @@ class DraftRunner:
             component,
             parent.structured,
             nfrs,
+            frd.structured.get("acceptance-criteria", ()) if (frd := ancestors.get("frd")) else (),
         )
 
     async def _check_options(self, document_id: UUID) -> list[ReviewItem]:
@@ -3430,6 +3508,23 @@ class DraftRunner:
                 lineterm="",
             )
         )
+
+    async def _realizes_line(self, document_id: UUID, component: str | None) -> list[str]:
+        """The design 1 line that gives the `realizes` ids of the TDD's item of `component`
+        (design-review-loop §7), or none when that item realizes nothing."""
+        parent = await self._service.parent_content(document_id)
+        item = next(
+            (
+                c
+                for c in (parent.structured.get("components", ()) if parent else ())
+                if c.get("id") == component
+            ),
+            {},
+        )
+        if not (ids := listed(item.get("realizes"))):
+            return []
+        line = f"The TDD's item {component} realizes: {', '.join(map(str, ids))}."
+        return [f"\n\n{line} Copy these ids into Design Summary realizes."]
 
     async def _parent_items(self, document_id: UUID) -> str:
         """`parent_items_part` with the open items that the document raised on its parent."""

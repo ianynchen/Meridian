@@ -191,7 +191,12 @@ async def test_low_level_design_2_scenario_answers_the_group_of_its_contract_det
             }
         )
 
-    fake, runs = runner(service, design_2(ok("summary")), design_2(ok("summary", "CD-ACME1-01")))
+    # the negative scenario of DESIGN_2 refs EH-ACME1-01: both turns answer its group
+    fake, runs = runner(
+        service,
+        design_2(ok("summary", "EH-ACME1-01")),
+        design_2(ok("summary", "EH-ACME1-01", "CD-ACME1-01")),
+    )
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
 
