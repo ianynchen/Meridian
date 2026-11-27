@@ -108,7 +108,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `thread.origin_document_id`); nothing is raised on the child. Its rating is `blocking`
   when a child of the parent cites the item, else as given, and an open routed item becomes
   `blocking` when a child's new revision cites its item; a routed blocking item cannot be
-  deferred. The child's Ratify waits: "The TDD has N open items from this document". When
+  deferred. The child's Ratify waits for the blocking ones: "The TDD has N open items from this
+  document". When
   the parent item is deleted, the item moves to its section header, its text starts with
   "<id> (now removed)", and it stays open. The low-level rounds check the TDD first, and the low-level
   rounds and review get the open routed items; the page shows "From the low-level TDD of

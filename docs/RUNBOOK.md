@@ -899,8 +899,8 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   (`evidence-form`), once for each cite.
 - **Routing.** When a low-level run finds a defect in a TDD item, the item is raised on the
   TDD, with the line "From the low-level TDD of <title>". It is blocking when the low-level
-  TDD cites that item. The low-level TDD cannot be ratified while such an item is open: "The
-  TDD has N open items from this document". Fix the item on the TDD. If the TDD item is
+  TDD cites that item. The low-level TDD cannot be ratified while such a blocking item is
+  open: "The TDD has N open items from this document". An open advisory one does not hold it. Fix the item on the TDD. If the TDD item is
   deleted, the routed item moves to the section header and its text starts with "<id> (now
   removed)".
 - **Two design phases.** Press **Draft the design** again for each phase. Meridian

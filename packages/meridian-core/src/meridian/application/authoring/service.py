@@ -1389,7 +1389,7 @@ class AuthoringService:
 
     async def raised_on_parent(self, document_id: UUID) -> list[ThreadRow]:
         """The open items that the document raised on its parent (design-evidence §2):
-        its Ratify waits for them. Raises `DocumentNotFound`."""
+        a blocking one holds its Ratify (`_gate`). Raises `DocumentNotFound`."""
         doc = await self._document(document_id)
         if doc.parent_id is None:
             return []
