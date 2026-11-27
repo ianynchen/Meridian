@@ -69,10 +69,7 @@ def test_a_current_architecture_entry_with_no_evidence_needs_a_cite() -> None:
             section="current-architecture",
             item="#1",
             field="evidence",
-            message=(
-                "Current Architecture #1 evidence states a fact about today: cite it with"
-                " [evidence: …]"
-            ),
+            message=("#1 evidence states a fact about today: cite it with [evidence: …]"),
         )
     ]
 
@@ -81,7 +78,8 @@ def test_the_current_architecture_evidence_field_is_required() -> None:
     item = D.document_type("tdd").section("current-architecture").item
     assert item is not None
     evidence = next(f for f in item.fields if f.name == "evidence")
-    assert (evidence.required, evidence.evidence) == (True, "required")
+    # not `required`: an owner entry with no cite is saved, and the gate names it
+    assert (evidence.required, evidence.evidence, evidence.evidence_when) == (False, "required", ())
 
 
 def test_a_current_architecture_entry_with_a_cite_needs_no_other() -> None:
@@ -176,9 +174,7 @@ def _against(content: DocumentContent, con: dict[str, object]) -> list[DocFindin
 
 def test_a_contract_detail_needs_a_cite_when_its_tdd_contract_does() -> None:
     found = _against(_detail("Fields."), contract(op="change"))
-    message = (
-        "Contracts (detail) CD-LIB3-01 detail states a fact about today: cite it with [evidence: …]"
-    )
+    message = "CD-LIB3-01 detail states a fact about today: cite it with [evidence: …]"
     assert [(f.section, f.item, f.field, f.message) for f in found] == [
         ("contract-details", "CD-LIB3-01", "detail", message)
     ]

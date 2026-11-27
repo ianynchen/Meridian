@@ -110,7 +110,7 @@ def _evidence_required(
                     label = item.get("id") if isinstance(item.get("id"), str) else f"#{index}"
                     findings.append(_finding(
                         "evidence-required", section.id, str(label), field.name,
-                        f"{section.title} {label} {field.name} states a fact about today:"
+                        f"{label} {field.name} states a fact about today:"
                         " cite it with [evidence: …]",
                     ))  # fmt: skip
     return findings

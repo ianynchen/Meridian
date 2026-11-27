@@ -281,6 +281,19 @@ async def test_the_owner_saves_an_uncited_fact_about_today_and_the_gate_names_it
     await add(service, meridian_store, tdd_id, "contracts", {**UNUSED, "op": "change"})
     await reviewed(service, tdd_id)
     assert (
-        "Contracts: Contracts CON-ACME-02 description states a fact about today: cite it with"
-        " [evidence: …]"
+        "Contracts: CON-ACME-02 description states a fact about today: cite it with [evidence: …]"
+    ) in (await service.gate(tdd_id)).reasons
+
+
+async def test_the_owner_saves_a_current_architecture_entry_with_no_cite_and_the_gate_names_it(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    await add(service, meridian_store, tdd_id, "current-architecture",
+              {"entity": "#web", "kind": "component", "description": "The web shop.",
+               "as_of": "2026-11-27"})  # fmt: skip
+    await reviewed(service, tdd_id)
+    assert (
+        "Current Architecture: #1 evidence states a fact about today: cite it with [evidence: …]"
     ) in (await service.gate(tdd_id)).reasons

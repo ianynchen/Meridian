@@ -274,3 +274,38 @@ async def test_an_uncovered_contract_detail_saves_and_blocks_ratify(
     await add_scenarios(service, meridian_store, doc.id)
     await reviewed(service, doc.id)
     assert not set(gaps) & set((await service.gate(doc.id)).reasons)
+
+
+async def test_a_contract_detail_of_a_contract_that_needs_a_cite_needs_one_too(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """design-review-loop §6, the Contracts (detail) row: an agent's detail with no cite is
+    refused; the owner's is saved, and the gate names it."""
+    from test_frd import change
+
+    from meridian.application.authoring import ChecksFailed
+
+    _, _, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    cite = "[evidence: github.com/acme/shop@4f2a91c:orders/api.py#L1-L9]"
+    await edit(service, meridian_store, tdd_id, "contracts", 0, op="change",
+               description=f"Reads orders. {cite}")  # fmt: skip
+    await ratify(service, meridian_store, tdd_id)
+    doc = await service.start_child(tdd_id, operator(), C1)
+    detail = {"contract": K1, "operations": [READ], "detail": "Fields."}
+    base = await meridian_store.latest_revision(doc.id)
+    assert base is not None
+    run = await service.start_run(doc.id, "revise", base.id)
+    with pytest.raises(ChecksFailed) as caught:
+        await service.submit_suggestions(
+            doc.id, [("A detail.", [change("contract-details", {**detail, "label": "X"})])], [],
+            agent(), run_id=run.id, attempts=1, usage=None,
+        )  # fmt: skip
+    assert [f.code for f in caught.value.findings] == ["evidence-required"]
+    await service.fail_run(run.id, "test", 0, None)
+    await add(service, meridian_store, doc.id, "contract-details", detail)
+    await reviewed(service, doc.id)
+    item = (await latest(meridian_store, doc.id)).structured["contract-details"][0]["id"]
+    assert (
+        f"Contracts (detail): {item} detail states a fact about today: cite it with [evidence: …]"
+    ) in (await service.gate(doc.id)).reasons

@@ -349,7 +349,7 @@ document_types:
             - {name: kind, type: tag, values: [component, endpoint, dependency, data-contract, boundary-property], required: true}
             - {name: description, type: text, required: true}
             - {name: as_of, type: text, required: true}
-            - {name: evidence, type: text, many: true, required: true, evidence: required}
+            - {name: evidence, type: text, many: true, required: false, evidence: required}
       - id: components
         title: New & Changed Components
         part: structured

@@ -4,6 +4,7 @@ structure, Integration Scenarios, and the cites of the contract and the delta en
 TDD (low-level TDD slices 2 and 3). It reads a fixture repository through Git."""
 
 import asyncio
+import subprocess
 from pathlib import Path
 from uuid import UUID
 
@@ -21,6 +22,18 @@ from meridian.domain.authoring import StoredContent
 #: The one operation of CON-ACME-01 (design-review-loop §2a); no key flow uses it.
 READ_ORDERS = {"name": "read_orders", "input": "A customer id.", "output": "The orders.",
                "errors": "none", "outside_flows": "A test fixture: no key flow."}  # fmt: skip
+
+
+async def db_cite(repo: Path) -> str:
+    """The cite of `all_orders` in the fixture's db.py at its commit: the contract has a
+    Current Architecture party (`others`), so it needs one (design-review-loop §6, R4). The
+    fixture has no origin; the remote is the form a cite takes."""
+    head = await asyncio.to_thread(
+        subprocess.run, ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True, capture_output=True, text=True,
+    )  # fmt: skip
+    return f"[evidence: github.com/acme/shop@{head.stdout.strip()}:db.py#L5-L7]"
+
 
 ROUNDS = 4  # the most rounds the test runs before it stops
 LOW_LEVEL_DESIGN_TIME_CAP_SECONDS = 2100 * ROUNDS  # each run's own cap is 1800 s
@@ -62,8 +75,9 @@ async def test_low_level_design_rounds_design_their_component(
                    "responsibility": "Serves orders from the database module."})  # fmt: skip
         await add(service, live_store, tdd.id, "contracts",
                   {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
-                   "parties": ["COMP-ACME-01"],
-                   "description": "Reads orders.", "operations": [READ_ORDERS]})  # fmt: skip
+                   "parties": ["COMP-ACME-01"], "others": ["#db-py"],
+                   "description": f"Reads orders from the orders table {await db_cite(repo)}.",
+                   "operations": [READ_ORDERS]})  # fmt: skip
         await add(service, live_store, tdd.id, "design-decisions",
                   {"label": "D1", "question": "Which store?", "state": "decided",
                    "alternatives": "SQLite or Postgres.", "choice": "Postgres",
