@@ -109,7 +109,13 @@ def revise_schema(
     if decision_checks:
         pair = {"type": "array", "items": dict(_STRING)}  # the two ids; the subset has no length
         answer = _object(
-            {"pair": pair, "result": {"enum": ["ok", "conflict"]}, "note": dict(_STRING)}
+            {
+                "pair": pair,
+                "result": {"enum": ["ok", "conflict"]},
+                "note": dict(_STRING),
+                "quote": dict(_OPTIONAL_STRING),
+                "quote_other": dict(_OPTIONAL_STRING),
+            }
         )
         properties["decision_checks"] = {"type": "array", "items": answer}
     return _object(properties)

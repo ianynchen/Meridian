@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 12
+version: 13
 updated: 2026-11-27
-hash: b838f1e02983
+hash: 2ea53fb015d4
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -83,7 +83,9 @@ the section "Ask or decide" says. Do not guess a fact.
    - Before you raise the list, read every decided Design Decision together. When the
      first prompt has the part "Decided together; check these first", answer each pair
      in `decision_checks`: `pair` (the two ids), `result` (`ok` or `conflict`) and `note`
-     (one line). Answer `conflict` for a pair that cannot hold together. Then raise one
+     (one line). Answer `conflict` for a pair that cannot hold together. Then give
+     `quote` and `quote_other`: the exact words of the first decision and the exact words
+     of the later one (null for `ok`). Raise one
      question item on the later decision of the pair, quote both texts in its note, and do
      not raise the list in that round. Meridian refuses the list with a pair that has no
      answer, and the list with a `conflict` answer. Example: DD-LOAN-02 says "the fee is

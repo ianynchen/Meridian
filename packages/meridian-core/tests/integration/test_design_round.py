@@ -188,9 +188,24 @@ CONFLICT_Q = {"kind": "question", "rating": "blocking", "section": "design-decis
               "item": "DD-ACME-02", "note": "DD-ACME-01 says SQS; DD-ACME-02 says PG. Which holds?"}  # fmt: skip
 
 
-def checks(*results: str) -> dict[str, object]:
+def checks(
+    *results: str,
+    pair: tuple[str, str] = PAIR,
+    quote: str | None = "Managed.",
+    quote_other: str | None = "Known.",
+) -> dict[str, object]:
+    """The answers of the decision check; `quote` is of DD-ACME-01, `quote_other` of DD-ACME-02."""
     return {
-        "decision_checks": [{"pair": list(PAIR), "result": r, "note": "One line."} for r in results]
+        "decision_checks": [
+            {
+                "pair": list(pair),
+                "result": r,
+                "note": "One line.",
+                "quote": quote,
+                "quote_other": quote_other,
+            }
+            for r in results
+        ]
     }
 
 
@@ -270,4 +285,45 @@ async def test_a_round_without_the_calls_item_needs_no_answers(
 ):
     tdd_id = await paired(service, meridian_store)
     prompts, state = await round_prompts(service, tdd_id, ask(QUESTION))
+    assert len(prompts) == 1 and state == "succeeded"
+
+
+async def test_a_reversed_pair_answer_matches_the_pair(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await paired(service, meridian_store)
+    reverse = (PAIR[1], PAIR[0])
+    prompts, state = await round_prompts(service, tdd_id, ask(CALLS, **checks("ok", pair=reverse)))
+    assert len(prompts) == 1 and state == "succeeded"
+    prompts, state = await round_prompts(
+        service,
+        tdd_id,
+        ask(CALLS, CONFLICT_Q, **checks("conflict", pair=reverse)),
+        ask(CONFLICT_Q, **checks("conflict")),
+    )
+    assert "decision-check-conflict" in prompts[1] and state == "succeeded"
+
+
+async def test_conflict_quotes_from_the_wrong_decisions_are_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await paired(service, meridian_store)
+    for bad in (
+        checks("conflict", quote="Managed.", quote_other="Managed."),  # both from one DD
+        checks("conflict", quote="Not in the document.", quote_other="Known."),
+        checks("conflict", quote=None, quote_other=None),
+    ):
+        prompts, state = await round_prompts(
+            service, tdd_id, ask(CONFLICT_Q, **bad), ask(CONFLICT_Q, **checks("conflict"))
+        )
+        assert "decision-check-conflict" in prompts[1] and "quote" in prompts[1]
+        assert state == "succeeded"
+
+
+async def test_conflict_quotes_in_the_other_order_pass(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await paired(service, meridian_store)
+    swapped = checks("conflict", quote="Known.", quote_other="Managed.")
+    prompts, state = await round_prompts(service, tdd_id, ask(CONFLICT_Q, **swapped))
     assert len(prompts) == 1 and state == "succeeded"

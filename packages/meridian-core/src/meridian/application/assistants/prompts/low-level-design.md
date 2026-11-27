@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 15
+version: 16
 updated: 2026-11-27
-hash: 179ad050e969
+hash: 10a2e5ddcba0
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -104,7 +104,9 @@ path of a TDD item impossible.
    - Before you raise the list, read every decided Design Decision together. When the
      first prompt has the part "Decided together; check these first", answer each pair
      in `decision_checks`: `pair` (the two ids), `result` (`ok` or `conflict`) and `note`
-     (one line). Answer `conflict` for a pair that cannot hold together. Then raise one
+     (one line). Answer `conflict` for a pair that cannot hold together. Then give
+     `quote` and `quote_other`: the exact words of the first decision and the exact words
+     of the later one (null for `ok`). Raise one
      question item on the later decision of the pair, quote both texts in its note, and do
      not raise the list in that round. Meridian refuses the list with a pair that has no
      answer, and the list with a `conflict` answer. Example: DD-LOAN-02 says "the fee is

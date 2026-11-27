@@ -148,7 +148,14 @@ from meridian.application.ports import (
 )
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, is_deciding, sweep_items
 from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
-from meridian.domain.docmodel import Declaration, DocFinding, DocumentType, ReviewItem, Section
+from meridian.domain.docmodel import (
+    Declaration,
+    DocFinding,
+    DocumentType,
+    Normalization,
+    ReviewItem,
+    Section,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -860,15 +867,19 @@ def _decision_checks(
     answers: object,
     items: Sequence[ReviewItem],
     calls: ReviewItem | None,
+    texts: Callable[[str], list[str]],
+    rules: Normalization,
 ) -> list[DocFinding]:
     """The decision check of a round (design-review-loop §3), on the `pairs` of decisions
-    decided together: `decision-check-missing` for each pair with no answer when the round
-    raises the calls list (`calls`); `decision-check-conflict` for a `conflict` answer that
-    comes with the calls list, or with no question item on the later decision of its pair
-    (the owner decides which of the two holds). The model judges each pair. A round that
-    raises no calls list needs no answer."""
+    decided together (an answer names its pair in either order): `decision-check-missing` for
+    each pair with no answer when the round raises the calls list (`calls`);
+    `decision-check-conflict` for a `conflict` answer that comes with the calls list, with no
+    question item on the later decision of its pair (the owner decides which of the two
+    holds), or whose `quote` and `quote_other` are not exact words of the two decisions (one
+    of each; `texts` gives the texts of a decision, as `_quoted` reads them). The model
+    judges each pair. A round that raises no calls list needs no answer."""
     assert isinstance(answers, list)  # the schema's
-    given = {tuple(a.get("pair", ())): a.get("result") for a in answers}
+    given = {frozenset(a.get("pair", ())): a for a in answers}
     findings = [
         DocFinding(
             code="decision-check-missing",
@@ -879,26 +890,48 @@ def _decision_checks(
             ' before you raise the list "The agent\'s calls"',
         )
         for first, later in pairs
-        if calls is not None and (first, later) not in given
+        if calls is not None and frozenset((first, later)) not in given
     ]
-    findings += [
-        DocFinding(
-            code="decision-check-conflict",
-            section="design-decisions",
-            item=later,
-            field=None,
-            message=f"{first} and {later} conflict: "
-            + (
+    for first, later in pairs:
+        answer = given.get(frozenset((first, later)), {})
+        if answer.get("result") != "conflict":
+            continue
+        one, other = answer.get("quote"), answer.get("quote_other")
+        in_first, in_later = texts(first), texts(later)
+        quoted = (
+            isinstance(one, str)
+            and isinstance(other, str)
+            and any(
+                _quoted(x, a, rules) and _quoted(y, b, rules)
+                for (x, y), (a, b) in (
+                    ((one, other), (in_first, in_later)),
+                    ((other, one), (in_first, in_later)),
+                )
+            )
+        )
+        if calls is not None:
+            how = (
                 f'do not raise the list "The agent\'s calls" yet; raise one question item on'
                 f" {later} that quotes both texts"
-                if calls is not None
-                else f"raise one question item on {later} that quotes both texts, or answer ok"
-            ),
+            )
+        elif not any(i.kind == "question" and i.item == later for i in items):
+            how = f"raise one question item on {later} that quotes both texts, or answer ok"
+        elif not quoted:
+            how = (
+                f"`quote` and `quote_other` must be exact words of {first} and of {later}, one"
+                " from each; or answer ok"
+            )
+        else:
+            continue
+        findings.append(
+            DocFinding(
+                code="decision-check-conflict",
+                section="design-decisions",
+                item=later,
+                field=None,
+                message=f"{first} and {later} conflict: {how}",
+            )
         )
-        for first, later in pairs
-        if given.get((first, later)) == "conflict"
-        and (calls is not None or not any(i.kind == "question" and i.item == later for i in items))
-    ]
     return findings
 
 
@@ -1936,7 +1969,12 @@ class DraftRunner:
                 calls = _calls_item(items)
                 if pairs and (
                     found := _decision_checks(
-                        pairs, output.get("decision_checks", []), items, calls
+                        pairs,
+                        output.get("decision_checks", []),
+                        items,
+                        calls,
+                        await self._decision_texts(run.document_id),
+                        self._declaration.normalization,
                     )
                 ):
                     raise ChecksFailed(found)
@@ -2161,6 +2199,23 @@ class DraftRunner:
         return _coherence_findings(
             groups, answers, changed, may_raise=run.item_id is not None, items=items
         )
+
+    async def _decision_texts(self, document_id: UUID) -> Callable[[str], list[str]]:
+        """The texts of a Design Decision of the latest revision by its id, as `_group_quotes`
+        reads the texts of a block (`quotable_texts` of the content with that item only)."""
+        latest = (await self._service.document_view(document_id)).latest_revision
+        assert latest is not None  # the run lock keeps the revision
+        stored = StoredContent.model_validate(latest.content)
+
+        def texts(decision: str) -> list[str]:
+            only = {
+                s: tuple(i for i in items if i.get("id") == decision)
+                for s, items in stored.structured.items()
+            }
+            update = {"narrative": {}, "structured": only}
+            return quotable_texts(self._declaration, stored.model_copy(update=update))
+
+        return texts
 
     async def _check_recorded(
         self,
