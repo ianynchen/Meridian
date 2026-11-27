@@ -41,10 +41,10 @@ async def sweep(store: Binnacle) -> DecisionSweep:
 def draft(item: str) -> dict[str, object]:
     return {
         "item": item,
-        "context": f"Context of {item}.",
+        "scenario": f"Scenario of {item}.",
         "decision": f"Decision {item}.",
         "rationale": "Because.",
-        "options_considered": [{"option": "Other", "why_rejected": "Slower."}],
+        "alternatives": [{"option": "Other", "why_rejected": "Slower."}],
         "consequences": "Some.",
     }
 
@@ -86,6 +86,11 @@ async def test_a_run_records_both_drafts_and_succeeds(
         (SETTLED, "waiting"),
         (CHOSEN, "waiting"),
     ]
+    # MERIDIAN-86: the record's scenario and alternatives come from the renamed fields.
+    assert {d.scenario for d in await sweep.listing(tdd_id)} == {
+        f"Scenario of {CHOSEN}.",
+        f"Scenario of {SETTLED}.",
+    }
     assert not await runs.can_record_decisions(tdd_id)
     # The same ratification has nothing left.
     assert await runs.start_decisions(tdd_id) is None
@@ -93,6 +98,18 @@ async def test_a_run_records_both_drafts_and_succeeds(
     assert "decision record" in system
     assert system.startswith(ste_system())  # every verb's system prompt starts with it
     assert schema["required"] == ["records"]
+    # MERIDIAN-86: a schema list named `options_considered` makes the API refuse the turn
+    # (`reasoning_extraction`); the record fields are `scenario` and `alternatives`.
+    assert "options_considered" not in json.dumps(schema)
+    record = schema["properties"]["records"]["items"]  # type: ignore[index]
+    assert set(record["required"]) == {
+        "item",
+        "scenario",
+        "decision",
+        "rationale",
+        "alternatives",
+        "consequences",
+    }
 
 
 async def test_the_repair_turn_names_a_missing_record(
@@ -294,6 +311,11 @@ async def test_decisions_output_uses_rationale_and_is_stored_as_the_record_reaso
     shown = await sweep.listing(tdd_id)
     got = await store.get_many([d.decision_id for d in shown])
     assert got and all("Because." in repr(d) for d in got)
+    # MERIDIAN-86: the output's `alternatives` are stored as the record's options considered.
+    assert all(
+        [(o.option, o.why_rejected) for o in d.options_considered] == [("Other", "Slower.")]
+        for d in got
+    )
 
 
 async def test_decisions_output_with_reasoning_is_refused_by_the_schema(
@@ -309,3 +331,25 @@ async def test_decisions_output_with_reasoning_is_refused_by_the_schema(
     validator = jsonschema.Draft202012Validator(schema)
     assert validator.is_valid({"records": [draft(CHOSEN)]})
     assert not validator.is_valid({"records": [old]})
+
+
+async def test_a_turn_that_loses_its_session_gets_a_new_session(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    """MERIDIAN-86: after an API refusal the session cannot continue ("Start a new session
+    to continue"), so the next attempt opens a new session and sends the full input."""
+    tdd_id = await ratified_tdd(service, meridian_store)
+    lost = EngineTurn(
+        ok=False, structured_output=None, reason="API Error: refused", usage={}, session_lost=True
+    )
+    fake, runs = runner(service, sweep, lost, records(CHOSEN, SETTLED))
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert len(fake.sessions) == 2
+    (first_id, system, schema, first), (second_id, system2, schema2, second) = fake.sessions
+    assert first_id != second_id and (system2, schema2) == (system, schema)
+    assert first.closed  # the lost session is closed, not left open
+    assert first.prompts[0] in second.prompts[0]  # the full input again

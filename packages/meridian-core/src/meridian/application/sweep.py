@@ -52,7 +52,7 @@ class Draft:
     """The agent's prose for one item."""
 
     item: str
-    context: str
+    scenario: str
     decision: str
     reasoning: str
     options_considered: tuple[tuple[str, str], ...]
@@ -166,7 +166,7 @@ class DecisionSweep:
                     decision_id=did,
                     domain=DEFAULT_DOMAIN,
                     source=SOURCE,
-                    scenario=draft.context,
+                    scenario=draft.scenario,
                     outcome=draft.decision,
                     reasoning=draft.reasoning,
                     consequences=draft.consequences,

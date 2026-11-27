@@ -162,7 +162,9 @@ class _TradewindSession:
         try:
             result = await self._session.run(prompt, output_schema=self._output_schema)
         except TurnExecutionFailed as exc:
-            return EngineTurn(ok=False, structured_output=None, reason=str(exc), usage={})
+            return EngineTurn(
+                ok=False, structured_output=None, reason=str(exc), usage={}, session_lost=True
+            )
         usage: dict[str, object] = dict(result.usage)
         if result.status != "completed":
             reason = f"turn {result.status} ({result.end_reason})"

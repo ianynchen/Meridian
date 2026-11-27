@@ -1409,18 +1409,20 @@ _DECISIONS_SCHEMA: dict[str, object] = {
                 "additionalProperties": False,
                 "required": [
                     "item",
-                    "context",
+                    "scenario",
                     "decision",
                     "rationale",
-                    "options_considered",
+                    "alternatives",
                     "consequences",
                 ],
+                # Never name a list of objects `options_considered`: the API refuses the
+                # turn as `reasoning_extraction` (MERIDIAN-86). `submit` maps it to Binnacle.
                 "properties": {
                     "item": _TEXT,
-                    "context": _TEXT,
+                    "scenario": _TEXT,
                     "decision": _TEXT,
                     "rationale": _TEXT,
-                    "options_considered": {
+                    "alternatives": {
                         "type": "array",
                         "items": {
                             "type": "object",
@@ -3437,11 +3439,11 @@ class DraftRunner:
             drafts = [
                 Draft(
                     item=r["item"],
-                    context=r["context"],
+                    scenario=r["scenario"],
                     decision=r["decision"],
                     reasoning=r["rationale"],  # the record keeps its name `reasoning`
                     options_considered=tuple(
-                        (o["option"], o["why_rejected"]) for o in r["options_considered"]
+                        (o["option"], o["why_rejected"]) for o in r["alternatives"]
                     ),
                     consequences=r["consequences"],
                 )
@@ -3567,9 +3569,10 @@ class DraftRunner:
     ) -> RunRow:
         """The repair loop of every verb (journey §2): up to the verb's `max_attempts` turns
         (None: until a turn passes) in one session, the reason or the findings of a failed turn
-        sent back; see `run_prd_draft`. The turns stop at the verb's `time_cap_seconds`, which
-        fails the run. With read tools in `sources` the session gets them. With `web` the usage
-        holds the session's `web_calls`, on a failed run too."""
+        sent back; after a turn that loses its session (an API refusal) the next attempt runs
+        in a new session; see `run_prd_draft`. The turns stop at the verb's `time_cap_seconds`,
+        which fails the run. With read tools in `sources` the session gets them. With `web` the
+        usage holds the sessions' `web_calls`, on a failed run too."""
         tools = () if sources is None else sources.tools()
         limits = limits_for(self._limits, run.verb)
         time_cap = limits.time_cap_seconds
@@ -3584,25 +3587,39 @@ class DraftRunner:
             prompt, verb = await first_prompt()
             first = prompt
             record.update(verb.prompts)
-            session = await self._engine.open_session(
-                session_id=str(run.id),
-                system_prompt=ste_system() + "\n\n" + verb.system,
-                output_schema=verb.schema,
-                tools=tools,
-                verb=run.verb,
-                web=web,
-            )
+
+            async def open_session(session_id: str) -> AgentSession:
+                return await self._engine.open_session(
+                    session_id=session_id,
+                    system_prompt=ste_system() + "\n\n" + verb.system,
+                    output_schema=verb.schema,
+                    tools=tools,
+                    verb=run.verb,
+                    web=web,
+                )
+
+            session = await open_session(str(run.id))
+            earlier_calls: list[str] = []  # the web calls of sessions that were lost
+            lost = False  # the last turn lost its session (an API refusal)
             cap = asyncio.timeout(time_cap)
             try:
                 async with cap:
                     for attempt in _attempts(limits.max_attempts):
+                        if lost:  # opened only when an attempt follows; `finally` closes once
+                            fresh = await open_session(str(uuid4()))
+                            await session.close()
+                            session, lost = fresh, False
                         turn = await session.turn(prompt)
                         _add_usage(usage, turn.usage)
                         if web is not None:  # every query and URL is recorded with the run
-                            usage["web_calls"] = await session.web_calls()
+                            usage["web_calls"] = earlier_calls + await session.web_calls()
                         if not turn.ok or turn.structured_output is None:
                             reason = turn.reason or "no structured output"
                             _log_failed_turn(run, attempt, "no-output", reason)
+                            if turn.session_lost:  # e.g. an API refusal: the session cannot go on
+                                lost = True
+                                if web is not None:
+                                    earlier_calls += await session.web_calls()
                             # The model may have lost its task: send the whole input again.
                             prompt = verb.retry(reason) + "\n\n" + first
                             continue
@@ -3628,7 +3645,8 @@ class DraftRunner:
                 reason = f"The {run.verb} stopped at its time cap of {time_cap:g} seconds"
                 _log_failed_turn(run, attempt, "time-cap", reason)
                 if web is not None:  # the calls of the turn that the cap stopped
-                    usage["web_calls"] = await session.web_calls()
+                    # A lost session's calls are already in `earlier_calls`.
+                    usage["web_calls"] = earlier_calls + ([] if lost else await session.web_calls())
             finally:
                 await session.close()
         except Exception as exc:  # noqa: BLE001 - any error fails the run; _fail logs it

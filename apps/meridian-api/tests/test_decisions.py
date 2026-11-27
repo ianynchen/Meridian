@@ -78,10 +78,10 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) 
 def draft(item: str) -> dict[str, Any]:
     return {
         "item": item,
-        "context": f"Context of {item}.",
+        "scenario": f"Scenario of {item}.",
         "decision": f"Decision {item}.",
         "rationale": "Because.",
-        "options_considered": [{"option": "Other", "why_rejected": "Slower."}],
+        "alternatives": [{"option": "Other", "why_rejected": "Slower."}],
         "consequences": "Some.",
     }
 

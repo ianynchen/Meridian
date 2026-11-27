@@ -16,6 +16,9 @@ class EngineTurn:
     structured_output: dict[str, object] | None
     reason: str | None
     usage: dict[str, object]
+    #: The turn failed in a way that ends its session, such as an API refusal ("Start a new
+    #: session to continue"); the next attempt needs a new session.
+    session_lost: bool = False
 
 
 @dataclass(frozen=True)

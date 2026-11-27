@@ -42,6 +42,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   turn. Before, a design phase got one check per turn and could use all its turns.
 
 ### Fixed
+- The decisions run is no longer refused by the API (`reasoning_extraction`, MERIDIAN-86):
+  a schema list named `options_considered` caused the refusal. The output fields are now
+  `scenario` (the situation the decision applies to) and `alternatives`; code maps them to
+  Binnacle. After a turn that loses its session (an API refusal), the next attempt runs in a
+  new session.
 - The lane check of a low-level round no longer refuses the conflict question that code
   writes from the model's note.
 - A builder question that names an item id goes on that item, not to Open Questions.

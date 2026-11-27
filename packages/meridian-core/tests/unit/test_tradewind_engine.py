@@ -157,6 +157,8 @@ async def test_outcome_rule(
     else:
         assert turn.structured_output is None
         assert turn.reason is not None and reason is not None and reason in turn.reason
+    # MERIDIAN-86: only a failed turn (an API error such as a refusal) loses the session.
+    assert turn.session_lost is isinstance(outcome, TurnExecutionFailed)
 
 
 async def test_a_session_id_that_is_not_a_uuid_is_refused_and_creates_nothing(
