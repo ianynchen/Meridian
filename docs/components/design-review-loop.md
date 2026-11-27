@@ -386,7 +386,7 @@ that component reads (owner addition). The review reads it as the low-level roun
   round writes is in it under its label. The answer of the group has `quotes`.
 - A `conflict` answer with the calls item in the same output is refused (`coherence-conflict`).
   Without the calls item, code checks `quotes`: each occurs in a Design Decision of the group
-  (`_quoted`), and at least two quotes are held by two different decisions (a quote that
+  (`quoted`), and at least two quotes are held by two different decisions (a quote that
   several decisions hold counts for one); else repair `coherence-conflict`. Then code raises
   the question to the owner itself: on the last saved decision that a quote occurs in (when
   only new decisions are involved, on the Design Decisions section header), its note the

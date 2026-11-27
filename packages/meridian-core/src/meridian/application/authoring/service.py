@@ -2699,7 +2699,7 @@ def _answered_closes(
             )
         elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
             problems.append(_finding("review-target-illegal", where, f"item {a.item} is not open"))
-        elif not _quoted(a.quote, texts, decl.normalization):
+        elif not quoted(a.quote, texts, decl.normalization):
             problems.append(
                 _finding(
                     "review-quote-missing",
@@ -2728,13 +2728,14 @@ def _text_problem(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
-    """Whether `quote`, normalized as a block is, occurs in one of the normalized `texts`."""
+def quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
+    """Whether `quote`, normalized as a block is, occurs in one of the normalized `texts`.
+    Backticks do not count: the normalizer keeps code spans, and a quote often drops them."""
     try:
-        normalized = normalize_markdown(quote, rules)
+        normalized = normalize_markdown(quote, rules).replace("`", "")
     except ValueError:  # too long or too deep to be a quote of one block
         return False
-    return bool(normalized) and any(normalized in text for text in texts)
+    return bool(normalized) and any(normalized in text.replace("`", "") for text in texts)
 
 
 def _require_plain(text: str, what: str) -> None:

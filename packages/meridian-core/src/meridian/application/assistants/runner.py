@@ -127,7 +127,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.render import quotable_places, quotable_texts
-from meridian.application.authoring.service import NOT_CHECKED, _anchor, _quoted, listed
+from meridian.application.authoring.service import NOT_CHECKED, _anchor, listed, quoted
 from meridian.application.docmodel import (
     ItemGraph,
     builder_schema,
@@ -388,7 +388,7 @@ def _builder_sort(
             continue
         q = asked[n - 1]
         if pile == "answered":
-            if not isinstance(quote, str) or not _quoted(quote, texts, rules):
+            if not isinstance(quote, str) or not quoted(quote, texts, rules):
                 problems.append(
                     ("builder-quote", f"question {n}: the quote {quote!r} is not in the text")
                 )
@@ -1024,7 +1024,7 @@ def _decision_group_findings(
     Decision, those of the run included (`decisions`: saved ones in document order, then the
     new ones). A round that raises the calls list (`calls`) needs an answer for the group
     (`coherence-unanswered`). A `conflict` answer (`coherence-conflict`) must not come with
-    the calls list, and its `quotes` must be exact texts of Design Decisions (`_quoted`), at
+    the calls list, and its `quotes` must be exact texts of Design Decisions (`quoted`), at
     least two quotes held by two different decisions (a quote that several decisions hold
     counts for one). Then code returns the question item that asks the owner: on the last
     saved decision that a quote occurs in (none: the section header), its note the answer's
@@ -1056,7 +1056,7 @@ def _decision_group_findings(
         if isinstance(given, list)
         else []
     )
-    held = {q: [d for d, _, texts in decisions if _quoted(q, texts, rules)] for q in quotes}
+    held = {q: [d for d, _, texts in decisions if quoted(q, texts, rules)] for q in quotes}
     if absent := [q for q, ds in held.items() if not ds]:
         return refuse(
             f"`quotes` must be exact words of a Design Decision; not found: {absent[0]!r}"
@@ -1085,7 +1085,7 @@ def _group_quotes(
     declaration: Declaration, stored: StoredContent, ancestors: Mapping[str, StoredContent]
 ) -> Callable[[Group, ReviewItem], bool]:
     """Whether a conflict finding quotes a group (design-review-loop §3, §6), as `answered`
-    quotes are checked (`_quoted`): one of `quote` and `quote_other` from a block of the
+    quotes are checked (`quoted`): one of `quote` and `quote_other` from a block of the
     group, the other from a block of the group or from the parent (the first of
     `ancestors`)."""
     parent = next(iter(ancestors.values()), None)
@@ -1109,11 +1109,56 @@ def _group_quotes(
         rules = declaration.normalization
         one, other = item.quote, item.quote_other
         return any(  # in either order: one quote in the group, the other in it or the parent
-            _quoted(a, texts, rules) and _quoted(b, [*texts, *whole], rules)
+            quoted(a, texts, rules) and quoted(b, [*texts, *whole], rules)
             for a, b in ((one, other), (other, one))
         )
 
     return quotes
+
+
+#: The start of the note of a finding that the quote rule set advisory (design-review-loop §6).
+_QUOTE_NOT_FOUND = "(quote not found) "
+
+
+def _quote_rule(
+    items: Sequence[Mapping[str, object]],
+    texts: Sequence[str],
+    far: Sequence[str],
+    rules: Normalization,
+    false_claims: Sequence[str] = (),
+) -> list[dict[str, object]]:
+    """The quote rule of a review (design-review-loop §6) on the model's new `items`: an item
+    whose `quote` is not in `texts` (the document; for a routed item, `far` too, the
+    ancestors) is set advisory and its note starts with `_QUOTE_NOT_FOUND`. A `conflict` needs
+    both quotes, in either order: one so, the other in `texts` or `far`. An item whose quote
+    holds the quote of a `false` claim passes: the claim check checked it. Code findings are
+    not given here."""
+    everything = [*texts, *far]
+
+    def held(quote: object, where: Sequence[str]) -> bool:
+        return isinstance(quote, str) and quoted(quote, where, rules)
+
+    def normal(text: object) -> str:
+        try:
+            return normalize_markdown(str(text or ""), rules)
+        except ValueError:  # too long or too deep to be a quote of one block
+            return ""
+
+    out: list[dict[str, object]] = []
+    for item in items:
+        one, other = item.get("quote"), item.get("quote_other")
+        own = everything if item.get("parent_item") else texts
+        found = (
+            any(held(a, own) and held(b, everything) for a, b in ((one, other), (other, one)))
+            if item.get("class") == "conflict"
+            else held(one, own)
+        ) or any(held(c, [normal(one)]) for c in false_claims)
+        out.append(
+            dict(item)
+            if found
+            else {**item, "rating": "advisory", "note": f"{_QUOTE_NOT_FOUND}{item.get('note')}"}
+        )
+    return out
 
 
 def _phase_missing(
@@ -2956,6 +3001,7 @@ class DraftRunner:
         asked = _builder_questions(builder)
         reviewed_type = self._declaration.document_type(doc.doc_type)
         sort_texts: list[str] = []  # the texts an `answered` quote may come from
+        far_texts: list[str] = []  # the ancestors' texts: a routed or conflict quote's (§6)
         stored_now: list[StoredContent] = []
         gaps: dict[str, str] = {}  # the `evidence-required` gaps that need a claim (§6)
 
@@ -2974,6 +3020,9 @@ class DraftRunner:
                 t
                 for c in (stored, *ancestors.values())
                 for t in quotable_texts(self._declaration, c)
+            ]
+            far_texts[:] = [
+                t for c in ancestors.values() for t in quotable_texts(self._declaration, c)
             ]
             full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
             changed_part = "full"
@@ -3096,6 +3145,8 @@ class DraftRunner:
             session: AgentSession,
         ) -> None:
             found: list[DocFinding] = []  # raised with the evidence findings: one repair turn
+            model = len(output["new_items"])  # type: ignore[arg-type]  # code's items come after
+            false_claims: list[str] = []
             if landed:  # the code's findings, as `_evidence_output` adds its own
                 new = output["new_items"]
                 assert isinstance(new, list)  # the schema's shape
@@ -3153,6 +3204,7 @@ class DraftRunner:
                     None if sources is None else sources.reads,
                 )
                 found = [*found, *problems]
+                false_claims = [str(c["quote"]) for c in claims if c["verdict"] == "false"]
                 output = {k: v for k, v in output.items() if k != "claims"}
                 try:
                     output, rows = self._evidence_output(run, output, markers)
@@ -3162,6 +3214,17 @@ class DraftRunner:
                 raise ChecksFailed(found)
             new_items = output["new_items"]
             assert isinstance(new_items, list)
+            new_items = [
+                *_quote_rule(  # not a repair turn (§6)
+                    new_items[:model],
+                    quotable_texts(self._declaration, stored_now[0]),
+                    far_texts,
+                    self._declaration.normalization,
+                    false_claims,
+                ),
+                *new_items[model:],
+            ]
+            output = {**output, "new_items": new_items}
             usage["review_scope"] = scope
             if builder is not None and builder.state == "failed":  # the page shows it (§5)
                 usage["result"] = (

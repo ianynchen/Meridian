@@ -55,7 +55,8 @@ def review(**over: Any) -> dict[str, Any]:
 
 
 FINDING = {"kind": "finding", "rating": "blocking", "section": "business-problem", "item": None,
-           "note": "It does not say who loses orders.", "class": "missing"}  # fmt: skip
+           "note": "It does not say who loses orders.", "class": "missing",
+           "quote": "Orders get lost."}  # fmt: skip
 
 
 async def test_a_review_raises_replies_closes_and_completes_every_request(

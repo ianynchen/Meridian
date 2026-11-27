@@ -20,7 +20,8 @@ from meridian.application.identity import agent, operator
 from meridian.domain.authoring import StoredContent
 
 ADVISORY = {"kind": "finding", "rating": "advisory", "section": "design-decisions",
-            "item": None, "note": "The rationale is thin.", "class": "weak"}  # fmt: skip
+            "item": None, "note": "The rationale is thin.", "class": "weak",
+            "quote": "Managed."}  # fmt: skip
 CHOICE_OK = [{"group": "choice", "result": "ok", "note": "One line."}]
 
 
