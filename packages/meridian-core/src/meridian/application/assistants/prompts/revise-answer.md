@@ -2,7 +2,7 @@
 description: The note of a revise run that puts the answer of the owner on one item into the document.
 version: 3
 updated: 2026-11-26
-hash: 8af5c48a59b4
+hash: ec5d51e80642
 ---
 The owner answered item $item in its replies: the answer to a question, how to
 resolve a finding, or what a comment asks for. Make one suggestion that puts this
@@ -33,8 +33,8 @@ of its blocks. A group holds the blocks that must agree with each other. Before 
 read each group that your change touches. Answer each in `coherence`. A change touches a
 group when it changes a block of the group, or adds a block that the group holds. The group
 of an item that you add has the item's label as its id. Example: you add the contract with
-the label `C2` and a Key Flow that uses `C2.renew`; answer the group `C2`, and the group of
-each component of its `parties`. Each answer has `group`, `result` (`ok` or `conflict`) and
+the label `NEW-2` and a Key Flow that uses `NEW-2.renew`; answer the group `NEW-2`, and the
+group of each component of its `parties`. Each answer has `group`, `result` (`ok` or `conflict`) and
 a `note` of one line. Meridian refuses an output that does not answer a group that it
 touches.
 When a group does not agree and you cannot write the answer so that it agrees, answer

@@ -2,7 +2,7 @@
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
 version: 11
 updated: 2026-11-26
-hash: 61e49aac9d75
+hash: c50e4ea866ab
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -221,9 +221,10 @@ The prompt lists the coherence groups. Each line gives the group id, its kind an
 of its blocks. A group holds the blocks that must agree with each other. Before you answer,
 read each group that your change touches. Answer each in `coherence`. A change touches a
 group when it changes a block of the group, or adds a block that the group holds. The group
-of an item that you add has the item's label as its id. Example: you add the contract with
-the label `C2` and a Key Flow that uses `C2.renew`; answer the group `C2`, and the group of
-each component of its `parties`. Each answer has `group`, `result` (`ok` or `conflict`) and
+of an item that you add has the item's label as its id. Example: you add the component
+with the label `NEW-1`, the contract with the label `NEW-2` whose `parties` hold `NEW-1`,
+and a Key Flow that uses `NEW-2.renew`; answer the groups `NEW-1`, `NEW-2` and `choice`. A
+new component is in the group `choice`. Each answer has `group`, `result` (`ok` or `conflict`) and
 a `note` of one line. Meridian refuses an output that does not answer a group that it
 touches.
 

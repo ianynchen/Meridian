@@ -17,6 +17,7 @@ from test_design_runner import (
     runner,
     tdd_with_choice,
 )
+from test_low_level_design_runner import DESIGN_2, SCENARIO, with_summary
 from test_revise_runner import turn
 from test_tdd_ratify import add
 
@@ -151,7 +152,7 @@ async def test_design_phase_answers_the_group_of_a_new_item_by_its_label(
     assert (done.state, done.attempts) == ("succeeded", 2)
     repair = fake.sessions[0][3].prompts[1]
     assert "coherence-unanswered" in repair
-    assert "X" in repair and "C1" in repair
+    assert "the group X;" in repair and "the group C1;" in repair
 
 
 async def test_a_round_that_asks_has_no_coherence_field(
@@ -167,3 +168,33 @@ async def test_a_round_that_asks_has_no_coherence_field(
     ((_, _, schema, session),) = fake.sessions
     assert "coherence" not in schema["properties"]  # type: ignore[operator]
     assert "Coherence groups (" not in session.prompts[0]
+
+
+async def test_low_level_design_2_scenario_answers_the_group_of_its_contract_detail(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """A new scenario that refs an existing contract detail is in that detail's group."""
+    low_id = await with_summary(service, meridian_store)
+    scenario = {**SCENARIO, "item": {**SCENARIO["item"], "contracts": ["CD-ACME1-01"]}}  # type: ignore[dict-item]
+    changes = [scenario, *(c for c in DESIGN_2 if c is not SCENARIO)]
+
+    def design_2(coherence: list[dict[str, str]]) -> Any:
+        return turn(
+            {
+                "suggestions": [{"reason": "Design 2.", "changes": changes}],
+                "review_items": [],
+                "answered": [],
+                "replies": [],
+                "coherence": coherence,
+            }
+        )
+
+    fake, runs = runner(service, design_2(ok("summary")), design_2(ok("summary", "CD-ACME1-01")))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    session = fake.sessions[0][3]
+    assert "- CD-ACME1-01 (contract-detail): " in session.prompts[0]
+    assert "the group CD-ACME1-01;" in session.prompts[1]

@@ -2,7 +2,7 @@
 description: The note of a design-details run. It tells the agent to draft the details in two phases set by code - the NFRs, areas and risks, then the rollout and the delta.
 version: 5
 updated: 2026-11-26
-hash: e48651b4c2a4
+hash: 65caec0dd6af
 ---
 Draft the details of the design in two phases. Make one suggestion that changes only
 the sections of the phase and, for the facts that you do not have, the Open Questions
@@ -74,8 +74,8 @@ of its blocks. A group holds the blocks that must agree with each other. Before 
 read each group that your change touches. Answer each in `coherence`. A change touches a
 group when it changes a block of the group, or adds a block that the group holds. The group
 of an item that you add has the item's label as its id. Example: you add the contract with
-the label `C2` and a Key Flow that uses `C2.renew`; answer the group `C2`, and the group of
-each component of its `parties`. Each answer has `group`, `result` (`ok` or `conflict`) and
+the label `NEW-2` and a Key Flow that uses `NEW-2.renew`; answer the group `NEW-2`, and the
+group of each component of its `parties`. Each answer has `group`, `result` (`ok` or `conflict`) and
 a `note` of one line. Meridian refuses an output that does not answer a group that it
 touches.
 
