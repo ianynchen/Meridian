@@ -9,6 +9,7 @@ as a split, and a blank one is refused (deleting is what `delete` is for).
 nothing here does I/O.
 """
 
+import copy
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -319,7 +320,9 @@ def build_first_draft(
                     raise ValueError(  # noqa: TRY004 - contract is ValueError
                         f"structured {section.id!r} item #{position} is not a mapping"
                     )
-                built.append({**item, "block_id": mint(), "authored_by": author})
+                built.append(
+                    {**copy.deepcopy(dict(item)), "block_id": mint(), "authored_by": author}
+                )
             structured[section.id] = built
     raw_items = agent_payload.get("review_items")
     review_items = tuple(
@@ -678,7 +681,7 @@ def to_change_ops(
             item = change.get("item")
             if not isinstance(item, Mapping):
                 raise IllegalOp(f"change {index}: needs an item")
-            fields = dict(item)
+            fields = copy.deepcopy(dict(item))  # the ref rewrite also edits nested records
             if action == "insert":
                 inserted.setdefault(section_id, []).append(fields)
                 slot = len(inserted[section_id]) - 1

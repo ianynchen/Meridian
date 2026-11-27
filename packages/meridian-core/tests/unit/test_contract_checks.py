@@ -1,6 +1,8 @@
 """Structured contracts and the flows that name their operations (design-review-loop §2a):
 the operation reference `<contract id>.<operation name>`, checked by code."""
 
+import copy
+
 import pytest
 from docmodel_fixtures import _stored
 
@@ -278,3 +280,26 @@ def test_a_label_in_an_operation_ref_becomes_the_contract_id() -> None:
     ops = to_change_ops(D, "tdd", changes, BASE)
     flows = [o.fields for o in ops if o.fields and "uses" in o.fields]
     assert [f["uses"] for f in flows] == [["CON-LIB-03.loan_renewed"]]  # type: ignore[index]
+
+
+def _inserted_pair() -> list[dict[str, object]]:
+    comp = {"label": "NEW-1", "name": "audit", "responsibility": "Audits."}
+    con = {**{k: v for k, v in contract(op("audited", writes=["NEW-1"])).items() if k != "id"},
+           "label": "NEW-2", "parties": ["COMP-LIB-01", "NEW-1"]}  # fmt: skip
+    return [
+        {"section": "components", "action": "insert", "after": None, "item": comp},
+        {"section": "contracts", "action": "insert", "after": None, "item": con},
+    ]
+
+
+def test_to_change_ops_does_not_change_its_input() -> None:
+    changes = _inserted_pair()
+    before = copy.deepcopy(changes)
+    to_change_ops(D, "tdd", changes, BASE)
+    assert changes == before
+
+
+def test_to_change_ops_twice_gives_the_same_ops() -> None:
+    changes = _inserted_pair()
+    first = to_change_ops(D, "tdd", changes, BASE)
+    assert to_change_ops(D, "tdd", changes, BASE) == first
