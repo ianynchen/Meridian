@@ -811,7 +811,11 @@ def _coherence_findings(
             section=None,
             item=None,
             field=None,
-            message=f"your change touches the group {g.id}; read it and answer it in coherence",
+            message=(
+                f"the review reads the group {g.id}; answer it in coherence"
+                if quotes is not None
+                else f"your change touches the group {g.id}; read it and answer it in coherence"
+            ),
         )
         for g in touched(groups, changed)
         if g.id not in given
@@ -854,8 +858,9 @@ def _group_quotes(
     declaration: Declaration, stored: StoredContent, ancestors: Mapping[str, StoredContent]
 ) -> Callable[[Group, ReviewItem], bool]:
     """Whether a conflict finding quotes a group (design-review-loop §3, §6), as `answered`
-    quotes are checked (`_quoted`): `quote` from a block of the group, `quote_other` from a
-    block of the group or from the parent (the first of `ancestors`)."""
+    quotes are checked (`_quoted`): one of `quote` and `quote_other` from a block of the
+    group, the other from a block of the group or from the parent (the first of
+    `ancestors`)."""
     parent = next(iter(ancestors.values()), None)
     whole = [] if parent is None else quotable_texts(declaration, parent)
 
@@ -871,13 +876,14 @@ def _group_quotes(
         return quotable_texts(declaration, content.model_copy(update=update))
 
     def quotes(group: Group, item: ReviewItem) -> bool:
+        if item.quote is None or item.quote_other is None:
+            return False
         texts = [t for c in (stored, *ancestors.values()) for t in held(c, group.blocks)]
         rules = declaration.normalization
-        return (
-            item.quote is not None
-            and item.quote_other is not None
-            and _quoted(item.quote, texts, rules)
-            and _quoted(item.quote_other, [*texts, *whole], rules)
+        one, other = item.quote, item.quote_other
+        return any(  # in either order: one quote in the group, the other in it or the parent
+            _quoted(a, texts, rules) and _quoted(b, [*texts, *whole], rules)
+            for a, b in ((one, other), (other, one))
         )
 
     return quotes
@@ -2413,18 +2419,18 @@ class DraftRunner:
             usage: dict[str, object],
             session: AgentSession,
         ) -> None:
+            found: list[DocFinding] = []  # raised with the evidence findings: one repair turn
             if groups:  # a full review answers every group (design-review-loop §3)
                 given = output["coherence"]
                 assert isinstance(given, list) and isinstance(output["new_items"], list)
-                if findings := _coherence_findings(
+                found = _coherence_findings(
                     groups,
                     given,
                     {b for g in groups for b in g.blocks},
                     may_raise=True,
                     items=[ReviewItem.model_validate(i) for i in output["new_items"]],
                     quotes=quotes,
-                ):
-                    raise ChecksFailed(findings)
+                )
                 output = {k: v for k, v in output.items() if k != "coherence"}
             if session.tool_limit_reached or (sources is not None and sources.budget_reached):
                 new = output["new_items"]
@@ -2434,7 +2440,12 @@ class DraftRunner:
                 output = {**output, "new_items": [*new, _tool_limit_item(doc_type)]}
             rows = None
             if verified:  # `evidence_checks` is the runner's, not the service's
-                output, rows = self._evidence_output(run, output, markers)
+                try:
+                    output, rows = self._evidence_output(run, output, markers)
+                except ChecksFailed as failed:
+                    raise ChecksFailed([*found, *failed.findings]) from None
+            if found:
+                raise ChecksFailed(found)
             threads = await self._service.apply_review(
                 run.document_id,
                 output,
