@@ -510,6 +510,10 @@ out `-n`.
 
 ### Rating pass
 
+- **Not ready: keep it off.** Against the owner's blind ratings of 20 review items, its rater
+  agreed on 3 of 20: the owner rates for a coding agent as the builder, and the rater's prompt
+  does not yet. A later change fixes its rule (MERIDIAN-91).
+
 - `[agents] rating_pass = false` is the default. With `true`, each review (full, narrow,
   parent changed; every document type) opens one more session, the rater, after its output
   passes the checks. The rater rates the review's findings again, and Meridian stores the
