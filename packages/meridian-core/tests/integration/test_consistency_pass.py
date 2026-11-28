@@ -15,7 +15,7 @@ from test_low_level_sources import low
 from test_review_coherence import answers
 from test_review_runner import review
 from test_revise_runner import turn
-from test_tdd_ratify import add
+from test_tdd_ratify import add, ratify
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.runner import DraftRunner
@@ -57,7 +57,13 @@ async def test_a_second_review_with_changes_runs_the_pass_first(
     assert fake.verbs == ["consistency", "review"]
     done = await runs_by_verb(service, doc_id)
     assert done["consistency"].state == "succeeded" and done["review"].state == "succeeded"
-    assert done["consistency"].usage["consistency"] == {"stale": [], "changed": 1}
+    usage = done["consistency"].usage["consistency"]
+    assert {k: usage[k] for k in ("stale", "changed", "parent_changed")} == {
+        "stale": [],
+        "changed": 1,
+        "parent_changed": 0,
+    }
+    assert usage["parent_revision"]  # the parent revision checked against (§7.3)
     assert fake.sessions[0][3].tools == ()  # no sources, no web
     assert fake.webs[0] is None
 
@@ -317,3 +323,96 @@ async def test_accepting_an_answer_suggestion_starts_no_review(
 
     assert await runs.review_after_fix(suggestion) is None
     assert fake.verbs == ["revise"]
+
+
+PARENT_RISK = {"risk": "Parent queue lag.", "mitigation": "Parent alert."}
+
+
+async def parent_changed(
+    service: AuthoringService, store: MeridianStore, *, ratify_parent: bool = True
+) -> tuple[UUID, UUID]:
+    """A low-level TDD after its first review, and one Risks item added to its TDD (ratified
+    again unless `ratify_parent` is false): (child id, TDD id)."""
+    doc_id, _, _ = await first_review(service, store, built(), reviewed())
+    tdd_id = (await service.document_view(doc_id)).document.parent_id
+    assert tdd_id is not None
+    await add(service, store, tdd_id, "risks", PARENT_RISK)
+    if ratify_parent:
+        await ratify(service, store, tdd_id)
+    return doc_id, tdd_id
+
+
+async def test_a_parent_change_alone_runs_the_pass_with_the_parent_s_changes(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """MERIDIAN-90 (consistency-pass §7): the child's pass also reads the parent's changes."""
+    doc_id, tdd_id = await parent_changed(service, meridian_store)
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine([turn({"records": "NONE"}), reviewed()])
+    runs = DraftRunner(service, load_declaration(), fake)
+    started = await runs.start_review(doc_id)
+    await runs.wait_idle()
+
+    assert started.verb == "consistency" and fake.verbs == ["consistency", "review"]
+    prompt = fake.sessions[0][3].prompts[0]
+    parent_part = prompt.split("The parent's changes")[1]
+    assert "Parent queue lag." in parent_part
+    assert "parent: risks: Parent queue lag." in parent_part  # never a label of the child
+    done = (await runs_by_verb(service, doc_id))["consistency"]
+    ratified = await service.latest_ratification(tdd_id)
+    assert ratified is not None
+    assert done.usage["consistency"] == {
+        "stale": [],
+        "changed": 0,
+        "parent_changed": 1,
+        "parent_revision": str(ratified.revision_id),
+    }
+
+
+async def test_the_same_parent_change_is_not_sent_twice(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id, _ = await parent_changed(service, meridian_store)
+    await service.request_review(doc_id, operator())
+    runs = DraftRunner(
+        service, load_declaration(), FakeEngine([turn({"records": "NONE"}), reviewed()])
+    )
+    await runs.start_review(doc_id)
+    await runs.wait_idle()
+    await service.request_review(doc_id, operator(), full=True)
+    fake = FakeEngine([reviewed()])
+    second = DraftRunner(service, load_declaration(), fake)
+    again = await second.start_review(doc_id)
+    await second.wait_idle()
+    assert again.verb == "review" and fake.verbs == ["review"]
+
+
+async def test_a_draft_parent_gives_no_parent_part(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """A parent that is draft has no ratified revision to check against: no pass for it,
+    although its ratified revision differs from the one the child was made from."""
+    doc_id, tdd_id = await parent_changed(service, meridian_store)  # ratified again: P1 -> P2
+    await add(service, meridian_store, tdd_id, "risks", {"risk": "Later.", "mitigation": "Later."})
+    await service.request_review(doc_id, operator(), full=True)
+    fake = FakeEngine([reviewed()])
+    runs = DraftRunner(service, load_declaration(), fake)
+    started = await runs.start_review(doc_id)
+    await runs.wait_idle()
+    assert started.verb == "review" and fake.verbs == ["review"]
+
+
+async def test_a_parent_label_in_a_record_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The pass names only blocks of the child; a parent label gets a repair turn."""
+    doc_id, _ = await parent_changed(service, meridian_store)
+    await service.request_review(doc_id, operator())
+    parent_record = "BLOCK: parent: risks: Parent queue lag.\nTEXT: lag\nWHY: it changed"
+    fake = FakeEngine([turn({"records": parent_record}), turn({"records": "NONE"}), reviewed()])
+    runs = DraftRunner(service, load_declaration(), fake)
+    await runs.start_review(doc_id)
+    await runs.wait_idle()
+    done = (await runs_by_verb(service, doc_id))["consistency"]
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    assert "consistency-format" in fake.sessions[0][3].prompts[1]

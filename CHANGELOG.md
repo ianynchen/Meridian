@@ -13,6 +13,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   (`POST /items/{id}/reject` with `fix_in_child`): the item is rejected on the parent and the
   same finding is raised on the child as a blocking conflict, at the place the child recorded
   when it routed the item. Before, rejecting such an item lost the child's defect.
+- The consistency pass also reads the parent's changes (MERIDIAN-90, consistency-pass §7): at
+  a low-level TDD's Review, the TDD's blocks changed since the child was last checked against
+  it (from the `parent_revision` the last pass recorded, else the revision the child's
+  ratification pins) go into the pass, and a parent change alone makes the pass due. The pass
+  names only the child's blocks. A draft parent adds nothing.
 - **The consistency pass** (`docs/components/consistency-pass.md`, built; low-level TDD only):
   - Before a low-level review, one run finds blocks that state a changed fact with the old
     text. If it finds none, the review starts. If it finds some, a fix run replaces only the

@@ -38,3 +38,12 @@ def test_a_pass_since_the_review_is_not_due() -> None:
 def test_a_change_after_a_narrow_review_is_due() -> None:
     earlier = T0 - timedelta(hours=1)
     assert consistency_due([run("review"), run("consistency", earlier)], CHANGED)
+
+
+def test_a_parent_change_alone_is_due() -> None:
+    """MERIDIAN-90 (consistency-pass §7.3): the child is unchanged, its parent changed."""
+    assert consistency_due([run("review")], frozenset(), frozenset({"tdd-blk-1"}))
+    later = T0 + timedelta(hours=1)
+    assert not consistency_due(
+        [run("consistency", later), run("review")], frozenset(), frozenset({"tdd-blk-1"})
+    )
