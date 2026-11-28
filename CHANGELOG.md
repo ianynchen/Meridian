@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The rating pass (MERIDIAN-91, `docs/components/rating-pass.md`): with
+  `[agents] rating_pass = true` (default `false`), a review's checked findings go to a second
+  session with the verb `rate` (`[agents.verbs] rate = "<profile>"`; use an Opus profile),
+  which rates each one by the blocking test. Meridian stores the rater's rating, ends a changed
+  note with "(Rating pass: <why>)" and records `usage["rating"]`. The builder sort's `owner`
+  items, `(quote not found)` and `goals-fit` findings and code findings are not rated. When the
+  rater fails, the review keeps its own ratings.
 - Review severity (MERIDIAN-91, `docs/components/review-severity.md`): the review prompt now
   rates a finding by the blocking test on both sides (a probable scenario that builds the wrong
   thing is blocking), says when a `conflict` is blocking, and the builder sort sends a question

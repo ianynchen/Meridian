@@ -202,6 +202,19 @@ def builder_schema() -> dict[str, object]:
     return _object({"questions": {"type": "array", "items": question}})
 
 
+def rate_schema(declaration: Declaration) -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for a rater session's output (rating-pass §3.4): one
+    `{n, rating, why}` for each finding, `rating` a declared one."""
+    entry = _object(
+        {
+            "n": {"type": "integer"},
+            "rating": {"enum": [rating.id for rating in declaration.ratings]},
+            "why": dict(_STRING),
+        }
+    )
+    return _object({"ratings": {"type": "array", "items": entry}})
+
+
 def _parent_item(doc_type: DocumentType) -> dict[str, object]:
     """The review item's `parent_item` (design-evidence §2), for a type with a parent."""
     return {} if doc_type.parent is None else {"parent_item": dict(_OPTIONAL_STRING)}

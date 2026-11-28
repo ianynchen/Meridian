@@ -28,6 +28,7 @@ from meridian.application.docmodel.loader import (
 from meridian.application.docmodel.schema import (
     builder_schema,
     output_schema,
+    rate_schema,
     review_schema,
     revise_schema,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "op_refs",
     "output_schema",
     "parse_declaration",
+    "rate_schema",
     "render_template",
     "review_criteria_part",
     "review_schema",

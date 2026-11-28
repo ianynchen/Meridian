@@ -35,6 +35,8 @@ RUN_VERBS = frozenset(
         "consistency",
     }
 )
+#: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
+SESSION_VERBS = frozenset({"rate"})
 
 
 #: The limit keys of `[agents]` and of `[agents.verbs.<verb>]`; each is an integer or "none".
@@ -61,6 +63,7 @@ class MeridianConfig:
     read_chars: int | None = DEFAULT_READ_CHARS
     limits: dict[str, Limits] = field(default_factory=dict)  # every verb and "default"
     consistency_pass: bool = True
+    rating_pass: bool = False
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -132,13 +135,13 @@ def _verbs(
             "[agents.verbs]: a table of verb = profile name strings (or verb tables) is required"
         )
     for verb in raw:
-        if verb != "default" and verb not in RUN_VERBS:
+        if verb != "default" and verb not in RUN_VERBS | SESSION_VERBS:
             raise ConfigError(f"[agents.verbs]: unknown verb {verb!r}")
     tables = {verb: v for verb, v in raw.items() if isinstance(v, dict)}
     for verb, table in tables.items():
         where = f"[agents.verbs.{verb}]"
-        if verb == "default":
-            raise ConfigError(f"{where}: default is a profile name, not a table")
+        if verb == "default" or verb in SESSION_VERBS:
+            raise ConfigError(f"{where}: {verb} is a profile name, not a table")
         for key in table.keys() - {"profile", *LIMIT_KEYS}:
             raise ConfigError(f"{where}: unknown key {key!r}")
     verb_limits = {
@@ -253,6 +256,9 @@ def load_config(path: Path) -> MeridianConfig:
     consistency_pass = table.get("consistency_pass", True)
     if not isinstance(consistency_pass, bool):
         raise ConfigError("[agents] consistency_pass: true or false is required")
+    rating_pass = table.get("rating_pass", False)
+    if not isinstance(rating_pass, bool):
+        raise ConfigError("[agents] rating_pass: true or false is required")
     prompt_chars = _limit(
         table.get("prompt_chars", DEFAULT_PROMPT_CHARS), "prompt_chars", "[agents]"
     )
@@ -277,4 +283,5 @@ def load_config(path: Path) -> MeridianConfig:
         read_chars,
         limits,
         consistency_pass,
+        rating_pass,
     )

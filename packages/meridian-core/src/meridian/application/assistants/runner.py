@@ -95,6 +95,9 @@ from meridian.application.assistants.prompts import (
     prd_draft_prompt,
     prd_draft_system,
     prompt_record,
+    rate_prompt,
+    rate_repair_prompt,
+    rate_system,
     repair_prompt,
     retry_prompt,
     review_builder_part,
@@ -132,7 +135,14 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.render import quotable_places, quotable_texts
-from meridian.application.authoring.service import NOT_CHECKED, _anchor, folded, listed, quoted
+from meridian.application.authoring.service import (
+    _CONTROL,
+    NOT_CHECKED,
+    _anchor,
+    folded,
+    listed,
+    quoted,
+)
 from meridian.application.docmodel import (
     ItemGraph,
     builder_schema,
@@ -140,6 +150,7 @@ from meridian.application.docmodel import (
     format_instructions,
     item_graph,
     output_schema,
+    rate_schema,
     review_criteria_part,
     review_schema,
     revise_schema,
@@ -1247,6 +1258,94 @@ def _quote_rule(
     return out, problems
 
 
+#: The rater's own time cap, the time it leaves the review's cap, and the least time left for
+#: it to start (rating-pass §3.6), in seconds.
+_RATE_SECONDS, _RATE_MARGIN, _RATE_LEAST = 300.0, 30.0, 60.0
+#: The fields of a stored item that are not its text.
+_NOT_TEXT = ("block_id", "authored_by")
+
+
+def _rated(item: Mapping[str, object]) -> bool:
+    """Whether the rating pass rates a review's own or `agent-call` item (rating-pass §3.2):
+    not one that the quote rule set advisory, and not a `goals-fit` one (a prompt rule)."""
+    note = str(item.get("note"))
+    return not note.startswith(_QUOTE_NOT_FOUND) and not note.startswith("[goals-fit]")
+
+
+def _entry_text(content: StoredContent | None, section: str | None, ref: str) -> object:
+    """The fields of the item `ref` names (its id, `#n`, or `<id>.<operation>`) in `section`
+    of `content` (None: any section), with its section; None when there is no such item."""
+    if content is None:
+        return None
+    for sid, entries in content.structured.items():
+        if section not in (None, sid):
+            continue
+        for n, e in enumerate(entries, 1):
+            if ref in (e.get("id"), f"#{n}") or ref.rpartition(".")[0] == e.get("id"):
+                return {"section": sid, **{k: v for k, v in e.items() if k not in _NOT_TEXT}}
+    return None
+
+
+def _rate_items(
+    items: Sequence[Mapping[str, object]],
+    wanted: Sequence[int],
+    stored: StoredContent,
+    parent: StoredContent | None,
+    budget: int | None,
+) -> str:
+    """The rater's input (rating-pass §3.3), JSON: for each index in `wanted`, the item's `n`
+    (index + 1), class, note and quotes, and `on`, the block it is on (the item's fields; for an
+    item on a whole section, its narrative text and the first line of each of its items), or
+    `parent`, the parent's item. Over `budget` (the size rule), the sections' item lines go."""
+    parts: list[tuple[str, str | None]] = []
+    for i in wanted:
+        item = items[i]
+        entry: dict[str, object] = {
+            "n": i + 1,
+            **{k: item.get(k) for k in ("class", "note", "quote", "quote_other")},
+        }
+        section = str(item.get("section"))
+        if (ref := item.get("parent_item")) is not None:
+            parts.append((_json({**entry, "parent": _entry_text(parent, None, str(ref))}), None))
+        elif (ref := item.get("item")) is not None:
+            parts.append((_json({**entry, "on": _entry_text(stored, section, str(ref))}), None))
+        else:
+            text = [b.text for b in stored.narrative.get(section, ())]
+            lines = []
+            for n, e in enumerate(stored.structured.get(section, ()), 1):
+                first = next((v for k, v in e.items() if k not in ("id", *_NOT_TEXT)), "")
+                lines.append(f"{e.get('id', f'#{n}')}: {' '.join(str(first).split())[:200]}")
+            on = {"section": section, "text": text}
+            parts.append(
+                (_json({**entry, "on": {**on, "items": lines}}), _json({**entry, "on": on}))
+            )
+    texts, _ = fit(parts, budget)
+    return "[\n" + ",\n".join(texts) + "\n]"
+
+
+def _rating_problems(
+    given: Sequence[Mapping[str, object]], numbers: Collection[int], ratings: Collection[str]
+) -> list[str]:
+    """The checks of a rater's output (rating-pass §3.4): one entry for each of `numbers`, a
+    rating of `ratings`, and no control character in `why` (the service refuses such a note)."""
+    count = {n: sum(e.get("n") == n for e in given) for n in numbers}
+    problems = [f"finding {n} has no entry" for n, c in count.items() if not c]
+    problems += [f"finding {n} has {c} entries" for n, c in count.items() if c > 1]
+    problems += [f"there is no finding {e.get('n')}" for e in given if e.get("n") not in count]
+    problems += [
+        f"finding {e.get('n')}: {e.get('rating')!r} is not a rating; give one of"
+        f" {', '.join(ratings)}"
+        for e in given
+        if e.get("rating") not in ratings
+    ]
+    problems += [
+        f"finding {e.get('n')}: why contains a control character (only tab and newline)"
+        for e in given
+        if _CONTROL.search(str(e.get("why")))
+    ]
+    return problems
+
+
 def _phase_missing(
     verb: str,
     doc_type: DocumentType,
@@ -1768,6 +1867,7 @@ class DraftRunner:
         read_chars: int | None = DEFAULT_READ_CHARS,
         consistency_pass: bool = True,
         limits: Mapping[str, Limits] | None = None,
+        rating_pass: bool = False,
     ) -> None:
         self._limits = limits or {}
         self._prompt_chars = prompt_chars
@@ -1775,6 +1875,7 @@ class DraftRunner:
         self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
         self._web_lookups = web_lookups
         self._consistency_pass = consistency_pass
+        self._rating_pass = rating_pass
         self._sweep = sweep
         self._service = service
         if sweep is not None:
@@ -1820,6 +1921,14 @@ class DraftRunner:
                 _CONSISTENCY_SCHEMA,
                 consistency_retry_prompt,
                 consistency_repair_prompt,
+            )
+        )
+        self._rate = _built(
+            lambda: _Verb(
+                rate_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
+                rate_schema(declaration),
+                rate_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `rate_repair_prompt` too
             )
         )
         #: The revise and review verbs of each document type, built on first use.
@@ -3601,6 +3710,7 @@ class DraftRunner:
         sort_texts: list[str] = []  # the texts an `answered` quote may come from
         far_texts: list[str] = []  # the ancestors' texts: a routed or conflict quote's (§6)
         stored_now: list[StoredContent] = []
+        parent_now: list[StoredContent] = []  # the parent's content: a routed item's (rating)
         gaps: dict[str, str] = {}  # the `evidence-required` gaps that need a claim (§6)
 
         async def first_prompt() -> tuple[str, _Verb]:
@@ -3614,6 +3724,7 @@ class DraftRunner:
             groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
             quotes = _group_quotes(self._declaration, stored, ancestors)
             stored_now[:] = [stored]
+            parent_now[:] = list(ancestors.values())[:1]
             sort_texts[:] = [  # the document and every ancestor (the FRD's ACs too)
                 t
                 for c in (stored, *ancestors.values())
@@ -3753,6 +3864,7 @@ class DraftRunner:
                 [str(c["quote"]) for c in given_claims if c.get("verdict") == "false"],
             )
             output = {**output, "new_items": checked}
+            rate_at = list(range(len(checked)))  # the items the rating pass may rate (§3.2)
             if landed:  # the code's findings, as `_evidence_output` adds its own
                 new = output["new_items"]
                 assert isinstance(new, list)  # the schema's shape
@@ -3789,6 +3901,11 @@ class DraftRunner:
                     reviewed_type,
                 )
                 found = [*found, *problems]
+                rate_at += [  # an `agent-call` item; an `owner` one is blocking by rule (§3.2)
+                    len(output["new_items"]) + k
+                    for k, i in enumerate(raised)
+                    if i["rating"] == "advisory"
+                ]
                 piles = {p: sum(e.get("pile") == p for e in sort) for p in _PILES}
                 output = {
                     **{k: v for k, v in output.items() if k != "builder_sort"},
@@ -3822,6 +3939,15 @@ class DraftRunner:
                 raise ChecksFailed(found)
             new_items = output["new_items"]
             assert isinstance(new_items, list)
+            if self._rating_pass:  # before the count and the store; the order stays (§3.1)
+                new_items, usage["rating"] = await self._rating_pass_on(
+                    new_items,
+                    rate_at,
+                    stored_now[0],
+                    parent_now[0] if parent_now else None,
+                    deadline,
+                )
+                output = {**output, "new_items": new_items}
             usage["review_scope"] = scope
             if builder is not None and builder.state == "failed":  # the page shows it (§5)
                 usage["result"] = (
@@ -3868,7 +3994,88 @@ class DraftRunner:
                 except Exception:
                     logger.exception("run %s: the builder counts were not stored", run.id)
 
+        time_cap = limits_for(self._limits, run.verb).time_cap_seconds
+        # The review's cap starts in `_attempts`, a little later: the rater's time is not more.
+        deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
         return await self._attempts(run, first_prompt, submit, sources, web)
+
+    async def _rating_pass_on(
+        self,
+        items: Sequence[Mapping[str, object]],
+        candidates: Sequence[int],
+        stored: StoredContent,
+        parent: StoredContent | None,
+        deadline: float | None,
+    ) -> tuple[list[dict[str, object]], dict[str, object]]:
+        """The rating pass of a review (rating-pass §3): one `rate` session rates each item of
+        `items` at an index in `candidates` that `_rated` keeps. Returns the items in their
+        order, each rated one with the rater's rating (a changed one's note ends with
+        "(Rating pass: <why>)"), and `usage["rating"]`: the number rated, each change (`n`,
+        `from`, `to`; `n` is the index + 1), the rater's `tokens` and the `state`. At most 2
+        turns, the second a repair. The rater's time is the smaller of `_RATE_SECONDS` and the
+        time to `deadline` (loop time; None: no cap) less `_RATE_MARGIN`; with less than
+        `_RATE_LEAST` left it does not run. When both turns fail, the time ends or the engine
+        fails, the items stay as they are and the state is `failed` with the `reason`."""
+        out = [dict(i) for i in items]
+        wanted = [i for i in candidates if _rated(items[i])]
+        tokens: dict[str, object] = {}
+        changes: list[dict[str, object]] = []
+        record: dict[str, object] = {"rated": len(wanted), "changes": changes, "tokens": tokens}
+        if not wanted:
+            return out, {**record, "state": "ok"}
+        seconds = _RATE_SECONDS
+        if deadline is not None:
+            left = deadline - asyncio.get_running_loop().time()
+            if left < _RATE_LEAST:
+                reason = f"{left:.0f} seconds left of the review's time cap"
+                return out, {**record, "state": "failed", "reason": reason}
+            seconds = min(seconds, left - _RATE_MARGIN)
+        prompt_record().update(self._rate.prompts)  # the run's record: only the review's so far
+        first = rate_prompt(_rate_items(items, wanted, stored, parent, self._prompt_chars))
+        ratings = [r.id for r in self._declaration.ratings]
+        cap = asyncio.timeout(seconds)
+        session: AgentSession | None = None
+        try:
+            async with cap:
+                session = await self._engine.open_session(
+                    session_id=str(uuid4()),
+                    system_prompt=ste_system() + "\n\n" + self._rate.system,
+                    output_schema=self._rate.schema,
+                    verb="rate",
+                )
+                prompt = first
+                for _ in range(2):
+                    turn = await session.turn(prompt)
+                    _add_usage(tokens, turn.usage)
+                    if not turn.ok or turn.structured_output is None:
+                        reason = turn.reason or "no structured output"
+                        prompt = self._rate.retry(reason) + "\n\n" + first
+                        continue
+                    given = turn.structured_output["ratings"]
+                    assert isinstance(given, list)  # the schema's shape
+                    if problems := _rating_problems(given, [i + 1 for i in wanted], ratings):
+                        reason = "; ".join(problems[:3])
+                        prompt = self._rate.retry("\n".join(f"- {p}" for p in problems))
+                        continue
+                    by_n = {e["n"]: e for e in given}
+                    for i in wanted:
+                        to, was = by_n[i + 1]["rating"], out[i].get("rating")
+                        if to != was:
+                            note = f"{out[i].get('note')} (Rating pass: {by_n[i + 1]['why']})"
+                            out[i] = {**out[i], "rating": to, "note": note}
+                            changes.append({"n": i + 1, "from": was, "to": to})
+                    return out, {**record, "state": "ok"}
+        except TimeoutError:
+            if not cap.expired():
+                raise
+            reason = f"the rater stopped at its time cap of {seconds:g} seconds"
+        except Exception as exc:  # the review keeps its ratings (§3.6)
+            logger.exception("the rating pass failed")
+            reason = f"{type(exc).__name__}: {exc}"
+        finally:
+            if session is not None:
+                await session.close()
+        return out, {**record, "state": "failed", "reason": reason}
 
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
         """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1

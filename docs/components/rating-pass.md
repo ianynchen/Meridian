@@ -1,6 +1,6 @@
 # The rating pass (MERIDIAN-91)
 
-Status: design, 2026-11-27. Follows review-severity.md, whose prompt rules stay.
+Status: built, 2026-11-27. Follows review-severity.md, whose prompt rules stay.
 
 ## 1. Why
 
