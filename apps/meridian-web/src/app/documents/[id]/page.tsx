@@ -32,6 +32,7 @@ import {
   waitingLine,
   waitingOnYou,
 } from "@/lib/whatNeedsYou";
+import { FlowDiagram } from "./FlowDiagram";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
@@ -47,6 +48,8 @@ type Act = (
 ) => Promise<void>;
 
 const NO_SOURCES = "No source repositories in meridian.toml";
+// The low-level TDD section whose items the page draws as diagrams (low-level-flows §3.4).
+const FLOWS = "flows";
 const EDIT_FIRST = "Save or cancel your edit first.";
 // Wrapped text breaks long words, and text areas fill the width, so nothing overflows.
 const PRE = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
@@ -1091,6 +1094,13 @@ export default function DocumentPage() {
                       <pre style={PRE}>
                         {blockText(b, sec, detail.parent_passages)}
                       </pre>
+                      {sec.id === FLOWS && b.fields && (
+                        <FlowDiagram
+                          blockId={b.block_id}
+                          label={b.label}
+                          fields={b.fields}
+                        />
+                      )}
                       <RecordsTables b={b} sec={sec} />
                       <button
                         type="button"
