@@ -979,6 +979,16 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** RejectItemIn */
+        RejectItemIn: {
+            /**
+             * Fix In Child
+             * @default false
+             */
+            fix_in_child: boolean;
+            /** Reason */
+            reason: string;
+        };
         /** ReplyIn */
         ReplyIn: {
             /** Body */
@@ -2746,7 +2756,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReasonIn"];
+                "application/json": components["schemas"]["RejectItemIn"];
             };
         };
         responses: {

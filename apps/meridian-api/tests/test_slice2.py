@@ -210,6 +210,10 @@ async def test_item_acts(client: httpx.AsyncClient, engine: FakeEngine, deps: Ap
     assert (await client.post(f"/items/{one}/reply", json={"body": "Because."})).status_code == 204
     assert (await client.post(f"/items/{one}/defer", json={"reason": "later"})).status_code == 204
     assert (await client.post(f"/items/{two}/reject", json={"reason": "no"})).status_code == 204
+    # "the parent is right, fix the child" applies only to an item that a child raised
+    local = await client.post(f"/items/{three}/reject", json={"reason": "no", "fix_in_child": True})
+    assert local.status_code == 400
+    assert "only to an item that a child raised" in local.json()["detail"]
     # a question with no owner reply is not accepted
     assert (await client.post(f"/items/{three}/accept")).status_code == 400
     # only a reopened item is overruled

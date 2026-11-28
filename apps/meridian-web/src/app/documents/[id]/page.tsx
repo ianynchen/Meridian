@@ -182,11 +182,23 @@ function ItemRow({
   const open = item.state === "open";
   const noReason = reason.trim() === "";
   const isComment = item.kind === "comment"; // never accepted, rejected or deferred
-  const byReason = (kind: "reject" | "defer" | "overrule") => () =>
-    void act(
-      () => api.POST(`/items/{item_id}/${kind}`, { ...path, body: { reason } }),
-      () => setReason(""),
-    );
+  // `fixInChild`: the parent is right, so the finding moves to the child that raised it.
+  const byReason =
+    (kind: "reject" | "defer" | "overrule", fixInChild = false) =>
+    () =>
+      void act(
+        () =>
+          kind === "reject"
+            ? api.POST("/items/{item_id}/reject", {
+                ...path,
+                body: { reason, fix_in_child: fixInChild },
+              })
+            : api.POST(`/items/{item_id}/${kind}`, {
+                ...path,
+                body: { reason },
+              }),
+        () => setReason(""),
+      );
   return (
     <li>
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
@@ -252,6 +264,20 @@ function ItemRow({
                   >
                     Reject
                   </button>
+                  {item.origin && (
+                    <button
+                      type="button"
+                      disabled={busy || noReason}
+                      title={
+                        noReason
+                          ? "Write a reason first."
+                          : "The parent is right: the finding goes to the child document as a blocking item."
+                      }
+                      onClick={byReason("reject", true)}
+                    >
+                      Reject: the parent is right, fix the child
+                    </button>
+                  )}
                   {item.can_defer && (
                     <button
                       type="button"

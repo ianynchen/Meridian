@@ -9,6 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   the outcome (`checks-failed` with its findings, or `no-output` with the reason), at most
   20 findings for each attempt, each message cut to 300 characters. A failed run, or one that
   a repair turn saved, can now be read after its session transcript is deleted.
+- "Reject: the parent is right, fix the child" on an item that a child raised on its parent
+  (`POST /items/{id}/reject` with `fix_in_child`): the item is rejected on the parent and the
+  same finding is raised on the child as a blocking conflict, at the place the child recorded
+  when it routed the item. Before, rejecting such an item lost the child's defect.
 - **The consistency pass** (`docs/components/consistency-pass.md`, built; low-level TDD only):
   - Before a low-level review, one run finds blocks that state a changed fact with the old
     text. If it finds none, the review starts. If it finds some, a fix run replaces only the
@@ -48,6 +52,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   - Migrations 0018 to 0021.
 
 ### Changed
+- A review raises a conflict with the parent on the child when the child is wrong, with the
+  parent's words in `quote_other`; `parent_item` is only for a parent that is wrong. A
+  low-level design phase changes its own text to follow the TDD instead of raising a TDD
+  defect.
 - A parent re-Ratify checks a child that was never ratified, and a child edited after its
   ratification.
 - A writing run gets the findings of every check, the save checks included, in one repair

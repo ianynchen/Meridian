@@ -185,6 +185,23 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
 - **A routed `blocking` item cannot be deferred, on any document.** It is answered (the
   parent fixed) or rejected with a reason. An advisory routed item can be deferred.
 
+### 2.2 When the child is wrong, not the parent (owner ruling, 2026-11-27)
+
+Trial 6 (ac35622f): a review routed a conflict to the TDD although the fix was in the child
+(the low-level TDD added its own time-cap setting against the TDD). The owner rejected it on
+the TDD, and the child's defect was then recorded nowhere.
+
+- **The review decides which side is wrong.** A conflict where this document is wrong is a
+  local finding, with the parent's words in `quote_other`. `parent_item` is only for a parent
+  that is wrong or misses what the child needs (review-system.md; the same rule in
+  low-level-design.md for a design phase).
+- **Code keeps the finding when the owner says the parent is right.** A routed item records
+  its place in the child (`anchor_meta`: `child_section`, `child_item`). The owner's
+  "Reject: the parent is right, fix the child" (`reject_item(..., fix_in_child=True)`)
+  rejects it on the parent and raises the same finding on the child as a blocking conflict at
+  that place (its section when the item is gone). An item routed before this has no recorded
+  place and is refused with a message; the owner then raises the finding by hand.
+
 ## 2a. Two ratings: `blocking` and `advisory` (owner ruling, 2026-11-26)
 
 `major` is removed. Today `blocking` and `major` both refuse Ratify, and the difference was

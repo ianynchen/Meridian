@@ -572,12 +572,14 @@ class DocumentStore(Protocol):
         reason: str | None,
         decided_on: UUID | None,
         review: NewReviewRequest | None = None,
+        also: Sequence[tuple[NewThread, NewThreadMessage]] = (),
     ) -> None:
-        """Move one thread, and open `review` (a rejection's or deferral's) in the same
+        """Move one thread, and open `review` (a rejection's or deferral's) and insert the
+        threads `also` (a `fix_in_child` rejection's finding on the child) in the same
         transaction.
         Raises `ThreadNotFound`, `RunInProgress` while a run works on the thread's
-        document, and `ValueError` when a closed thread is closed again (nothing is
-        written then, `review` included)."""
+        document or on a document of `also`, and `ValueError` when a closed thread is closed
+        again (nothing is written then, `review` and `also` included)."""
         ...
 
     async def reopen_thread(
