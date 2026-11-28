@@ -190,7 +190,7 @@ Known limits (recorded, not fixed):
 - The label of a removed block can equal the positional label of a live block.
 - `consistency-outside` names the block id.
 
-## 7. Parent changes (MERIDIAN-90, design 2026-11-27, not built)
+## 7. Parent changes (MERIDIAN-90, design 2026-11-27, built 2026-11-27)
 
 ### 7.1 Why
 
@@ -235,7 +235,10 @@ change. The pass runs there.
   **of this document** that the changes made false or out of date. A parent block name is not
   a label of this document, so the parser already refuses it (`consistency-format`).
 - **The fix.** As §4.3: one revise run, only the named child blocks, one suggestion, and the
-  review starts on its Accept. The note says when a block went stale because of the parent.
+  review starts on its Accept. The WHY of each record says what changed, the parent's change
+  included.
+- **The parent's labels** carry the prefix `parent: `: the TDD and the low-level TDD share
+  sections, so an unprefixed parent label could also be a label of the child.
 - **A child of a child.** Only the direct parent is read. A change two levels up reaches the
   child through its parent's own re-Ratify (the parent goes draft, then its review and pass).
 
@@ -252,3 +255,16 @@ revisions), the prompt words (ASD-STE100, examples from another domain), and the
 parent change alone makes the pass due; the pass records `parent_revision`; a second Review
 does not send the same parent change again; a parent block name is refused; a draft parent
 gives no parent part.
+
+### 7.6 Built
+
+`consistency_due(runs, changed, parent_changed)`; `DraftRunner._parent_changes` (from, to,
+blocks); the pass prompt's section "The parent's changes"; the pass usage adds
+`parent_changed` (a count) and `parent_revision`. Tests: `test_consistency_due.py`
+(`test_a_parent_change_alone_is_due`), `test_consistency_pass.py` (a parent change alone runs
+the pass with the parent's changes; the same parent change is not sent twice; a draft parent
+gives no parent part; a parent label is refused).
+
+Known limit (recorded, not fixed): the parent's changed blocks are counted against the parent's
+latest revision, not the ratified one read for the text; they are the same while the parent is
+ratified, and a save to the parent between the two reads is the only gap.

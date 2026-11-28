@@ -185,11 +185,14 @@ def builder_retry_prompt(reason: str) -> str:
     return Template(_text("builder-retry.md")).substitute(reason=reason)
 
 
-def consistency_prompt(changes: str, document: str, labels: str) -> str:
-    """The consistency run's first prompt: the round's changes, the whole latest document and
+def consistency_prompt(
+    changes: str, document: str, labels: str, parent_changes: str = "None."
+) -> str:
+    """The consistency run's first prompt: the round's changes, the parent's changes since the
+    document was last checked against it (consistency-pass §7), the whole latest document and
     the labels the records must use, each verbatim (consistency-pass §4.2)."""
     return Template(_text("consistency.md")).substitute(
-        changes=changes, document=document, labels=labels
+        changes=changes, parent_changes=parent_changes, document=document, labels=labels
     )
 
 

@@ -797,14 +797,20 @@ def _latest_review(runs: Sequence[RunRow]) -> RunRow | None:
     return max(reviews, key=lambda r: r.started_at, default=None)
 
 
-def consistency_due(runs: Sequence[RunRow], changed: frozenset[str]) -> bool:
-    """Whether a consistency pass runs before the next review (consistency-pass §4.1): the
-    document has a succeeded review, `changed` (the blocks changed since that review's base
-    revision) is not empty, and no consistency run started since that review started."""
+def consistency_due(
+    runs: Sequence[RunRow],
+    changed: frozenset[str],
+    parent_changed: frozenset[str] = frozenset(),
+) -> bool:
+    """Whether a consistency pass runs before the next review (consistency-pass §4.1, §7.3):
+    the document has a succeeded review, `changed` (the blocks changed since that review's base
+    revision) or `parent_changed` (the parent's blocks changed since the document was last
+    checked against it) is not empty, and no consistency run started since that review
+    started."""
     latest = _latest_review(runs)
     return (
         latest is not None
-        and bool(changed)
+        and bool(changed or parent_changed)
         and not any(r.verb == "consistency" and r.started_at > latest.started_at for r in runs)
     )
 
@@ -2210,7 +2216,9 @@ class DraftRunner:
                 and since is not None
                 and since.base_revision_id is not None
                 and consistency_due(
-                    runs, await self._service.changed_since(document_id, since.base_revision_id)
+                    runs,
+                    await self._service.changed_since(document_id, since.base_revision_id),
+                    (await self._parent_changes(document_id, runs))[2],
                 )
             ):
                 run = await self._service.start_run(document_id, "consistency", latest.id)
@@ -3417,39 +3425,67 @@ class DraftRunner:
 
         return await self._attempts(run, first_prompt, submit, sources)
 
+    async def _parent_changes(
+        self, document_id: UUID, runs: Sequence[RunRow]
+    ) -> tuple[UUID | None, UUID | None, frozenset[str]]:
+        """(from, to, blocks) of the parent's changes since the document was last checked
+        against it (consistency-pass §7.3): *to* is the parent's latest ratified revision,
+        *from* the `parent_revision` that the latest succeeded consistency run recorded, else
+        the `parent_diff_base`. No parent, or a draft parent: (from, None, empty)."""
+        doc = (await self._service.document_view(document_id)).document
+        if doc.parent_id is None:
+            return None, None, frozenset()
+        recorded: object = None
+        for r in sorted(runs, key=lambda r: r.started_at, reverse=True):
+            if r.verb != "consistency" or r.state != "succeeded":
+                continue
+            done = (r.usage or {}).get("consistency")
+            if isinstance(done, dict) and done.get("parent_revision"):
+                recorded = done["parent_revision"]
+                break
+        start = (
+            UUID(str(recorded)) if recorded else await self._service.parent_diff_base(document_id)
+        )
+        parent = (await self._service.document_view(doc.parent_id)).document
+        ratified = await self._service.latest_ratification(doc.parent_id)
+        if parent.state == "draft" or ratified is None or start is None:
+            return start, None, frozenset()
+        if start == ratified.revision_id:
+            return start, ratified.revision_id, frozenset()
+        return start, ratified.revision_id, await self._service.changed_since(doc.parent_id, start)
+
     async def run_consistency(self, run: RunRow) -> list[Stale] | None:
-        """Do the work of consistency run `run` (consistency-pass §4.2), as `run_decisions`
-        does, with no sources and no web. Attempt 1 sends the blocks changed since the latest
-        succeeded review's base revision (each by its label, before and after as JSON, "added"
-        or "removed" when it is not on that side), the whole latest document and the block
-        labels; the output's records are parsed (`_stale_records`). Returns the stale blocks,
-        or None when the run failed."""
+        """Do the work of consistency run `run` (consistency-pass §4.2, §7), as
+        `run_decisions` does, with no sources and no web. Attempt 1 sends the blocks changed
+        since the latest succeeded review's base revision (each by its label, before and after
+        as JSON, "added" or "removed" when it is not on that side), the parent's blocks changed
+        since the document was last checked against it (`_parent_changes`, by the parent's
+        labels), the whole latest document and the block labels; the output's records are
+        parsed (`_stale_records`). The usage records the parent revision checked against.
+        Returns the stale blocks, or None when the run failed."""
         labels: dict[str, str] = {}
         changed: set[str] = set()
+        parent: dict[str, object] = {"changed": 0, "revision": None}
         stale: list[Stale] = []
 
-        async def first_prompt() -> tuple[str, _Verb]:
-            view = await self._service.document_view(run.document_id)
-            # The run lock: nothing saves between `start_review` and here.
-            assert view.latest_revision is not None
-            stored = StoredContent.model_validate(view.latest_revision.content)
-            since = _latest_review(await self._service.runs_for(run.document_id))
-            assert since is not None and since.base_revision_id is not None  # `consistency_due`
-            base = await self._service.stored_revision(since.base_revision_id)
-            changed.update(
-                await self._service.changed_since(run.document_id, since.base_revision_id)
-            )
-            ancestors = await self._service.ancestors(run.document_id)
+        def described(
+            base: StoredContent,
+            stored: StoredContent,
+            moved: Collection[str],
+            ancestors: Mapping[str, StoredContent],
+            prefix: str = "",
+        ) -> tuple[dict[str, str], str]:
+            """(label -> block of `stored`, the text of each block of `moved`, before and
+            after, in document order; a removed block keeps the label it had in `base`).
+            `prefix` goes before each label of the text: the parent's labels get "parent: ",
+            so that none of them is a label of this document (the two share sections)."""
             old = _block_labels(
                 self._declaration, base, item_graph(self._declaration, base, ancestors).ids
             )
-            labels.update(
-                _block_labels(
-                    self._declaration, stored, item_graph(self._declaration, stored, ancestors).ids
-                )
+            now_labels = _block_labels(
+                self._declaration, stored, item_graph(self._declaration, stored, ancestors).ids
             )
-            # A removed block keeps the label it had in the base revision.
-            named = {b: label for label, b in (*old.items(), *labels.items())}
+            named = {b: label for label, b in (*old.items(), *now_labels.items())}
             then, now = (
                 {b: {k: v for k, v in f.items() if k not in ("block_id", "authored_by")}
                  for b, (_, _, f, _) in _blocks(c).items()}
@@ -3459,13 +3495,46 @@ class DraftRunner:
             def side(blocks: Mapping[str, Mapping[str, object]], block: str, absent: str) -> str:
                 return _json(blocks[block]) if block in blocks else absent
 
-            changes = "\n\n".join(
-                f"{named[b]}\nbefore: {side(then, b, 'added')}\nafter: {side(now, b, 'removed')}"
-                for b in dict.fromkeys((*labels.values(), *old.values()))  # document order
-                if b in changed
+            text = "\n\n".join(
+                f"{prefix}{named[b]}\nbefore: {side(then, b, 'added')}"
+                f"\nafter: {side(now, b, 'removed')}"
+                for b in dict.fromkeys((*now_labels.values(), *old.values()))  # document order
+                if b in moved
             )
+            return now_labels, text
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            view = await self._service.document_view(run.document_id)
+            # The run lock: nothing saves between `start_review` and here.
+            assert view.latest_revision is not None
+            stored = StoredContent.model_validate(view.latest_revision.content)
+            runs = await self._service.runs_for(run.document_id)
+            since = _latest_review(runs)
+            assert since is not None and since.base_revision_id is not None  # `consistency_due`
+            base = await self._service.stored_revision(since.base_revision_id)
+            changed.update(
+                await self._service.changed_since(run.document_id, since.base_revision_id)
+            )
+            ancestors = await self._service.ancestors(run.document_id)
+            now_labels, changes = described(base, stored, changed, ancestors)
+            labels.update(now_labels)
+            start, to, moved = await self._parent_changes(run.document_id, runs)
+            parent["revision"] = str(to or start) if (to or start) else None
+            parent_text = "None."
+            if to is not None and moved:
+                parent_id = view.document.parent_id
+                assert parent_id is not None and start is not None  # `_parent_changes`
+                parent["changed"] = len(moved)
+                _, parent_text = described(
+                    await self._service.stored_revision(start),
+                    await self._service.stored_revision(to),
+                    moved,
+                    await self._service.ancestors(parent_id),
+                    prefix="parent: ",
+                )
             document = render_markdown(self._declaration, view.document.title, stored)
-            return consistency_prompt(changes, document, "\n".join(labels)), self._consistency
+            prompt = consistency_prompt(changes, document, "\n".join(labels), parent_text)
+            return prompt, self._consistency
 
         async def submit(
             output: Mapping[str, object],
@@ -3478,7 +3547,12 @@ class DraftRunner:
             found, findings = _stale_records(raw, labels, changed)
             if findings:
                 raise ChecksFailed(findings)
-            usage["consistency"] = {"stale": [s.label for s in found], "changed": len(changed)}
+            usage["consistency"] = {
+                "stale": [s.label for s in found],
+                "changed": len(changed),
+                "parent_changed": parent["changed"],
+                "parent_revision": parent["revision"],
+            }
             await self._service.succeed_run(run.id, run.document_id, attempt, usage)
             stale[:] = found
 

@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a consistency run. It gives the accepted changes, the whole document and the labels of its blocks.
-version: 1
+version: 2
 updated: 2026-11-27
-hash: 82b851e6c28e
+hash: b4fe99054893
 ---
 # The changes
 
@@ -10,6 +10,14 @@ The blocks that changed since the last review, each before and after. A deleted 
 block is shown as such.
 
 $changes
+
+# The parent's changes
+
+The blocks of the parent document that changed since this document was last checked against
+it, each before and after, named by the parent's ids. They are not blocks of this document:
+do not name them in a record.
+
+$parent_changes
 
 # The document
 
@@ -25,6 +33,7 @@ $labels
 
 # What to do
 
-Find each other block whose text the changes made false, out of date or inconsistent. Do
-not name a block that the changes changed. Write one record for each stale block in
+Find each other block of this document whose text the changes, or the parent's changes, made
+false, out of date or inconsistent. Do not name a block that the changes changed, and do not
+name a block of the parent. Write one record for each stale block in
 `records`, or write `NONE` when no block is stale.
