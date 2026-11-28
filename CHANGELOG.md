@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Each agent run records its failed attempts in `usage["attempt_log"]`: the attempt number,
+  the outcome (`checks-failed` with its findings, or `no-output` with the reason), at most
+  20 findings for each attempt, each message cut to 300 characters. A failed run, or one that
+  a repair turn saved, can now be read after its session transcript is deleted.
 - **The consistency pass** (`docs/components/consistency-pass.md`, built; low-level TDD only):
   - Before a low-level review, one run finds blocks that state a changed fact with the old
     text. If it finds none, the review starts. If it finds some, a fix run replaces only the
@@ -50,6 +54,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   turn. Before, a design phase got one check per turn and could use all its turns.
 
 ### Fixed
+- The `review-anchor-unresolved` message names what is wrong: "<section> is not a section of
+  this document", "<section> holds no items; give item null to anchor on it", or "<section>
+  has no item <item>". Before, every case gave "a review item anchors to a declared section and
+  item", which a repair turn could not act on.
 - An open advisory item that a child raised on its parent no longer refuses the child's
   Ratify; only a blocking one does (owner ruling 2026-11-27).
 - The decisions run is no longer refused by the API (`reasoning_extraction`, MERIDIAN-86):

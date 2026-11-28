@@ -1340,14 +1340,20 @@ class _Checker:
                     ),
                     None,
                 )
+                target = sections.get(review.section)
+                if target is None:
+                    what = f"{review.section} is not a section of this document"
+                elif target.part != "structured":
+                    what = f"{review.section} holds no items; give item null to anchor on it"
+                else:
+                    what = f"{review.section} has no item {review.item}"
                 self.findings.append(
                     _finding(
                         "review-anchor-unresolved",
                         review.section,
                         review.item,
                         None,
-                        "a review item anchors to a declared section and item"
-                        + (f"; {review.item} is in {home}" if home else ""),
+                        what + (f"; {review.item} is in {home}" if home else ""),
                     )
                 )
                 continue

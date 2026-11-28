@@ -149,8 +149,8 @@ async def prompts_used(service: AuthoringService, run_id: UUID) -> set[str]:
 
 
 def tokens(usage: dict[str, object] | None) -> dict[str, object]:
-    """`usage` without the prompt record."""
-    return {k: v for k, v in (usage or {}).items() if k != "prompts"}
+    """`usage` without the prompt record and the log of failed attempts."""
+    return {k: v for k, v in (usage or {}).items() if k not in ("prompts", "attempt_log")}
 
 
 def runner(
@@ -207,6 +207,8 @@ async def test_findings_go_back_in_the_same_session(service: AuthoringService):
     assert done.state == "succeeded"
     assert done.attempts == 2
     assert tokens(done.usage) == {"input_tokens": 17, "cost": 0.5}
+    log = (done.usage or {})["attempt_log"]  # the repaired attempt is recorded
+    assert [(e["attempt"], e["outcome"]) for e in log] == [(1, "checks-failed")]
     ((_, _, _, session),) = engine.sessions
     assert len(session.prompts) == 2
     assert "id-duplicate" in session.prompts[1]

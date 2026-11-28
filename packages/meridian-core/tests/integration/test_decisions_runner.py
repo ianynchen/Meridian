@@ -112,6 +112,8 @@ async def test_the_repair_turn_names_a_missing_record(
     assert (done.state, done.attempts) == ("succeeded", 2)
     prompts = fake.sessions[0][3].prompts
     assert "decisions-missing" in prompts[1] and f"{SETTLED} has no record" in prompts[1]
+    log = (done.usage or {})["attempt_log"]  # a repaired run keeps its failed attempt too
+    assert [(e["attempt"], e["outcome"]) for e in log] == [(1, "checks-failed")]
 
 
 @pytest.mark.parametrize(
@@ -147,6 +149,14 @@ async def test_three_bad_turns_fail_the_run_and_record_nothing(
     done = await service.get_run(run.id)
     assert done.state == "failed" and f"{SETTLED} has no record" in (done.reason or "")
     assert await sweep.listing(tdd_id) == []
+    # Every failed attempt is recorded with its findings, so a failed run can be read later.
+    log = (done.usage or {})["attempt_log"]
+    assert [e["attempt"] for e in log] == [1, 2, 3]
+    assert {e["outcome"] for e in log} == {"checks-failed"}
+    assert log[0]["findings"] == [
+        {"code": "decisions-missing", "section": None, "item": SETTLED, "field": None,
+         "message": f"{SETTLED} has no record"}
+    ]  # fmt: skip
 
 
 async def test_an_unratified_tdd_raises_and_an_frd_gives_none(
@@ -341,3 +351,5 @@ async def test_a_turn_that_loses_its_session_gets_a_new_session(
     assert first_id != second_id and (system2, schema2) == (system, schema)
     assert first.closed  # the lost session is closed, not left open
     assert first.prompts[0] in second.prompts[0]  # the full input again
+    log = (done.usage or {})["attempt_log"]
+    assert log == [{"attempt": 1, "outcome": "no-output", "reason": "API Error: refused"}]

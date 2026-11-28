@@ -289,7 +289,14 @@ def test_an_id_in_the_wrong_section_names_its_section() -> None:
         ReviewItem(kind="hunch", rating="halt", section="deeds", item="HERO-AB-009", note="?")
     ]
     (finding,) = [f for f in check_document(D, saga(review=unknown)) if f.item == "HERO-AB-009"]
-    assert finding.message == "a review item anchors to a declared section and item"
+    assert finding.message == "deeds has no item HERO-AB-009"
+    nowhere = [ReviewItem(kind="hunch", rating="halt", section="nowhere", item=None, note="?")]
+    (finding,) = [f for f in check_document(D, saga(review=nowhere)) if f.section == "nowhere"]
+    assert finding.code == "review-anchor-unresolved"
+    assert finding.message == "nowhere is not a section of this document"
+    prose = [ReviewItem(kind="hunch", rating="halt", section="preface", item="#1", note="?")]
+    (finding,) = [f for f in check_document(D, saga(review=prose)) if f.section == "preface"]
+    assert finding.message == "preface holds no items; give item null to anchor on it"
 
 
 def test_a_malformed_mention_states_the_form() -> None:

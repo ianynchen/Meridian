@@ -4030,6 +4030,7 @@ class DraftRunner:
                         if not turn.ok or turn.structured_output is None:
                             reason = turn.reason or "no structured output"
                             _log_failed_turn(run, attempt, "no-output", reason)
+                            _record_attempt(usage, attempt, "no-output", reason=reason)
                             if turn.session_lost:  # e.g. an API refusal: the session cannot go on
                                 lost = True
                                 if web is not None:
@@ -4048,6 +4049,7 @@ class DraftRunner:
                             _log_failed_turn(
                                 run, attempt, "checks-failed", ", ".join(f.code for f in findings)
                             )
+                            _record_attempt(usage, attempt, "checks-failed", findings=findings)
                             prompt = verb.repair(findings)
                             continue
                         done = await self._service.get_run(run.id)
@@ -4122,6 +4124,41 @@ def _add_usage(total: dict[str, object], usage: dict[str, object]) -> None:
             current = total.get(key, 0)
             assert isinstance(current, int | float)
             total[key] = current + value
+
+
+#: Caps on what `attempt_log` keeps of one failed attempt.
+_LOG_FINDINGS, _LOG_CHARS = 20, 300
+
+
+def _record_attempt(
+    usage: dict[str, object],
+    attempt: int,
+    outcome: str,
+    *,
+    reason: str | None = None,
+    findings: Sequence[DocFinding] = (),
+) -> None:
+    """Add one failed attempt to the run's `usage["attempt_log"]`, so that a failed or a
+    repaired run can be read later: its number, its outcome and its findings (or, for a
+    turn with no usable output, the reason), each message cut to `_LOG_CHARS`."""
+    entry: dict[str, object] = {"attempt": attempt, "outcome": outcome}
+    if reason is not None:
+        entry["reason"] = reason[:_LOG_CHARS]
+    if findings:
+        entry["findings"] = [
+            {
+                "code": f.code,
+                **{
+                    k: None if v is None else str(v)[:_LOG_CHARS]
+                    for k, v in (("section", f.section), ("item", f.item), ("field", f.field))
+                },
+                "message": f.message[:_LOG_CHARS],
+            }
+            for f in findings[:_LOG_FINDINGS]
+        ]
+    log = usage.setdefault("attempt_log", [])
+    assert isinstance(log, list)
+    log.append(entry)
 
 
 def _findings(exc: ChecksFailed | UnknownBlock | IllegalOp) -> list[DocFinding]:
