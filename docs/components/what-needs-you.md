@@ -33,67 +33,88 @@ Trial-6 counts (decided Design Decisions):
 | Import mapper (low-level, rev 59) | 11 | 7 | 6 |
 | Import TDD (rev 37) | 15 | 11 | 1 |
 
-The rule: a rationale with "agent's call" is a call; one that starts with an 8-character hex ref
-and a colon is an answer; any other is "decided with no question".
+The rule (§3.2): an answer first, then a call, then none.
 
 ## 3. Design
 
 A view at the top of the document page, "What needs you". Code and page only: no agent session,
-no new stored data, no migration.
+no new stored data, no migration. Two small API fields (§3.4).
 
 ### 3.1 Waiting on you
 
-The open items that gate ratification (the gate's own list), first, each with its readable
-explanation when it has one (readable-items.md); then the open questions. Each line links to the
-item.
+One short line for each open item that gates ratification: its rating, and the first sentence of
+its explanation's "In plain words" (readable-items.md), or of its note when it has no
+explanation. Each line links to the item in the existing Items list, which stays where it is: the
+view does not show the items twice. Then the open questions, the same way.
+
+The page knows which items gate from a new `ItemOut.gates` (bool), set on the server from the
+declaration's ratings (`ratification: refuse`), as the gate itself does.
 
 ### 3.2 Decisions to check
 
 Every decided Design Decision, in one table: its id, its question, the first sentence of its
 choice, and its origin. Sorted by origin, in this order:
 
-1. **Decided with no question:** a rationale with no question ref and no "agent's call". Shown
-   as "decided by the design; never asked".
-2. **Agent's call:** "agent's call, kept by <actor> on <date>", where the actor and the date come
-   from the accepted "The agent's calls" item (its state reason, for example "accepted by
-   human:ianynchen").
-3. **An answer:** "answered by <actor>", from the question thread that the ref names; the
-   first sentence of the answer.
+The origin rule, in this order (the first that matches wins):
+
+1. **An answer:** an 8-character hex token in the rationale matches the id prefix of a question
+   item of this document (code checks only that the rationale holds the ref, not that it starts
+   with it). Shown as "answered by <actor>", with the first sentence of the answer. The actor
+   comes from a new `ItemOut.reply_authors` (list of the authors of the replies). This also covers
+   a call that the owner named in a reply, which is asked again as a question, and whose answer can
+   mention "agent's call".
+2. **Agent's call:** the rationale says "agent's call" (no case, with `'` or `’`, as the runner's
+   own test). Shown as "agent's call, kept by <actor>", where the actor comes from the state
+   reason ("accepted by human:…") of the accepted "The agent's calls" item; when more than one is
+   accepted (a reject or a deferral raises the list again), the newest by `created_at`. No date:
+   Meridian does not store when an item is accepted.
+3. **Decided with no question:** anything else. Shown as "decided by the design; never asked".
+
+Rows are sorted 3, 2, 1: the never-asked decisions first.
 
 Each row links to the decision's block. To change a decision, the owner uses what exists today:
 a comment on the block, or a reply that names the call. This view adds no new action.
 
-For a low-level TDD the table also shows the parent TDD's decisions that its own text cites by id
-(for example DD-PRI-03), marked "from the TDD". Example: the Import service cites DD-PRI-03 in
+For a low-level TDD the table also shows the parent TDD's decisions that it cites, marked "from the
+TDD": the decisions in its `follows` field (the structured ref to `tdd.design-decisions`), and the
+decision ids found in its text. The decision's text comes from the child's `parent_passages`
+(the ratified parent revision that the child is built against); the parent's items (from
+`getDocument`) give only the origin. Example: the Import service cites DD-PRI-03 in
 its design summary, so the owner sees the "one import at a time" decision on the child's page,
 where its cost shows.
 
 ### 3.3 Everything else
 
-The sections stay on the page as today, but start folded, each with its title and its number of
-items (for example "Integration Scenarios (43)"). The Design Summary and the "What needs you"
-view start open. The page remembers the open sections for each tab (session storage; a
-convenience, not stored data).
+Only the document's sections under "Saved revision" fold. Suggestions, Items and Ratify stay
+open, because a waiting suggestion must not be hidden. Each section starts folded, with its title
+and its number of items (for example "Integration Scenarios (43)"); the Design Summary starts
+open. A link from the view opens the section first and then scrolls to the block (each block gets
+an `id` anchor); it does not depend on a `#hash` opening a fold. The page remembers the open
+sections for each tab (session storage; a convenience, not stored data).
 
 ### 3.4 Where the code goes
 
 - A pure function in `apps/meridian-web/src/lib/` (beside `decisionsNote` and `documentTree`):
   `decisionOrigins(blocks, items)` returns each decision with its origin, actor and date. A unit
   test covers each origin, with rationales copied from the trial-6 documents.
-- The parent's decisions come from the parent document, which the page can already load
-  (`getDocument`).
+- The parent's decisions: `follows` and the text ids, `parent_passages` for the text,
+  `getDocument(parent)` for the origin.
+- API: `ItemOut.gates` and `ItemOut.reply_authors`; openapi.json and the generated web types.
 - A component for the view in the document page.
 
 ### 3.5 Trials: a stand-in is named
 
 In a trial, the driver who answers for the owner runs with its own operator id,
-`operator = "human:trial-driver"`, in the trial's config. Then the view says "kept by
+`operator = "human:trial-driver"`, in the trial's config, on its own API instance (one config
+gives one operator for each API process; the owner's own actions on that instance would also show
+as the driver). Then the view says "kept by
 human:trial-driver", and the owner knows which decisions nobody real has checked. The RUNBOOK's
 trial notes say so.
 
 ## 4. Measure
 
-1. Unit tests: every origin, on the rationales of the three trial-6 documents (counts as in §2).
+1. Unit tests: every origin, on the rationales of the three trial-6 documents (counts as in §2),
+   and an answer whose text mentions "agent's call".
 2. The owner opens the trial-6 Import service page (a trial copy) and says whether DD-PRI-03 and
    DD-PRI1-08 stand out within a minute. Target: yes for both.
 
