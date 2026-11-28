@@ -120,6 +120,12 @@ class _Draft:
         self.rules = declaration.normalization
         self.mint = mint
         self.headers = {base.document_header, *base.section_headers.values()}
+        self.section_headers = dict(base.section_headers)
+        # a section the declaration has and the stored content has no header for: a document
+        # drafted under an older declaration gets the sections that a newer one adds
+        self.declared = {
+            section.id for section in declaration.document_type(base.document_type).sections
+        }
         self.system_sections = {
             section.id
             for section in declaration.document_type(base.document_type).sections
@@ -184,6 +190,7 @@ class _Draft:
     def result(self) -> StoredContent:
         return self.base.model_copy(
             update={
+                "section_headers": self.section_headers,
                 "narrative": {s: tuple(b) for s, b in self.narrative.items()},
                 "structured": {s: tuple(i) for s, i in self.structured.items()},
             }
@@ -213,8 +220,10 @@ def _replace(d: _Draft, index: int, op: ReplaceBlock) -> None:
 
 def _insert(d: _Draft, index: int, op: InsertAfter) -> None:
     part = _payload(index, op.markdown, op.fields)
-    if op.section_id not in d.base.section_headers:
-        raise IllegalOp(f"op {index}: unknown section {op.section_id!r}")
+    if op.section_id not in d.section_headers:
+        if op.section_id not in d.declared:
+            raise IllegalOp(f"op {index}: unknown section {op.section_id!r}")
+        d.section_headers[op.section_id] = d.mint()  # its first block gets the section a header
     d.writable(index, op.section_id)
     other = d.structured if part == "narrative" else d.narrative
     if op.section_id in other:

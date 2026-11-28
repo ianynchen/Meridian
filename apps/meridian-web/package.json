@@ -15,6 +15,7 @@
     "gen:api": "openapi-typescript openapi.json -o src/lib/generated/api.d.ts"
   },
   "dependencies": {
+    "mermaid": "12.3.0",
     "next": "16.4.5",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",

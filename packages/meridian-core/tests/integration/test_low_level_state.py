@@ -37,6 +37,16 @@ async def add_scenarios(service: AuthoringService, store: MeridianStore, doc_id:
     })  # fmt: skip
 
 
+async def add_flow(service: AuthoringService, store: MeridianStore, doc_id: UUID) -> None:
+    """One flow, as a complete low-level TDD needs (v16, low-level-flows §3.1)."""
+    await add(service, store, doc_id, "flows", {
+        "name": "serve", "inputs": ["request"],
+        "steps": [{"step": "s1", "actor": "Api", "action": "serves", "uses": ["request"]}],
+        "endings": [{"name": "served", "kind": "success", "after": "s1", "writes": "nothing",
+                     "returns": "the page"}],
+    })  # fmt: skip
+
+
 @dataclass
 class Design:
     frd: UUID
@@ -64,6 +74,7 @@ async def design(service: AuthoringService, meridian_store: MeridianStore) -> De
             await add(service, meridian_store, doc.id, "contract-details",
                       {"contract": K1, "operations": [READ], "detail": "Fields."})  # fmt: skip
         await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
+        await add_flow(service, meridian_store, doc.id)
         await add_scenarios(service, meridian_store, doc.id)
         await ratify(service, meridian_store, doc.id)
         low[component] = doc.id

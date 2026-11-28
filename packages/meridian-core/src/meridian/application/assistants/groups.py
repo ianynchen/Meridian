@@ -76,6 +76,12 @@ def _ids(items: Sequence[Mapping[str, object]]) -> list[str]:
     return [i for item in items if isinstance(i := item.get("id"), str)]
 
 
+def _records(item: Mapping[str, object], name: str) -> list[Mapping[str, object]]:
+    """The records of the records field `name` of `item`."""
+    rows = item.get(name)
+    return [r for r in rows if isinstance(r, Mapping)] if isinstance(rows, list | tuple) else []
+
+
 def _blocks(items: Sequence[Mapping[str, object]]) -> set[str]:
     return {str(item["block_id"]) for item in items}
 
@@ -158,6 +164,14 @@ def _low_level_groups(
     def refs(field: str, item_id: str) -> set[str]:
         return _blocks([s for s in scenarios if item_id in _values(s, field)])
 
+    flows = _items(stored, "flows")
+    # a flow joins the group of the detail of its operation and of each error it handles
+    # (low-level-flows §3.3)
+    handles = {
+        str(f["block_id"]): {h for e in _records(f, "endings") for h in _values(e, "handles")}
+        for f in flows
+    }
+
     for detail in _items(stored, "contract-details"):
         if not isinstance(cd := detail.get("id"), str):
             continue
@@ -169,7 +183,9 @@ def _low_level_groups(
         contract = {graph.ids[c] for c in named if c in graph.ids}
         near = graph.names.get(block, frozenset()) | graph.named_by.get(block, frozenset())
         by = graph.named_by.get(block, frozenset())
-        blocks = {block, *contract, *refs("contracts", cd), *(near & errors)}
+        ops = set(_values(detail, "operations"))
+        implementing = _blocks([f for f in flows if ops & set(_values(f, "implements"))])
+        blocks = {block, *contract, *refs("contracts", cd), *(near & errors), *implementing}
         blocks |= by & (dds | scenario_blocks)  # a DD or a scenario that names it in its text
         groups.append(Group(cd, "contract-detail", frozenset(blocks)))
     for error in _items(stored, "error-handling"):
@@ -177,7 +193,8 @@ def _low_level_groups(
             continue
         block = graph.ids[eh]
         by = graph.named_by.get(block, frozenset()) & details
-        groups.append(Group(eh, "error", frozenset({block, *refs("errors", eh), *by})))
+        handling = {b for b, names in handles.items() if eh in names}
+        groups.append(Group(eh, "error", frozenset({block, *refs("errors", eh), *by, *handling})))
     return groups
 
 

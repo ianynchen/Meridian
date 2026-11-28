@@ -60,6 +60,8 @@ def test_levels_are_disjoint():
         "choice-none",
         "choice-open",
         "settle-open",
+        "flow-error-unhandled",
+        "flow-implements-unknown",
     }
     assert not COMPLETENESS_CODES & ITEM_CODES
 

@@ -469,3 +469,52 @@ def test_of_several_reinserts_the_first_in_document_order_is_the_successor() -> 
     )
     assert ids(new) == ["p1", "n2", "p3", "n1"]
     assert successors(base(), new, rules=RULES) == {"p2": "n2"}
+
+
+def test_insert_into_a_declared_section_with_no_header_gives_it_one() -> None:
+    # a document drafted under an older declaration has no header for a section that a newer
+    # declaration adds; its first insert must not be refused as an unknown section
+    assert "deeds" not in base().section_headers
+    out = apply(InsertAfter(section_id="deeds", after=None, fields={"name": "Feast"}))
+    header = out.section_headers["deeds"]
+    assert header not in {"h-doc", "h-pre", "h-her"} and header == "n1"
+    assert [i["name"] for i in out.structured["deeds"]] == ["Feast"]
+    assert (
+        apply(ReplaceBlock(block_id="p2", markdown="Two.")).section_headers
+        == base().section_headers
+    )
+    with pytest.raises(IllegalOp):  # a section no declaration has is still unknown
+        apply(InsertAfter(section_id="nope", after=None, markdown="x"))
+
+
+def test_a_second_insert_goes_into_the_new_section_after_the_first() -> None:
+    first = apply(InsertAfter(section_id="deeds", after=None, fields={"name": "Feast"}))
+    added = str(first.structured["deeds"][0]["block_id"])
+    out = apply_changes(
+        first,
+        [InsertAfter(section_id="deeds", after=added, fields={"name": "Flood"})],
+        "human:y",
+        declaration=D,
+        mint=minter(),
+    )
+    assert [i["name"] for i in out.structured["deeds"]] == ["Feast", "Flood"]
+    assert out.section_headers["deeds"] == first.section_headers["deeds"]
+
+
+def test_a_system_section_with_no_header_is_still_not_writable() -> None:
+    ballad = StoredContent(
+        document_type="ballad",
+        prefix="AB",
+        document_header="h-doc",
+        section_headers={},
+        narrative={},
+        structured={},
+    )
+    with pytest.raises(IllegalOp):  # `origin` is populated by the system, never by a change
+        apply_changes(
+            ballad,
+            [InsertAfter(section_id="origin", after=None, fields={"name": "x"})],
+            "agent:x",
+            declaration=D,
+            mint=minter(),
+        )

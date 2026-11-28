@@ -3,6 +3,7 @@
 repair loop, the system section and the migration."""
 
 import asyncio
+import copy
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from test_frd import change
 from test_low_level_start import C1, C2, ratified_tdd
 from test_review_runner import review
 from test_revise_runner import turn
+from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
@@ -57,13 +59,27 @@ NEGATIVE = change(
     {"name": "Store down.", "kind": "negative", "given": "G.", "input": "I.", "expected": "503.",
      "requirements": ["REQ-ACME-001"], "errors": ["EH-ACME1-01"]},
 )  # fmt: skip
-ERROR = change("error-handling", {"failure": "The store is down.", "handling": "Return 503."})
+ERROR = change(
+    "error-handling", {"label": "E1", "failure": "The store is down.", "handling": "Return 503."}
+)
+#: The flow of CON-ACME-01.read_orders, whose error ending handles ERROR (low-level-flows §3).
+FLOW = change(
+    "flows",
+    {"name": "read orders", "implements": "CON-ACME-01.read_orders", "inputs": ["page"],
+     "steps": [{"step": "s1", "actor": "Api", "action": "reads a page", "uses": ["page"],
+                "takes": ["connection"]}],
+     "endings": [
+         {"name": "served", "kind": "success", "after": "s1", "writes": "nothing",
+          "releases": ["connection"], "returns": "orders"},
+         {"name": "store_down", "kind": "error", "after": "s1", "handles": "E1",
+          "writes": "nothing", "releases": ["connection"], "returns": "503"}]},
+)  # fmt: skip
 NFR = change(
     "nfr-conformance",
     {"nfr": "NFR-ACME-001", "how": "A 50-row page.", "verification": "Load test: p95 < 300 ms."},
 )
 #: A complete design 1 and design 2 of C1 ("Api", a party of CON-ACME-01).
-DESIGN_1 = [SUMMARY, STRUCTURE, CONTRACT, ERROR]
+DESIGN_1 = [SUMMARY, STRUCTURE, CONTRACT, ERROR, FLOW]
 DESIGN_2 = [SCENARIO, NEGATIVE, NFR, RISK, DELTA]
 QUESTION = {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": "Q?"}
 CALLS = {**QUESTION, "note": "The agent's calls: a, b."}
@@ -84,10 +100,11 @@ def suggest(
             "answered": [],
             "replies": [],
             # the self-check of a design phase: Design Summary is in the summary group, and a
-            # design 2 scenario is in the group of each contract detail and error it names
+            # design 2 scenario is in the group of each contract detail and error it names; the
+            # design 1 error E1 is new, so its group has its label as its id
             "coherence": [
                 {"group": g, "result": "ok", "note": "It agrees."}
-                for g in ("summary", "CD-ACME1-01", "EH-ACME1-01", "EH-ACME2-01")
+                for g in ("summary", "CD-ACME1-01", "EH-ACME1-01", "EH-ACME2-01", "E1")
             ],
         }
     )
@@ -684,6 +701,41 @@ async def test_design_1_missing_a_section_is_refused(
     assert "data-model" not in prompt  # not required by the declaration
 
 
+async def test_design_1_without_flows_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """low-level-flows §3.2: design 1 writes Flows; its coverage is checked on the output."""
+    _, low_id = await designing(service, meridian_store)
+    prompt = await repair_prompt(service, low_id, suggest([SUMMARY, STRUCTURE, CONTRACT, ERROR]))
+    assert "low-level-design-1-missing — flows/-/-" in prompt
+    assert "flow-error-unhandled — error-handling/E1/-" in prompt
+
+
+async def test_design_1_with_an_unhandled_error_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Seed 2 of the design: the error ending is gone, so the error item has no ending."""
+    _, low_id = await designing(service, meridian_store)
+    flow = copy.deepcopy(FLOW)
+    flow["item"]["endings"] = flow["item"]["endings"][:1]
+    prompt = await repair_prompt(
+        service, low_id, suggest([SUMMARY, STRUCTURE, CONTRACT, ERROR, flow])
+    )
+    assert "flow-error-unhandled — error-handling/E1/-" in prompt
+    assert "low-level-design-1-missing" not in prompt
+
+
+async def test_an_owner_save_of_error_handling_before_its_flow_is_not_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The coverage codes gate Ratify only: a save with an error item and no flow passes."""
+    _, low_id = await designing(service, meridian_store)
+    await add(service, meridian_store, low_id, "error-handling",
+              {"failure": "The store is down.", "handling": "Return 503."})  # fmt: skip
+    reasons = (await service.gate(low_id)).reasons
+    assert any(r.startswith("Error Handling: no flow ending handles EH-ACME1-01") for r in reasons)
+
+
 async def test_design_1_missing_a_contract_detail_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ):
@@ -695,7 +747,18 @@ async def test_design_1_missing_a_contract_detail_is_refused(
 
 NO_REALIZES = change("design-summary", {**SUMMARY["item"], "realizes": []})
 #: A design of C2 "Store": no TDD contract, NFR Conformance entry or delta entry names it.
-STORE_1 = [NO_REALIZES, STRUCTURE, ERROR]
+#: An internal flow of C2 (no operation to implement), whose error ending handles ERROR.
+STORE_FLOW = change(
+    "flows",
+    {"name": "compact the store", "inputs": ["batch"],
+     "steps": [{"step": "s1", "actor": "Store", "action": "writes the batch", "uses": ["batch"]}],
+     "endings": [
+         {"name": "written", "kind": "success", "after": "s1", "writes": "the batch",
+          "returns": "nothing"},
+         {"name": "store_down", "kind": "error", "after": "s1", "handles": "E1",
+          "writes": "nothing", "returns": "an error"}]},
+)  # fmt: skip
+STORE_1 = [NO_REALIZES, STRUCTURE, ERROR, STORE_FLOW]
 STORE_2 = [
     change(
         "integration-scenarios",
@@ -719,7 +782,9 @@ async def test_design_1_with_empty_realizes_is_refused(
         service, meridian_store, component=C2, store_realizes=["REQ-ACME-001"]
     )
     # C2 is no party of CON-ACME-01: its repaired design details no contract
-    prompt = await repair_prompt(service, low_id, suggest(STORE_1), [SUMMARY, STRUCTURE, ERROR])
+    prompt = await repair_prompt(
+        service, low_id, suggest(STORE_1), [SUMMARY, STRUCTURE, ERROR, STORE_FLOW]
+    )
     assert "low-level-design-1-missing — design-summary/-/realizes" in prompt
 
 

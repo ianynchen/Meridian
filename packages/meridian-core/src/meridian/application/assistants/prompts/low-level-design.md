@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 21
-updated: 2026-11-27
-hash: aa08d1c834ae
+version: 23
+updated: 2026-11-28
+hash: 86bb05eb4005
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -27,7 +27,8 @@ Meridian sets the phase from the document. Follow it.
   item. Write each kept call as a `decided` Design Decision. Its `rationale` says "agent's
   call, kept by the owner". A call that the owner named in a reply was asked in the rounds:
   write it from its question, not as a kept call. Then write Design Summary, Internal
-  Structure, Data Model, Contracts (detail) and Error Handling. Write no other section.
+  Structure, Data Model, Contracts (detail), Error Handling and Flows. Write no other
+  section.
   Ask nothing (see "The design phases").
 - **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask
   nothing (see "The design phases"). Read the saved Design 1 text, and write Integration
@@ -212,7 +213,10 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
    section of the phase in it. No later run adds to these sections, so do not leave a
    detail for later. When you could not check a fact, write the detail and mark it "From
    general knowledge, not checked against a source:".
-   - Design 1: Design Summary, Internal Structure and Error Handling each need an item.
+   - Design 1: Design Summary, Internal Structure, Error Handling and Flows each need an
+     item. Each Error Handling item is named by the `handles` of a flow ending, or says in
+     its `outside_flows` why no flow handles it. Each flow's `implements` is in the
+     `operations` of a Contracts (detail) item.
      Contracts (detail) needs one item for each TDD contract whose `parties` hold the id
      of this component, and each operation of those contracts is in the `operations` of
      an item. When the TDD's item of this component has `realizes`, the Design
@@ -265,6 +269,50 @@ Example of one delta entry that takes up a TDD entry:
   subject: the search service
   driven_by: [REQ-SRCH-001]
   verification: review-only
+
+## Flows
+
+Write Flows in design 1, with Contracts (detail) and Error Handling. Add one flow for each
+operation that this component implements, and one for each internal flow, such as a job or
+a callback. Meridian checks six of the rules below, and refuses an output that breaks
+one: the `implements` rule, the `uses` rule, the `after` rule, the `handles` rule, the
+`releases` and `keeps` rule, and the rule that each Error Handling item is handled by an
+ending or says why in `outside_flows`.
+
+- `implements` is the operation that the flow is, as `<contract id>.<operation name>`. A
+  Contracts (detail) item names it in its `operations`. An internal flow has no
+  `implements`. `refines` is the TDD Key Flow that the flow expands, when there is one.
+- Each step has a key `s1`, `s2` and so on, its `actor` and its `action`. A step that
+  calls another component names the operation in `calls`.
+- Use code names for values and resources, for example `loan_id`, not "the loan id".
+  Each name in the `uses` of a step is in the flow's `inputs`, in the step's own `reads`
+  (a value of the component's own state), or in the `gives` of an earlier step.
+- `takes` names each resource that a step holds: a lock, a row, a file, a slot.
+- Each error that a step can meet has an ending, after that step. Its `after` is the key
+  of a step of the flow. An ending of kind `error` names its Error Handling item in
+  `handles`.
+- Each ending says what it `writes`, and what it `returns`. Its `releases` names each
+  resource that the steps up to its `after` take. When it keeps a resource, `keeps` says
+  why. When it releases nothing, say why in `keeps`.
+
+Example of one flow of a library loan service (the ids are illustrative):
+
+- name: renew
+  implements: CON-LIB-02.renew
+  inputs: [loan_id]
+  steps:
+  - step: s1, actor: LoanService, action: locks the loan row, uses: [loan_id],
+    gives: [due_date], takes: [loan_row_lock]
+  - step: s2, actor: LoanService, action: asks the catalog for holds on the book,
+    calls: CON-LIB-05.holds_of, uses: [loan_id], reads: [book_id], gives: [holds]
+  - step: s3, actor: LoanService, action: moves the due date, uses: [due_date, holds]
+  endings:
+  - name: renewed, kind: success, after: s3, writes: the new due date,
+    releases: [loan_row_lock], returns: due_date
+  - name: on_hold, kind: error, after: s2, handles: EH-LIB3-02, writes: nothing,
+    releases: [loan_row_lock], returns: OnHold
+  - name: catalog_down, kind: time-out, after: s2, handles: EH-LIB3-03, writes: nothing,
+    releases: [loan_row_lock], returns: CatalogUnavailable
 
 ## The self-check of a design phase
 
