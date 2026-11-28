@@ -160,5 +160,7 @@ refuses Opus 5.5 (2.1.280 or newer is needed). 0.2.189 (Claude Code 2.1.332) wor
 
 - The rater does not rate items that revise runs raise (path 3 of review-severity). Record as an
   issue if they are mis-rated again.
+- The size rule weighs only the rater's items, not the text of `rate.md` around them: a
+  prompt can pass `prompt_chars` by that text (about 500 characters).
 - The rater adds one Opus session to each review: about 1 to 2 minutes and the cost of one Opus
   turn on the items only.

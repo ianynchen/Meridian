@@ -1327,7 +1327,8 @@ def _rating_problems(
     given: Sequence[Mapping[str, object]], numbers: Collection[int], ratings: Collection[str]
 ) -> list[str]:
     """The checks of a rater's output (rating-pass §3.4): one entry for each of `numbers`, a
-    rating of `ratings`, and no control character in `why` (the service refuses such a note)."""
+    rating of `ratings`, and a `why` that is not empty and has no control character (the service
+    refuses such a note)."""
     count = {n: sum(e.get("n") == n for e in given) for n in numbers}
     problems = [f"finding {n} has no entry" for n, c in count.items() if not c]
     problems += [f"finding {n} has {c} entries" for n, c in count.items() if c > 1]
@@ -1342,6 +1343,9 @@ def _rating_problems(
         f"finding {e.get('n')}: why contains a control character (only tab and newline)"
         for e in given
         if _CONTROL.search(str(e.get("why")))
+    ]
+    problems += [
+        f"finding {e.get('n')}: why is empty" for e in given if not str(e.get("why") or "").strip()
     ]
     return problems
 
@@ -4065,16 +4069,18 @@ class DraftRunner:
                             out[i] = {**out[i], "rating": to, "note": note}
                             changes.append({"n": i + 1, "from": was, "to": to})
                     return out, {**record, "state": "ok"}
-        except TimeoutError:
-            if not cap.expired():
-                raise
-            reason = f"the rater stopped at its time cap of {seconds:g} seconds"
-        except Exception as exc:  # the review keeps its ratings (§3.6)
-            logger.exception("the rating pass failed")
-            reason = f"{type(exc).__name__}: {exc}"
+        except Exception as exc:  # any engine error too: the review keeps its ratings (§3.6)
+            if isinstance(exc, TimeoutError) and cap.expired():
+                reason = f"the rater stopped at its time cap of {seconds:g} seconds"
+            else:  # the engine's own timeout (an SDK or socket one) is an engine error
+                logger.exception("the rating pass failed")
+                reason = f"{type(exc).__name__}: {exc}"
         finally:
             if session is not None:
-                await session.close()
+                try:  # a close error never fails the review
+                    await session.close()
+                except Exception:
+                    logger.exception("the rater session did not close")
         return out, {**record, "state": "failed", "reason": reason}
 
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
