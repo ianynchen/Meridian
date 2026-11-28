@@ -404,8 +404,8 @@ def _builder_sort(
     needs one entry (`builder-unsorted`: none, two, an `n` of no question, or an
     `agent-call` with no call); an `answered` quote must be in `texts` (`builder-quote`).
     An `agent-call` raises an advisory `[plannable]` finding with the call, an `owner` a
-    blocking one, on the question's block or item id (one not in `stored`: the gate
-    section)."""
+    blocking one (with its call when it gives one), on the question's block or item id (one
+    not in `stored`: the gate section)."""
     problems: list[tuple[str, str]] = []
     count = {n: sum(e.get("n") == n for e in sort) for n in range(1, len(asked) + 1)}
     problems += [
@@ -450,7 +450,9 @@ def _builder_sort(
                 "class": "missing",
                 "section": section,
                 "item": item,
-                "note": note + (f" Proposed call: {call}" if pile == "agent-call" else ""),
+                # an `owner` entry may carry a call too, so the owner can accept it in one reply
+                "note": note
+                + (f" Proposed call: {call}" if isinstance(call, str) and call.strip() else ""),
             }
         )
     findings = [

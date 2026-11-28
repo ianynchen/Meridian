@@ -1,6 +1,6 @@
 # Review severity (MERIDIAN-91)
 
-Status: design, 2026-11-27. Scope: every document type; the measure is on the low-level TDD.
+Status: built, 2026-11-27; the measure (§5) is pending. Scope: every document type; the measure is on the low-level TDD.
 
 ## 1. Why
 

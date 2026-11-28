@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
-version: 8
+version: 9
 updated: 2026-11-27
-hash: 7b9a4d166d74
+hash: e06c18014fa2
 ---
 ## Your role
 
@@ -44,7 +44,9 @@ In a full review, read the whole document, also the blocks that have no item yet
 against each review criterion, and raise a finding where it does not meet one. Also raise a finding
 for text that can be read in two ways, or for two statements in conflict. When the
 document has no review criteria, also raise a finding for something that it needs and
-does not have. Give each finding its class.
+does not have. Give each finding its class. Rate each finding by the blocking test: blocking
+when a builder who follows the text builds the wrong thing, or cannot build it, in a probable
+scenario.
 
 Give each finding a `quote`: the exact words of the document that the finding is about, from
 the text of one block or one field of an item. For a `missing` finding, quote the nearest text
@@ -105,14 +107,23 @@ For each finding on a criterion:
 - Start its note with the criterion id in brackets, for example "[testable]". For a
   quality area, give the criterion and the area, for example
   "[quality-areas: privacy]".
-- State the real scenario and how probable it is. When it is not probable, rate it
-  advisory.
+- State the real scenario and how probable it is. Then rate it by the blocking test. When
+  the scenario is probable and a builder who follows the text builds the wrong thing, or
+  cannot build it, rate it blocking. Rate it advisory only when the scenario is not
+  probable, or when the document is right to build from and the finding only makes it
+  clearer. A gap in what another component sends or receives, or in what happens when a
+  probable step fails, is blocking, unless the text leaves it to the low-level TDD of a named
+  component. Example: "status raises StoreError while the database is down; probable: any
+  outage while the page polls" is blocking. A clearer name for a field is advisory.
 - Say what a better version looks like.
 
 The classes:
 
 - ambiguous: the text can be read in two ways.
-- conflict: two statements disagree, or the document and its parent disagree.
+- conflict: two statements disagree, or the document and its parent disagree. It is
+  blocking when a builder can follow either statement and the two give different builds. It
+  is advisory when one statement is clearly the authority (the parent's contract, a decided
+  decision) and the other is only stale wording.
 - missing: something that the document needs is not there.
 - weak: the content is there, but it does not do its job.
 - redundant: a duplicate, or text that restates the parent.

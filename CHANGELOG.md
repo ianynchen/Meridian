@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Review severity (MERIDIAN-91, `docs/components/review-severity.md`): the review prompt now
+  rates a finding by the blocking test on both sides (a probable scenario that builds the wrong
+  thing is blocking), says when a `conflict` is blocking, and the builder sort sends a question
+  about another component's interface, a failure path or a conflict to `owner` (blocking). An
+  `owner` entry may carry a proposed call.
 - Each agent run records its failed attempts in `usage["attempt_log"]`: the attempt number,
   the outcome (`checks-failed` with its findings, or `no-output` with the reason), at most
   20 findings for each attempt, each message cut to 300 characters. A failed run, or one that

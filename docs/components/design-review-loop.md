@@ -520,7 +520,9 @@ pass; the reviewer is not put in the planner's role.
     late return fine the member?" is `answered` by a quote from the FRD, the parent.
   - `agent-call`: the review raises an advisory finding `[plannable]` on the block, with the
     proposed call. The owner answers it like any item. An `agent-call` entry needs its `call`.
-  - `owner`: the review raises a blocking finding `[plannable]` on the block.
+  - `owner`: the review raises a blocking finding `[plannable]` on the block. An `owner`
+    entry may also carry a `call`; the finding then shows it as the proposed call
+    (review-severity §3.2).
   Code raises both items, so the model cannot forget one. The item sits on the block that
   the question names. A structured item or a narrative block that is in the document
   gets the item on that block (a narrative block: on its section header). An item id in

@@ -211,6 +211,25 @@ async def test_owner_pile_raises_a_blocking_plannable_item(
     assert WHY in bodies[threads["blocking"].id]
     assert bodies[threads["advisory"].id].startswith("[plannable] Question 2?")
     assert "Retry 3 times." in bodies[threads["advisory"].id]
+    assert "Proposed call" not in bodies[threads["blocking"].id]
+
+
+async def test_an_owner_entry_with_a_call_shows_the_proposed_call(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    doc_id = await low(service, meridian_store)
+    block = await header(meridian_store, doc_id, "open-questions")
+    await service.request_review(doc_id, operator())
+    fake = FakeEngine([built(block), reviewed(sort(1, "owner", call="Use the loop clock."))])
+    runs = DraftRunner(service, load_declaration(), fake)
+
+    await runs.start_review(doc_id)
+    await runs.wait_idle()
+
+    (thread,) = await service.threads(doc_id)
+    assert thread.severity == "blocking"
+    (body,) = [m.body for m in await service.thread_messages(doc_id)]
+    assert body.endswith("Proposed call: Use the loop clock.")
 
 
 async def test_answered_pile_with_a_bad_quote_is_a_repair(
