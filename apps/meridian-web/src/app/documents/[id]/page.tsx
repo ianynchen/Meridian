@@ -458,18 +458,23 @@ export default function DocumentPage() {
     void load();
   }, [load]);
 
-  // The parent's items, read once for each parent (not on every poll); a failed read keeps
-  // the items already shown.
+  // The parent's items, read once for each parent (not on every poll). A new parent, or
+  // none, starts empty; a late answer for an earlier parent is dropped.
   const parentId = detail?.parent_id;
   useEffect(() => {
+    setParentItems([]);
     if (!parentId) return;
+    let live = true;
     getDocument(parentId)
       .then(({ data }) => {
-        if (data) setParentItems(data.items);
+        if (live && data) setParentItems(data.items);
       })
       .catch(() => {
-        // The origins of the parent decisions only: keep the previous items.
+        // Only the origins of the parent decisions lack the parent's items, until a reload.
       });
+    return () => {
+      live = false;
+    };
   }, [parentId]);
 
   // The open sections of this tab (session storage: a convenience, not stored data).
