@@ -72,7 +72,7 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
-from meridian.application.docmodel import choice_section
+from meridian.application.docmodel import choice_section, load_declaration
 from meridian.application.ports import (
     DocumentRow,
     EvidenceCheck,
@@ -158,6 +158,8 @@ def _item_out(
     doc_type: str,
     origin: str | None = None,
     owner_replied: bool = False,
+    reply_authors: list[str] | None = None,
+    gating: frozenset[str] = frozenset(),
 ) -> ItemOut:
     return ItemOut(
         id=thread.id,
@@ -177,6 +179,9 @@ def _item_out(
         owner_replied=owner_replied,
         origin=origin,
         explanation=thread.explanation,
+        gates=thread.severity in gating,
+        reply_authors=reply_authors or [],
+        created_at=thread.created_at,
     )
 
 
@@ -455,15 +460,21 @@ def documents_router(deps: AppDeps) -> APIRouter:
             )
 
         replies: dict[UUID, list[str]] = {}
+        authors: dict[UUID, list[str]] = {}
         by_owner: set[UUID] = set()
         for message in await service.thread_messages(document_id):
             replies.setdefault(message.thread_id, []).append(message.body)
+            authors.setdefault(message.thread_id, []).append(message.author)
             if message.author.startswith("human:"):
                 by_owner.add(message.thread_id)
         gate = await service.gate(document_id)
         runs = await service.runs_for(document_id)
         rev, live = view.latest_revision, view.live_proposal
         where = {} if rev is None else _block_sections(deps.declaration, rev.content)
+        # The gate's own rule (`_gate`): under the latest revision's declaration, every rating
+        # whose effect is not "none" gates ("acknowledge" gates like "refuse").
+        rules = deps.declaration if rev is None else load_declaration(rev.declaration_version)
+        gating = frozenset(r.id for r in rules.ratings if r.ratification != "none")
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
         children = await service.children_of(document_id)
         try:
@@ -538,6 +549,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     # A routed item comes from a child of this document.
                     next((c.title for c in children if c.id == t.origin_document_id), None),
                     t.id in by_owner,
+                    authors.get(t.id, []),
+                    gating,
                 )
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.
@@ -901,6 +914,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             [body.body],
             view.document.doc_type,
             owner_replied=True,  # the operator wrote the comment
+            reply_authors=[deps.operator.as_str()],
         )
 
     @router.post(

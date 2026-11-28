@@ -931,6 +931,11 @@
             "title": "Can Defer",
             "type": "boolean"
           },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "explanation": {
             "anyOf": [
               {
@@ -940,6 +945,10 @@
                 "type": "null"
               }
             ]
+          },
+          "gates": {
+            "title": "Gates",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -998,6 +1007,13 @@
             "title": "Replies",
             "type": "array"
           },
+          "reply_authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reply Authors",
+            "type": "array"
+          },
           "section": {
             "anyOf": [
               {
@@ -1044,7 +1060,10 @@
           "replies",
           "owner_replied",
           "origin",
-          "explanation"
+          "explanation",
+          "gates",
+          "reply_authors",
+          "created_at"
         ],
         "title": "ItemOut",
         "type": "object"

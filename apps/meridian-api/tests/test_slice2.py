@@ -1,6 +1,7 @@
 """The slice-2 REST surface: blocks, suggestions, revise, review, items, ratify (journey §5)."""
 
 import asyncio
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -244,6 +245,38 @@ async def test_accept_closes_an_answered_question(
     assert (await client.post(f"/items/{item['id']}/accept")).status_code == 204
     (done,) = (await detail(client, doc_id))["items"]
     assert done["state"] == "accepted"
+
+
+async def test_an_item_says_whether_it_gates_and_who_wrote_each_reply(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    # What needs you (§3.1, §3.2): the page lists the gating items and names who answered.
+    doc_id = await ready(client, engine, deps)
+    blocking = {
+        **REVIEW_ITEM,
+        "kind": "finding",
+        "class": "missing",
+        "rating": "blocking",
+        "note": "Wrong.",
+    }
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM, blocking]))
+    # Both are open: the advisory one (rating "none") does not gate, the blocking one does.
+    gates = {i["text"]: (i["state"], i["gates"]) for i in shown["items"]}
+    assert gates == {"Wrong.": ("open", True), "Why?": ("open", False)}
+    # The newest accepted calls list names the keeper, so each item carries when it came.
+    assert all(datetime.fromisoformat(i["created_at"]) for i in shown["items"])
+    question = next(i for i in shown["items"] if i["kind"] == "question")
+    assert len(question["reply_authors"]) == 1
+    await client.post(f"/items/{question['id']}/reply", json={"body": "Because."})
+    again = next(i for i in (await detail(client, doc_id))["items"] if i["id"] == question["id"])
+    assert again["replies"][1] == "Because."
+    assert again["reply_authors"][1] == deps.operator.as_str()
+    comment = await client.post(
+        f"/documents/{doc_id}/blocks/{BLOCK[0]}/comments", json={"body": "Look."}
+    )
+    assert comment.status_code == 201, comment.text
+    assert comment.json()["reply_authors"] == [deps.operator.as_str()]
+    assert comment.json()["gates"] is False
 
 
 async def test_open_items_come_by_section_then_by_rating(

@@ -25,6 +25,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   thing is blocking), says when a `conflict` is blocking, and the builder sort sends a question
   about another component's interface, a failure path or a conflict to `owner` (blocking). An
   `owner` entry may carry a proposed call.
+- **What needs you** (`docs/components/what-needs-you.md`, built; MERIDIAN-93): a view at the
+  top of the document page. "Waiting on you" lists the open items that gate Ratify, then the
+  open questions, each linked to the Items list. "Decisions to check" lists each decided
+  Design Decision with its origin (never asked first, then the agent's calls with who kept
+  them, then answers with who answered), and for a low-level TDD the TDD's decisions it
+  cites. The sections under "Saved revision" fold, with item counts; the open ones are kept
+  for each tab. `ItemOut` gains `gates`, `reply_authors` and `created_at`.
 - Each agent run records its failed attempts in `usage["attempt_log"]`: the attempt number,
   the outcome (`checks-failed` with its findings, or `no-output` with the reason), at most
   20 findings for each attempt, each message cut to 300 characters. A failed run, or one that
