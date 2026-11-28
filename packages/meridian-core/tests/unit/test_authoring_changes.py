@@ -485,3 +485,36 @@ def test_insert_into_a_declared_section_with_no_header_gives_it_one() -> None:
     )
     with pytest.raises(IllegalOp):  # a section no declaration has is still unknown
         apply(InsertAfter(section_id="nope", after=None, markdown="x"))
+
+
+def test_a_second_insert_goes_into_the_new_section_after_the_first() -> None:
+    first = apply(InsertAfter(section_id="deeds", after=None, fields={"name": "Feast"}))
+    added = str(first.structured["deeds"][0]["block_id"])
+    out = apply_changes(
+        first,
+        [InsertAfter(section_id="deeds", after=added, fields={"name": "Flood"})],
+        "human:y",
+        declaration=D,
+        mint=minter(),
+    )
+    assert [i["name"] for i in out.structured["deeds"]] == ["Feast", "Flood"]
+    assert out.section_headers["deeds"] == first.section_headers["deeds"]
+
+
+def test_a_system_section_with_no_header_is_still_not_writable() -> None:
+    ballad = StoredContent(
+        document_type="ballad",
+        prefix="AB",
+        document_header="h-doc",
+        section_headers={},
+        narrative={},
+        structured={},
+    )
+    with pytest.raises(IllegalOp):  # `origin` is populated by the system, never by a change
+        apply_changes(
+            ballad,
+            [InsertAfter(section_id="origin", after=None, fields={"name": "x"})],
+            "agent:x",
+            declaration=D,
+            mint=minter(),
+        )
