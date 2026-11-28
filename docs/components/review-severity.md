@@ -38,25 +38,35 @@ Other facts from the same database:
 
 ## 3. Design
 
-Three changes, one for each path. Each keeps the owner's rule that a low-probability case is
-advisory (review-fitness §2: "Low probability: rating `advisory`").
+Four changes. §3.2 to §3.4 keep the owner's rule that a low-probability case is advisory
+(review-fitness §2: "Low probability: rating `advisory`"). §3.1 does not look at probability;
+that point is open for the owner (§3.1, last bullet).
 
-### 3.1 Code: a `conflict` from an agent is blocking
+### 3.1 Code: a checked `conflict` from an agent is blocking
 
-- Where: the service, at the two places that turn review items into threads
-  (`_item_threads`, and the proposal path of `_propose`), through one helper next to
-  `_severity`.
-- Rule: an item of class `conflict` that an agent raised (a review, revise, consistency or
-  lookup run) is stored `blocking`.
-- Two exceptions keep their rating:
-  - a finding whose note starts with `(quote not found)` (the existing code rule: a conflict
-    whose quotes are not in the text cannot be blocking);
-  - an item that a human raised: the owner's own rating is never changed.
+- **Review runs:** in `_quote_rule` (runner), where code already checks the quotes. A
+  `conflict` whose two quotes are both in the text gets the rating `blocking`. A conflict whose
+  quotes are not found stays advisory, as today. The rule runs there, not in the service,
+  because the service sees the note only after `_op_anchor` adds "Operation <name>: " to its
+  start, and because the runner then counts the flipped rating in `usage["new_blocking"]`.
+- **Answer runs** (revise with the owner's replies): `revise-answer.md` already says "When it
+  cannot be written without a conflict, make no change for that part, and raise one finding of
+  class `conflict` that quotes both texts." Code stores that finding as `blocking`. Revise items
+  have no `quote` fields, so this conflict is not checked against the text. It is a run that
+  could not apply the owner's answer, so the owner must look at it in any case.
+- **Not changed:** design and details rounds must fix a conflict in their suggestion
+  (design-review-loop §3, the repair `coherence-conflict`). The parent-change path, the
+  fix-in-child path and lookups already store their conflicts as blocking.
+- **Exception:** a `goals-fit` finding stays advisory (`review-system.md`: "A finding on the most
+  likely way that a goal fails … is rated advisory").
 - This covers path 2's two conflicts and path 3's conflict. It also covers a `fits` conflict on
   a parent change (b084d5a5 in trial 6).
 - Code, not a check with a repair turn: a check would refuse about half the conflicts of a
-  review and cost a turn each time; the rating is fixed by a rule, so code sets it.
-- `review-system.md` and `revise-system.md` say it, so the model does not argue against it.
+  review and cost a turn each time. The rating is fixed by a rule, so code sets it.
+- `review-system.md` and `revise-answer.md` say it, so the model does not argue against it.
+- **Open for the owner:** whether a conflict whose scenario is not probable must still be
+  blocking (review-fitness §2: "Low probability: rating `advisory`"). §5 step 1 gives the data
+  first.
 
 ### 3.2 Prompt and code: the builder sort's test
 
@@ -74,10 +84,11 @@ The review rule names both sides: a probable scenario where a builder builds the
 blocking; advisory only when the scenario is not probable, or the document is already right to
 build from.
 
-### 3.4 Prompt: revise runs rate their own items
+### 3.4 Prompt: answer runs say the rating
 
-The revise prompt says that a conflict it cannot resolve is a `conflict` finding (blocking by
-§3.1), and when a `confirmation` is blocking.
+`revise-answer.md` says that its conflict finding is stored as blocking. No rule is added for a
+`confirmation`: an answer run may not raise one (`revise-answer.md`: "Raise no new items,
+except …"). The one trial-6 confirmation broke that rule; see §6.
 
 ## 4. The exact prompt changes
 
@@ -156,41 +167,71 @@ New:
   cannot build it, rate it blocking. Rate it advisory only when the scenario is not
   probable, or when the document is right to build from and the finding only makes it
   clearer. A gap in what another component sends or receives, or in what happens when a
-  probable step fails, is blocking. Example: "status raises StoreError while the database is
-  down; probable: any outage while the page polls" is blocking. A clearer name for a field is
-  advisory.
+  probable step fails, is blocking, unless the text leaves it to the low-level TDD of a named
+  component. Example: "status raises StoreError while the database is down; probable: any
+  outage while the page polls" is blocking. A clearer name for a field is advisory.
 ```
 
-### 4.4 `revise-system.md`, "Review items on your own suggestions"
-
-Two new bullets after the Open Questions bullet:
+The same rating rule also goes into the paragraph "## What you review" (after "Give each
+finding its class."), so that an `ambiguous` or `conflict` finding that is not on a criterion
+gets it too:
 
 ```
-- When you cannot write a change without a conflict (the owner's note, the parent or another
-  block says otherwise), raise a `conflict` finding that quotes both statements. Meridian
-  stores it as blocking.
-- Rate a `confirmation` blocking when a wrong assumption makes the build wrong: what another
-  component sends or receives, a type, a unit or a clock. Rate it advisory otherwise.
+Rate each finding by the blocking test: blocking when a builder who follows the text builds
+the wrong thing, or cannot build it, in a probable scenario.
 ```
+
+### 4.4 `revise-answer.md`
+
+Old:
+
+```
+When it cannot be written without a conflict, make
+no change for that part, and raise one finding of class `conflict` that quotes both
+texts.
+```
+
+New:
+
+```
+When it cannot be written without a conflict, make
+no change for that part, and raise one finding of class `conflict` that quotes both
+texts. Meridian stores it as blocking.
+```
+
+### 4.5 The design text that follows the code
+
+- design-review-loop §5: an `owner` entry may carry a `call`.
+- design-review-loop §6: a conflict with both quotes is stored as blocking.
+- Each changed prompt file gets a new `hash:` and `updated:` (prompt-versions).
 
 ## 5. Measure (before the PR is merged)
 
 The trial-6 database stays as it is. The measure uses a copy (`meridian_sev_test`).
 
-1. **Offline, the code rule:** apply §3.1 to the 44 trial-6 conflicts. An independent judge
-   (a subagent that does not see the ratings) applies the blocking test to the 25 that flip.
-   Result: how many flips are right.
-2. **Replay, the prompts:** on the copy, at the revision where trial 6 raised the 10 items
-   (Import service, revision `21861d5b`), run the builder pass and one full review two times
-   with the old prompts and two times with the new prompts.
+1. **Offline, the code rule:** apply §3.1 to the trial-6 conflicts. 24 advisory conflicts
+   flip (25, less the `(quote not found)` one). An independent judge (a subagent that does not
+   see the ratings) applies the blocking test to each, and says if the scenario is probable.
+   Result: how many flips are right, and how many are right only by the probability rule.
+2. **Replay, the prompts:** cut the copy back to the state at the start of the Import service
+   review that raised the 10 items: delete the revisions, runs, threads and messages made after
+   that review started (as `r7/cut2.sql` did for trial 4). Then the review reads the same latest
+   revision, the builder pass runs again (no succeeded full review), and no later thread
+   suppresses the items. Run the builder pass and one full review 2 times with the old prompts
+   and old code, and 2 times with the new prompts and the §3.1 code.
 3. **Judge:** the same kind of blind judge rates every item of the 4 reviews by the blocking
    test.
    - Under-rated: the judge says blocking, the review says advisory.
    - Over-rated: the judge says advisory, the review says blocking.
 4. **Targets:**
    - under-rated items fall by at least half;
-   - over-rated items rise by at most 2 for each review, because each blocking item costs the
-     owner a reply and can add a round (the long tail).
+   - over-rated items rise by at most 2 for each review. Each blocking item costs the owner a
+     reply. On a low-level TDD it cannot be deferred, and a rejection requests a review before
+     Ratify, so a wrong blocking item can cost a review run.
+   - Two runs for each arm on about 10 items is a small sample. The result is given as a range
+     (the lower and the higher run), not as one number.
+5. Path 3 (answer runs) is not replayed: it needs the owner's replies at that point. The code
+   rule covers it, and a unit test proves it.
 
 If a target fails, I bring the numbers to the owner before any more change.
 
@@ -198,7 +239,11 @@ If a target fails, I bring the numbers to the owner before any more change.
 
 - A "same root as" finding is a second finding for one fix. The prompt already says to raise
   one finding that names all the blocks. §3.1 makes these blocking too. One fix closes all of
-  them, so they add replies but not rounds. Record as an issue if the replay shows many.
+  them. But a rejection of each requests a review, so they can add a review run. Record as an
+  issue if the replay shows many.
+- An answer run's conflict is blocking with no quote check (§3.1).
+- The trial-6 `confirmation` (e31b54a9) came from an answer run that broke "Raise no new items".
+  This design does not cover it. Record as an issue if it comes again.
 - The judge is a model. Its own rating can drift; the measure compares old and new prompts
   under the same judge, so the drift affects both sides.
 - §3.2 and §3.3 are prompt rules: the model can still mis-rate. Only §3.1 is certain.
