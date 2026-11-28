@@ -141,8 +141,9 @@ neutral domain (a library loan).
 
 ### 3.3 The code checks
 
-Two kinds, as the existing checks are split (design-review-loop §6: an agent's save is refused only
-for a finding that its base did not have; the owner's own edit is never refused).
+Two kinds, as the existing checks of contracts and flows are split (design-review-loop §6): a form
+check refuses every save that breaks it, as `op-ref-unknown` does; a coverage check never refuses a
+save, as `contract-op-unused` never refuses the owner's own edit.
 
 **Form checks of one flow** (in `check_document`, on every save):
 
