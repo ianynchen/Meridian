@@ -1565,11 +1565,8 @@ def _phase_missing(
             )
             if op not in named_ops
         ]
-    # the Ratify gate's flow coverage, now (low-level-flows §3.3); a new item has only a label
-    return findings + flow_coverage(
-        doc_type,
-        {section: [{"id": i.get("label"), **i} for i in items] for section, items in after.items()},
-    )
+    # the Ratify gate's flow coverage, now (low-level-flows §3.3)
+    return findings + flow_coverage(doc_type, after)
 
 
 def _design_2_missing(
@@ -3266,12 +3263,13 @@ class DraftRunner:
             ),
             {"id": view.document.component},
         )
+        changes = [c for _, cs in suggestions for c in cs]
+        # an item keeps its id, a new item has its label as its id (the flow coverage reads ids)
+        structured = _content_after(self._declaration, stored, changes)[0].structured
         return _phase_missing(
             verb,
             doc_type,
-            _after(
-                {**stored.structured, **blocks}, [c for _, changes in suggestions for c in changes]
-            ),
+            {**_after(blocks, changes), **structured},
             component,
             parent.structured,
             nfrs,

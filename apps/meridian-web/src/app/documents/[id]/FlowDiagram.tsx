@@ -23,7 +23,12 @@ export function FlowDiagram({
     (async () => {
       try {
         const { default: mermaid } = await import("mermaid");
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
+        // no error SVG on the page: on a failure the record tables are the only view
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          suppressErrorRendering: true,
+        });
         const id = `flow-${blockId.replace(/[^A-Za-z0-9_-]/g, "")}`;
         const drawn = await mermaid.render(id, text);
         if (live) setSvg(drawn.svg);

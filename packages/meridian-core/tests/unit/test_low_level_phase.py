@@ -215,12 +215,12 @@ def test_design_1_writes_flows_and_needs_an_item():
     assert [(f.code, f.section) for f in findings] == [("low-level-design-1-missing", "flows")]
 
 
-def test_design_1_checks_the_flow_coverage_of_new_items_by_label():
-    """The gate's coverage runs on the run's output, whose new items have labels only."""
+def test_design_1_checks_the_flow_coverage_of_its_output():
+    """The gate's coverage runs on the run's output (a new item's label is its id there)."""
     doc_type = load_declaration().document_type("low-level-tdd")
-    errors = [{"label": "E1", "failure": "F.", "handling": "H."},
-              {"label": "E2", "failure": "G.", "handling": "H."}]  # fmt: skip
-    flow = {"label": "F1", "name": "index a page", "implements": "CON-SRCH-09.drop",
+    errors = [{"id": "E1", "failure": "F.", "handling": "H."},
+              {"id": "E2", "failure": "G.", "handling": "H."}]  # fmt: skip
+    flow = {"id": "F1", "name": "index a page", "implements": "CON-SRCH-09.drop",
             "endings": [{"name": "full", "kind": "error", "handles": "E1"}]}  # fmt: skip
     after = {**DESIGN_1, "error-handling": errors, "flows": [flow]}
     findings = _phase_missing("low-level-design-1", doc_type, after, COMPONENT, {})
@@ -228,3 +228,13 @@ def test_design_1_checks_the_flow_coverage_of_new_items_by_label():
         ("flow-error-unhandled", "E2"),
         ("flow-implements-unknown", "F1"),
     ]
+
+
+def test_design_2_does_not_check_the_flow_coverage():
+    """Design 2 cannot write Flows or Error Handling: a draft from before v16, whose design 1
+    is done, must not fail each retry on an error item that no flow handles."""
+    doc_type = load_declaration().document_type("low-level-tdd")
+    after = {"error-handling": [{"id": "EH-SRCH1-01", "failure": "F.", "handling": "H."}],
+             "contract-details": [], "integration-scenarios": [{"name": "S."}]}  # fmt: skip
+    findings = _phase_missing("low-level-design-2", doc_type, after, COMPONENT, {})
+    assert not [f for f in findings if f.code.startswith("flow-")]

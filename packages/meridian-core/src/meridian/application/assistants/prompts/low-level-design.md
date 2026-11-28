@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 22
+version: 23
 updated: 2026-11-28
-hash: d47ccab12094
+hash: 2c5fcccc25b6
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -274,7 +274,9 @@ Example of one delta entry that takes up a TDD entry:
 
 Write Flows in design 1, with Contracts (detail) and Error Handling. Add one flow for each
 operation that this component implements, and one for each internal flow, such as a job or
-a callback. Meridian checks each rule below, and refuses an output that breaks one.
+a callback. Meridian checks four of the rules below, and refuses an output that breaks
+one: the `uses` rule, the `after` rule, the `handles` rule, and the `releases` and `keeps`
+rule.
 
 - `implements` is the operation that the flow is, as `<contract id>.<operation name>`. A
   Contracts (detail) item names it in its `operations`. An internal flow has no

@@ -23,14 +23,15 @@ const CODES: Record<string, string> = {
   ";": "#59;",
   "<": "#lt;",
   ">": "#gt;",
+  "%": "#37;",
 };
 
-/** Model text as Mermaid label text: `#`, `;`, `<` and `>` as entity codes (in one pass, so
+/** Model text as Mermaid label text: `#`, `;`, `<`, `>` and `%` (a `%%` directive) as entity codes (in one pass, so
  * a code is not escaped again), and a line break as a space, so a label can end no
  * statement. */
 export function escapeLabel(value: string): string {
   return value
-    .replace(/[#;<>]/g, (c) => CODES[c])
+    .replace(/[#;<>%]/g, (c) => CODES[c])
     .replace(/[\r\n]+/g, " ")
     .trim();
 }
@@ -43,16 +44,18 @@ export function escapeLabel(value: string): string {
 export function flowDiagram(fields: Fields): string {
   const steps = rows(fields.steps);
   const endings = rows(fields.endings);
-  const ids = new Map<string, string>();
-  const participant = (name: string): string => {
-    let id = ids.get(name);
-    if (id === undefined) {
-      id = `p${ids.size}`;
-      ids.set(name, id);
+  // key -> [id, label]; a name's key starts with ":", so no actor named Caller is the caller
+  const ids = new Map<string, [string, string]>();
+  const register = (key: string, label: string): string => {
+    let entry = ids.get(key);
+    if (entry === undefined) {
+      entry = [`p${ids.size}`, label];
+      ids.set(key, entry);
     }
-    return id;
+    return entry[0];
   };
-  const caller = participant(CALLER);
+  const participant = (name: string): string => register(`:${name}`, name);
+  const caller = register("caller", CALLER);
   const body: string[] = [];
   const first = participant(text(steps[0]?.actor) || "Flow");
   const operation = text(fields.implements) || text(fields.name);
@@ -98,8 +101,8 @@ export function flowDiagram(fields: Fields): string {
   for (const e of ordered) {
     if (!keys.has(text(e.after))) ending(e, first);
   }
-  const head = [...ids].map(
-    ([name, id]) => `participant ${id} as ${escapeLabel(name)}`,
+  const head = [...ids.values()].map(
+    ([id, label]) => `participant ${id} as ${escapeLabel(label)}`,
   );
   return ["sequenceDiagram", ...head, ...body].join("\n");
 }

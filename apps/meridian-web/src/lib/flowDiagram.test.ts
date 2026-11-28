@@ -87,6 +87,23 @@ describe("flowDiagram", () => {
     expect(text.split("\n")).not.toContain("end");
   });
 
+  it("keeps an actor named Caller apart from the caller", () => {
+    const flow = {
+      ...RENEW,
+      steps: [{ step: "s1", actor: "Caller", action: "rings" }],
+      endings: [],
+    };
+    expect(flowDiagram(flow).split("\n").slice(1, 4)).toEqual([
+      "participant p0 as Caller",
+      "participant p1 as Caller",
+      "p0->>p1: CON-LIB-02.renew(loan_id)",
+    ]);
+  });
+
+  it("escapes % so a label cannot open a %% directive", () => {
+    expect(escapeLabel("%%{init}%%")).toBe("#37;#37;{init}#37;#37;");
+  });
+
   it("draws a malformed record without throwing", () => {
     expect(flowDiagram({ name: "job", steps: "none", endings: null })).toBe(
       [
