@@ -14,6 +14,7 @@ export type ViewItem = {
   replies: string[];
   reply_authors: string[];
   created_at: string;
+  explanation?: { plain: string } | null;
 };
 
 /** A decided Design Decision: its item id, its block, and its text fields. */
@@ -54,7 +55,7 @@ export function firstSentence(text: string): string {
 /** The line the view shows for an item: the first sentence of its note. Readable-items'
  * "In plain words" goes first here once items carry an explanation (§3.1). */
 export function waitingLine(item: ViewItem): string {
-  return firstSentence(item.text);
+  return firstSentence(item.explanation?.plain || item.text);
 }
 
 /** The open items that gate ratification, then the other open questions (§3.1). */

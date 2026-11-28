@@ -6,6 +6,7 @@ import {
   decisionOrigins,
   firstSentence,
   type ViewItem,
+  waitingLine,
   waitingOnYou,
 } from "./whatNeedsYou";
 
@@ -233,5 +234,27 @@ describe("decisions of a document", () => {
         fromParent: true,
       },
     ]);
+  });
+});
+
+describe("waitingLine", () => {
+  it("prefers the explanation's plain words, else the note", () => {
+    const base = {
+      id: "a",
+      kind: "finding",
+      state: "open",
+      text: "[failure] Note one. More.",
+      gates: true,
+      replies: [],
+      reply_authors: [],
+      created_at: "2026-11-28T00:00:00Z",
+    };
+    expect(waitingLine(base)).toBe("[failure] Note one.");
+    expect(
+      waitingLine({ ...base, explanation: { plain: "Plain one. Two." } }),
+    ).toBe("Plain one.");
+    expect(waitingLine({ ...base, explanation: null })).toBe(
+      "[failure] Note one.",
+    );
   });
 });
