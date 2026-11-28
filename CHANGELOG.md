@@ -15,6 +15,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `apply_review` (one shared helper, `review_item_findings`); a gap that still fails after one
   repair turn is dropped alone. `usage["complete"]` records the pass; a failure never fails the
   review, and a repeated attempt does not run it again.
+- Low-level flows (MERIDIAN-94, `docs/components/low-level-flows.md`): declaration v16 adds
+  the low-level TDD section Flows (`LF-{prefix}-NN`: `name`, `refines`, `implements`, `inputs`,
+  `steps` and `endings` records) and the Error Handling field `outside_flows`. Design 1 writes
+  Flows. Save checks: `flow-release-missing`, `flow-error-ending`, `flow-value-unknown`,
+  `flow-step-after`. Ratify and design-1 checks: `flow-error-unhandled`,
+  `flow-implements-unknown`. A flow joins the coherence group of the contract detail of its
+  operation and of each error it handles. The page draws each flow as a Mermaid sequence
+  diagram (new web dependency `mermaid` 12.3.0, loaded lazily), above its record tables.
 - Readable review items (MERIDIAN-91, `docs/components/readable-items.md`): with
   `[agents] explain_pass = true` (default `false`), a review that stored its items opens an
   `explain` session (`[agents.verbs] explain = "<profile>"`) that writes, for each finding,

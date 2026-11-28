@@ -239,7 +239,7 @@ Examples: "CON-PRI-03 says ids, the code writes labels" (blocking); "two NFRs co
 | Phase | When | Writes | Scope check |
 |---|---|---|---|
 | Rounds | a question is open, or the calls are not kept (kept = the owner accepted the item "The agent's calls") | Design Decisions, Open Questions | as today (`low-level-round`) |
-| Design 1 | the frontier is empty, the calls are kept, Design Summary has no item | the kept calls as decisions, Design Summary, Internal Structure, Data Model, Contracts (detail), Error Handling | these sections and the gate section |
+| Design 1 | the frontier is empty, the calls are kept, Design Summary has no item | the kept calls as decisions, Design Summary, Internal Structure, Data Model, Contracts (detail), Error Handling, Flows (v16, [low-level-flows](low-level-flows.md)) | these sections and the gate section |
 | Design 2 | Design Summary has an item, Integration Scenarios has none | Integration Scenarios, NFR Conformance, Risks, Architecture Delta, and Design Decisions for a new choice | these sections and the gate section |
 | — | Integration Scenarios has an item | refused: "the design is drafted" | |
 

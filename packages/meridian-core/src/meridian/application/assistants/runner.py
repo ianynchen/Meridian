@@ -156,6 +156,7 @@ from meridian.application.docmodel import (
     choice_section,
     complete_schema,
     explain_schema,
+    flow_coverage,
     format_instructions,
     item_graph,
     output_schema,
@@ -239,6 +240,7 @@ _VERB_SECTIONS = {
         "data-model",
         "contract-details",
         "error-handling",
+        "flows",
     ),
     "low-level-design-2": (
         "design-decisions",  # a new choice of the design is a decision, not a question
@@ -964,7 +966,7 @@ _PHASE_SECTIONS: dict[str, tuple[str, ...]] = {
     "design": ("key-flows", "contracts"),
     "design-details-1": ("nfr-conformance", "cross-cutting-concerns", "risks"),
     "design-details-2": ("rollout", "architecture-delta"),
-    "low-level-design-1": ("design-summary", "internal-structure", "error-handling"),
+    "low-level-design-1": ("design-summary", "internal-structure", "error-handling", "flows"),
     "low-level-design-2": ("integration-scenarios", "risks", "architecture-delta"),
 }
 #: The section of design 2 that needs an item only when the TDD gives this component an NFR.
@@ -1454,7 +1456,8 @@ def _phase_missing(
     1 also: a Design Summary with an empty `realizes` when the TDD's `component` has
     `realizes`, each TDD contract whose `parties` ref holds the component with no Contracts
     (detail) item, and each operation of such a contract that no Contracts (detail)
-    `operations` value names (design-review-loop §2a). In design 2 also (§7): each FR of
+    `operations` value names (design-review-loop §2a), and `flow_coverage` (low-level-flows
+    §3.3, with its own codes). In design 2 also (§7): each FR of
     Design Summary `realizes` with no `positive` or no `negative` scenario whose
     `requirements` name the FR or one of its ACs (`acs`, the FRD's Acceptance Criteria); each
     scenario with no `contracts` and no `errors` (`low-level-design-2-scenario`); and each TDD
@@ -1562,7 +1565,11 @@ def _phase_missing(
             )
             if op not in named_ops
         ]
-    return findings
+    # the Ratify gate's flow coverage, now (low-level-flows §3.3); a new item has only a label
+    return findings + flow_coverage(
+        doc_type,
+        {section: [{"id": i.get("label"), **i} for i in items] for section, items in after.items()},
+    )
 
 
 def _design_2_missing(

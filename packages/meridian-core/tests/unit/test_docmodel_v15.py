@@ -14,7 +14,7 @@ from meridian.application.docmodel.template import empty_content
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import DocumentContent, Field
 
-D = load_declaration()
+D = load_declaration(15)
 META = {"block_id": "b", "authored_by": "agent:x"}
 FRD = StoredContent(
     document_type="frd",
@@ -32,7 +32,7 @@ FRD = StoredContent(
 )
 
 
-def test_v15_is_the_default() -> None:
+def test_v15_is_version_15() -> None:
     assert D.version == 15
 
 

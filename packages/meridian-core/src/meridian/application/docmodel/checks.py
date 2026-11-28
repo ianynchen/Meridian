@@ -44,6 +44,8 @@ COMPLETENESS_CODES: frozenset[str] = frozenset(
         "choice-none",
         "choice-open",
         "settle-open",
+        "flow-error-unhandled",
+        "flow-implements-unknown",
     }
 )
 #: The only findings a review item raise cares about; the content was checked when it was saved.
@@ -69,6 +71,7 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
     return (
         _Checker(declaration, doc_type, content).run()
         + check_contracts(declaration, content)
+        + check_flows(declaration, content)
         + _evidence_required(doc_type, content.structured)
     )
 
@@ -293,6 +296,159 @@ def _unused_and_writes(
                         f" contract that {component} is a party of",
                     ))  # fmt: skip
     return findings
+
+
+#: The records fields of a flow item, and the sub-fields that the flow checks read
+#: (low-level-flows §3.1): the section whose item has both is a flow section.
+_STEPS, _ENDINGS, _HANDLES, _IMPLEMENTS = "steps", "endings", "handles", "implements"
+
+
+def _flow_sections(
+    doc_type: DocumentType,
+) -> list[tuple[Section, str | None, list[tuple[str, str]]]]:
+    """Each flow section of `doc_type`, with the section that its endings' `handles` names
+    (None without one) and each (section, field) of another section whose ref names the same
+    target as the flow's `implements` (the Contracts (detail) `operations`)."""
+    found = []
+    for section in doc_type.sections:
+        fields = {f.name: f for f in section.item.fields} if section.item is not None else {}
+        steps, endings = fields.get(_STEPS), fields.get(_ENDINGS)
+        if steps is None or endings is None or steps.type != "records" or endings.type != "records":
+            continue
+        handles = next((f for f in endings.fields if f.name == _HANDLES), None)
+        implements = fields.get(_IMPLEMENTS)
+        details = [
+            (other.id, f.name)
+            for other in doc_type.sections
+            if other is not section and other.item is not None and implements is not None
+            for f in other.item.fields
+            if f.type == "ref" and f.to == implements.to
+        ]
+        found.append((section, handles.targets[0] if handles is not None else None, details))
+    return found
+
+
+def check_flows(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
+    """The checks of each flow (low-level-flows §3.3), in each flow section of the type:
+
+    - `flow-value-unknown`: a name in a step's `uses` is not in the flow's `inputs`, the
+      step's `reads` or the `gives` of an earlier step;
+    - `flow-error-ending`: an `error` ending names no Error Handling entry in `handles`;
+    - `flow-step-after`: an ending's `after` is not a step of the flow;
+    - `flow-release-missing`: a resource that the steps up to an ending's `after` take is not
+      in its `releases`, and its `keeps` is empty;
+
+    then `flow_coverage`, which only the Ratify gate reads (`COMPLETENESS_CODES`)."""
+    doc_type = declaration.document_type(content.document_type)
+    findings: list[DocFinding] = []
+    for section, _, _ in _flow_sections(doc_type):
+        for index, item in enumerate(content.structured.get(section.id, ()), start=1):
+            if isinstance(item, Mapping):  # else item-malformed says so
+                label = item.get("id") if isinstance(item.get("id"), str) else f"#{index}"
+                findings += _flow_form(section.id, str(label), item)
+    return findings + flow_coverage(doc_type, content.structured)
+
+
+def _flow_form(section: str, label: str, item: Mapping[str, object]) -> list[DocFinding]:
+    findings: list[DocFinding] = []
+    steps = _rows(item, _STEPS)
+    known = set(_ref_values(item, "inputs"))
+    for n, step in enumerate(steps, start=1):
+        own = known | set(_ref_values(step, "reads"))
+        findings += [
+            _finding(
+                "flow-value-unknown", section, label, f"{_STEPS}[{n}].uses",
+                f"step {step.get('step')} uses {value}: name it in inputs, in the step's"
+                " reads, or in the gives of an earlier step",
+            )
+            for value in _ref_values(step, "uses")
+            if value not in own
+        ]  # fmt: skip
+        known |= set(_ref_values(step, "gives"))
+    order = [step.get("step") for step in steps]
+    for n, ending in enumerate(_rows(item, _ENDINGS), start=1):
+        where, name = f"{_ENDINGS}[{n}]", ending.get("name")
+        if ending.get("kind") == "error" and not _ref_values(ending, _HANDLES):
+            findings.append(_finding(
+                "flow-error-ending", section, label, f"{where}.{_HANDLES}",
+                f"the error ending {name} names no Error Handling entry in {_HANDLES}",
+            ))  # fmt: skip
+        after = ending.get("after")
+        if not _has_text(after):
+            continue  # record-missing-field says so
+        if after not in order:
+            findings.append(_finding(
+                "flow-step-after", section, label, f"{where}.after",
+                f"the ending {name} is after {after}, which is not a step of the flow",
+            ))  # fmt: skip
+            continue
+        if _has_text(ending.get("keeps")):
+            continue
+        taken = [r for step in steps[: order.index(after) + 1] for r in _ref_values(step, "takes")]
+        released = set(_ref_values(ending, "releases"))
+        findings += [
+            _finding(
+                "flow-release-missing", section, label, f"{where}.releases",
+                f"the ending {name} does not release {resource}, which a step up to {after}"
+                " takes: add it to releases, or say in keeps why it is kept",
+            )
+            for resource in dict.fromkeys(taken)
+            if resource not in released
+        ]  # fmt: skip
+    return findings
+
+
+def flow_coverage(
+    doc_type: DocumentType, structured: Mapping[str, Sequence[object]]
+) -> list[DocFinding]:
+    """The coverage of each flow section (low-level-flows §3.3); the gate and the design 1
+    phase check read it, a save does not (a design 1 save may have Error Handling first):
+
+    - `flow-error-unhandled`: no ending's `handles` names an item of the section it targets
+      (Error Handling), and the item has no `outside_flows` (as `contract-op-unused`);
+    - `flow-implements-unknown`: a flow's `implements` is named by no ref of another section
+      with the same target (the Contracts (detail) `operations`)."""
+    findings: list[DocFinding] = []
+    for section, errors, details in _flow_sections(doc_type):
+        flows = [i for i in structured.get(section.id, ()) if isinstance(i, Mapping)]
+        handled = {h for f in flows for e in _rows(f, _ENDINGS) for h in _ref_values(e, _HANDLES)}
+        findings += [
+            _finding(
+                "flow-error-unhandled", errors, eh, None,
+                f"no flow ending handles {eh}: name it in the {_HANDLES} of an ending, or say"
+                f" in {_OUTSIDE_FLOWS} why no flow handles it",
+            )
+            for item in (structured.get(errors, ()) if errors is not None else ())
+            if isinstance(item, Mapping) and isinstance(eh := item.get("id"), str)
+            if eh not in handled and not _has_text(item.get(_OUTSIDE_FLOWS))
+        ]  # fmt: skip
+        detailed = {
+            op
+            for other, field in details
+            for item in structured.get(other, ())
+            if isinstance(item, Mapping)
+            for op in _ref_values(item, field)
+        }
+        for index, flow in enumerate(flows, start=1):
+            label = flow.get("id") if isinstance(flow.get("id"), str) else f"#{index}"
+            findings += [
+                _finding(
+                    "flow-implements-unknown", section.id, str(label), _IMPLEMENTS,
+                    f"{op} is in the operations of no Contracts (detail) item: detail it there,"
+                    " or name an operation that a Contracts (detail) item names",
+                )
+                for op in _ref_values(flow, _IMPLEMENTS)
+                if op not in detailed
+            ]  # fmt: skip
+    return findings
+
+
+def _rows(item: Mapping[str, object], name: str) -> list[Mapping[str, object]]:
+    """The records of the records field `name` of `item` that are mappings."""
+    rows = item.get(name)
+    if not isinstance(rows, Sequence) or isinstance(rows, str):
+        return []
+    return [row for row in rows if isinstance(row, Mapping)]
 
 
 def _place(declaration: Declaration, doc_type: DocumentType, to: str) -> str:

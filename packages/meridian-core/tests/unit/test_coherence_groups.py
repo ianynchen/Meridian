@@ -224,6 +224,20 @@ def test_error_group_holds_the_scenario_that_refs_it() -> None:
     assert set(groups) == {"summary", "CD-PRI4-01", "CD-PRI4-02", "EH-PRI4-01", "EH-PRI4-02"}
 
 
+def test_a_flow_joins_the_detail_of_its_operation_and_each_error_it_handles() -> None:
+    """low-level-flows §3.3: a fix to the flow asks for the detail and the errors, and back."""
+    flow = {"id": "LF-PRI4-01", "name": "lf1", "implements": "CON-PRI-05.enqueue",
+            "endings": [{"name": "full", "handles": "EH-PRI4-01"},
+                        {"name": "gone", "handles": "EH-PRI4-02"}]}  # fmt: skip
+    groups, g = _groups(_lltdd(flows=[flow]), {"frd": _frd(), "tdd": _tdd()})
+    block = g.ids["LF-PRI4-01"]
+    assert {i for i, group in groups.items() if block in group.blocks} == {
+        "CD-PRI4-02",
+        "EH-PRI4-01",
+        "EH-PRI4-02",
+    }
+
+
 def test_touched_returns_groups_with_a_changed_block() -> None:
     groups, g = _groups(_tdd())
     hit = touched(list(groups.values()), {g.ids["CON-PRI-06"]})

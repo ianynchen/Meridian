@@ -132,6 +132,7 @@ The sections (research §3.4, in this order):
 | Contracts (detail) | list | `contract`: ref `tdd.contracts`, required; `detail` (fields, errors, versions) |
 | Data Model | list | `entity`, `fields`, `constraints`, `changes` (text) |
 | Error Handling | list | `failure`, `handling` (text) |
+| Flows (v16) | list | `LF-{prefix}-NN`; each operation and internal flow, step by step, with its endings ([low-level-flows.md](low-level-flows.md) §3.1). Error Handling gets `outside_flows` |
 | Design Decisions | list, `settle` as in v9 | the v9 fields; id `DD-{prefix}-NN` |
 | NFR Conformance | list | `nfr`: ref `[prd.nfrs, frd.feature-nfrs]`; `how` (the NFRs that the parent allocated to this component) |
 | Risks | list | as in v9 |

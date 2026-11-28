@@ -11,6 +11,7 @@ DESIGN_1 = {
     "internal-structure": [{"module": "M", "responsibility": "R."}],
     "contract-details": [{"contract": "CON-SRCH-09", "detail": "D."}],
     "error-handling": [{"failure": "F.", "handling": "H."}],
+    "flows": [{"name": "index a page"}],
 }
 
 
@@ -199,3 +200,31 @@ def test_tdd_delta_of_the_component_needs_a_parent_entry():
     ]
     taken = [{"op": "add", "parent_entry": "DELTA-SRCH-001"}]
     assert [f[2] for f in design_2({"architecture-delta": taken}, parent)] == ["DELTA-SRCH-002"]
+
+
+def test_design_1_writes_flows_and_needs_an_item():
+    """low-level-flows §3.2: design 1 writes Flows with the sections it depends on."""
+    from meridian.application.assistants.runner import _PHASE_SECTIONS, _VERB_SECTIONS
+
+    assert "flows" in _VERB_SECTIONS["low-level-design-1"]
+    assert "flows" in _PHASE_SECTIONS["low-level-design-1"]
+    assert "flows" not in _VERB_SECTIONS["low-level-design-2"]
+    doc_type = load_declaration().document_type("low-level-tdd")
+    no_flows = {k: v for k, v in DESIGN_1.items() if k != "flows"}
+    findings = _phase_missing("low-level-design-1", doc_type, no_flows, COMPONENT, {})
+    assert [(f.code, f.section) for f in findings] == [("low-level-design-1-missing", "flows")]
+
+
+def test_design_1_checks_the_flow_coverage_of_new_items_by_label():
+    """The gate's coverage runs on the run's output, whose new items have labels only."""
+    doc_type = load_declaration().document_type("low-level-tdd")
+    errors = [{"label": "E1", "failure": "F.", "handling": "H."},
+              {"label": "E2", "failure": "G.", "handling": "H."}]  # fmt: skip
+    flow = {"label": "F1", "name": "index a page", "implements": "CON-SRCH-09.drop",
+            "endings": [{"name": "full", "kind": "error", "handles": "E1"}]}  # fmt: skip
+    after = {**DESIGN_1, "error-handling": errors, "flows": [flow]}
+    findings = _phase_missing("low-level-design-1", doc_type, after, COMPONENT, {})
+    assert [(f.code, f.item) for f in findings] == [
+        ("flow-error-unhandled", "E2"),
+        ("flow-implements-unknown", "F1"),
+    ]
