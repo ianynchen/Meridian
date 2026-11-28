@@ -83,21 +83,20 @@ the prompt size rule. For an item with
 
 ### 3.4 The rater's prompt
 
-`rate-system.md` (system) and `rate.md` (the items). The rules:
+`rate-system.md` (system) and `rate.md` (the items). The rules are only these:
 
 - The blocking test, from the declaration's `ratings`.
-- The owner's probability rule: a scenario that is not probable is advisory; a probable one that
-  builds the wrong thing is blocking.
-- A `conflict` is blocking when a builder can follow either statement and the two give different
-  builds; advisory when one statement is clearly the authority and the other is stale wording.
-- A gap in what another component sends or receives, or in what happens when a probable step
-  fails, is blocking, unless the text leaves it to the low-level TDD of a named component.
-- Rate it advisory only when the scenario is not probable, or when the document is right to
-  build from and the item only makes it clearer.
-- A `goals-fit` finding stays advisory (a second guard; code does not send them).
-- A `[plannable]` finding: blocking when a wrong guess by the coding agent makes the build wrong.
-- Rate each item on its own. Do not rate an item down because another item names the same
-  problem.
+- The owner's probability rule: a finding whose scenario is not probable in real use is
+  advisory.
+- A `[plannable]` finding is a question that a planner could not answer from the document; the
+  rater judges whether a wrong guess by the coding agent would make the build wrong.
+
+Measured (2026-11-28, the product rater 3 times on the 80 replay items): a prompt that also had
+the review-severity rules (a gap in an interface or a failure path is blocking, when a conflict
+is blocking, a `[plannable]` item is blocking when …) was unstable and over-rated: the 3 runs
+agreed on 58 of 80, and rated 42, 60 and 39 items blocking. With only the rules above, the runs
+agreed on 72 of 80 (90%) and rated 18, 15 and 11 blocking; against the Opus judges' majority, 2
+were over-rated and 10 under-rated. So the extra rules are not in the rater's prompt.
 
 Output: `{"ratings": [{"n": int, "rating": <a declared rating>, "why": str}]}`. Code checks one
 entry for each `n`, a declared rating, and no control character in `why` (the service refuses a
