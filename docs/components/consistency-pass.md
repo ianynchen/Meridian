@@ -189,3 +189,66 @@ Known limits (recorded, not fixed):
   pass, and the review still starts.
 - The label of a removed block can equal the positional label of a live block.
 - `consistency-outside` names the block id.
+
+## 7. Parent changes (MERIDIAN-90, design 2026-11-27, not built)
+
+### 7.1 Why
+
+The pass reads only the child's own changes. When the parent changes, the child keeps its old
+text until a full review finds the conflict, one round late. Trial 5: a TDD answer made
+`CON-PRI-04.assemble` return `known_ids`, and the low-level TDD still said that two components
+compute it (2 of review 2's 4 blocking findings). Trial 6: TDD revision 37 added inputs to
+`create_imported_document`, and the low-level TDD still said the contract had none (b084d5a5).
+
+What exists already (DEC-0016, journey §7): a parent save makes a ratified child draft at
+once; the child cannot ratify while an ancestor is draft; a parent re-Ratify opens a
+`parent_changed` review request on the child, which makes the child's next review full (R5).
+So the child's next Review is the one place where the child returns to Ratify after a parent
+change. The pass runs there.
+
+### 7.2 Approaches
+
+1. **At the parent's re-Ratify, one pass for each child.** Rejected: a TDD with several
+   low-level TDDs gets several passes and several fix suggestions at once, for documents the
+   owner may not work on now; each pass needs that child's run lock, which a child in a round
+   holds.
+2. **In the child's own pass, at its next Review (chosen, owner 2026-11-27).** Each child gets
+   the parent's changes at its own Review. One pass and one fix for each round, as today.
+
+### 7.3 The design
+
+- **The parent's changes.** At a child's Review, the parent's changes are the blocks that
+  differ between a *from* and a *to* revision of the parent:
+  - *to*: the parent's latest ratified revision (the child cannot be reviewed against a draft
+    parent: the gate already refuses Ratify then, and the pass skips the parent part while the
+    parent is draft);
+  - *from*: the parent revision that the latest succeeded `consistency` run of this child
+    read (its usage records `parent_revision`), else `parent_diff_base` (the revision the
+    child's latest ratification pins, or the one the child was made from).
+  - A pass records the *to* revision in its usage as `parent_revision`, also when it found
+    nothing, so the next pass starts there and no parent change is checked twice.
+- **When the pass is due.** §4.1 becomes: the child changed since its latest review (as
+  today) **or** the parent's changes are not empty. The other conditions stay: a low-level
+  TDD, a succeeded earlier review, and no pass since that review started.
+- **The input.** The prompt gets a second list, "The parent's changes", with the parent's
+  item ids, before and after, marked as the parent's. The task stays §4.2: name each block
+  **of this document** that the changes made false or out of date. A parent block name is not
+  a label of this document, so the parser already refuses it (`consistency-format`).
+- **The fix.** As §4.3: one revise run, only the named child blocks, one suggestion, and the
+  review starts on its Accept. The note says when a block went stale because of the parent.
+- **A child of a child.** Only the direct parent is read. A change two levels up reaches the
+  child through its parent's own re-Ratify (the parent goes draft, then its review and pass).
+
+### 7.4 Measures
+
+In the next low-level trial: the parent changes that reached the child, the child blocks
+that the pass named because of them, and the late blocking findings that were parent-change
+conflicts (trial 5: 2 of 4; trial 6: at least 1).
+
+### 7.5 Left to the builder
+
+The store query for the parent's changed blocks (reuse `changed_since` on the parent's
+revisions), the prompt words (ASD-STE100, examples from another domain), and the tests: a
+parent change alone makes the pass due; the pass records `parent_revision`; a second Review
+does not send the same parent change again; a parent block name is refused; a draft parent
+gives no parent part.
