@@ -442,10 +442,6 @@ export default function DocumentPage() {
             { params: { path: { document_id: id } } },
           );
           setDecisions(listed.data ?? []);
-          const parent = data.parent_id
-            ? await getDocument(data.parent_id)
-            : null;
-          setParentItems(parent?.data?.items ?? []);
           setDetail(data);
           if (clearError) setError("");
         } else setError(errorDetail(apiError));
@@ -461,6 +457,20 @@ export default function DocumentPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The parent's items, read once for each parent (not on every poll); a failed read keeps
+  // the items already shown.
+  const parentId = detail?.parent_id;
+  useEffect(() => {
+    if (!parentId) return;
+    getDocument(parentId)
+      .then(({ data }) => {
+        if (data) setParentItems(data.items);
+      })
+      .catch(() => {
+        // The origins of the parent decisions only: keep the previous items.
+      });
+  }, [parentId]);
 
   // The open sections of this tab (session storage: a convenience, not stored data).
   useEffect(() => {

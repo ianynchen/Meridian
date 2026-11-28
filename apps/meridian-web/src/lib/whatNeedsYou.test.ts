@@ -97,6 +97,18 @@ describe("decisionOrigins", () => {
     ]);
   });
 
+  it("compares the calls lists by time, not by the text of the timestamp", () => {
+    // 01:00+05:00 is 20:00Z on the 2nd: older than 22:00Z, though its text sorts later.
+    const [row] = decisionOrigins(
+      [decision("DD-PRI1-08", "agent's call, kept by the owner")],
+      [
+        calls("accepted by human:owner", "2026-11-02T22:00:00Z"),
+        calls("accepted by human:trial-driver", "2026-11-03T01:00:00+05:00"),
+      ],
+    );
+    expect(row.originText).toBe("agent's call, kept by human:owner");
+  });
+
   it("a hex token that matches no question is not an answer", () => {
     const [row] = decisionOrigins(
       [decision("DD-PRI-04", "deadbeef: the owner chose B")],

@@ -72,7 +72,7 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
-from meridian.application.docmodel import choice_section
+from meridian.application.docmodel import choice_section, load_declaration
 from meridian.application.ports import (
     DocumentRow,
     EvidenceCheck,
@@ -471,9 +471,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
         runs = await service.runs_for(document_id)
         rev, live = view.latest_revision, view.live_proposal
         where = {} if rev is None else _block_sections(deps.declaration, rev.content)
+        # The gate's own rule (`_gate`): under the latest revision's declaration, every rating
+        # whose effect is not "none" gates ("acknowledge" gates like "refuse").
+        rules = deps.declaration if rev is None else load_declaration(rev.declaration_version)
+        gating = frozenset(r.id for r in rules.ratings if r.ratification != "none")
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
-        # The gate's own rule: every rating whose effect is not "none" gates (`_gate`).
-        gating = frozenset(r.id for r in deps.declaration.ratings if r.ratification != "none")
         children = await service.children_of(document_id)
         try:
             # Refuses a type without a child type, and a latest revision not ratified.

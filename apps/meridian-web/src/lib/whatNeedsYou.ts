@@ -161,7 +161,7 @@ export function decisionOrigins(
   );
   const kept = items
     .filter((i) => i.item_class === "agent-calls" && i.state === "accepted")
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
   const keeper = kept?.reason?.replace(/^accepted by /, "") ?? null;
   return sortByOrigin(
     decisions.map((d): DecisionWithOrigin => {

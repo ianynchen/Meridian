@@ -38,7 +38,7 @@ The rule (§3.2): an answer first, then a call, then none.
 ## 3. Design
 
 A view at the top of the document page, "What needs you". Code and page only: no agent session,
-no new stored data, no migration. Two small API fields (§3.4).
+no new stored data, no migration. Three small API fields (§3.4).
 
 ### 3.1 Waiting on you
 
@@ -48,7 +48,8 @@ explanation. Each line links to the item in the existing Items list, which stays
 view does not show the items twice. Then the open questions, the same way.
 
 The page knows which items gate from a new `ItemOut.gates` (bool), set on the server from the
-declaration's ratings (`ratification: refuse`), as the gate itself does.
+ratings of the latest revision's declaration, as the gate itself does: every rating whose
+`ratification` is not `none` gates (`refuse` and `acknowledge`).
 
 ### 3.2 Decisions to check
 
@@ -99,7 +100,10 @@ sections for each tab (session storage; a convenience, not stored data).
   test covers each origin, with rationales copied from the trial-6 documents.
 - The parent's decisions: `follows` and the text ids, `parent_passages` for the text,
   `getDocument(parent)` for the origin.
-- API: `ItemOut.gates` and `ItemOut.reply_authors`; openapi.json and the generated web types.
+- API: three fields, `ItemOut.gates`, `ItemOut.reply_authors` and `ItemOut.created_at`;
+  openapi.json and the generated web types. `created_at` is needed because the keeper of the
+  agent's calls is the newest accepted "The agent's calls" item (§3.2), and the items list is
+  sorted by state, section and rating, not by time.
 - A component for the view in the document page.
 
 ### 3.5 Trials: a stand-in is named
