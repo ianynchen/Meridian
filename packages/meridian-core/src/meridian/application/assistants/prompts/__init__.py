@@ -107,6 +107,13 @@ def explain_system() -> str:
     return _text("explain-system.md")
 
 
+def complete_system(ratings: str) -> str:
+    """The complete verb's system prompt: the four checks of a low-level TDD, their rules, the
+    output with the declaration's `ratings` (one `- id: meaning` line each) and an example
+    (completeness-pass §3.3)."""
+    return Template(_text("complete-system.md")).substitute(ratings=ratings)
+
+
 def lookup_system() -> str:
     """The lookup verb's system prompt: the shared rules and one section for each mode (see
     `lookups.lookup_system`)."""
@@ -247,6 +254,21 @@ def explain_repair_prompt(problems: str) -> str:
     """An explain session's repair turn: the reason its last turn had no usable output, or the
     failed checks, one line each (readable-items §3.4)."""
     return Template(_text("explain-repair.md")).substitute(problems=problems)
+
+
+def complete_prompt(document: str, items: str, open_items: str) -> str:
+    """A completeness session's first prompt: the whole document (`document`, markdown), the
+    review's new items (`items`, JSON) and the notes of the document's open items
+    (`open_items`, JSON), verbatim (completeness-pass §3.2)."""
+    return Template(_text("complete.md")).substitute(
+        document=document, items=items, open_items=open_items
+    )
+
+
+def complete_repair_prompt(problems: str) -> str:
+    """A completeness session's repair turn: the reason its last turn had no usable output, or
+    the gaps that failed an item check, one line each (completeness-pass §3.4)."""
+    return Template(_text("complete-repair.md")).substitute(problems=problems)
 
 
 def review_builder_part(questions: str) -> str:

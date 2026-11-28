@@ -96,6 +96,7 @@ async def prepare(
         consistency_pass=config.consistency_pass,
         rating_pass=config.rating_pass,
         explain_pass=config.explain_pass,
+        completeness_pass=config.completeness_pass,
         source_refs=config.source_refs,
         prompt_chars=config.prompt_chars,
         read_chars=config.read_chars,

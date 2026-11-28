@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The completeness pass (MERIDIAN-91, `docs/components/completeness-pass.md`): with
+  `[agents] completeness_pass = true` (default `false`), a full review of a low-level TDD opens
+  a `complete` session (`[agents.verbs] complete = "<profile>"`; use an Opus profile) after its
+  output passes the checks. The session runs four checks (endings, names, inputs and outputs,
+  errors) over the whole document and gives the gaps where the document is silent. Each gap
+  becomes a `missing` finding of the same review, after the review's own items: rated, stored
+  and explained like them. A gap passes the review's quote rule and the item checks of
+  `apply_review` (one shared helper, `review_item_findings`); a gap that still fails after one
+  repair turn is dropped alone. `usage["complete"]` records the pass; a failure never fails the
+  review, and a repeated attempt does not run it again.
 - Readable review items (MERIDIAN-91, `docs/components/readable-items.md`): with
   `[agents] explain_pass = true` (default `false`), a review that stored its items opens an
   `explain` session (`[agents.verbs] explain = "<profile>"`) that writes, for each finding,

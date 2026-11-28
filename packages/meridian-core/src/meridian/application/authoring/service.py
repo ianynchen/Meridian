@@ -2186,12 +2186,7 @@ class AuthoringService:
         """The items checked at the item level (kinds, ratings, anchors, forced ratings)
         against `content`, as threads with their first messages, raised on `proposal` when
         given, else on `revision`. Raises `ChecksFailed`."""
-        view = content.as_document_content().model_copy(
-            update={"review_items": tuple(review_items)}
-        )
-        findings = _note_findings(review_items) + [
-            f for f in check_document(self._declaration, view) if f.code in ITEM_CODES
-        ]
+        findings = review_item_findings(self._declaration, content, review_items)
         if findings:
             raise ChecksFailed(findings)
         pairs = []
@@ -2982,6 +2977,23 @@ def _door_problem(texts: Iterable[str], *, owns_first_line: bool) -> tuple[str, 
         if (forged := _forgery(text, owns_first_line=owns_first_line)) is not None:
             return "door-forgery", forged
     return None
+
+
+def review_item_findings(
+    declaration: Declaration,
+    content: StoredContent,
+    items: Sequence[ReviewItem | Mapping[str, object]],
+) -> list[DocFinding]:
+    """The item-level checks of a review's new `items` on `content`, the reviewed revision:
+    each validated as a `ReviewItem` (raises `ValidationError` on a wrong shape) and anchored
+    by `_op_anchor`, then the note rule (`_note_findings`) and the `ITEM_CODES` findings of
+    `check_document`. `apply_review` checks its local items with it, and the completeness pass
+    each gap (completeness-pass §3.4), so a gap that passes here is never refused there."""
+    checked = [_op_anchor(ReviewItem.model_validate(i)) for i in items]
+    view = content.as_document_content().model_copy(update={"review_items": tuple(checked)})
+    return _note_findings(checked) + [
+        f for f in check_document(declaration, view) if f.code in ITEM_CODES
+    ]
 
 
 def _note_findings(items: Iterable[ReviewItem]) -> list[DocFinding]:

@@ -1,6 +1,6 @@
 # The completeness pass (MERIDIAN-91)
 
-Status: design, 2026-11-28.
+Status: built, 2026-11-28.
 
 ## 1. Why
 

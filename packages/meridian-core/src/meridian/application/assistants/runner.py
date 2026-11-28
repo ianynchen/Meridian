@@ -73,6 +73,9 @@ from meridian.application.assistants.prompts import (
     builder_prompt,
     builder_retry_prompt,
     builder_system,
+    complete_prompt,
+    complete_repair_prompt,
+    complete_system,
     consistency_fix_note,
     consistency_prompt,
     consistency_repair_prompt,
@@ -145,11 +148,13 @@ from meridian.application.authoring.service import (
     folded,
     listed,
     quoted,
+    review_item_findings,
 )
 from meridian.application.docmodel import (
     ItemGraph,
     builder_schema,
     choice_section,
+    complete_schema,
     explain_schema,
     format_instructions,
     item_graph,
@@ -1265,6 +1270,10 @@ def _quote_rule(
 #: The rater's own time cap, the time it leaves the review's cap, and the least time left for
 #: it to start (rating-pass §3.6), in seconds.
 _RATE_SECONDS, _RATE_MARGIN, _RATE_LEAST = 300.0, 30.0, 60.0
+#: The completeness session's own time cap, in seconds (completeness-pass §3.1).
+_COMPLETE_SECONDS = 300.0
+#: The start of a gap's note: the check that found it (completeness-pass §3.4).
+_COMPLETE_CHECK = re.compile(r"\[complete: (endings|names|inputs|errors)\]")
 #: The fields of a stored item that are not its text.
 _NOT_TEXT = ("block_id", "authored_by")
 
@@ -1949,6 +1958,7 @@ class DraftRunner:
         limits: Mapping[str, Limits] | None = None,
         rating_pass: bool = False,
         explain_pass: bool = False,
+        completeness_pass: bool = False,
     ) -> None:
         self._limits = limits or {}
         self._prompt_chars = prompt_chars
@@ -1958,6 +1968,7 @@ class DraftRunner:
         self._consistency_pass = consistency_pass
         self._rating_pass = rating_pass
         self._explain_pass = explain_pass
+        self._completeness_pass = completeness_pass
         self._sweep = sweep
         self._service = service
         if sweep is not None:
@@ -2019,6 +2030,14 @@ class DraftRunner:
                 explain_schema(),
                 explain_repair_prompt,
                 repair_prompt,  # never sent: a failed check is sent as `explain_repair_prompt`
+            )
+        )
+        self._complete = _built(
+            lambda: _Verb(
+                complete_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
+                complete_schema(declaration, "low-level-tdd"),
+                complete_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `complete_repair_prompt`
             )
         )
         #: The revise and review verbs of each document type, built on first use.
@@ -3802,6 +3821,8 @@ class DraftRunner:
         stored_now: list[StoredContent] = []
         parent_now: list[StoredContent] = []  # the parent's content: a routed item's (rating)
         gaps: dict[str, str] = {}  # the `evidence-required` gaps that need a claim (§6)
+        # The completeness pass's checked gaps and its usage: once per run (completeness §3.1).
+        complete: tuple[list[dict[str, object]], dict[str, object]] | None = None
 
         async def first_prompt() -> tuple[str, _Verb]:
             nonlocal quotes
@@ -3943,6 +3964,7 @@ class DraftRunner:
             usage: dict[str, object],
             session: AgentSession,
         ) -> None:
+            nonlocal complete
             # The model's items only: every code item below is added after these (§6).
             given_claims = output.get("claims", [])
             assert isinstance(given_claims, list) and isinstance(output["new_items"], list)
@@ -4031,6 +4053,17 @@ class DraftRunner:
                 raise ChecksFailed(found)
             new_items = output["new_items"]
             assert isinstance(new_items, list)
+            linked = len(new_items)  # the items `rows` links: the gaps come after them
+            if self._completeness_pass and scope == "full" and reviewed_type.id == "low-level-tdd":
+                if complete is None:  # a repeated attempt appends the same gaps (§3.1)
+                    complete = await self._completeness_pass_on(
+                        run, new_items, stored_now[0], deadline
+                    )
+                found_gaps, usage["complete"] = complete
+                rate_at += range(linked, linked + len(found_gaps))
+                explain_at += range(linked, linked + len(found_gaps))
+                new_items = [*new_items, *found_gaps]
+                output = {**output, "new_items": new_items}
             if self._rating_pass:  # before the count and the store; the order stays (§3.1)
                 new_items, usage["rating"] = await self._rating_pass_on(
                     new_items,
@@ -4070,7 +4103,7 @@ class DraftRunner:
             )
             if rows is not None:  # after the run succeeded: a failed insert loses only the rows
                 try:
-                    await self._service.insert_evidence_checks(rows(threads))
+                    await self._service.insert_evidence_checks(rows(threads[:linked]))
                 except Exception:
                     logger.exception("run %s: the evidence rows were not stored", run.id)
             if attaches:  # after the review is stored (§6); a failure loses only the attach
@@ -4150,6 +4183,106 @@ class DraftRunner:
                 changes.append({"n": i + 1, "from": was, "to": to})
         return out, {**record, "state": "ok"}
 
+    async def _completeness_pass_on(
+        self,
+        run: RunRow,
+        items: Sequence[Mapping[str, object]],
+        stored: StoredContent,
+        deadline: float | None,
+    ) -> tuple[list[dict[str, object]], dict[str, object]]:
+        """The completeness pass of full review run `run` on a low-level TDD (completeness-pass
+        §3): one `complete` session runs the four checks over the whole document `stored`, with
+        the review's new `items` and the notes of the open items not to repeat. Each gap becomes
+        a new item of the classed kind and class `missing`; the quote rule applies, then the item
+        checks of `apply_review` (`review_item_findings`). A gap that fails them gets one repair
+        turn; a gap that still fails is dropped alone. Returns the gaps and `usage["complete"]`:
+        the number of gaps, the number by check (the note's prefix; `none` without one), the
+        dropped ones (`n`, `problems`), the tokens and the state. The session's time is at most
+        `_COMPLETE_SECONDS` and leaves `_RATE_LEAST` of `deadline` for the rating pass. It never
+        raises: a failure gives no gaps, the state `failed` and the reason."""
+        tokens: dict[str, object] = {}
+        dropped: list[dict[str, object]] = []
+        record: dict[str, object] = {
+            "gaps": 0,
+            "by_check": {},
+            "dropped": dropped,
+            "tokens": tokens,
+        }
+        decl = self._declaration
+        texts = quotable_texts(decl, stored)
+
+        def gap_items(given: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
+            raw = [
+                {
+                    "kind": decl.classed_kind,
+                    **{k: g[k] for k in ("rating", "section", "item", "note", "quote")},
+                    "class": "missing",
+                    "quote_other": None,
+                }
+                for g in given
+            ]
+            # with no `parent_item`, a quote not found never gives a repair finding (§3.4)
+            out, _ = _quote_rule(raw, texts, (), decl.normalization)
+            return out
+
+        def failures(given: Sequence[Mapping[str, object]]) -> dict[int, list[str]]:
+            found = {
+                n: [f.message for f in review_item_findings(decl, stored, [i])]
+                for n, i in enumerate(gap_items(given), 1)
+            }
+            return {n: ms for n, ms in found.items() if ms}
+
+        repaired = False
+
+        def check(given: list[Mapping[str, object]]) -> list[str]:
+            nonlocal repaired
+            if repaired:  # one repair turn; then a gap that still fails is dropped alone
+                return []
+            repaired = True
+            return [f"gap {n}: {m}" for n, ms in failures(given).items() for m in ms]
+
+        try:
+            title = (await self._service.document_view(run.document_id)).document.title
+            ancestors = await self._service.ancestors(run.document_id)
+            first: dict[UUID, str] = {}
+            for message in await self._service.thread_messages(run.document_id):
+                first.setdefault(message.thread_id, message.body)
+            threads = await self._service.threads(run.document_id)
+            open_notes = [first.get(t.id) for t in threads if t.state == "open"]
+            listed_items = [
+                {"n": n, **{k: i.get(k) for k in ("section", "item", "note")}}
+                for n, i in enumerate(items, 1)
+            ]
+            reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read_chars))
+            given = await self._side_session(
+                "complete",
+                "completeness session",
+                self._complete,
+                lambda: complete_prompt(
+                    render_markdown(decl, title, stored), _json(listed_items), _json(open_notes)
+                ),
+                "gaps",
+                check,
+                None if deadline is None else deadline - _RATE_LEAST,
+                tokens,
+                (reads.tool(),),
+                seconds=_COMPLETE_SECONDS,
+            )
+        except Exception as exc:  # the review goes on with its own items (§3.1)
+            logger.exception("run %s: the completeness pass failed", run.id)
+            return [], {**record, "state": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+        if isinstance(given, str):
+            return [], {**record, "state": "failed", "reason": given}
+        failed = failures(given)
+        dropped += [{"n": n, "problems": ms} for n, ms in failed.items()]
+        kept = [g for n, g in enumerate(given, 1) if n not in failed]
+        by_check: dict[str, int] = {}
+        for g in kept:
+            check_name = m.group(1) if (m := _COMPLETE_CHECK.match(str(g["note"]))) else "none"
+            by_check[check_name] = by_check.get(check_name, 0) + 1
+        gaps = gap_items(kept)
+        return gaps, {**record, "gaps": len(gaps), "by_check": by_check, "state": "ok"}
+
     async def _side_session(
         self,
         verb: str,
@@ -4161,16 +4294,17 @@ class DraftRunner:
         deadline: float | None,
         tokens: dict[str, object],
         tools: Sequence[EngineTool] = (),
+        seconds: float | None = None,
     ) -> list[Mapping[str, object]] | str:
         """A second session of a review run, `who` (rating-pass §3.6, readable-items §3.6): a
         `verb` session of `spec` with `tools`, whose first prompt is `first()` and whose output's
         `key` list must pass `check` (the problems, one each; none: it passes). At most 2 turns,
         the second a repair; the tokens are added to `tokens`. Its time is the smaller of
-        `_RATE_SECONDS` and the time to `deadline` (loop time; None: no cap) less
+        `seconds` (None: `_RATE_SECONDS`) and the time to `deadline` (loop time; None: no cap) less
         `_RATE_MARGIN`; with less than `_RATE_LEAST` left it does not run. Returns the list, or
         the reason it failed: both turns failed, the time ended or the engine failed. It never
         raises; the session is closed."""
-        seconds = _RATE_SECONDS
+        seconds = _RATE_SECONDS if seconds is None else seconds
         if deadline is not None:
             left = deadline - asyncio.get_running_loop().time()
             if left < _RATE_LEAST:

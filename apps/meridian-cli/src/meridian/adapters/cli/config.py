@@ -36,7 +36,7 @@ RUN_VERBS = frozenset(
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
-SESSION_VERBS = frozenset({"rate", "explain"})
+SESSION_VERBS = frozenset({"rate", "explain", "complete"})
 
 
 #: The limit keys of `[agents]` and of `[agents.verbs.<verb>]`; each is an integer or "none".
@@ -65,6 +65,7 @@ class MeridianConfig:
     consistency_pass: bool = True
     rating_pass: bool = False
     explain_pass: bool = False
+    completeness_pass: bool = False
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -263,6 +264,9 @@ def load_config(path: Path) -> MeridianConfig:
     explain_pass = table.get("explain_pass", False)
     if not isinstance(explain_pass, bool):
         raise ConfigError("[agents] explain_pass: true or false is required")
+    completeness_pass = table.get("completeness_pass", False)
+    if not isinstance(completeness_pass, bool):
+        raise ConfigError("[agents] completeness_pass: true or false is required")
     prompt_chars = _limit(
         table.get("prompt_chars", DEFAULT_PROMPT_CHARS), "prompt_chars", "[agents]"
     )
@@ -289,4 +293,5 @@ def load_config(path: Path) -> MeridianConfig:
         consistency_pass,
         rating_pass,
         explain_pass,
+        completeness_pass,
     )

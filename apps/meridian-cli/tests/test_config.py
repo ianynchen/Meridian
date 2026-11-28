@@ -388,3 +388,25 @@ def test_explain_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
             tmp_path,
             TWO + '[agents.verbs]\ndefault = "sonnet"\n[agents.verbs.explain]\nprofile = "codex"\n',
         )
+
+
+def test_completeness_pass_defaults_to_false_and_reads_true(tmp_path: Path) -> None:
+    """Off until the measure of completeness-pass §4 passes."""
+    one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+    assert load(tmp_path, one).completeness_pass is False
+    assert load(tmp_path, "[agents]\ncompleteness_pass = true\n" + one).completeness_pass is True
+    with pytest.raises(ConfigError, match=r"\[agents\] completeness_pass"):
+        load(tmp_path, '[agents]\ncompleteness_pass = "yes"\n' + one)
+
+
+def test_complete_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
+    """`complete` is a session verb of the review run (completeness-pass §3.1): a profile only."""
+    cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\ncomplete = "codex"\n')
+    assert cfg.verbs["complete"] == "codex"
+    assert "complete" not in cfg.limits
+    with pytest.raises(ConfigError, match=r"\[agents\.verbs\.complete\]: complete is a profile"):
+        load(
+            tmp_path,
+            TWO
+            + '[agents.verbs]\ndefault = "sonnet"\n[agents.verbs.complete]\nprofile = "codex"\n',
+        )
