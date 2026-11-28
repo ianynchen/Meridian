@@ -135,17 +135,29 @@ the same blind judge matches the items. When gaps are counted by prefix, a note 
   Target: at most 2 per review.
 - **False gaps:** at most 3 per review.
 - Time and tokens for each review.
-- **The loop ends:** a blocking gap makes the next review full, and the pass runs again. After the
-  first review, a round of fixes is applied (the seeds and the gaps answered by script from the
-  seed list), and a second full review runs. Target: 0 new blocking items from the pass in the
-  second review.
-
 ## 5. Known limits
 
 - One document and 10 seeds; the seeds were placed by a model. The next trial is the real test.
 - Seed 2 (a failure path removed after a race) was found by one run of four.
-- The review loop: each full review runs the pass, and a model finds some new gaps each time. If
-  the second-round measure fails, the pass runs only in the first full review (as the builder pass
-  does), and that is the fix.
+- The review loop: each full review runs the pass, and a model finds some new gaps each time. The
+  owner can end the loop (owner, 2026-11-28: finding most issues comes first), so it is not tested.
 - The pass adds items for the owner to read: about 13 to 15 real gaps on the trial document. By the
   owner's rule, a missed problem costs more than an extra item.
+
+## 6. Measured (2026-11-28)
+
+On fresh seeded copies, with the product code and the pass on (Opus), two full first reviews each
+found **8 of 10** seeds (the review alone: 6 of 10), with 0 duplicates and 1 and 2 false gaps. The
+pass added seeds 5 and 10 (a field missing from its definition, an output missing from a contract).
+
+Seeds 2 and 4 (a failure path removed after a race; a clean-up removed from one ending) were found
+by no product run, in 14 runs of these variants: the default; the review's items left out of the
+prompt; effort "xhigh" (about 7 minutes a run; "max" passed 15 minutes with no result); an
+analysis field before the gaps; a `search_document` tool; the document replaced by an outline, so
+the session had to read and search (it did: 22 calls in 2 runs). A free agent with Claude Code's
+tools, reading the file and answering in a file, found seed 4 in 3 of 6 runs and seed 2 in 1 of 6.
+
+So an omission in one branch of one flow is hard for a model to find in prose. The planned fix is
+structural: flows stored with their endings, each ending with its clean-up, checked by code
+(MERIDIAN-94). One run of the analysis variant was refused by the model's safety filter on a
+normal design document; the pass failed alone, as designed.
