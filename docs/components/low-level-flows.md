@@ -30,18 +30,18 @@ The page draws each flow as a Mermaid sequence diagram, from the stored data. Co
 
 Example (the trial's `cancel`, written as a flow):
 
-- **LF-PRI1-02, cancel.** Refines FLOW-PRI-04 of the TDD. Implements `CON-PRI-02.cancel`. Input:
+- **LF-PRI1-02, cancel.** Refines FLOW-PRI-04 of the TDD. Implements `CON-PRI-02.cancel`. Inputs:
   `import_id`.
 - **Steps:**
-  1. ImportService calls `CON-PRI-09.finish_import_run(import_id, cancelled)`. Uses `import_id`.
-  2. ImportService cancels the task of `import_id`.
+  - `s1`: ImportService calls `CON-PRI-09.finish_import_run(import_id, cancelled)`. Uses `import_id`.
+  - `s2`: ImportService cancels the task of `import_id`. Reads `task` (from the registry).
 - **Endings:**
-  - **cancelled** (success, after step 2). Writes: the row is `cancelled`. Clean-up: the registry
-    entry and the upload bytes are dropped. Returns: `cancelled`.
-  - **already finished** (error `ImportNotRunning`, after step 1; EH-PRI1-06). Writes: nothing.
-    Clean-up: none, the job's own ending did it. Returns: `AlreadyFinished`.
-  - **store failed** (error `StoreError`, after step 1; EH-PRI1-09). Writes: nothing. Clean-up: none,
-    nothing was taken. Returns: `StoreError`.
+  - `cancelled` (success, after `s2`). Writes: the row is `cancelled`. Releases: the registry entry,
+    the upload bytes. Returns: `cancelled`.
+  - `already_finished` (error `ImportNotRunning`, after `s1`; EH-PRI1-06). Writes: nothing.
+    Releases: nothing; reason: the job's own ending released them. Returns: `AlreadyFinished`.
+  - `store_failed` (error `StoreError`, after `s1`; EH-PRI1-09). Writes: nothing. Releases: nothing;
+    reason: nothing was taken. Returns: `StoreError`.
 
 On the page:
 
@@ -51,27 +51,26 @@ sequenceDiagram
   participant ImportService
   participant Store
   Route->>ImportService: CON-PRI-02.cancel(import_id)
-  ImportService->>Store: 1. CON-PRI-09.finish_import_run(import_id, cancelled)
-  alt cancelled
-    ImportService->>ImportService: 2. cancel the task
-    Note over ImportService: writes: row cancelled<br/>clean-up: registry entry, upload bytes
-    ImportService-->>Route: cancelled
-  else already finished (ImportNotRunning)
-    Note over ImportService: clean-up: none (the job's ending did it)
+  ImportService->>Store: s1 CON-PRI-09.finish_import_run(import_id, cancelled)
+  break already_finished (ImportNotRunning)
     ImportService-->>Route: AlreadyFinished
-  else store failed (StoreError)
+  end
+  break store_failed (StoreError)
     ImportService-->>Route: StoreError
   end
+  ImportService->>ImportService: s2 cancel the task
+  Note over ImportService: cancelled: writes row cancelled; releases registry entry, upload bytes
+  ImportService-->>Route: cancelled
 ```
 
-Seed 2 removes the "already finished" ending; seed 4 empties a clean-up. Both are found by §3.3.
+Seed 2 removes the `already_finished` ending; seed 4 removes a release. Both are found by §3.3.
 
 ## 3. Design
 
 ### 3.1 The section (declaration v16)
 
 A new declaration, v16: a copy of v15 with one new section in `low-level-tdd`, after Error
-Handling. Documents that pin v15 keep it; new documents use v16 (the existing versioning).
+Handling, and one new optional field on Error Handling items.
 
 ```yaml
 - id: flows
@@ -81,7 +80,8 @@ Handling. Documents that pin v15 keep it; new documents use v16 (the existing ve
   guidance: "Each operation that the component implements, and each internal flow (a job, a
     callback), step by step, with every way it ends. A step that calls another component names its
     operation as <contract id>.<operation name>. Each error that a step can meet has an ending;
-    each ending says what it writes, what it cleans up (or why nothing), and what it returns."
+    each ending says what it writes, what it releases of what the steps took (or why nothing), and
+    what it returns. Use code names for values and resources."
   holds: list
   item:
     id_pattern: "LF-{prefix}-NN"
@@ -92,18 +92,20 @@ Handling. Documents that pin v15 keep it; new documents use v16 (the existing ve
       - {name: inputs, type: text, many: true, required: true}
       - name: steps
         type: records
-        key: n
+        key: step            # s1, s2, ... (a record key is in code form)
         required: true
         fields:
-          - {name: n, type: text, required: true}
+          - {name: step, type: text, required: true}
           - {name: actor, type: text, required: true}
           - {name: action, type: text, required: true}
           - {name: calls, type: ref, to: tdd.contracts.operations, required: false}
           - {name: uses, type: text, many: true, required: false}
+          - {name: reads, type: text, many: true, required: false}   # values from own state
           - {name: gives, type: text, many: true, required: false}
+          - {name: takes, type: text, many: true, required: false}   # resources held: a lock, a row, bytes
       - name: endings
         type: records
-        key: name
+        key: name             # already_finished, store_failed, ...
         required: true
         fields:
           - {name: name, type: text, required: true}
@@ -111,49 +113,73 @@ Handling. Documents that pin v15 keep it; new documents use v16 (the existing ve
           - {name: after, type: text, required: true}
           - {name: handles, type: ref, to: error-handling, required: false}
           - {name: writes, type: text, required: true}
-          - {name: cleanup, type: text, required: true}
+          - {name: releases, type: text, many: true, required: false}
+          - {name: keeps, type: text, required: false}   # why a taken resource is not released here
           - {name: returns, type: text, required: true}
+# Error Handling items get one optional field:
+      - {name: outside_flows, type: text, required: false}   # why no flow ending handles it
 ```
 
 - `refines` links the flow to the TDD flow that it expands (the owner's "sub flow"). `implements`
   names the operation that the flow is (empty for an internal flow such as the job).
-- `inputs`, `uses` and `gives` are lists of value names, so code can check them.
-- `after` is the step number after which the ending happens.
-- `cleanup` is required: "none" is a valid value only with its reason ("none: nothing was taken").
-
-The declaration's own support decides the exact form: `records` already exists (contract
-operations); a `many` text list and a `ref` inside a record are checked against the loader before
-the build, and the build reports any form it had to change.
+- `inputs`, `uses`, `reads` and `gives` are lists of value names; `takes` and `releases` are lists
+  of resource names. So code can check them.
+- The forms are supported (the review checked them): a `ref` in a record sub-field, `many` on a text
+  sub-field, and a `tdd.contracts.operations` ref (Contract Details already uses one).
+- **Pinning:** a draft moves to the latest declaration at its next revision
+  (document-model-declaration). A low-level TDD that is new gets Flows in design 1. One that was
+  drafted before v16 gets a Ratify finding for the missing section; its owner adds Flows by a revise
+  request or by hand (§5).
 
 ### 3.2 Who writes it
 
-Design 2 of the low-level design (low-level-tdd "Built in slice 4") writes Flows, before the
-Integration Scenarios, because the scenarios test the flows' endings. The `low-level-design.md`
-prompt gets the section's rules and the example of §2 in a neutral domain (a library loan).
+**Design 1** of the low-level design writes Flows, with the sections that it depends on (Contract
+Details and Error Handling are design-1 sections). `flows` is added to the design-1 section lists
+of the runner (`_VERB_SECTIONS["low-level-design-1"]`, `_PHASE_SECTIONS`) and to the phase table of
+design-evidence. The `low-level-design.md` prompt gets the section's rules and an example in a
+neutral domain (a library loan).
 
 ### 3.3 The code checks
 
-New checks of a saved low-level TDD, run as the design-2 checks are, so the design run gets them as
-repair findings and fixes them before any review:
+Two kinds, as the existing checks are split (design-review-loop §6: an agent's save is refused only
+for a finding that its base did not have; the owner's own edit is never refused).
+
+**Form checks of one flow** (in `check_document`, on every save):
 
 | Code | Rule | Catches |
 |---|---|---|
-| `flow-ending-cleanup` | When one ending of a flow has a clean-up that is not "none", every other ending of it has a clean-up or "none: <reason>". | seed 4 |
-| `flow-error-unhandled` | Every Error Handling entry is named by the `handles` of at least one ending (the `covers` rule, applied to `handles`). | seed 2 (its EH entry is then named by no ending) |
+| `flow-release-missing` | For each ending, every resource in the `takes` of the steps up to its `after` is in its `releases`, or its `keeps` says why it is kept. | seed 4 (the lock taken, not released on one ending) |
 | `flow-error-ending` | An ending of kind `error` names its Error Handling entry in `handles`. | an error ending with no handling |
-| `flow-value-unknown` | Each name in a step's `uses` is in the flow's `inputs` or in the `gives` of an earlier step. | an output removed (seed 10 type) |
-| `flow-step-after` | Each ending's `after` is a step number of the flow. | a broken ending |
-| `flow-operation-unimplemented` | Each operation of a TDD contract that this component provides is the `implements` of one flow. | a missing flow |
+| `flow-value-unknown` | Each name in a step's `uses` is in the flow's `inputs`, in its own `reads`, or in the `gives` of an earlier step. | an output removed (seed 10 type) |
+| `flow-step-after` | Each ending's `after` is a step of the flow. | a broken ending |
 
-The existing checks of `ref` fields cover `calls`, `refines` and `implements` (each must exist).
+**Coverage checks of the document** (phase-missing checks of design 1, and Ratify-gate codes in
+`COMPLETENESS_CODES`, as `ref-uncovered` is; not save checks, so the design-1 save that has Error
+Handling but no flows yet is not refused):
+
+| Code | Rule | Catches |
+|---|---|---|
+| `flow-error-unhandled` | Every Error Handling entry is named by the `handles` of at least one ending, or has `outside_flows` with its reason (the settled `contract-op-unused` pattern). | seed 2 (its EH entry is then named by no ending) |
+| `flow-implements-unknown` | Each `implements` is an operation in the `operations` of one of this document's Contract Details. | a flow of an operation the component does not detail |
+
+`covers` cannot be declared on a record sub-field (model.py), so `flow-error-unhandled` is its own
+check code. The `ref` form of `calls`, `refines` and `implements` is checked at save; their
+existence in the parent is checked by `check_against_parent`, which reaches record sub-fields.
+
+**Coherence groups:** each flow joins the contract-detail group of its `implements` and the
+error-handling group of each `handles`, so a fix to one of them asks for the others.
 
 ### 3.4 The page
 
 - The Flows section shows each flow as a Mermaid sequence diagram, drawn from the stored record:
-  one participant per actor and per called component, one arrow per step (with its number), and
-  one `alt` branch per ending with a note for its writes and clean-up. The record's text stays
-  below the diagram.
-- The web app gets `mermaid` as a dependency (pinned), rendered in the browser.
+  one participant per actor and per called component, one arrow per step (with its key), each
+  non-success ending as a `break` block at its `after` step, and a note for the success ending's
+  writes and releases. The record table stays below the diagram as its text alternative.
+- `mermaid` is a new, pinned dependency of the web app, loaded with `await import("mermaid")` in
+  `useEffect` (a lazy chunk; the page is prerendered on the server), with `securityLevel:
+  "strict"`. Labels come from model text, so they are escaped; when Mermaid cannot parse a diagram,
+  the page shows the record table only. The SVG gets `role="img"` and an `aria-label` (the flow's
+  id and name).
 - "Waiting on you" (MERIDIAN-93) links a flow finding to its flow's diagram.
 
 ### 3.5 The review and the completeness pass
@@ -165,13 +191,13 @@ The existing checks of `ref` fields cover `calls`, `refines` and `implements` (e
 
 ## 4. Measure
 
-1. **The seeded test again.** A copy of the trial-6 Import service with its flows written as
-   records (by the design-2 run on revision 8, or by script from the prose, then checked), the same
-   10 seeds placed in the flows' form, and the code checks run. Target: seeds 2 and 4 found by code,
-   every time.
+1. **The seeded test again.** The trial-6 Import service's operations written as Flows records
+   (by a design-1 run on a copy, then checked to be correct by a reviewer), then seeds 2 and 4 placed
+   in that form (remove the `already_finished` ending; remove the lock from one ending's
+   `releases`), and the code checks run. Target: both found by code, every time.
 2. **The owner reads 3 flows as diagrams** and says whether each is clearer than the prose of the
    same flow.
-3. **A fresh design-2 run** on a low-level TDD writes Flows that pass all the checks, with at most
+3. **A fresh design-1 run** on a low-level TDD writes Flows that pass all the checks, with at most
    one repair turn for the checks.
 
 ## 5. Known limits
@@ -179,6 +205,11 @@ The existing checks of `ref` fields cover `calls`, `refines` and `implements` (e
 - Code checks only what the records state. A flow that lists no error ending for an error that is
   also missing from Error Handling passes the checks; the completeness pass and the review stay for
   that.
+- A low-level TDD drafted before v16 gets a Ratify finding for the missing Flows section; its
+  owner adds them by a revise request or by hand. Only trial documents are in that state today.
+- "Each provided operation has a flow" is not checked: a contract's `parties` holds the provider
+  and the callers together, so code cannot tell which operations this component provides. A
+  provider field on contracts would be a new owner decision.
 - Value names are matched as written: `import_id` and `the import id` are different names. The
   prompt asks for code names.
 - The TDD's own Key Flows stay as they are (their `steps` are text). Making them structured too is
