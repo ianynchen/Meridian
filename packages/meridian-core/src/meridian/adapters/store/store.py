@@ -67,7 +67,7 @@ _PROPOSAL = (
 _THREAD = (
     "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
     " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
-    " created_at, reopened_at, reopened_reason, origin_document_id"
+    " created_at, reopened_at, reopened_reason, origin_document_id, explanation"
 )
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
@@ -1137,6 +1137,14 @@ class MeridianStore:
                         r.record_id, r.commit_checked, r.result, r.thread_id, r.block_hash,
                     ),
                 )  # fmt: skip
+
+    async def set_explanations(self, rows: Sequence[tuple[UUID, Json]]) -> None:
+        async with self._tx() as conn:
+            for thread_id, explanation in rows:
+                await conn.execute(
+                    self._q("UPDATE {s}.thread SET explanation = %s::jsonb WHERE id = %s"),
+                    (_json(explanation), thread_id),
+                )
 
     async def verified_evidence(
         self, document_id: UUID

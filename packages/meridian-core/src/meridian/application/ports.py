@@ -253,6 +253,7 @@ class ThreadRow:
     reopened_at: datetime | None  # set when a review reopened the item (once, DEC-0019)
     reopened_reason: str | None  # the operator's reason that reopen challenged
     origin_document_id: UUID | None = None  # the child that raised it (design-evidence §2)
+    explanation: Json | None = None  # the explain session's four parts (readable-items §3.5)
 
 
 @dataclass(frozen=True)
@@ -721,6 +722,10 @@ class DocumentStore(Protocol):
 
     async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
         """Store a review run's evidence rows, `checked_at` now."""
+        ...
+
+    async def set_explanations(self, rows: Sequence[tuple[UUID, Json]]) -> None:
+        """Write each thread's `explanation`, in one transaction (readable-items §3.5)."""
         ...
 
     async def verified_evidence(

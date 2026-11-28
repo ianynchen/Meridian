@@ -368,3 +368,23 @@ def test_rate_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
             tmp_path,
             TWO + '[agents.verbs]\ndefault = "sonnet"\n[agents.verbs.rate]\nprofile = "codex"\n',
         )
+
+
+def test_explain_pass_defaults_to_false_and_reads_true(tmp_path: Path) -> None:
+    one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+    assert load(tmp_path, one).explain_pass is False
+    assert load(tmp_path, "[agents]\nexplain_pass = true\n" + one).explain_pass is True
+    with pytest.raises(ConfigError, match=r"\[agents\] explain_pass"):
+        load(tmp_path, '[agents]\nexplain_pass = "yes"\n' + one)
+
+
+def test_explain_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
+    """`explain` is a session verb of the review run (readable-items §3.1): a profile only."""
+    cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nexplain = "codex"\n')
+    assert cfg.verbs["explain"] == "codex"
+    assert "explain" not in cfg.limits
+    with pytest.raises(ConfigError, match=r"\[agents\.verbs\.explain\]: explain is a profile"):
+        load(
+            tmp_path,
+            TWO + '[agents.verbs]\ndefault = "sonnet"\n[agents.verbs.explain]\nprofile = "codex"\n',
+        )

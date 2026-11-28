@@ -2,6 +2,7 @@
 
 import asyncio
 from typing import Any
+from uuid import UUID
 
 import httpx
 from conftest import FakeEngine, good, payload
@@ -311,3 +312,18 @@ async def test_ratify_is_refused_with_the_gate_reason_then_succeeds_after_a_revi
     ok = await client.post(f"/documents/{doc_id}/ratify", json={"revision_seq": 1})
     assert ok.status_code == 200, (ok.text, shown["gate"])
     assert "ratification_id" in ok.json()
+
+
+async def test_an_item_carries_its_explanation(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """The page shows the explain session's four parts under the note (readable-items §3.5)."""
+    doc_id = await ready(client, engine, deps)
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM]))
+    (item,) = shown["items"]
+    assert item["explanation"] is None
+    explanation = {"background": "B.", "plain": "P.", "says": [{"id": "G1", "quote": "Q"}],
+                   "absent": None, "effect": "E."}  # fmt: skip
+    await deps.service.set_explanations([(UUID(item["id"]), explanation)])
+    (item,) = (await detail(client, doc_id))["items"]
+    assert item["explanation"] == explanation

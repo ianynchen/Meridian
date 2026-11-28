@@ -27,6 +27,7 @@ from meridian.application.docmodel.loader import (
 )
 from meridian.application.docmodel.schema import (
     builder_schema,
+    explain_schema,
     output_schema,
     rate_schema,
     review_schema,
@@ -46,6 +47,7 @@ __all__ = [
     "cite_ids",
     "describe_checks",
     "empty_content",
+    "explain_schema",
     "format_instructions",
     "item_graph",
     "load_declaration",

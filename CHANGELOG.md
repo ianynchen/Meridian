@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Readable review items (MERIDIAN-91, `docs/components/readable-items.md`): with
+  `[agents] explain_pass = true` (default `false`), a review that stored its items opens an
+  `explain` session (`[agents.verbs] explain = "<profile>"`) that writes, for each finding,
+  a background, the item in plain words, the documents' exact quotes with their ids, and what
+  goes wrong if it stays. Code checks the quotes (a quote in no text is dropped with a note, a
+  wrong id is not shown) and stores the parts in the new `thread.explanation` column
+  (migration 0023). `ItemOut.explanation` carries them and the page shows them under the
+  note. `usage["explain"]` records the pass; a failure never fails the review.
 - The rating pass (MERIDIAN-91, `docs/components/rating-pass.md`): with
   `[agents] rating_pass = true` (default `false`), a review's checked findings go to a second
   session with the verb `rate` (`[agents.verbs] rate = "<profile>"`; use an Opus profile),

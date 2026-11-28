@@ -101,6 +101,12 @@ def rate_system(ratings: str) -> str:
     return Template(_text("rate-system.md")).substitute(ratings=ratings)
 
 
+def explain_system() -> str:
+    """The explain verb's system prompt: the four parts of an explanation, their rules and an
+    example (readable-items §3.4)."""
+    return _text("explain-system.md")
+
+
 def lookup_system() -> str:
     """The lookup verb's system prompt: the shared rules and one section for each mode (see
     `lookups.lookup_system`)."""
@@ -228,6 +234,19 @@ def rate_repair_prompt(problems: str) -> str:
     """A rater session's repair turn: the reason its last turn had no usable output, or the
     failed checks, one line each (rating-pass §3.4)."""
     return Template(_text("rate-repair.md")).substitute(problems=problems)
+
+
+def explain_prompt(document: str, items: str) -> str:
+    """An explain session's first prompt: the whole document (`document`, markdown) and the
+    items to explain (`items`, JSON, each with its `n` and its block), verbatim
+    (readable-items §3.3)."""
+    return Template(_text("explain.md")).substitute(document=document, items=items)
+
+
+def explain_repair_prompt(problems: str) -> str:
+    """An explain session's repair turn: the reason its last turn had no usable output, or the
+    failed checks, one line each (readable-items §3.4)."""
+    return Template(_text("explain-repair.md")).substitute(problems=problems)
 
 
 def review_builder_part(questions: str) -> str:

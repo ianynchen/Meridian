@@ -29,6 +29,7 @@ type Block = components["schemas"]["BlockOut"];
 type Decision = components["schemas"]["DecisionOut"];
 type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
+type Explanation = components["schemas"]["ExplanationOut"];
 type Passage = components["schemas"]["PassageOut"];
 type Api = ReturnType<typeof createApi>;
 type Act = (
@@ -159,6 +160,30 @@ function RecordsTables({ b, sec }: { b: Block; sec: Section }) {
   });
 }
 
+// The explain session's four parts under an item's text (readable-items §3.5).
+function ExplanationParts({ explanation }: { explanation: Explanation }) {
+  return (
+    <dl>
+      <dt>Background</dt>
+      <dd>{explanation.background}</dd>
+      <dt>In plain words</dt>
+      <dd>{explanation.plain}</dd>
+      <dt>The documents say</dt>
+      <dd>
+        {explanation.says.map((s) => (
+          <p key={`${s.id}:${s.quote}`}>
+            {s.id && <>{s.id}: </>}
+            <q>{s.quote}</q>
+          </p>
+        ))}
+        {explanation.absent && <p>{explanation.absent}</p>}
+      </dd>
+      <dt>If it stays</dt>
+      <dd>{explanation.effect}</dd>
+    </dl>
+  );
+}
+
 function ItemRow({
   item,
   api,
@@ -204,6 +229,7 @@ function ItemRow({
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
       {item.severity ?? "no rating"} · {item.state}: {item.text}
       {item.reopened && " (reopened by a review)"}
+      {item.explanation && <ExplanationParts explanation={item.explanation} />}
       {item.origin && (
         <p>
           From the {childType ? typeName(childType) : "child document"} of{" "}

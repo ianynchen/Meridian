@@ -95,6 +95,7 @@ async def prepare(
         web_lookups=config.web_lookups,
         consistency_pass=config.consistency_pass,
         rating_pass=config.rating_pass,
+        explain_pass=config.explain_pass,
         source_refs=config.source_refs,
         prompt_chars=config.prompt_chars,
         read_chars=config.read_chars,

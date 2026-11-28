@@ -157,6 +157,7 @@ def _item_out(
         replies=replies,
         owner_replied=owner_replied,
         origin=origin,
+        explanation=thread.explanation,
     )
 
 

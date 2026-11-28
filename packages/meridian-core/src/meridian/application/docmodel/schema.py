@@ -215,6 +215,24 @@ def rate_schema(declaration: Declaration) -> dict[str, object]:
     return _object({"ratings": {"type": "array", "items": entry}})
 
 
+def explain_schema() -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for an explain session's output (readable-items
+    §3.4): one `{n, background, plain, says, absent, effect}` for each item, each `says` entry
+    a quote with the id of its item (null for a narrative block)."""
+    quote = _object({"id": dict(_OPTIONAL_STRING), "quote": dict(_STRING)})
+    entry = _object(
+        {
+            "n": {"type": "integer"},
+            "background": dict(_STRING),
+            "plain": dict(_STRING),
+            "says": {"type": "array", "items": quote},
+            "absent": dict(_OPTIONAL_STRING),
+            "effect": dict(_STRING),
+        }
+    )
+    return _object({"items": {"type": "array", "items": entry}})
+
+
 def _parent_item(doc_type: DocumentType) -> dict[str, object]:
     """The review item's `parent_item` (design-evidence §2), for a type with a parent."""
     return {} if doc_type.parent is None else {"parent_item": dict(_OPTIONAL_STRING)}
