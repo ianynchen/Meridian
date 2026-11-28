@@ -28,6 +28,8 @@ export function FlowDiagram({
           startOnLoad: false,
           securityLevel: "strict",
           suppressErrorRendering: true,
+          // long step texts wrap inside the diagram; no second row of actors at the bottom
+          sequence: { wrap: true, width: 220, mirrorActors: false },
         });
         const id = `flow-${blockId.replace(/[^A-Za-z0-9_-]/g, "")}`;
         const drawn = await mermaid.render(id, text);
