@@ -818,3 +818,20 @@ async def test_raise_items_stores_the_class_of_a_finding(
     finding = review_item(kind="finding", rating="blocking", item=None, **{"class": "conflict"})
     [thread] = await service.raise_items(doc_id, [finding], AGENT)
     assert thread.class_ == "conflict"
+
+
+async def test_set_explanations_writes_each_threads_explanation_and_leaves_the_others(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The explanation is a column, not a message: answer runs read only the messages."""
+    doc_id, content, _ = await new_prd(service)
+    first = await service.comment(doc_id, content.document_header, "Who owns this?", operator())
+    other = await service.comment(doc_id, content.document_header, "Why now?", operator())
+    explanation = {"background": "B.", "plain": "P.", "says": [{"id": None, "quote": "Q"}],
+                   "absent": None, "effect": "E."}  # fmt: skip
+
+    await meridian_store.set_explanations([(first.id, explanation)])
+
+    got = {t.id: t.explanation for t in await service.threads(doc_id)}
+    assert got == {first.id: explanation, other.id: None}
+    assert [m.body for m in await service.thread_messages(doc_id)] == ["Who owns this?", "Why now?"]

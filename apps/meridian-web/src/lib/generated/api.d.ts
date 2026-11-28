@@ -838,6 +838,22 @@ export interface components {
             /** Verified */
             verified: number;
         };
+        /**
+         * ExplanationOut
+         * @description The explain session's four parts of an item (readable-items §3.4).
+         */
+        ExplanationOut: {
+            /** Absent */
+            absent: string | null;
+            /** Background */
+            background: string;
+            /** Effect */
+            effect: string;
+            /** Plain */
+            plain: string;
+            /** Says */
+            says: components["schemas"]["SaysOut"][];
+        };
         /** FindingOut */
         FindingOut: {
             /** Code */
@@ -887,6 +903,7 @@ export interface components {
             block_id: string;
             /** Can Defer */
             can_defer: boolean;
+            explanation: components["schemas"]["ExplanationOut"] | null;
             /**
              * Id
              * Format: uuid
@@ -1021,6 +1038,11 @@ export interface components {
             /** Ended At */
             ended_at: string | null;
             /**
+             * Explain Pending
+             * @default false
+             */
+            explain_pending: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -1038,6 +1060,13 @@ export interface components {
             state: string;
             /** Verb */
             verb: string;
+        };
+        /** SaysOut */
+        SaysOut: {
+            /** Id */
+            id: string | null;
+            /** Quote */
+            quote: string;
         };
         /** SectionOut */
         SectionOut: {

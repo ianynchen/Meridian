@@ -185,7 +185,9 @@ async def test_a_failed_run_shows_its_reason(
         "started_at",
         "ended_at",
         "result",
+        "explain_pending",
     }
+    assert run["explain_pending"] is False  # only a review with the explain pass waits
     assert run["result"] is None
 
 

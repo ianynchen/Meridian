@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Readable review items (MERIDIAN-91, `docs/components/readable-items.md`): with
+  `[agents] explain_pass = true` (default `false`), a review that stored its items opens an
+  `explain` session (`[agents.verbs] explain = "<profile>"`) that writes, for each finding,
+  a background, the item in plain words, the documents' exact quotes with their ids, and what
+  goes wrong if it stays. Code checks the quotes (a quote in no text is dropped with a note, a
+  wrong id is not shown) and stores the parts in the new `thread.explanation` column
+  (migration 0023). `ItemOut.explanation` carries them and the page shows them under the
+  note. `usage["explain"]` records the pass; a failure never fails the review.
+- The rating pass (MERIDIAN-91, `docs/components/rating-pass.md`): with
+  `[agents] rating_pass = true` (default `false`), a review's checked findings go to a second
+  session with the verb `rate` (`[agents.verbs] rate = "<profile>"`; use an Opus profile),
+  which rates each one by the blocking test. Meridian stores the rater's rating, ends a changed
+  note with "(Rating pass: <why>)" and records `usage["rating"]`. The builder sort's `owner`
+  items, `(quote not found)` and `goals-fit` findings and code findings are not rated. When the
+  rater fails, the review keeps its own ratings.
+- Review severity (MERIDIAN-91, `docs/components/review-severity.md`): the review prompt now
+  rates a finding by the blocking test on both sides (a probable scenario that builds the wrong
+  thing is blocking), says when a `conflict` is blocking, and the builder sort sends a question
+  about another component's interface, a failure path or a conflict to `owner` (blocking). An
+  `owner` entry may carry a proposed call.
 - Each agent run records its failed attempts in `usage["attempt_log"]`: the attempt number,
   the outcome (`checks-failed` with its findings, or `no-output` with the reason), at most
   20 findings for each attempt, each message cut to 300 characters. A failed run, or one that

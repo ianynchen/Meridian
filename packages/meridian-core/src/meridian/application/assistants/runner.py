@@ -86,6 +86,9 @@ from meridian.application.assistants.prompts import (
     design_details_note,
     design_note,
     details_note,
+    explain_prompt,
+    explain_repair_prompt,
+    explain_system,
     extract_prompt,
     extract_system,
     low_level_design_note,
@@ -95,6 +98,9 @@ from meridian.application.assistants.prompts import (
     prd_draft_prompt,
     prd_draft_system,
     prompt_record,
+    rate_prompt,
+    rate_repair_prompt,
+    rate_system,
     repair_prompt,
     retry_prompt,
     review_builder_part,
@@ -132,14 +138,23 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.render import quotable_places, quotable_texts
-from meridian.application.authoring.service import NOT_CHECKED, _anchor, folded, listed, quoted
+from meridian.application.authoring.service import (
+    _CONTROL,
+    NOT_CHECKED,
+    _anchor,
+    folded,
+    listed,
+    quoted,
+)
 from meridian.application.docmodel import (
     ItemGraph,
     builder_schema,
     choice_section,
+    explain_schema,
     format_instructions,
     item_graph,
     output_schema,
+    rate_schema,
     review_criteria_part,
     review_schema,
     revise_schema,
@@ -404,8 +419,8 @@ def _builder_sort(
     needs one entry (`builder-unsorted`: none, two, an `n` of no question, or an
     `agent-call` with no call); an `answered` quote must be in `texts` (`builder-quote`).
     An `agent-call` raises an advisory `[plannable]` finding with the call, an `owner` a
-    blocking one, on the question's block or item id (one not in `stored`: the gate
-    section)."""
+    blocking one (with its call when it gives one), on the question's block or item id (one
+    not in `stored`: the gate section)."""
     problems: list[tuple[str, str]] = []
     count = {n: sum(e.get("n") == n for e in sort) for n in range(1, len(asked) + 1)}
     problems += [
@@ -450,7 +465,9 @@ def _builder_sort(
                 "class": "missing",
                 "section": section,
                 "item": item,
-                "note": note + (f" Proposed call: {call}" if pile == "agent-call" else ""),
+                # an `owner` entry may carry a call too, so the owner can accept it in one reply
+                "note": note
+                + (f" Proposed call: {call}" if isinstance(call, str) and call.strip() else ""),
             }
         )
     findings = [
@@ -1245,6 +1262,170 @@ def _quote_rule(
     return out, problems
 
 
+#: The rater's own time cap, the time it leaves the review's cap, and the least time left for
+#: it to start (rating-pass §3.6), in seconds.
+_RATE_SECONDS, _RATE_MARGIN, _RATE_LEAST = 300.0, 30.0, 60.0
+#: The fields of a stored item that are not its text.
+_NOT_TEXT = ("block_id", "authored_by")
+
+
+def _rated(item: Mapping[str, object]) -> bool:
+    """Whether the rating pass rates a review's own or `agent-call` item (rating-pass §3.2):
+    not one that the quote rule set advisory, and not a `goals-fit` one (a prompt rule)."""
+    note = str(item.get("note"))
+    return not note.startswith(_QUOTE_NOT_FOUND) and not note.startswith("[goals-fit]")
+
+
+def _entry_text(content: StoredContent | None, section: str | None, ref: str) -> object:
+    """The fields of the item `ref` names (its id, `#n`, or `<id>.<operation>`) in `section`
+    of `content` (None: any section), with its section; None when there is no such item."""
+    if content is None:
+        return None
+    for sid, entries in content.structured.items():
+        if section not in (None, sid):
+            continue
+        for n, e in enumerate(entries, 1):
+            if ref in (e.get("id"), f"#{n}") or ref.rpartition(".")[0] == e.get("id"):
+                return {"section": sid, **{k: v for k, v in e.items() if k not in _NOT_TEXT}}
+    return None
+
+
+def _rate_items(
+    items: Sequence[Mapping[str, object]],
+    wanted: Sequence[int],
+    stored: StoredContent,
+    parent: StoredContent | None,
+    budget: int | None,
+) -> str:
+    """The rater's input (rating-pass §3.3), JSON: for each index in `wanted`, the item's `n`
+    (index + 1), class, note and quotes, and `on`, the block it is on (the item's fields; for an
+    item on a whole section, its narrative text and the first line of each of its items), or
+    `parent`, the parent's item. Over `budget` (the size rule), the sections' item lines go."""
+    parts: list[tuple[str, str | None]] = []
+    for i in wanted:
+        item = items[i]
+        entry: dict[str, object] = {
+            "n": i + 1,
+            **{k: item.get(k) for k in ("class", "note", "quote", "quote_other")},
+        }
+        section = str(item.get("section"))
+        if (ref := item.get("parent_item")) is not None:
+            parts.append((_json({**entry, "parent": _entry_text(parent, None, str(ref))}), None))
+        elif (ref := item.get("item")) is not None:
+            parts.append((_json({**entry, "on": _entry_text(stored, section, str(ref))}), None))
+        else:
+            text = [b.text for b in stored.narrative.get(section, ())]
+            lines = []
+            for n, e in enumerate(stored.structured.get(section, ()), 1):
+                first = next((v for k, v in e.items() if k not in ("id", *_NOT_TEXT)), "")
+                lines.append(f"{e.get('id', f'#{n}')}: {' '.join(str(first).split())[:200]}")
+            on = {"section": section, "text": text}
+            parts.append(
+                (_json({**entry, "on": {**on, "items": lines}}), _json({**entry, "on": on}))
+            )
+    texts, _ = fit(parts, budget)
+    return "[\n" + ",\n".join(texts) + "\n]"
+
+
+def _rating_problems(
+    given: Sequence[Mapping[str, object]], numbers: Collection[int], ratings: Collection[str]
+) -> list[str]:
+    """The checks of a rater's output (rating-pass §3.4): one entry for each of `numbers`, a
+    rating of `ratings`, and a `why` that is not empty and has no control character (the service
+    refuses such a note)."""
+    count = {n: sum(e.get("n") == n for e in given) for n in numbers}
+    problems = [f"finding {n} has no entry" for n, c in count.items() if not c]
+    problems += [f"finding {n} has {c} entries" for n, c in count.items() if c > 1]
+    problems += [f"there is no finding {e.get('n')}" for e in given if e.get("n") not in count]
+    problems += [
+        f"finding {e.get('n')}: {e.get('rating')!r} is not a rating; give one of"
+        f" {', '.join(ratings)}"
+        for e in given
+        if e.get("rating") not in ratings
+    ]
+    problems += [
+        f"finding {e.get('n')}: why contains a control character (only tab and newline)"
+        for e in given
+        if _CONTROL.search(str(e.get("why")))
+    ]
+    problems += [
+        f"finding {e.get('n')}: why is empty" for e in given if not str(e.get("why") or "").strip()
+    ]
+    return problems
+
+
+#: The text an explanation gets when code dropped one of its quotes (readable-items §3.4).
+_QUOTE_DROPPED = "(a quote was dropped: not in the text)"
+
+
+def _explain_items(
+    items: Sequence[Mapping[str, object]],
+    wanted: Sequence[int],
+    stored: StoredContent,
+    parent: StoredContent | None,
+    budget: int | None,
+) -> str:
+    """The explain session's items (readable-items §3.3), JSON: each entry of `_rate_items`
+    (`n`, class, note, quotes and the block it is on). Over `budget` (the size rule), the
+    items' blocks (`on`, `parent`) go, item by item; the item's own fields stay."""
+    parts: list[tuple[str, str | None]] = []
+    for i in wanted:
+        [entry] = json.loads(_rate_items(items, [i], stored, parent, None))
+        bare = {k: v for k, v in entry.items() if k not in ("on", "parent")}
+        parts.append((_json(entry), _json(bare)))
+    texts, _ = fit(parts, budget)
+    return "[\n" + ",\n".join(texts) + "\n]"
+
+
+def _explain_problems(given: Sequence[Mapping[str, object]], numbers: Collection[int]) -> list[str]:
+    """The checks of an explain session's output that get a repair turn (readable-items §3.4):
+    one entry for each of `numbers`, and no control character in its text."""
+    count = {n: sum(e.get("n") == n for e in given) for n in numbers}
+    problems = [f"item {n} has no entry" for n, c in count.items() if not c]
+    problems += [f"item {n} has {c} entries" for n, c in count.items() if c > 1]
+    problems += [f"there is no item {e.get('n')}" for e in given if e.get("n") not in count]
+    for e in given:
+        says = e.get("says")
+        texts = [e.get(k) for k in ("background", "plain", "absent", "effect")]
+        texts += (
+            [v for q in says if isinstance(q, Mapping) for v in q.values()]
+            if isinstance(says, list)
+            else []
+        )
+        if any(_CONTROL.search(t) for t in texts if isinstance(t, str)):
+            problems.append(
+                f"item {e.get('n')}: a text contains a control character (only tab and newline)"
+            )
+    return problems
+
+
+def _explanation(
+    entry: Mapping[str, object],
+    texts: Sequence[str],
+    in_item: Callable[[str, str], bool],
+    rules: Normalization,
+) -> tuple[dict[str, object], list[str]]:
+    """The stored explanation of an explain session's `entry` (readable-items §3.4, §3.5): the
+    four parts, without `n`. A `says` quote that is in none of `texts` is dropped, and `absent`
+    ends with `_QUOTE_DROPPED`; a quote keeps its id only when `in_item(id, quote)`, else its
+    id is None. Returns the explanation and the dropped quotes."""
+    says: list[dict[str, object]] = []
+    dropped: list[str] = []
+    for q in entry["says"]:  # type: ignore[attr-defined]  # the schema's shape
+        quote, at = str(q["quote"]), q["id"]
+        if not quoted(quote, texts, rules):
+            dropped.append(quote)
+            continue
+        says.append(
+            {"id": at if at is not None and in_item(str(at), quote) else None, "quote": quote}
+        )
+    absent = entry.get("absent")
+    if dropped:
+        absent = f"{absent} {_QUOTE_DROPPED}" if absent else _QUOTE_DROPPED
+    parts = {k: entry.get(k) for k in ("background", "plain")}
+    return {**parts, "says": says, "absent": absent, "effect": entry.get("effect")}, dropped
+
+
 def _phase_missing(
     verb: str,
     doc_type: DocumentType,
@@ -1766,6 +1947,8 @@ class DraftRunner:
         read_chars: int | None = DEFAULT_READ_CHARS,
         consistency_pass: bool = True,
         limits: Mapping[str, Limits] | None = None,
+        rating_pass: bool = False,
+        explain_pass: bool = False,
     ) -> None:
         self._limits = limits or {}
         self._prompt_chars = prompt_chars
@@ -1773,6 +1956,8 @@ class DraftRunner:
         self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
         self._web_lookups = web_lookups
         self._consistency_pass = consistency_pass
+        self._rating_pass = rating_pass
+        self._explain_pass = explain_pass
         self._sweep = sweep
         self._service = service
         if sweep is not None:
@@ -1818,6 +2003,22 @@ class DraftRunner:
                 _CONSISTENCY_SCHEMA,
                 consistency_retry_prompt,
                 consistency_repair_prompt,
+            )
+        )
+        self._rate = _built(
+            lambda: _Verb(
+                rate_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
+                rate_schema(declaration),
+                rate_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `rate_repair_prompt` too
+            )
+        )
+        self._explain = _built(
+            lambda: _Verb(
+                explain_system(),
+                explain_schema(),
+                explain_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `explain_repair_prompt`
             )
         )
         #: The revise and review verbs of each document type, built on first use.
@@ -3599,6 +3800,7 @@ class DraftRunner:
         sort_texts: list[str] = []  # the texts an `answered` quote may come from
         far_texts: list[str] = []  # the ancestors' texts: a routed or conflict quote's (§6)
         stored_now: list[StoredContent] = []
+        parent_now: list[StoredContent] = []  # the parent's content: a routed item's (rating)
         gaps: dict[str, str] = {}  # the `evidence-required` gaps that need a claim (§6)
 
         async def first_prompt() -> tuple[str, _Verb]:
@@ -3612,6 +3814,7 @@ class DraftRunner:
             groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
             quotes = _group_quotes(self._declaration, stored, ancestors)
             stored_now[:] = [stored]
+            parent_now[:] = list(ancestors.values())[:1]
             sort_texts[:] = [  # the document and every ancestor (the FRD's ACs too)
                 t
                 for c in (stored, *ancestors.values())
@@ -3751,6 +3954,8 @@ class DraftRunner:
                 [str(c["quote"]) for c in given_claims if c.get("verdict") == "false"],
             )
             output = {**output, "new_items": checked}
+            rate_at = list(range(len(checked)))  # the items the rating pass may rate (§3.2)
+            explain_at = list(rate_at)  # and the explain session's: owner items too
             if landed:  # the code's findings, as `_evidence_output` adds its own
                 new = output["new_items"]
                 assert isinstance(new, list)  # the schema's shape
@@ -3787,6 +3992,12 @@ class DraftRunner:
                     reviewed_type,
                 )
                 found = [*found, *problems]
+                rate_at += [  # an `agent-call` item; an `owner` one is blocking by rule (§3.2)
+                    len(output["new_items"]) + k
+                    for k, i in enumerate(raised)
+                    if i["rating"] == "advisory"
+                ]
+                explain_at += [len(output["new_items"]) + k for k in range(len(raised))]
                 piles = {p: sum(e.get("pile") == p for e in sort) for p in _PILES}
                 output = {
                     **{k: v for k, v in output.items() if k != "builder_sort"},
@@ -3820,6 +4031,15 @@ class DraftRunner:
                 raise ChecksFailed(found)
             new_items = output["new_items"]
             assert isinstance(new_items, list)
+            if self._rating_pass:  # before the count and the store; the order stays (§3.1)
+                new_items, usage["rating"] = await self._rating_pass_on(
+                    new_items,
+                    rate_at,
+                    stored_now[0],
+                    parent_now[0] if parent_now else None,
+                    deadline,
+                )
+                output = {**output, "new_items": new_items}
             usage["review_scope"] = scope
             if builder is not None and builder.state == "failed":  # the page shows it (§5)
                 usage["result"] = (
@@ -3837,6 +4057,8 @@ class DraftRunner:
                     f"Narrow re-check: {usage['new_blocking']} blocking; {advisory} advisory"
                     " listed (not required for Ratify)"
                 )
+            if self._explain_pass:  # the page polls until the explain session ends (§3.5)
+                usage["explain"] = {"state": "running"}
             threads = await self._service.apply_review(
                 run.document_id,
                 output,
@@ -3865,8 +4087,220 @@ class DraftRunner:
                     )
                 except Exception:
                     logger.exception("run %s: the builder counts were not stored", run.id)
+            if self._explain_pass:  # after the store and the rating (readable-items §3.1)
+                await self._explain_pass_on(
+                    run,
+                    new_items,
+                    explain_at,
+                    threads,
+                    stored_now[0],
+                    parent_now[0] if parent_now else None,
+                    sort_texts,
+                    deadline,
+                )
 
+        time_cap = limits_for(self._limits, run.verb).time_cap_seconds
+        # The review's cap starts in `_attempts`, a little later: the rater's time is not more.
+        deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
         return await self._attempts(run, first_prompt, submit, sources, web)
+
+    async def _rating_pass_on(
+        self,
+        items: Sequence[Mapping[str, object]],
+        candidates: Sequence[int],
+        stored: StoredContent,
+        parent: StoredContent | None,
+        deadline: float | None,
+    ) -> tuple[list[dict[str, object]], dict[str, object]]:
+        """The rating pass of a review (rating-pass §3): one `rate` session rates each item of
+        `items` at an index in `candidates` that `_rated` keeps. Returns the items in their
+        order, each rated one with the rater's rating (a changed one's note ends with
+        "(Rating pass: <why>)"), and `usage["rating"]`: the number rated, each change (`n`,
+        `from`, `to`; `n` is the index + 1), the rater's `tokens` and the `state`. At most 2
+        turns, the second a repair. The rater's time is the smaller of `_RATE_SECONDS` and the
+        time to `deadline` (loop time; None: no cap) less `_RATE_MARGIN`; with less than
+        `_RATE_LEAST` left it does not run. When both turns fail, the time ends or the engine
+        fails, the items stay as they are and the state is `failed` with the `reason`."""
+        out = [dict(i) for i in items]
+        wanted = [i for i in candidates if _rated(items[i])]
+        tokens: dict[str, object] = {}
+        changes: list[dict[str, object]] = []
+        record: dict[str, object] = {"rated": len(wanted), "changes": changes, "tokens": tokens}
+        if not wanted:
+            return out, {**record, "state": "ok"}
+        ratings = [r.id for r in self._declaration.ratings]
+        given = await self._side_session(
+            "rate",
+            "rater",
+            self._rate,
+            lambda: rate_prompt(_rate_items(items, wanted, stored, parent, self._prompt_chars)),
+            "ratings",
+            lambda given: _rating_problems(given, [i + 1 for i in wanted], ratings),
+            deadline,
+            tokens,
+        )
+        if isinstance(given, str):
+            return out, {**record, "state": "failed", "reason": given}
+        by_n = {e["n"]: e for e in given}
+        for i in wanted:
+            to, was = by_n[i + 1]["rating"], out[i].get("rating")
+            if to != was:
+                note = f"{out[i].get('note')} (Rating pass: {by_n[i + 1]['why']})"
+                out[i] = {**out[i], "rating": to, "note": note}
+                changes.append({"n": i + 1, "from": was, "to": to})
+        return out, {**record, "state": "ok"}
+
+    async def _side_session(
+        self,
+        verb: str,
+        who: str,
+        spec: _Verb,
+        first: Callable[[], str],
+        key: str,
+        check: Callable[[list[Mapping[str, object]]], list[str]],
+        deadline: float | None,
+        tokens: dict[str, object],
+        tools: Sequence[EngineTool] = (),
+    ) -> list[Mapping[str, object]] | str:
+        """A second session of a review run, `who` (rating-pass §3.6, readable-items §3.6): a
+        `verb` session of `spec` with `tools`, whose first prompt is `first()` and whose output's
+        `key` list must pass `check` (the problems, one each; none: it passes). At most 2 turns,
+        the second a repair; the tokens are added to `tokens`. Its time is the smaller of
+        `_RATE_SECONDS` and the time to `deadline` (loop time; None: no cap) less
+        `_RATE_MARGIN`; with less than `_RATE_LEAST` left it does not run. Returns the list, or
+        the reason it failed: both turns failed, the time ended or the engine failed. It never
+        raises; the session is closed."""
+        seconds = _RATE_SECONDS
+        if deadline is not None:
+            left = deadline - asyncio.get_running_loop().time()
+            if left < _RATE_LEAST:
+                return f"{left:.0f} seconds left of the review's time cap"
+            seconds = min(seconds, left - _RATE_MARGIN)
+        prompt_record().update(spec.prompts)  # the run's record: only the review's so far
+        first_prompt = first()
+        cap = asyncio.timeout(seconds)
+        session: AgentSession | None = None
+        reason = "no turn"
+        try:
+            async with cap:
+                session = await self._engine.open_session(
+                    session_id=str(uuid4()),
+                    system_prompt=ste_system() + "\n\n" + spec.system,
+                    output_schema=spec.schema,
+                    tools=tools,
+                    verb=verb,
+                )
+                prompt = first_prompt
+                for _ in range(2):
+                    turn = await session.turn(prompt)
+                    _add_usage(tokens, turn.usage)
+                    if not turn.ok or turn.structured_output is None:
+                        reason = turn.reason or "no structured output"
+                        prompt = spec.retry(reason) + "\n\n" + first_prompt
+                        continue
+                    given = turn.structured_output[key]
+                    assert isinstance(given, list)  # the schema's shape
+                    if problems := check(given):
+                        reason = "; ".join(problems[:3])
+                        prompt = spec.retry("\n".join(f"- {p}" for p in problems))
+                        continue
+                    return given
+        except Exception as exc:  # any engine error too: the review is not failed (§3.6)
+            if isinstance(exc, TimeoutError) and cap.expired():
+                reason = f"the {who} stopped at its time cap of {seconds:g} seconds"
+            else:  # the engine's own timeout (an SDK or socket one) is an engine error
+                logger.exception("the %s session failed", verb)
+                reason = f"{type(exc).__name__}: {exc}"
+        finally:
+            if session is not None:
+                try:  # a close error never fails the review
+                    await session.close()
+                except Exception:
+                    logger.exception("the %s session did not close", verb)
+        return reason
+
+    async def _explain_pass_on(
+        self,
+        run: RunRow,
+        items: Sequence[Mapping[str, object]],
+        candidates: Sequence[int],
+        threads: Sequence[UUID],
+        stored: StoredContent,
+        parent: StoredContent | None,
+        texts: Sequence[str],
+        deadline: float | None,
+    ) -> None:
+        """The explain session of review run `run` (readable-items §3), after its items are
+        stored as `threads` (in the order of `items`): one `explain` session explains each item
+        at an index in `candidates` that has a quote (not `(quote not found)`), and one store
+        call writes the explanations (`_explanation`, its quotes checked against `texts`, the
+        review's sort texts). `usage["explain"]` records the number explained, the dropped
+        quotes (`n`, `quote`), the tokens and the state (`ok`, or `failed` with the reason).
+        It never raises: a failure loses only the explanations."""
+        wanted = [
+            i for i in candidates if not str(items[i].get("note")).startswith(_QUOTE_NOT_FOUND)
+        ]
+        tokens: dict[str, object] = {}
+        dropped: list[dict[str, object]] = []
+        record: dict[str, object] = {"explained": 0, "dropped": dropped, "tokens": tokens}
+        state: dict[str, object] = {"state": "ok"}
+        try:
+            if wanted:
+                title = (await self._service.document_view(run.document_id)).document.title
+                ancestors = await self._service.ancestors(run.document_id)
+                document = render_markdown(self._declaration, title, stored)
+                budget = (
+                    None
+                    if self._prompt_chars is None
+                    else max(0, self._prompt_chars - len(document))
+                )
+                reads = ItemReads(
+                    self._declaration, title, stored, ancestors, ReadBudget(self._read_chars)
+                )
+                given = await self._side_session(
+                    "explain",
+                    "explain session",
+                    self._explain,
+                    lambda: explain_prompt(
+                        document, _explain_items(items, wanted, stored, parent, budget)
+                    ),
+                    "items",
+                    lambda given: _explain_problems(given, [i + 1 for i in wanted]),
+                    deadline,
+                    tokens,
+                    (reads.tool(),),
+                )
+                if isinstance(given, str):
+                    state = {"state": "failed", "reason": given}
+                else:
+                    ids = item_graph(self._declaration, stored, ancestors).ids
+                    by_block: dict[str, list[str]] = {}
+                    for content in (stored, *ancestors.values()):
+                        for block, _, text in quotable_places(self._declaration, content):
+                            by_block.setdefault(block, []).append(text)
+                    rules = self._declaration.normalization
+
+                    def in_item(at: str, quote: str) -> bool:  # an item's id, never a block's
+                        block = ids.get(at)
+                        return block is not None and quoted(quote, by_block.get(block, ()), rules)
+
+                    by_n = {e["n"]: e for e in given}
+                    rows: list[tuple[UUID, dict[str, object]]] = []
+                    for i in wanted:
+                        explanation, lost = _explanation(by_n[i + 1], texts, in_item, rules)
+                        dropped += [{"n": i + 1, "quote": q} for q in lost]
+                        rows.append((threads[i], explanation))
+                    await self._service.set_explanations(rows)
+                    record["explained"] = len(rows)
+        except Exception as exc:  # the review is stored: only the explanations are lost
+            logger.exception("run %s: the explanations were not stored", run.id)
+            state = {"state": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+        try:
+            await self._service.add_run_usage(
+                run.id, {"explain": {**record, **state}, "prompts": dict(prompt_record())}
+            )
+        except Exception:
+            logger.exception("run %s: the explain usage was not stored", run.id)
 
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
         """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1

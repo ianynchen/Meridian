@@ -8,6 +8,7 @@ import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -118,6 +119,24 @@ def _run_out(run: RunRow) -> RunOut:
         started_at=run.started_at,
         ended_at=run.ended_at,
         result=result if isinstance(result := (run.usage or {}).get("result"), str) else None,
+        explain_pending=_explain_pending(run),
+    )
+
+
+#: How long after a review ends its explain session can still write (readable-items §3.6:
+#: 300 seconds at most, and a margin); past it the page stops waiting (a restart lost it).
+_EXPLAIN_WAIT = timedelta(seconds=330)
+
+
+def _explain_pending(run: RunRow) -> bool:
+    """Whether review run `run` succeeded and its explain session has not written its usage."""
+    explain = (run.usage or {}).get("explain")
+    return (
+        run.state == "succeeded"
+        and isinstance(explain, dict)
+        and explain.get("state") == "running"
+        and run.ended_at is not None
+        and datetime.now(UTC) - run.ended_at < _EXPLAIN_WAIT
     )
 
 
@@ -157,6 +176,7 @@ def _item_out(
         replies=replies,
         owner_replied=owner_replied,
         origin=origin,
+        explanation=thread.explanation,
     )
 
 

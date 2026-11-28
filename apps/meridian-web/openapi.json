@@ -766,6 +766,50 @@
         "title": "EvidenceSummaryOut",
         "type": "object"
       },
+      "ExplanationOut": {
+        "description": "The explain session's four parts of an item (readable-items \u00a73.4).",
+        "properties": {
+          "absent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Absent"
+          },
+          "background": {
+            "title": "Background",
+            "type": "string"
+          },
+          "effect": {
+            "title": "Effect",
+            "type": "string"
+          },
+          "plain": {
+            "title": "Plain",
+            "type": "string"
+          },
+          "says": {
+            "items": {
+              "$ref": "#/components/schemas/SaysOut"
+            },
+            "title": "Says",
+            "type": "array"
+          }
+        },
+        "required": [
+          "background",
+          "plain",
+          "says",
+          "absent",
+          "effect"
+        ],
+        "title": "ExplanationOut",
+        "type": "object"
+      },
       "FindingOut": {
         "properties": {
           "code": {
@@ -887,6 +931,16 @@
             "title": "Can Defer",
             "type": "boolean"
           },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExplanationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -989,7 +1043,8 @@
           "can_defer",
           "replies",
           "owner_replied",
-          "origin"
+          "origin",
+          "explanation"
         ],
         "title": "ItemOut",
         "type": "object"
@@ -1240,6 +1295,11 @@
             ],
             "title": "Ended At"
           },
+          "explain_pending": {
+            "default": false,
+            "title": "Explain Pending",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1291,6 +1351,31 @@
           "ended_at"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "SaysOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "quote"
+        ],
+        "title": "SaysOut",
         "type": "object"
       },
       "SectionOut": {

@@ -446,7 +446,10 @@ start.
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
-- `[agents] web_lookups`, `[agents] delete_transcripts` or `[agents] consistency_pass` is not `true` or `false`;
+- `[agents.verbs.rate]` or `[agents.verbs.explain]` is a table: `rate` and `explain` take a
+  profile name only;
+- `[agents] web_lookups`, `[agents] delete_transcripts`, `[agents] consistency_pass`,
+  `[agents] rating_pass` or `[agents] explain_pass` is not `true` or `false`;
 - a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
   not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
@@ -504,6 +507,38 @@ out `-n`.
 
 - `[agents] consistency_pass = true` is the default. With `false`, a low-level review starts
   with no consistency pass first.
+
+### Rating pass
+
+- **Not ready: keep it off.** Against the owner's blind ratings of 20 review items, its rater
+  agreed on 3 of 20: the owner rates for a coding agent as the builder, and the rater's prompt
+  does not yet. A later change fixes its rule (MERIDIAN-91).
+
+- `[agents] rating_pass = false` is the default. With `true`, each review (full, narrow,
+  parent changed; every document type) opens one more session, the rater, after its output
+  passes the checks. The rater rates the review's findings again, and Meridian stores the
+  rater's rating (`docs/components/rating-pass.md`).
+- Set `[agents.verbs] rate = "<an Opus profile>"` when you turn it on. Without it the rater
+  uses the default profile. A Sonnet rater rates too many findings blocking (rating-pass §1).
+- A changed rating ends the note with "(Rating pass: <why>)". The run's `usage["rating"]`
+  gives the number rated, each change, the rater's tokens and the state. When the state is
+  `failed`, the review kept its own ratings.
+
+### Explain session
+
+- `[agents] explain_pass = false` is the default, until the measure of
+  `docs/components/readable-items.md` §4 passes. With `true`, each review opens one more
+  session after it stores its items (and after the rating pass). The session writes four
+  parts for each finding: background, the item in plain words, what the documents say (exact
+  quotes with their ids), and what goes wrong if it stays. The page shows them under the note.
+- `[agents.verbs] explain = "<profile>"` names its profile. Without it the session uses the
+  default profile.
+- Code checks only the quotes. A quote that is in no text is dropped, and the part "The
+  documents say" ends with "(a quote was dropped: not in the text)". A quote with a wrong id
+  shows with no id.
+- The run's `usage["explain"]` gives the number explained, the dropped quotes, the tokens
+  and the state. When the state is `failed`, the items have no explanation; the review is not
+  affected.
 
 ### Web lookups
 

@@ -20,6 +20,8 @@ class RunOut(BaseModel):
     started_at: datetime
     ended_at: datetime | None
     result: str | None = None  # a narrow re-check's result line (design-review-loop §4)
+    # The review's explain session still runs after the run ended (readable-items §3.5).
+    explain_pending: bool = False
 
 
 class DocumentSummary(BaseModel):
@@ -54,6 +56,21 @@ class SuggestionOut(BaseModel):
     markdown: str
 
 
+class SaysOut(BaseModel):
+    id: str | None  # the item that has the quote; None for a narrative block or an unchecked id
+    quote: str
+
+
+class ExplanationOut(BaseModel):
+    """The explain session's four parts of an item (readable-items §3.4)."""
+
+    background: str
+    plain: str
+    says: list[SaysOut]
+    absent: str | None
+    effect: str
+
+
 class ItemOut(BaseModel):
     id: UUID
     kind: str
@@ -69,6 +86,7 @@ class ItemOut(BaseModel):
     replies: list[str]
     owner_replied: bool  # a human wrote a reply: a question can be accepted (owner ruling B)
     origin: str | None  # the title of the child that raised it here (design-evidence §2)
+    explanation: ExplanationOut | None  # None: not explained (readable-items §3.5)
 
 
 class BlockOut(BaseModel):

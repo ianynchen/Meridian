@@ -12,6 +12,7 @@ function run(state: string, over: Partial<RunOut> = {}): RunOut {
     attempts: 1,
     started_at: "2026-11-16T00:00:00Z",
     ended_at: null,
+    explain_pending: false,
     ...over,
   };
 }
@@ -122,5 +123,15 @@ describe("keepsPolling", () => {
     expect(keepsPolling(run("succeeded", { verb: "builder" }))).toBe(true);
     expect(keepsPolling(run("failed", { verb: "builder" }))).toBe(true);
     expect(keepsPolling(run("succeeded", { verb: "consistency" }))).toBe(true);
+  });
+
+  it("polls after a review until its explain session writes the explanations", () => {
+    const review = { verb: "review" };
+    expect(
+      keepsPolling(run("succeeded", { ...review, explain_pending: true })),
+    ).toBe(true);
+    expect(
+      keepsPolling(run("succeeded", { ...review, explain_pending: false })),
+    ).toBe(false);
   });
 });

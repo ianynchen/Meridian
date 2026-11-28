@@ -36,6 +36,7 @@ from meridian.application.ports import (
     DocumentRow,
     DocumentStore,
     EvidenceCheck,
+    Json,
     LiveProposal,
     NewDocument,
     NewProposal,
@@ -1960,6 +1961,11 @@ class AuthoringService:
     async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
         """Store a review run's evidence rows (design-evidence §1.4 rule 4)."""
         await self._store.insert_evidence_checks(rows)
+
+    async def set_explanations(self, rows: Sequence[tuple[UUID, Json]]) -> None:
+        """Write the explain session's explanation of each thread of `rows` (readable-items
+        §3.5), in one transaction."""
+        await self._store.set_explanations(rows)
 
     async def verified_evidence(
         self, document_id: UUID
