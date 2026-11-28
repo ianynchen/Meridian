@@ -624,12 +624,13 @@ class MeridianStore:
         reason: str | None,
         decided_on: UUID | None,
         review: NewReviewRequest | None = None,
+        also: Sequence[tuple[NewThread, NewThreadMessage]] = (),
     ) -> None:
         async with self._tx() as conn:
-            # The document lock goes first, before the thread's row lock
+            # The document locks go first, before the thread's row lock
             # (the order a ratification takes them in, so the two never deadlock), and
-            # the request is timed after it, so `requested_at` follows commit order with
-            # saves (spec §6).
+            # the request is timed after them, so `requested_at` follows commit order with
+            # saves (spec §6). With `also`, every document is locked in id order.
             if review is not None:
                 document_id = review.document_id
             else:
@@ -639,11 +640,15 @@ class MeridianStore:
                 if (found := await cur.fetchone()) is None:
                     raise ThreadNotFound(str(thread_id))
                 document_id = found["document_id"]
-            await self._lock(conn, document_id)
-            await self._refuse_foreign_run(conn, document_id, None)
+            for locked in sorted({document_id, *(t.document_id for t, _ in also)}):
+                await self._lock(conn, locked)
+                await self._refuse_foreign_run(conn, locked, None)
             if review is not None:
                 await self._insert_review(conn, review)
             await self._close(conn, ThreadClose(thread_id, state, reason, decided_on))
+            for thread, message in also:
+                await self._insert_thread(conn, thread)
+                await self._insert_message(conn, message)
 
     async def _close(
         self, conn: Conn, close: ThreadClose, *, settled_is_done: bool = False

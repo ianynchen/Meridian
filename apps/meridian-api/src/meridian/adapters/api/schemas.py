@@ -232,6 +232,12 @@ class RejectIn(BaseModel):
     reason: str
 
 
+class RejectItemIn(BaseModel):
+    reason: str
+    # The parent is right, so the child changes: the finding is raised on the child.
+    fix_in_child: bool = False
+
+
 class FindingOut(BaseModel):
     code: str
     section: str | None

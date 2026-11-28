@@ -2276,7 +2276,13 @@ class AuthoringService:
             if i.parent_item is not None  # for mypy: `routed` has only such items
         ]
         pairs = self._item_threads(doc.parent_id, parent, anchored, author, revision=latest)
-        return local, [(replace(t, origin_document_id=doc.id), m) for t, m in pairs]
+        # The child's own place of each finding, so that a rejection with `fix_in_child`
+        # can raise it there (the parent is right, the child changes).
+        places = [{"child_section": i.section, "child_item": i.item} for i in routed]
+        return local, [
+            (replace(t, origin_document_id=doc.id, anchor_meta=place), m)
+            for (t, m), place in zip(pairs, places, strict=True)
+        ]
 
     async def thread(self, thread_id: UUID) -> ThreadRow:
         """One item. Raises `ThreadNotFound`."""
@@ -2321,7 +2327,9 @@ class AuthoringService:
             thread_id, "accepted", f"accepted by {actor.as_str()}", None
         )
 
-    async def reject_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
+    async def reject_item(
+        self, thread_id: UUID, reason: str, actor: Actor, *, fix_in_child: bool = False
+    ) -> None:
         """Reject an open item with a typed reason (`ValueError` when blank).
 
         Rejecting a blocking item requests the agent's review of the latest
@@ -2329,8 +2337,65 @@ class AuthoringService:
         agent's one response comes from it (piece-4 decision 6), and ratification waits
         for it. An advisory rejection is not re-examined and requests nothing; nor does a
         rejection before the first save, whose review then carries the response. A
-        reopened item cannot be rejected again (`ValueError`; DEC-0019)."""
-        await self._settle(thread_id, "rejected", reason, actor)
+        reopened item cannot be rejected again (`ValueError`; DEC-0019).
+
+        With `fix_in_child`, on an item that a child raised on this document: the parent
+        is right, so the child changes. The same finding is raised on the child, as a
+        blocking conflict at the child's recorded place (its section when the item is
+        gone), so that it does not disappear with the rejection. `ValueError` for a local
+        item, or a routed one with no recorded place."""
+        if not fix_in_child:
+            await self._settle(thread_id, "rejected", reason, actor)
+            return
+        _require_plain(reason, "the reason")
+        thread = await self._thread(thread_id)
+        if thread.origin_document_id is None:
+            raise ValueError(
+                "fix_in_child applies only to an item that a child raised on its parent"
+            )
+        place = thread.anchor_meta if isinstance(thread.anchor_meta, dict) else {}
+        if not place.get("child_section"):
+            raise ValueError(
+                "this item has no recorded place in the child; reject it and raise the"
+                " finding on the child by hand"
+            )
+        pairs = await self._child_conflict(thread, place, reason)
+        # One transaction: a rejection whose child finding could not be saved would lose it.
+        await self._settle(thread_id, "rejected", reason, actor, also=pairs)
+
+    async def _child_conflict(
+        self, thread: ThreadRow, place: Mapping[str, object], reason: str
+    ) -> list[tuple[NewThread, NewThreadMessage]]:
+        """The child thread of a `fix_in_child` rejection, checked before anything is saved:
+        a blocking conflict at the child's place, with the finding and the owner's reason."""
+        assert thread.origin_document_id is not None
+        child = await self._document(thread.origin_document_id)
+        latest = await self._store.latest_revision(child.id)
+        if latest is None:
+            raise ValueError("the child has no revision")
+        content = StoredContent.model_validate(latest.content)
+        parent = (await self._document(thread.document_id)).doc_type.upper()
+        finding = next(
+            (m.body for m in await self._store.thread_messages(thread.document_id)
+             if m.thread_id == thread.id),
+            "",
+        )  # fmt: skip
+        note = (
+            f"The owner rejected this on the {parent}: the {parent} is right, so this document"
+            f" changes. The finding: {finding} The owner's reason: {reason}"
+        )
+        item = ReviewItem.model_validate(
+            {"kind": self._declaration.classed_kind, "rating": "blocking", "class": "conflict",
+             "section": place["child_section"], "item": place.get("child_item"), "note": note}
+        )  # fmt: skip
+        try:
+            return self._item_threads(child.id, content, [item], engine(), revision=latest)
+        except ChecksFailed:
+            if item.item is None:
+                raise
+            # The child's item is gone since: the finding goes on its section.
+            section_item = item.model_copy(update={"item": None})
+            return self._item_threads(child.id, content, [section_item], engine(), revision=latest)
 
     async def defer_item(self, thread_id: UUID, reason: str, actor: Actor) -> None:
         """Defer an open item, a blocking one included except in a low-level TDD: the
@@ -2384,7 +2449,15 @@ class AuthoringService:
             thread_id, "addressed", f"closed by {actor.as_str()}", None
         )
 
-    async def _settle(self, thread_id: UUID, state: str, reason: str, actor: Actor) -> None:
+    async def _settle(
+        self,
+        thread_id: UUID,
+        state: str,
+        reason: str,
+        actor: Actor,
+        *,
+        also: Sequence[tuple[NewThread, NewThreadMessage]] = (),
+    ) -> None:
         _require_human(actor, state)
         if not reason.strip():
             raise ValueError(f"{state} needs a typed reason")
@@ -2413,7 +2486,7 @@ class AuthoringService:
             reason_ = "rejection" if state == "rejected" else "deferral"
             review = NewReviewRequest(uuid4(), thread.document_id, latest.id, reason_, thread.id)
         await self._store.set_thread_state(
-            thread_id, state, reason, latest.id if latest is not None else None, review
+            thread_id, state, reason, latest.id if latest is not None else None, review, also
         )
 
     async def _open_thread(self, thread_id: UUID, actor: Actor, act: str) -> ThreadRow:

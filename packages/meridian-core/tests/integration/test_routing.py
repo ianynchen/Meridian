@@ -5,6 +5,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from psycopg import sql
+from psycopg.types.json import Jsonb
 from test_frd import accept_all, latest, reviewed
 from test_low_level_design_runner import (
     DESIGN_1,
@@ -25,7 +27,7 @@ from meridian.application.authoring import AuthoringService, ChecksFailed, Ratif
 from meridian.application.authoring.service import can_defer
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
-from meridian.application.ports import NewThread
+from meridian.application.ports import NewThread, RunInProgress
 from meridian.domain.docmodel import ReviewItem
 
 
@@ -308,3 +310,118 @@ async def test_migration_0015_adds_the_origin_and_rolls_back(meridian_store: Mer
     await asyncio.to_thread(run, "apply")
     [thread] = await meridian_store.threads(prd_id)
     assert thread.origin_document_id is None
+
+
+async def test_a_routed_item_records_its_place_in_the_child(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, low_id = await cited(service, meridian_store)
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01"))
+    [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
+    assert thread.anchor_meta == {"child_section": "design-decisions", "child_item": None}
+
+
+async def test_reject_with_fix_in_child_raises_the_finding_on_the_child(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The parent is right, so the child changes: the finding must not disappear with the
+    rejection (trial 6, ac35622f)."""
+    tdd_id, low_id = await cited(service, meridian_store)
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01"))
+    [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
+    await service.reject_item(thread.id, "The TDD is right.", operator(), fix_in_child=True)
+    assert (await service.thread(thread.id)).state == "rejected"
+    [moved] = [
+        t for t in await service.threads(low_id) if t.state == "open" and t.class_ == "conflict"
+    ]
+    assert (moved.severity, moved.kind) == ("blocking", "finding")
+    content = await latest(meridian_store, low_id)  # the recorded place: the section itself
+    assert moved.block_id == content.section_headers["design-decisions"]
+    [first] = [m for m in await service.thread_messages(low_id) if m.thread_id == moved.id]
+    assert "CON-ACME-01 does not match the code." in first.body
+    assert "The TDD is right." in first.body
+    gate = (await service.gate(low_id)).reasons
+    assert "The TDD has 1 open item from this document" not in gate
+    assert any("blocking item" in r for r in gate)
+
+
+async def test_fix_in_child_on_a_local_item_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await cited(service, meridian_store)
+    await service.raise_items(
+        low_id, [ReviewItem.model_validate({**routed("CON-ACME-01"), "parent_item": None})], agent()
+    )
+    [local] = [
+        t for t in await service.threads(low_id) if t.state == "open" and t.class_ == "conflict"
+    ]
+    with pytest.raises(ValueError, match="only to an item that a child raised"):
+        await service.reject_item(local.id, "No.", operator(), fix_in_child=True)
+    assert (await service.thread(local.id)).state == "open"
+
+
+async def test_fix_in_child_with_no_recorded_place_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """An item routed before the place was recorded: the owner fixes the child by hand."""
+    tdd_id, low_id = await cited(service, meridian_store)
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01"))
+    [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
+    async with meridian_store._pool.connection() as conn:  # an old row: no anchor_meta
+        await conn.execute(
+            sql.SQL("UPDATE {}.thread SET anchor_meta = NULL WHERE id = %s").format(
+                meridian_store._schema
+            ),
+            (thread.id,),
+        )
+    with pytest.raises(ValueError, match="no recorded place in the child"):
+        await service.reject_item(thread.id, "The TDD is right.", operator(), fix_in_child=True)
+    assert (await service.thread(thread.id)).state == "open"
+
+
+async def test_fix_in_child_while_a_child_run_works_changes_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The rejection and the child's finding are one transaction (review finding 1)."""
+    tdd_id, low_id = await cited(service, meridian_store)
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01"))
+    [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
+    revision = await meridian_store.latest_revision(low_id)
+    assert revision is not None
+    await service.start_run(low_id, "review", revision.id)
+    with pytest.raises(RunInProgress):
+        await service.reject_item(thread.id, "The TDD is right.", operator(), fix_in_child=True)
+    assert (await service.thread(thread.id)).state == "open"
+    assert not [t for t in await service.threads(low_id) if t.class_ == "conflict"]
+
+
+async def test_fix_in_child_lands_on_the_child_item_or_its_section(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, low_id = await cited(service, meridian_store)
+    content = await latest(meridian_store, low_id)
+    section, first = next(
+        (name, entry)
+        for name, entries in content.structured.items()
+        for entry in entries
+        if entry.get("id")
+    )
+    dd = str(first["id"])
+    for _ in range(2):
+        await raise_on_parent(service, low_id, **routed("CON-ACME-01", section=section, item=dd))
+    on_item, gone = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
+    await service.reject_item(on_item.id, "The TDD is right.", operator(), fix_in_child=True)
+    [moved] = [t for t in await service.threads(low_id) if t.class_ == "conflict"]
+    assert moved.block_id == str(first["block_id"])
+    async with meridian_store._pool.connection() as conn:  # the child's item is gone since
+        await conn.execute(
+            sql.SQL("UPDATE {}.thread SET anchor_meta = %s WHERE id = %s").format(
+                meridian_store._schema
+            ),
+            (Jsonb({"child_section": section, "child_item": "NO-SUCH-ITEM"}), gone.id),
+        )
+    await service.reject_item(gone.id, "The TDD is right.", operator(), fix_in_child=True)
+    moved_again = [
+        t for t in await service.threads(low_id) if t.class_ == "conflict" and t.id != moved.id
+    ]
+    assert [t.block_id for t in moved_again] == [content.section_headers[section]]

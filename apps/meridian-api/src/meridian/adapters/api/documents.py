@@ -43,6 +43,7 @@ from meridian.adapters.api.schemas import (
     ReasonIn,
     RecordFieldOut,
     RejectIn,
+    RejectItemIn,
     ReplyIn,
     ReviewIn,
     ReviseIn,
@@ -821,8 +822,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
         responses=_ERRORS,
         summary="Reject an item with a reason",
     )
-    async def reject_item(item_id: UUID, body: ReasonIn) -> Response:
-        await service.reject_item(item_id, body.reason, deps.operator)
+    async def reject_item(item_id: UUID, body: RejectItemIn) -> Response:
+        await service.reject_item(
+            item_id, body.reason, deps.operator, fix_in_child=body.fix_in_child
+        )
         return Response(status_code=204)
 
     @router.post(

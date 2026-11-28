@@ -1149,6 +1149,24 @@
         "title": "RejectIn",
         "type": "object"
       },
+      "RejectItemIn": {
+        "properties": {
+          "fix_in_child": {
+            "default": false,
+            "title": "Fix In Child",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RejectItemIn",
+        "type": "object"
+      },
       "ReplyIn": {
         "properties": {
           "body": {
@@ -3540,7 +3558,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonIn"
+                "$ref": "#/components/schemas/RejectItemIn"
               }
             }
           },

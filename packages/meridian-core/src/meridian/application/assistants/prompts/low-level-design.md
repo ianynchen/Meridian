@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 20
+version: 21
 updated: 2026-11-27
-hash: 8d02276f5b86
+hash: aa08d1c834ae
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -205,7 +205,9 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
    finding and no recommendation. Do not ask the owner to confirm a choice. When the
    design needs a choice that is not decided, write it as a `decided` Design Decision,
    with its reason in `rationale`. The only item that a design phase raises is a defect
-   of the TDD, with `parent_item`.
+   of the TDD, with `parent_item`: a place where the TDD is wrong or misses what this
+   design needs. When this document's own text disagrees with the TDD, change this
+   document to follow the TDD; that is not a defect of the TDD.
 2. **A design phase writes all its sections now.** Make one suggestion, and fill each
    section of the phase in it. No later run adds to these sections, so do not leave a
    detail for later. When you could not check a fact, write the detail and mark it "From
