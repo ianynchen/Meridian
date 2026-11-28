@@ -446,10 +446,11 @@ start.
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
-- `[agents.verbs.rate]` or `[agents.verbs.explain]` is a table: `rate` and `explain` take a
-  profile name only;
+- `[agents.verbs.rate]`, `[agents.verbs.explain]` or `[agents.verbs.complete]` is a table:
+  `rate`, `explain` and `complete` take a profile name only;
 - `[agents] web_lookups`, `[agents] delete_transcripts`, `[agents] consistency_pass`,
-  `[agents] rating_pass` or `[agents] explain_pass` is not `true` or `false`;
+  `[agents] rating_pass`, `[agents] explain_pass` or `[agents] completeness_pass` is not `true`
+  or `false`;
 - a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
   not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
@@ -539,6 +540,26 @@ out `-n`.
 - The run's `usage["explain"]` gives the number explained, the dropped quotes, the tokens
   and the state. When the state is `failed`, the items have no explanation; the review is not
   affected.
+
+### Completeness pass
+
+- `[agents] completeness_pass = false` is the default, until the measure of
+  `docs/components/completeness-pass.md` §4 passes. With `true`, each **full** review of a
+  **low-level TDD** opens one more session after its output passes the checks, and before the
+  rating pass. The session runs four checks over the whole document (endings, names, inputs
+  and outputs, errors) and gives each gap where the document is silent or incomplete. Each gap
+  becomes a `missing` finding of the same review: it is rated, stored and explained like the
+  review's own, and the owner can reject it.
+- `[agents.verbs] complete = "<an Opus profile>"` names its profile. Without it the session
+  uses the default profile. The test found fewer false gaps with Opus (completeness-pass §3.5).
+- A gap's note starts with "[complete: endings]", "[complete: names]", "[complete: inputs]" or
+  "[complete: errors]". A gap whose quote is in no text is advisory, and its note starts with
+  "(quote not found)". A gap that fails an item check (for example, an item that does not
+  exist) gets one repair turn; when it still fails, only that gap is dropped.
+- The run's `usage["complete"]` gives the number of gaps, the number by check, the dropped
+  gaps, the tokens and the state. When the state is `failed`, the review stored only its own
+  items; the review is not affected. The session has at most 300 seconds, and it leaves time
+  for the rating pass.
 
 ### Web lookups
 

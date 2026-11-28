@@ -233,6 +233,23 @@ def explain_schema() -> dict[str, object]:
     return _object({"items": {"type": "array", "items": entry}})
 
 
+def complete_schema(declaration: Declaration, type_id: str) -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for a completeness session's output on `type_id`
+    (completeness-pass §3.4): one `{section, item, note, quote, rating}` for each gap. Code
+    sets its kind and its class (`missing`)."""
+    doc_type = declaration.document_type(type_id)
+    gap = _object(
+        {
+            "section": {"enum": [section.id for section in doc_type.sections]},
+            "item": dict(_OPTIONAL_STRING),
+            "note": dict(_STRING),
+            "quote": dict(_OPTIONAL_STRING),
+            "rating": {"enum": [rating.id for rating in declaration.ratings]},
+        }
+    )
+    return _object({"gaps": {"type": "array", "items": gap}})
+
+
 def _parent_item(doc_type: DocumentType) -> dict[str, object]:
     """The review item's `parent_item` (design-evidence §2), for a type with a parent."""
     return {} if doc_type.parent is None else {"parent_item": dict(_OPTIONAL_STRING)}
