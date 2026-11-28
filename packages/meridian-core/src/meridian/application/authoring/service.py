@@ -2185,7 +2185,10 @@ class AuthoringService:
     ) -> list[tuple[NewThread, NewThreadMessage]]:
         """The items checked at the item level (kinds, ratings, anchors, forced ratings)
         against `content`, as threads with their first messages, raised on `proposal` when
-        given, else on `revision`. Raises `ChecksFailed`."""
+        given, else on `revision`. An item on an operation is anchored on its contract first
+        (`_op_anchor`), so the checks and the threads use the same anchor. Raises
+        `ChecksFailed`."""
+        review_items = [_op_anchor(i) for i in review_items]
         findings = review_item_findings(self._declaration, content, review_items)
         if findings:
             raise ChecksFailed(findings)

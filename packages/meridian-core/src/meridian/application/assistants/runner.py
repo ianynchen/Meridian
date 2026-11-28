@@ -4233,9 +4233,11 @@ class DraftRunner:
             return {n: ms for n, ms in found.items() if ms}
 
         repaired = False
+        last: list[Mapping[str, object]] | None = None  # the last output with the schema's shape
 
         def check(given: list[Mapping[str, object]]) -> list[str]:
-            nonlocal repaired
+            nonlocal repaired, last
+            last = given
             if repaired:  # one repair turn; then a gap that still fails is dropped alone
                 return []
             repaired = True
@@ -4271,6 +4273,8 @@ class DraftRunner:
         except Exception as exc:  # the review goes on with its own items (§3.1)
             logger.exception("run %s: the completeness pass failed", run.id)
             return [], {**record, "state": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+        if isinstance(given, str) and last is not None:
+            given = last  # its repair was the last turn: each gap that fails is dropped alone
         if isinstance(given, str):
             return [], {**record, "state": "failed", "reason": given}
         failed = failures(given)

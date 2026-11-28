@@ -20,6 +20,7 @@ from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner, _Marker
 from meridian.application.assistants.sources import parse_cite
@@ -54,6 +55,7 @@ async def review_with(
     on: bool = True,
     rating: bool = False,
     explain: bool = False,
+    limits: dict[str, Limits] | None = None,
 ) -> tuple[UUID, FakeEngine, Any]:
     """The first review of a low-level TDD (full; the builder pass first) that plays `script`;
     its first entry is a function of a quote of the document."""
@@ -68,6 +70,7 @@ async def review_with(
         rating_pass=rating,
         explain_pass=explain,
         completeness_pass=on,
+        limits=limits,
     )
     await runs.start_review(doc_id)
     await runs.wait_idle()
@@ -341,4 +344,42 @@ async def test_an_engine_error_leaves_the_review_its_own_items(
     assert run.state == "succeeded"
     usage = run.usage["complete"]
     assert usage["state"] == "failed" and str(error) in usage["reason"]
+    assert len(await notes(service, doc_id)) == 1
+
+
+async def test_after_a_turn_with_no_output_a_failing_gap_is_still_dropped_alone(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Turn 2 is the first output to check and no turn is left: the good gap stays (§3.4)."""
+    seen: dict[str, str] = {}
+
+    def first(quote: str) -> list[Any]:
+        seen["quote"] = quote
+        return one_finding(quote)
+
+    async def second(session: Any) -> EngineTurn:
+        return completed(gap(seen["quote"], ENDINGS), gap(seen["quote"], item="NOPE-01"))
+
+    doc_id, fake, run = await review_with(service, meridian_store, [first, turn(None), second])
+
+    assert run.state == "succeeded"
+    assert len(fake.sessions[2][3].prompts) == 2
+    usage = run.usage["complete"]
+    assert usage["state"] == "ok" and usage["gaps"] == 1
+    assert [d["n"] for d in usage["dropped"]] == [2]
+    assert ENDINGS in [n for _, _, n in await notes(service, doc_id)]
+
+
+async def test_with_too_little_time_left_the_complete_session_does_not_run(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The pass leaves the rating pass its least time: with 100 s of cap it does not start."""
+    doc_id, fake, run = await review_with(
+        service, meridian_store, [one_finding], limits={"review": Limits(time_cap_seconds=100)}
+    )
+
+    assert run.state == "succeeded"
+    assert fake.verbs == ["builder", "review"]
+    usage = run.usage["complete"]
+    assert usage["state"] == "failed" and "seconds left of the review's time cap" in usage["reason"]
     assert len(await notes(service, doc_id)) == 1
