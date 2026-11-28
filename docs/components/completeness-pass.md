@@ -48,11 +48,19 @@ entity has no field known_ids", class `missing`, quoting CD-PRI1-05.
 ### 3.1 Where it runs
 
 - In the review run's `submit`, after `if found: raise ChecksFailed(found)`, and before the rating
-  pass. Its findings join `new_items`; the rating pass, `apply_review` and the explain session then
-  treat them like the review's own.
+  pass. Its gaps are appended at the **end** of `new_items`, and their indices are added to the
+  rating pass's candidates (`rate_at`) and to the explain session's (`explain_at`), so they are rated,
+  counted in `new_blocking`, stored and explained like the review's own.
+- The evidence rows link to the items by index (`rows(threads)` zips the items that
+  `_evidence_output` saw with the stored threads). The gaps come after those items, so `rows` gets
+  only the first threads (`threads[:n]`, `n` = the number of items before the gaps).
+- When `apply_review` refuses the review's own output and the attempt repeats, the pass does not
+  run again: its checked gaps from the first run are kept (the run lock keeps the document the
+  same) and appended again.
 - A side session (the pattern of `_side_session`): the session verb `complete` (added to
   `SESSION_VERBS`, a profile name only), its own inner time-out, at most 2 turns (one repair), and
-  no effect on the review when it fails.
+  no effect on the review when it fails. `_side_session` gets a `seconds` parameter: the pass has at
+  most 300 seconds, and it leaves at least `_RATE_LEAST` for the rating pass after it.
 - Only in a **full** review of a **low-level TDD** (the four checks are about operations, flows and
   their endings). A narrow re-check does not run it. Other document types: record as an issue if
   the owner wants it there.
@@ -62,7 +70,8 @@ entity has no field known_ids", class `missing`, quoting CD-PRI1-05.
 - The whole document (`render_markdown`, the full text), and the `read_items` tool with its own
   `ReadBudget`, for the parent's items.
 - The review's own new items (number, section, item, note), with the rule: do not raise a problem
-  that one of them already states.
+  that one of them already states. Duplicates stay a prompt rule, as for the review itself
+  (design-review-loop §6).
 - The open items of the document (their notes), with the same rule.
 
 ### 3.3 The four checks (its prompt, `complete-system.md`)
@@ -82,20 +91,28 @@ The text of the tested prompt (comp test, 2026-11-28), in ASD-STE100:
 
 Only gaps where the document is silent or incomplete; no contradictions and no wording (the review
 does those). The builder is a coding agent that follows the text. At most 25 gaps, the clearest
-first. A neutral example (a library loan), not from a trial document.
+first. When several blocks have the same gap, raise one gap that names all of them (the review's
+rule), so a field missing from its definition gives one gap, not one for each use. A neutral
+example (a library loan), not from a trial document.
 
 ### 3.4 Its output, and the checks
 
-The review's item schema, so the gaps pass the same code checks: each gap is a finding of class
-`missing`, with `section`, `item`, `note`, `quote` (the words that show the use), and `rating` by
-the blocking test. The note starts with "[complete: endings]", "[complete: names]", "[complete:
-inputs]" or "[complete: errors]", so the owner and the measure see where it came from.
+A schema with only what a gap needs: `section`, `item`, `note`, `quote` and `rating` (no
+`parent_item`, no `quote_other`). Code sets `kind` to the classed kind and `class` to `missing`.
+The note starts with "[complete: endings]", "[complete: names]", "[complete: inputs]" or
+"[complete: errors]", so the owner and the measure see where it came from. This prefix is not a
+criterion id; no code reads it.
+
+Each gap passes, before it joins `new_items`, the same item checks that `apply_review` runs, through
+**one shared helper** that both call: `ReviewItem` validation, the operation anchor (`_op_anchor`),
+the note checks (`_note_findings`) and the item-level document checks (`ITEM_CODES`) on the
+reviewed revision. So a gap can never make `apply_review` refuse the review's output.
 
 - The quote rule applies as for the review: a quote that is not in the text makes the gap advisory
-  with `(quote not found)`.
-- An anchor or schema problem gets one repair turn; if the repair fails too, the session's gaps are
-  dropped and `usage["complete"]` records `failed`. The review's own items are never touched.
-- `usage["complete"]`: the number of gaps, by check, the tokens and the state.
+  with `(quote not found)` (with no `parent_item`, it never becomes a repair finding).
+- A gap that fails an item check gets one repair turn; a gap that still fails is dropped alone, and
+  `usage["complete"]` records it. The other gaps stay. The review's own items are never touched.
+- `usage["complete"]`: the number of gaps, by check, the dropped ones, the tokens and the state.
 
 ### 3.5 The switch and the model
 
@@ -105,9 +122,12 @@ false gaps (0 and 2, against 2 and 4).
 
 ## 4. Measure
 
-The seeded test again, with the product code: the 2 seeded copies (`meridian_sev_sa_test`,
-`meridian_sev_sb_test`, cut back again to their seeded revision 8), the pass on (Opus), and the
-same blind judge.
+The seeded test again, with the product code, on **fresh** seeded copies (made again from the
+trial-6 database cut back to before the first review, with the 10 seeds applied to revision 8; the
+earlier copies already hold a first review). Each starts with the same 3 open items as before. Check
+before each run: the latest revision is 8, and the review scope is full. The pass is on (Opus), and
+the same blind judge matches the items. When gaps are counted by prefix, a note can start with
+`(quote not found) ` and end with `(Rating pass: …)`.
 
 - **Target: at least 9 of 10 seeds found in each review** (the review's items and the pass's gaps
   together).
@@ -115,10 +135,17 @@ same blind judge.
   Target: at most 2 per review.
 - **False gaps:** at most 3 per review.
 - Time and tokens for each review.
+- **The loop ends:** a blocking gap makes the next review full, and the pass runs again. After the
+  first review, a round of fixes is applied (the seeds and the gaps answered by script from the
+  seed list), and a second full review runs. Target: 0 new blocking items from the pass in the
+  second review.
 
 ## 5. Known limits
 
 - One document and 10 seeds; the seeds were placed by a model. The next trial is the real test.
 - Seed 2 (a failure path removed after a race) was found by one run of four.
+- The review loop: each full review runs the pass, and a model finds some new gaps each time. If
+  the second-round measure fails, the pass runs only in the first full review (as the builder pass
+  does), and that is the fix.
 - The pass adds items for the owner to read: about 13 to 15 real gaps on the trial document. By the
   owner's rule, a missed problem costs more than an extra item.
