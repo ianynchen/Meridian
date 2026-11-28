@@ -246,6 +246,29 @@ async def test_accept_closes_an_answered_question(
     assert done["state"] == "accepted"
 
 
+async def test_an_item_says_whether_it_gates_and_who_wrote_each_reply(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    # What needs you (§3.1, §3.2): the page lists the gating items and names who answered.
+    doc_id = await ready(client, engine, deps)
+    blocking = {
+        **REVIEW_ITEM,
+        "kind": "finding",
+        "class": "missing",
+        "rating": "blocking",
+        "note": "Wrong.",
+    }
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[REVIEW_ITEM, blocking]))
+    gates = {i["text"]: i["gates"] for i in shown["items"]}
+    assert gates == {"Wrong.": True, "Why?": False}
+    question = next(i for i in shown["items"] if i["kind"] == "question")
+    assert len(question["reply_authors"]) == 1
+    await client.post(f"/items/{question['id']}/reply", json={"body": "Because."})
+    again = next(i for i in (await detail(client, doc_id))["items"] if i["id"] == question["id"])
+    assert again["replies"][1] == "Because."
+    assert again["reply_authors"][1] == deps.operator.as_str()
+
+
 async def test_open_items_come_by_section_then_by_rating(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:

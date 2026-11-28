@@ -1021,6 +1021,28 @@ restart `meridian serve`. The start applies migrations 0018 to 0021.
   drops an operation must list its key in `remove`, or it is refused. Your own edits are
   not refused: a gap shows as a reason at Ratify.
 
+### What needs you
+
+The design is in `docs/components/what-needs-you.md`. The view is at the top of the document
+page, above "Saved revision".
+
+- **Waiting on you.** One line for each open item whose rating gates Ratify (`ItemOut.gates`),
+  then the other open questions. Each line is the rating and the first sentence of the note.
+  It links to the item in the Items list.
+- **Decisions to check.** Every decided Design Decision, with its origin: "decided by the
+  design; never asked" (shown first), "agent's call, kept by <actor>", or "answered by
+  <actor>" with the first sentence of the answer. The origin comes from the rationale text:
+  a rationale in another form shows as "never asked". A low-level TDD also shows the TDD's
+  decisions that it follows or names, marked "(from the TDD)". The id links to the block.
+- **Folded sections.** The sections under "Saved revision" start folded, with their number
+  of items. The Design Summary starts open. The page keeps the open sections for each tab.
+  Suggestions, Items and Ratify do not fold.
+- **Trials: name the stand-in.** A trial driver that answers for the owner runs on its own
+  API instance, with `operator = "human:trial-driver"` in that instance's config. Then the
+  view shows "kept by human:trial-driver" and "answered by human:trial-driver", and the owner
+  sees which decisions nobody real checked. One config gives one operator for each API
+  process: your own actions on that instance also show as the driver.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema

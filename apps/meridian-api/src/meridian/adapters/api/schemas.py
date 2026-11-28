@@ -87,6 +87,9 @@ class ItemOut(BaseModel):
     owner_replied: bool  # a human wrote a reply: a question can be accepted (owner ruling B)
     origin: str | None  # the title of the child that raised it here (design-evidence §2)
     explanation: ExplanationOut | None  # None: not explained (readable-items §3.5)
+    gates: bool  # its rating refuses ratification while it is open (what-needs-you §3.1)
+    reply_authors: list[str]  # the author of each entry of `replies`, in the same order
+    created_at: datetime  # the newest accepted "The agent's calls" names the keeper (§3.2)
 
 
 class BlockOut(BaseModel):

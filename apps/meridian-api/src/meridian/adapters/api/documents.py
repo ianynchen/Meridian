@@ -158,6 +158,8 @@ def _item_out(
     doc_type: str,
     origin: str | None = None,
     owner_replied: bool = False,
+    reply_authors: list[str] | None = None,
+    gating: frozenset[str] = frozenset(),
 ) -> ItemOut:
     return ItemOut(
         id=thread.id,
@@ -177,6 +179,9 @@ def _item_out(
         owner_replied=owner_replied,
         origin=origin,
         explanation=thread.explanation,
+        gates=thread.severity in gating,
+        reply_authors=reply_authors or [],
+        created_at=thread.created_at,
     )
 
 
@@ -455,9 +460,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
             )
 
         replies: dict[UUID, list[str]] = {}
+        authors: dict[UUID, list[str]] = {}
         by_owner: set[UUID] = set()
         for message in await service.thread_messages(document_id):
             replies.setdefault(message.thread_id, []).append(message.body)
+            authors.setdefault(message.thread_id, []).append(message.author)
             if message.author.startswith("human:"):
                 by_owner.add(message.thread_id)
         gate = await service.gate(document_id)
@@ -465,6 +472,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         rev, live = view.latest_revision, view.live_proposal
         where = {} if rev is None else _block_sections(deps.declaration, rev.content)
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
+        # The gate's own rule: every rating whose effect is not "none" gates (`_gate`).
+        gating = frozenset(r.id for r in deps.declaration.ratings if r.ratification != "none")
         children = await service.children_of(document_id)
         try:
             # Refuses a type without a child type, and a latest revision not ratified.
@@ -538,6 +547,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     # A routed item comes from a child of this document.
                     next((c.title for c in children if c.id == t.origin_document_id), None),
                     t.id in by_owner,
+                    authors.get(t.id, []),
+                    gating,
                 )
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.
@@ -901,6 +912,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             [body.body],
             view.document.doc_type,
             owner_replied=True,  # the operator wrote the comment
+            reply_authors=[deps.operator.as_str()],
         )
 
     @router.post(

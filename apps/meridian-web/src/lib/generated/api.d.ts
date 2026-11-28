@@ -903,7 +903,14 @@ export interface components {
             block_id: string;
             /** Can Defer */
             can_defer: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             explanation: components["schemas"]["ExplanationOut"] | null;
+            /** Gates */
+            gates: boolean;
             /**
              * Id
              * Format: uuid
@@ -923,6 +930,8 @@ export interface components {
             reopened: boolean;
             /** Replies */
             replies: string[];
+            /** Reply Authors */
+            reply_authors: string[];
             /** Section */
             section: string | null;
             /** Severity */

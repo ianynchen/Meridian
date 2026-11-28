@@ -1,0 +1,225 @@
+import { describe, expect, it } from "vitest";
+import {
+  citedParentDecisions,
+  type Decision,
+  decidedDecisions,
+  decisionOrigins,
+  firstSentence,
+  type ViewItem,
+  waitingOnYou,
+} from "./whatNeedsYou";
+
+const item = (over: Partial<ViewItem>): ViewItem => ({
+  id: "00000000-0000-0000-0000-000000000000",
+  kind: "finding",
+  state: "open",
+  text: "",
+  gates: false,
+  replies: [],
+  reply_authors: [],
+  created_at: "2026-11-01T00:00:00Z",
+  ...over,
+});
+const decision = (id: string, rationale: string): Decision => ({
+  id,
+  blockId: `b-${id}`,
+  question: "Q?",
+  choice: "C.",
+  rationale,
+  fromParent: false,
+});
+
+// Rationales in the forms of the trial-6 documents (§2).
+const ANSWER_ID = "f4ac57f3-1111-4222-8333-444455556666";
+const question = item({
+  id: ANSWER_ID,
+  kind: "question",
+  state: "accepted",
+  text: "Which import model?",
+  replies: [
+    "Which import model?",
+    "A, with your proposal for retries. More later.",
+  ],
+  reply_authors: ["agent:claude", "human:owner"],
+});
+const calls = (reason: string, created_at: string) =>
+  item({
+    kind: "question",
+    item_class: "agent-calls",
+    state: "accepted",
+    reason,
+    created_at,
+  });
+
+describe("decisionOrigins", () => {
+  it("names who answered a question the rationale cites, with the answer's first sentence", () => {
+    const [row] = decisionOrigins(
+      [
+        decision(
+          "DD-PRI-03",
+          'f4ac57f3: the owner chose A and replied: "A, with your proposal …"',
+        ),
+      ],
+      [question],
+    );
+    expect(row.origin).toBe("answer");
+    expect(row.originText).toBe("answered by human:owner");
+    expect(row.answer).toBe("A, with your proposal for retries.");
+  });
+
+  it("an answer wins over the words agent's call: a named call asked again is an answer", () => {
+    const [row] = decisionOrigins(
+      [
+        decision(
+          "DD-PRI1-02",
+          "f4ac57f3: the owner replied on the agent's call: keep it",
+        ),
+      ],
+      [question, calls("accepted by human:owner", "2026-11-02T00:00:00Z")],
+    );
+    expect(row.origin).toBe("answer");
+  });
+
+  it("an agent's call is kept by the actor of the newest accepted calls list", () => {
+    const rows = decisionOrigins(
+      [
+        decision("DD-PRI1-08", "agent's call, kept by the owner"),
+        decision("DD-PRI1-09", "Agent’s call, kept by the owner"),
+      ],
+      [
+        calls("accepted by human:owner", "2026-11-01T00:00:00Z"),
+        calls("accepted by human:trial-driver", "2026-11-03T00:00:00Z"),
+      ],
+    );
+    expect(rows.map((r) => [r.origin, r.originText])).toEqual([
+      ["agent-call", "agent's call, kept by human:trial-driver"],
+      ["agent-call", "agent's call, kept by human:trial-driver"],
+    ]);
+  });
+
+  it("a hex token that matches no question is not an answer", () => {
+    const [row] = decisionOrigins(
+      [decision("DD-PRI-04", "deadbeef: the owner chose B")],
+      [question],
+    );
+    expect(row.origin).toBe("never-asked");
+  });
+
+  it("anything else was decided by the design and never asked, and those rows come first", () => {
+    const rows = decisionOrigins(
+      [
+        decision("DD-PRI-01", 'f4ac57f3: the owner replied: "yes"'),
+        decision("DD-PRI1-08", "agent's call, kept by the owner"),
+        decision(
+          "DD-PRI3-18",
+          "DD-PRI3-18 sends check names … Fixed for the first release.",
+        ),
+      ],
+      [question],
+    );
+    expect(rows.map((r) => [r.id, r.originText])).toEqual([
+      ["DD-PRI3-18", "decided by the design; never asked"],
+      ["DD-PRI1-08", "agent's call"],
+      ["DD-PRI-01", "answered by human:owner"],
+    ]);
+  });
+});
+
+describe("waitingOnYou", () => {
+  it("lists the open gating items, then the other open questions", () => {
+    const rows = waitingOnYou([
+      item({ id: "q", kind: "question" }),
+      item({ id: "advisory" }),
+      item({ id: "blocking", gates: true }),
+      item({ id: "closed", gates: true, state: "accepted" }),
+    ]);
+    expect(rows.map((r) => r.id)).toEqual(["blocking", "q"]);
+  });
+});
+
+describe("firstSentence", () => {
+  it("stops at the first sentence end, on one line", () => {
+    expect(firstSentence("One import\nat a time. Then more.")).toBe(
+      "One import at a time.",
+    );
+    expect(firstSentence("v1.2 is kept")).toBe("v1.2 is kept");
+  });
+});
+
+describe("decisions of a document", () => {
+  const sections = [
+    {
+      id: "design-summary",
+      blocks: [
+        {
+          block_id: "s1",
+          label: "",
+          fields: {
+            summary: "Imports, as DD-PRI-05 says.",
+            follows: ["DD-PRI-03"],
+          },
+        },
+      ],
+    },
+    {
+      id: "design-decisions",
+      blocks: [
+        {
+          block_id: "d1",
+          label: "DD-PRI1-08",
+          fields: {
+            question: "Q?",
+            state: "decided",
+            choice: "One timeout.",
+            rationale: "agent's call",
+          },
+        },
+        {
+          block_id: "d2",
+          label: "DD-PRI1-09",
+          fields: { question: "Q2?", state: "pending" },
+        },
+      ],
+    },
+  ];
+
+  it("keeps only the decided Design Decisions", () => {
+    expect(decidedDecisions(sections).map((d) => d.id)).toEqual(["DD-PRI1-08"]);
+  });
+
+  it("takes the parent decisions the child follows or names, with the parent passage's text", () => {
+    const passages = [
+      {
+        block_id: "p3",
+        text: "DD-PRI-03 — question: How many imports; at once?; state: decided; alternatives: one; many; choice: One at a time.; rationale: f4ac57f3: the owner chose A",
+      },
+      {
+        block_id: "p5",
+        text: "DD-PRI-05 — question: Q5; state: decided; choice: C5; rationale: agent's call",
+      },
+      {
+        block_id: "p6",
+        text: "DD-PRI-06 — question: Q6; state: decided; choice: C6",
+      },
+      { block_id: "p7", text: "DD-PRI-07 — question: Q7; state: pending" },
+    ];
+    expect(citedParentDecisions(sections, passages)).toEqual([
+      {
+        id: "DD-PRI-03",
+        blockId: "p3",
+        question: "How many imports; at once?",
+        choice: "One at a time.",
+        rationale: "f4ac57f3: the owner chose A",
+        fromParent: true,
+      },
+      {
+        id: "DD-PRI-05",
+        blockId: "p5",
+        question: "Q5",
+        choice: "C5",
+        rationale: "agent's call",
+        fromParent: true,
+      },
+    ]);
+  });
+});

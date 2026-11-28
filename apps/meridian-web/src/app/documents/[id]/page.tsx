@@ -23,6 +23,15 @@ import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
 import { canAccept } from "@/lib/items";
 import { cited, readable, recordsTable, typeName } from "@/lib/readable";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
+import {
+  citedParentDecisions,
+  decidedDecisions,
+  decisionOrigins,
+  firstSentence,
+  sortByOrigin,
+  waitingLine,
+  waitingOnYou,
+} from "@/lib/whatNeedsYou";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
@@ -226,7 +235,7 @@ function ItemRow({
         () => setReason(""),
       );
   return (
-    <li>
+    <li id={`item-${item.id}`}>
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
       {item.severity ?? "no rating"} · {item.state}: {item.text}
       {item.reopened && " (reopened by a review)"}
@@ -392,6 +401,8 @@ function ItemRow({
 }
 
 const POLL_MS = 2000;
+// The section of the saved revision that starts open; every other one starts folded (§3.3).
+const OPEN_FIRST = "design-summary";
 
 /**
  * One document: saved revision, the agent's suggestion, its items, and the
@@ -413,6 +424,11 @@ export default function DocumentPage() {
   const [note, setNote] = useState("");
   const [rejectWhy, setRejectWhy] = useState<Record<string, string>>({});
   const [decisions, setDecisions] = useState<Decision[]>([]);
+  // The parent's items give the origin of the parent decisions a low-level TDD cites.
+  const [parentItems, setParentItems] = useState<Item[]>([]);
+  // The open sections of the saved revision, by section id; absent means the default.
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const openKey = `meridian-open-sections:${id}`;
 
   // A poll that succeeds clears the error; an action reloads with
   // `clearError` false so its own error stays until the next action or poll.
@@ -426,6 +442,10 @@ export default function DocumentPage() {
             { params: { path: { document_id: id } } },
           );
           setDecisions(listed.data ?? []);
+          const parent = data.parent_id
+            ? await getDocument(data.parent_id)
+            : null;
+          setParentItems(parent?.data?.items ?? []);
           setDetail(data);
           if (clearError) setError("");
         } else setError(errorDetail(apiError));
@@ -441,6 +461,52 @@ export default function DocumentPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The open sections of this tab (session storage: a convenience, not stored data).
+  useEffect(() => {
+    try {
+      setOpenSections(JSON.parse(sessionStorage.getItem(openKey) ?? "{}"));
+    } catch {
+      // Storage blocked or unreadable: every section starts as the default.
+    }
+  }, [openKey]);
+
+  function setSectionOpen(sectionId: string, isOpen: boolean) {
+    if ((openSections[sectionId] ?? sectionId === OPEN_FIRST) === isOpen)
+      return;
+    const next = { ...openSections, [sectionId]: isOpen };
+    setOpenSections(next);
+    try {
+      sessionStorage.setItem(openKey, JSON.stringify(next));
+    } catch {
+      // Storage blocked: the fold works for this page view only.
+    }
+  }
+
+  // Open the block's section first, then scroll to the block (§3.3).
+  function showBlock(sectionId: string, blockId: string) {
+    setSectionOpen(sectionId, true);
+    requestAnimationFrame(() =>
+      document.getElementById(`block-${blockId}`)?.scrollIntoView(),
+    );
+  }
+
+  // A link from a child's page names a block in the hash: open its section once.
+  const [hashShown, setHashShown] = useState(false);
+  useEffect(() => {
+    if (!detail || hashShown) return;
+    setHashShown(true);
+    const block = /^#block-(.+)$/.exec(window.location.hash)?.[1];
+    const sec = detail.sections.find((s) =>
+      s.blocks.some((b) => b.block_id === block),
+    );
+    if (block && sec) {
+      setOpenSections((prev) => ({ ...prev, [sec.id]: true }));
+      requestAnimationFrame(() =>
+        document.getElementById(`block-${block}`)?.scrollIntoView(),
+      );
+    }
+  }, [detail, hashShown]);
 
   const polling = keepsPolling(detail?.run ?? null);
 
@@ -708,6 +774,14 @@ export default function DocumentPage() {
     );
   }
   const noSources = detail.sources.length === 0;
+  const waiting = waitingOnYou(detail.items);
+  const toCheck = sortByOrigin([
+    ...decisionOrigins(decidedDecisions(detail.sections), detail.items),
+    ...decisionOrigins(
+      citedParentDecisions(detail.sections, detail.parent_passages),
+      parentItems,
+    ),
+  ]);
   const canDraft = !running && !detail.revision && !detail.suggestion;
 
   return (
@@ -715,6 +789,73 @@ export default function DocumentPage() {
       <p>{detail.document.type_title}</p>
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
+      {detail.revision && (
+        <section>
+          <h2>What needs you</h2>
+          <h3>Waiting on you</h3>
+          {waiting.length === 0 ? (
+            <p>Nothing gates ratification, and no question is open.</p>
+          ) : (
+            <ul>
+              {waiting.map((i) => (
+                <li key={i.id}>
+                  <a href={`#item-${i.id}`}>
+                    {i.severity ?? i.kind}: {waitingLine(i)}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          <h3>Decisions to check</h3>
+          {toCheck.length === 0 ? (
+            <p>No decided Design Decisions.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Decision</th>
+                  <th scope="col">Question</th>
+                  <th scope="col">Choice</th>
+                  <th scope="col">Origin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {toCheck.map((d) => (
+                  <tr key={`${d.fromParent}-${d.id}`}>
+                    <th scope="row">
+                      {d.fromParent ? (
+                        <Link
+                          href={`/documents/${detail.parent_id}#block-${d.blockId}`}
+                        >
+                          {d.id}
+                        </Link>
+                      ) : (
+                        <a
+                          href={`#block-${d.blockId}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            showBlock("design-decisions", d.blockId);
+                          }}
+                        >
+                          {d.id}
+                        </a>
+                      )}
+                      {d.fromParent && " (from the TDD)"}
+                    </th>
+                    <td style={PRE}>{d.question}</td>
+                    <td style={PRE}>{firstSentence(d.choice)}</td>
+                    <td style={PRE}>
+                      {d.originText}
+                      {d.answer && <>: {d.answer}</>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
       {detail.parent_id && (
         <p>
           <Link href={`/documents/${detail.parent_id}`}>
@@ -891,10 +1032,18 @@ export default function DocumentPage() {
         <section>
           <h2>Saved revision {detail.revision.seq}</h2>
           {detail.sections.map((sec) => (
-            <section key={sec.id}>
-              <h3>{sec.title}</h3>
+            <details
+              key={sec.id}
+              open={openSections[sec.id] ?? sec.id === OPEN_FIRST}
+              onToggle={(e) => setSectionOpen(sec.id, e.currentTarget.open)}
+            >
+              <summary>
+                <h3 style={{ display: "inline" }}>
+                  {sec.title} ({sec.blocks.length})
+                </h3>
+              </summary>
               {sec.blocks.map((b) => (
-                <div key={b.block_id}>
+                <div key={b.block_id} id={`block-${b.block_id}`}>
                   {editing === b.block_id ? (
                     <div>
                       {b.fields === null ? (
@@ -1076,7 +1225,7 @@ export default function DocumentPage() {
                     Add
                   </button>
                 ))}
-            </section>
+            </details>
           ))}
           {detail.unclaimed.length > 0 && (
             <p>Not taken by a low-level TDD: {detail.unclaimed.join(", ")}</p>
