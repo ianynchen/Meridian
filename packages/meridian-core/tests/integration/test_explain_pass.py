@@ -3,6 +3,7 @@
 stores them on the item's thread."""
 
 import asyncio
+import json
 from typing import Any
 from uuid import UUID
 
@@ -10,14 +11,16 @@ import pytest
 from test_builder_pass import built, header, reviewed, sort
 from test_draft_runner import FakeEngine
 from test_low_level_sources import low
-from test_rating_pass import a_quote, finding, rated
+from test_narrow_review import ADVISORY, CHOICE_OK, fixed
+from test_rating_pass import a_quote, contents, finding, rated
+from test_review_coherence import reviewed as reviewed_coherence
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.runner import DraftRunner, _explain_items
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.render import quotable_places
 from meridian.application.docmodel import load_declaration
@@ -314,3 +317,54 @@ async def test_the_explain_session_runs_after_the_rating_pass_and_sees_its_note(
     assert "(Rating pass: " in fake.sessions[3][3].prompts[0]
     assert review.usage["rating"]["state"] == "ok" and review.usage["explain"]["state"] == "ok"
     assert all(e is not None for e in (await explanations(service, doc_id)).values())
+
+
+async def test_a_failed_write_leaves_the_review_succeeded_and_records_failed(
+    service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+):
+    async def refuse(rows: Any) -> None:
+        raise RuntimeError("the store is down")
+
+    monkeypatch.setattr(service, "set_explanations", refuse)
+    doc_id, _, review = await review_with(
+        service, meridian_store, [one_finding, explained(part(1))]
+    )
+
+    assert review.state == "succeeded"
+    usage = review.usage["explain"]
+    assert usage["state"] == "failed" and "the store is down" in usage["reason"]
+    assert list((await explanations(service, doc_id)).values()) == [None]
+
+
+async def test_the_size_rule_drops_the_items_blocks_first(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Over the budget the item keeps its note and quotes; only its block goes."""
+    stored_now, parent = await contents(service, meridian_store)
+    section = next(s for s, e in stored_now.structured.items() if e)
+    items = [{**finding("q"), "section": section}, {**finding("q"), "section": section}]
+
+    full = json.loads(_explain_items(items, [0, 1], stored_now, parent, None))
+    assert all("on" in e for e in full)
+
+    cut = json.loads(_explain_items(items, [0, 1], stored_now, parent, 1))
+    assert [sorted(e) for e in cut] == [["class", "n", "note", "quote", "quote_other"]] * 2
+
+
+async def test_a_narrow_review_sends_the_whole_document(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The review's own prompt holds a slice; the explanation needs the whole text."""
+    tdd_id, _ = await fixed(service, meridian_store)
+    finding_ = {**ADVISORY, "quote": "the team runs it already"}
+    fake = FakeEngine([reviewed_coherence(CHOICE_OK, finding_), explained(part(1))])
+    runs = DraftRunner(service, load_declaration(), fake, explain_pass=True)
+    run = await runs.start_review(tdd_id)
+    await runs.wait_idle()
+    run = await service.get_run(run.id)
+
+    assert run.state == "succeeded" and run.usage["review_scope"] == "narrow"
+    assert fake.verbs == ["review", "explain"]
+    assert "An order." not in fake.sessions[0][3].prompts[0]  # the review's slice
+    assert "An order." in fake.sessions[1][3].prompts[0]  # the whole document
+    assert run.usage["explain"]["state"] == "ok"

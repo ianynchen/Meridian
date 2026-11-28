@@ -1038,6 +1038,11 @@ export interface components {
             /** Ended At */
             ended_at: string | null;
             /**
+             * Explain Pending
+             * @default false
+             */
+            explain_pending: boolean;
+            /**
              * Id
              * Format: uuid
              */

@@ -1295,6 +1295,11 @@
             ],
             "title": "Ended At"
           },
+          "explain_pending": {
+            "default": false,
+            "title": "Explain Pending",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",

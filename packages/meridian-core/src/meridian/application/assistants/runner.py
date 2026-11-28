@@ -4057,6 +4057,8 @@ class DraftRunner:
                     f"Narrow re-check: {usage['new_blocking']} blocking; {advisory} advisory"
                     " listed (not required for Ratify)"
                 )
+            if self._explain_pass:  # the page polls until the explain session ends (§3.5)
+                usage["explain"] = {"state": "running"}
             threads = await self._service.apply_review(
                 run.document_id,
                 output,
@@ -4278,8 +4280,9 @@ class DraftRunner:
                             by_block.setdefault(block, []).append(text)
                     rules = self._declaration.normalization
 
-                    def in_item(at: str, quote: str) -> bool:
-                        return quoted(quote, by_block.get(ids.get(at, at), ()), rules)
+                    def in_item(at: str, quote: str) -> bool:  # an item's id, never a block's
+                        block = ids.get(at)
+                        return block is not None and quoted(quote, by_block.get(block, ()), rules)
 
                     by_n = {e["n"]: e for e in given}
                     rows: list[tuple[UUID, dict[str, object]]] = []

@@ -170,8 +170,9 @@ function ExplanationParts({ explanation }: { explanation: Explanation }) {
       <dd>{explanation.plain}</dd>
       <dt>The documents say</dt>
       <dd>
-        {explanation.says.map((s) => (
-          <p key={`${s.id}:${s.quote}`}>
+        {explanation.says.map((s, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the quotes never change order
+          <p key={i}>
             {s.id && <>{s.id}: </>}
             <q>{s.quote}</q>
           </p>
@@ -229,7 +230,6 @@ function ItemRow({
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
       {item.severity ?? "no rating"} · {item.state}: {item.text}
       {item.reopened && " (reopened by a review)"}
-      {item.explanation && <ExplanationParts explanation={item.explanation} />}
       {item.origin && (
         <p>
           From the {childType ? typeName(childType) : "child document"} of{" "}
@@ -237,6 +237,7 @@ function ItemRow({
         </p>
       )}
       {open && item.reason && <> — reason: {item.reason}</>}
+      {item.explanation && <ExplanationParts explanation={item.explanation} />}
       {!open && (
         <p>
           {item.state}

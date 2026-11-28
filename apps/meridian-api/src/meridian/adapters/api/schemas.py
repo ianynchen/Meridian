@@ -20,6 +20,8 @@ class RunOut(BaseModel):
     started_at: datetime
     ended_at: datetime | None
     result: str | None = None  # a narrow re-check's result line (design-review-loop §4)
+    # The review's explain session still runs after the run ended (readable-items §3.5).
+    explain_pending: bool = False
 
 
 class DocumentSummary(BaseModel):

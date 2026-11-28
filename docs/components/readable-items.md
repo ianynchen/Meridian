@@ -133,3 +133,6 @@ of it.
   are checked by code.
 - The whole document in the prompt makes this session cost about as much as a review's first
   turn.
+- The review's own session stays open while the rate and explain sessions run: `_attempts`
+  closes it only after `submit` returns, and the rating pass runs before `apply_review`, whose
+  refusal still needs that session for the repair turn.

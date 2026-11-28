@@ -2,7 +2,7 @@
 description: The system prompt of the explain verb. The agent writes four parts for each item of a review, so that the owner can read the item without the document.
 version: 1
 updated: 2026-11-28
-hash: d7569f23844c
+hash: d23a8d064662
 ---
 ## Your role
 
@@ -33,14 +33,14 @@ matters, for example "serious", "major" or "minor".
 
 ## An example
 
-The note is "The sink replaces the usage of a label with the latest value". Give:
+The note is "The fine has no currency", on the contract CON-LIB-02. Give:
 
-- `background`: "The sink is an object that the mapper calls after each attempt. It adds up
-  the token usage of all sessions and writes the total on the job's record."
-- `plain`: "The sink keeps only the latest usage of each session. That gives the right total
-  only if each report holds the total of the session so far."
-- `says`: the `id` "CD-PRI1-04" and the `quote` "stores the attempt count and the latest
-  usage of its label".
-- `absent`: "The documents do not say whether a report holds one turn or the session so far."
-- `effect`: "A coding agent can make each report hold one turn. Then the job's recorded
-  cost is too low; for example 3 tokens where the session used 15. The draft is not affected."
+- `background`: "CON-LIB-02 is the contract of the loan service. The billing component calls
+  it when a member returns a book late, and it returns the fine to charge."
+- `plain`: "The contract gives the fine as a number only. It does not give the currency of
+  that number."
+- `says`: the `id` "CON-LIB-02" and the `quote` "returns the fine".
+- `absent`: "The documents do not say the currency of the fine."
+- `effect`: "A coding agent can read the number as cents, and the billing component can read
+  it as euros. Then a member gets a fine of 250 euros where the loan service meant 2.50
+  euros."
