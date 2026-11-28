@@ -77,6 +77,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   - Migrations 0018 to 0021.
 
 ### Changed
+- Tradewind v0.16.2 (was v0.16.1): `claude-agent-sdk` 0.2.189, which bundles Claude Code 2.1.332.
+  A profile on `claude-opus-5-5` (for example for the `rate` or `explain` session) now runs;
+  before, Claude Code 2.1.258 refused that model.
 - A review raises a conflict with the parent on the child when the child is wrong, with the
   parent's words in `quote_other`; `parent_item` is only for a parent that is wrong. A
   low-level design phase changes its own text to follow the TDD instead of raising a TDD
