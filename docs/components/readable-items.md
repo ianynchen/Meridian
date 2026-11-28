@@ -26,7 +26,7 @@ the parts on the item. The page shows them under the note.
 
 Example, for the trial's item 1 ("The sink replaces the usage of a label with the latest value"):
 
-- **Background:** The sink is a small object that the mapper calls after each attempt. It adds
+- **Background:** The sink is an object that the mapper calls after each attempt. It adds
   up the token usage of all sessions and writes the total on the import's record.
 - **In plain words:** The sink keeps only the latest usage of each session. That gives the
   right total only if each report holds the total of the session so far.
@@ -40,25 +40,34 @@ Example, for the trial's item 1 ("The sink replaces the usage of a label with th
 
 ### 3.1 Where it runs
 
-- In the review run's `submit`, after `ChecksFailed` is not raised, and before the rating pass
-  (rating-pass §3.1). The same pattern as the rating pass: a second session of the same run,
-  with the session verb `explain` (added to `SESSION_VERBS`), its own inner time-out, and no
-  effect on the review when it fails.
-- Before the rating pass, so a later rater can read the explanation (rating-pass §6, to be
-  measured; not in this design).
+- In the review run's `submit`, **after `apply_review`** has stored the items, and after the
+  rating pass. `apply_review` returns the thread ids in `new_items` order; the explain session
+  then writes the `explanation` column of those threads with one store call. This is the pattern
+  of `insert_evidence_checks`: if the session or the write fails, only the explanation is lost.
+- After the rating pass, because the rater changes the gate (`new_blocking`) and must have the
+  time first; and so the explanation sees the final rating and note. An attempt that
+  `apply_review` refuses never calls the explain session.
+- A second session of the same run, with the session verb `explain` (added to `SESSION_VERBS`,
+  a profile name only, like `rate`), its own inner time-out, and no effect on the review when it
+  fails.
 
 ### 3.2 What it explains
 
-The same items as the rating pass sends (rating-pass §3.2), and also the builder sort's `owner`
-items and `goals-fit` findings: every finding that the owner must read. Not explained: code
-findings (fix-landed, tool-limit, evidence) and a finding with `(quote not found)`.
+Every finding that the owner must read, as a code rule: the rating pass's candidates (the
+review's own findings after the quote rule, and the builder's `agent-call` items) plus the
+builder's `owner` items, with `goals-fit` findings kept (unlike `_rated`). Not explained: code
+findings (fix-landed, tool-limit, evidence) and a finding with `(quote not found)`. Builder
+items have no `quote`; the input gives `quote: null`.
 
 ### 3.3 Its input
 
-- The whole document (its blocks in the review's text form), cut by the size rule like the
-  review's own prompt.
+- The whole document: `render_markdown(declaration, title, stored)` with the full text, also for
+  a narrow review (whose own prompt holds only a slice). The document is far below
+  `prompt_chars`; only the items' `on` blocks are dropped by `fit` when the size rule needs it, as
+  `_rate_items` does.
 - For each item: `n`, class, note, `quote`, `quote_other`, and the block it is on.
-- The `read_items` tool, so the session can read a block of the parent or of an ancestor by id.
+- The `read_items` tool, with its own `ReadBudget(read_chars)` (the review's budget can be used
+  up), so the session can read a block of the parent or of an ancestor by id.
 
 ### 3.4 Its output, and the rules
 
@@ -74,13 +83,15 @@ str}], "absent": str | null, "effect": str}]}`
   test, the next component), and one example with values. The builder is a coding agent that
   follows the text.
 - All four in ASD-STE100 (the shared `ste.md` rules).
-- Facts only: no rating, and no word that judges how much the item matters (blocking,
-  advisory, minor, major, critical, important, severe, serious, small, harmless).
+- Facts only: no rating, and no word that judges how much the item matters (a prompt rule,
+  checked by the measure, not by code: "blocking" and "critical" are also technical words, as in
+  "a blocking call").
 
-Code checks: one entry for each `n`; each `says` quote is in the text of the document or of an
-ancestor (`quoted`, the review's quote rule); no control character; no word of the list above.
-A quote that is not found is dropped and the entry gets "(a quote was dropped: not in the
-text)". A failed check of another kind gets one repair turn. At most 2 turns.
+Code checks: one entry for each `n`; no control character; each `says` quote is in the text of
+the document or of an ancestor (`quoted` over the review's `sort_texts`). A quote is shown with
+its `id` only when it is in that id's item; else it is shown with no id. A quote that is in no
+text is dropped, and the entry gets "(a quote was dropped: not in the text)". A failed check of
+another kind gets one repair turn. At most 2 turns.
 
 ### 3.5 What code stores and shows
 
@@ -105,12 +116,14 @@ of it.
 
 ## 4. Measure
 
-1. Run the explain session (the product code, through a script like the rater's) on the owner's
-   20 rated gold-set items, on Sonnet and on Opus.
-2. Code: every quote found, no banned word, the STE checks of `ste.md`.
-3. The owner reads the explanations of 5 items that the owner has not seen with an explanation
-   (from items 21 to 40) and says, for each, whether the owner can rate it from the note and
-   the explanation alone. Target: 5 of 5.
+1. A script in `packages/meridian-core/evals/` (beside the other evals) runs the product's explain
+   session on the owner's 20 rated gold-set items, on Sonnet and on Opus.
+2. Script checks: every shown quote is in the text; no rating word in `plain` and `effect`
+   (outside quotes); every sentence has 25 words or fewer (the STE limit for a description).
+3. The owner reads the same 5 items (from items 21 to 40, which the owner has not seen with an
+   explanation) from both models, and says for each whether the owner can rate it from the note
+   and the explanation alone. Target: 5 of 5 for the chosen model. 5 items is a small sample;
+   the owner's notes say what is still missing.
 4. Cost and time for each review.
 
 ## 5. Known limits
