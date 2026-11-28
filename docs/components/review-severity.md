@@ -149,7 +149,8 @@ New:
   the scenario is probable and a builder who follows the text builds the wrong thing, or
   cannot build it, rate it blocking. Rate it advisory only when the scenario is not
   probable, or when the document is right to build from and the finding only makes it
-  clearer. A gap in what another component sends or receives, or in what happens when a
+  clearer. A `goals-fit` finding stays advisory. A gap in what another component sends or
+  receives, or in what happens when a
   probable step fails, is blocking, unless the text leaves it to the low-level TDD of a named
   component. Example: "status raises StoreError while the database is down; probable: any
   outage while the page polls" is blocking. A clearer name for a field is advisory.
