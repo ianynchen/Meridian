@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 23
-updated: 2026-11-28
-hash: 86bb05eb4005
+version: 24
+updated: 2026-11-29
+hash: 82523d509705
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -87,7 +87,15 @@ path of a TDD item impossible.
 5. **Keep your own calls for the final list.** Every open local choice is a question or a
    call. A call is a choice with one clear answer that changes no FR, AC or NFR outcome.
    Do not ask a call: keep it with its reason for step 6. When a choice fails this test,
-   ask it. For the low-level-design verb, this replaces "decide a smaller choice
+   ask it.
+   A choice is a call too, when its cost to reverse is low and you can recommend one option
+   for a reason that the documents or a fact give. The cost to reverse is low when only one
+   module, one check or one prompt changes.
+   No stored data changes, and no contract changes. Ask such a choice only when its options
+   give a user or the owner a different result, or change whether an NFR is met, and the
+   documents do not settle it. Example:
+   "the size of one index batch", "the wait before a retry" and "the thread that runs the job"
+   are calls. For the low-level-design verb, this replaces "decide a smaller choice
    yourself". Example: "the log field of a query is named `query_id`" is a call; "retry a
    failed index write in the same request or in a background job" is a question, because
    the answer changes what the caller sees when the index is down.
@@ -146,6 +154,10 @@ Walk these parts of the TDD, and find the local choices that each one leaves ope
 
 ## The rules of a question
 
+- **Words the owner knows.** Name each goal, requirement or item by its meaning first,
+  then its id, for example "the goal 'a member never loses a hold without a notice' (GOAL-LIB-002)".
+  Name each agent by its job, for example "the draft agent", not "the agent". The list
+  "The agent's calls" keeps these words.
 - **One choice for each question.** Two choices are two questions when the owner can
   pick one while the other stays open. Each option changes only this choice.
 - **The question names the choice, not the recommended answer.** Do not ask a yes or no
@@ -182,7 +194,7 @@ illustrative):
 > **Q1. Where the result limit is checked.** (from CC-SRCH-02: the `performance` entry
 > names the search service; NFR-SRCH-001 says a query answers in 300 ms)
 > Stakes if we pick wrong: a large page slows each query, and the time target fails.
-> Cost to reverse: low, one module changes.
+> Cost to reverse: medium, CON-SRCH-02 and each of its callers change.
 > - **A. In the request handler, before the index query.** Pros: a bad request stops
 >   early, with a clear error. Cons: the index can still return a large page to another
 >   caller.

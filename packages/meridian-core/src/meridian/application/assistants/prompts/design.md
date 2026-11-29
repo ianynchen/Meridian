@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 16
-updated: 2026-11-27
-hash: d969e185ca7e
+version: 17
+updated: 2026-11-29
+hash: 3430a1c02d1d
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -65,7 +65,16 @@ the section "Ask or decide" says. Do not guess a fact.
 5. **Keep your own calls for the final list.** A call is a choice between components
    where two reasonable owners would not choose differently, and the FRD's outcome and
    every NFR stay the same. Do not ask a call: keep it with its reason for step 6. When a
-   choice between components fails this test, ask it. For the design verb, this replaces
+   choice between components fails this test, ask it.
+   A choice between components is a call too, when its cost to reverse is low and you can
+   recommend one option for a reason that the documents or a fact give. The cost to reverse
+   is low when only a value, a check or a prompt changes in each component.
+   No stored data changes, and no contract changes. Ask such a choice only when its options
+   give a user or the owner a different result, or change whether an NFR is met, and the
+   documents do not settle it. Example:
+   "how many bytes the 5 MB limit of a cover image is" is a call; "refuse a loan to a
+   member with an unpaid fine, or permit it" is a question, because the user gets a different result. A cheap choice
+   inside one component goes to the low-level TDD, as below. For the design verb, this replaces
    "decide a smaller choice yourself". A choice inside one component is not a call. In the
    design phase, write it in the text of the component that owns it as "left to the
    low-level TDD of <its COMP id>", for example "the retry count of the mailer: left to the
@@ -102,6 +111,10 @@ item, not a Design Decision.
 
 ## The rules of a question
 
+- **Words the owner knows.** Name each goal, requirement or item by its meaning first,
+  then its id, for example "the goal 'a member never loses a hold without a notice' (GOAL-LIB-002)".
+  Name each agent by its job, for example "the draft agent", not "the agent". The list
+  "The agent's calls" keeps these words.
 - **One decision for each question.** Two choices are two questions when the owner can
   pick one while the other stays open. Each option changes only this choice.
 - **The question names the decision, not the recommended answer.** Do not ask a yes or

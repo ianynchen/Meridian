@@ -192,6 +192,22 @@ goes to the low-level TDD (§2.1).
 The calls are written only after the owner saw them, so every decided Design Decision is
 one that the owner saw, and the given-input rule stays as it is.
 
+**A cheap choice with a recommendation is a call** (owner ruling, trial 7, MERIDIAN-100). A
+choice whose cost to reverse is low (only a value, a check or a prompt changes; at the low
+level, one module, one check or one prompt; no stored data and no contract change) and that the run can recommend for a reason from the documents
+or a fact is a call, not a question. It is asked only when its options give a user or the
+owner a different result, or change whether an NFR is met, and the documents do not settle
+it. In `design.md` the rule covers choices between components only; a cheap choice inside one
+component goes to the low-level TDD. In trial 7 the TDD asked "how many
+bytes the 20 MB limit is" and the low-level TDD asked 18 such questions (part size, retry
+wait, worker thread); the driver took every recommendation. The rule is in `design.md` and
+`low-level-design.md`, step 5.
+
+**Words the owner knows** (MERIDIAN-102): a question and an explanation name a goal,
+requirement or item by its meaning first, then its id, and name each agent by its job ("the
+draft agent", not "the agent"); the list "The agent's calls" keeps its words, because code
+finds the list by them.
+
 The test for "ask or decide" is the one in "Ask or decide": would two reasonable owners
 choose differently, and would the FRD's outcome or an NFR change? If yes, ask.
 
