@@ -1,5 +1,6 @@
 from meridian.application.assistants.prompts import (
     design_note,
+    explain_system,
     low_level_design_note,
     options_note,
     review_system,
@@ -120,3 +121,27 @@ def test_low_level_design_prompt_is_a_round_that_writes_no_pending_decision():
     assert t.count("`pending`") == t.count(
         "Do not write a Design Decision with the state `pending`."
     )
+
+
+def test_a_cheap_choice_with_a_recommendation_is_a_call_not_a_question():
+    for note in (design_note(), low_level_design_note()):
+        t = " ".join(note.split())
+        for words in (
+            (
+                "is a call too, when its cost to reverse is low and you can recommend one"
+                " option for a reason that the documents or a fact give."
+            ),
+            (
+                "Ask such a choice only when its options give a user or the owner a different"
+                " result, or change whether an NFR is met, and the documents do not settle it."
+            ),
+            'Name each agent by its job, for example "the draft agent", not "the agent".',
+            'The list "The agent\'s calls" keeps these words.',
+        ):
+            assert words in t, words
+
+
+def test_the_explanation_names_an_id_by_its_meaning_first():
+    t = " ".join(explain_system().split())
+    assert "Name each goal, requirement or item by its meaning first, then its id" in t
+    assert "Do not write an id alone." in t

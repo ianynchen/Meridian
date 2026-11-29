@@ -527,8 +527,11 @@ verb:
 5. **Keeps its own calls** for the agent's-calls list (§2.3 there). At the low level the
    test is stricter: **every** open local choice is either a question or a call. A call is
    a choice with one clear answer that changes no FR, AC or NFR outcome. Example: "the log
-   field is named `import_id`" is a call; "retry a failed part in the same session or in a
-   new one" is a question.
+   field is named `import_id`" is a call; "refuse a loan to a member with an unpaid
+   fine, or permit it" is a question. A choice with a low cost to reverse and a recommendation from
+   the documents is a call too, unless its options give a user or the owner a different
+   result, or change whether an NFR is met, and the documents do not settle it
+   (tdd-decide-first §2.3, MERIDIAN-100).
 
 **What a round walks** (the low-level area walk):
 - the TDD items this component takes up: its COMP item, each contract whose `parties` name
