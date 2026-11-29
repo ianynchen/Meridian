@@ -532,6 +532,17 @@ verb:
    the documents is a call too, unless its options give a user or the owner a different
    result, or change whether an NFR is met, and the documents do not settle it
    (tdd-decide-first §2.3, MERIDIAN-100).
+   **The builder owns an operation's details** (owner ruling, trial 7, MERIDIAN-107). A
+   low-level TDD defines the input and output shapes, the errors and the finding codes of
+   an operation only when its component builds that operation; a caller names them by
+   reference. The builder comes from the TDD (each component's `responsibility`, the
+   contract's `description`); when the TDD does not say, the run raises a defect of the
+   TDD on the contract. A caller still details how it uses each operation, and still
+   writes an Error Handling item for each error it meets, naming the builder's error or
+   code. The `fits` review criterion checks it. Trial 7 found the need: the Draft runner
+   (caller) and the Authoring service (builder) gave the same `append_part` faults
+   different codes, and no check compares sibling documents. A read of a ratified sibling
+   is left out: a caller that refers by name does not need it.
 
 **What a round walks** (the low-level area walk):
 - the TDD items this component takes up: its COMP item, each contract whose `parties` name
@@ -633,7 +644,7 @@ time; p95 <= 2 min; peak memory <= 500 MB".
 | id | Question |
 |---|---|
 | `plannable` | Could a planner write the implementation plan from this document, with no question about a choice, a data shape, an error rule, a contract or a check? Does each unit in Internal Structure give its job and its interface? Does each realized FR have a positive and a negative scenario, and a boundary scenario where a limit exists? Does each pass/fail NFR have a scenario? Is each `expected` exact (the result and the state after)? |
-| `fits` | Does the design keep the TDD's contracts, Design Decisions and chosen option, and take up each delta entry, contract and extension seam that the TDD gives to this component? |
+| `fits` | Does the design keep the TDD's contracts, Design Decisions and chosen option, and take up each delta entry, contract and extension seam that the TDD gives to this component? Does it define shapes, errors and finding codes only for the operations that this component builds? A definition of an operation that another component builds is a finding: the document must name those details by reference. (MERIDIAN-107) |
 | `failure` | Does each failure of this component (a dependency down, a refused write, a timeout, bad input) have its handling and a visible result? A failure with no handling is blocking. |
 | `meets` | Does the design realize each FR in `realizes`? Does each NFR entry give a mechanism and a `verification` that can show the target? |
 

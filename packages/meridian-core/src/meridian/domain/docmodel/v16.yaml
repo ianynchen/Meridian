@@ -537,7 +537,7 @@ document_types:
         title: Contracts (detail)
         part: structured
         required: false
-        guidance: "The detail of each contract this component provides or uses: fields, errors, versions. `operations` names each operation of the contract that the item details."
+        guidance: "The detail of each contract this component provides or uses. For an operation that this component builds: its fields, errors, finding codes and versions. For an operation that it calls: how this component uses it, with the builder's shapes, errors and codes named by reference. `operations` names each operation of the contract that the item details."
         holds: list
         item:
           id_pattern: "CD-{prefix}-NN"
@@ -695,7 +695,7 @@ document_types:
             - {name: downgrade_reason, type: text, required: false}
     review_criteria:
       - {id: plannable, question: "Could a planner write the implementation plan from this document, with no question about a choice, a data shape, an error rule, a contract or a check? Does each unit in Internal Structure give its job and its interface? Does each realized FR have a positive and a negative scenario, and a boundary scenario where a limit exists? Does each pass/fail NFR have a scenario? Is each `expected` exact (the result and the state after)?"}
-      - {id: fits, question: "Does the design keep the TDD's contracts, Design Decisions and chosen option, and take up each delta entry, contract and extension seam that the TDD gives to this component?"}
+      - {id: fits, question: "Does the design keep the TDD's contracts, Design Decisions and chosen option, and take up each delta entry, contract and extension seam that the TDD gives to this component? Does it define shapes, errors and finding codes only for the operations that this component builds? A definition of an operation that another component builds is a finding: the document must name those details by reference."}
       - {id: failure, question: "Does each failure of this component (a dependency down, a refused write, a timeout, bad input) have its handling and a visible result? A failure with no handling is blocking."}
       - {id: meets, question: "Does the design realize each FR in `realizes`? Does each NFR entry give a mechanism and a `verification` that can show the target?"}
       - {id: verified, question: "For each statement about how the existing system works today: does it cite its evidence? Read each cited place. Does it say what the statement says? A statement with no cite, or a cite that does not match, is a finding. When two sources disagree, raise one finding with both cites; do not pick one."}
