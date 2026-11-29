@@ -1,5 +1,5 @@
 """Version 16 of the declaration: the low-level TDD's Flows section and the Error Handling
-`outside_flows` field (low-level-flows §3.1)."""
+`outside_flows` field (low-level-flows §3.1), and the builder rule in two texts (MERIDIAN-107)."""
 
 from meridian.application.docmodel import (
     check_document,
@@ -21,6 +21,9 @@ def _without_new_parts(declaration: object) -> dict:  # type: ignore[type-arg]
     low["sections"] = [s for s in low["sections"] if s["id"] != SECTION]
     errors = next(s for s in low["sections"] if s["id"] == "error-handling")
     errors["item"]["fields"] = [f for f in errors["item"]["fields"] if f["name"] != "outside_flows"]
+    # The builder-owns-its-operations rule (MERIDIAN-107): two texts, no structure.
+    next(s for s in low["sections"] if s["id"] == "contract-details")["guidance"] = ""
+    next(c for c in low["review_criteria"] if c["id"] == "fits")["question"] = ""
     return d
 
 
@@ -28,7 +31,7 @@ def test_v16_is_the_default() -> None:
     assert D.version == 16
 
 
-def test_v16_differs_from_v15_only_by_flows_and_outside_flows() -> None:
+def test_v16_differs_from_v15_only_by_flows_outside_flows_and_the_builder_texts() -> None:
     assert _without_new_parts(load_declaration(15)) == _without_new_parts(D)
 
 

@@ -75,7 +75,9 @@ items have no `quote`; the input gives `quote: null`.
 str}], "absent": str | null, "effect": str}]}`
 
 - `background`: at most 3 sentences. Explain each name that the note uses and that a reader
-  outside this document does not know, and what the part is for.
+  outside this document does not know, and what the part is for. Each explanation stands
+  alone (MERIDIAN-106): it defines each special term of the note, also when another item
+  defines it, because the owner can read any item first.
 - `plain`: the item in 1 to 3 sentences.
 - `says`: the exact words of the documents on the point, each with the id of its item (null for
   a narrative block). `absent`: what the documents do not say, when that is the point.

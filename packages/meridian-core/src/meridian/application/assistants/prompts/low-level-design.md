@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 24
+version: 25
 updated: 2026-11-29
-hash: 82523d509705
+hash: 8d16a21171ce
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -256,6 +256,19 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
   `operations` field names each operation of the contract that the item details, as
   `<contract id>.<operation name>`, for example `CON-LIB-02.loan_closed`. Meridian checks
   that the TDD contract has each operation.
+- **The component that builds an operation owns its details.** Define the input and
+  output shapes, the errors and the finding codes of an operation only when this
+  component builds it. For an operation that another component builds, this component is
+  a caller: name its details by reference, and do not write them again. Example: the
+  loan service builds `CON-LIB-02.renew`, and the web calls it. The web's document says
+  "shows the finding codes of CON-LIB-02.renew"; it gives no list of codes. A caller
+  still lists the operations that it calls in Contracts (detail); its `detail` says how
+  this component uses each one. A caller still writes an Error Handling item for each
+  error that it meets, and names the builder's error or code, for example
+  `CON-LIB-02.renew` `OnHold`. Find the builder in the TDD: the `responsibility` of each
+  component and the `description` of the contract. When the TDD does not say which
+  component builds an operation, raise a defect of the TDD with `parent_item` set to the
+  contract: the TDD does not say which component builds the operation.
 - In Architecture Delta, add one entry for each TDD delta entry about this component.
   Its `parent_entry` field is the full id of that TDD entry. Write `op`, `kind`,
   `subject`, `driven_by` and `verification` again: they are required. For a change

@@ -145,3 +145,29 @@ def test_the_explanation_names_an_id_by_its_meaning_first():
     t = " ".join(explain_system().split())
     assert "Name each goal, requirement or item by its meaning first, then its id" in t
     assert "Do not write an id alone." in t
+
+
+def test_a_low_level_tdd_defines_only_the_operations_that_its_component_builds():
+    t = " ".join(low_level_design_note().split())
+    assert "The component that builds an operation owns its details." in t
+    assert "name its details by reference, and do not write them again." in t
+    assert "raise a defect of the TDD with `parent_item` set to the contract" in t
+
+
+def test_each_explanation_stands_alone():
+    t = " ".join(explain_system().split())
+    assert "Each explanation stands alone" in t
+    assert "also when another item defines it." in t
+
+
+def test_the_fits_criterion_of_a_low_level_tdd_asks_for_the_builder_rule():
+    from meridian.application.docmodel import load_declaration
+
+    fits = next(
+        c
+        for c in load_declaration().document_type("low-level-tdd").review_criteria
+        if c.id == "fits"
+    )
+    assert "only for the operations that this component builds" in fits.question
+    details = load_declaration().document_type("low-level-tdd").section("contract-details")
+    assert "named by reference" in details.guidance
