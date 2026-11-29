@@ -348,7 +348,7 @@ async def test_the_size_rule_drops_the_items_blocks_first(
     assert all("on" in e for e in full)
 
     cut = json.loads(_explain_items(items, [0, 1], stored_now, parent, 1))
-    assert [sorted(e) for e in cut] == [["class", "n", "note", "quote", "quote_other"]] * 2
+    assert [sorted(e) for e in cut] == [["class", "kind", "n", "note", "quote", "quote_other"]] * 2
 
 
 async def test_a_narrow_review_sends_the_whole_document(

@@ -114,6 +114,31 @@ of it.
 `[agents] explain_pass`, default `false` until the measure (§4) passes, then `true`.
 `[agents.verbs] explain` names its profile; the measure says which model.
 
+### 3.8 The questions of a revise run and a design round (MERIDIAN-101)
+
+Trial 7: the review's findings had explanations, but no question did (30 on the TDD, 19 on the
+low-level TDD, 21 on the FRD). They come from design rounds (`submit_round`) and revise and
+answer runs (`submit_suggestions`), which ran no explain session.
+
+- **Where:** in `run_revise`'s `submit`, after the store, as in §3.1. The same switch
+  (`explain_pass`), the same session verb and the same failure rule (§3.6): a failure loses only
+  the explanations, and the run stays `succeeded`.
+- **What:** each item of the run's output with `kind` `question` and no `parent_item`, but not
+  the list "The agent's calls". Findings of these runs, and items routed to the parent, are not
+  explained (they are rare; record an issue if the owner needs them).
+- **Which thread:** the store makes the thread ids, so code finds each question by its note
+  among the threads that were not there before the store (the note as the store writes it:
+  `_op_anchor` puts an operation's name in front). The run lock holds until the store, so only
+  this run raised those threads; the read follows at once.
+- **Input:** the latest revision (a waiting suggestion is not applied yet, so a question's new
+  Open Questions block is not in it; the note holds the question in full), the ancestors, and
+  each item's `kind` (now also given for a review's items).
+- **A question's parts:** `plain` says what the owner must choose and why the documents do not
+  settle it; `effect` gives, for each option, what changes and for whom, with values. A rule of
+  `explain.md`.
+- **The page:** `usage["explain"]` is `running` before the store, so the page waits as for a
+  review (`explain_pending`).
+
 ## 4. Measure
 
 1. A script in `packages/meridian-core/evals/` (beside the other evals) runs the product's explain
@@ -128,7 +153,8 @@ of it.
 
 ## 5. Known limits
 
-- Items that revise runs raise are not explained. Record as an issue if the owner needs them.
+- The findings of revise runs and design rounds, and items routed to a parent, are not
+  explained (§3.8). Their questions are.
 - The explanation is a model's text: it can be wrong where it is not a quote. Only the quotes
   are checked by code.
 - The whole document in the prompt makes this session cost about as much as a review's first

@@ -381,5 +381,5 @@ async def test_with_too_little_time_left_the_complete_session_does_not_run(
     assert run.state == "succeeded"
     assert fake.verbs == ["builder", "review"]
     usage = run.usage["complete"]
-    assert usage["state"] == "failed" and "seconds left of the review's time cap" in usage["reason"]
+    assert usage["state"] == "failed" and "seconds left of the run's time cap" in usage["reason"]
     assert len(await notes(service, doc_id)) == 1
