@@ -463,6 +463,7 @@ async def test_an_answer_run_that_keeps_a_stored_marker_reads_nothing_and_saves(
     fake = FakeEngine([answer(replace)])  # no tool call: the run reads no file
     runs = runner(service, fake, sources)
 
+    await service.reply(q.id, "Keep the marker.", operator())  # an answer run needs one
     run = await runs.start_answer(q.id)
     await runs.wait_idle()
 

@@ -1366,6 +1366,12 @@ def _rating_problems(
     return problems
 
 
+#: The note of an answer run that made no suggestion and raised no item (MERIDIAN-99).
+_NO_CHANGE = (
+    "No change: this answer run found nothing to change for the reply. If the document"
+    " already says it, accept the item. Otherwise reply again with the change spelled out."
+)
+
 #: The text an explanation gets when code dropped one of its quotes (readable-items §3.4).
 _QUOTE_DROPPED = "(a quote was dropped: not in the text)"
 
@@ -2395,10 +2401,17 @@ class DraftRunner:
 
     async def start_answer(self, item_id: UUID) -> RunRow:
         """Start a revise run that turns the owner's answer in item `item_id`'s replies
-        into a suggestion, as `start_revise` does. Raises as `start_revise` does, and
-        `ThreadNotFound`."""
+        into a suggestion, as `start_revise` does. Raises as `start_revise` does,
+        `ThreadNotFound`, and `ValueError` when no human wrote on the item: the run puts the
+        owner's answer into the document, so with none it could only change nothing
+        (MERIDIAN-99)."""
         open_prompt_record()
         thread = await self._service.thread(item_id)
+        if not any(
+            m.thread_id == thread.id and m.author.startswith("human:")
+            for m in await self._service.thread_messages(thread.document_id)
+        ):
+            raise ValueError("the item has no owner reply: reply first, then ask for a suggestion")
         return await self._start_revise(
             thread.document_id, answer_note(str(item_id)), "revise", item_id=thread.id
         )
@@ -2990,6 +3003,7 @@ class DraftRunner:
                 and i is not calls
             ]
             before: set[UUID] = set()
+            no_change = False  # of an answer run with no output: set on the revise path
             usage.pop("explain", None)  # a refused attempt's mark (the dict is shared)
             if asks:  # the page polls until the explain session ends (§3.5)
                 usage["explain"] = {"state": "running"}
@@ -3015,6 +3029,9 @@ class DraftRunner:
             else:
                 if fix is not None:
                     usage["consistency_fix"] = {"blocks": sorted(fix), "pass_run": str(pass_run)}
+                no_change = run.item_id is not None and not suggestions and not items
+                if no_change:  # a success that changes nothing must say so (MERIDIAN-99)
+                    usage["result"] = _NO_CHANGE
                 stored_rows = await self._service.submit_suggestions(
                     run.document_id,
                     suggestions,
@@ -3024,6 +3041,12 @@ class DraftRunner:
                     attempts=attempt,
                     usage=usage,
                 )
+            if no_change:  # after the store, so a failed save writes no note
+                assert run.item_id is not None
+                try:
+                    await self._service.reply(run.item_id, _NO_CHANGE, engine_actor())
+                except Exception:  # the run is stored: a failure loses only the note
+                    logger.exception("run %s: the no-change note was not stored", run.id)
             if asks:  # after the store: a failure loses only the explanations (§3.8)
                 await self._explain_asks(run, asks, before, deadline)
             return stored_rows
