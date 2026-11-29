@@ -16,6 +16,7 @@ from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.identity import agent, engine, operator
 from meridian.domain.authoring import StoredContent
+from meridian.domain.docmodel import ReviewItem
 
 NOTE = "Say who loses orders — and cost: $5 {per} order."
 
@@ -311,3 +312,39 @@ async def test_revise_needs_a_revision_and_a_note(service: AuthoringService):
     with pytest.raises(ValueError, match="note"):
         await revises.start_revise(doc_id, "  \n")
     assert await service.runs_for(doc.id) == await service.runs_for(doc_id) == []
+
+
+async def test_an_answer_run_on_an_item_with_no_owner_reply_is_refused(service: AuthoringService):
+    """MERIDIAN-99: the run puts the owner's answer into the document; with none it could
+    only succeed and change nothing."""
+    doc_id = await saved_prd(service)
+    raised = await service.raise_items(
+        doc_id,
+        [ReviewItem(kind="question", rating="blocking", section="goals", note="Which goal?")],
+        agent(),
+    )
+    fake = FakeEngine([])
+    with pytest.raises(ValueError, match="no owner reply"):
+        await runner(service, fake).start_answer(raised[0].id)
+    await service.reply(raised[0].id, "No change: an engine note.", engine())  # not the owner's
+    with pytest.raises(ValueError, match="no owner reply"):
+        await runner(service, fake).start_answer(raised[0].id)
+    assert fake.sessions == []
+    assert not [r for r in await service.runs_for(doc_id) if r.verb == "revise"]
+
+
+async def test_an_answer_run_that_changes_nothing_says_so_on_the_item(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    (thread,) = (await service.document_view(doc_id)).open_threads
+    fake = FakeEngine([turn({"suggestions": [], "review_items": []})])
+    revises = runner(service, fake)
+
+    run = await revises.start_answer(thread.id)
+    await revises.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert done.state == "succeeded"
+    assert done.usage["result"].startswith("No change: this answer run found nothing")
+    bodies = [m for m in await service.thread_messages(doc_id) if m.thread_id == thread.id]
+    assert bodies[-1].body.startswith("No change: this answer run found nothing")
+    assert bodies[-1].author == engine().as_str()

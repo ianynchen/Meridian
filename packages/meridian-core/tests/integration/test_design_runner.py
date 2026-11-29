@@ -744,6 +744,7 @@ async def test_an_answer_run_writes_the_decision_and_the_area_entry_in_one_sugge
          "choice": "30 days", "rationale": "Policy.", "alternatives": "None."},
     )  # fmt: skip
     _, runs = runner(service, answer(decision, change("cross-cutting-concerns", AREA)))
+    await service.reply(q.id, "Keep files 30 days.", operator())  # an answer run needs one
     run = await runs.start_answer(q.id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).state == "succeeded"
