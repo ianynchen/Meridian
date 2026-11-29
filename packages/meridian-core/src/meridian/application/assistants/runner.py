@@ -145,6 +145,7 @@ from meridian.application.authoring.service import (
     _CONTROL,
     NOT_CHECKED,
     _anchor,
+    _op_anchor,
     folded,
     listed,
     quoted,
@@ -1382,6 +1383,7 @@ def _explain_items(
     parts: list[tuple[str, str | None]] = []
     for i in wanted:
         [entry] = json.loads(_rate_items(items, [i], stored, parent, None))
+        entry = {"n": entry.pop("n"), "kind": items[i].get("kind"), **entry}  # a question too
         bare = {k: v for k, v in entry.items() if k not in ("on", "parent")}
         parts.append((_json(entry), _json(bare)))
     texts, _ = fit(parts, budget)
@@ -2978,13 +2980,27 @@ class DraftRunner:
                 doc = (await self._service.document_view(run.document_id)).document
                 doc_type = self._declaration.document_type(doc.doc_type)
                 items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
+            # The run's own questions for the owner (readable-items §3.8): not routed, not the list.
+            asks = [  # as the store writes them: an operation's name goes in the note
+                _op_anchor(i)
+                for i in items
+                if self._explain_pass
+                and i.kind == "question"
+                and i.parent_item is None
+                and i is not calls
+            ]
+            before: set[UUID] = set()
+            usage.pop("explain", None)  # a refused attempt's mark (the dict is shared)
+            if asks:  # the page polls until the explain session ends (§3.5)
+                usage["explain"] = {"state": "running"}
+                before = {m.thread_id for m in await self._service.thread_messages(run.document_id)}
             if rounds:
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
                 if not (suggestions or items or answered or replies):
                     # moves nothing (drive 2); ask again. A tool-limit item counts: it tells the owner
                     raise ChecksFailed([_EMPTY_ROUND])
-                return await self._service.submit_round(
+                stored_rows = await self._service.submit_round(
                     run.document_id,
                     suggestions,
                     items,
@@ -2996,20 +3012,76 @@ class DraftRunner:
                     usage=usage,
                     calls=calls,
                 )
-            if fix is not None:
-                usage["consistency_fix"] = {"blocks": sorted(fix), "pass_run": str(pass_run)}
-            return await self._service.submit_suggestions(
-                run.document_id,
-                suggestions,
-                items,
-                agent(),
-                run_id=run.id,
-                attempts=attempt,
-                usage=usage,
-            )
+            else:
+                if fix is not None:
+                    usage["consistency_fix"] = {"blocks": sorted(fix), "pass_run": str(pass_run)}
+                stored_rows = await self._service.submit_suggestions(
+                    run.document_id,
+                    suggestions,
+                    items,
+                    agent(),
+                    run_id=run.id,
+                    attempts=attempt,
+                    usage=usage,
+                )
+            if asks:  # after the store: a failure loses only the explanations (§3.8)
+                await self._explain_asks(run, asks, before, deadline)
+            return stored_rows
 
+        time_cap = limits_for(self._limits, run.verb).time_cap_seconds
+        # As the review's: the run's cap starts in `_attempts`, a little later.
+        deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
         extra = () if items is None else (items.tool(),)  # `sources` adds its own
         return await self._attempts(run, first_prompt, submit, sources, web, extra)
+
+    async def _explain_asks(
+        self,
+        run: RunRow,
+        asks: Sequence[ReviewItem],
+        before: Collection[UUID],
+        deadline: float | None,
+    ) -> None:
+        """The explain session of revise run `run` (readable-items §3.8) on `asks`, the
+        questions it raised on its own document: each found by its note among the threads that
+        are not in `before` (the run lock: only this run raised them), and explained against
+        the latest revision, as a review's items are (`_explain_pass_on`). It never raises: the
+        run is stored, so a failure loses only the explanations."""
+        try:
+            new = {
+                m.body: m.thread_id
+                for m in await self._service.thread_messages(run.document_id)
+                if m.thread_id not in before
+            }
+            found = [(a, new[a.note]) for a in asks if a.note in new]
+            view = await self._service.document_view(run.document_id)
+            assert view.latest_revision is not None  # the run stored its result on it
+            stored = StoredContent.model_validate(view.latest_revision.content)
+            ancestors = await self._service.ancestors(run.document_id)
+            texts = [
+                t
+                for c in (stored, *ancestors.values())
+                for t in quotable_texts(self._declaration, c)
+            ]
+        except Exception as exc:
+            logger.exception("run %s: the questions were not explained", run.id)
+            try:  # else the stored "running" keeps the page waiting
+                reason = f"{type(exc).__name__}: {exc}"
+                await self._service.add_run_usage(
+                    run.id, {"explain": {"state": "failed", "reason": reason}}
+                )
+            except Exception:
+                logger.exception("run %s: the explain usage was not stored", run.id)
+            return
+        await self._explain_pass_on(
+            run,
+            [a.model_dump(by_alias=True) for a, _ in found],
+            range(len(found)),
+            [t for _, t in found],
+            stored,
+            next(iter(ancestors.values()), None),
+            texts,
+            deadline,
+        )
 
     async def _fit_first(
         self,
@@ -4317,7 +4389,7 @@ class DraftRunner:
         if deadline is not None:
             left = deadline - asyncio.get_running_loop().time()
             if left < _RATE_LEAST:
-                return f"{left:.0f} seconds left of the review's time cap"
+                return f"{left:.0f} seconds left of the run's time cap"
             seconds = min(seconds, left - _RATE_MARGIN)
         prompt_record().update(spec.prompts)  # the run's record: only the review's so far
         first_prompt = first()
