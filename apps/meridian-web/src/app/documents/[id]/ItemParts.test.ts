@@ -33,7 +33,7 @@ const ITEM: Item = {
   created_at: "2026-11-30T00:00:00Z",
 };
 
-function fold(item: Item): string {
+function fold(item: Item, answerWhy?: string): string {
   return renderToStaticMarkup(
     createElement(WaitingFold, {
       item,
@@ -41,11 +41,21 @@ function fold(item: Item): string {
       api: {} as Api,
       act: async () => {},
       busy: false,
+      answerWhy,
     }),
   );
 }
 
 describe("WaitingFold", () => {
+  it("turns the suggest check box off, with the reason, when the agent cannot start", () => {
+    const html = fold(ITEM, "Wait for the agent's run to finish.");
+    expect(html).toMatch(
+      /<input type="checkbox" disabled="" aria-describedby="why-[^"]+"\/>Suggest edit from this answer/,
+    );
+    expect(html).toContain(">Wait for the agent&#x27;s run to finish.</p>");
+    expect(html).toContain(">Send</button>");
+  });
+
   it("opens to the full note, the explanation and the reply and accept controls", () => {
     const html = fold(ITEM);
     expect(html).toMatch(
@@ -54,8 +64,11 @@ describe("WaitingFold", () => {
     expect(html).toContain("It needs one.");
     expect(html).toContain("A loan is a book that a member has.");
     expect(html).toContain(">Accept</button>");
-    expect(html).toContain("Reply<input");
-    expect(html).toContain("Answer and suggest the edit");
+    expect(html).toContain("Reply<textarea");
+    expect(html).toMatch(
+      /<input type="checkbox" checked=""\/>Suggest edit from this answer/,
+    );
+    expect(html).toContain(">Send</button>");
   });
 
   it("has no item anchor, so the link still goes to the Items list", () => {

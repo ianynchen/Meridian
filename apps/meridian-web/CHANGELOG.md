@@ -13,6 +13,12 @@ All notable changes to `meridian-web` are documented here. Format follows
 
 ### Changed
 
+- Version 0.2.0 (owner confirmed, 2026-11-30): the reading layout and the one Send button.
+- An open item has one **Send** button under its reply, in place of **Send reply** and **Answer
+  and suggest the edit**. A check box, **Suggest edit from this answer**, is on by default: with
+  it, Send also starts the agent's run that suggests the edit; without it, Send saves only the
+  reply. The reply box is a text area.
+- The portal has a reading layout (MERIDIAN-110, `src/app/globals.css`): see the root changelog.
 - `blockText` and the open-item grouping moved from the document page into `src/lib`
   (`blockText.ts`, `itemGroups.ts`), where they are unit-tested.
 

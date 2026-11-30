@@ -613,7 +613,9 @@ Open a document page. Each block has its own actions.
   agent raises findings (items) and may answer, close or reopen items.
 - **Items.** An open item has **Accept** (on a question, only after your reply: press it
   when the answer is final), **Reject** and **Defer** (both need a Reason), and a **Reply**
-  box, then **Send reply**. A deferral asks for
+  box with one **Send** button. **Send** saves your reply and, with **Suggest edit from this
+  answer** on (the default), starts the agent's run that suggests the edit; clear the check box
+  to save only the reply. A deferral asks for
   a review. The agent may reopen a rejected or deferred item once, with a reason. A
   reopened item has only **Accept the point** and **Overrule** (Overrule needs a Reason):
   Overrule ends the argument, and the agent cannot reopen the item again (DEC-0019).
@@ -746,8 +748,8 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 - **Comment on a block.** Each block on every document page has **Comment**. It starts a
   thread on that block. Example: on option B, "How does B handle a queue outage?". A
   comment has no rating, so it never stops Ratify.
-- **Work a comment.** On a comment you can **Reply**, press **Answer and suggest the
-  edit**, or press **Close**. **Close** sets the state `addressed`. A comment has no
+- **Work a comment.** On a comment you can **Reply** and press **Send** (with **Suggest
+  edit from this answer** on, the agent suggests the edit), or press **Close**. **Close** sets the state `addressed`. A comment has no
   Accept, Reject or Defer. **Review** also answers in the thread. While a run works on the
   document, a comment is refused (409).
 - **Propose options.** On a TDD, press **Propose options**. The button shows when the
@@ -762,7 +764,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   system." Describe the current architecture first to avoid it.
 - **Compare the options.** Solution Options shows one column for each option and one row
   for each field. Rejected options are grey and come last.
-- **Choose or reject.** Comment on an option and press **Answer and suggest the edit**.
+- **Choose or reject.** Comment on an option and press **Send**, with **Suggest edit from this answer** on.
   Example: comment "choose B". The suggestion sets B to `chosen` and sets each other
   `candidate` to `rejected`, with a reason. Check the reasons, then **Accept**. You can
   also edit the state and the reason by hand.

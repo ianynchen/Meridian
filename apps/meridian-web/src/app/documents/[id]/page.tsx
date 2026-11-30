@@ -192,7 +192,7 @@ function ItemRow({
   busy: boolean;
   // The type of this document's children, which name a routed item's origin.
   childType?: string;
-  // Why "Answer and suggest the edit" cannot start a run now; undefined when it can.
+  // Why "Suggest edit from this answer" cannot start a run now; undefined when it can.
   answerWhy?: string;
 }) {
   const [reason, setReason] = useState("");
@@ -727,7 +727,7 @@ export default function DocumentPage() {
     ),
   ]);
   const canDraft = !running && !detail.revision && !detail.suggestion;
-  // Why "Answer and suggest the edit" cannot start a run now (Items list and "Waiting on you").
+  // Why "Suggest edit from this answer" cannot start a run now (Items list and "Waiting on you").
   const answerWhy = editOpen
     ? EDIT_FIRST
     : running
