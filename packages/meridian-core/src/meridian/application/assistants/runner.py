@@ -2098,6 +2098,380 @@ def _log_failed_turn(run: RunRow, attempt: int, kind: str, detail: str) -> None:
     )
 
 
+@dataclass
+class _Review:
+    """What the tasks of one review run share (`_REVIEW_TASKS`): the facts of the run, and
+    what its first prompt read. All of it holds for every attempt of the run."""
+
+    run: RunRow
+    sources: _Sources | None
+    #: The builder run whose questions this review sorts (design-review-loop §5), or None.
+    builder: RunRow | None
+    #: The questions of `builder`; [] for none.
+    asked: list[Mapping[str, object]]
+    scope: Literal["full", "narrow"]
+    reviewed_type: DocumentType
+    #: The type has the `verified` review criterion: the review gives claims and evidence.
+    verified: bool
+    #: The end of the run's time cap, in loop time; None: no cap.
+    deadline: float | None = None
+    #: The completeness pass's checked gaps and its usage: once per run (completeness §3.1);
+    #: `_CompletenessTask` sets it.
+    complete: tuple[list[dict[str, object]], dict[str, object]] | None = None
+    # The first prompt sets the fields below.
+    stored: StoredContent | None = None
+    #: The parent's content: a routed item's (rating); None for a document with no parent.
+    parent: StoredContent | None = None
+    groups: list[Group] = field(default_factory=list)
+    quotes: Callable[[Group, ReviewItem], bool] | None = None
+    #: The code's fix-landed findings of a narrow re-check.
+    landed: list[ReviewItem] = field(default_factory=list)
+    markers: list[_Marker] = field(default_factory=list)
+    #: The texts an `answered` quote may come from: the document and every ancestor.
+    sort_texts: list[str] = field(default_factory=list)
+    #: The ancestors' texts: a routed or conflict quote's (§6).
+    far_texts: list[str] = field(default_factory=list)
+    #: The `evidence-required` gaps that need a claim (§6).
+    gaps: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def content(self) -> StoredContent:
+        """The reviewed revision's content."""
+        assert self.stored is not None  # the first prompt set it
+        return self.stored
+
+
+@dataclass
+class _Turn:
+    """One attempt's output of a review run on its way to the store: the tasks change
+    `output` in their order."""
+
+    output: dict[str, object]
+    attempt: int
+    usage: dict[str, object]
+    session: AgentSession
+    #: The findings of the checks; with one or more, the attempt goes back to the agent.
+    found: list[DocFinding] = field(default_factory=list)
+    #: The indexes of the items the rating pass may rate (rating-pass §3.2), and of those the
+    #: explain session explains.
+    rate_at: list[int] = field(default_factory=list)
+    explain_at: list[int] = field(default_factory=list)
+    #: The number of items when the checks passed: the evidence rows link to these.
+    linked: int = 0
+    #: The ids of the stored items, in the order of `items`; set by the store.
+    threads: list[UUID] = field(default_factory=list)
+
+    @property
+    def items(self) -> list[Mapping[str, object]]:
+        """The output's new items."""
+        new = self.output["new_items"]
+        assert isinstance(new, list)  # the schema's shape
+        return new
+
+    def add(
+        self,
+        items: Sequence[Mapping[str, object]],
+        *,
+        rate: Iterable[int] = (),
+        explain: bool = False,
+    ) -> None:
+        """Append `items` that code made. The rating pass may rate those at an offset in
+        `rate`; with `explain`, the explain session explains each one."""
+        start = len(self.items)
+        self.rate_at += [start + k for k in rate]
+        if explain:
+            self.explain_at += range(start, start + len(items))
+        self.output = {**self.output, "new_items": [*self.items, *items]}
+
+
+class _ReviewTask:
+    """One task of a review run's submit (`DraftRunner.run_review`). A task has up to four
+    steps; the run does each step of every task in the order of `_REVIEW_TASKS`, then the next
+    step:
+
+    1. `check`: on the agent's output, before the store. It changes `turn.output` and adds to
+       `turn.found`; with a finding, the attempt goes back to the agent and no later step runs.
+       A check that cannot go on raises `ChecksFailed` with `turn.found` and its own findings;
+       the checks after it do not run in that attempt.
+    2. `before_store`: after the checks passed. It can add items or change them (a side
+       session). It must not raise for a failure of its own: the review goes on without it.
+    3. `stored`: after the review is stored (`turn.threads`). It must not raise.
+    4. `after`: after every `stored` step, at the same time as the other tasks' `after`. It
+       must not raise.
+
+    A new instance is made for each attempt, so a task keeps its own state between its steps
+    on `self`. A task that `on()` refuses does no step.
+    """
+
+    #: The key of `usage` that says `{"state": "running"}` from the store until `after` ends
+    #: (the page polls on it); None: no such key.
+    pending: str | None = None
+
+    def __init__(self, runner: "DraftRunner", review: _Review, turn: _Turn) -> None:
+        self.runner, self.review, self.turn = runner, review, turn
+
+    def on(self) -> bool:
+        """Whether the task runs in this attempt."""
+        return True
+
+    async def check(self) -> None:
+        """Step 1."""
+
+    async def before_store(self) -> None:
+        """Step 2."""
+
+    async def stored(self) -> None:
+        """Step 3."""
+
+    async def after(self) -> None:
+        """Step 4."""
+
+
+class _QuoteTask(_ReviewTask):
+    """The quote rule (design-review-loop §6) on the agent's items. First: it reads the
+    agent's items only and the `claims` that `_ClaimsTask` takes out, and it starts the lists
+    of the items to rate and to explain."""
+
+    async def check(self) -> None:
+        decl, turn = self.runner._declaration, self.turn
+        given_claims = turn.output.get("claims", [])
+        assert isinstance(given_claims, list)
+        checked, found = _quote_rule(  # raised with the other findings: one repair turn
+            turn.items,
+            quotable_texts(decl, self.review.content),
+            self.review.far_texts,
+            decl.normalization,
+            [str(c["quote"]) for c in given_claims if c.get("verdict") == "false"],
+        )
+        turn.found += found
+        turn.output = {**turn.output, "new_items": checked}
+        turn.rate_at = list(range(len(checked)))  # the agent's items (§3.2)
+        turn.explain_at = list(turn.rate_at)  # owner items too
+
+
+class _LandedTask(_ReviewTask):
+    """The code's fix-landed findings of a narrow re-check (design-review-loop §4)."""
+
+    def on(self) -> bool:
+        return bool(self.review.landed)
+
+    async def check(self) -> None:
+        self.turn.add([i.model_dump(by_alias=True) for i in self.review.landed])
+
+
+class _CoherenceTask(_ReviewTask):
+    """The self-check's answers (design-review-loop §3): a full review answers every group,
+    a narrow one the touched groups."""
+
+    def on(self) -> bool:
+        return bool(self.review.groups)
+
+    async def check(self) -> None:
+        turn, groups = self.turn, self.review.groups
+        given = turn.output["coherence"]
+        assert isinstance(given, list)
+        turn.found += _coherence_findings(
+            groups,
+            given,
+            {b for g in groups for b in g.blocks},
+            may_raise=True,
+            items=[ReviewItem.model_validate(i) for i in turn.items],
+            quotes=self.review.quotes,
+        )
+        turn.output = {k: v for k, v in turn.output.items() if k != "coherence"}
+
+
+class _BuilderSortTask(_ReviewTask):
+    """The sort of the builder run's questions (design-review-loop §5): each question sorted
+    once; code raises the items, and the builder run gets the counts by pile."""
+
+    def on(self) -> bool:
+        return bool(self.review.asked)
+
+    async def check(self) -> None:
+        turn, review = self.turn, self.review
+        sort = turn.output["builder_sort"]
+        assert isinstance(sort, list)
+        self.sort: list[Mapping[str, object]] = sort
+        problems, raised = _builder_sort(
+            review.asked,
+            sort,
+            review.sort_texts,
+            self.runner._declaration.normalization,
+            review.content,
+            review.reviewed_type,
+        )
+        turn.found += problems
+        turn.output = {k: v for k, v in turn.output.items() if k != "builder_sort"}
+        turn.add(
+            raised,
+            # an `agent-call` item; an `owner` one is blocking by rule (§3.2)
+            rate=[k for k, i in enumerate(raised) if i["rating"] == "advisory"],
+            explain=True,
+        )
+
+    async def stored(self) -> None:
+        builder = self.review.builder
+        assert builder is not None  # it has questions
+        piles = {p: sum(e.get("pile") == p for e in self.sort) for p in _PILES}
+        try:  # the owner sees the trend on the builder run (§5)
+            await self.runner._service.add_run_usage(
+                builder.id,
+                {"builder": {"questions": self.review.asked, "piles": piles, "sort": self.sort}},
+            )
+        except Exception:
+            logger.exception("run %s: the builder counts were not stored", self.review.run.id)
+
+
+class _ToolLimitTask(_ReviewTask):
+    """The finding at the tool cap or the read budget."""
+
+    def on(self) -> bool:
+        sources = self.review.sources
+        return self.turn.session.tool_limit_reached or (
+            sources is not None and sources.budget_reached
+        )
+
+    async def check(self) -> None:
+        self.turn.add([_tool_limit_item(self.review.reviewed_type)])
+
+
+class _ClaimsTask(_ReviewTask):
+    """The claims and the evidence checks of a type with the `verified` criterion
+    (design-review-loop §6): `claims` and `evidence_checks` are the runner's, not the
+    service's. After the tasks that add items: a `false` claim needs a new blocking item."""
+
+    def on(self) -> bool:
+        return self.review.verified
+
+    async def check(self) -> None:
+        turn, review = self.turn, self.review
+        claims = turn.output.get("claims", [])
+        assert isinstance(claims, list)
+        problems, self.attaches = await self.runner._check_claims(
+            claims,
+            turn.items,
+            review.content,
+            review.gaps,
+            None if review.sources is None else review.sources.reads,
+        )
+        turn.found += problems
+        output = {k: v for k, v in turn.output.items() if k != "claims"}
+        try:
+            turn.output, self.rows = self.runner._evidence_output(
+                review.run, output, review.markers
+            )
+        except ChecksFailed as failed:
+            raise ChecksFailed([*turn.found, *failed.findings]) from None
+
+    async def stored(self) -> None:
+        run, turn = self.review.run, self.turn
+        try:  # after the run succeeded: a failed insert loses only the rows
+            await self.runner._service.insert_evidence_checks(
+                self.rows(turn.threads[: turn.linked])
+            )
+        except Exception:
+            logger.exception("run %s: the evidence rows were not stored", run.id)
+        if self.attaches:  # after the review is stored (§6); a failure loses only the attach
+            try:
+                await self.runner._attach(run, self.attaches, self.review.sources)
+            except Exception:
+                logger.exception("run %s: the evidence markers were not attached", run.id)
+
+
+class _CompletenessTask(_ReviewTask):
+    """The completeness pass of a full review of a low-level TDD (completeness-pass §3).
+    Before `_RatingTask`: the rating pass rates its gaps."""
+
+    def on(self) -> bool:
+        review = self.review
+        return (
+            self.runner._completeness_pass
+            and review.scope == "full"
+            and review.reviewed_type.id == "low-level-tdd"
+        )
+
+    async def before_store(self) -> None:
+        turn, review = self.turn, self.review
+        if review.complete is None:  # a repeated attempt appends the same gaps (§3.1)
+            review.complete = await self.runner._completeness_pass_on(
+                review.run, turn.items, review.content, review.deadline
+            )
+        gaps, turn.usage["complete"] = review.complete
+        turn.add(gaps, rate=range(len(gaps)), explain=True)
+
+
+class _RatingTask(_ReviewTask):
+    """The rating pass (rating-pass §3): before the count and the store; the order of the
+    items stays (§3.1)."""
+
+    def on(self) -> bool:
+        return self.runner._rating_pass
+
+    async def before_store(self) -> None:
+        turn, review = self.turn, self.review
+        rated, turn.usage["rating"] = await self.runner._rating_pass_on(
+            turn.items, turn.rate_at, review.content, review.parent, review.deadline
+        )
+        turn.output = {**turn.output, "new_items": rated}
+
+
+class _ExplainTask(_ReviewTask):
+    """The explain session (readable-items §3): after the store and the rating (§3.1); the
+    page polls until it ends (§3.5)."""
+
+    pending = "explain"
+
+    def on(self) -> bool:
+        return self.runner._explain_pass
+
+    async def after(self) -> None:
+        turn, review = self.turn, self.review
+        await self.runner._explain_pass_on(
+            review.run,
+            turn.items,
+            turn.explain_at,
+            turn.threads,
+            review.content,
+            review.parent,
+            review.sort_texts,
+            review.deadline,
+        )
+
+
+class _OwnerBriefTask(_ReviewTask):
+    """The owner brief session of a TDD or a low-level TDD (owner-brief §3.1). It reads no
+    item: at the same time as the explain session."""
+
+    pending = "owner_brief"
+
+    def on(self) -> bool:
+        return self.runner._owner_brief_pass and self.review.reviewed_type.id in _BRIEF_TYPES
+
+    async def after(self) -> None:
+        review = self.review
+        await self.runner._owner_brief_pass_on(review.run, review.content, review.deadline)
+
+
+#: The tasks of a review run's submit, in their order. To change what a review does, change
+#: this list: `_ReviewTask` says what each step may do, and each task's docstring says which
+#: order it needs. Two tasks have a fixed place: `_QuoteTask` is the first check (it reads the
+#: agent's items only), and `_ClaimsTask` is the last check (it reads every added item, and
+#: it can raise).
+_REVIEW_TASKS: tuple[type[_ReviewTask], ...] = (
+    _QuoteTask,
+    _LandedTask,
+    _CoherenceTask,
+    _BuilderSortTask,
+    _ToolLimitTask,
+    _ClaimsTask,
+    _CompletenessTask,
+    _RatingTask,
+    _ExplainTask,
+    _OwnerBriefTask,
+)
+
+
 class DraftRunner:
     """Runs the PRD draft, revise, review, extract, detail, describe and options verbs through an
     `AgentEngine`; `sources` are the configured source repositories a describe run reads.
@@ -4088,22 +4462,18 @@ class DraftRunner:
         except Exception as exc:  # noqa: BLE001 - as the read above
             return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         since = _latest_full(runs) if scope == "narrow" else None
-        landed: list[ReviewItem] = []  # the code's fix-landed findings of a narrow re-check
-        markers: list[_Marker] = []
-        groups: list[Group] = []  # the coherence groups: `first_prompt` sets them
-        quotes: Callable[[Group, ReviewItem], bool] | None = None
-        asked = _builder_questions(builder)
-        reviewed_type = self._declaration.document_type(doc.doc_type)
-        sort_texts: list[str] = []  # the texts an `answered` quote may come from
-        far_texts: list[str] = []  # the ancestors' texts: a routed or conflict quote's (§6)
-        stored_now: list[StoredContent] = []
-        parent_now: list[StoredContent] = []  # the parent's content: a routed item's (rating)
-        gaps: dict[str, str] = {}  # the `evidence-required` gaps that need a claim (§6)
-        # The completeness pass's checked gaps and its usage: once per run (completeness §3.1).
-        complete: tuple[list[dict[str, object]], dict[str, object]] | None = None
+        review = _Review(
+            run,
+            sources,
+            builder,
+            _builder_questions(builder),
+            scope,
+            self._declaration.document_type(doc.doc_type),
+            verified,
+        )
+        markers, groups, gaps, asked = review.markers, review.groups, review.gaps, review.asked
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal quotes
             view = await self._service.document_view(run.document_id)
             # The run lock: nothing saves between `start_review` and here.
             assert view.latest_revision is not None
@@ -4111,15 +4481,15 @@ class DraftRunner:
             ancestors = await self._service.ancestors(run.document_id)
             graph = item_graph(self._declaration, stored, ancestors)
             groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
-            quotes = _group_quotes(self._declaration, stored, ancestors)
-            stored_now[:] = [stored]
-            parent_now[:] = list(ancestors.values())[:1]
-            sort_texts[:] = [  # the document and every ancestor (the FRD's ACs too)
+            review.quotes = _group_quotes(self._declaration, stored, ancestors)
+            review.stored = stored
+            review.parent = next(iter(ancestors.values()), None)
+            review.sort_texts = [  # the document and every ancestor (the FRD's ACs too)
                 t
                 for c in (stored, *ancestors.values())
                 for t in quotable_texts(self._declaration, c)
             ]
-            far_texts[:] = [
+            review.far_texts = [
                 t for c in ancestors.values() for t in quotable_texts(self._declaration, c)
             ]
             full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
@@ -4163,7 +4533,7 @@ class DraftRunner:
                     first.setdefault(m.thread_id, m.body)
                 # A finding raised before, in any state (a rejected one too), is not raised again.
                 raised = {(t.block_id, first.get(t.id)) for t in threads}
-                landed[:] = [
+                review.landed = [
                     i.model_copy(update={"kind": self._declaration.classed_kind})
                     for i in unlanded(
                         fixes, accepted, stored, bases, self._declaration.normalization
@@ -4242,115 +4612,16 @@ class DraftRunner:
             usage: dict[str, object],
             session: AgentSession,
         ) -> None:
-            nonlocal complete
-            # The model's items only: every code item below is added after these (§6).
-            given_claims = output.get("claims", [])
-            assert isinstance(given_claims, list) and isinstance(output["new_items"], list)
-            checked, found = _quote_rule(  # raised with the other findings: one repair turn
-                output["new_items"],
-                quotable_texts(self._declaration, stored_now[0]),
-                far_texts,
-                self._declaration.normalization,
-                [str(c["quote"]) for c in given_claims if c.get("verdict") == "false"],
-            )
-            output = {**output, "new_items": checked}
-            rate_at = list(range(len(checked)))  # the items the rating pass may rate (§3.2)
-            explain_at = list(rate_at)  # and the explain session's: owner items too
-            if landed:  # the code's findings, as `_evidence_output` adds its own
-                new = output["new_items"]
-                assert isinstance(new, list)  # the schema's shape
-                output = {
-                    **output,
-                    "new_items": [*new, *(i.model_dump(by_alias=True) for i in landed)],
-                }
-            if groups:  # a full review answers every group; a narrow one the touched (§3)
-                given = output["coherence"]
-                assert isinstance(given, list) and isinstance(output["new_items"], list)
-                found = [
-                    *found,
-                    *_coherence_findings(
-                        groups,
-                        given,
-                        {b for g in groups for b in g.blocks},
-                        may_raise=True,
-                        items=[ReviewItem.model_validate(i) for i in output["new_items"]],
-                        quotes=quotes,
-                    ),
-                ]
-                output = {k: v for k, v in output.items() if k != "coherence"}
-            piles: dict[str, int] = {}
-            sort: list[Mapping[str, object]] = []
-            if asked:  # each question sorted once; code raises the items (§5)
-                sort = output["builder_sort"]  # type: ignore[assignment]
-                assert isinstance(sort, list) and isinstance(output["new_items"], list)
-                problems, raised = _builder_sort(
-                    asked,
-                    sort,
-                    sort_texts,
-                    self._declaration.normalization,
-                    stored_now[0],
-                    reviewed_type,
-                )
-                found = [*found, *problems]
-                rate_at += [  # an `agent-call` item; an `owner` one is blocking by rule (§3.2)
-                    len(output["new_items"]) + k
-                    for k, i in enumerate(raised)
-                    if i["rating"] == "advisory"
-                ]
-                explain_at += [len(output["new_items"]) + k for k in range(len(raised))]
-                piles = {p: sum(e.get("pile") == p for e in sort) for p in _PILES}
-                output = {
-                    **{k: v for k, v in output.items() if k != "builder_sort"},
-                    "new_items": [*output["new_items"], *raised],
-                }
-            if session.tool_limit_reached or (sources is not None and sources.budget_reached):
-                new = output["new_items"]
-                assert isinstance(new, list)  # the schema's shape
-                doc = (await self._service.document_view(run.document_id)).document
-                doc_type = self._declaration.document_type(doc.doc_type)
-                output = {**output, "new_items": [*new, _tool_limit_item(doc_type)]}
-            rows = None
-            attaches: list[tuple[str, str, Evidence]] = []
-            if verified:  # `claims` and `evidence_checks` are the runner's, not the service's
-                claims = output.get("claims", [])
-                assert isinstance(claims, list) and isinstance(output["new_items"], list)
-                problems, attaches = await self._check_claims(
-                    claims,
-                    output["new_items"],
-                    stored_now[0],
-                    gaps,
-                    None if sources is None else sources.reads,
-                )
-                found = [*found, *problems]
-                output = {k: v for k, v in output.items() if k != "claims"}
-                try:
-                    output, rows = self._evidence_output(run, output, markers)
-                except ChecksFailed as failed:
-                    raise ChecksFailed([*found, *failed.findings]) from None
-            if found:
-                raise ChecksFailed(found)
-            new_items = output["new_items"]
-            assert isinstance(new_items, list)
-            linked = len(new_items)  # the items `rows` links: the gaps come after them
-            if self._completeness_pass and scope == "full" and reviewed_type.id == "low-level-tdd":
-                if complete is None:  # a repeated attempt appends the same gaps (§3.1)
-                    complete = await self._completeness_pass_on(
-                        run, new_items, stored_now[0], deadline
-                    )
-                found_gaps, usage["complete"] = complete
-                rate_at += range(linked, linked + len(found_gaps))
-                explain_at += range(linked, linked + len(found_gaps))
-                new_items = [*new_items, *found_gaps]
-                output = {**output, "new_items": new_items}
-            if self._rating_pass:  # before the count and the store; the order stays (§3.1)
-                new_items, usage["rating"] = await self._rating_pass_on(
-                    new_items,
-                    rate_at,
-                    stored_now[0],
-                    parent_now[0] if parent_now else None,
-                    deadline,
-                )
-                output = {**output, "new_items": new_items}
+            turn = _Turn(dict(output), attempt, usage, session)
+            tasks = [t for t in (make(self, review, turn) for make in _REVIEW_TASKS) if t.on()]
+            for task in tasks:  # the agent's items first: every code item is added after (§6)
+                await task.check()
+            if turn.found:
+                raise ChecksFailed(turn.found)
+            turn.linked = len(turn.items)  # the items the evidence rows link: gaps come after
+            for task in tasks:
+                await task.before_store()
+            new_items = turn.items
             usage["review_scope"] = scope
             if builder is not None and builder.state == "failed":  # the page shows it (§5)
                 usage["result"] = (
@@ -4368,60 +4639,25 @@ class DraftRunner:
                     f"Narrow re-check: {usage['new_blocking']} blocking; {advisory} advisory"
                     " listed (not required for Ratify)"
                 )
-            if self._explain_pass:  # the page polls until the explain session ends (§3.5)
-                usage["explain"] = {"state": "running"}
-            owner_brief = self._owner_brief_pass and reviewed_type.id in _BRIEF_TYPES
-            if owner_brief:  # and until the owner brief session ends (owner-brief §3.1)
-                usage["owner_brief"] = {"state": "running"}
-            threads = await self._service.apply_review(
+            for task in tasks:
+                if task.pending is not None:
+                    usage[task.pending] = {"state": "running"}
+            turn.threads = await self._service.apply_review(
                 run.document_id,
-                output,
+                turn.output,
                 agent(),
                 run_id=run.id,
                 attempts=attempt,
                 usage=usage,
                 started_at=run.started_at,
             )
-            if rows is not None:  # after the run succeeded: a failed insert loses only the rows
-                try:
-                    await self._service.insert_evidence_checks(rows(threads[:linked]))
-                except Exception:
-                    logger.exception("run %s: the evidence rows were not stored", run.id)
-            if attaches:  # after the review is stored (§6); a failure loses only the attach
-                try:
-                    await self._attach(run, attaches, sources)
-                except Exception:
-                    logger.exception("run %s: the evidence markers were not attached", run.id)
-            if asked:  # the owner sees the trend on the builder run (§5)
-                assert builder is not None
-                try:
-                    await self._service.add_run_usage(
-                        builder.id,
-                        {"builder": {"questions": asked, "piles": piles, "sort": sort}},
-                    )
-                except Exception:
-                    logger.exception("run %s: the builder counts were not stored", run.id)
-            after: list[Coroutine[object, object, None]] = []
-            if self._explain_pass:  # after the store and the rating (readable-items §3.1)
-                after.append(
-                    self._explain_pass_on(
-                        run,
-                        new_items,
-                        explain_at,
-                        threads,
-                        stored_now[0],
-                        parent_now[0] if parent_now else None,
-                        sort_texts,
-                        deadline,
-                    )
-                )
-            if owner_brief:  # it reads no item: at the same time as the explain session
-                after.append(self._owner_brief_pass_on(run, stored_now[0], deadline))
-            await asyncio.gather(*after)
+            for task in tasks:
+                await task.stored()
+            await asyncio.gather(*(task.after() for task in tasks))
 
         time_cap = limits_for(self._limits, run.verb).time_cap_seconds
         # The review's cap starts in `_attempts`, a little later: the rater's time is not more.
-        deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
+        review.deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
         return await self._attempts(run, first_prompt, submit, sources, web)
 
     async def _rating_pass_on(
