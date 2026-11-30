@@ -103,7 +103,10 @@ async def test_the_switch_off_runs_no_pass(
     assert started.verb == "review" and fake.verbs == ["review"]
 
 
-async def test_a_tdd_runs_no_pass(service: AuthoringService, meridian_store: MeridianStore):
+async def test_a_tdd_runs_the_pass_first_too(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """§8 (MERIDIAN-109): trial 7's TDD had about nine re-checks and no pass."""
     tdd_id = await detailing(service, meridian_store)
     await service.request_review(tdd_id, operator())
     first = DraftRunner(
@@ -113,13 +116,17 @@ async def test_a_tdd_runs_no_pass(service: AuthoringService, meridian_store: Mer
     await first.wait_idle()
     await add(service, meridian_store, tdd_id, "risks", RISK)
     await service.request_review(tdd_id, operator())
-    fake = FakeEngine([turn(review(coherence=answers()))])
+    fake = FakeEngine([turn({"records": "NONE"}), turn(review(coherence=answers()))])
     runs = DraftRunner(service, load_declaration(), fake)
 
     started = await runs.start_review(tdd_id)
     await runs.wait_idle()
 
-    assert started.verb == "review" and fake.verbs == ["review"]
+    assert started.verb == "consistency" and fake.verbs == ["consistency", "review"]
+    done = await runs_by_verb(service, tdd_id)
+    assert done["consistency"].state == "succeeded" and done["review"].state == "succeeded"
+    assert done["consistency"].usage["consistency"]["changed"] == 1
+    assert "a TDD or a low-level TDD" in fake.sessions[0][1]  # the system prompt
 
 
 async def test_a_failed_pass_still_starts_the_review(
@@ -289,6 +296,43 @@ async def test_accepting_the_fix_starts_the_review(
 
     assert run is not None and run.verb == "review"
     assert (await service.get_run(run.id)).state == "succeeded"
+    assert fake.verbs == ["consistency", "revise", "review"]
+
+
+async def test_a_tdd_pass_that_names_a_block_starts_a_fix_and_its_accept_the_review(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """§8: the TDD's fix path (its own verb, its sources, its gates) as for a low-level TDD."""
+    tdd_id = await detailing(service, meridian_store)
+    await add(service, meridian_store, tdd_id, "risks", OLD)
+    await service.request_review(tdd_id, operator())
+    first = DraftRunner(
+        service, load_declaration(), FakeEngine([turn(review(coherence=answers()))])
+    )
+    await first.start_review(tdd_id)
+    await first.wait_idle()
+    content = (await meridian_store.latest_revision(tdd_id)).content  # type: ignore[union-attr]
+    block = str(
+        next(e for e in content["structured"]["risks"] if e["risk"] == "Disk full.")["block_id"]
+    )
+    await add(service, meridian_store, tdd_id, "risks", RISK)
+    await service.request_review(tdd_id, operator())
+    fake = FakeEngine([STALE, fixed(replacing(block)), turn(review())])  # a narrow review
+    runs = DraftRunner(service, load_declaration(), fake)
+    await runs.start_review(tdd_id)
+    await runs.wait_idle()
+
+    done = await runs_by_verb(service, tdd_id)
+    fix = done["revise"]
+    assert fix.state == "succeeded"
+    assert fix.usage["consistency_fix"]["blocks"] == [block]
+    suggestion = await waiting(service, tdd_id)
+    await service.accept_suggestion(suggestion, operator())
+    run = await runs.review_after_fix(suggestion)
+    await runs.wait_idle()
+    assert run is not None
+    after = await service.get_run(run.id)
+    assert after.state == "succeeded", (after.reason, fake.verbs)
     assert fake.verbs == ["consistency", "revise", "review"]
 
 

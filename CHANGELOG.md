@@ -9,6 +9,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   code no longer makes a routed item `blocking` because a child cites its parent item, at raise
   time or when a child's save cites it. In trial 7 that rule made almost every routed item
   blocking, also when the review's own text said "the rating is advisory".
+- The consistency pass runs before a later review of a TDD too, not only of a low-level TDD
+  (MERIDIAN-109, consistency-pass §8). Trial 7: the TDD had about nine re-checks in one day and
+  no pass; the low-level TDDs with the pass settled fastest.
 
 ### Added
 - The completeness pass (MERIDIAN-91, `docs/components/completeness-pass.md`): with

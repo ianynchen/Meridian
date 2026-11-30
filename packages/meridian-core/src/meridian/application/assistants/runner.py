@@ -822,6 +822,11 @@ def _latest_review(runs: Sequence[RunRow]) -> RunRow | None:
     return max(reviews, key=lambda r: r.started_at, default=None)
 
 
+#: The types that get the consistency pass before a later review (consistency-pass §4.1, §8):
+#: the TDD too since trial 7, where its long tail of re-checks had no pass.
+_CONSISTENCY_TYPES = frozenset({"tdd", "low-level-tdd"})
+
+
 def consistency_due(
     runs: Sequence[RunRow],
     changed: frozenset[str],
@@ -2431,24 +2436,25 @@ class DraftRunner:
         assert latest is not None  # a review request names a revision
         sources = await self._sources_for(document_id)
         built: RunRow | None = None
-        if view.document.doc_type == "low-level-tdd":  # R6: the low-level TDD only, a trial
-            runs = await self._service.runs_for(document_id)  # newest first
-            if _latest_full(runs) is None:
-                # A builder run on this revision (its review failed) is used again.
-                built = next(
-                    (
-                        r
-                        for r in runs
-                        if r.verb == "builder"
-                        and r.state == "succeeded"
-                        and r.base_revision_id == latest.id
-                    ),
-                    None,
-                )
-                if built is None:
-                    run = await self._service.start_run(document_id, "builder", latest.id)
-                    self._schedule(self._build_then_review(run, sources))
-                    return run  # the first review of a low-level TDD: the builder pass (§5)
+        runs = await self._service.runs_for(document_id)  # newest first
+        # R6: the builder pass, low-level only: the first review of a low-level TDD
+        if view.document.doc_type == "low-level-tdd" and _latest_full(runs) is None:
+            # A builder run on this revision (its review failed) is used again.
+            built = next(
+                (
+                    r
+                    for r in runs
+                    if r.verb == "builder"
+                    and r.state == "succeeded"
+                    and r.base_revision_id == latest.id
+                ),
+                None,
+            )
+            if built is None:
+                run = await self._service.start_run(document_id, "builder", latest.id)
+                self._schedule(self._build_then_review(run, sources))
+                return run  # the first review of a low-level TDD: the builder pass (§5)
+        if view.document.doc_type in _CONSISTENCY_TYPES:
             since = _latest_review(runs)
             if (
                 self._consistency_pass

@@ -358,7 +358,7 @@ async def test_a_narrow_review_sends_the_whole_document(
     tdd_id, _ = await fixed(service, meridian_store)
     finding_ = {**ADVISORY, "quote": "the team runs it already"}
     fake = FakeEngine([reviewed_coherence(CHOICE_OK, finding_), explained(part(1))])
-    runs = DraftRunner(service, load_declaration(), fake, explain_pass=True)
+    runs = DraftRunner(service, load_declaration(), fake, explain_pass=True, consistency_pass=False)
     run = await runs.start_review(tdd_id)
     await runs.wait_idle()
     run = await service.get_run(run.id)
