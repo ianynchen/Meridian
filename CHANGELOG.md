@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- An answer run no longer returns an empty output: when it judges that the document already says
+  the answer, it raises a `conflict` finding that quotes the block and the reply. A related rule
+  does not count. Trial 7: 10 of 44 answer runs changed nothing; on a copy, 3 of 12 runs before,
+  0 of 12 after (every run made the change).
 - A design round (TDD and low-level TDD) asks the class before the case (low-level-tdd step 5,
   tdd-decide-first §2.3): one rule for a kind of case, then each case it settles is a call.
   Measured on trial 7's Converter adapter (3 runs per arm): 9.7 questions on average before, 5.7
