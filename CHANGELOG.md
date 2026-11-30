@@ -9,8 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and what every verb shares), `passes.py` (the rating, completeness, explain and owner brief
   passes), `review.py` (the review run and its tasks) and `runner.py` (the other verbs, every
   `start_*` and the chain between runs). `DraftRunner` and its methods are as before. The code
-  only moved; a log line of the repair loop now has the logger name
-  `meridian.application.assistants.sessions`.
+  only moved. A log line now has the logger name of the module that writes it:
+  `meridian.application.assistants.sessions` (the repair loop and the end of a run),
+  `...assistants.passes` (the side passes) or `...assistants.review` (the review tasks); before,
+  each had `...assistants.runner`.
 - A review run's submit is a list of tasks (`_REVIEW_TASKS` in `review.py`; MERIDIAN-114): the
   quote rule, the landed findings, the coherence answers, the builder sort, the tool-limit
   finding, the claims, the completeness pass, the rating pass, the explain session and the owner

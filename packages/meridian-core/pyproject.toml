@@ -75,6 +75,18 @@ name = "layers"
 type = "layers"
 layers = ["meridian.adapters", "meridian.application", "meridian.domain"]
 
+# The chain of the agent runner (MERIDIAN-114): a module uses only the modules after it
+# in this list.
+[[tool.importlinter.contracts]]
+name = "runner chain"
+type = "layers"
+layers = [
+  "meridian.application.assistants.runner",
+  "meridian.application.assistants.review",
+  "meridian.application.assistants.passes",
+  "meridian.application.assistants.sessions",
+]
+
 [[tool.importlinter.contracts]]
 name = "domain is pure"
 type = "forbidden"

@@ -10,7 +10,6 @@ import logging
 import re
 from collections.abc import (
     Callable,
-    Collection,
     Iterable,
     Mapping,
     Sequence,
@@ -49,9 +48,10 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import (
     DESCRIBE_SECTION,
-    _has_describe_section,
+    _coherence_findings,
     _json,
     _Sources,
+    _tool_limit_item,
     _Verb,
 )
 from meridian.application.assistants.sources import (
@@ -96,25 +96,6 @@ from meridian.domain.docmodel import (
 )
 
 logger = logging.getLogger(__name__)
-
-#: The runner's finding when the broker refused a tool call at its cap (global constraints),
-#: for a type with `DESCRIBE_SECTION`; `_tool_limit_item` gives the other types' form.
-_TOOL_LIMIT_ITEM: dict[str, object] = {
-    "kind": "finding",
-    "rating": "advisory",
-    "class": "missing",
-    "section": DESCRIBE_SECTION,
-    "item": None,
-    "note": "The tool limit was reached before the agent read all the files it asked for."
-    " Run Describe again, or add the missing entries by hand.",
-}
-
-
-_TOOL_LIMIT_NOTE = (
-    "The tool limit was reached before the agent read all the files it asked for."
-    " Run it again, or add the missing parts by hand."
-)
-
 
 _PILES = ("answered", "agent-call", "owner")
 
@@ -195,15 +176,6 @@ def _builder_sort(
         DocFinding(code=c, section=None, item=None, field=None, message=m) for c, m in problems
     ]
     return findings, raised
-
-
-def _tool_limit_item(doc_type: DocumentType) -> dict[str, object]:
-    """The finding at the tool cap: `_TOOL_LIMIT_ITEM` for a type with `DESCRIBE_SECTION`;
-    for any other type the same item on the type's first `role: gate` section."""
-    if _has_describe_section(doc_type):
-        return _TOOL_LIMIT_ITEM
-    gate = next(section for section in doc_type.sections if section.role == "gate")
-    return {**_TOOL_LIMIT_ITEM, "section": gate.id, "note": _TOOL_LIMIT_NOTE}
 
 
 @dataclass(frozen=True)
@@ -327,70 +299,6 @@ def review_scope(
     if (latest.usage or {}).get("new_blocking", 0):
         return "full"
     return "narrow"
-
-
-def _coherence_findings(
-    groups: Sequence[Group],
-    answers: Sequence[Mapping[str, object]],
-    changed: Collection[str],
-    *,
-    may_raise: bool,
-    items: Sequence[ReviewItem],
-    quotes: Callable[[Group, ReviewItem], bool] | None = None,
-) -> list[DocFinding]:
-    """The self-check of a writing run (design-review-loop §3): `coherence-unanswered` for each
-    group that holds a block of `changed` and has no answer; `coherence-conflict` for each
-    `conflict` answer of a run that asks nothing (not `may_raise`), or of an answer run whose
-    `items` have no finding of class `conflict`. With `quotes` (a review), each `conflict`
-    group needs its own finding of class `conflict` for which `quotes(group, item)` holds."""
-    given = {str(a.get("group")): a for a in answers}
-    findings = [
-        DocFinding(
-            code="coherence-unanswered",
-            section=None,
-            item=None,
-            field=None,
-            message=(
-                f"the review reads the group {g.id}; answer it in coherence"
-                if quotes is not None
-                else f"your change touches the group {g.id}; read it and answer it in coherence"
-            ),
-        )
-        for g in touched(groups, changed)
-        if g.id not in given
-    ]
-    conflicts = [g for g, a in given.items() if a.get("result") == "conflict"]
-    if quotes is not None:
-        by_id = {g.id: g for g in groups}
-        conflicts = [
-            g
-            for g in conflicts
-            if g in by_id and not any(i.class_ == "conflict" and quotes(by_id[g], i) for i in items)
-        ]
-    elif may_raise and any(i.class_ == "conflict" for i in items):
-        conflicts = []
-    findings += [
-        DocFinding(
-            code="coherence-conflict",
-            section=None,
-            item=None,
-            field=None,
-            message=f"the group {g} has a conflict: "
-            + (
-                "raise one finding of class `conflict` whose `quote` holds the exact words of"
-                " one block of the group, and whose `quote_other` holds the exact words of"
-                " another block of the group or of the parent; or answer ok"
-                if quotes is not None
-                else "make no change for that part and raise one finding of class `conflict` that"
-                " quotes both texts, or write a text that agrees and answer ok"
-                if may_raise
-                else "fix it in the suggestion, or route it with `parent_item` when the parent"
-                " is wrong; then answer ok"
-            ),
-        )
-        for g in conflicts
-    ]
-    return findings
 
 
 def _group_quotes(

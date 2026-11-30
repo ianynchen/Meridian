@@ -122,12 +122,8 @@ def _quote_rule(
 
 #: The completeness session's own time cap, in seconds (completeness-pass §3.1).
 _COMPLETE_SECONDS = 300.0
-
-
 #: The start of a gap's note: the check that found it (completeness-pass §3.4).
 _COMPLETE_CHECK = re.compile(r"\[complete: (endings|names|inputs|errors)\]")
-
-
 #: The fields of a stored item that are not its text.
 _NOT_TEXT = ("block_id", "authored_by")
 
@@ -298,12 +294,8 @@ _BRIEF_PARTS = {
     "risks": (0, 5),
     "not_built": (0, 5),
 }
-
-
 #: The text parts of an owner brief's entries: no item id in them (owner-brief §3.4).
 _BRIEF_TEXTS = ("text", "background", "choice", "effect")
-
-
 #: The document types whose review writes an owner brief (owner-brief §3.1).
 _BRIEF_TYPES = frozenset({"tdd", "low-level-tdd"})
 
@@ -319,14 +311,10 @@ def _closed(properties: dict[str, object]) -> dict[str, object]:
 
 
 _CITES = {"type": "array", "items": {"type": "string"}}
-
-
 _STATEMENTS = {
     "type": "array",
     "items": _closed({"text": {"type": "string"}, "cites": _CITES}),
 }
-
-
 #: An owner brief session's output (owner-brief §3.3): a list of one brief; each statement
 #: `{text, cites}` (`cites`: block ids), each decision `{id, background, choice, effect, cites}`.
 _OWNER_BRIEF_SCHEMA = _closed(

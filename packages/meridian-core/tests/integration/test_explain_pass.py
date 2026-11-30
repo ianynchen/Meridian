@@ -17,7 +17,6 @@ from test_review_coherence import reviewed as reviewed_coherence
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants import review as review_module
 from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
@@ -176,7 +175,7 @@ async def test_owner_and_goals_fit_items_are_explained_but_not_quote_not_found_o
             ("(quote not found) The ", False),
             ("[plannable] Question 1", True),
             ("[plannable] Question 2", True),
-            (review_module._TOOL_LIMIT_NOTE[:22], False),
+            (sessions_module._TOOL_LIMIT_NOTE[:22], False),
         ]
     )
 

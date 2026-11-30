@@ -15,7 +15,8 @@ from test_extract_live import PRD_DRAFT
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTool
-from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService

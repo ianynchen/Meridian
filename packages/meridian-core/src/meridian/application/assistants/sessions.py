@@ -36,6 +36,10 @@ from meridian.application.assistants.engine import (
     EngineTool,
     WebScope,
 )
+from meridian.application.assistants.groups import (
+    Group,
+    touched,
+)
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
     open_prompt_record,
@@ -79,6 +83,7 @@ from meridian.domain.docmodel import (
     Declaration,
     DocFinding,
     DocumentType,
+    ReviewItem,
 )
 
 logger = logging.getLogger(__name__)
@@ -88,6 +93,21 @@ logger = logging.getLogger(__name__)
 #: section is the high-level TDD's, and only a type that has it gets the prompt sentences and
 #: the tool-limit finding about it.
 DESCRIBE_SECTION = "current-architecture"
+#: The runner's finding when the broker refused a tool call at its cap (global constraints),
+#: for a type with `DESCRIBE_SECTION`; `_tool_limit_item` gives the other types' form.
+_TOOL_LIMIT_ITEM: dict[str, object] = {
+    "kind": "finding",
+    "rating": "advisory",
+    "class": "missing",
+    "section": DESCRIBE_SECTION,
+    "item": None,
+    "note": "The tool limit was reached before the agent read all the files it asked for."
+    " Run Describe again, or add the missing entries by hand.",
+}
+_TOOL_LIMIT_NOTE = (
+    "The tool limit was reached before the agent read all the files it asked for."
+    " Run it again, or add the missing parts by hand."
+)
 
 
 def _has_describe_section(doc_type: DocumentType) -> bool:
@@ -98,6 +118,15 @@ def _named(graph: ItemGraph, full: Collection[str]) -> frozenset[str]:
     """`full` and each block it names: what an answer run sees in full of the ancestors
     (spec §1 rule 4)."""
     return frozenset(full).union(*(graph.names.get(block, ()) for block in full))
+
+
+def _tool_limit_item(doc_type: DocumentType) -> dict[str, object]:
+    """The finding at the tool cap: `_TOOL_LIMIT_ITEM` for a type with `DESCRIBE_SECTION`;
+    for any other type the same item on the type's first `role: gate` section."""
+    if _has_describe_section(doc_type):
+        return _TOOL_LIMIT_ITEM
+    gate = next(section for section in doc_type.sections if section.role == "gate")
+    return {**_TOOL_LIMIT_ITEM, "section": gate.id, "note": _TOOL_LIMIT_NOTE}
 
 
 @dataclass(frozen=True)
@@ -143,6 +172,70 @@ def _source_lines(reads: SourceReads) -> str:
     )
 
 
+def _coherence_findings(
+    groups: Sequence[Group],
+    answers: Sequence[Mapping[str, object]],
+    changed: Collection[str],
+    *,
+    may_raise: bool,
+    items: Sequence[ReviewItem],
+    quotes: Callable[[Group, ReviewItem], bool] | None = None,
+) -> list[DocFinding]:
+    """The self-check of a writing run (design-review-loop §3): `coherence-unanswered` for each
+    group that holds a block of `changed` and has no answer; `coherence-conflict` for each
+    `conflict` answer of a run that asks nothing (not `may_raise`), or of an answer run whose
+    `items` have no finding of class `conflict`. With `quotes` (a review), each `conflict`
+    group needs its own finding of class `conflict` for which `quotes(group, item)` holds."""
+    given = {str(a.get("group")): a for a in answers}
+    findings = [
+        DocFinding(
+            code="coherence-unanswered",
+            section=None,
+            item=None,
+            field=None,
+            message=(
+                f"the review reads the group {g.id}; answer it in coherence"
+                if quotes is not None
+                else f"your change touches the group {g.id}; read it and answer it in coherence"
+            ),
+        )
+        for g in touched(groups, changed)
+        if g.id not in given
+    ]
+    conflicts = [g for g, a in given.items() if a.get("result") == "conflict"]
+    if quotes is not None:
+        by_id = {g.id: g for g in groups}
+        conflicts = [
+            g
+            for g in conflicts
+            if g in by_id and not any(i.class_ == "conflict" and quotes(by_id[g], i) for i in items)
+        ]
+    elif may_raise and any(i.class_ == "conflict" for i in items):
+        conflicts = []
+    findings += [
+        DocFinding(
+            code="coherence-conflict",
+            section=None,
+            item=None,
+            field=None,
+            message=f"the group {g} has a conflict: "
+            + (
+                "raise one finding of class `conflict` whose `quote` holds the exact words of"
+                " one block of the group, and whose `quote_other` holds the exact words of"
+                " another block of the group or of the parent; or answer ok"
+                if quotes is not None
+                else "make no change for that part and raise one finding of class `conflict` that"
+                " quotes both texts, or write a text that agrees and answer ok"
+                if may_raise
+                else "fix it in the suggestion, or route it with `parent_item` when the parent"
+                " is wrong; then answer ok"
+            ),
+        )
+        for g in conflicts
+    ]
+    return findings
+
+
 #: The rater's own time cap, the time it leaves the review's cap, and the least time left for
 #: it to start (rating-pass §3.6), in seconds.
 _RATE_SECONDS, _RATE_MARGIN, _RATE_LEAST = 300.0, 30.0, 60.0
@@ -182,7 +275,6 @@ def _built(make: Callable[[], _Verb]) -> _Verb:
 #: The first turn: its prompt and the verb whose session it opens (revise and review read
 #: the document's type first).
 type _First = Callable[[], Awaitable[tuple[str, _Verb]]]
-
 
 #: Takes the turn's structured output, the attempt, the usage so far and the session;
 #: stores the result and marks the run succeeded, or raises what goes back to the agent.

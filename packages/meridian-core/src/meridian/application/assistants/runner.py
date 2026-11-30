@@ -107,14 +107,13 @@ from meridian.application.assistants.prompts import (
     revise_retry_prompt,
 )
 from meridian.application.assistants.review import (
-    _coherence_findings,
     _latest_full,
     _ReviewRuns,
-    _tool_limit_item,
 )
 from meridian.application.assistants.sessions import (
     DESCRIBE_SECTION,
     _built,
+    _coherence_findings,
     _has_describe_section,
     _head,
     _items,
@@ -122,6 +121,7 @@ from meridian.application.assistants.sessions import (
     _named,
     _source_lines,
     _Sources,
+    _tool_limit_item,
     _Verb,
 )
 from meridian.application.assistants.sources import (
@@ -181,21 +181,15 @@ logger = logging.getLogger(__name__)
 
 #: The PRD section whose text a describe run reads.
 _PRD_CURRENT_STATE = "current-state"
-
-
 #: The runner's finding, on the choice section's header, when an options run's document has
 #: no Current Architecture entries (global constraints).
 _NO_CURRENT_NOTE = "No current architecture: the options do not know the current system."
-
-
 #: The runner's finding, on the Architecture Delta header, of every design-details run in
 #: phase details 2, the delta (global constraints; FR-2.1, FR-3.5).
 _NO_SEXTANT_NOTE = (
     "Sextant is absent: every delta entry is review-only, and no entry is checked against"
     " the code (FR-2.1, FR-3.5)."
 )
-
-
 #: The sections a design and a design-details run (by `_phase_verb` key) change, besides the
 #: `role: gate` ones (the choice section is an options run's).
 _VERB_SECTIONS = {
@@ -223,16 +217,10 @@ _VERB_SECTIONS = {
         "architecture-delta",
     ),
 }
-
-
 #: The section whose item ends the design rounds: the design is drafted.
 _SCENARIOS_SECTION = "integration-scenarios"
-
-
 #: The ancestor sections an answer run sees in full: every answer checks them (spec §1 rule 4).
 _ALWAYS_FULL = ("non-goals", "constraints-assumptions", "nfrs", "feature-nfrs")
-
-
 #: The check of a design round: it holds a suggestion, an item, a close or a reply.
 _EMPTY_ROUND = DocFinding(
     code="empty-round",
@@ -241,8 +229,6 @@ _EMPTY_ROUND = DocFinding(
     field=None,
     message="A design round has no suggestion, item, close or reply",
 )
-
-
 #: The check of a low-level-design round: its output holds at most one suggestion.
 _ONE_SUGGESTION = DocFinding(
     code="low-level-design-one",
@@ -251,8 +237,6 @@ _ONE_SUGGESTION = DocFinding(
     field=None,
     message="A low-level-design round makes at most one suggestion",
 )
-
-
 #: The check of a TDD's design phase: its output holds one suggestion.
 _DESIGN_ONE = DocFinding(
     code="design-one",
@@ -261,14 +245,10 @@ _DESIGN_ONE = DocFinding(
     field=None,
     message="A design run makes one suggestion",
 )
-
-
 #: The check of a TDD's details phase: its output holds one suggestion.
 _DETAILS_ONE = _DESIGN_ONE.model_copy(
     update={"message": "A design-details run makes one suggestion"}
 )
-
-
 #: The source of a question: the ids after a "from" that opens the source clause (after "("
 #: or at the start of a sentence), up to the first word that is not an id ("(From
 #: COMP-PRI-03 and DELTA-PRI-015: ..."); `low-level-design.md` asks for this form. A "from"
@@ -279,23 +259,13 @@ _SOURCE = re.compile(
     r"((?:[A-Z]+-[A-Z0-9]+-[\d.]+(?:[\s,;&]+(?:(?:and|or)\s+)?)?)+)",
     re.MULTILINE,
 )
-
-
 _COMP_ID = re.compile(r"\bCOMP-[A-Z][A-Z0-9]{1,7}-\d{2}\b")
-
-
 #: The section a design-details run's finding is on; its item ends the details.
 _DELTA_SECTION = "architecture-delta"
-
-
 #: The section whose item ends phase details 1.
 _AREAS_SECTION = "cross-cutting-concerns"
-
-
 #: The section that a design-details run needs an item of: the design phase writes it.
 _FLOWS_SECTION = "key-flows"
-
-
 #: The section whose item a design run needs none of, and a design-details run needs one of.
 _SUMMARY_SECTION = "design-summary"
 
@@ -379,7 +349,6 @@ _FIX_ITEM = DocFinding(
     field=None,
     message="raise no item: put each change in the suggestion",
 )
-
 
 #: The finding of a fix run with more than one suggestion (consistency-pass §4.3).
 _FIX_ONE = _FIX_ITEM.model_copy(
@@ -482,8 +451,6 @@ def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> b
 #: The question item that lists the agent's calls (`low-level-design.md` step 6) starts with
 #: these words, after Markdown marks and a label such as "Q4.".
 _CALLS_START = re.compile(r"[\s*#_>]*(?:Q\d+[.:)]?[\s*_]*)?the agent['’]s calls", re.IGNORECASE)
-
-
 _CALLS_WORDS = re.compile(r"agent['’]s calls", re.IGNORECASE)
 
 
@@ -708,8 +675,6 @@ _PHASE_SECTIONS: dict[str, tuple[str, ...]] = {
     "low-level-design-1": ("design-summary", "internal-structure", "error-handling", "flows"),
     "low-level-design-2": ("integration-scenarios", "risks", "architecture-delta"),
 }
-
-
 #: The section of design 2 that needs an item only when the TDD gives this component an NFR.
 _NFR_SECTION = "nfr-conformance"
 
@@ -1077,8 +1042,6 @@ def _scope(doc_type: DocumentType, verb: str) -> list[Section]:
 
 
 _TEXT: dict[str, object] = {"type": "string", "minLength": 1}
-
-
 #: The decisions verb's output: one text field of labelled records (decisions-system.md),
 #: which `_decision_records` parses. Never an array of objects: with one, the API refused
 #: the turn as `reasoning_extraction` in 11 of 15 runs, with one text field in 0 of 15
@@ -1089,11 +1052,7 @@ _DECISIONS_SCHEMA: dict[str, object] = {
     "required": ["records"],
     "properties": {"records": _TEXT},
 }
-
-
 _RECORD_FIELDS = ("SCENARIO", "DECISION", "RATIONALE", "CONSEQUENCES")
-
-
 _RECORD_LABEL = re.compile(  # markdown around a label and its case are allowed
     r"^[\s>#*_-]*(RECORD|SCENARIO|DECISION|RATIONALE|ALTERNATIVE|REJECTED BECAUSE|CONSEQUENCES)"
     r"[*_]*\s*:[*_]*\s*(.*)$",
@@ -1193,13 +1152,9 @@ _CONSISTENCY_SCHEMA: dict[str, object] = {
     "required": ["records"],
     "properties": {"records": _TEXT},
 }
-
-
 _STALE_LABEL = re.compile(  # markdown around a label and its case are allowed
     r"^[\s>#*_-]*(BLOCK|TEXT|WHY)[*_]*\s*:[*_]*\s*(.*)$", re.IGNORECASE
 )
-
-
 _NONE = re.compile(r"^[\s>#*_`-]*NONE[*_`.]*$", re.IGNORECASE)
 
 
