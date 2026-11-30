@@ -23,11 +23,7 @@ from meridian.application.assistants.prompts import (
     design_note,
     review_web_note,
 )
-from meridian.application.assistants.runner import (
-    DraftRunner,
-    can_design,
-    can_design_details,
-)
+from meridian.application.assistants.runner import DraftRunner, can_design, can_design_details
 from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator

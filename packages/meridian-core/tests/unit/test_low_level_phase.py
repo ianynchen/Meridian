@@ -1,7 +1,7 @@
 """The code gate of a low-level design phase (trial-drive fixes, Task 1): which TDD items
 name the component."""
 
-from meridian.application.assistants.runner import _phase_missing
+from meridian.application.assistants.revise import _phase_missing
 from meridian.application.docmodel import load_declaration
 
 COMPONENT = {"id": "COMP-SRCH-01", "name": "Indexer"}
@@ -58,7 +58,7 @@ def test_design_1_needs_each_operation_named_by_a_detail():
 def test_the_details_phase_comes_from_the_content():
     """Design-review-loop §2: details 1 while Cross-cutting Concerns has no item, details 2
     while Architecture Delta has no item, else none (the details are drafted)."""
-    from meridian.application.assistants.runner import _details_phase
+    from meridian.application.assistants.revise import _details_phase
 
     assert _details_phase({"risks": [{}]}) == "details-1"
     assert _details_phase({"cross-cutting-concerns": [{}]}) == "details-2"
@@ -204,7 +204,7 @@ def test_tdd_delta_of_the_component_needs_a_parent_entry():
 
 def test_design_1_writes_flows_and_needs_an_item():
     """low-level-flows §3.2: design 1 writes Flows with the sections it depends on."""
-    from meridian.application.assistants.runner import _PHASE_SECTIONS, _VERB_SECTIONS
+    from meridian.application.assistants.revise import _PHASE_SECTIONS, _VERB_SECTIONS
 
     assert "flows" in _VERB_SECTIONS["low-level-design-1"]
     assert "flows" in _PHASE_SECTIONS["low-level-design-1"]

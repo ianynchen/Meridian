@@ -150,7 +150,7 @@ driver and no module. The **architectural test framework is import-linter**
 | layers | `meridian.adapters` → `meridian.application` → `meridian.domain` |
 | domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
-| runner chain | in `meridian.application.assistants`: `runner` → `review` → `passes` → `sessions` |
+| runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 
@@ -164,9 +164,11 @@ app-shell dependency and never depends on `meridian-web`.
 ### The agent runner is a chain of classes (a deviation from GUIDELINES §8)
 
 `DraftRunner` (`meridian.application.assistants.runner`) is made by inheritance:
-`_Sessions` (`sessions.py`: the repair loop and what every verb shares) ←
-`_ReviewRuns` (`review.py`: the review run and its tasks) ← `DraftRunner` (the
-other verbs, every `start_*`, the chain between runs). The side passes
+`_Sessions` (`sessions.py`: the repair loop and what every verb shares) is the
+base of one class for each group of verbs — `_ReviewRuns` (`review.py`),
+`_ReviseRuns` (`revise.py`), `_ConsistencyRuns` (`consistency.py`), `_ShortRuns`
+(`verbs.py`) — and `DraftRunner` (the builder run, every `start_*`, the chain
+between runs) inherits all four. The side passes
 (`passes.py`) are no longer in the chain: `_Passes` is an object that the runner
 holds. GUIDELINES §8 permits inheritance only for framework integration,
 sealed type hierarchies and exception hierarchies. This chain is none of these.
@@ -175,9 +177,10 @@ sealed type hierarchies and exception hierarchies. This chain is none of these.
   in one class. The chain splits it by a move only: each method keeps its text,
   so a script can compare it with the code before. Composition in the same step
   would change each `self.` call, and that comparison would not be possible.
-- **Tradeoff accepted:** the chain is one class in three files (`sessions.py`,
-  `review.py`, `runner.py`). Each of them reaches all the state through `self`;
-  only the import order is a boundary (the `runner chain` contract above).
+- **Tradeoff accepted:** the chain is one class in six files (`sessions.py`, the
+  four verb modules, `runner.py`). Each of them reaches all the state through
+  `self`; only the import order is a boundary (the `runner chain` contract
+  above; the four verb modules do not import each other).
 - **End condition:** the chain is temporary. Each class of it becomes an object
   that the runner holds, in this order: the side passes (done), then the shared
   session code, then each verb. When `DraftRunner` has no base class, delete

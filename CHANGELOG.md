@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- The revise run, the consistency run and the short verbs (PRD draft, extract, decisions, lookup)
+  have their own modules: `revise.py`, `consistency.py` and `verbs.py` (MERIDIAN-114). `runner.py`
+  keeps the builder run, every `start_*` and the chain between runs (2,907 lines to about 900).
+  The code only moved; a log line has the logger name of the module that writes it.
 - The side passes of the agent runner are an object that the runner holds (`_Passes` in
   `passes.py`; MERIDIAN-114), not a class of its chain: it has its own state, builds its own four
   verbs and runs its own side session. No change in what a pass does.

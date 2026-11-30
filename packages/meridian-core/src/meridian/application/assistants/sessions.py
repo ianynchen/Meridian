@@ -2,9 +2,9 @@
 (`_attempts`), the outcome of a run (`_fail`), the background tasks, and the prompt parts
 that more than one verb reads.
 
-`_Sessions` is the first class of the chain that makes `DraftRunner`
-(`runner.py`): `_Sessions`, `_ReviewRuns` (`review.py`), `DraftRunner`. The modules have an
-order: `sessions`, `passes`, `review`, `runner`; a module uses only the modules before it.
+`_Sessions` is the base class of each class that makes `DraftRunner` (`runner.py`):
+`_ReviewRuns`, `_ReviseRuns`, `_ConsistencyRuns` and `_ShortRuns`. The modules have an order:
+`sessions`, `passes`, the four verb modules, `runner`; a module uses only the modules before it.
 """
 
 import asyncio
@@ -288,6 +288,19 @@ def _log_failed_turn(run: RunRow, attempt: int, kind: str, detail: str) -> None:
     `checks-failed` (detail: the finding codes) or `time-cap`."""
     logger.warning(
         "%s run %s turn failed: attempt=%d kind=%s: %s", run.verb, run.id, attempt, kind, detail
+    )
+
+
+def _suggestions(
+    output: Mapping[str, object],
+) -> tuple[list[tuple[str, Sequence[Mapping[str, object]]]], list[ReviewItem]]:
+    """A revise-shaped output's suggestions (reason, changes) and review items."""
+    suggestions = output["suggestions"]
+    items = output["review_items"]
+    assert isinstance(suggestions, list) and isinstance(items, list)  # the schema's shape
+    return (
+        [(s["reason"], s["changes"]) for s in suggestions],
+        [ReviewItem.model_validate(i) for i in items],
     )
 
 

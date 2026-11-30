@@ -106,7 +106,7 @@ items, verdicts and parent changes do not change.
 ## 2. TDD Cross-cutting Concerns (slice 3c)
 
 A new required TDD section, **Cross-cutting Concerns**, after NFR Conformance, written only by
-the design-details step (it joins `_VERB_SECTIONS["design-details"]` in `runner.py`). One entry
+the design-details step (it joins `_VERB_SECTIONS["design-details"]` in `revise.py`). One entry
 for each quality area:
 
 | Field | Type | Rule |
