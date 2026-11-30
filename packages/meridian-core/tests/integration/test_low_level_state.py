@@ -345,3 +345,28 @@ async def test_a_contract_detail_of_a_contract_that_needs_a_cite_needs_one_too(
     assert (
         f"Contracts (detail): {item} detail states a fact about today: cite it with [evidence: …]"
     ) in (await service.gate(doc.id)).reasons
+
+
+async def test_read_items_of_a_low_level_tdd_reads_its_ratified_siblings_only(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+):
+    """MERIDIAN-107: a caller can read the builder's ratified low-level TDD; never a draft."""
+    from test_draft_runner import FakeEngine
+
+    from meridian.application.assistants.budget import ReadBudget
+    from meridian.application.assistants.runner import DraftRunner
+
+    runs = DraftRunner(service, load_declaration(), FakeEngine([]))
+    title = {c: (await service.document_view(i)).document.title for c, i in design.low.items()}
+    reads = await runs._item_reads(design.low[C1], ReadBudget())
+    assert reads is not None
+    description = reads.tool().description
+    assert f"{title[C2]}: " in description and f"{title[C3]}: " in description
+    assert f"{title[C1]}: " not in description  # not itself
+    c2 = (await latest(meridian_store, design.low[C2])).structured["contract-details"][0]
+    assert "Unknown ids" not in await reads.read_items([str(c2["id"])])  # C2's own item
+    await edit(service, meridian_store, design.low[C2], "design-summary", 0, summary="Changed.")
+    assert await state(meridian_store, design.low[C2]) == "draft"
+    reads = await runs._item_reads(design.low[C1], ReadBudget())
+    assert reads is not None
+    assert f"{title[C2]}: " not in reads.tool().description  # a draft sibling is not read

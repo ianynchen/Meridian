@@ -542,7 +542,11 @@ verb:
    code. The `fits` review criterion checks it. Trial 7 found the need: the Draft runner
    (caller) and the Authoring service (builder) gave the same `append_part` faults
    different codes, and no check compares sibling documents. A read of a ratified sibling
-   is left out: a caller that refers by name does not need it.
+   is now built (trial 7c: the Meridian API agent wrote that the builder's class names
+   "are not known yet"): `read_items` of a low-level run also reads each ratified sibling
+   low-level TDD, read only, and its description lists each sibling with its contract
+   details and their operations, so a caller can use the builder's exact names. A draft
+   sibling is not read, because it still changes.
 
 **What a round walks** (the low-level area walk):
 - the TDD items this component takes up: its COMP item, each contract whose `parties` name

@@ -1,10 +1,13 @@
 """`read_items`: the full text of items and blocks, and the blocks the run has seen."""
 
+import json
+
 from docmodel_fixtures import lltdd_fixture, tdd_fixture
 
 from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.docmodel import load_declaration
+from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel.content import NarrativeBlock
 
 DECL = load_declaration()
@@ -49,3 +52,27 @@ async def test_a_known_block_that_is_not_rendered_is_named_unknown() -> None:
     out = await r.read_items(["blk-x"])
     assert "blk-x" in out
     assert r.seen == set()
+
+
+def sibling() -> tuple[str, StoredContent]:
+    """A ratified sibling low-level TDD: the same items under the prefix PRI5."""
+    raw = json.dumps(lltdd_fixture().model_dump(mode="json"))
+    raw = raw.replace("PRI4", "PRI5").replace("blk-", "sib-")  # its own ids and block ids
+    raw = raw.replace('"detail": "d"', '"detail": "the sibling detail"')
+    return "Authoring service", StoredContent.model_validate(json.loads(raw))
+
+
+async def test_read_items_reads_a_ratified_sibling_and_its_tool_lists_it() -> None:
+    """MERIDIAN-107: a caller reads the builder's contract detail by its id."""
+    r = ItemReads(DECL, "T", lltdd_fixture(), {"tdd": tdd_fixture()}, ReadBudget(), [sibling()])
+    out = await r.read_items(["CD-PRI5-02"])
+    assert "Unknown ids" not in out
+    assert "the sibling detail" in out and "detail: d\n" not in out  # the sibling's own text
+    assert r.seen == {"sib-CD-PRI5-02"}
+    description = r.tool().description
+    assert "the ratified low-level TDD of each sibling component, read only" in description
+    assert "Authoring service: " in description and "CD-PRI5-02 (" in description
+
+
+async def test_with_no_sibling_the_tool_lists_none() -> None:
+    assert "sibling" not in reads().tool().description

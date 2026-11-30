@@ -2378,16 +2378,31 @@ class DraftRunner:
         )
 
     async def _item_reads(self, document_id: UUID, budget: ReadBudget) -> ItemReads | None:
-        """`read_items` over the latest revision and the ancestors; None before a revision."""
+        """`read_items` over the latest revision and the ancestors, and for a low-level TDD
+        each ratified sibling (MERIDIAN-107: a caller names the builder's details by
+        reference, and reads them); None before a revision."""
         view = await self._service.document_view(document_id)
         if view.latest_revision is None:
             return None
+        siblings: list[tuple[str, StoredContent]] = []
+        doc = view.document
+        if doc.doc_type == "low-level-tdd" and doc.parent_id is not None:
+            for child in await self._service.children_of(doc.parent_id):
+                if child.id == doc.id or child.doc_type != "low-level-tdd":
+                    continue
+                if child.state != "ratified":  # a draft sibling still changes
+                    continue
+                other = await self._service.document_view(child.id)
+                if other.latest_revision is not None:
+                    content = StoredContent.model_validate(other.latest_revision.content)
+                    siblings.append((other.document.title, content))
         return ItemReads(
             self._declaration,
             view.document.title,
             StoredContent.model_validate(view.latest_revision.content),
             await self._service.ancestors(document_id),
             budget,
+            siblings,
         )
 
     async def start_extract(self, prd_id: UUID, operator: Actor) -> RunRow:
