@@ -1222,8 +1222,8 @@ def _quote_rule(
     """The quote rule of a review (design-review-loop §6) on the model's new `items`: an item
     whose `quote` is not in `texts` (the document; for a routed item, `far` too, the
     ancestors) is set advisory and its note starts with `_QUOTE_NOT_FOUND`. A routed item
-    (`parent_item`) gets a repair finding `review-quote-missing` instead: the cite rule
-    (design-evidence §2.1) can make it blocking (owner ruling A). A `conflict` needs both
+    (`parent_item`) gets a repair finding `review-quote-missing` instead, so that it reaches
+    the parent with the parent's own words. A `conflict` needs both
     quotes, in either order: one so, the other in `texts` or `far`. Code findings are not
     given here."""
     everything = [*texts, *far]

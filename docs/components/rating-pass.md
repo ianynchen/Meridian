@@ -69,9 +69,8 @@ Not rated, the rating stays:
 - code findings: the "fix did not land" findings, the tool-limit finding, and the evidence
   findings of `_evidence_output`.
 
-A routed item (`parent_item`) is rated. The service's cite rule (`_routed`) can still make a
-cited routed item blocking after the rater; `usage["rating"]` records the rater's rating, not
-the stored one, in that case.
+A routed item (`parent_item`) is rated, and it keeps that rating on the parent (design-evidence
+§2.1, owner ruling 2026-11-29).
 
 ### 3.3 The rater's input
 

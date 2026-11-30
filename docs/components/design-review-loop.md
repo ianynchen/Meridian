@@ -593,9 +593,9 @@ agent output) with such a field and no `[evidence: …]` marker in it is a findi
   with no valid quote (or a conflict with one of two) **cannot be blocking**: code sets it
   `advisory` and starts its note with "(quote not found)". It is not a repair turn, except
   for a routed finding (`parent_item`): its quote must be in the document or an ancestor, and
-  a routed finding with no valid quote is a repair finding `review-quote-missing`. Reason: the
-  cite rule (design-evidence §2.1) makes a routed finding on a cited parent item blocking, so
-  code cannot keep it advisory (owner ruling A).
+  a routed finding with no valid quote is a repair finding `review-quote-missing`, so that it
+  reaches the parent with the parent's own words. (The earlier reason, the cite rule of
+  design-evidence §2.1, was removed on 2026-11-29: a routed item keeps the review's rating.)
 - A finding that quotes a `false` claim passes with that quote alone: the claim check checks
   it, and it has no second document quote. Backticks do not count in any quote check.
 - Code findings (evidence, fix landed) have no quote and are not checked.

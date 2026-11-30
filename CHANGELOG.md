@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- A routed item keeps the review's rating (owner ruling 2026-11-29, design-evidence §2.1). The
+  code no longer makes a routed item `blocking` because a child cites its parent item, at raise
+  time or when a child's save cites it. In trial 7 that rule made almost every routed item
+  blocking, also when the review's own text said "the rating is advisory".
+
 ### Added
 - The completeness pass (MERIDIAN-91, `docs/components/completeness-pass.md`): with
   `[agents] completeness_pass = true` (default `false`), a full review of a low-level TDD opens
@@ -185,10 +191,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - **A child's finding on its parent goes to the parent.** A review item may name a parent
   item (`parent_item`, in the schema of each type with a parent). Meridian raises it on the
   parent, anchored on that item, with the child as its origin (migration 0015 adds
-  `thread.origin_document_id`); nothing is raised on the child. Its rating is `blocking`
-  when a child of the parent cites the item, else as given, and an open routed item becomes
-  `blocking` when a child's new revision cites its item; a routed blocking item cannot be
-  deferred. The child's Ratify waits for the blocking ones: "The TDD has N open items from this
+  `thread.origin_document_id`); nothing is raised on the child. It keeps the review's
+  rating (owner ruling 2026-11-29); a routed blocking item cannot be deferred. The child's Ratify waits for the blocking ones: "The TDD has N open items from this
   document". When
   the parent item is deleted, the item moves to its section header, its text starts with
   "<id> (now removed)", and it stays open. The low-level rounds check the TDD first, and the low-level

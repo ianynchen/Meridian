@@ -177,11 +177,15 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
 - The rounds and the review do not raise again a `parent_item` finding that is open on the
   TDD (the prompt gets the open items on the TDD that this document raised).
 
-### 2.1 The rating of a routed item, and Defer (owner rulings, 2026-11-26)
+### 2.1 The rating of a routed item, and Defer (owner rulings, 2026-11-26 and 2026-11-29)
 
-- **The code sets the rating:** a routed item on a parent item that a child cites
-  (DEC-0022 cites) is `blocking`. The agent's rating is not used for it. A routed item on an
-  item that no child cites keeps the agent's rating and the parent's normal rules.
+- **A routed item keeps the review's rating** (owner ruling 2026-11-29, which replaces the
+  ruling of 2026-11-26). The earlier rule made each routed item on a parent item that a child
+  cites `blocking`, whatever the review said. In trial 7 almost every contract was cited, so
+  almost every routed item became blocking, also when the review's own text said "the rating
+  is advisory" (8de7f788, 833cc00a, 8e40d53b). Each one then cost a parent fix, a parent
+  re-check and ratify, and a review of each sibling. The review already applies the blocking
+  test ("would a builder build the wrong thing?"), so its rating stands.
 - **A routed `blocking` item cannot be deferred, on any document.** It is answered (the
   parent fixed) or rejected with a reason. An advisory routed item can be deferred.
 
@@ -327,9 +331,7 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
 
 **Routing**
 
-- A routed item becomes blocking when a child starts to cite its parent item: the code
-  re-rates an open routed advisory item when the child's save cites it, not only at raise time
-  (else round 1, the main flow, is missed).
+- (Removed 2026-11-29 with §2.1: a child's save no longer re-rates a routed item.)
 - "(now removed)" is in the item's own text. The page line is "From the low-level TDD of
   <title>".
 
@@ -431,8 +433,7 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
   must be reset (check the trial database first).
 - A bad routed item raises before the local findings are collected (one extra repair turn); a
   routed write does not lock the parent; Ratify re-check reads only child threads.
-- A deferred advisory routed item is not re-rated when the child later cites it; the re-rate
-  writes no note; the first-message lookup can tie on `created_at`.
+- The first-message lookup can tie on `created_at`.
 - A test gap: no test pins the wording of the retry prompt.
 - A normal question whose first line names "the agent's calls" goes back to the model once
   (`low-level-calls`), even when it is not the list (low probability).
