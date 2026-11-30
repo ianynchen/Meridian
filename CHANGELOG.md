@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- The four verb classes of the agent runner are objects that the runner holds (`_ReviewRuns`,
+  `_ReviseRuns`, `_ConsistencyRuns`, `_ShortRuns`; MERIDIAN-114). Each gets what it reads when it
+  is made and builds its own verbs. `DraftRunner` has no base class, so the deviation from
+  GUIDELINES §8 in `docs/ARCHITECTURE.md` is closed. `DraftRunner.run_review`, `run_revise` and
+  the other `run_*` names work as before. No change in what a run does.
 - The shared session code of the agent runner is an object that the runner holds (`_Sessions` in
   `sessions.py`; MERIDIAN-114): the repair loop (`attempts`), the failure of a run (`fail`), the
   typed verbs and the shared prompt parts. The verb classes call it as `self._sessions`. The

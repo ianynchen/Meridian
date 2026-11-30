@@ -138,7 +138,7 @@ async def test_a_low_level_review_routes_a_finding_and_gets_the_open_ones(
 async def test_a_review_returns_its_item_ids_in_the_order_given(
     service: AuthoringService, meridian_store: MeridianStore
 ):
-    """The evidence rows link a finding by this order (`DraftRunner._evidence_output`)."""
+    """The evidence rows link a finding by this order (`_ReviewRuns._evidence_output`)."""
     tdd_id, low_id = await cited(service, meridian_store)
     base = await meridian_store.latest_revision(low_id)
     assert base is not None

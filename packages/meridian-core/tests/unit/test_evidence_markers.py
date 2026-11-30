@@ -47,7 +47,7 @@ def content() -> StoredContent:
 
 
 async def test_with_no_sources_and_no_binnacle_each_cite_is_a_blocking_finding() -> None:
-    runner = DraftRunner(None, load_declaration(), None)  # type: ignore[arg-type]
+    runner = DraftRunner(None, load_declaration(), None)._review_runs  # type: ignore[arg-type]
     markers = await runner._markers(content(), None, {}, {})
     assert [(m.cite.raw, m.result) for m in markers] == [(GIT, None), (BINNACLE, None)]
     assert "did not read" in str(markers[0].note)
@@ -68,7 +68,7 @@ async def test_with_no_sources_and_no_binnacle_each_cite_is_a_blocking_finding()
 
 
 async def test_a_finding_answer_must_name_the_whole_cite() -> None:
-    runner = DraftRunner(None, load_declaration(), None)  # type: ignore[arg-type]
+    runner = DraftRunner(None, load_declaration(), None)._review_runs  # type: ignore[arg-type]
     [marker] = [m for m in await runner._markers(content(), None, {}, {}) if m.cite.raw == GIT]
     changed = marker.__class__(
         marker.cite, marker.section, marker.item, marker.block_hash, commit="c" * 40
@@ -100,7 +100,7 @@ class FakeSweep:
 
 
 async def test_a_binnacle_cite_is_read_with_its_record_text_until_verified() -> None:
-    runner = DraftRunner(MagicMock(), load_declaration(), None, sweep=FakeSweep())  # type: ignore[arg-type]
+    runner = DraftRunner(MagicMock(), load_declaration(), None, sweep=FakeSweep())._review_runs  # type: ignore[arg-type]
     markers = [
         m for m in await runner._markers(content(), None, {}, {}) if m.cite.kind == "binnacle"
     ]
@@ -129,7 +129,7 @@ async def test_an_old_form_cite_is_one_blocking_code_finding_and_not_raised_twic
     stored = content().model_copy(
         update={"structured": {}, "narrative": {"current-architecture": (block,)}}
     )
-    runner = DraftRunner(None, load_declaration(), None)  # type: ignore[arg-type]
+    runner = DraftRunner(None, load_declaration(), None)._review_runs  # type: ignore[arg-type]
     [marker] = await runner._markers(stored, None, {}, {})
     assert marker.cite.raw == old and marker.result is None
     assert str(marker.note).startswith("evidence-form:") and old in str(marker.note)
