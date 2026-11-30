@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- A review run's submit is a list of tasks (`_REVIEW_TASKS` in `runner.py`; MERIDIAN-114): the
+  quote rule, the landed findings, the coherence answers, the builder sort, the tool-limit
+  finding, the claims, the completeness pass, the rating pass, the explain session and the owner
+  brief. Each task has up to four steps (check, before the store, stored, after). No change in
+  what a review does.
 - The owner brief is on by default (`[agents] owner_brief_pass = true`): the owner's reading test
   passed on trial 7's Meridian web low-level TDD (16,529 words; brief 1,058 words).
 - An answer run no longer returns an empty output: when it judges that the document already says
