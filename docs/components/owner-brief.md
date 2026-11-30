@@ -135,7 +135,8 @@ Items list.
 
 ### 3.7 The switch and the model
 
-`[agents] owner_brief_pass`, default `false` until the measure (§4) passes, then `true`.
+`[agents] owner_brief_pass`, default `true` since 2026-11-30: the owner's reading test (§4.3) passed
+("this is way better ... so much easier to read").
 `[agents.verbs] owner_brief` names its profile.
 
 ## 4. Measure

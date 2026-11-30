@@ -544,9 +544,9 @@ out `-n`.
 
 ### Owner brief
 
-- `[agents] owner_brief_pass = false` is the default, until the measure of
-  `docs/components/owner-brief.md` §4 passes. With `true`, each review of a **TDD** or a
-  **low-level TDD** opens one more session after it stores its items, at the same time as the
+- `[agents] owner_brief_pass = true` is the default (the owner's reading test passed,
+  2026-11-30; `docs/components/owner-brief.md` §4); `false` turns it off. Each review of a
+  **TDD** or a **low-level TDD** opens one more session after it stores its items, at the same time as the
   explain session. The session writes the owner brief of the reviewed revision in five parts:
   what this is, how it works, the decisions that matter, the risks, and what is not built. The
   page shows it at the top, and each statement links to the blocks it comes from.

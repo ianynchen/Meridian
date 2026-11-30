@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- The owner brief is on by default (`[agents] owner_brief_pass = true`): the owner's reading test
+  passed on trial 7's Meridian web low-level TDD (16,529 words; brief 1,058 words).
 - An answer run no longer returns an empty output: when it judges that the document already says
   the answer, it raises a `conflict` finding that quotes the block and the reply. A related rule
   does not count. Trial 7: 10 of 44 answer runs changed nothing; on a copy, 3 of 12 runs before,
@@ -23,7 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Added
 - The owner brief (MERIDIAN-89, `docs/components/owner-brief.md`): with
-  `[agents] owner_brief_pass = true` (default `false`), a review of a TDD or a low-level TDD
+  `[agents] owner_brief_pass = true` (on by default, see Changed), a review of a TDD or a low-level TDD
   opens an `owner_brief` session (`[agents.verbs] owner_brief = "<profile>"`) after it stores
   its items, at the same time as the explain session. The session writes a five-part brief of
   the reviewed revision (what this is, how it works, the decisions that matter, the risks, what
