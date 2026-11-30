@@ -6,6 +6,10 @@ All notable changes to `meridian-api` (named `meridian-router` before 2026-11-14
 
 ## [Unreleased]
 
+### Removed
+
+- `GET /runs/{run_id}`: nothing called it — the document detail carries the run.
+
 ### Added
 
 - Initial package scaffold: `make_app()`, a FastAPI application factory with a

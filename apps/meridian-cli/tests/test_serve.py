@@ -138,5 +138,6 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
 
 
 def test_a_loopback_bind_answers_only_the_loopback_names() -> None:
-    assert allowed_hosts("127.0.0.1") == ["127.0.0.1", "localhost"]
+    for host in ("127.0.0.1", "localhost", "::1", "[::1]"):
+        assert allowed_hosts(host) == ["127.0.0.1", "localhost", "[::1]"], host
     assert allowed_hosts("0.0.0.0") == ["*"]

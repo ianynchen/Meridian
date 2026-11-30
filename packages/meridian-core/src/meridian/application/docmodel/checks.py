@@ -870,7 +870,13 @@ class _Checker:
                 if not isinstance(item, Mapping):
                     continue
                 value = item.get(field.name)
-                for entry in [value] if isinstance(value, str) else value or ():
+                if isinstance(value, str):
+                    entries: Sequence[object] = (value,)
+                elif isinstance(value, Sequence) and not isinstance(value, bytes):
+                    entries = value
+                else:
+                    entries = ()  # a wrong type is _check_field's field-type finding
+                for entry in entries:
                     if entry not in field.values:
                         continue  # tag-invalid says so
                     if entry in named:
@@ -1086,6 +1092,18 @@ class _Checker:
                 )
                 return
             values = [entry for entry in value if isinstance(entry, str)]
+            for entry in values:
+                if "\n" in entry:
+                    self.findings.append(
+                        _finding(
+                            "field-newline",
+                            section.id,
+                            label,
+                            field.name,
+                            "a list entry is one line",
+                        )
+                    )
+                    break
         else:
             if not isinstance(value, str):
                 self.findings.append(
@@ -1264,6 +1282,16 @@ class _Checker:
                         label,
                         shape_field,
                         f"the {name} shape carries {shape_field}",
+                    )
+                )
+            elif "\n" in entry:
+                self.findings.append(
+                    _finding(
+                        "field-newline",
+                        section.id,
+                        label,
+                        shape_field,
+                        f"a {name} value is one line",
                     )
                 )
 
@@ -1694,6 +1722,8 @@ def _field_lines(
         for sub in field.fields:
             named = sub.model_copy(update={"name": f"{field.name}.{sub.name}"})
             lines.extend(_field_lines(declaration, doc_type, section, named))
+    if field.many and field.type != "records":
+        lines.append(f"{section.id}: each {field.name} entry is one line")
     if field.type == "tag":
         lines.append(f"{section.id}: {field.name} is one of {', '.join(field.values)}")
     elif field.type == "mention":
@@ -1703,6 +1733,7 @@ def _field_lines(
         lines.append(
             f"{section.id}: {field.name} names a shape ({shapes}) and carries that shape's fields"
         )
+        lines.append(f"{section.id}: each {field.name} value is one line")
     elif field.type == "block":
         lines.append(f"{section.id}: {field.name} names a block of the parent")
     elif field.type == "ref":
@@ -1737,6 +1768,8 @@ def _field_lines(
                     f"{section.id}: {field.name} names each id that {field.covers_from} names, "
                     f"and each item of {' or of '.join(places)} that refers to one of them"
                 )
+            if field.stem:
+                lines.append(f"{section.id}: {field.name} shares the stem of the item's own id")
         else:
             lines.append(f"{section.id}: {field.name} names an item in {field.to}")
             dotted = section.item.id_pattern is not None and section.item.id_pattern.endswith(".N")

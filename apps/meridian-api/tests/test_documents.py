@@ -163,7 +163,6 @@ async def test_unknown_ids_are_404(client: httpx.AsyncClient) -> None:
     missing = "00000000-0000-0000-0000-000000000000"
     assert (await client.get(f"/documents/{missing}")).status_code == 404
     assert (await client.post(f"/documents/{missing}/draft")).status_code == 404
-    assert (await client.get(f"/runs/{missing}")).status_code == 404
 
 
 async def test_a_failed_run_shows_its_reason(
@@ -172,7 +171,7 @@ async def test_a_failed_run_shows_its_reason(
     engine.script = [nothing("model said no")] * 3
     created = await create(client)
     await settle(deps)
-    run = (await client.get(f"/runs/{created['run']['id']}")).json()
+    run = (await client.get(f"/documents/{created['document_id']}")).json()["run"]
     assert run["state"] == "failed"
     assert run["reason"] == "model said no"
     assert run["attempts"] == 3
@@ -239,7 +238,6 @@ def test_the_paths(deps: AppDeps) -> None:
         "/items/{item_id}/suggest",
         "/items/{item_id}/close",
         "/documents/{document_id}/blocks/{block_id}/comments",
-        "/runs/{run_id}",
     }
 
 

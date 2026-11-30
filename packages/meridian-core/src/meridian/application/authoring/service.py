@@ -525,7 +525,7 @@ class AuthoringService:
                 if latest is not None
                 else None
             )
-        findings = _door_findings(final, rules) + self._new_failures(
+        findings = _new_door_findings(final, before, rules) + self._new_failures(
             final, before, await self._ancestors(doc), owner=True
         )
         if findings:
@@ -607,7 +607,9 @@ class AuthoringService:
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
-        findings = _door_findings(final, rules) + self._new_failures(final, before, ancestors)
+        findings = _new_door_findings(final, before, rules) + self._new_failures(
+            final, before, ancestors
+        )
         if findings:
             raise ChecksFailed(findings)
         seq = latest.seq + 1
@@ -792,7 +794,7 @@ class AuthoringService:
                     final = apply_changes(
                         before, ops, author.as_str(), declaration=self._declaration
                     )
-                findings = _door_findings(final, rules) + self._new_failures(
+                findings = _new_door_findings(final, before, rules) + self._new_failures(
                     final, before, ancestors
                 )
                 if findings:
@@ -1141,9 +1143,9 @@ class AuthoringService:
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
-        findings = _door_findings(final, self._declaration.normalization) + self._new_failures(
-            final, before, ancestors, owner=True
-        )
+        findings = _new_door_findings(
+            final, before, self._declaration.normalization
+        ) + self._new_failures(final, before, ancestors, owner=True)
         if findings:
             raise ChecksFailed(findings)
         return await self._store.save_revision(
@@ -3068,6 +3070,21 @@ def _door_findings(content: StoredContent, rules: Normalization) -> list[DocFind
                         )
                     )  # fmt: skip
     return findings
+
+
+def _new_door_findings(
+    final: StoredContent, before: StoredContent, rules: Normalization
+) -> list[DocFinding]:
+    """The door findings of `final` that `before` does not already have: a normalization-rule
+    change must not wedge a document on blocks nobody touched (the pattern of `_new_failures`)."""
+    found = _door_findings(final, rules)
+    if not found:
+        return found
+    try:
+        had = set(_door_findings(before, rules))
+    except (MarkersTooDeep, ValueError):
+        return found  # the base itself cannot be doored under the current rules
+    return [f for f in found if f not in had]
 
 
 @contextmanager

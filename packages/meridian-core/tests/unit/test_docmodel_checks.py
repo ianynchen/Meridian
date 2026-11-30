@@ -375,15 +375,18 @@ def test_describe_checks_for_the_synthetic_type() -> None:
         "heroes: required section",
         "heroes: every item has an id like HERO-{prefix}-NNN",
         "heroes: name is required",
+        "heroes: each epithets entry is one line",
         "deeds: every item has an id like DEED-{prefix}-NNN.N",
         "deeds: hero is required",
         "deeds: hero names an item in heroes",
         "deeds: hero shares the stem of the item's own id",
         "deeds: proof is required",
         "deeds: proof names a shape (ritual, tally) and carries that shape's fields",
+        "deeds: each proof value is one line",
         "fellowships: leader is required",
         "fellowships: leader names an item in heroes",
         "fellowships: members is required",
+        "fellowships: each members entry is one line",
         "fellowships: members names an item in heroes",
         "fellowships: members repeats no id and never names leader",
         "riddles: riddle is required",
@@ -408,6 +411,11 @@ def test_describe_checks_for_the_synthetic_type() -> None:
         "review items: rating is one of halt, nod, note",
         "review items: anchor to a declared section and item",
     ]
+
+
+def test_describe_checks_states_the_cross_document_stem_rule() -> None:
+    lines = describe_checks(load_declaration(), "frd")
+    assert "feature-nfrs: tightens shares the stem of the item's own id" in lines
 
 
 def test_describe_checks_unknown_type_raises() -> None:
@@ -533,3 +541,23 @@ def test_describe_checks_states_the_records_rules() -> None:
     )
     assert "oaths: terms.price is required" in lines
     assert "oaths: terms.witnesses names an item in heroes" in lines
+
+
+def test_a_non_string_covers_value_is_a_finding_not_a_crash() -> None:
+    for bad in (5, {"cost": True}):
+        codes = [
+            f.code for f in check_document(C, saga(riddles=[{"riddle": "Who?", "weight": bad}]))
+        ]
+        assert "field-type" in codes
+        assert "tag-duplicate" not in codes
+
+
+def test_a_newline_in_a_list_entry_is_a_finding() -> None:
+    findings = check_document(D, saga(heroes=[{**HERO1, "epithets": ["bold\nbrave"]}, HERO2]))
+    assert ("field-newline", "heroes", "HERO-AB-001", "epithets") in tuples(findings)
+
+
+def test_a_newline_in_a_shape_value_is_a_finding() -> None:
+    proof = {"shape": "ritual", "omen": "a\ncomet", "rite": "a vigil"}
+    findings = check_document(D, saga(deed_one_extra={"proof": proof}))
+    assert ("field-newline", "deeds", "DEED-AB-001.1", "omen") in tuples(findings)

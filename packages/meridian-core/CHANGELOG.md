@@ -6,6 +6,20 @@ All notable changes to `meridian-core` are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `field-newline`: a list entry or a shape value that holds a newline is a finding, and
+  `describe_checks` states the one-line rules (the web's edit boxes are line-based).
+- A non-string `covers` tag value is a `field-type` finding, not a `TypeError`.
+- `describe_checks` states the cross-document stem rule (`ref-stem-mismatch` was enforced
+  but never listed for a dotted ref).
+- Door findings on saves, accepts and add-item are differenced against the base
+  (`_new_door_findings`), so a normalization-rule change cannot wedge the operator's work
+  on blocks nobody touched; an agent proposal still meets the full door and repairs in its
+  loop.
+- Migration `0014-thread-order`: `thread.created_at` takes `clock_timestamp()`, so items
+  raised in one write keep their order (as `0004` did for `thread_message`).
+
 ### Added
 
 - Document storage: `meridian.domain.authoring` (normalisation, content model, change
