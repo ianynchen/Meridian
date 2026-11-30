@@ -15,7 +15,8 @@ from test_tdd_ratify import add, chain, complete_tdd
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.runner import DESCRIBE_SECTION, _text_hash
+from meridian.application.assistants.review import _text_hash
+from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator

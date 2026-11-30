@@ -17,10 +17,12 @@ from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTool, EngineTurn
 from meridian.application.assistants.prompts import open_prompt_record, ste_system
-from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.assistants.sources import normalize_remote
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -258,7 +260,7 @@ async def test_the_time_cap_fails_the_run(
     fake = FakeEngine([answer()], gate=asyncio.Event())  # the turn never ends
     describes = runner(service, fake, sources, {"describe": Limits(time_cap_seconds=0.05)})
 
-    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.runner"):
+    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.sessions"):
         run = await describes.start_describe(doc_id, ["app"])
         await describes.wait_idle()
 
@@ -346,7 +348,7 @@ async def test_attempts_gives_the_session_the_extra_tools(
     extra = EngineTool("extra", "d", {}, lambda **_: asyncio.sleep(0, ""))
 
     async def first() -> Any:
-        return "go", runner_module._Verb("s", {}, str, lambda findings: "")
+        return "go", sessions_module._Verb("s", {}, str, lambda findings: "")
 
     async def submit(output: Any, attempt: int, usage: Any, session: Any) -> None:
         await service.succeed_run(run.id, doc_id, attempt, usage)

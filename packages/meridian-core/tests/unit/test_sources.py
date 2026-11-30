@@ -10,7 +10,7 @@ import pytest
 
 from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
 from meridian.application.assistants.item_reads import ItemReads
-from meridian.application.assistants.runner import _source_lines
+from meridian.application.assistants.sessions import _source_lines
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
     Evidence,

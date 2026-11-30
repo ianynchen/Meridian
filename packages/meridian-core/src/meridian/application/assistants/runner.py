@@ -6,33 +6,31 @@ A run takes the document's run lock (`start_run`) and ends in exactly one of two
 its result is stored and the run `succeeded` in one transaction (`submit_draft`,
 `submit_suggestions`, `apply_review` or `submit_extraction` with the run id), or the run
 `failed` with a reason and nothing is stored (`fail_run`). Either way releases the lock.
+
+`DraftRunner` is the last class of a chain, one module each; a module uses only the modules
+before it: `_Sessions` (`sessions.py`: the repair loop and what every verb shares), `_Passes`
+(`passes.py`: the side passes), `_ReviewRuns` (`review.py`: the review run and its tasks), then
+this module: the other verbs, every `start_*` and the chain between runs.
 """
 
 import asyncio
-import contextvars
-import difflib
-import hashlib
 import itertools
-import json
 import logging
 import re
 from collections.abc import (
-    Awaitable,
     Callable,
     Collection,
-    Coroutine,
-    Iterable,
     Mapping,
     Sequence,
 )
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from binnacle_core import Actor, Decision
+from binnacle_core import Actor
 
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
@@ -45,17 +43,15 @@ from meridian.application.assistants.budget import (
 from meridian.application.assistants.engine import (
     AgentEngine,
     AgentSession,
-    EngineTool,
     WebScope,
 )
 from meridian.application.assistants.groups import (
     Group,
     coherence_groups,
     groups_part,
-    touched,
 )
 from meridian.application.assistants.item_reads import ItemReads
-from meridian.application.assistants.landed import _blocks, unlanded
+from meridian.application.assistants.landed import _blocks
 from meridian.application.assistants.lookups import (
     LOOKUP_SCHEMA,
     check_lookup,
@@ -68,12 +64,14 @@ from meridian.application.assistants.lookups import (
     lookup_system,
     unchecked_facts,
 )
+from meridian.application.assistants.passes import (
+    _OWNER_BRIEF_SCHEMA,
+)
 from meridian.application.assistants.prompts import (
     answer_note,
     builder_prompt,
     builder_retry_prompt,
     builder_system,
-    complete_prompt,
     complete_repair_prompt,
     complete_system,
     consistency_fix_note,
@@ -89,7 +87,6 @@ from meridian.application.assistants.prompts import (
     design_details_note,
     design_note,
     details_note,
-    explain_prompt,
     explain_repair_prompt,
     explain_system,
     extract_prompt,
@@ -97,44 +94,41 @@ from meridian.application.assistants.prompts import (
     low_level_design_note,
     open_prompt_record,
     options_note,
-    owner_brief_prompt,
     owner_brief_repair_prompt,
     owner_brief_system,
-    parent_items_part,
     prd_draft_prompt,
     prd_draft_system,
-    prompt_record,
-    rate_prompt,
     rate_repair_prompt,
     rate_system,
     repair_prompt,
     retry_prompt,
-    review_builder_part,
-    review_decisions_part,
-    review_evidence_part,
-    review_no_binnacle_part,
-    review_prompt,
-    review_repair_prompt,
-    review_retry_prompt,
-    review_system,
-    review_web_note,
     revise_prompt,
     revise_repair_prompt,
     revise_retry_prompt,
-    revise_system,
-    sources_part,
-    ste_system,
+)
+from meridian.application.assistants.review import (
+    _latest_full,
+    _ReviewRuns,
+)
+from meridian.application.assistants.sessions import (
+    DESCRIBE_SECTION,
+    _built,
+    _coherence_findings,
+    _has_describe_section,
+    _head,
+    _items,
+    _json,
+    _named,
+    _source_lines,
+    _Sources,
+    _tool_limit_item,
+    _Verb,
 )
 from meridian.application.assistants.sources import (
-    TOOL_SPECS,
-    Evidence,
     SourceReads,
     check_evidence,
-    evidence_changed,
     evidence_in,
-    parse_cite,
     remote_commit,
-    without_markers,
 )
 from meridian.application.authoring import (
     CALLS_CLASS,
@@ -143,16 +137,11 @@ from meridian.application.authoring import (
     parent_covers,
     render_markdown,
 )
-from meridian.application.authoring.render import quotable_places, quotable_texts
+from meridian.application.authoring.render import quotable_texts
 from meridian.application.authoring.service import (
-    _CONTROL,
-    NOT_CHECKED,
-    _anchor,
     _op_anchor,
-    folded,
     listed,
     quoted,
-    review_item_findings,
 )
 from meridian.application.docmodel import (
     ItemGraph,
@@ -161,12 +150,9 @@ from meridian.application.docmodel import (
     complete_schema,
     explain_schema,
     flow_coverage,
-    format_instructions,
     item_graph,
     output_schema,
     rate_schema,
-    review_criteria_part,
-    review_schema,
     revise_schema,
     settle_section,
 )
@@ -174,17 +160,14 @@ from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
     DocumentRow,
-    EvidenceCheck,
     RatificationRow,
-    ReviewRequestRow,
-    RevisionRow,
     RunRow,
     SuggestionRow,
     ThreadMessageRow,
     ThreadRow,
 )
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, is_deciding, sweep_items
-from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
+from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
     Declaration,
     DocFinding,
@@ -196,28 +179,8 @@ from meridian.domain.docmodel import (
 
 logger = logging.getLogger(__name__)
 
-#: The section a describe run changes, and the only one (high-level TDD §2). Every run on a
-#: document of the `design` stream reads the sources (owner decision 6, 2026-11-18); this
-#: section is the high-level TDD's, and only a type that has it gets the prompt sentences and
-#: the tool-limit finding about it.
-DESCRIBE_SECTION = "current-architecture"
 #: The PRD section whose text a describe run reads.
 _PRD_CURRENT_STATE = "current-state"
-#: The runner's finding when the broker refused a tool call at its cap (global constraints),
-#: for a type with `DESCRIBE_SECTION`; `_tool_limit_item` gives the other types' form.
-_TOOL_LIMIT_ITEM: dict[str, object] = {
-    "kind": "finding",
-    "rating": "advisory",
-    "class": "missing",
-    "section": DESCRIBE_SECTION,
-    "item": None,
-    "note": "The tool limit was reached before the agent read all the files it asked for."
-    " Run Describe again, or add the missing entries by hand.",
-}
-_TOOL_LIMIT_NOTE = (
-    "The tool limit was reached before the agent read all the files it asked for."
-    " Run it again, or add the missing parts by hand."
-)
 #: The runner's finding, on the choice section's header, when an options run's document has
 #: no Current Architecture entries (global constraints).
 _NO_CURRENT_NOTE = "No current architecture: the options do not know the current system."
@@ -307,10 +270,6 @@ _FLOWS_SECTION = "key-flows"
 _SUMMARY_SECTION = "design-summary"
 
 
-def _has_describe_section(doc_type: DocumentType) -> bool:
-    return any(section.id == DESCRIBE_SECTION for section in doc_type.sections)
-
-
 def _section_blocks(stored: StoredContent, sections: Collection[str]) -> set[str]:
     """Every block of `sections` in `stored`: the header, the narrative blocks, the items."""
     blocks = {stored.section_headers[s] for s in sections if s in stored.section_headers}
@@ -337,12 +296,6 @@ def _answer_full_set(
     )
     text = "\n".join(m.body for m in messages if m.thread_id == thread.id)
     return graph.hop(start | graph.named_in(text))
-
-
-def _named(graph: ItemGraph, full: Collection[str]) -> frozenset[str]:
-    """`full` and each block it names: what an answer run sees in full of the ancestors
-    (spec §1 rule 4)."""
-    return frozenset(full).union(*(graph.names.get(block, ()) for block in full))
 
 
 def _unseen(
@@ -406,130 +359,6 @@ _FIX_ONE = _FIX_ITEM.model_copy(
 )
 
 
-_PILES = ("answered", "agent-call", "owner")
-
-
-def _builder_questions(builder: RunRow | None) -> list[Mapping[str, object]]:
-    """The questions of a succeeded builder run (design-review-loop §5); [] for none."""
-    if builder is None or builder.state != "succeeded":
-        return []
-    built = (builder.usage or {}).get("builder")
-    questions = built.get("questions") if isinstance(built, Mapping) else None
-    return list(questions) if isinstance(questions, list) else []
-
-
-def _builder_sort(
-    asked: Sequence[Mapping[str, object]],
-    sort: Sequence[Mapping[str, object]],
-    texts: Sequence[str],
-    rules: Normalization,
-    stored: StoredContent,
-    doc_type: DocumentType,
-) -> tuple[list[DocFinding], list[dict[str, object]]]:
-    """The check of a review's `builder_sort` (§5) and the items it raises. Each question
-    needs one entry (`builder-unsorted`: none, two, an `n` of no question, or an
-    `agent-call` with no call); an `answered` quote must be in `texts` (`builder-quote`).
-    An `agent-call` raises an advisory `[plannable]` finding with the call, an `owner` a
-    blocking one (with its call when it gives one), on the question's block or item id (one
-    not in `stored`: the gate section)."""
-    problems: list[tuple[str, str]] = []
-    count = {n: sum(e.get("n") == n for e in sort) for n in range(1, len(asked) + 1)}
-    problems += [
-        ("builder-unsorted", f"question {n} has no entry") for n, c in count.items() if not c
-    ]
-    problems += [
-        ("builder-unsorted", f"question {n} has {c} entries") for n, c in count.items() if c > 1
-    ]
-    problems += [
-        ("builder-unsorted", f"builder_sort names no question {e.get('n')}")
-        for e in sort
-        if e.get("n") not in count
-    ]
-    anchors: dict[str, tuple[str, str | None]] = {
-        v: (s, None) for s, v in stored.section_headers.items()
-    }
-    anchors.update({b: (s, a) for b, (s, a, _, _) in _blocks(stored).items()})
-    # an item id in place of its block id (final review M4), as `read_items` takes either
-    anchors.update({a: (s, a) for s, a, _, _ in _blocks(stored).values() if a and a[0] != "#"})
-    gate = next(s.id for s in doc_type.sections if s.role == "gate")
-    raised: list[dict[str, object]] = []
-    for e in sort:
-        n, pile, call, quote = e.get("n"), e.get("pile"), e.get("call"), e.get("quote")
-        if not isinstance(n, int) or count.get(n) != 1:
-            continue
-        q = asked[n - 1]
-        if pile == "answered":
-            if not isinstance(quote, str) or not quoted(quote, texts, rules):
-                problems.append(
-                    ("builder-quote", f"question {n}: the quote {quote!r} is not in the text")
-                )
-            continue
-        if pile == "agent-call" and not (isinstance(call, str) and call.strip()):
-            problems.append(("builder-unsorted", f"question {n}: an agent-call needs its call"))
-            continue
-        section, item = anchors.get(str(q.get("block")), (gate, None))
-        note = f"[plannable] {q.get('question')} {q.get('why')}"
-        raised.append(
-            {
-                "kind": "finding",  # the declaration's classed kind
-                "rating": "advisory" if pile == "agent-call" else "blocking",
-                "class": "missing",
-                "section": section,
-                "item": item,
-                # an `owner` entry may carry a call too, so the owner can accept it in one reply
-                "note": note
-                + (f" Proposed call: {call}" if isinstance(call, str) and call.strip() else ""),
-            }
-        )
-    findings = [
-        DocFinding(code=c, section=None, item=None, field=None, message=m) for c, m in problems
-    ]
-    return findings, raised
-
-
-def _tool_limit_item(doc_type: DocumentType) -> dict[str, object]:
-    """The finding at the tool cap: `_TOOL_LIMIT_ITEM` for a type with `DESCRIBE_SECTION`;
-    for any other type the same item on the type's first `role: gate` section."""
-    if _has_describe_section(doc_type):
-        return _TOOL_LIMIT_ITEM
-    gate = next(section for section in doc_type.sections if section.role == "gate")
-    return {**_TOOL_LIMIT_ITEM, "section": gate.id, "note": _TOOL_LIMIT_NOTE}
-
-
-@dataclass(frozen=True)
-class _Sources:
-    """What a run on a document of the `design` stream reads: `reads`, each source at its
-    recorded commit (None: the run has no read tools), the configured sources skipped
-    because they have no origin commit, whether the type has `DESCRIBE_SECTION` (the prompt
-    says so only then) and `items`, the `read_items` tool over the document and its ancestors
-    (it shares the read budget of `reads`)."""
-
-    reads: SourceReads | None
-    skipped: tuple[str, ...] = ()
-    current_architecture: bool = True
-    items: ItemReads | None = None
-
-    @property
-    def budget_reached(self) -> bool:
-        return any(r.budget.reached for r in (self.reads, self.items) if r is not None)
-
-    def tools(self) -> tuple[EngineTool, ...]:
-        """The three read tools over `reads` (none without `reads`)."""
-        return tuple(
-            EngineTool(s.name, s.description, s.input_schema, getattr(self.reads, s.method))
-            for s in (TOOL_SPECS if self.reads is not None else ())
-        )
-
-    def part(self, *, review: bool) -> str:
-        """The `sources_part` of the run's first prompt."""
-        return sources_part(
-            "" if self.reads is None else _source_lines(self.reads),
-            ", ".join(self.skipped),
-            review=review,
-            current_architecture=self.current_architecture,
-        )
-
-
 def _stored_evidence(content: StoredContent) -> dict[str, set[str]]:
     """The evidence cites of each block of `content`, by block id: a cite that a change keeps
     is not checked again (design-evidence §1.4)."""
@@ -541,100 +370,6 @@ def _stored_evidence(content: StoredContent) -> dict[str, set[str]]:
     for blocks in content.narrative.values():
         stored |= {str(b.block_id): set(evidence_in(b.markdown)) for b in blocks}
     return stored
-
-
-@dataclass(frozen=True)
-class _Marker:
-    """One evidence marker of a `verified` review's revision, at its first place (`section`,
-    `item`: the anchor of a finding on it; None: the section header; `block_hash`: the hash
-    of that block's text), with the code's result: `current`; `finding` with `thread`, the
-    open item of an earlier finding; `note` when the code cannot check it (a finding); or
-    none when the review reads it (never verified, or `changed` since its commit). `commit`
-    is the source commit checked."""
-
-    cite: Evidence
-    section: str
-    item: str | None
-    block_hash: str
-    thread: UUID | None = None
-    commit: str | None = None
-    result: str | None = None
-    note: str | None = None
-    changed: bool = False
-    record: str | None = None  # a Binnacle cite's record text, for the review to read
-
-
-#: What a block's hash leaves out: identity, provenance and the cites (`_text_hash`).
-_UNHASHED = frozenset({"block_id", "authored_by", "evidence"})
-
-
-def _text_hash(text: object) -> str:
-    """The hash of a block's statements: an item's fields without its block id, author and
-    `evidence`, or a narrative block's markdown, each with its markers left out. A cite that
-    code attaches (design-review-loop §6) leaves the block's other cites verified."""
-    if isinstance(text, Mapping):
-        text = json.dumps(
-            without_markers({k: v for k, v in text.items() if k not in _UNHASHED}),
-            sort_keys=True,
-        )
-    return hashlib.sha256(str(without_markers(text)).encode()).hexdigest()
-
-
-def _block_text_hashes(content: StoredContent) -> dict[str, str]:
-    """Each block id of `content` with its `_text_hash`."""
-    hashes = {str(i["block_id"]): _text_hash(i) for v in content.structured.values() for i in v}
-    for blocks in content.narrative.values():
-        hashes |= {str(b.block_id): _text_hash(b.markdown) for b in blocks}
-    return hashes
-
-
-def _marker_places(content: StoredContent) -> dict[str, tuple[str, str | None, str]]:
-    """Each evidence cite of `content`, once, with the place where it first occurs and the
-    hash of that block's text."""
-    places: dict[str, tuple[str, str | None, str]] = {}
-    hashes = _block_text_hashes(content)
-    for section, items in content.structured.items():
-        for position, item in enumerate(items, 1):
-            for raw in evidence_in(item):
-                where = str(item.get("id") or f"#{position}")
-                places.setdefault(raw, (section, where, hashes[str(item["block_id"])]))
-    for section, blocks in content.narrative.items():
-        for block in blocks:
-            for raw in evidence_in(block.markdown):
-                places.setdefault(raw, (section, None, hashes[str(block.block_id)]))
-    return places
-
-
-def _to_read(markers: Sequence[_Marker]) -> str:
-    """One line per marker the review reads: a Git cite with its source's commit (and
-    whether its place changed), a Binnacle cite with its record text below it."""
-    lines = []
-    for m in markers:
-        if m.result is not None or m.note is not None:
-            continue
-        if m.record is not None:
-            text = m.record.replace("\n", "\n  ")
-            lines.append(f"- {m.cite.raw}, the record as Binnacle holds it:\n  {text}")
-        else:
-            changed = "; the cited place changed" if m.changed else ""
-            lines.append(f"- {m.cite.raw} (the source is now at {m.commit}{changed})")
-    return "\n".join(lines)
-
-
-def _names(note: object, cite: str) -> bool:
-    """Whether `note` holds `cite` as a whole cite: `...api.py` is not in `...api.py#L10`, and
-    `#L1` is not in `#L12` (an end of sentence may follow it)."""
-    edge = r"(?=[.,;:)\]\"'`]*(?:\s|$))"
-    return re.search(r"(?<![^\s(\[\"'`])" + re.escape(cite) + edge, str(note)) is not None
-
-
-def _source_lines(reads: SourceReads) -> str:
-    """One line per source: `name@commit`, its remote and, after a failed fetch, the caveat."""
-    return "\n".join(
-        f"- {name}@{commit} ({reads.remotes[name]}"
-        + (", as of the last fetch)" if name in reads.stale else ")")
-        for name, (_, commit) in reads.sources.items()
-    )
 
 
 def _design_refusal(
@@ -806,19 +541,6 @@ def _design_phase(
     return "design-1" if kept and not others_open else "rounds"
 
 
-def _latest_full(runs: Sequence[RunRow]) -> RunRow | None:
-    """The latest succeeded full review of `runs` (one with no stored scope was full), or
-    None."""
-    fulls = [
-        r
-        for r in runs
-        if r.verb == "review"
-        and r.state == "succeeded"
-        and (r.usage or {}).get("review_scope", "full") == "full"
-    ]
-    return max(fulls, key=lambda r: r.started_at, default=None)
-
-
 def _latest_review(runs: Sequence[RunRow]) -> RunRow | None:
     """The latest succeeded review of `runs`, of any scope, or None."""
     reviews = [r for r in runs if r.verb == "review" and r.state == "succeeded"]
@@ -846,31 +568,6 @@ def consistency_due(
         and bool(changed or parent_changed)
         and not any(r.verb == "consistency" and r.started_at > latest.started_at for r in runs)
     )
-
-
-def review_scope(
-    runs: Sequence[RunRow], requests: Sequence[ReviewRequestRow], threads: Sequence[ThreadRow]
-) -> Literal["full", "narrow"]:
-    """The scope of the next review (design-review-loop §4): "full" when the document has no
-    succeeded full review, an open request has the reason `full` or `parent_changed` (R5), a
-    blocking item was raised since the latest succeeded full review started (its own items
-    too), or that review raised a new blocking item; else "narrow". A review run with no
-    `review_scope` in its usage ran before the scope was stored, and was full. A blocking
-    item reopened since that review started counts as raised then."""
-    latest = _latest_full(runs)
-    if latest is None:
-        return "full"
-    if any(r.completed_at is None and r.reason in ("full", "parent_changed") for r in requests):
-        return "full"
-    if any(
-        t.severity == "blocking"
-        and max(t.created_at, t.reopened_at or t.created_at) >= latest.started_at
-        for t in threads
-    ):
-        return "full"
-    if (latest.usage or {}).get("new_blocking", 0):
-        return "full"
-    return "narrow"
 
 
 def _unrecorded(
@@ -1047,70 +744,6 @@ def _changed_groups(
     return list(merged.values()), changed
 
 
-def _coherence_findings(
-    groups: Sequence[Group],
-    answers: Sequence[Mapping[str, object]],
-    changed: Collection[str],
-    *,
-    may_raise: bool,
-    items: Sequence[ReviewItem],
-    quotes: Callable[[Group, ReviewItem], bool] | None = None,
-) -> list[DocFinding]:
-    """The self-check of a writing run (design-review-loop §3): `coherence-unanswered` for each
-    group that holds a block of `changed` and has no answer; `coherence-conflict` for each
-    `conflict` answer of a run that asks nothing (not `may_raise`), or of an answer run whose
-    `items` have no finding of class `conflict`. With `quotes` (a review), each `conflict`
-    group needs its own finding of class `conflict` for which `quotes(group, item)` holds."""
-    given = {str(a.get("group")): a for a in answers}
-    findings = [
-        DocFinding(
-            code="coherence-unanswered",
-            section=None,
-            item=None,
-            field=None,
-            message=(
-                f"the review reads the group {g.id}; answer it in coherence"
-                if quotes is not None
-                else f"your change touches the group {g.id}; read it and answer it in coherence"
-            ),
-        )
-        for g in touched(groups, changed)
-        if g.id not in given
-    ]
-    conflicts = [g for g, a in given.items() if a.get("result") == "conflict"]
-    if quotes is not None:
-        by_id = {g.id: g for g in groups}
-        conflicts = [
-            g
-            for g in conflicts
-            if g in by_id and not any(i.class_ == "conflict" and quotes(by_id[g], i) for i in items)
-        ]
-    elif may_raise and any(i.class_ == "conflict" for i in items):
-        conflicts = []
-    findings += [
-        DocFinding(
-            code="coherence-conflict",
-            section=None,
-            item=None,
-            field=None,
-            message=f"the group {g} has a conflict: "
-            + (
-                "raise one finding of class `conflict` whose `quote` holds the exact words of"
-                " one block of the group, and whose `quote_other` holds the exact words of"
-                " another block of the group or of the parent; or answer ok"
-                if quotes is not None
-                else "make no change for that part and raise one finding of class `conflict` that"
-                " quotes both texts, or write a text that agrees and answer ok"
-                if may_raise
-                else "fix it in the suggestion, or route it with `parent_item` when the parent"
-                " is wrong; then answer ok"
-            ),
-        )
-        for g in conflicts
-    ]
-    return findings
-
-
 #: A Design Decision of the group: its id, whether the saved revision has it, its texts.
 _Decision = tuple[str, bool, list[str]]
 
@@ -1183,418 +816,11 @@ def _decision_group_findings(
     return [], question
 
 
-def _group_quotes(
-    declaration: Declaration, stored: StoredContent, ancestors: Mapping[str, StoredContent]
-) -> Callable[[Group, ReviewItem], bool]:
-    """Whether a conflict finding quotes a group (design-review-loop §3, §6), as `answered`
-    quotes are checked (`quoted`): one of `quote` and `quote_other` from a block of the
-    group, the other from a block of the group or from any ancestor (as `_quote_rule`)."""
-    whole = [t for content in ancestors.values() for t in quotable_texts(declaration, content)]
-
-    def held(content: StoredContent, blocks: frozenset[str]) -> list[str]:
-        narrative = {
-            s: tuple(b for b in bs if b.block_id in blocks) for s, bs in content.narrative.items()
-        }
-        structured = {
-            s: tuple(i for i in items if i.get("block_id") in blocks)
-            for s, items in content.structured.items()
-        }
-        update = {"narrative": narrative, "structured": structured}
-        return quotable_texts(declaration, content.model_copy(update=update))
-
-    def quotes(group: Group, item: ReviewItem) -> bool:
-        if item.quote is None or item.quote_other is None:
-            return False
-        texts = [t for c in (stored, *ancestors.values()) for t in held(c, group.blocks)]
-        rules = declaration.normalization
-        one, other = item.quote, item.quote_other
-        return any(  # in either order: one quote in the group, the other in it or an ancestor
-            quoted(a, texts, rules) and quoted(b, [*texts, *whole], rules)
-            for a, b in ((one, other), (other, one))
-        )
-
-    return quotes
-
-
-#: The start of the note of a finding that the quote rule set advisory (design-review-loop §6).
-_QUOTE_NOT_FOUND = "(quote not found) "
-
-
-def _quote_rule(
-    items: Sequence[Mapping[str, object]],
-    texts: Sequence[str],
-    far: Sequence[str],
-    rules: Normalization,
-    false_claims: Sequence[str] = (),
-) -> tuple[list[dict[str, object]], list[DocFinding]]:
-    """The quote rule of a review (design-review-loop §6) on the model's new `items`: an item
-    whose `quote` is not in `texts` (the document; for a routed item, `far` too, the
-    ancestors) is set advisory and its note starts with `_QUOTE_NOT_FOUND`. A routed item
-    (`parent_item`) gets a repair finding `review-quote-missing` instead, so that it reaches
-    the parent with the parent's own words. A `conflict` needs both
-    quotes, in either order: one so, the other in `texts` or `far`. Code findings are not
-    given here."""
-    everything = [*texts, *far]
-
-    def held(quote: object, where: Sequence[str]) -> bool:
-        return isinstance(quote, str) and quoted(quote, where, rules)
-
-    out: list[dict[str, object]] = []
-    problems: list[DocFinding] = []
-    for n, item in enumerate(items, 1):
-        one, other = item.get("quote"), item.get("quote_other")
-        own = everything if item.get("parent_item") else texts
-        found = (
-            any(held(a, own) and held(b, everything) for a, b in ((one, other), (other, one)))
-            if item.get("class") == "conflict"
-            else held(one, own)
-        ) or any(  # a false claim's finding quotes the claim, with no second document quote
-            held(c, [folded(one, rules)]) for c in false_claims
-        )
-        if found:
-            out.append(dict(item))
-        elif item.get("parent_item"):
-            out.append(dict(item))
-            other_part = (
-                ", and the other text in `quote_other`" if item.get("class") == "conflict" else ""
-            )
-            message = (
-                f"new item {n}: the quote {one!r} is not in the text of this document or its parents; give"
-                f" the exact words of the parent item{other_part}"
-            )
-            problems.append(
-                DocFinding(
-                    code="review-quote-missing",
-                    section=None,
-                    item=None,
-                    field=None,
-                    message=message,
-                )
-            )
-        else:
-            out.append(
-                {**item, "rating": "advisory", "note": f"{_QUOTE_NOT_FOUND}{item.get('note')}"}
-            )
-    return out, problems
-
-
-#: The rater's own time cap, the time it leaves the review's cap, and the least time left for
-#: it to start (rating-pass §3.6), in seconds.
-_RATE_SECONDS, _RATE_MARGIN, _RATE_LEAST = 300.0, 30.0, 60.0
-#: The completeness session's own time cap, in seconds (completeness-pass §3.1).
-_COMPLETE_SECONDS = 300.0
-#: The start of a gap's note: the check that found it (completeness-pass §3.4).
-_COMPLETE_CHECK = re.compile(r"\[complete: (endings|names|inputs|errors)\]")
-#: The fields of a stored item that are not its text.
-_NOT_TEXT = ("block_id", "authored_by")
-
-
-def _rated(item: Mapping[str, object]) -> bool:
-    """Whether the rating pass rates a review's own or `agent-call` item (rating-pass §3.2):
-    not one that the quote rule set advisory, and not a `goals-fit` one (a prompt rule)."""
-    note = str(item.get("note"))
-    return not note.startswith(_QUOTE_NOT_FOUND) and not note.startswith("[goals-fit]")
-
-
-def _entry_text(content: StoredContent | None, section: str | None, ref: str) -> object:
-    """The fields of the item `ref` names (its id, `#n`, or `<id>.<operation>`) in `section`
-    of `content` (None: any section), with its section; None when there is no such item."""
-    if content is None:
-        return None
-    for sid, entries in content.structured.items():
-        if section not in (None, sid):
-            continue
-        for n, e in enumerate(entries, 1):
-            if ref in (e.get("id"), f"#{n}") or ref.rpartition(".")[0] == e.get("id"):
-                return {"section": sid, **{k: v for k, v in e.items() if k not in _NOT_TEXT}}
-    return None
-
-
-def _rate_items(
-    items: Sequence[Mapping[str, object]],
-    wanted: Sequence[int],
-    stored: StoredContent,
-    parent: StoredContent | None,
-    budget: int | None,
-) -> str:
-    """The rater's input (rating-pass §3.3), JSON: for each index in `wanted`, the item's `n`
-    (index + 1), class, note and quotes, and `on`, the block it is on (the item's fields; for an
-    item on a whole section, its narrative text and the first line of each of its items), or
-    `parent`, the parent's item. Over `budget` (the size rule), the sections' item lines go."""
-    parts: list[tuple[str, str | None]] = []
-    for i in wanted:
-        item = items[i]
-        entry: dict[str, object] = {
-            "n": i + 1,
-            **{k: item.get(k) for k in ("class", "note", "quote", "quote_other")},
-        }
-        section = str(item.get("section"))
-        if (ref := item.get("parent_item")) is not None:
-            parts.append((_json({**entry, "parent": _entry_text(parent, None, str(ref))}), None))
-        elif (ref := item.get("item")) is not None:
-            parts.append((_json({**entry, "on": _entry_text(stored, section, str(ref))}), None))
-        else:
-            text = [b.text for b in stored.narrative.get(section, ())]
-            lines = []
-            for n, e in enumerate(stored.structured.get(section, ()), 1):
-                first = next((v for k, v in e.items() if k not in ("id", *_NOT_TEXT)), "")
-                lines.append(f"{e.get('id', f'#{n}')}: {' '.join(str(first).split())[:200]}")
-            on = {"section": section, "text": text}
-            parts.append(
-                (_json({**entry, "on": {**on, "items": lines}}), _json({**entry, "on": on}))
-            )
-    texts, _ = fit(parts, budget)
-    return "[\n" + ",\n".join(texts) + "\n]"
-
-
-def _rating_problems(
-    given: Sequence[Mapping[str, object]], numbers: Collection[int], ratings: Collection[str]
-) -> list[str]:
-    """The checks of a rater's output (rating-pass §3.4): one entry for each of `numbers`, a
-    rating of `ratings`, and a `why` that is not empty and has no control character (the service
-    refuses such a note)."""
-    count = {n: sum(e.get("n") == n for e in given) for n in numbers}
-    problems = [f"finding {n} has no entry" for n, c in count.items() if not c]
-    problems += [f"finding {n} has {c} entries" for n, c in count.items() if c > 1]
-    problems += [f"there is no finding {e.get('n')}" for e in given if e.get("n") not in count]
-    problems += [
-        f"finding {e.get('n')}: {e.get('rating')!r} is not a rating; give one of"
-        f" {', '.join(ratings)}"
-        for e in given
-        if e.get("rating") not in ratings
-    ]
-    problems += [
-        f"finding {e.get('n')}: why contains a control character (only tab and newline)"
-        for e in given
-        if _CONTROL.search(str(e.get("why")))
-    ]
-    problems += [
-        f"finding {e.get('n')}: why is empty" for e in given if not str(e.get("why") or "").strip()
-    ]
-    return problems
-
-
 #: The note of an answer run that made no suggestion and raised no item (MERIDIAN-99).
 _NO_CHANGE = (
     "No change: this answer run found nothing to change for the reply. If the document"
     " already says it, accept the item. Otherwise reply again with the change spelled out."
 )
-
-#: The text an explanation gets when code dropped one of its quotes (readable-items §3.4).
-_QUOTE_DROPPED = "(a quote was dropped: not in the text)"
-
-
-def _explain_items(
-    items: Sequence[Mapping[str, object]],
-    wanted: Sequence[int],
-    stored: StoredContent,
-    parent: StoredContent | None,
-    budget: int | None,
-) -> str:
-    """The explain session's items (readable-items §3.3), JSON: each entry of `_rate_items`
-    (`n`, class, note, quotes and the block it is on). Over `budget` (the size rule), the
-    items' blocks (`on`, `parent`) go, item by item; the item's own fields stay."""
-    parts: list[tuple[str, str | None]] = []
-    for i in wanted:
-        [entry] = json.loads(_rate_items(items, [i], stored, parent, None))
-        entry = {"n": entry.pop("n"), "kind": items[i].get("kind"), **entry}  # a question too
-        bare = {k: v for k, v in entry.items() if k not in ("on", "parent")}
-        parts.append((_json(entry), _json(bare)))
-    texts, _ = fit(parts, budget)
-    return "[\n" + ",\n".join(texts) + "\n]"
-
-
-def _explain_problems(given: Sequence[Mapping[str, object]], numbers: Collection[int]) -> list[str]:
-    """The checks of an explain session's output that get a repair turn (readable-items §3.4):
-    one entry for each of `numbers`, and no control character in its text."""
-    count = {n: sum(e.get("n") == n for e in given) for n in numbers}
-    problems = [f"item {n} has no entry" for n, c in count.items() if not c]
-    problems += [f"item {n} has {c} entries" for n, c in count.items() if c > 1]
-    problems += [f"there is no item {e.get('n')}" for e in given if e.get("n") not in count]
-    for e in given:
-        says = e.get("says")
-        texts = [e.get(k) for k in ("background", "plain", "absent", "effect")]
-        texts += (
-            [v for q in says if isinstance(q, Mapping) for v in q.values()]
-            if isinstance(says, list)
-            else []
-        )
-        if any(_CONTROL.search(t) for t in texts if isinstance(t, str)):
-            problems.append(
-                f"item {e.get('n')}: a text contains a control character (only tab and newline)"
-            )
-    return problems
-
-
-def _explanation(
-    entry: Mapping[str, object],
-    texts: Sequence[str],
-    in_item: Callable[[str, str], bool],
-    rules: Normalization,
-) -> tuple[dict[str, object], list[str]]:
-    """The stored explanation of an explain session's `entry` (readable-items §3.4, §3.5): the
-    four parts, without `n`. A `says` quote that is in none of `texts` is dropped, and `absent`
-    ends with `_QUOTE_DROPPED`; a quote keeps its id only when `in_item(id, quote)`, else its
-    id is None. Returns the explanation and the dropped quotes."""
-    says: list[dict[str, object]] = []
-    dropped: list[str] = []
-    for q in entry["says"]:  # type: ignore[attr-defined]  # the schema's shape
-        quote, at = str(q["quote"]), q["id"]
-        if not quoted(quote, texts, rules):
-            dropped.append(quote)
-            continue
-        says.append(
-            {"id": at if at is not None and in_item(str(at), quote) else None, "quote": quote}
-        )
-    absent = entry.get("absent")
-    if dropped:
-        absent = f"{absent} {_QUOTE_DROPPED}" if absent else _QUOTE_DROPPED
-    parts = {k: entry.get(k) for k in ("background", "plain")}
-    return {**parts, "says": says, "absent": absent, "effect": entry.get("effect")}, dropped
-
-
-#: The parts of an owner brief, each with the least and the most statements (owner-brief §3.3).
-_BRIEF_PARTS = {
-    "what": (3, 5),
-    "how": (3, 8),
-    "decisions": (0, 8),
-    "risks": (0, 5),
-    "not_built": (0, 5),
-}
-#: The text parts of an owner brief's entries: no item id in them (owner-brief §3.4).
-_BRIEF_TEXTS = ("text", "background", "choice", "effect")
-#: The document types whose review writes an owner brief (owner-brief §3.1).
-_BRIEF_TYPES = frozenset({"tdd", "low-level-tdd"})
-
-
-def _closed(properties: dict[str, object]) -> dict[str, object]:
-    """A JSON Schema object in strict-mode style: closed, every property required."""
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": properties,
-        "required": list(properties),
-    }
-
-
-_CITES = {"type": "array", "items": {"type": "string"}}
-_STATEMENTS = {
-    "type": "array",
-    "items": _closed({"text": {"type": "string"}, "cites": _CITES}),
-}
-#: An owner brief session's output (owner-brief §3.3): a list of one brief; each statement
-#: `{text, cites}` (`cites`: block ids), each decision `{id, background, choice, effect, cites}`.
-_OWNER_BRIEF_SCHEMA = _closed(
-    {
-        "owner_brief": {
-            "type": "array",
-            "items": _closed(
-                {
-                    **{part: _STATEMENTS for part in _BRIEF_PARTS},
-                    "decisions": {
-                        "type": "array",
-                        "items": _closed(
-                            {
-                                **{k: {"type": "string"} for k in ("id", *_BRIEF_TEXTS[1:])},
-                                "cites": _CITES,
-                            }
-                        ),
-                    },
-                }
-            ),
-        }
-    }
-)
-
-
-def _owner_brief_problems(given: Sequence[Mapping[str, object]], graph: ItemGraph) -> list[str]:
-    """The checks of an owner brief session's output that get a repair turn (owner-brief §3.4):
-    a list of one, every part present with its count, and no control character and no id (an
-    item id or a block id of `graph`, the document's and its ancestors') in a text part."""
-    label = {block: item for item, block in graph.ids.items()}
-    if len(given) != 1:
-        return [f"the list has {len(given)} entries; give 1"]
-    problems: list[str] = []
-    for part, (least, most) in _BRIEF_PARTS.items():
-        entries = given[0].get(part)
-        if not isinstance(entries, list):
-            problems.append(f"{part} is missing")
-            continue
-        if not least <= len(entries) <= most:
-            problems.append(f"{part} has {len(entries)} entries; give {least} to {most}")
-        for n, entry in enumerate(entries, 1):
-            for key in _BRIEF_TEXTS:
-                if not isinstance(text := entry.get(key), str):
-                    continue
-                if _CONTROL.search(text):
-                    problems.append(
-                        f"{part} {n}: {key} contains a control character (only tab and newline)"
-                    )
-                if named := sorted(label.get(b, b) for b in graph.named_in(text)):
-                    problems.append(
-                        f"{part} {n}: {key} names {named[0]}; put an id only in cites or id"
-                    )
-    return problems
-
-
-def _block_places(content: StoredContent, document_id: UUID) -> dict[str, dict[str, str | None]]:
-    """Each block of `content` with a section, as an owner brief's resolved citation
-    `{document_id, section_id, block_id}` (owner-brief §3.5). A section's header block resolves
-    to the section only (`block_id` None): the page has no anchor for a header."""
-    places: dict[str, dict[str, str | None]] = {
-        b: {"document_id": str(document_id), "section_id": s, "block_id": None}
-        for s, b in content.section_headers.items()
-    }
-    for section_id, blocks in content.narrative.items():
-        for block in blocks:
-            if block.block_id is not None:
-                places[block.block_id] = {"document_id": str(document_id),
-                                          "section_id": section_id, "block_id": block.block_id}  # fmt: skip
-    for section_id, items in content.structured.items():
-        for item in items:
-            b = str(item["block_id"])
-            places[b] = {"document_id": str(document_id), "section_id": section_id, "block_id": b}
-    return places
-
-
-def _owner_brief(
-    brief: Mapping[str, object],
-    places: Mapping[str, Mapping[str, str | None]],
-    decisions: Mapping[str, Mapping[str, str | None]],
-) -> tuple[dict[str, list[dict[str, object]]], list[dict[str, object]]]:
-    """The stored owner brief of a session's checked `brief` (owner-brief §3.4, §3.5): each
-    citation resolved by `places` (a block id that is not in it is dropped), a statement with
-    no citation left dropped, and a decision whose `id` is not in `decisions`, or is the id of an
-    earlier kept decision, dropped; a kept decision gets the `block` of its id. Returns the brief and the drops (`part`, `n`,
-    `reason`)."""
-    out: dict[str, list[dict[str, object]]] = {}
-    dropped: list[dict[str, object]] = []
-    for part in _BRIEF_PARTS:
-        kept: list[dict[str, object]] = []
-        entries = brief[part]
-        assert isinstance(entries, list)  # the schema's shape
-        for n, entry in enumerate(entries, 1):
-            cites = []
-            for cite in entry["cites"]:
-                if cite in places:
-                    cites.append(places[cite])
-                else:
-                    dropped.append({"part": part, "n": n, "reason": f"{cite!r} is not a block"})
-            if part == "decisions" and entry["id"] not in decisions:
-                reason = f"{entry['id']!r} is not a Design Decision of the document or its follows"
-                dropped.append({"part": part, "n": n, "reason": reason})
-                continue
-            if part == "decisions" and any(d["id"] == entry["id"] for d in kept):
-                dropped.append({"part": part, "n": n, "reason": f"a second {entry['id']!r}"})
-                continue
-            if not cites:
-                dropped.append({"part": part, "n": n, "reason": "no citation is left"})
-                continue
-            kept.append({**entry, "cites": cites})
-            if part == "decisions":
-                kept[-1]["block"] = decisions[entry["id"]]
-        out[part] = kept
-    return out, dropped
 
 
 def _phase_missing(
@@ -2043,436 +1269,7 @@ def _stale_records(
     return list(found.values()), findings
 
 
-def _head(declaration: Declaration, doc_type: str) -> str:
-    """The format instructions and the drafting criteria that open a write verb's prompt."""
-    criteria = review_criteria_part(declaration, doc_type, drafting=True)
-    return (
-        format_instructions(declaration, doc_type) + "\n" + (criteria + "\n\n" if criteria else "")
-    )
-
-
-@dataclass(frozen=True)
-class _Verb:
-    """What a verb's session and repair turns need."""
-
-    system: str
-    schema: dict[str, object]
-    retry: Callable[[str], str]
-    repair: Callable[[list[DocFinding]], str]
-    #: The prompt files read to build the verb, `{file: hash}`; each run of it records them.
-    prompts: Mapping[str, str] = field(default_factory=dict)
-
-
-def _built(make: Callable[[], _Verb]) -> _Verb:
-    """`make()` with the prompt files it read, read in a copy of the context so that the
-    caller's record (a run's) is not replaced."""
-
-    def build() -> _Verb:
-        record = open_prompt_record()
-        return replace(make(), prompts=dict(record))
-
-    return contextvars.copy_context().run(build)
-
-
-#: The first turn: its prompt and the verb whose session it opens (revise and review read
-#: the document's type first).
-type _First = Callable[[], Awaitable[tuple[str, _Verb]]]
-
-#: Takes the turn's structured output, the attempt, the usage so far and the session;
-#: stores the result and marks the run succeeded, or raises what goes back to the agent.
-type _Submit = Callable[
-    [Mapping[str, object], int, dict[str, object], AgentSession], Awaitable[object]
-]
-
-
-def _attempts(limit: int | None) -> Iterable[int]:
-    """The attempt numbers of a run: 1 to `limit`, or without end when `limit` is None."""
-    return itertools.count(1) if limit is None else range(1, limit + 1)
-
-
-def _log_failed_turn(run: RunRow, attempt: int, kind: str, detail: str) -> None:
-    """One WARNING per failed turn (design-evidence §4): `kind` is `no-output`,
-    `checks-failed` (detail: the finding codes) or `time-cap`."""
-    logger.warning(
-        "%s run %s turn failed: attempt=%d kind=%s: %s", run.verb, run.id, attempt, kind, detail
-    )
-
-
-@dataclass
-class _Review:
-    """What the tasks of one review run share (`_REVIEW_TASKS`): the facts of the run, and
-    what its first prompt read. All of it holds for every attempt of the run."""
-
-    run: RunRow
-    sources: _Sources | None
-    #: The builder run whose questions this review sorts (design-review-loop §5), or None.
-    builder: RunRow | None
-    #: The questions of `builder`; [] for none.
-    asked: list[Mapping[str, object]]
-    scope: Literal["full", "narrow"]
-    reviewed_type: DocumentType
-    #: The type has the `verified` review criterion: the review gives claims and evidence.
-    verified: bool
-    #: The end of the run's time cap, in loop time; None: no cap.
-    deadline: float | None = None
-    #: The completeness pass's checked gaps and its usage: once per run (completeness §3.1);
-    #: `_CompletenessTask` sets it.
-    complete: tuple[list[dict[str, object]], dict[str, object]] | None = None
-    # The first prompt sets the fields below.
-    stored: StoredContent | None = None
-    #: The parent's content: a routed item's (rating); None for a document with no parent.
-    parent: StoredContent | None = None
-    groups: list[Group] = field(default_factory=list)
-    quotes: Callable[[Group, ReviewItem], bool] | None = None
-    #: The code's fix-landed findings of a narrow re-check.
-    landed: list[ReviewItem] = field(default_factory=list)
-    markers: list[_Marker] = field(default_factory=list)
-    #: The texts an `answered` quote may come from: the document and every ancestor.
-    sort_texts: list[str] = field(default_factory=list)
-    #: The ancestors' texts: a routed or conflict quote's (§6).
-    far_texts: list[str] = field(default_factory=list)
-    #: The `evidence-required` gaps that need a claim (§6).
-    gaps: dict[str, str] = field(default_factory=dict)
-
-    @property
-    def content(self) -> StoredContent:
-        """The reviewed revision's content."""
-        assert self.stored is not None  # the first prompt set it
-        return self.stored
-
-
-@dataclass
-class _Turn:
-    """One attempt's output of a review run on its way to the store: the tasks change
-    `output` in their order."""
-
-    output: dict[str, object]
-    attempt: int
-    usage: dict[str, object]
-    session: AgentSession
-    #: The findings of the checks; with one or more, the attempt goes back to the agent.
-    found: list[DocFinding] = field(default_factory=list)
-    #: The indexes of the items the rating pass may rate (rating-pass §3.2), and of those the
-    #: explain session explains.
-    rate_at: list[int] = field(default_factory=list)
-    explain_at: list[int] = field(default_factory=list)
-    #: The number of items when the checks passed: the evidence rows link to these.
-    linked: int = 0
-    #: The ids of the stored items, in the order of `items`; set by the store.
-    threads: list[UUID] = field(default_factory=list)
-
-    @property
-    def items(self) -> list[Mapping[str, object]]:
-        """The output's new items."""
-        new = self.output["new_items"]
-        assert isinstance(new, list)  # the schema's shape
-        return new
-
-    def add(
-        self,
-        items: Sequence[Mapping[str, object]],
-        *,
-        rate: Iterable[int] = (),
-        explain: bool = False,
-    ) -> None:
-        """Append `items` that code made. The rating pass may rate those at an offset in
-        `rate`; with `explain`, the explain session explains each one."""
-        start = len(self.items)
-        self.rate_at += [start + k for k in rate]
-        if explain:
-            self.explain_at += range(start, start + len(items))
-        self.output = {**self.output, "new_items": [*self.items, *items]}
-
-
-class _ReviewTask:
-    """One task of a review run's submit (`DraftRunner.run_review`). A task has up to four
-    steps; the run does each step of every task in the order of `_REVIEW_TASKS`, then the next
-    step:
-
-    1. `check`: on the agent's output, before the store. It changes `turn.output` and adds to
-       `turn.found`; with a finding, the attempt goes back to the agent and no later step runs.
-       A check that cannot go on raises `ChecksFailed` with `turn.found` and its own findings;
-       the checks after it do not run in that attempt.
-    2. `before_store`: after the checks passed. It can add items or change them (a side
-       session). It must not raise for a failure of its own: the review goes on without it.
-    3. `stored`: after the review is stored (`turn.threads`). It must not raise.
-    4. `after`: after every `stored` step, at the same time as the other tasks' `after`. It
-       must not raise.
-
-    A new instance is made for each attempt, so a task keeps its own state between its steps
-    on `self`. A task that `on()` refuses does no step.
-    """
-
-    #: The key of `usage` that says `{"state": "running"}` from the store until `after` ends
-    #: (the page polls on it); None: no such key.
-    pending: str | None = None
-
-    def __init__(self, runner: "DraftRunner", review: _Review, turn: _Turn) -> None:
-        self.runner, self.review, self.turn = runner, review, turn
-
-    def on(self) -> bool:
-        """Whether the task runs in this attempt."""
-        return True
-
-    async def check(self) -> None:
-        """Step 1."""
-
-    async def before_store(self) -> None:
-        """Step 2."""
-
-    async def stored(self) -> None:
-        """Step 3."""
-
-    async def after(self) -> None:
-        """Step 4."""
-
-
-class _QuoteTask(_ReviewTask):
-    """The quote rule (design-review-loop §6) on the agent's items. First: it reads the
-    agent's items only and the `claims` that `_ClaimsTask` takes out, and it starts the lists
-    of the items to rate and to explain."""
-
-    async def check(self) -> None:
-        decl, turn = self.runner._declaration, self.turn
-        given_claims = turn.output.get("claims", [])
-        assert isinstance(given_claims, list)
-        checked, found = _quote_rule(  # raised with the other findings: one repair turn
-            turn.items,
-            quotable_texts(decl, self.review.content),
-            self.review.far_texts,
-            decl.normalization,
-            [str(c["quote"]) for c in given_claims if c.get("verdict") == "false"],
-        )
-        turn.found += found
-        turn.output = {**turn.output, "new_items": checked}
-        turn.rate_at = list(range(len(checked)))  # the agent's items (§3.2)
-        turn.explain_at = list(turn.rate_at)  # owner items too
-
-
-class _LandedTask(_ReviewTask):
-    """The code's fix-landed findings of a narrow re-check (design-review-loop §4)."""
-
-    def on(self) -> bool:
-        return bool(self.review.landed)
-
-    async def check(self) -> None:
-        self.turn.add([i.model_dump(by_alias=True) for i in self.review.landed])
-
-
-class _CoherenceTask(_ReviewTask):
-    """The self-check's answers (design-review-loop §3): a full review answers every group,
-    a narrow one the touched groups."""
-
-    def on(self) -> bool:
-        return bool(self.review.groups)
-
-    async def check(self) -> None:
-        turn, groups = self.turn, self.review.groups
-        given = turn.output["coherence"]
-        assert isinstance(given, list)
-        turn.found += _coherence_findings(
-            groups,
-            given,
-            {b for g in groups for b in g.blocks},
-            may_raise=True,
-            items=[ReviewItem.model_validate(i) for i in turn.items],
-            quotes=self.review.quotes,
-        )
-        turn.output = {k: v for k, v in turn.output.items() if k != "coherence"}
-
-
-class _BuilderSortTask(_ReviewTask):
-    """The sort of the builder run's questions (design-review-loop §5): each question sorted
-    once; code raises the items, and the builder run gets the counts by pile."""
-
-    def on(self) -> bool:
-        return bool(self.review.asked)
-
-    async def check(self) -> None:
-        turn, review = self.turn, self.review
-        sort = turn.output["builder_sort"]
-        assert isinstance(sort, list)
-        self.sort: list[Mapping[str, object]] = sort
-        problems, raised = _builder_sort(
-            review.asked,
-            sort,
-            review.sort_texts,
-            self.runner._declaration.normalization,
-            review.content,
-            review.reviewed_type,
-        )
-        turn.found += problems
-        turn.output = {k: v for k, v in turn.output.items() if k != "builder_sort"}
-        turn.add(
-            raised,
-            # an `agent-call` item; an `owner` one is blocking by rule (§3.2)
-            rate=[k for k, i in enumerate(raised) if i["rating"] == "advisory"],
-            explain=True,
-        )
-
-    async def stored(self) -> None:
-        builder = self.review.builder
-        assert builder is not None  # it has questions
-        piles = {p: sum(e.get("pile") == p for e in self.sort) for p in _PILES}
-        try:  # the owner sees the trend on the builder run (§5)
-            await self.runner._service.add_run_usage(
-                builder.id,
-                {"builder": {"questions": self.review.asked, "piles": piles, "sort": self.sort}},
-            )
-        except Exception:
-            logger.exception("run %s: the builder counts were not stored", self.review.run.id)
-
-
-class _ToolLimitTask(_ReviewTask):
-    """The finding at the tool cap or the read budget."""
-
-    def on(self) -> bool:
-        sources = self.review.sources
-        return self.turn.session.tool_limit_reached or (
-            sources is not None and sources.budget_reached
-        )
-
-    async def check(self) -> None:
-        self.turn.add([_tool_limit_item(self.review.reviewed_type)])
-
-
-class _ClaimsTask(_ReviewTask):
-    """The claims and the evidence checks of a type with the `verified` criterion
-    (design-review-loop §6): `claims` and `evidence_checks` are the runner's, not the
-    service's. After the tasks that add items: a `false` claim needs a new blocking item."""
-
-    def on(self) -> bool:
-        return self.review.verified
-
-    async def check(self) -> None:
-        turn, review = self.turn, self.review
-        claims = turn.output.get("claims", [])
-        assert isinstance(claims, list)
-        problems, self.attaches = await self.runner._check_claims(
-            claims,
-            turn.items,
-            review.content,
-            review.gaps,
-            None if review.sources is None else review.sources.reads,
-        )
-        turn.found += problems
-        output = {k: v for k, v in turn.output.items() if k != "claims"}
-        try:
-            turn.output, self.rows = self.runner._evidence_output(
-                review.run, output, review.markers
-            )
-        except ChecksFailed as failed:
-            raise ChecksFailed([*turn.found, *failed.findings]) from None
-
-    async def stored(self) -> None:
-        run, turn = self.review.run, self.turn
-        try:  # after the run succeeded: a failed insert loses only the rows
-            await self.runner._service.insert_evidence_checks(
-                self.rows(turn.threads[: turn.linked])
-            )
-        except Exception:
-            logger.exception("run %s: the evidence rows were not stored", run.id)
-        if self.attaches:  # after the review is stored (§6); a failure loses only the attach
-            try:
-                await self.runner._attach(run, self.attaches, self.review.sources)
-            except Exception:
-                logger.exception("run %s: the evidence markers were not attached", run.id)
-
-
-class _CompletenessTask(_ReviewTask):
-    """The completeness pass of a full review of a low-level TDD (completeness-pass §3).
-    Before `_RatingTask`: the rating pass rates its gaps."""
-
-    def on(self) -> bool:
-        review = self.review
-        return (
-            self.runner._completeness_pass
-            and review.scope == "full"
-            and review.reviewed_type.id == "low-level-tdd"
-        )
-
-    async def before_store(self) -> None:
-        turn, review = self.turn, self.review
-        if review.complete is None:  # a repeated attempt appends the same gaps (§3.1)
-            review.complete = await self.runner._completeness_pass_on(
-                review.run, turn.items, review.content, review.deadline
-            )
-        gaps, turn.usage["complete"] = review.complete
-        turn.add(gaps, rate=range(len(gaps)), explain=True)
-
-
-class _RatingTask(_ReviewTask):
-    """The rating pass (rating-pass §3): before the count and the store; the order of the
-    items stays (§3.1)."""
-
-    def on(self) -> bool:
-        return self.runner._rating_pass
-
-    async def before_store(self) -> None:
-        turn, review = self.turn, self.review
-        rated, turn.usage["rating"] = await self.runner._rating_pass_on(
-            turn.items, turn.rate_at, review.content, review.parent, review.deadline
-        )
-        turn.output = {**turn.output, "new_items": rated}
-
-
-class _ExplainTask(_ReviewTask):
-    """The explain session (readable-items §3): after the store and the rating (§3.1); the
-    page polls until it ends (§3.5)."""
-
-    pending = "explain"
-
-    def on(self) -> bool:
-        return self.runner._explain_pass
-
-    async def after(self) -> None:
-        turn, review = self.turn, self.review
-        await self.runner._explain_pass_on(
-            review.run,
-            turn.items,
-            turn.explain_at,
-            turn.threads,
-            review.content,
-            review.parent,
-            review.sort_texts,
-            review.deadline,
-        )
-
-
-class _OwnerBriefTask(_ReviewTask):
-    """The owner brief session of a TDD or a low-level TDD (owner-brief §3.1). It reads no
-    item: at the same time as the explain session."""
-
-    pending = "owner_brief"
-
-    def on(self) -> bool:
-        return self.runner._owner_brief_pass and self.review.reviewed_type.id in _BRIEF_TYPES
-
-    async def after(self) -> None:
-        review = self.review
-        await self.runner._owner_brief_pass_on(review.run, review.content, review.deadline)
-
-
-#: The tasks of a review run's submit, in their order. To change what a review does, change
-#: this list: `_ReviewTask` says what each step may do, and each task's docstring says which
-#: order it needs. Two tasks have a fixed place: `_QuoteTask` is the first check (it reads the
-#: agent's items only), and `_ClaimsTask` is the last check (it reads every added item, and
-#: it can raise).
-_REVIEW_TASKS: tuple[type[_ReviewTask], ...] = (
-    _QuoteTask,
-    _LandedTask,
-    _CoherenceTask,
-    _BuilderSortTask,
-    _ToolLimitTask,
-    _ClaimsTask,
-    _CompletenessTask,
-    _RatingTask,
-    _ExplainTask,
-    _OwnerBriefTask,
-)
-
-
-class DraftRunner:
+class DraftRunner(_ReviewRuns):
     """Runs the PRD draft, revise, review, extract, detail, describe and options verbs through an
     `AgentEngine`; `sources` are the configured source repositories a describe run reads.
 
@@ -2596,53 +1393,6 @@ class DraftRunner:
     def source_names(self) -> list[str]:
         """The names of the configured source repositories, sorted."""
         return sorted(self._sources)
-
-    def _verb(
-        self,
-        verb: str,
-        doc_type: str,
-        *,
-        coherence: bool = False,
-        quotes: bool = False,
-        builder: bool = False,
-    ) -> _Verb:
-        """The `revise`, `design` (a revise with the round fields) or `review` verb for
-        `doc_type`, built once; with `coherence` the output has the self-check's answers, with `quotes` (a
-        round) each answer also has the quotes of a conflict, with `builder` (a review after a
-        builder pass) the review's output has `builder_sort`."""
-        key = (verb, doc_type, coherence, quotes, builder)
-        if key not in self._typed:
-            instructions = (
-                format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
-            )
-            criteria = review_criteria_part(self._declaration, doc_type)
-            review_head = instructions + (criteria + "\n" if criteria else "")
-            self._typed[key] = _built(
-                lambda: (
-                    _Verb(
-                        _head(self._declaration, doc_type) + revise_system(),
-                        revise_schema(
-                            self._declaration,
-                            doc_type,
-                            rounds=verb == "design",
-                            coherence=coherence,
-                            quotes=quotes,
-                        ),
-                        revise_retry_prompt,
-                        revise_repair_prompt,
-                    )
-                    if verb in ("revise", "design")
-                    else _Verb(
-                        review_head + review_system(),
-                        review_schema(
-                            self._declaration, doc_type, coherence=coherence, builder=builder
-                        ),
-                        review_retry_prompt,
-                        review_repair_prompt,
-                    )
-                )
-            )
-        return self._typed[key]
 
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
@@ -3105,13 +1855,6 @@ class DraftRunner:
         ):
             return None
         return await self.start_review(document_id)
-
-    def _open_web(self, verb: str) -> WebScope | None:
-        """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
-        when web lookups are on and the verb's profile can search; else None."""
-        if self._web_lookups and self._engine.capabilities(verb).web_search is not None:
-            return WebScope("open", "")
-        return None
 
     async def start_lookup(
         self,
@@ -3658,52 +2401,6 @@ class DraftRunner:
             deadline,
         )
 
-    async def _fit_first(
-        self,
-        doc: DocumentRow,
-        stored: StoredContent,
-        rest: Sequence[str],
-        label: str,
-        full: Collection[str] | None = None,
-        *,
-        with_items: bool = True,
-    ) -> tuple[str, str | None]:
-        """The items part and the parent part of the first prompt of a full revise or review
-        (spec §1, the size rule), as `_answer_prompt` does for a slice. `rest` is the text of
-        the other parts, which is never reduced: the document, the requests, the diff. Over
-        `prompt_chars`, code drops in order: the messages of closed items (`_items(short=True)`);
-        the grandparents, then the parent, to the blocks that the document names in full and an
-        outline line for the others. The `prompt_chars` of None reduces nothing. With `full` (a
-        narrow re-check's slice), only the open items and the items on `full` are given, and the
-        ancestors keep the blocks that `full` names. With no `with_items` (a builder run) the items
-        part is ""."""
-        threads = [
-            t
-            for t in await self._service.threads(doc.id)
-            if full is None or t.state == "open" or t.block_id in full
-        ]
-        messages = await self._service.thread_messages(doc.id)
-        changed = await self._service.changed_blocks(doc.id)
-        graph = item_graph(self._declaration, stored, await self._service.ancestors(doc.id))
-        named = _named(graph, stored.block_ids() if full is None else full)
-        wide = await self._ancestor_markdowns(doc)
-        narrow = await self._ancestor_markdowns(doc, named)
-        parts: list[tuple[str, str | None]] = [
-            (
-                _json(_items(threads, messages, changed)) if with_items else "",
-                _json(_items(threads, messages, changed, short=True)) if with_items else None,
-            ),
-            *zip(wide[1:], narrow[1:], strict=True),  # the grandparents first
-            *zip(wide[:1], narrow[:1], strict=True),
-            *((text, None) for text in rest),
-        ]
-        texts, fits = fit(parts, self._prompt_chars)
-        if not fits:  # known issue: the document alone is over the budget; the run goes on
-            logger.warning("%s: the first prompt is over the budget", label)
-        items, *ancestors = texts[: len(wide) + 1]
-        parent = "\n\n".join([*ancestors[-1:], *ancestors[:-1]]) or None
-        return items, parent
-
     async def _answer_prompt(
         self,
         item_id: UUID,
@@ -3936,329 +2633,6 @@ class DraftRunner:
             return []
         return [_header_finding(section.id, _NO_CURRENT_NOTE)]
 
-    async def _decisions_part(self) -> str:
-        """The `review_decisions_part` of a deciding document's review prompt."""
-        not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED)
-        if self._sweep is None:
-            return review_no_binnacle_part(not_checked)
-        promoted, provisional = await self._sweep.context()
-
-        def lines(decisions: list[Decision]) -> str:
-            return "\n".join(
-                f"- {d.decision_id}: {d.outcome} (context: {d.scenario})" for d in decisions
-            )
-
-        return review_decisions_part(lines(promoted), lines(provisional), not_checked)
-
-    async def _markers(
-        self,
-        content: StoredContent,
-        reads: SourceReads | None,
-        verified: Mapping[tuple[str, str | None], str | None],
-        open_findings: Mapping[tuple[str, str | None], UUID],
-    ) -> list[_Marker]:
-        """The evidence markers of `content` with the code's result (design-evidence §1.4
-        rule 2; owner ruling 2026-11-26, verify each cite once), each keyed on (cite, hash of
-        the text of its block): a key in `verified` (a review found it true, at the commit
-        given) is `current` while its place is unchanged since that commit at the run's
-        commit of its source (a Binnacle record does not change); a key in `open_findings`
-        is `finding` on that open item, not read again; any other cite goes to the review, a
-        Binnacle cite with its record text. A cite the code cannot check or read (an old form)
-        gets `note`, the text of its blocking finding. A Sextant cite is left out. When one
-        marker of a block is to read, every `current` marker of that block is read too."""
-        markers = []
-        for raw, (section, item, block_hash) in _marker_places(content).items():
-            key = (raw, block_hash)
-            try:
-                cite = parse_cite(raw)
-            except ValueError as exc:  # a cite the code cannot read is a blocking finding too
-                bad = _Marker(
-                    Evidence(raw, "git", None, None, None, None, None), section, item, block_hash
-                )
-                if (thread := open_findings.get(key)) is not None:
-                    markers.append(replace(bad, result="finding", thread=thread))
-                else:
-                    markers.append(replace(bad, note=f"evidence-form: {exc}."))
-                continue
-            marker = _Marker(cite, section, item, block_hash)
-            if (thread := open_findings.get(key)) is not None:
-                markers.append(replace(marker, result="finding", thread=thread))
-                continue
-            if cite.kind == "binnacle":
-                if self._sweep is None:
-                    note = f"{raw}: Binnacle is not connected, so the record is not checked."
-                elif (text := await self._sweep.record_text(str(cite.record_id))) is not None:
-                    result = "current" if key in verified else None
-                    markers.append(replace(marker, result=result, record=text))
-                    continue
-                else:
-                    note = f"{raw} names no record that Binnacle holds."
-                markers.append(replace(marker, note=note))
-            elif cite.kind == "git":
-                names = [n for n, r in (reads.remotes if reads else {}).items() if r == cite.remote]
-                if reads is None or not names:
-                    note = (
-                        f"{raw} names a source that this review did not read, so it is not checked."
-                    )
-                    markers.append(replace(marker, note=note))
-                    continue
-                path, commit = reads.sources[names[0]]
-                try:
-                    changed = await evidence_changed(path, cite, commit, verified.get(key))
-                except ValueError as exc:
-                    markers.append(replace(marker, commit=commit, note=f"{raw}: {exc}."))
-                    continue
-                skip = key in verified and not changed
-                markers.append(
-                    replace(
-                        marker, commit=commit, result="current" if skip else None, changed=changed
-                    )
-                )
-        # One cite of a block to read: read every cite of that block (design-review-loop §6).
-        reread = {
-            (m.section, m.item, m.block_hash)
-            for m in markers
-            if m.result is None and m.note is None
-        }
-        return [
-            replace(m, result=None)
-            if m.result == "current" and (m.section, m.item, m.block_hash) in reread
-            else m
-            for m in markers
-        ]
-
-    async def _check_claims(
-        self,
-        claims: Sequence[Mapping[str, object]],
-        new_items: Sequence[Mapping[str, object]],
-        stored: StoredContent,
-        gaps: Mapping[str, str],
-        reads: SourceReads | None,
-    ) -> tuple[list[DocFinding], list[tuple[str, str, Evidence]]]:
-        """The findings on a review's `claims` (design-review-loop §6), and the attaches of
-        its true ones, each (block id, quote, cite). A quote is in the text of one block or
-        field of `stored` (`claim-quote`; a true one in one block only, a gap block first); a
-        `cited` claim's block holds a marker, and the cite of a `true` or `false` claim passes
-        the save check of an agent's cite (`claim-cite`); a new blocking item quotes each
-        `false` claim and names its cite in its note (`claim-unraised`); a true cite that its
-        block holds already is not attached again; each block of `gaps` has a true or false claim
-        (`claim-missing`, owner ruling 2026-11-26)."""
-        rules = self._declaration.normalization
-        places = quotable_places(self._declaration, stored)
-        blocks = _blocks(stored)
-
-        problems: list[DocFinding] = []
-
-        def problem(code: str, message: str) -> None:
-            problems.append(
-                DocFinding(code=code, section=None, item=None, field=None, message=message)
-            )
-
-        attaches: list[tuple[str, str, Evidence]] = []
-        claimed: set[str] = set()
-        for n, claim in enumerate(claims, 1):
-            where, quote, verdict = f"claim {n}", str(claim["quote"]), claim["verdict"]
-            raw = str(claim.get("cite") or "").strip()
-            text = folded(quote, rules)  # backticks do not count, as for `quoted`
-            held = list(
-                dict.fromkeys(b for b, _, t in places if text and text in t.replace("`", ""))
-            )
-            if not held:
-                problem(
-                    "claim-quote",
-                    f"{where}: the quote {quote!r} is not in the text of one block or field",
-                )
-                continue
-            if verdict == "cited":
-                if not any(evidence_in(blocks[b][2]) for b in held if b in blocks):
-                    problem(
-                        "claim-cite",
-                        f"{where}: the block of {quote!r} holds no [evidence: …] marker;"
-                        " answer true with the cite that you read, or false",
-                    )
-                continue
-            if not raw:
-                problem("claim-cite", f"{where}: a {verdict} claim needs the cite that you read")
-                continue
-            target = [b for b in held if b in gaps] or held
-            if verdict == "true" and len(target) > 1:
-                problem(
-                    "claim-quote", f"{where}: {quote!r} is in more than one block; quote more words"
-                )
-                continue
-            try:
-                evidence = parse_cite(raw)
-            except ValueError as exc:
-                problem("claim-cite", f"{where}: {exc}")
-                continue
-            refused = await check_evidence(
-                [{"section": None, "markdown": f"[evidence: {raw}]"}],
-                reads,
-                DESCRIBE_SECTION,
-                stored={},
-                binnacle_ids=None if self._sweep is None else self._sweep.exists,
-            )
-            for f in refused:
-                problem("claim-cite", f"{where}: {f.message}")
-            if refused:
-                continue
-            if verdict == "false":  # a blocking finding with the cite (owner rule)
-                claimed.update(held)
-                if not any(
-                    i.get("rating") == "blocking"
-                    and _names(i.get("note"), raw)
-                    and (q := folded(i.get("quote"), rules))
-                    and (text in q or q in text)
-                    for i in new_items
-                ):
-                    problem(
-                        "claim-unraised",
-                        f"{where} is false, but no new blocking item quotes {quote!r} with"
-                        f" {raw} in its note: raise that finding",
-                    )
-                continue
-            claimed.add(target[0])
-            if raw not in evidence_in(blocks[target[0]][2]):  # a cite held is not attached again
-                attaches.append((target[0], quote, evidence))
-        for block, gap_field in gaps.items():
-            if block not in claimed:
-                label = blocks[block][1] if block in blocks else block
-                problem(
-                    "claim-missing",
-                    f"{label} {gap_field} states a fact about today and has no cite: add a"
-                    " claim on it, true with the cite that you read, or false with a finding",
-                )
-        return problems, attaches
-
-    def _evidence_output(
-        self, run: RunRow, output: Mapping[str, object], markers: Sequence[_Marker]
-    ) -> tuple[dict[str, object], Callable[[list[UUID]], list[EvidenceCheck]]]:
-        """The review output with the code's findings added and `evidence_checks` taken out,
-        and the rows of `markers` given the new items' thread ids. A marker with an open
-        finding item links to it. Raises `ChecksFailed` when a listed marker has no answer, or
-        the answer `finding` and no new item that cites it."""
-        given = output.get("evidence_checks", [])
-        assert isinstance(given, list)  # the schema's shape
-        answers = {str(a["evidence"]): str(a["result"]) for a in given}
-        new = list(output["new_items"])  # type: ignore[call-overload]
-        new += [
-            {
-                "kind": self._declaration.classed_kind,
-                "rating": "blocking",
-                "class": "missing",
-                "section": m.section,
-                "item": m.item,
-                "note": m.note,
-            }
-            for m in markers
-            if m.note is not None
-        ]
-        results, problems = [], []
-        for m in markers:
-            raw = m.cite.raw
-            result = "finding" if m.note is not None else m.result or answers.get(raw)
-            if result is None:
-                problems.append(
-                    f"{raw} is listed to read; add its answer to evidence_checks:"
-                    " verified or finding"
-                )
-            elif result == "verified" and m.changed:
-                result = "changed-true"  # true again after its place changed
-            elif (
-                result == "finding"
-                and m.thread is None
-                and not any(_names(i["note"], raw) for i in new)
-            ):
-                problems.append(
-                    f"{raw} has the answer finding, but no new item cites it in its note"
-                )
-            results.append(result)
-        if problems:
-            raise ChecksFailed(
-                [
-                    DocFinding(
-                        code="evidence-answer", section=None, item=None, field=None, message=p
-                    )
-                    for p in problems
-                ]
-            )
-        out = {k: v for k, v in output.items() if k != "evidence_checks"}
-
-        def rows(threads: list[UUID]) -> list[EvidenceCheck]:
-            def thread(m: _Marker) -> UUID:
-                if m.thread is not None:
-                    return m.thread
-                raw = m.cite.raw
-                return next(t for i, t in zip(new, threads, strict=True) if _names(i["note"], raw))
-
-            return [
-                EvidenceCheck(
-                    id=uuid4(),
-                    document_id=run.document_id,
-                    revision_id=run.base_revision_id,  # type: ignore[arg-type]  # a review's is set
-                    run_id=run.id,
-                    evidence=m.cite.raw,
-                    kind=m.cite.kind,
-                    remote=m.cite.remote,
-                    commit_cited=m.cite.commit,
-                    path=m.cite.path,
-                    lines=m.cite.lines,
-                    record_id=m.cite.record_id,
-                    commit_checked=m.commit,
-                    result=str(result),
-                    thread_id=thread(m) if result == "finding" else None,
-                    block_hash=m.block_hash,
-                )
-                for m, result in zip(markers, results, strict=True)
-            ]
-
-        return {**out, "new_items": new}, rows
-
-    async def _attach(
-        self, run: RunRow, attaches: Sequence[tuple[str, str, Evidence]], sources: _Sources | None
-    ) -> None:
-        """Attach the cites of review run `run`'s true claims in one revision, and write a
-        `verified` row for each, with the hash of its block in that revision (§6)."""
-        revision = await self._service.attach_evidence(
-            run.document_id, run.id, [(b, q, e.raw) for b, q, e in attaches]
-        )
-        assert revision is not None  # `attaches` is not empty
-        hashes = _block_text_hashes(StoredContent.model_validate(revision.content))
-        reads = None if sources is None else sources.reads
-
-        def commit(e: Evidence) -> str | None:
-            at = [
-                c
-                for n, (_, c) in (reads.sources.items() if reads else ())
-                if reads is not None
-                and reads.remotes[n] == e.remote
-                and c.startswith(str(e.commit))
-            ]
-            return at[0] if at else None
-
-        await self._service.insert_evidence_checks(
-            [
-                EvidenceCheck(
-                    id=uuid4(),
-                    document_id=run.document_id,
-                    revision_id=revision.id,
-                    run_id=run.id,
-                    evidence=e.raw,
-                    kind=e.kind,
-                    remote=e.remote,
-                    commit_cited=e.commit,
-                    path=e.path,
-                    lines=e.lines,
-                    record_id=e.record_id,
-                    commit_checked=commit(e),
-                    result="verified",
-                    thread_id=None,
-                    block_hash=hashes[block],
-                )
-                for block, _, e in attaches
-            ]
-        )
-
     async def run_builder(self, run: RunRow, sources: _Sources | None) -> RunRow:
         """Do the work of builder run `run` (design-review-loop §5), as `run_extract` does. A
         fresh planner session: attempt 1 sends the low-level TDD with its block markers and its
@@ -4431,627 +2805,6 @@ class DraftRunner:
         done = await self._attempts(run, first_prompt, submit)
         return stale if done.state == "succeeded" else None
 
-    async def run_review(
-        self, run: RunRow, sources: _Sources | None = None, builder: RunRow | None = None
-    ) -> RunRow:
-        """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
-        document's type. Attempt 1 sends the latest revision with its block markers, its
-        parent's, every item with its state, reason, replies and reopen, and the open
-        review requests (journey §3, full context); an illegal target or a quote not in
-        the text goes back as a finding, as failed checks do. With `sources`, as
-        `run_revise`: the read tools, the time cap and the tool-limit finding. A TDD or low-level TDD
-        review gets the web search of `_open_web`. After the builder run `builder` (§5), the
-        prompt lists its questions and the output sorts each one (`builder_sort`): code raises
-        the `[plannable]` items and adds the counts by pile to the builder run's usage."""
-        try:  # outside `_attempts`, so a failed read must fail the run here
-            doc = (await self._service.document_view(run.document_id)).document
-        except Exception as exc:  # noqa: BLE001 - as in `_attempts`
-            return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        web = self._open_web("review") if doc.doc_type in ("tdd", "low-level-tdd") else None
-        verified = any(
-            c.id == "verified"
-            for c in self._declaration.document_type(doc.doc_type).review_criteria
-        )
-        try:
-            runs = [r for r in await self._service.runs_for(run.document_id) if r.id != run.id]
-            scope = review_scope(
-                runs,
-                await self._service.review_requests(run.document_id),
-                await self._service.threads(run.document_id),
-            )
-        except Exception as exc:  # noqa: BLE001 - as the read above
-            return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        since = _latest_full(runs) if scope == "narrow" else None
-        review = _Review(
-            run,
-            sources,
-            builder,
-            _builder_questions(builder),
-            scope,
-            self._declaration.document_type(doc.doc_type),
-            verified,
-        )
-        markers, groups, gaps, asked = review.markers, review.groups, review.gaps, review.asked
-
-        async def first_prompt() -> tuple[str, _Verb]:
-            view = await self._service.document_view(run.document_id)
-            # The run lock: nothing saves between `start_review` and here.
-            assert view.latest_revision is not None
-            stored = StoredContent.model_validate(view.latest_revision.content)
-            ancestors = await self._service.ancestors(run.document_id)
-            graph = item_graph(self._declaration, stored, ancestors)
-            groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
-            review.quotes = _group_quotes(self._declaration, stored, ancestors)
-            review.stored = stored
-            review.parent = next(iter(ancestors.values()), None)
-            review.sort_texts = [  # the document and every ancestor (the FRD's ACs too)
-                t
-                for c in (stored, *ancestors.values())
-                for t in quotable_texts(self._declaration, c)
-            ]
-            review.far_texts = [
-                t for c in ancestors.values() for t in quotable_texts(self._declaration, c)
-            ]
-            full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
-            changed_part = "full"
-            if verified:
-                gaps.clear()
-                gaps.update(await self._service.evidence_gaps(run.document_id))
-            if since is not None:
-                assert since.base_revision_id is not None  # a review's is set
-                changed = await self._service.changed_since(run.document_id, since.base_revision_id)
-                old = item_graph(
-                    self._declaration,
-                    await self._service.stored_revision(since.base_revision_id),
-                    ancestors,
-                )
-                # A removed block's neighbours are read where it was.
-                touch = changed | (old.hop(changed - stored.block_ids()) & stored.block_ids())
-                groups[:] = touched(groups, touch)
-                threads = await self._service.threads(run.document_id)
-                full = (
-                    graph.hop(touch)
-                    | {t.block_id for t in threads if t.state == "open"}
-                    | frozenset(gaps)  # a gap is claimed in a narrow re-check too
-                )
-                by_block = {b: i for g in (old, graph) for i, b in g.ids.items()}
-                changed_part = _json(sorted(by_block.get(b, b) for b in changed))
-                fixes = await self._service.answer_fixes_since(run.document_id, since.started_at)
-                accepted = [
-                    v.row
-                    for v in await self._service.suggestions(run.document_id)
-                    if v.row.state == "accepted"
-                    and v.row.decided_at is not None
-                    and v.row.decided_at >= since.started_at
-                ]
-                bases = {
-                    r: await self._service.stored_revision(r)
-                    for r in {s.base_revision_id for s in [*(f for f, _ in fixes), *accepted]}
-                }
-                first: dict[UUID, str] = {}
-                for m in await self._service.thread_messages(run.document_id):
-                    first.setdefault(m.thread_id, m.body)
-                # A finding raised before, in any state (a rejected one too), is not raised again.
-                raised = {(t.block_id, first.get(t.id)) for t in threads}
-                review.landed = [
-                    i.model_copy(update={"kind": self._declaration.classed_kind})
-                    for i in unlanded(
-                        fixes, accepted, stored, bases, self._declaration.normalization
-                    )
-                    if (_anchor(stored, i), i.note) not in raised
-                ]
-            requests = [
-                {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}
-                for r in await self._service.review_requests(run.document_id)
-                if r.completed_at is None
-            ]
-            document = render_markdown(self._declaration, view.document.title, stored, full=full)
-            parent_diff = await self._parent_diff(run.document_id, requests)
-            # Every part after the document is built first: the size rule weighs them all.
-            tail: list[str] = []
-            if sources is not None:
-                tail.append("\n\n" + sources.part(review=True))
-            if verified:
-                markers[:] = await self._markers(
-                    stored,
-                    None if sources is None else sources.reads,
-                    await self._service.verified_evidence(run.document_id),
-                    await self._service.open_evidence_findings(run.document_id),
-                )
-                if to_read := _to_read(markers):
-                    tail.append("\n\n" + review_evidence_part(to_read))
-                if gaps:
-                    held = _blocks(stored)
-                    lines = "\n".join(
-                        f"- {held[b][1] or b} {f} ({held[b][0]})" for b, f in gaps.items()
-                    )
-                    tail.append(
-                        "\n\nStatements that need a cite (the item, the field and its section;"
-                        " give each a claim, true or false):\n" + lines
-                    )
-            if is_deciding(self._declaration.document_type(view.document.doc_type)):
-                tail.append("\n\n" + await self._decisions_part())
-            if web is not None:
-                tail.append("\n\n" + review_web_note())
-            if view.document.doc_type == "low-level-tdd":
-                tail.append("\n\n" + await self._parent_items(run.document_id))
-            if groups:
-                tail.append(
-                    "\n\nCoherence groups (the group id, its kind and the ids of its blocks; a"
-                    " component group is the child preview of that component):\n"
-                    + groups_part(groups, graph)
-                )
-            if asked:
-                listed = [{"n": n, **q} for n, q in enumerate(asked, 1)]
-                tail.append("\n\n" + review_builder_part(_json(listed)))
-            shown_items, parent = await self._fit_first(
-                view.document,
-                stored,
-                [
-                    document,
-                    _json(requests),
-                    parent_diff or "",
-                    changed_part,
-                    review_prompt("", "", "", "", None if parent_diff is None else "", ""),
-                    *tail,
-                ],
-                f"run {run.id}",
-                full,
-            )
-            prompt = review_prompt(
-                document, shown_items, _json(requests), parent, parent_diff, changed_part
-            )
-            prompt += "".join(tail)
-            return prompt, self._verb(
-                "review", view.document.doc_type, coherence=bool(groups), builder=bool(asked)
-            )
-
-        async def submit(
-            output: Mapping[str, object],
-            attempt: int,
-            usage: dict[str, object],
-            session: AgentSession,
-        ) -> None:
-            turn = _Turn(dict(output), attempt, usage, session)
-            tasks = [t for t in (make(self, review, turn) for make in _REVIEW_TASKS) if t.on()]
-            for task in tasks:  # the agent's items first: every code item is added after (§6)
-                await task.check()
-            if turn.found:
-                raise ChecksFailed(turn.found)
-            turn.linked = len(turn.items)  # the items the evidence rows link: gaps come after
-            for task in tasks:
-                await task.before_store()
-            new_items = turn.items
-            usage["review_scope"] = scope
-            if builder is not None and builder.state == "failed":  # the page shows it (§5)
-                usage["result"] = (
-                    f"The builder pass failed: {builder.reason}. The review ran without the"
-                    " planner's questions."
-                )
-            usage["new_blocking"] = sum(
-                i.get("rating") == "blocking" and not i.get("parent_item") for i in new_items
-            )
-            if scope == "narrow":
-                advisory = sum(
-                    i.get("rating") == "advisory" and not i.get("parent_item") for i in new_items
-                )
-                usage["result"] = (
-                    f"Narrow re-check: {usage['new_blocking']} blocking; {advisory} advisory"
-                    " listed (not required for Ratify)"
-                )
-            for task in tasks:
-                if task.pending is not None:
-                    usage[task.pending] = {"state": "running"}
-            turn.threads = await self._service.apply_review(
-                run.document_id,
-                turn.output,
-                agent(),
-                run_id=run.id,
-                attempts=attempt,
-                usage=usage,
-                started_at=run.started_at,
-            )
-            for task in tasks:
-                await task.stored()
-            await asyncio.gather(*(task.after() for task in tasks))
-
-        time_cap = limits_for(self._limits, run.verb).time_cap_seconds
-        # The review's cap starts in `_attempts`, a little later: the rater's time is not more.
-        review.deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
-        return await self._attempts(run, first_prompt, submit, sources, web)
-
-    async def _rating_pass_on(
-        self,
-        items: Sequence[Mapping[str, object]],
-        candidates: Sequence[int],
-        stored: StoredContent,
-        parent: StoredContent | None,
-        deadline: float | None,
-    ) -> tuple[list[dict[str, object]], dict[str, object]]:
-        """The rating pass of a review (rating-pass §3): one `rate` session rates each item of
-        `items` at an index in `candidates` that `_rated` keeps. Returns the items in their
-        order, each rated one with the rater's rating (a changed one's note ends with
-        "(Rating pass: <why>)"), and `usage["rating"]`: the number rated, each change (`n`,
-        `from`, `to`; `n` is the index + 1), the rater's `tokens` and the `state`. At most 2
-        turns, the second a repair. The rater's time is the smaller of `_RATE_SECONDS` and the
-        time to `deadline` (loop time; None: no cap) less `_RATE_MARGIN`; with less than
-        `_RATE_LEAST` left it does not run. When both turns fail, the time ends or the engine
-        fails, the items stay as they are and the state is `failed` with the `reason`."""
-        out = [dict(i) for i in items]
-        wanted = [i for i in candidates if _rated(items[i])]
-        tokens: dict[str, object] = {}
-        changes: list[dict[str, object]] = []
-        record: dict[str, object] = {"rated": len(wanted), "changes": changes, "tokens": tokens}
-        if not wanted:
-            return out, {**record, "state": "ok"}
-        ratings = [r.id for r in self._declaration.ratings]
-        given = await self._side_session(
-            "rate",
-            "rater",
-            self._rate,
-            lambda: rate_prompt(_rate_items(items, wanted, stored, parent, self._prompt_chars)),
-            "ratings",
-            lambda given: _rating_problems(given, [i + 1 for i in wanted], ratings),
-            deadline,
-            tokens,
-        )
-        if isinstance(given, str):
-            return out, {**record, "state": "failed", "reason": given}
-        by_n = {e["n"]: e for e in given}
-        for i in wanted:
-            to, was = by_n[i + 1]["rating"], out[i].get("rating")
-            if to != was:
-                note = f"{out[i].get('note')} (Rating pass: {by_n[i + 1]['why']})"
-                out[i] = {**out[i], "rating": to, "note": note}
-                changes.append({"n": i + 1, "from": was, "to": to})
-        return out, {**record, "state": "ok"}
-
-    async def _completeness_pass_on(
-        self,
-        run: RunRow,
-        items: Sequence[Mapping[str, object]],
-        stored: StoredContent,
-        deadline: float | None,
-    ) -> tuple[list[dict[str, object]], dict[str, object]]:
-        """The completeness pass of full review run `run` on a low-level TDD (completeness-pass
-        §3): one `complete` session runs the four checks over the whole document `stored`, with
-        the review's new `items` and the notes of the open items not to repeat. Each gap becomes
-        a new item of the classed kind and class `missing`; the quote rule applies, then the item
-        checks of `apply_review` (`review_item_findings`). A gap that fails them gets one repair
-        turn; a gap that still fails is dropped alone. Returns the gaps and `usage["complete"]`:
-        the number of gaps, the number by check (the note's prefix; `none` without one), the
-        dropped ones (`n`, `problems`), the tokens and the state. The session's time is at most
-        `_COMPLETE_SECONDS` and leaves `_RATE_LEAST` of `deadline` for the rating pass. It never
-        raises: a failure gives no gaps, the state `failed` and the reason."""
-        tokens: dict[str, object] = {}
-        dropped: list[dict[str, object]] = []
-        record: dict[str, object] = {
-            "gaps": 0,
-            "by_check": {},
-            "dropped": dropped,
-            "tokens": tokens,
-        }
-        decl = self._declaration
-        texts = quotable_texts(decl, stored)
-
-        def gap_items(given: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
-            raw = [
-                {
-                    "kind": decl.classed_kind,
-                    **{k: g[k] for k in ("rating", "section", "item", "note", "quote")},
-                    "class": "missing",
-                    "quote_other": None,
-                }
-                for g in given
-            ]
-            # with no `parent_item`, a quote not found never gives a repair finding (§3.4)
-            out, _ = _quote_rule(raw, texts, (), decl.normalization)
-            return out
-
-        def failures(given: Sequence[Mapping[str, object]]) -> dict[int, list[str]]:
-            found = {
-                n: [f.message for f in review_item_findings(decl, stored, [i])]
-                for n, i in enumerate(gap_items(given), 1)
-            }
-            return {n: ms for n, ms in found.items() if ms}
-
-        repaired = False
-        last: list[Mapping[str, object]] | None = None  # the last output with the schema's shape
-
-        def check(given: list[Mapping[str, object]]) -> list[str]:
-            nonlocal repaired, last
-            last = given
-            if repaired:  # one repair turn; then a gap that still fails is dropped alone
-                return []
-            repaired = True
-            return [f"gap {n}: {m}" for n, ms in failures(given).items() for m in ms]
-
-        try:
-            title = (await self._service.document_view(run.document_id)).document.title
-            ancestors = await self._service.ancestors(run.document_id)
-            first: dict[UUID, str] = {}
-            for message in await self._service.thread_messages(run.document_id):
-                first.setdefault(message.thread_id, message.body)
-            threads = await self._service.threads(run.document_id)
-            open_notes = [first.get(t.id) for t in threads if t.state == "open"]
-            listed_items = [
-                {"n": n, **{k: i.get(k) for k in ("section", "item", "note")}}
-                for n, i in enumerate(items, 1)
-            ]
-            reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read_chars))
-            given = await self._side_session(
-                "complete",
-                "completeness session",
-                self._complete,
-                lambda: complete_prompt(
-                    render_markdown(decl, title, stored), _json(listed_items), _json(open_notes)
-                ),
-                "gaps",
-                check,
-                None if deadline is None else deadline - _RATE_LEAST,
-                tokens,
-                (reads.tool(),),
-                seconds=_COMPLETE_SECONDS,
-            )
-        except Exception as exc:  # the review goes on with its own items (§3.1)
-            logger.exception("run %s: the completeness pass failed", run.id)
-            return [], {**record, "state": "failed", "reason": f"{type(exc).__name__}: {exc}"}
-        if isinstance(given, str) and last is not None:
-            given = last  # its repair was the last turn: each gap that fails is dropped alone
-        if isinstance(given, str):
-            return [], {**record, "state": "failed", "reason": given}
-        failed = failures(given)
-        dropped += [{"n": n, "problems": ms} for n, ms in failed.items()]
-        kept = [g for n, g in enumerate(given, 1) if n not in failed]
-        by_check: dict[str, int] = {}
-        for g in kept:
-            check_name = m.group(1) if (m := _COMPLETE_CHECK.match(str(g["note"]))) else "none"
-            by_check[check_name] = by_check.get(check_name, 0) + 1
-        gaps = gap_items(kept)
-        return gaps, {**record, "gaps": len(gaps), "by_check": by_check, "state": "ok"}
-
-    async def _side_session(
-        self,
-        verb: str,
-        who: str,
-        spec: _Verb,
-        first: Callable[[], str],
-        key: str,
-        check: Callable[[list[Mapping[str, object]]], list[str]],
-        deadline: float | None,
-        tokens: dict[str, object],
-        tools: Sequence[EngineTool] = (),
-        seconds: float | None = None,
-    ) -> list[Mapping[str, object]] | str:
-        """A second session of a review run, `who` (rating-pass §3.6, readable-items §3.6): a
-        `verb` session of `spec` with `tools`, whose first prompt is `first()` and whose output's
-        `key` list must pass `check` (the problems, one each; none: it passes). At most 2 turns,
-        the second a repair; the tokens are added to `tokens`. Its time is the smaller of
-        `seconds` (None: `_RATE_SECONDS`) and the time to `deadline` (loop time; None: no cap) less
-        `_RATE_MARGIN`; with less than `_RATE_LEAST` left it does not run. Returns the list, or
-        the reason it failed: both turns failed, the time ended or the engine failed. It never
-        raises; the session is closed."""
-        seconds = _RATE_SECONDS if seconds is None else seconds
-        if deadline is not None:
-            left = deadline - asyncio.get_running_loop().time()
-            if left < _RATE_LEAST:
-                return f"{left:.0f} seconds left of the run's time cap"
-            seconds = min(seconds, left - _RATE_MARGIN)
-        prompt_record().update(spec.prompts)  # the run's record: only the review's so far
-        first_prompt = first()
-        cap = asyncio.timeout(seconds)
-        session: AgentSession | None = None
-        reason = "no turn"
-        try:
-            async with cap:
-                session = await self._engine.open_session(
-                    session_id=str(uuid4()),
-                    system_prompt=ste_system() + "\n\n" + spec.system,
-                    output_schema=spec.schema,
-                    tools=tools,
-                    verb=verb,
-                )
-                prompt = first_prompt
-                for _ in range(2):
-                    turn = await session.turn(prompt)
-                    _add_usage(tokens, turn.usage)
-                    if not turn.ok or turn.structured_output is None:
-                        reason = turn.reason or "no structured output"
-                        prompt = spec.retry(reason) + "\n\n" + first_prompt
-                        continue
-                    given = turn.structured_output[key]
-                    assert isinstance(given, list)  # the schema's shape
-                    if problems := check(given):
-                        reason = "; ".join(problems[:3])
-                        prompt = spec.retry("\n".join(f"- {p}" for p in problems))
-                        continue
-                    return given
-        except Exception as exc:  # any engine error too: the review is not failed (§3.6)
-            if isinstance(exc, TimeoutError) and cap.expired():
-                reason = f"the {who} stopped at its time cap of {seconds:g} seconds"
-            else:  # the engine's own timeout (an SDK or socket one) is an engine error
-                logger.exception("the %s session failed", verb)
-                reason = f"{type(exc).__name__}: {exc}"
-        finally:
-            if session is not None:
-                try:  # a close error never fails the review
-                    await session.close()
-                except Exception:
-                    logger.exception("the %s session did not close", verb)
-        return reason
-
-    async def _explain_pass_on(
-        self,
-        run: RunRow,
-        items: Sequence[Mapping[str, object]],
-        candidates: Sequence[int],
-        threads: Sequence[UUID],
-        stored: StoredContent,
-        parent: StoredContent | None,
-        texts: Sequence[str],
-        deadline: float | None,
-    ) -> None:
-        """The explain session of review run `run` (readable-items §3), after its items are
-        stored as `threads` (in the order of `items`): one `explain` session explains each item
-        at an index in `candidates` that has a quote (not `(quote not found)`), and one store
-        call writes the explanations (`_explanation`, its quotes checked against `texts`, the
-        review's sort texts). `usage["explain"]` records the number explained, the dropped
-        quotes (`n`, `quote`), the tokens and the state (`ok`, or `failed` with the reason).
-        It never raises: a failure loses only the explanations."""
-        wanted = [
-            i for i in candidates if not str(items[i].get("note")).startswith(_QUOTE_NOT_FOUND)
-        ]
-        tokens: dict[str, object] = {}
-        dropped: list[dict[str, object]] = []
-        record: dict[str, object] = {"explained": 0, "dropped": dropped, "tokens": tokens}
-        state: dict[str, object] = {"state": "ok"}
-        try:
-            if wanted:
-                title = (await self._service.document_view(run.document_id)).document.title
-                ancestors = await self._service.ancestors(run.document_id)
-                document = render_markdown(self._declaration, title, stored)
-                budget = (
-                    None
-                    if self._prompt_chars is None
-                    else max(0, self._prompt_chars - len(document))
-                )
-                reads = ItemReads(
-                    self._declaration, title, stored, ancestors, ReadBudget(self._read_chars)
-                )
-                given = await self._side_session(
-                    "explain",
-                    "explain session",
-                    self._explain,
-                    lambda: explain_prompt(
-                        document, _explain_items(items, wanted, stored, parent, budget)
-                    ),
-                    "items",
-                    lambda given: _explain_problems(given, [i + 1 for i in wanted]),
-                    deadline,
-                    tokens,
-                    (reads.tool(),),
-                )
-                if isinstance(given, str):
-                    state = {"state": "failed", "reason": given}
-                else:
-                    ids = item_graph(self._declaration, stored, ancestors).ids
-                    by_block: dict[str, list[str]] = {}
-                    for content in (stored, *ancestors.values()):
-                        for block, _, text in quotable_places(self._declaration, content):
-                            by_block.setdefault(block, []).append(text)
-                    rules = self._declaration.normalization
-
-                    def in_item(at: str, quote: str) -> bool:  # an item's id, never a block's
-                        block = ids.get(at)
-                        return block is not None and quoted(quote, by_block.get(block, ()), rules)
-
-                    by_n = {e["n"]: e for e in given}
-                    rows: list[tuple[UUID, dict[str, object]]] = []
-                    for i in wanted:
-                        explanation, lost = _explanation(by_n[i + 1], texts, in_item, rules)
-                        dropped += [{"n": i + 1, "quote": q} for q in lost]
-                        rows.append((threads[i], explanation))
-                    await self._service.set_explanations(rows)
-                    record["explained"] = len(rows)
-        except Exception as exc:  # the review is stored: only the explanations are lost
-            logger.exception("run %s: the explanations were not stored", run.id)
-            state = {"state": "failed", "reason": f"{type(exc).__name__}: {exc}"}
-        try:
-            await self._service.add_run_usage(
-                run.id, {"explain": {**record, **state}, "prompts": dict(prompt_record())}
-            )
-        except Exception:
-            logger.exception("run %s: the explain usage was not stored", run.id)
-
-    async def _owner_brief_pass_on(
-        self, run: RunRow, stored: StoredContent, deadline: float | None
-    ) -> None:
-        """The owner brief session of review run `run` on a TDD or a low-level TDD (owner-brief
-        §3), after its items are stored: one `owner_brief` session reads the reviewed revision
-        `stored` whole, with the parent decisions its Design Summary `follows`, and code stores
-        the checked brief (`_owner_brief`) on `run.base_revision_id`. `usage["owner_brief"]`
-        records the counts per part, the drops, the tokens and the state (`ok`, or `failed`
-        with the reason). It never raises: a failure loses only the owner brief."""
-        tokens: dict[str, object] = {}
-        dropped: list[dict[str, object]] = []
-        record: dict[str, object] = {"counts": {}, "dropped": dropped, "tokens": tokens}
-        state: dict[str, object] = {"state": "ok"}
-        decl = self._declaration
-        try:
-            doc = (await self._service.document_view(run.document_id)).document
-            title = doc.title
-            ancestors = await self._service.ancestors(run.document_id)
-            places: dict[str, dict[str, str | None]] = {}
-            while doc.parent_id is not None:  # the ancestors are keyed by their type
-                doc = (await self._service.document_view(doc.parent_id)).document
-                if doc.doc_type in ancestors:
-                    places.update(_block_places(ancestors[doc.doc_type], doc.id))
-            places.update(_block_places(stored, run.document_id))
-            summary = next(iter(stored.structured.get("design-summary", ())), {})
-            follows = summary.get("follows")
-            follows = follows if isinstance(follows, list) else []
-            parent = ancestors.get("tdd")
-            followed = [
-                e
-                for e in ([] if parent is None else parent.structured.get("design-decisions", []))
-                if e.get("id") in follows
-            ]
-            decisions = {
-                str(e["id"]): places[str(e["block_id"])]
-                for e in [*stored.structured.get("design-decisions", ()), *followed]
-                if "id" in e
-            }
-            follows_part = _json(
-                [
-                    {"block": e["block_id"], **{k: v for k, v in e.items() if k not in _NOT_TEXT}}
-                    for e in followed
-                ]
-            )
-            graph = item_graph(decl, stored, ancestors)
-            reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read_chars))
-            given = await self._side_session(
-                "owner_brief",
-                "owner brief session",
-                self._owner_brief,
-                lambda: owner_brief_prompt(render_markdown(decl, title, stored), follows_part),
-                "owner_brief",
-                lambda given: _owner_brief_problems(given, graph),
-                deadline,
-                tokens,
-                (reads.tool(),),
-            )
-            if isinstance(given, str):
-                state = {"state": "failed", "reason": given}
-            else:
-                brief, lost = _owner_brief(given[0], places, decisions)
-                dropped += lost
-                record["counts"] = {part: len(brief[part]) for part in _BRIEF_PARTS}
-                if empty := [part for part in ("what", "how") if not brief[part]]:
-                    reason = f"no statement of {' and '.join(empty)} has a citation left"
-                    state = {"state": "failed", "reason": reason}
-                else:
-                    assert run.base_revision_id is not None  # a review's is set
-                    await self._service.set_owner_brief(run.base_revision_id, brief)
-                    # This run's evidence attach (`_attach`, before this pass) saved the next
-                    # revision with the same blocks: it is the latest, so it gets the brief too.
-                    latest = (await self._service.document_view(run.document_id)).latest_revision
-                    if (
-                        latest is not None
-                        and latest.id != run.base_revision_id
-                        and latest.saved_by == engine_actor().as_str()
-                        and (latest.note or "").endswith(f"(review {run.id})")
-                    ):
-                        await self._service.set_owner_brief(latest.id, brief)
-        except Exception as exc:  # the review is stored: only the owner brief is lost
-            logger.exception("run %s: the owner brief was not stored", run.id)
-            state = {"state": "failed", "reason": f"{type(exc).__name__}: {exc}"}
-        try:
-            await self._service.add_run_usage(
-                run.id, {"owner_brief": {**record, **state}, "prompts": dict(prompt_record())}
-            )
-        except Exception:
-            logger.exception("run %s: the owner brief usage was not stored", run.id)
-
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
         """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1
         sends the PRD's latest revision (ratified) with its block markers; the output is
@@ -5155,33 +2908,6 @@ class DraftRunner:
 
         return await self._attempts(run, first_prompt, submit, sources)
 
-    async def _parent_diff(
-        self, document_id: UUID, requests: list[dict[str, str | None]]
-    ) -> str | None:
-        """The unified diff of the parent's rendered markdown that a `parent_changed`
-        request asks about; None when no open request has that reason."""
-        if not any(r["reason"] == "parent_changed" for r in requests):
-            return None
-        doc = await self._service.document_view(document_id)
-        assert doc.document.parent_id is not None  # only a child has such a request
-        parent = (await self._service.document_view(doc.document.parent_id)).document
-        old, new = await self._service.parent_diff_revisions(document_id)
-
-        def lines(rev: RevisionRow) -> list[str]:
-            stored = StoredContent.model_validate(rev.content)
-            return render_markdown(self._declaration, parent.title, stored).splitlines()
-
-        name = parent.doc_type.upper()
-        return "\n".join(
-            difflib.unified_diff(
-                lines(old),
-                lines(new),
-                fromfile=f"{name} revision {old.seq}",
-                tofile=f"{name} revision {new.seq}",
-                lineterm="",
-            )
-        )
-
     async def _realizes_line(self, document_id: UUID, component: str | None) -> list[str]:
         """The design 1 line that gives the `realizes` ids of the TDD's item of `component`
         (design-review-loop §7), or none when that item realizes nothing."""
@@ -5199,233 +2925,16 @@ class DraftRunner:
         line = f"The TDD's item {component} realizes: {', '.join(map(str, ids))}."
         return [f"\n\n{line} Copy these ids into Design Summary realizes."]
 
-    async def _parent_items(self, document_id: UUID) -> str:
-        """`parent_items_part` with the open items that the document raised on its parent."""
-        routed = await self._service.raised_on_parent(document_id)
-        messages = await self._service.thread_messages(routed[0].document_id) if routed else []
-        return parent_items_part(_json(_items(routed, messages, set())))
-
     async def _parent_markdown(self, doc: DocumentRow) -> str | None:
         """What the document reads of its ancestors, with block markers: the parent's latest
         ratified revision, then each higher ancestor under a heading that names its type, as
         the ratification below pins it; None for a document without a ratified parent."""
         return "\n\n".join(await self._ancestor_markdowns(doc)) or None
 
-    async def _ancestor_markdowns(
-        self, doc: DocumentRow, full: Collection[str] | None = None
-    ) -> list[str]:
-        """The parts of `_parent_markdown`, parent first; with `full`, a block not in it is
-        an outline line."""
-        ancestors = await self._service.ancestors(doc.id)
-        parts = []
-        for index, (type_id, content) in enumerate(ancestors.items()):
-            assert doc.parent_id is not None  # only a document with a parent reads one
-            doc = (await self._service.document_view(doc.parent_id)).document
-            markdown = render_markdown(self._declaration, doc.title, content, full=full)
-            label = "parent" if index == 1 else "grandparent"
-            parts.append(
-                markdown
-                if index == 0
-                else f"## The {type_id.upper()}, the parent's {label}\n\n{markdown}"
-            )
-        return parts
-
-    async def _attempts(
-        self,
-        run: RunRow,
-        first_prompt: _First,
-        submit: _Submit,
-        sources: _Sources | None = None,
-        web: WebScope | None = None,
-        extra_tools: Sequence[EngineTool] = (),
-    ) -> RunRow:
-        """The repair loop of every verb (journey §2): up to the verb's `max_attempts` turns
-        (None: until a turn passes) in one session, the reason or the findings of a failed turn
-        sent back; after a turn that loses its session (an API refusal) the next attempt runs
-        in a new session; see `run_prd_draft`. The turns stop at the verb's `time_cap_seconds`,
-        which fails the run. With read tools in `sources` the session gets them. With `web` the
-        usage holds the sessions' `web_calls`, on a failed run too."""
-        tools = () if sources is None else sources.tools()
-        limits = limits_for(self._limits, run.verb)
-        time_cap = limits.time_cap_seconds
-        if sources is not None and sources.items is not None:  # every design-stream run
-            extra_tools = (*extra_tools, sources.items.tool())
-        tools = (*tools, *extra_tools)
-        record = prompt_record()  # opened by `start_*`; the live dict, so later reads land in it
-        usage: dict[str, object] = {"prompts": record}
-        attempt = 0
-        reason = ""
-        try:
-            prompt, verb = await first_prompt()
-            first = prompt
-            record.update(verb.prompts)
-
-            async def open_session(session_id: str) -> AgentSession:
-                return await self._engine.open_session(
-                    session_id=session_id,
-                    system_prompt=ste_system() + "\n\n" + verb.system,
-                    output_schema=verb.schema,
-                    tools=tools,
-                    verb=run.verb,
-                    web=web,
-                )
-
-            session = await open_session(str(run.id))
-            earlier_calls: list[str] = []  # the web calls of sessions that were lost
-            lost = False  # the last turn lost its session (an API refusal)
-            cap = asyncio.timeout(time_cap)
-            try:
-                async with cap:
-                    for attempt in _attempts(limits.max_attempts):
-                        if lost:  # opened only when an attempt follows; `finally` closes once
-                            fresh = await open_session(str(uuid4()))
-                            await session.close()
-                            session, lost = fresh, False
-                        turn = await session.turn(prompt)
-                        _add_usage(usage, turn.usage)
-                        if web is not None:  # every query and URL is recorded with the run
-                            usage["web_calls"] = earlier_calls + await session.web_calls()
-                        if not turn.ok or turn.structured_output is None:
-                            reason = turn.reason or "no structured output"
-                            _log_failed_turn(run, attempt, "no-output", reason)
-                            _record_attempt(usage, attempt, "no-output", reason=reason)
-                            if turn.session_lost:  # e.g. an API refusal: the session cannot go on
-                                lost = True
-                                if web is not None:
-                                    earlier_calls += await session.web_calls()
-                            # The model may have lost its task: send the whole input again.
-                            prompt = verb.retry(reason) + "\n\n" + first
-                            continue
-                        try:
-                            await submit(turn.structured_output, attempt, usage, session)
-                        except (ChecksFailed, UnknownBlock, IllegalOp) as exc:
-                            findings = _findings(exc)
-                            reason = (
-                                f"The {run.verb} failed after {attempt} attempts. Last problem: "
-                                + ("; ".join(f.message for f in findings[:3]))
-                            )
-                            _log_failed_turn(
-                                run, attempt, "checks-failed", ", ".join(f.code for f in findings)
-                            )
-                            _record_attempt(usage, attempt, "checks-failed", findings=findings)
-                            prompt = verb.repair(findings)
-                            continue
-                        done = await self._service.get_run(run.id)
-                        _log_outcome(done)
-                        return done
-            except TimeoutError:
-                if not cap.expired():
-                    raise
-                reason = f"The {run.verb} stopped at its time cap of {time_cap:g} seconds"
-                _log_failed_turn(run, attempt, "time-cap", reason)
-                if web is not None:  # the calls of the turn that the cap stopped
-                    # A lost session's calls are already in `earlier_calls`.
-                    usage["web_calls"] = earlier_calls + ([] if lost else await session.web_calls())
-            finally:
-                await session.close()
-        except Exception as exc:  # noqa: BLE001 - any error fails the run; _fail logs it
-            return await self._fail(run, f"{type(exc).__name__}: {exc}", attempt, usage, exc)
-        return await self._fail(run, reason, attempt, usage)
-
-    def _schedule(self, work: Coroutine[object, object, RunRow]) -> None:
-        """Run `work` in the background, holding its task until it ends."""
-        task = asyncio.create_task(work)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        task.add_done_callback(_log_escaped)
-
-    async def wait_idle(self) -> None:
-        """Wait until every run this instance started has ended (tests, shutdown)."""
-        while self._tasks:
-            await asyncio.gather(*self._tasks, return_exceptions=True)
-            # `gather` of finished tasks does not yield; without this a task that ended
-            # but has not left the set yet would spin here, as its discard callback runs
-            # only when the loop gets a turn.
-            await asyncio.sleep(0)
-
-    async def _fail(
-        self,
-        run: RunRow,
-        reason: str,
-        attempts: int,
-        usage: dict[str, object],
-        error: Exception | None = None,
-    ) -> RunRow:
-        """Record the failure. `error` is the unexpected exception, if any; it is logged
-        only when this run was still running, because a run that already ended elsewhere
-        (failed at restart) makes the submit raise as expected."""
-        try:
-            done = await self._service.fail_run(run.id, reason, attempts, usage)
-        except ValueError:
-            # Already ended elsewhere (failed at restart): that record stands.
-            logger.warning(
-                "%s run %s of document %s already ended", run.verb, run.id, run.document_id
-            )
-            return await self._service.get_run(run.id)
-        if error is not None:
-            logger.error(
-                "%s run %s of document %s error", run.verb, run.id, run.document_id, exc_info=error
-            )
-        _log_outcome(done)
-        return done
-
 
 def _today() -> str:
     """Today's date, `YYYY-MM-DD`, for a describe run's `as_of` (tests replace it)."""
     return date.today().isoformat()
-
-
-def _add_usage(total: dict[str, object], usage: dict[str, object]) -> None:
-    """Add each numeric value of `usage` to `total`, key by key."""
-    for key, value in usage.items():
-        if isinstance(value, int | float) and not isinstance(value, bool):
-            current = total.get(key, 0)
-            assert isinstance(current, int | float)
-            total[key] = current + value
-
-
-#: Caps on what `attempt_log` keeps of one failed attempt.
-_LOG_FINDINGS, _LOG_CHARS = 20, 300
-
-
-def _record_attempt(
-    usage: dict[str, object],
-    attempt: int,
-    outcome: str,
-    *,
-    reason: str | None = None,
-    findings: Sequence[DocFinding] = (),
-) -> None:
-    """Add one failed attempt to the run's `usage["attempt_log"]`, so that a failed or a
-    repaired run can be read later: its number, its outcome and its findings (or, for a
-    turn with no usable output, the reason), each message cut to `_LOG_CHARS`."""
-    entry: dict[str, object] = {"attempt": attempt, "outcome": outcome}
-    if reason is not None:
-        entry["reason"] = reason[:_LOG_CHARS]
-    if findings:
-        entry["findings"] = [
-            {
-                "code": f.code,
-                **{
-                    k: None if v is None else str(v)[:_LOG_CHARS]
-                    for k, v in (("section", f.section), ("item", f.item), ("field", f.field))
-                },
-                "message": f.message[:_LOG_CHARS],
-            }
-            for f in findings[:_LOG_FINDINGS]
-        ]
-    log = usage.setdefault("attempt_log", [])
-    assert isinstance(log, list)
-    log.append(entry)
-
-
-def _findings(exc: ChecksFailed | UnknownBlock | IllegalOp) -> list[DocFinding]:
-    """What goes back to the agent: the checks' findings, or the change that has no place
-    as one finding."""
-    if isinstance(exc, ChecksFailed):
-        return exc.findings
-    code = "change-unknown-block" if isinstance(exc, UnknownBlock) else "change-illegal"
-    return [DocFinding(code=code, section=None, item=None, field=None, message=str(exc))]
 
 
 def _suggestions(
@@ -5439,68 +2948,3 @@ def _suggestions(
         [(s["reason"], s["changes"]) for s in suggestions],
         [ReviewItem.model_validate(i) for i in items],
     )
-
-
-def _items(
-    threads: Sequence[ThreadRow],
-    messages: Sequence[ThreadMessageRow],
-    changed: set[UUID],
-    *,
-    short: bool = False,
-) -> list[dict[str, object]]:
-    """Every item as data for the revise and review prompts (`revise.md` and `review.md`
-    explain the fields). With `short`, a closed item keeps its id, state, block and its first
-    message cut to 200 characters (the size rule)."""
-    items: list[dict[str, object]] = []
-    for t in threads:
-        own = [{"author": m.author, "body": m.body} for m in messages if m.thread_id == t.id]
-        if short and t.state != "open":
-            items.append(
-                {
-                    "id": str(t.id),
-                    "state": t.state,
-                    "block": t.block_id,
-                    "messages": [{**m, "body": m["body"][:200]} for m in own[:1]],
-                }
-            )
-            continue
-        items.append(
-            {
-                "id": str(t.id),
-                "kind": t.kind,
-                "rating": t.severity,
-                "class": t.class_,
-                "block": t.block_id,
-                "state": t.state,
-                "state_reason": t.state_reason,
-                "reopened_at": None if t.reopened_at is None else t.reopened_at.isoformat(),
-                "reopened_reason": t.reopened_reason,
-                "block_changed": t.id in changed,
-                "messages": own,
-            }
-        )
-    return items
-
-
-def _json(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2)
-
-
-def _log_outcome(run: RunRow) -> None:
-    logger.info(
-        "%s run %s of document %s ended: state=%s attempts=%s usage=%s reason=%s",
-        run.verb,
-        run.id,
-        run.document_id,
-        run.state,
-        run.attempts,
-        run.usage,
-        run.reason,
-    )
-
-
-def _log_escaped(task: "asyncio.Task[RunRow]") -> None:
-    """Log what a run could not record itself (the store failed while it
-    recorded the failure), so no task error is lost."""
-    if not task.cancelled() and (exc := task.exception()) is not None:
-        logger.error("agent run task error", exc_info=exc)

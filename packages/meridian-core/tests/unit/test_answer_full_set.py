@@ -5,7 +5,8 @@ from uuid import uuid4
 
 from docmodel_fixtures import lltdd_fixture, tdd_fixture
 
-from meridian.application.assistants.runner import _answer_full_set, _named, _unseen
+from meridian.application.assistants.runner import _answer_full_set, _unseen
+from meridian.application.assistants.sessions import _named
 from meridian.application.docmodel import item_graph, load_declaration
 from meridian.application.ports import ThreadMessageRow, ThreadRow
 from meridian.domain.authoring import StoredContent

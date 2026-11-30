@@ -4,7 +4,7 @@ their places for the rating pass and the explain session."""
 from typing import cast
 
 from meridian.application.assistants.engine import AgentSession
-from meridian.application.assistants.runner import _Turn
+from meridian.application.assistants.review import _Turn
 
 
 def test_added_items_keep_the_indexes_to_rate_and_to_explain() -> None:

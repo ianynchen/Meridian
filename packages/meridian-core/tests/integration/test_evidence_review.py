@@ -18,7 +18,7 @@ from yoyo import get_backend, read_migrations
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.runner import DESCRIBE_SECTION
+from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import AuthoringService, BlockEdit
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
