@@ -8,12 +8,13 @@ type Cite = components["schemas"]["CiteOut"];
 type Where = {
   documentId: string;
   sections: { id: string; title: string }[];
-  // Open the section of a block of this document, then scroll to it.
-  onShow: (sectionId: string, blockId: string) => void;
+  // Open the section of a block of this document, then scroll to it (no block: the section).
+  onShow: (sectionId: string, blockId: string | null) => void;
 };
 
 /** A link to a cited block: on this page it opens the block's section; a block of an
- * ancestor opens that document's page at the block. */
+ * ancestor opens that document's page at the block. A cited section heading (no block) links
+ * to the section. */
 function CiteLink({
   cite,
   children,
@@ -23,18 +24,19 @@ function CiteLink({
   children: React.ReactNode;
   where: Where;
 }) {
+  const anchor = cite.block_id
+    ? `block-${cite.block_id}`
+    : `section-${cite.section_id}`;
   if (cite.document_id !== where.documentId)
     return (
-      <Link href={`/documents/${cite.document_id}#block-${cite.block_id}`}>
-        {children}
-      </Link>
+      <Link href={`/documents/${cite.document_id}#${anchor}`}>{children}</Link>
     );
   return (
     <a
-      href={`#block-${cite.block_id}`}
+      href={`#${anchor}`}
       onClick={(e) => {
         e.preventDefault();
-        where.onShow(cite.section_id, cite.block_id);
+        where.onShow(cite.section_id, cite.block_id ?? null);
       }}
     >
       {children}
@@ -46,7 +48,7 @@ function Cites({ cites, where }: { cites: Cite[]; where: Where }) {
   return (
     <>
       {cites.map((c) => (
-        <span key={`${c.document_id}-${c.block_id}`}>
+        <span key={`${c.document_id}-${c.section_id}-${c.block_id}`}>
           {" "}
           [
           <CiteLink cite={c} where={where}>

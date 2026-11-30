@@ -170,7 +170,6 @@ from meridian.application.docmodel import (
     revise_schema,
     settle_section,
 )
-from meridian.application.docmodel.graph import _id_pattern
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -1508,12 +1507,11 @@ _OWNER_BRIEF_SCHEMA = _closed(
 )
 
 
-def _owner_brief_problems(
-    given: Sequence[Mapping[str, object]], ids: re.Pattern[str] | None
-) -> list[str]:
+def _owner_brief_problems(given: Sequence[Mapping[str, object]], graph: ItemGraph) -> list[str]:
     """The checks of an owner brief session's output that get a repair turn (owner-brief §3.4):
-    a list of one, every part present with its count, and no control character and no item id
-    (`ids`, the document graph's id pattern) in a text part."""
+    a list of one, every part present with its count, and no control character and no id (an
+    item id or a block id of `graph`, the document's and its ancestors') in a text part."""
+    label = {block: item for item, block in graph.ids.items()}
     if len(given) != 1:
         return [f"the list has {len(given)} entries; give 1"]
     problems: list[str] = []
@@ -1532,36 +1530,42 @@ def _owner_brief_problems(
                     problems.append(
                         f"{part} {n}: {key} contains a control character (only tab and newline)"
                     )
-                if ids is not None and (named := ids.findall(text)):
+                if named := sorted(label.get(b, b) for b in graph.named_in(text)):
                     problems.append(
                         f"{part} {n}: {key} names {named[0]}; put an id only in cites or id"
                     )
     return problems
 
 
-def _block_places(content: StoredContent, document_id: UUID) -> dict[str, dict[str, str]]:
+def _block_places(content: StoredContent, document_id: UUID) -> dict[str, dict[str, str | None]]:
     """Each block of `content` with a section, as an owner brief's resolved citation
-    `{document_id, section_id, block_id}` (owner-brief §3.5)."""
-    sections: dict[str, str] = {b: s for s, b in content.section_headers.items()}
-    for section_id, blocks in content.narrative.items():
-        sections.update({b.block_id: section_id for b in blocks if b.block_id is not None})
-    for section_id, items in content.structured.items():
-        sections.update({str(i["block_id"]): section_id for i in items})
-    return {
-        b: {"document_id": str(document_id), "section_id": s, "block_id": b}
-        for b, s in sections.items()
+    `{document_id, section_id, block_id}` (owner-brief §3.5). A section's header block resolves
+    to the section only (`block_id` None): the page has no anchor for a header."""
+    places: dict[str, dict[str, str | None]] = {
+        b: {"document_id": str(document_id), "section_id": s, "block_id": None}
+        for s, b in content.section_headers.items()
     }
+    for section_id, blocks in content.narrative.items():
+        for block in blocks:
+            if block.block_id is not None:
+                places[block.block_id] = {"document_id": str(document_id),
+                                          "section_id": section_id, "block_id": block.block_id}  # fmt: skip
+    for section_id, items in content.structured.items():
+        for item in items:
+            b = str(item["block_id"])
+            places[b] = {"document_id": str(document_id), "section_id": section_id, "block_id": b}
+    return places
 
 
 def _owner_brief(
     brief: Mapping[str, object],
-    places: Mapping[str, Mapping[str, str]],
-    decisions: Mapping[str, Mapping[str, str]],
+    places: Mapping[str, Mapping[str, str | None]],
+    decisions: Mapping[str, Mapping[str, str | None]],
 ) -> tuple[dict[str, list[dict[str, object]]], list[dict[str, object]]]:
     """The stored owner brief of a session's checked `brief` (owner-brief §3.4, §3.5): each
     citation resolved by `places` (a block id that is not in it is dropped), a statement with
-    no citation left dropped, and a decision whose `id` is not in `decisions` dropped; a kept
-    decision gets the `block` of its id. Returns the brief and the drops (`part`, `n`,
+    no citation left dropped, and a decision whose `id` is not in `decisions`, or is the id of an
+    earlier kept decision, dropped; a kept decision gets the `block` of its id. Returns the brief and the drops (`part`, `n`,
     `reason`)."""
     out: dict[str, list[dict[str, object]]] = {}
     dropped: list[dict[str, object]] = []
@@ -1579,6 +1583,9 @@ def _owner_brief(
             if part == "decisions" and entry["id"] not in decisions:
                 reason = f"{entry['id']!r} is not a Design Decision of the document or its follows"
                 dropped.append({"part": part, "n": n, "reason": reason})
+                continue
+            if part == "decisions" and any(d["id"] == entry["id"] for d in kept):
+                dropped.append({"part": part, "n": n, "reason": f"a second {entry['id']!r}"})
                 continue
             if not cites:
                 dropped.append({"part": part, "n": n, "reason": "no citation is left"})
@@ -4738,7 +4745,7 @@ class DraftRunner:
             doc = (await self._service.document_view(run.document_id)).document
             title = doc.title
             ancestors = await self._service.ancestors(run.document_id)
-            places: dict[str, dict[str, str]] = {}
+            places: dict[str, dict[str, str | None]] = {}
             while doc.parent_id is not None:  # the ancestors are keyed by their type
                 doc = (await self._service.document_view(doc.parent_id)).document
                 if doc.doc_type in ancestors:
@@ -4764,7 +4771,7 @@ class DraftRunner:
                     for e in followed
                 ]
             )
-            ids = _id_pattern(item_graph(decl, stored, ancestors).ids)
+            graph = item_graph(decl, stored, ancestors)
             reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read_chars))
             given = await self._side_session(
                 "owner_brief",
@@ -4772,7 +4779,7 @@ class DraftRunner:
                 self._owner_brief,
                 lambda: owner_brief_prompt(render_markdown(decl, title, stored), follows_part),
                 "owner_brief",
-                lambda given: _owner_brief_problems(given, ids),
+                lambda given: _owner_brief_problems(given, graph),
                 deadline,
                 tokens,
                 (reads.tool(),),
@@ -4789,6 +4796,16 @@ class DraftRunner:
                 else:
                     assert run.base_revision_id is not None  # a review's is set
                     await self._service.set_owner_brief(run.base_revision_id, brief)
+                    # This run's evidence attach (`_attach`, before this pass) saved the next
+                    # revision with the same blocks: it is the latest, so it gets the brief too.
+                    latest = (await self._service.document_view(run.document_id)).latest_revision
+                    if (
+                        latest is not None
+                        and latest.id != run.base_revision_id
+                        and latest.saved_by == engine_actor().as_str()
+                        and (latest.note or "").endswith(f"(review {run.id})")
+                    ):
+                        await self._service.set_owner_brief(latest.id, brief)
         except Exception as exc:  # the review is stored: only the owner brief is lost
             logger.exception("run %s: the owner brief was not stored", run.id)
             state = {"state": "failed", "reason": f"{type(exc).__name__}: {exc}"}

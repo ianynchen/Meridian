@@ -418,27 +418,31 @@ export default function DocumentPage() {
     }
   }
 
-  // Open the block's section first, then scroll to the block (§3.3).
-  function showBlock(sectionId: string, blockId: string) {
+  // Open the block's section first, then scroll to the block (§3.3); no block: the section.
+  function showBlock(sectionId: string, blockId: string | null) {
     setSectionOpen(sectionId, true);
+    const anchor = blockId ? `block-${blockId}` : `section-${sectionId}`;
     requestAnimationFrame(() =>
-      document.getElementById(`block-${blockId}`)?.scrollIntoView(),
+      document.getElementById(anchor)?.scrollIntoView(),
     );
   }
 
-  // A link from a child's page names a block in the hash: open its section once.
+  // A link from a child's page names a block (or a section, owner-brief §3.5) in the hash:
+  // open its section once.
   const [hashShown, setHashShown] = useState(false);
   useEffect(() => {
     if (!detail || hashShown) return;
     setHashShown(true);
     const block = /^#block-(.+)$/.exec(window.location.hash)?.[1];
-    const sec = detail.sections.find((s) =>
-      s.blocks.some((b) => b.block_id === block),
+    const section = /^#section-(.+)$/.exec(window.location.hash)?.[1];
+    const sec = detail.sections.find(
+      (s) => s.id === section || s.blocks.some((b) => b.block_id === block),
     );
-    if (block && sec) {
+    if (sec) {
       setOpenSections((prev) => ({ ...prev, [sec.id]: true }));
+      const anchor = block ? `block-${block}` : `section-${sec.id}`;
       requestAnimationFrame(() =>
-        document.getElementById(`block-${block}`)?.scrollIntoView(),
+        document.getElementById(anchor)?.scrollIntoView(),
       );
     }
   }, [detail, hashShown]);
@@ -994,6 +998,7 @@ export default function DocumentPage() {
           {detail.sections.map((sec) => (
             <details
               key={sec.id}
+              id={`section-${sec.id}`}
               open={openSections[sec.id] ?? sec.id === OPEN_FIRST}
               onToggle={(e) => setSectionOpen(sec.id, e.currentTarget.open)}
             >

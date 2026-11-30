@@ -671,7 +671,7 @@ export interface components {
          */
         CiteOut: {
             /** Block Id */
-            block_id: string;
+            block_id: string | null;
             /**
              * Document Id
              * Format: uuid

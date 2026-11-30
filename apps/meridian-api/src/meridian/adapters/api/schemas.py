@@ -78,7 +78,7 @@ class CiteOut(BaseModel):
 
     document_id: UUID
     section_id: str
-    block_id: str
+    block_id: str | None  # None: the section's heading, cited as the whole section
 
 
 class BriefStatementOut(BaseModel):

@@ -237,8 +237,15 @@
         "description": "A block an owner brief statement comes from: this document's or an ancestor's.",
         "properties": {
           "block_id": {
-            "title": "Block Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Id"
           },
           "document_id": {
             "format": "uuid",

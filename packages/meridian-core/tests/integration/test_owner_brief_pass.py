@@ -7,7 +7,9 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+import test_describe_runner
 from test_builder_pass import built, reviewed
+from test_claims import claim, pooled, reading
 from test_draft_runner import FakeEngine
 from test_explain_pass import explained, part
 from test_frd import latest
@@ -19,10 +21,12 @@ from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.runner import DESCRIBE_SECTION, DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
+
+sources = test_describe_runner.sources  # app.py and db.py in source `app`
 
 
 @pytest.fixture
@@ -279,3 +283,60 @@ async def test_a_tdd_review_runs_the_owner_brief_and_the_explain_session_togethe
     assert stored["what"][0]["cites"][0]["section_id"] == "design-summary"
     reviewed_rev = await meridian_store.get_revision(run.base_revision_id)  # type: ignore[arg-type]
     assert reviewed_rev is not None and seq == reviewed_rev.seq
+
+
+async def test_a_heading_cite_is_the_section_and_a_second_decision_with_one_id_is_dropped(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The page has no anchor for a heading: it opens the section. One id is one decision."""
+    doc_id = await low_level(service, meridian_store, follows=True)
+    b = await blocks(service, meridian_store, doc_id)
+    heading = str((await latest(meridian_store, doc_id)).section_headers["risks"])
+    two = [decision("DD-ACME-01", b.parent_dd), decision("DD-ACME-01", b.parent_dd)]
+    out = brief(b.summary, risks=[said("A risk.", heading)], decisions=two)
+    _, run = await review(service, meridian_store, doc_id, out)
+
+    assert run.usage["owner_brief"]["dropped"] == [
+        {"part": "decisions", "n": 2, "reason": "a second 'DD-ACME-01'"}
+    ]
+    _, stored = await service.owner_brief(doc_id)  # type: ignore[misc]
+    assert stored["risks"][0]["cites"] == [
+        {"document_id": str(doc_id), "section_id": "risks", "block_id": None}
+    ]
+    assert len(stored["decisions"]) == 1
+
+
+async def test_a_review_that_attaches_evidence_puts_the_brief_on_the_attach_revision_too(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    """The attach saves the next revision with the same blocks; the brief must not read as
+    from an older revision right after the review (owner-brief §3.5)."""
+    doc_id, _, on_db = await pooled(service, meridian_store, sources)
+    pool = next(
+        i
+        for i in (await latest(meridian_store, doc_id)).structured[DESCRIBE_SECTION]
+        if i["entity"] == "#pool"
+    )
+    before = await meridian_store.latest_revision(doc_id)
+    assert before is not None
+    await service.request_review(doc_id, operator())
+    step = reading("db.py", claims=[claim("It connects once", "true", on_db)])
+    fake = FakeEngine([step, brief(str(pool["block_id"]))])
+    runs = DraftRunner(
+        service,
+        load_declaration(),
+        fake,
+        {name: path for name, (path, _) in sources.items()},
+        consistency_pass=False,
+        owner_brief_pass=True,
+    )
+    run = await runs.start_review(doc_id)
+    await runs.wait_idle()
+    run = await service.get_run(run.id)
+
+    assert run.state == "succeeded" and run.usage["owner_brief"]["state"] == "ok"
+    after = await meridian_store.latest_revision(doc_id)
+    assert after is not None and after.seq == before.seq + 1  # the attach revision
+    assert after.note == f"Meridian attached 1 evidence marker (review {run.id})"
+    seq, _ = await service.owner_brief(doc_id)  # type: ignore[misc]
+    assert seq == after.seq
