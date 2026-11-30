@@ -410,3 +410,19 @@ def test_complete_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
             TWO
             + '[agents.verbs]\ndefault = "sonnet"\n[agents.verbs.complete]\nprofile = "codex"\n',
         )
+
+
+def test_owner_brief_pass_defaults_to_false_and_reads_true(tmp_path: Path) -> None:
+    """Off until the measure of owner-brief §4 passes."""
+    one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+    assert load(tmp_path, one).owner_brief_pass is False
+    assert load(tmp_path, "[agents]\nowner_brief_pass = true\n" + one).owner_brief_pass is True
+    with pytest.raises(ConfigError, match=r"\[agents\] owner_brief_pass"):
+        load(tmp_path, '[agents]\nowner_brief_pass = "yes"\n' + one)
+
+
+def test_owner_brief_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
+    """`owner_brief` is a session verb of the review run (owner-brief §3.1): a profile only."""
+    cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nowner_brief = "codex"\n')
+    assert cfg.verbs["owner_brief"] == "codex"
+    assert "owner_brief" not in cfg.limits

@@ -38,6 +38,7 @@ from meridian.adapters.api.schemas import (
     ItemOut,
     NewDocumentIn,
     NewItemIn,
+    OwnerBriefOut,
     PassageOut,
     Ratified,
     RatifyIn,
@@ -120,6 +121,7 @@ def _run_out(run: RunRow) -> RunOut:
         ended_at=run.ended_at,
         result=result if isinstance(result := (run.usage or {}).get("result"), str) else None,
         explain_pending=_explain_pending(run),
+        owner_brief_pending=_explain_pending(run, "owner_brief"),
     )
 
 
@@ -128,9 +130,10 @@ def _run_out(run: RunRow) -> RunOut:
 _EXPLAIN_WAIT = timedelta(seconds=330)
 
 
-def _explain_pending(run: RunRow) -> bool:
-    """Whether review run `run` succeeded and its explain session has not written its usage."""
-    explain = (run.usage or {}).get("explain")
+def _explain_pending(run: RunRow, key: str = "explain") -> bool:
+    """Whether review run `run` succeeded and its explain session (or its owner brief session,
+    `key` "owner_brief": the same time rule, owner-brief §3.1) has not written its usage."""
+    explain = (run.usage or {}).get(key)
     return (
         run.state == "succeeded"
         and isinstance(explain, dict)
@@ -606,6 +609,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             parent_passages=_passages(deps.declaration, await service.parent_content(document_id)),
             parent_notice=await service.parent_notice(document_id),
             evidence_summary=_evidence_summary(await service.latest_evidence_checks(document_id)),
+            owner_brief=None
+            if (brief := await service.owner_brief(document_id)) is None
+            else OwnerBriefOut.model_validate({**brief[1], "revision_seq": brief[0]}),
         )
 
     @router.post(

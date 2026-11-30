@@ -619,6 +619,27 @@ export interface components {
             /** Markdown */
             markdown: string | null;
         };
+        /** BriefDecisionOut */
+        BriefDecisionOut: {
+            /** Background */
+            background: string;
+            block: components["schemas"]["CiteOut"];
+            /** Choice */
+            choice: string;
+            /** Cites */
+            cites: components["schemas"]["CiteOut"][];
+            /** Effect */
+            effect: string;
+            /** Id */
+            id: string;
+        };
+        /** BriefStatementOut */
+        BriefStatementOut: {
+            /** Cites */
+            cites: components["schemas"]["CiteOut"][];
+            /** Text */
+            text: string;
+        };
         /** ChildOut */
         ChildOut: {
             /**
@@ -643,6 +664,21 @@ export interface components {
             reason: string;
             /** Rejected */
             rejected: string;
+        };
+        /**
+         * CiteOut
+         * @description A block an owner brief statement comes from: this document's or an ancestor's.
+         */
+        CiteOut: {
+            /** Block Id */
+            block_id: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Section Id */
+            section_id: string;
         };
         /** CommentIn */
         CommentIn: {
@@ -732,6 +768,7 @@ export interface components {
             gate: components["schemas"]["GateOut"];
             /** Items */
             items: components["schemas"]["ItemOut"][];
+            owner_brief: components["schemas"]["OwnerBriefOut"] | null;
             /** Parent Id */
             parent_id: string | null;
             /** Parent Notice */
@@ -962,6 +999,25 @@ export interface components {
             };
         };
         /**
+         * OwnerBriefOut
+         * @description The owner brief of a reviewed revision (owner-brief §3.3, §3.5): a reading aid, not
+         *     part of the document.
+         */
+        OwnerBriefOut: {
+            /** Decisions */
+            decisions: components["schemas"]["BriefDecisionOut"][];
+            /** How */
+            how: components["schemas"]["BriefStatementOut"][];
+            /** Not Built */
+            not_built: components["schemas"]["BriefStatementOut"][];
+            /** Revision Seq */
+            revision_seq: number;
+            /** Risks */
+            risks: components["schemas"]["BriefStatementOut"][];
+            /** What */
+            what: components["schemas"]["BriefStatementOut"][];
+        };
+        /**
          * PassageOut
          * @description One block of the parent's latest ratified revision, which a `block` field can cite.
          */
@@ -1056,6 +1112,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Owner Brief Pending
+             * @default false
+             */
+            owner_brief_pending: boolean;
             /** Reason */
             reason: string | null;
             /** Result */

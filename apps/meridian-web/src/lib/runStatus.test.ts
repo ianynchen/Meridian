@@ -13,6 +13,7 @@ function run(state: string, over: Partial<RunOut> = {}): RunOut {
     started_at: "2026-11-16T00:00:00Z",
     ended_at: null,
     explain_pending: false,
+    owner_brief_pending: false,
     ...over,
   };
 }
@@ -133,5 +134,13 @@ describe("keepsPolling", () => {
     expect(
       keepsPolling(run("succeeded", { ...review, explain_pending: false })),
     ).toBe(false);
+  });
+
+  it("polls after a review until its owner brief session writes the brief", () => {
+    expect(
+      keepsPolling(
+        run("succeeded", { verb: "review", owner_brief_pending: true }),
+      ),
+    ).toBe(true);
   });
 });

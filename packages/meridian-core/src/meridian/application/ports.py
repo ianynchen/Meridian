@@ -728,6 +728,15 @@ class DocumentStore(Protocol):
         """Write each thread's `explanation`, in one transaction (readable-items §3.5)."""
         ...
 
+    async def set_owner_brief(self, revision_id: UUID, brief: Json) -> None:
+        """Write the revision's `owner_brief` (owner-brief §3.5)."""
+        ...
+
+    async def owner_brief(self, document_id: UUID) -> tuple[int, Json] | None:
+        """The seq and the owner brief of the document's newest revision that has one; None
+        when none has (owner-brief §3.5)."""
+        ...
+
     async def verified_evidence(
         self, document_id: UUID
     ) -> dict[tuple[str, str | None], str | None]:
