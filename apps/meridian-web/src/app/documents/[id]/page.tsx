@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { blockText } from "@/lib/blockText";
+import { blockParts } from "@/lib/blockText";
 import { childFor, startableItems } from "@/lib/children";
 import { comparison } from "@/lib/comparison";
 import { decisionsNote } from "@/lib/decisions";
@@ -49,6 +49,7 @@ type Block = components["schemas"]["BlockOut"];
 type Decision = components["schemas"]["DecisionOut"];
 type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
+type Passage = components["schemas"]["PassageOut"];
 
 const NO_SOURCES = "No source repositories in meridian.toml";
 // The low-level TDD section whose items the page draws as diagrams (low-level-flows §3.4).
@@ -110,6 +111,34 @@ function OptionsTable({
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** A block as its reader sees it: an item's id, then one line for each field with its
+ * name; a narrative block as its text. */
+function BlockBody({
+  b,
+  sec,
+  passages,
+}: {
+  b: Block;
+  sec: Section;
+  passages: Passage[];
+}) {
+  const parts = blockParts(b, sec, passages);
+  if (!parts) return <div className="prose">{readable(b.markdown ?? "")}</div>;
+  return (
+    <>
+      {b.label.trim() && <h4 className="block-label">{b.label}</h4>}
+      <dl className="fields">
+        {parts.map(([name, text]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 
@@ -381,6 +410,9 @@ export default function DocumentPage() {
     }
   }, [openKey]);
 
+  // The block or section that a link opened last: it shows a tint that fades (MERIDIAN-110).
+  const [landed, setLanded] = useState<string | null>(null);
+
   function setSectionOpen(sectionId: string, isOpen: boolean) {
     if ((openSections[sectionId] ?? sectionId === OPEN_FIRST) === isOpen)
       return;
@@ -397,9 +429,11 @@ export default function DocumentPage() {
   function showBlock(sectionId: string, blockId: string | null) {
     setSectionOpen(sectionId, true);
     const anchor = blockId ? `block-${blockId}` : `section-${sectionId}`;
-    requestAnimationFrame(() =>
-      document.getElementById(anchor)?.scrollIntoView(),
-    );
+    setLanded(null);
+    requestAnimationFrame(() => {
+      setLanded(anchor);
+      document.getElementById(anchor)?.scrollIntoView();
+    });
   }
 
   // A link from a child's page names a block (or a section, owner-brief §3.5) in the hash:
@@ -416,6 +450,7 @@ export default function DocumentPage() {
     if (sec) {
       setOpenSections((prev) => ({ ...prev, [sec.id]: true }));
       const anchor = block ? `block-${block}` : `section-${sec.id}`;
+      setLanded(anchor);
       requestAnimationFrame(() =>
         document.getElementById(anchor)?.scrollIntoView(),
       );
@@ -546,7 +581,10 @@ export default function DocumentPage() {
             // biome-ignore lint/suspicious/noArrayIndexKey: a new row has no key yet
             <p key={i}>
               {subs.map((s) => (
-                <label key={s.name} style={{ marginRight: "0.5em" }}>
+                <label
+                  key={s.name}
+                  style={{ display: "inline-block", marginRight: "0.5em" }}
+                >
                   {s.name}
                   {s.many ? " (comma-separated)" : ""}{" "}
                   {/* A textarea: a text sub-field may hold line breaks, kept on save. */}
@@ -966,6 +1004,7 @@ export default function DocumentPage() {
             <details
               key={sec.id}
               id={`section-${sec.id}`}
+              className={landed === `section-${sec.id}` ? "landed" : undefined}
               open={openSections[sec.id] ?? sec.id === OPEN_FIRST}
               onToggle={(e) => setSectionOpen(sec.id, e.currentTarget.open)}
             >
@@ -975,7 +1014,13 @@ export default function DocumentPage() {
                 </h3>
               </summary>
               {sec.blocks.map((b) => (
-                <div key={b.block_id} id={`block-${b.block_id}`}>
+                <div
+                  key={b.block_id}
+                  id={`block-${b.block_id}`}
+                  className={
+                    landed === `block-${b.block_id}` ? "block landed" : "block"
+                  }
+                >
                   {editing === b.block_id ? (
                     <div>
                       {b.fields === null ? (
@@ -1005,9 +1050,11 @@ export default function DocumentPage() {
                     </div>
                   ) : (
                     <>
-                      <pre style={PRE}>
-                        {blockText(b, sec, detail.parent_passages)}
-                      </pre>
+                      <BlockBody
+                        b={b}
+                        sec={sec}
+                        passages={detail.parent_passages}
+                      />
                       {sec.id === FLOWS && b.fields && (
                         <FlowDiagram
                           blockId={b.block_id}

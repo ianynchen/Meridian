@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- The portal has a reading layout (MERIDIAN-110; `apps/meridian-web/src/app/globals.css`, its
+  first stylesheet): a text column of about 75 characters in place of the full window width, a
+  sans-serif face with more line space, a rule and space above each main part, and styled
+  tables, folds, buttons and inputs. A block of a section shows its item id and then one line
+  for each field with its name, in place of one run of text with `;` between the fields. The
+  block or section that a link opens shows a tint that fades, so the reader sees where the jump
+  ended. No change to the content or to what a control does.
 - The four verb classes of the agent runner are objects that the runner holds (`_ReviewRuns`,
   `_ReviseRuns`, `_ConsistencyRuns`, `_ShortRuns`; MERIDIAN-114). Each gets what it reads when it
   is made and builds its own verbs. `DraftRunner` has no base class, so the deviation from

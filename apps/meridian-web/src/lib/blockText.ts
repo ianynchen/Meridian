@@ -6,15 +6,15 @@ export type BlockOut = components["schemas"]["BlockOut"];
 export type SectionOut = components["schemas"]["SectionOut"];
 export type PassageOut = components["schemas"]["PassageOut"];
 
-// An item block reads `label — field: value; …`; lists show comma-separated, a shape
-// as `behavioural — given: …; when: …; then: …`; a cited parent passage as
-// `<section>: <start of its text>`.
-export function blockText(
+// The fields of an item block as (name, text) pairs: lists show comma-separated, a shape
+// as `behavioural — given: …; when: …; then: …`, a cited parent passage as
+// `<section>: <start of its text>`. Null for a narrative block.
+export function blockParts(
   b: BlockOut,
   sec: SectionOut,
   passages: PassageOut[],
-): string {
-  if (!b.fields) return readable(b.markdown ?? "");
+): [string, string][] | null {
+  if (!b.fields) return null;
   const shapeFields = sec.shape_fields;
   const shown = Object.fromEntries(
     Object.entries(b.fields)
@@ -26,12 +26,23 @@ export function blockText(
           : v,
       ]),
   );
-  const text = fieldsToText(shown, shapeFields);
-  return `${b.label} — ${Object.entries(text)
-    .map(([k, v]) =>
-      shapeFields.includes(k)
-        ? `${k}: ${v.replace(/^shape: (.*)\n?/, "$1 — ").replace(/\n/g, "; ")}`
-        : `${k}: ${sec.list_fields.includes(k) ? v.replace(/\n/g, ", ") : v}`,
-    )
-    .join("; ")}`;
+  return Object.entries(fieldsToText(shown, shapeFields)).map(([k, v]) => [
+    k,
+    shapeFields.includes(k)
+      ? v.replace(/^shape: (.*)\n?/, "$1 — ").replace(/\n/g, "; ")
+      : sec.list_fields.includes(k)
+        ? v.replace(/\n/g, ", ")
+        : v,
+  ]);
+}
+
+// An item block on one line: `label — field: value; …`; a narrative block: its text.
+export function blockText(
+  b: BlockOut,
+  sec: SectionOut,
+  passages: PassageOut[],
+): string {
+  const parts = blockParts(b, sec, passages);
+  if (!parts) return readable(b.markdown ?? "");
+  return `${b.label} — ${parts.map(([k, v]) => `${k}: ${v}`).join("; ")}`;
 }
