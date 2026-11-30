@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- A low-level run's `read_items` also reads each ratified sibling low-level TDD, read only, and
+  its description lists each sibling with its contract details and their operations
+  (MERIDIAN-107, low-level-tdd step 5). A caller can then use the builder's exact names. A
+  draft sibling is not read.
+
+### Added
 - The completeness pass (MERIDIAN-91, `docs/components/completeness-pass.md`): with
   `[agents] completeness_pass = true` (default `false`), a full review of a low-level TDD opens
   a `complete` session (`[agents.verbs] complete = "<profile>"`; use an Opus profile) after its
