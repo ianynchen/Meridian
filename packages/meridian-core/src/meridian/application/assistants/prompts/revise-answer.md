@@ -1,8 +1,8 @@
 ---
 description: The note of a revise run that puts the answer of the owner on one item into the document.
-version: 4
-updated: 2026-11-29
-hash: 6ea5c0388514
+version: 5
+updated: 2026-11-30
+hash: e713ddafabab
 ---
 The owner answered item $item in its replies: the answer to a question, how to
 resolve a finding, or what a comment asks for. Make one suggestion that puts this
@@ -29,8 +29,12 @@ constraints and NFRs) and against the rest of this document. Write the owner's a
 that it does not conflict with them. When it cannot be written without a conflict, make
 no change for that part, and raise one finding of class `conflict` that quotes both
 texts.
+When you judge that the document already says the answer, do not return an empty output.
+Raise one finding of class `conflict` that quotes the words of the block that already say it,
+and the words of the reply; make no change. A rule that is only related to the answer does
+not count: the block must state each part of the answer.
 Raise no new items, except the question item for each entry that you add to Open
-Questions, and the conflict finding above. If the replies ask a question
+Questions, and the conflict findings above. If the replies ask a question
 and give no answer, suggest nothing.
 
 When the prompt has the part "Coherence groups", use it. Each line gives the group id, its kind and the ids

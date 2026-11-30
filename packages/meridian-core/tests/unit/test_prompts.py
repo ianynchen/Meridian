@@ -153,6 +153,11 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
         ' call."' in flat
     )
     assert "Such a reply is an answer, not a question." in flat
+    # Trial 7: answer runs that returned an empty output (3 of 12 on a copy; 0 of 12 with this).
+    assert (
+        "When you judge that the document already says the answer, do not return an empty" in flat
+    )
+    assert "A rule that is only related to the answer does not count" in flat
 
 
 def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:
