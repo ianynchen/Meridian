@@ -17,10 +17,12 @@ from test_review_coherence import reviewed as reviewed_coherence
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants import review as review_module
+from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.runner import DraftRunner, _explain_items
+from meridian.application.assistants.passes import _explain_items
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.render import quotable_places
 from meridian.application.docmodel import load_declaration
@@ -174,7 +176,7 @@ async def test_owner_and_goals_fit_items_are_explained_but_not_quote_not_found_o
             ("(quote not found) The ", False),
             ("[plannable] Question 1", True),
             ("[plannable] Question 2", True),
-            (runner_module._TOOL_LIMIT_NOTE[:22], False),
+            (review_module._TOOL_LIMIT_NOTE[:22], False),
         ]
     )
 
@@ -264,7 +266,7 @@ async def test_two_failed_turns_leave_the_review_succeeded_with_no_explanation(
 async def test_an_explain_session_past_its_time_cap_fails_only_the_explanation(
     service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(runner_module, "_RATE_SECONDS", 0.05)
+    monkeypatch.setattr(sessions_module, "_RATE_SECONDS", 0.05)
 
     async def hang(session: Any) -> EngineTurn:
         await asyncio.sleep(5)

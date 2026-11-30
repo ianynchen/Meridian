@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from meridian.application.assistants.runner import review_scope
+from meridian.application.assistants.review import review_scope
 from meridian.application.ports import ReviewRequestRow, RunRow, ThreadRow
 
 T0 = datetime(2026, 11, 27, tzinfo=UTC)

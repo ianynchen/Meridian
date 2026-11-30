@@ -58,12 +58,12 @@ from meridian.adapters.api.schemas import (
     SuggestionViewOut,
 )
 from meridian.application.assistants.runner import (
-    DESCRIBE_SECTION,
     DraftRunner,
     can_design,
     can_design_details,
     can_low_level_design,
 )
+from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import (
     AuthoringService,
     BlockEdit,

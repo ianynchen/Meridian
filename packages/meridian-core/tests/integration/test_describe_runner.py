@@ -258,7 +258,7 @@ async def test_the_time_cap_fails_the_run(
     fake = FakeEngine([answer()], gate=asyncio.Event())  # the turn never ends
     describes = runner(service, fake, sources, {"describe": Limits(time_cap_seconds=0.05)})
 
-    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.runner"):
+    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.sessions"):
         run = await describes.start_describe(doc_id, ["app"])
         await describes.wait_idle()
 

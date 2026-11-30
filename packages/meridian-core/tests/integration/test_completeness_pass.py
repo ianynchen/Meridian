@@ -19,10 +19,11 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants import passes as passes_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.runner import DraftRunner, _Marker
+from meridian.application.assistants.review import _Marker
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.sources import parse_cite
 from meridian.application.authoring import AuthoringService, ChecksFailed
 from meridian.application.docmodel import load_declaration
@@ -321,7 +322,7 @@ async def test_two_failed_turns_leave_the_review_succeeded_with_its_own_items(
 async def test_a_session_past_its_time_cap_leaves_the_review_its_own_items(
     service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(runner_module, "_COMPLETE_SECONDS", 0.05)
+    monkeypatch.setattr(passes_module, "_COMPLETE_SECONDS", 0.05)
 
     async def hang(session: Any) -> EngineTurn:
         await asyncio.sleep(5)

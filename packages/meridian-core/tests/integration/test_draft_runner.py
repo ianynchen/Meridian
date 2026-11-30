@@ -322,7 +322,7 @@ async def test_a_run_failed_at_restart_stores_nothing_and_keeps_its_reason(
     await service.fail_running_runs("Meridian restarted")
 
     gate.set()
-    with caplog.at_level(logging.INFO, logger="meridian.application.assistants.runner"):
+    with caplog.at_level(logging.INFO, logger="meridian.application.assistants.sessions"):
         await drafts.wait_idle()
 
     done = await service.get_run(run.id)
@@ -397,7 +397,7 @@ async def test_the_end_of_a_run_is_logged_with_its_ids_in_the_message(
     doc_id = await new_prd(service)
     run = await service.start_run(doc_id, "draft", None)
 
-    with caplog.at_level(logging.INFO, logger="meridian.application.assistants.runner"):
+    with caplog.at_level(logging.INFO, logger="meridian.application.assistants.sessions"):
         await runner(service, FakeEngine([good()])).run_prd_draft(run)
 
     (record,) = caplog.records
@@ -466,7 +466,7 @@ async def test_each_failed_turn_is_logged_with_run_attempt_kind_and_reason(
     doc_id = await new_prd(service)
     run = await service.start_run(doc_id, "draft", None)
 
-    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.runner"):
+    with caplog.at_level(logging.WARNING, logger="meridian.application.assistants.sessions"):
         await runner(
             service, FakeEngine([nothing("cut at max_tokens"), bad(), good()])
         ).run_prd_draft(run)

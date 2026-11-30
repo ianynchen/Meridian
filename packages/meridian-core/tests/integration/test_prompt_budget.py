@@ -13,7 +13,9 @@ from test_low_level_design_runner import low_level
 from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants import passes as passes_module
 from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -69,7 +71,8 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         sizes.append(sum(map(len, texts)))
         return texts, ok
 
-    monkeypatch.setattr(runner_module, "fit", fit)
+    for module in (runner_module, passes_module, sessions_module):  # each module that fits
+        monkeypatch.setattr(module, "fit", fit)
     return sizes
 
 

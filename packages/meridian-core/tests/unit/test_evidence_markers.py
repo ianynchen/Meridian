@@ -8,7 +8,8 @@ from uuid import uuid4
 
 import pytest
 
-from meridian.application.assistants.runner import DraftRunner, _names, _to_read
+from meridian.application.assistants.review import _names, _to_read
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import ChecksFailed
 from meridian.application.docmodel import load_declaration
 from meridian.application.ports import RunRow

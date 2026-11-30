@@ -14,10 +14,11 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.runner import DraftRunner, _rate_items
+from meridian.application.assistants.passes import _rate_items
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.docmodel import load_declaration
@@ -239,7 +240,7 @@ def one_finding(block: str, quote: str) -> list[Any]:
 async def test_a_rater_past_its_time_cap_fails_and_the_review_keeps_its_ratings(
     service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(runner_module, "_RATE_SECONDS", 0.05)
+    monkeypatch.setattr(sessions_module, "_RATE_SECONDS", 0.05)
 
     async def hang(session: Any) -> EngineTurn:
         await asyncio.sleep(5)
