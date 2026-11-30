@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- The shared session code of the agent runner is an object that the runner holds (`_Sessions` in
+  `sessions.py`; MERIDIAN-114): the repair loop (`attempts`), the failure of a run (`fail`), the
+  typed verbs and the shared prompt parts. The verb classes call it as `self._sessions`. The
+  background tasks (`_schedule`, `wait_idle`) are the runner's own. No change in what a run does.
 - The revise run, the consistency run and the short verbs (PRD draft, extract, decisions, lookup)
   have their own modules: `revise.py`, `consistency.py` and `verbs.py` (MERIDIAN-114). `runner.py`
   keeps the builder run, every `start_*` and the chain between runs (2,907 lines to about 900).

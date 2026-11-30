@@ -40,7 +40,7 @@ from meridian.application.assistants.sessions import (
     _items,
     _json,
     _named,
-    _Sessions,
+    _Runs,
     _Sources,
     _suggestions,
     _tool_limit_item,
@@ -852,7 +852,7 @@ def _scope(doc_type: DocumentType, verb: str) -> list[Section]:
     return [s for s in doc_type.sections if s.id in own or s.role == "gate"]
 
 
-class _ReviseRuns(_Sessions):
+class _ReviseRuns(_Runs):
     """The revise run and what only it reads and checks."""
 
     #: The side passes; `DraftRunner.__init__` sets it.
@@ -896,7 +896,7 @@ class _ReviseRuns(_Sessions):
         round makes at most one suggestion, and its questions stay in the component's lane
         (`_off_lane`); a design phase of a TDD makes one suggestion. A design or
         low-level-design round gets the web
-        search of `_open_web` and records its calls.
+        search of `_Sessions.open_web` and records its calls.
 
         An answer run (`run.item_id`) sees a slice (`_answer_prompt`) and has `read_items`
         (`items`, or the one in `sources`); a replace or delete of a block it has not seen in
@@ -907,7 +907,7 @@ class _ReviseRuns(_Sessions):
         `consistency-one-suggestion`) and raises no item of its own (else
         `consistency-item`); its usage records `consistency_fix`."""
         rounds = run.verb in ("design", "low-level-design")
-        web = self._open_web(run.verb) if rounds else None
+        web = self._sessions.open_web(run.verb) if rounds else None
         phase = "rounds"  # of a design round: `first_prompt` sets it, `submit` reads it
         full: frozenset[str] = frozenset()  # of an answer run: `first_prompt` sets it
         item_ids: dict[str, str] = {}  # of an answer run: block id -> item id
@@ -931,7 +931,7 @@ class _ReviseRuns(_Sessions):
             if sources is not None and run.verb != "describe":  # the describe note says it
                 tail.append("\n\n" + sources.part(review=False))
             if run.verb == "low-level-design":
-                tail.append("\n\n" + await self._parent_items(run.document_id))
+                tail.append("\n\n" + await self._sessions.parent_items(run.document_id))
             settled = _settled(
                 run.verb, self._declaration.document_type(view.document.doc_type), stored
             )
@@ -1013,7 +1013,7 @@ class _ReviseRuns(_Sessions):
                 item_ids = {block: item for item, block in graph.ids.items()}
             else:
                 document = render_markdown(self._declaration, view.document.title, stored)
-                shown_items, parent = await self._fit_first(
+                shown_items, parent = await self._sessions.fit_first(
                     view.document,
                     stored,
                     [document, _json(waiting), note, *fixed],
@@ -1022,7 +1022,7 @@ class _ReviseRuns(_Sessions):
                 prompt = revise_prompt(document, shown_items, _json(waiting), note, parent)
             prompt += "".join(tail)
             verb = "design" if rounds else "revise"
-            return prompt, self._verb(
+            return prompt, self._sessions.verb(
                 verb,
                 view.document.doc_type,
                 coherence=coherence,
@@ -1183,10 +1183,10 @@ class _ReviseRuns(_Sessions):
             return stored_rows
 
         time_cap = limits_for(self._limits, run.verb).time_cap_seconds
-        # As the review's: the run's cap starts in `_attempts`, a little later.
+        # As the review's: the run's cap starts in `_Sessions.attempts`, a little later.
         deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
         extra = () if items is None else (items.tool(),)  # `sources` adds its own
-        return await self._attempts(run, first_prompt, submit, sources, web, extra)
+        return await self._sessions.attempts(run, first_prompt, submit, sources, web, extra)
 
     async def _explain_asks(
         self,
@@ -1269,8 +1269,8 @@ class _ReviseRuns(_Sessions):
             b for content in ancestors.values() for b in _section_blocks(content, _ALWAYS_FULL)
         }
         named = _named(graph, full)  # for the ancestors only; the scope check keeps `full`
-        wide = await self._ancestor_markdowns(doc, named | always)
-        narrow = await self._ancestor_markdowns(doc, named)
+        wide = await self._sessions.ancestor_markdowns(doc, named | always)
+        narrow = await self._sessions.ancestor_markdowns(doc, named)
         document = render_markdown(self._declaration, doc.title, stored, full=full)
         parts: list[tuple[str, str | None]] = [
             (items, None),

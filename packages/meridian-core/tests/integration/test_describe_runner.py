@@ -354,7 +354,7 @@ async def test_attempts_gives_the_session_the_extra_tools(
         await service.succeed_run(run.id, doc_id, attempt, usage)
 
     open_prompt_record()
-    await draft._attempts(run, first, submit, extra_tools=(extra,))
+    await draft._sessions.attempts(run, first, submit, extra_tools=(extra,))
 
     ((_, _, _, session),) = fake.sessions
     assert list(session.tools) == [extra]

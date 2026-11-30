@@ -1,10 +1,11 @@
 """The session code that every verb of the agent runner shares: the repair loop of a run
-(`_attempts`), the outcome of a run (`_fail`), the background tasks, and the prompt parts
-that more than one verb reads.
+(`attempts`), the outcome of a run (`fail`), and the prompt parts that more than one verb
+reads.
 
-`_Sessions` is the base class of each class that makes `DraftRunner` (`runner.py`):
-`_ReviewRuns`, `_ReviseRuns`, `_ConsistencyRuns` and `_ShortRuns`. The modules have an order:
-`sessions`, `passes`, the four verb modules, `runner`; a module uses only the modules before it.
+`_Sessions` is an object that the runner holds (`DraftRunner._sessions`). `_Runs` declares the
+state that each verb class of `DraftRunner` reads (`_ReviewRuns`, `_ReviseRuns`,
+`_ConsistencyRuns`, `_ShortRuns`); it has no method. The modules have an order: `sessions`,
+`passes`, the four verb modules, `runner`; a module uses only the modules before it.
 """
 
 import asyncio
@@ -16,7 +17,6 @@ from collections.abc import (
     Awaitable,
     Callable,
     Collection,
-    Coroutine,
     Iterable,
     Mapping,
     Sequence,
@@ -305,36 +305,34 @@ def _suggestions(
 
 
 class _Sessions:
-    """The state of the runner and the session code that every verb shares.
-    `DraftRunner.__init__` sets each attribute below.
+    """The session code that every verb shares: an object that the runner holds
+    (`DraftRunner._sessions`). It keeps the verbs it built (`verb`) and no state of a run.
 
-    Concurrency: as `DraftRunner`.
+    `limits` are the limits of each verb; `prompt_chars` is the prompt budget (None: no limit);
+    with `web_lookups`, a verb whose profile can search gets the web search (`open_web`).
+    Concurrency: a runner has one instance; the runs of different documents use it at the
+    same time.
     """
 
-    _limits: Mapping[str, Limits]
-    _prompt_chars: int | None
-    _read_chars: int | None
-    _source_refs: dict[str, str]
-    _web_lookups: bool
-    _consistency_pass: bool
-    _rating_pass: bool
-    _explain_pass: bool
-    _completeness_pass: bool
-    _owner_brief_pass: bool
-    _sweep: DecisionSweep | None
-    _service: AuthoringService
-    _sources: dict[str, Path]
-    _engine: AgentEngine
-    _declaration: Declaration
-    _draft: _Verb
-    _extract: _Verb
-    _decisions: _Verb
-    _builder: _Verb
-    _consistency: _Verb
-    _typed: dict[tuple[str, str, bool, bool, bool], _Verb]
-    _tasks: set[asyncio.Task[RunRow]]
+    def __init__(
+        self,
+        service: AuthoringService,
+        declaration: Declaration,
+        engine: AgentEngine,
+        limits: Mapping[str, Limits],
+        prompt_chars: int | None,
+        web_lookups: bool,
+    ) -> None:
+        self._service = service
+        self._declaration = declaration
+        self._engine = engine
+        self._limits = limits
+        self._prompt_chars = prompt_chars
+        self._web_lookups = web_lookups
+        #: The revise and review verbs of each document type, built on first use.
+        self._typed: dict[tuple[str, str, bool, bool, bool], _Verb] = {}
 
-    def _verb(
+    def verb(
         self,
         verb: str,
         doc_type: str,
@@ -381,14 +379,14 @@ class _Sessions:
             )
         return self._typed[key]
 
-    def _open_web(self, verb: str) -> WebScope | None:
+    def open_web(self, verb: str) -> WebScope | None:
         """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
         when web lookups are on and the verb's profile can search; else None."""
         if self._web_lookups and self._engine.capabilities(verb).web_search is not None:
             return WebScope("open", "")
         return None
 
-    async def _fit_first(
+    async def fit_first(
         self,
         doc: DocumentRow,
         stored: StoredContent,
@@ -416,8 +414,8 @@ class _Sessions:
         changed = await self._service.changed_blocks(doc.id)
         graph = item_graph(self._declaration, stored, await self._service.ancestors(doc.id))
         named = _named(graph, stored.block_ids() if full is None else full)
-        wide = await self._ancestor_markdowns(doc)
-        narrow = await self._ancestor_markdowns(doc, named)
+        wide = await self.ancestor_markdowns(doc)
+        narrow = await self.ancestor_markdowns(doc, named)
         parts: list[tuple[str, str | None]] = [
             (
                 _json(_items(threads, messages, changed)) if with_items else "",
@@ -434,13 +432,13 @@ class _Sessions:
         parent = "\n\n".join([*ancestors[-1:], *ancestors[:-1]]) or None
         return items, parent
 
-    async def _parent_items(self, document_id: UUID) -> str:
+    async def parent_items(self, document_id: UUID) -> str:
         """`parent_items_part` with the open items that the document raised on its parent."""
         routed = await self._service.raised_on_parent(document_id)
         messages = await self._service.thread_messages(routed[0].document_id) if routed else []
         return parent_items_part(_json(_items(routed, messages, set())))
 
-    async def _ancestor_markdowns(
+    async def ancestor_markdowns(
         self, doc: DocumentRow, full: Collection[str] | None = None
     ) -> list[str]:
         """The parts of `_parent_markdown`, parent first; with `full`, a block not in it is
@@ -459,7 +457,7 @@ class _Sessions:
             )
         return parts
 
-    async def _attempts(
+    async def attempts(
         self,
         run: RunRow,
         first_prompt: _First,
@@ -552,27 +550,11 @@ class _Sessions:
                     usage["web_calls"] = earlier_calls + ([] if lost else await session.web_calls())
             finally:
                 await session.close()
-        except Exception as exc:  # noqa: BLE001 - any error fails the run; _fail logs it
-            return await self._fail(run, f"{type(exc).__name__}: {exc}", attempt, usage, exc)
-        return await self._fail(run, reason, attempt, usage)
+        except Exception as exc:  # noqa: BLE001 - any error fails the run; `fail` logs it
+            return await self.fail(run, f"{type(exc).__name__}: {exc}", attempt, usage, exc)
+        return await self.fail(run, reason, attempt, usage)
 
-    def _schedule(self, work: Coroutine[object, object, RunRow]) -> None:
-        """Run `work` in the background, holding its task until it ends."""
-        task = asyncio.create_task(work)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        task.add_done_callback(_log_escaped)
-
-    async def wait_idle(self) -> None:
-        """Wait until every run this instance started has ended (tests, shutdown)."""
-        while self._tasks:
-            await asyncio.gather(*self._tasks, return_exceptions=True)
-            # `gather` of finished tasks does not yield; without this a task that ended
-            # but has not left the set yet would spin here, as its discard callback runs
-            # only when the loop gets a turn.
-            await asyncio.sleep(0)
-
-    async def _fail(
+    async def fail(
         self,
         run: RunRow,
         reason: str,
@@ -597,6 +579,39 @@ class _Sessions:
             )
         _log_outcome(done)
         return done
+
+
+class _Runs:
+    """The state of the runner, which its verb classes and `DraftRunner` read;
+    `DraftRunner.__init__` sets each attribute. The classes on it are parts of one
+    `DraftRunner` (docs/ARCHITECTURE.md, the deviation from GUIDELINES §8), so this base has
+    no method.
+
+    Concurrency: as `DraftRunner`.
+    """
+
+    _limits: Mapping[str, Limits]
+    _prompt_chars: int | None
+    _read_chars: int | None
+    _source_refs: dict[str, str]
+    _web_lookups: bool
+    _consistency_pass: bool
+    _rating_pass: bool
+    _explain_pass: bool
+    _completeness_pass: bool
+    _owner_brief_pass: bool
+    _sweep: DecisionSweep | None
+    _service: AuthoringService
+    _sources: dict[str, Path]
+    _engine: AgentEngine
+    _declaration: Declaration
+    _draft: _Verb
+    _extract: _Verb
+    _decisions: _Verb
+    _builder: _Verb
+    _consistency: _Verb
+    #: The session code; an object.
+    _sessions: _Sessions
 
 
 def _add_usage(total: dict[str, object], usage: dict[str, object]) -> None:

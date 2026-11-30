@@ -50,7 +50,7 @@ from meridian.application.assistants.sessions import (
     DESCRIBE_SECTION,
     _coherence_findings,
     _json,
-    _Sessions,
+    _Runs,
     _Sources,
     _tool_limit_item,
     _Verb,
@@ -709,7 +709,7 @@ _REVIEW_TASKS: tuple[type[_ReviewTask], ...] = (
 )
 
 
-class _ReviewRuns(_Sessions):
+class _ReviewRuns(_Runs):
     """The review run and what only it reads and checks."""
 
     #: The side passes; `DraftRunner.__init__` sets it.
@@ -1047,14 +1047,16 @@ class _ReviewRuns(_Sessions):
         review requests (journey §3, full context); an illegal target or a quote not in
         the text goes back as a finding, as failed checks do. With `sources`, as
         `run_revise`: the read tools, the time cap and the tool-limit finding. A TDD or low-level TDD
-        review gets the web search of `_open_web`. After the builder run `builder` (§5), the
-        prompt lists its questions and the output sorts each one (`builder_sort`): code raises
-        the `[plannable]` items and adds the counts by pile to the builder run's usage."""
-        try:  # outside `_attempts`, so a failed read must fail the run here
+        review gets the web search of `_Sessions.open_web`. After the builder run `builder` (§5),
+        the prompt lists its questions and the output sorts each one (`builder_sort`): code
+        raises the `[plannable]` items and adds the counts by pile to the builder run's usage."""
+        try:  # outside `_Sessions.attempts`, so a failed read must fail the run here
             doc = (await self._service.document_view(run.document_id)).document
-        except Exception as exc:  # noqa: BLE001 - as in `_attempts`
-            return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        web = self._open_web("review") if doc.doc_type in ("tdd", "low-level-tdd") else None
+        except Exception as exc:  # noqa: BLE001 - as in `_Sessions.attempts`
+            return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+        web = (
+            self._sessions.open_web("review") if doc.doc_type in ("tdd", "low-level-tdd") else None
+        )
         verified = any(
             c.id == "verified"
             for c in self._declaration.document_type(doc.doc_type).review_criteria
@@ -1067,7 +1069,7 @@ class _ReviewRuns(_Sessions):
                 await self._service.threads(run.document_id),
             )
         except Exception as exc:  # noqa: BLE001 - as the read above
-            return await self._fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+            return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         since = _latest_full(runs) if scope == "narrow" else None
         review = _Review(
             run,
@@ -1181,7 +1183,7 @@ class _ReviewRuns(_Sessions):
             if web is not None:
                 tail.append("\n\n" + review_web_note())
             if view.document.doc_type == "low-level-tdd":
-                tail.append("\n\n" + await self._parent_items(run.document_id))
+                tail.append("\n\n" + await self._sessions.parent_items(run.document_id))
             if groups:
                 tail.append(
                     "\n\nCoherence groups (the group id, its kind and the ids of its blocks; a"
@@ -1191,7 +1193,7 @@ class _ReviewRuns(_Sessions):
             if asked:
                 listed = [{"n": n, **q} for n, q in enumerate(asked, 1)]
                 tail.append("\n\n" + review_builder_part(_json(listed)))
-            shown_items, parent = await self._fit_first(
+            shown_items, parent = await self._sessions.fit_first(
                 view.document,
                 stored,
                 [
@@ -1209,7 +1211,7 @@ class _ReviewRuns(_Sessions):
                 document, shown_items, _json(requests), parent, parent_diff, changed_part
             )
             prompt += "".join(tail)
-            return prompt, self._verb(
+            return prompt, self._sessions.verb(
                 "review", view.document.doc_type, coherence=bool(groups), builder=bool(asked)
             )
 
@@ -1263,9 +1265,10 @@ class _ReviewRuns(_Sessions):
             await asyncio.gather(*(task.after() for task in tasks))
 
         time_cap = limits_for(self._limits, run.verb).time_cap_seconds
-        # The review's cap starts in `_attempts`, a little later: the rater's time is not more.
+        # The review's cap starts in `_Sessions.attempts`, a little later: the rater's time is
+        # not more.
         review.deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
-        return await self._attempts(run, first_prompt, submit, sources, web)
+        return await self._sessions.attempts(run, first_prompt, submit, sources, web)
 
     async def _parent_diff(
         self, document_id: UUID, requests: list[dict[str, str | None]]

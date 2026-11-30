@@ -7,11 +7,12 @@ its result is stored and the run `succeeded` in one transaction (`submit_draft`,
 `submit_suggestions`, `apply_review` or `submit_extraction` with the run id), or the run
 `failed` with a reason and nothing is stored (`fail_run`). Either way releases the lock.
 
-`DraftRunner` is made of `_Sessions` (`sessions.py`: the repair loop and what every verb
-shares) and one class for each group of verbs, each on `_Sessions`: `_ReviewRuns` (`review.py`),
-`_ReviseRuns` (`revise.py`), `_ConsistencyRuns` (`consistency.py`) and `_ShortRuns` (`verbs.py`).
-This module has what is left: the builder run, every `start_*` and the chain between runs. The
-side passes are an object that it holds (`_passes`, `passes.py`). The modules have an order:
+`DraftRunner` is made of one class for each group of verbs, each on `_Runs` (`sessions.py`:
+the declared state): `_ReviewRuns` (`review.py`), `_ReviseRuns` (`revise.py`),
+`_ConsistencyRuns` (`consistency.py`) and `_ShortRuns` (`verbs.py`). This module has what is
+left: the builder run, every `start_*`, the background tasks and the chain between runs. It
+holds two objects: the shared session code (`_sessions`, `sessions.py`: the repair loop and
+what every verb shares) and the side passes (`_passes`, `passes.py`). The modules have an order:
 `sessions`, `passes`, the four verb modules (which do not use each other), `runner`; a module
 uses only the modules before it.
 """
@@ -20,6 +21,7 @@ import asyncio
 import logging
 from collections.abc import (
     Callable,
+    Coroutine,
     Mapping,
     Sequence,
 )
@@ -94,6 +96,8 @@ from meridian.application.assistants.sessions import (
     _built,
     _has_describe_section,
     _head,
+    _log_escaped,
+    _Sessions,
     _source_lines,
     _Sources,
     _Verb,
@@ -258,6 +262,9 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
     event loop and holds each task until it ends.
     """
 
+    #: The background tasks of the runs that this instance started.
+    _tasks: set[asyncio.Task[RunRow]]
+
     def __init__(
         self,
         service: AuthoringService,
@@ -334,9 +341,10 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
             )
         )
         self._passes = _Passes(service, declaration, engine, prompt_chars, read_chars)
-        #: The revise and review verbs of each document type, built on first use.
-        self._typed: dict[tuple[str, str, bool, bool, bool], _Verb] = {}
-        self._tasks: set[asyncio.Task[RunRow]] = set()
+        self._sessions = _Sessions(
+            service, declaration, engine, self._limits, prompt_chars, web_lookups
+        )
+        self._tasks = set()
 
     @property
     def source_names(self) -> list[str]:
@@ -734,7 +742,7 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
         try:
             sources = await self._sources_for(run.document_id)  # a fresh read budget
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
-            return await self._fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_review(review, sources, built)
 
     async def _consistency_then(self, run: RunRow, sources: _Sources | None) -> RunRow:
@@ -761,7 +769,7 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
         try:
             sources = await self._sources_for(run.document_id)  # a fresh read budget
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
-            return await self._fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_review(review, sources)
 
     async def _start_fix(
@@ -866,7 +874,7 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
     async def run_builder(self, run: RunRow, sources: _Sources | None) -> RunRow:
         """Do the work of builder run `run` (design-review-loop §5), as `run_extract` does. A
         fresh planner session: attempt 1 sends the low-level TDD with its block markers and its
-        ancestors under the size rule (`_fit_first`, with no item threads), and the read
+        ancestors under the size rule (`_Sessions.fit_first`, with no item threads), and the read
         tools of `sources`. The output's `questions` are stored in `usage["builder"]`."""
 
         async def first_prompt() -> tuple[str, _Verb]:
@@ -876,7 +884,7 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
             stored = StoredContent.model_validate(view.latest_revision.content)
             document = render_markdown(self._declaration, view.document.title, stored)
             tail = "" if sources is None else "\n\n" + sources.part(review=False)
-            _, parent = await self._fit_first(
+            _, parent = await self._sessions.fit_first(
                 view.document,
                 stored,
                 [document, builder_prompt("", None), tail],
@@ -899,13 +907,29 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
             usage["builder"] = built
             await self._service.succeed_run(run.id, run.document_id, attempt, usage)
 
-        return await self._attempts(run, first_prompt, submit, sources)
+        return await self._sessions.attempts(run, first_prompt, submit, sources)
 
     async def _parent_markdown(self, doc: DocumentRow) -> str | None:
         """What the document reads of its ancestors, with block markers: the parent's latest
         ratified revision, then each higher ancestor under a heading that names its type, as
         the ratification below pins it; None for a document without a ratified parent."""
-        return "\n\n".join(await self._ancestor_markdowns(doc)) or None
+        return "\n\n".join(await self._sessions.ancestor_markdowns(doc)) or None
+
+    def _schedule(self, work: Coroutine[object, object, RunRow]) -> None:
+        """Run `work` in the background, holding its task until it ends."""
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(_log_escaped)
+
+    async def wait_idle(self) -> None:
+        """Wait until every run this instance started has ended (tests, shutdown)."""
+        while self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+            # `gather` of finished tasks does not yield; without this a task that ended
+            # but has not left the set yet would spin here, as its discard callback runs
+            # only when the loop gets a turn.
+            await asyncio.sleep(0)
 
 
 def _today() -> str:

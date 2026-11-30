@@ -20,7 +20,7 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import (
     _json,
-    _Sessions,
+    _Runs,
     _Verb,
 )
 from meridian.application.authoring import (
@@ -163,7 +163,7 @@ def _stale_records(
     return list(found.values()), findings
 
 
-class _ConsistencyRuns(_Sessions):
+class _ConsistencyRuns(_Runs):
     """The consistency run and what only it reads."""
 
     async def _parent_changes(
@@ -297,5 +297,5 @@ class _ConsistencyRuns(_Sessions):
             await self._service.succeed_run(run.id, run.document_id, attempt, usage)
             stale[:] = found
 
-        done = await self._attempts(run, first_prompt, submit)
+        done = await self._sessions.attempts(run, first_prompt, submit)
         return stale if done.state == "succeeded" else None

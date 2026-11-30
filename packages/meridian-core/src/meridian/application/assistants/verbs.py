@@ -35,7 +35,7 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import (
     _json,
-    _Sessions,
+    _Runs,
     _Sources,
     _suggestions,
     _Verb,
@@ -148,7 +148,7 @@ def _decision_records(
     return drafts, problems
 
 
-class _ShortRuns(_Sessions):
+class _ShortRuns(_Runs):
     """The PRD draft, extract, decisions and lookup runs."""
 
     async def run_lookup(
@@ -214,7 +214,7 @@ class _ShortRuns(_Sessions):
             await self._service.succeed_run(run.id, run.document_id, attempt, usage)
             return None
 
-        return await self._attempts(run, first_prompt, submit, web=scope)
+        return await self._sessions.attempts(run, first_prompt, submit, web=scope)
 
     async def _earlier_item(self, document_id: UUID, fact: str) -> UUID | None:
         """The newest thread that an earlier lookup of `fact` raised: its first message is the
@@ -257,7 +257,7 @@ class _ShortRuns(_Sessions):
                 run.document_id, output, agent(), run_id=run.id, attempts=attempt, usage=usage
             )
 
-        return await self._attempts(run, first_prompt, submit)
+        return await self._sessions.attempts(run, first_prompt, submit)
 
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
         """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1
@@ -289,7 +289,7 @@ class _ShortRuns(_Sessions):
                 usage=usage,
             )
 
-        return await self._attempts(run, first_prompt, submit)
+        return await self._sessions.attempts(run, first_prompt, submit)
 
     async def run_decisions(
         self, run: RunRow, items: Sequence[SweepItem], sources: _Sources | None = None
@@ -360,4 +360,4 @@ class _ShortRuns(_Sessions):
             await self._service.succeed_run(run.id, run.document_id, attempt, usage)
             return None
 
-        return await self._attempts(run, first_prompt, submit, sources)
+        return await self._sessions.attempts(run, first_prompt, submit, sources)
