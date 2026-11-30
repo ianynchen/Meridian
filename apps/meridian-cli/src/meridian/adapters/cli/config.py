@@ -66,7 +66,7 @@ class MeridianConfig:
     rating_pass: bool = False
     explain_pass: bool = False
     completeness_pass: bool = False
-    owner_brief_pass: bool = False
+    owner_brief_pass: bool = True
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -268,7 +268,7 @@ def load_config(path: Path) -> MeridianConfig:
     completeness_pass = table.get("completeness_pass", False)
     if not isinstance(completeness_pass, bool):
         raise ConfigError("[agents] completeness_pass: true or false is required")
-    owner_brief_pass = table.get("owner_brief_pass", False)
+    owner_brief_pass = table.get("owner_brief_pass", True)
     if not isinstance(owner_brief_pass, bool):
         raise ConfigError("[agents] owner_brief_pass: true or false is required")
     prompt_chars = _limit(

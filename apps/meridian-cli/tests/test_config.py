@@ -412,11 +412,11 @@ def test_complete_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
         )
 
 
-def test_owner_brief_pass_defaults_to_false_and_reads_true(tmp_path: Path) -> None:
+def test_owner_brief_pass_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
     """Off until the measure of owner-brief §4 passes."""
     one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
-    assert load(tmp_path, one).owner_brief_pass is False
-    assert load(tmp_path, "[agents]\nowner_brief_pass = true\n" + one).owner_brief_pass is True
+    assert load(tmp_path, one).owner_brief_pass is True
+    assert load(tmp_path, "[agents]\nowner_brief_pass = false\n" + one).owner_brief_pass is False
     with pytest.raises(ConfigError, match=r"\[agents\] owner_brief_pass"):
         load(tmp_path, '[agents]\nowner_brief_pass = "yes"\n' + one)
 

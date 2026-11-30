@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- The owner brief is on by default (`[agents] owner_brief_pass = true`): the owner's reading test
+  passed on trial 7's Meridian web low-level TDD (16,529 words; brief 1,058 words).
 - An answer run no longer returns an empty output: when it judges that the document already says
   the answer, it raises a `conflict` finding that quotes the block and the reply. A related rule
   does not count. Trial 7: 10 of 44 answer runs changed nothing; on a copy, 3 of 12 runs before,
