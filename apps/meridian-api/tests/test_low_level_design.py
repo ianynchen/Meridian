@@ -111,7 +111,7 @@ async def test_a_finding_on_the_tdd_shows_its_origin_and_cannot_be_deferred(
 ) -> None:
     tdd_id = await ratified_tdd(client, engine, deps)
     child = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()
-    finding = {"kind": "finding", "rating": "advisory", "section": "design-decisions",
+    finding = {"kind": "finding", "rating": "blocking", "section": "design-decisions",
                "class": "conflict", "note": "The TDD is wrong.", "parent_item": COMP}  # fmt: skip
     engine.script = [turn({"suggestions": [], "answered": [], "replies": [],
                            "review_items": [finding]})]  # fmt: skip

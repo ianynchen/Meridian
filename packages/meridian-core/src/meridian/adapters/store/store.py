@@ -480,33 +480,11 @@ class MeridianStore:
             await self._reanchor(conn, move)
         for close in thread_closes:
             await self._close(conn, close, settled_is_done=True)
-        if revision.cites:
-            await self._rate_cited(conn, revision.document_id, revision.cites)
         await conn.execute(
             self._q("UPDATE {s}.document SET updated_at = now() WHERE id = %s"),
             (revision.document_id,),
         )
         return row
-
-    async def _rate_cited(self, conn: Conn, document_id: UUID, cites: Sequence[str]) -> None:
-        """Each open item routed onto a parent item that `cites` names becomes `blocking`
-        (design-evidence §2.1: a routed item on a cited parent item is blocking). The parent
-        items are those of the parent's latest revision."""
-        await conn.execute(
-            self._q(
-                "UPDATE {s}.thread t SET severity = 'blocking' FROM {s}.document d"
-                " WHERE d.id = %s AND t.document_id = d.parent_id AND t.state = 'open'"
-                " AND t.origin_document_id IS NOT NULL AND t.severity <> 'blocking'"
-                " AND t.block_id IN ("
-                " SELECT e.item->>'block_id' FROM {s}.revision r,"
-                " jsonb_each(r.content->'structured') AS sec(name, items),"
-                " jsonb_array_elements(sec.items) AS e(item)"
-                " WHERE r.document_id = d.parent_id AND r.seq = ("
-                " SELECT max(seq) FROM {s}.revision WHERE document_id = d.parent_id)"
-                " AND e.item->>'id' = ANY(%s))"
-            ),
-            (document_id, list(cites)),
-        )
 
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None:
         async with self._tx() as conn:

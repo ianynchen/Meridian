@@ -2217,9 +2217,8 @@ class AuthoringService:
     ) -> tuple[list[ReviewItem], list[tuple[NewThread, NewThreadMessage]]]:
         """The items with no `parent_item`, and the others as threads on the parent
         (design-evidence §2): each anchored on its item in the parent's latest revision,
-        checked at the item level there, with `doc` as its origin. Its rating is
-        `blocking` when the latest revision of any child of the parent cites the item, else
-        as given (§2.1). Raises `ChecksFailed` (`doc` has no parent, an item the parent's
+        checked at the item level there, with `doc` as its origin. It keeps the review's
+        rating (§2.1, owner ruling 2026-11-29). Raises `ChecksFailed` (`doc` has no parent, an item the parent's
         latest revision does not have, a failed item check)."""
         review_items = [_op_anchor(i) for i in review_items]
         local = [i for i in review_items if i.parent_item is None]
@@ -2257,23 +2256,12 @@ class AuthoringService:
                     for i in missing
                 ]
             )
-        cited: set[str] = set()
-        for child in await self._store.children_of(doc.parent_id):
-            if (revision := await self._store.latest_revision(child.id)) is not None:
-                cited |= set(
-                    cite_ids(
-                        self._declaration,
-                        self._declaration.document_type(child.doc_type),
-                        StoredContent.model_validate(revision.content),
-                    )
-                )
         anchored = [
             i.model_copy(
                 update={
                     "section": home[i.parent_item],
                     "item": i.parent_item,
                     "parent_item": None,
-                    "rating": "blocking" if i.parent_item in cited else i.rating,
                 }
             )
             for i in routed

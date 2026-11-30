@@ -73,24 +73,31 @@ def test_can_defer_refuses_a_routed_blocking_item_on_any_document():
     assert not can_defer("low-level-tdd", "blocking", routed=False)
 
 
-async def test_a_round_finding_on_a_cited_parent_item_lands_on_the_parent_as_blocking(
+async def test_a_round_finding_lands_on_the_parent_with_the_reviews_rating(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id, low_id = await cited(service, meridian_store)
     before = {t.id for t in await service.threads(low_id)}
-    _, runs = runner(service, suggest(DESIGN_2, items=[routed("CON-ACME-01")]))
+    advisory = routed("CON-ACME-01", "advisory", note="CON-ACME-01 is out of date.")
+    _, runs = runner(
+        service, suggest(DESIGN_2, items=[routed("CON-ACME-01", "blocking"), advisory])
+    )
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert (await service.get_run(run.id)).state == "succeeded"
     assert {t.id for t in await service.threads(low_id)} == before  # nothing on the child
-    [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id is not None]
+    routed_here = [t for t in await service.threads(tdd_id) if t.origin_document_id is not None]
     _, block = await block_of(meridian_store, tdd_id, "CON-ACME-01")
-    assert (thread.origin_document_id, thread.block_id, thread.severity, thread.state) == (
+    bodies = {m.thread_id: m.body for m in await service.thread_messages(tdd_id)}
+    [thread] = [t for t in routed_here if bodies[t.id] == "CON-ACME-01 does not match the code."]
+    assert (thread.origin_document_id, thread.severity, thread.state) == (
         low_id,
-        block,
         "blocking",
         "open",
     )
+    # The advisory one, on the same cited parent item CON-ACME-01, stays advisory (§2.1).
+    [other] = [t for t in routed_here if t.id != thread.id]
+    assert (other.block_id, other.severity) == (block, "advisory")
 
 
 async def test_the_next_round_gets_the_open_routed_items(
@@ -149,7 +156,7 @@ async def test_the_child_gate_waits_for_the_parent_item(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id, low_id = await cited(service, meridian_store)
-    await raise_on_parent(service, low_id, **routed("CON-ACME-01"))
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01", "blocking"))
     reason = "The TDD has 1 open item from this document"
     assert reason in (await service.gate(low_id)).reasons
     await reviewed(service, low_id)
@@ -161,7 +168,7 @@ async def test_the_child_gate_waits_for_the_parent_item(
     assert reason not in (await service.gate(low_id)).reasons
 
 
-async def test_an_uncited_parent_item_keeps_the_given_rating_and_defers(
+async def test_a_routed_advisory_item_keeps_its_rating_and_defers(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id, low_id = await cited(service, meridian_store)
@@ -172,31 +179,40 @@ async def test_an_uncited_parent_item_keeps_the_given_rating_and_defers(
     assert (await service.thread(thread.id)).state == "deferred"
 
 
-async def test_a_routed_item_becomes_blocking_when_the_child_cites_its_parent_item(
+async def test_a_routed_item_keeps_its_rating_when_the_child_starts_to_cite_its_parent_item(
     service: AuthoringService, meridian_store: MeridianStore
 ):
+    """Owner ruling 2026-11-29 (design-evidence §2.1): the review's rating stands; a cite
+    does not force `blocking` (trial 7: the review's own text said advisory)."""
     tdd_id, low_id = await cited(service, meridian_store)
-    for _ in range(2):
-        await raise_on_parent(service, low_id, **routed("DELTA-ACME-001", "advisory"))
-    first, second = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
-    assert (first.severity, second.severity) == ("advisory", "advisory")
-    await service.defer_item(first.id, "Later.", operator())  # uncited: it defers
+    await raise_on_parent(service, low_id, **routed("DELTA-ACME-001", "advisory"))
+    [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
     _, runs = runner(service, suggest(DESIGN_2))  # phase 2
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     await accept_all(service, low_id)  # the child's new revision cites DELTA-ACME-001
-    assert (await service.thread(second.id)).severity == "blocking"
-    with pytest.raises(ValueError, match="not deferred"):
-        await service.defer_item(second.id, "Later.", operator())
+    assert (await service.thread(thread.id)).severity == "advisory"
+    await service.defer_item(thread.id, "Later.", operator())
+    assert (await service.thread(thread.id)).state == "deferred"
+
+
+async def test_an_advisory_routed_item_on_a_cited_parent_item_stays_advisory(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, low_id = await cited(service, meridian_store)
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01", "advisory"))
+    [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
+    assert thread.severity == "advisory"
+    assert "The TDD has 1 open item from this document" not in (await service.gate(low_id)).reasons
 
 
 async def test_a_routed_blocking_item_is_not_deferred_on_the_tdd(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     tdd_id, low_id = await cited(service, meridian_store)
-    await raise_on_parent(service, low_id, **routed("CON-ACME-01", "advisory"))
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01", "blocking"))
     [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id == low_id]
-    assert thread.severity == "blocking"  # cited: the code sets the rating
+    assert thread.severity == "blocking"  # the review's rating
     with pytest.raises(ValueError, match="not deferred"):
         await service.defer_item(thread.id, "Later.", operator())
 
@@ -229,7 +245,7 @@ async def test_a_routed_item_on_an_operation_anchors_on_the_tdd_contract(
 ):
     """Design-review-loop §2a: the item anchors on its contract; the note keeps the name."""
     tdd_id, low_id = await cited(service, meridian_store)
-    await raise_on_parent(service, low_id, **routed("CON-ACME-01.read_orders"))
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01.read_orders", "blocking"))
     [thread] = [t for t in await service.threads(tdd_id) if t.origin_document_id is not None]
     _, block = await block_of(meridian_store, tdd_id, "CON-ACME-01")
     assert (thread.block_id, thread.severity) == (block, "blocking")
@@ -275,11 +291,11 @@ async def test_an_frd_finding_on_its_parent_lands_on_the_prd(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     prd_id, frd_id, _ = await chain(service, meridian_store)
-    await raise_on_parent(service, frd_id, **routed("NFR-ACME-001", section="features"))
+    await raise_on_parent(service, frd_id, **routed("NFR-ACME-001", "blocking", section="features"))
     await raise_on_parent(service, frd_id, **routed("NFR-ACME-002", section="features"))
     tightened, other = [t for t in await service.threads(prd_id) if t.origin_document_id == frd_id]
     _, block = await block_of(meridian_store, prd_id, "NFR-ACME-001")
-    assert (tightened.block_id, tightened.severity) == (block, "blocking")  # the FRD cites it
+    assert (tightened.block_id, tightened.severity) == (block, "blocking")  # the review's rating
     assert other.severity == "advisory"
     # Owner ruling 2026-11-27: only a routed item whose rating gates (blocking) holds the child.
     reasons = (await service.gate(frd_id)).reasons
