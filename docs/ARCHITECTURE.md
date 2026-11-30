@@ -150,6 +150,7 @@ driver and no module. The **architectural test framework is import-linter**
 | layers | `meridian.adapters` → `meridian.application` → `meridian.domain` |
 | domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
+| runner chain | in `meridian.application.assistants`: `runner` → `review` → `passes` → `sessions` |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 
@@ -159,6 +160,27 @@ the two schemas (`meridian`, `binnacle`). A third
 audits `meridian-web`'s dependencies (DEC-0009 rule 2): no database driver, no
 embedded module, and — per DEC-0006 — `meridian-ui` declares no router or
 app-shell dependency and never depends on `meridian-web`.
+
+### The agent runner is a chain of classes (a deviation from GUIDELINES §8)
+
+`DraftRunner` (`meridian.application.assistants.runner`) is made by inheritance:
+`_Sessions` (`sessions.py`: the repair loop and what every verb shares) ←
+`_Passes` (`passes.py`: the side passes) ← `_ReviewRuns` (`review.py`: the review
+run and its tasks) ← `DraftRunner` (the other verbs, every `start_*`, the chain
+between runs). GUIDELINES §8 permits inheritance only for framework integration,
+sealed type hierarchies and exception hierarchies. This chain is none of these.
+
+- **Why (owner decision, 2026-11-30, MERIDIAN-114):** `runner.py` had 5,506 lines
+  in one class. The chain splits it by a move only: each method keeps its text,
+  so a script can compare it with the code before. Composition in the same step
+  would change each `self.` call, and that comparison would not be possible.
+- **Tradeoff accepted:** the chain is one class in four files. Each module reaches
+  all the state through `self`; only the import order is a boundary (the `runner
+  chain` contract above).
+- **End condition:** the chain is temporary. Each class of it becomes an object
+  that the runner holds, in this order: the side passes, then the shared session
+  code, then each verb. When `DraftRunner` has no base class, delete this section
+  and the contract's reason changes to plain layering.
 
 ---
 
