@@ -17,16 +17,22 @@ from meridian.application.assistants.engine import (
 from meridian.application.assistants.landed import _blocks
 from meridian.application.assistants.prompts import (
     consistency_prompt,
+    consistency_repair_prompt,
+    consistency_retry_prompt,
+    consistency_system,
 )
 from meridian.application.assistants.sessions import (
+    _TEXT,
+    _built,
     _json,
-    _Runs,
+    _Sessions,
     _Verb,
 )
 from meridian.application.authoring import (
     ChecksFailed,
     render_markdown,
 )
+from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import (
     item_graph,
 )
@@ -163,10 +169,37 @@ def _stale_records(
     return list(found.values()), findings
 
 
-class _ConsistencyRuns(_Runs):
-    """The consistency run and what only it reads."""
+#: The consistency verb's output: one text field of BLOCK/TEXT/WHY records or NONE
+#: (consistency-system.md), which `_stale_records` parses; one text field for the reason of
+#: `_DECISIONS_SCHEMA` (MERIDIAN-86).
+_CONSISTENCY_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["records"],
+    "properties": {"records": _TEXT},
+}
 
-    async def _parent_changes(
+
+class _ConsistencyRuns:
+    """The consistency run and what only it reads: an object that the runner holds.
+    Concurrency: it keeps no state of a run."""
+
+    def __init__(
+        self, service: AuthoringService, declaration: Declaration, sessions: _Sessions
+    ) -> None:
+        self._service = service
+        self._declaration = declaration
+        self._sessions = sessions
+        self._consistency = _built(
+            lambda: _Verb(
+                consistency_system(),
+                _CONSISTENCY_SCHEMA,
+                consistency_retry_prompt,
+                consistency_repair_prompt,
+            )
+        )
+
+    async def parent_changes(
         self, document_id: UUID, runs: Sequence[RunRow]
     ) -> tuple[UUID | None, UUID | None, frozenset[str]]:
         """(from, to, blocks) of the parent's changes since the document was last checked
@@ -200,7 +233,7 @@ class _ConsistencyRuns(_Runs):
         `run_decisions` does, with no sources and no web. Attempt 1 sends the blocks changed
         since the latest succeeded review's base revision (each by its label, before and after
         as JSON, "added" or "removed" when it is not on that side), the parent's blocks changed
-        since the document was last checked against it (`_parent_changes`, by the parent's
+        since the document was last checked against it (`parent_changes`, by the parent's
         labels), the whole latest document and the block labels; the output's records are
         parsed (`_stale_records`). The usage records the parent revision checked against.
         Returns the stale blocks, or None when the run failed."""
@@ -259,12 +292,12 @@ class _ConsistencyRuns(_Runs):
             ancestors = await self._service.ancestors(run.document_id)
             now_labels, changes = described(base, stored, changed, ancestors)
             labels.update(now_labels)
-            start, to, moved = await self._parent_changes(run.document_id, runs)
+            start, to, moved = await self.parent_changes(run.document_id, runs)
             parent["revision"] = str(to or start) if (to or start) else None
             parent_text = "None."
             if to is not None and moved:
                 parent_id = view.document.parent_id
-                assert parent_id is not None and start is not None  # `_parent_changes`
+                assert parent_id is not None and start is not None  # `parent_changes`
                 parent["changed"] = len(moved)
                 _, parent_text = described(
                     await self._service.stored_revision(start),

@@ -18,6 +18,7 @@ from typing import Literal
 from uuid import UUID
 
 from meridian.application.assistants.budget import (
+    Limits,
     fit,
     limits_for,
 )
@@ -40,7 +41,7 @@ from meridian.application.assistants.sessions import (
     _items,
     _json,
     _named,
-    _Runs,
+    _Sessions,
     _Sources,
     _suggestions,
     _tool_limit_item,
@@ -58,6 +59,7 @@ from meridian.application.authoring import (
 )
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.authoring.service import (
+    AuthoringService,
     _op_anchor,
     listed,
     quoted,
@@ -76,6 +78,7 @@ from meridian.application.ports import (
     ThreadMessageRow,
     ThreadRow,
 )
+from meridian.application.sweep import DecisionSweep
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
     Declaration,
@@ -852,11 +855,33 @@ def _scope(doc_type: DocumentType, verb: str) -> list[Section]:
     return [s for s in doc_type.sections if s.id in own or s.role == "gate"]
 
 
-class _ReviseRuns(_Runs):
-    """The revise run and what only it reads and checks."""
+class _ReviseRuns:
+    """The revise run and what only it reads and checks: an object that the runner holds.
 
-    #: The side passes; `DraftRunner.__init__` sets it.
-    _passes: _Passes
+    `sweep` reads the decisions of Binnacle (None: none); `limits` are the limits of each verb;
+    `prompt_chars` is the prompt budget (None: no limit); with `explain_pass`, the questions of
+    a round get explanations. Concurrency: it keeps no state of a run.
+    """
+
+    def __init__(
+        self,
+        service: AuthoringService,
+        declaration: Declaration,
+        sessions: _Sessions,
+        passes: _Passes,
+        sweep: DecisionSweep | None,
+        limits: Mapping[str, Limits],
+        prompt_chars: int | None,
+        explain_pass: bool,
+    ) -> None:
+        self._service = service
+        self._declaration = declaration
+        self._sessions = sessions
+        self._passes = passes
+        self._sweep = sweep
+        self._limits = limits
+        self._prompt_chars = prompt_chars
+        self._explain_pass = explain_pass
 
     async def run_revise(
         self,

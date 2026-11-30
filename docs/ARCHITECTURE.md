@@ -161,32 +161,16 @@ audits `meridian-web`'s dependencies (DEC-0009 rule 2): no database driver, no
 embedded module, and — per DEC-0006 — `meridian-ui` declares no router or
 app-shell dependency and never depends on `meridian-web`.
 
-### The agent runner is a chain of classes (a deviation from GUIDELINES §8)
+### The agent runner
 
-`DraftRunner` (`meridian.application.assistants.runner`) is made by inheritance:
-there is one class for each group of verbs — `_ReviewRuns` (`review.py`),
-`_ReviseRuns` (`revise.py`), `_ConsistencyRuns` (`consistency.py`), `_ShortRuns`
-(`verbs.py`) — each on `_Runs` (`sessions.py`: the declared state, no method),
-and `DraftRunner` (the builder run, every `start_*`, the chain between runs)
-inherits all four. Two parts are no longer in the chain; they are objects that
-the runner holds: the side passes (`_Passes`, `passes.py`) and the shared
-session code (`_Sessions`, `sessions.py`: the repair loop and what every verb
-shares). GUIDELINES §8 permits inheritance only for framework integration,
-sealed type hierarchies and exception hierarchies. This chain is none of these.
-
-- **Why (owner decision, 2026-11-30, MERIDIAN-114):** `runner.py` had 5,506 lines
-  in one class. The chain splits it by a move only: each method keeps its text,
-  so a script can compare it with the code before. Composition in the same step
-  would change each `self.` call, and that comparison would not be possible.
-- **Tradeoff accepted:** the chain is one class in six files (the four verb
-  modules, `runner.py`, and its declared state, `_Runs`, in `sessions.py`). Each
-  verb module and `runner.py` reaches all the state through `self`;
-  only the import order is a boundary (the `runner chain` contract above; the
-  four verb modules do not import each other).
-- **End condition:** the chain is temporary. Each class of it becomes an object
-  that the runner holds, in this order: the side passes (done), the shared
-  session code (done), then each verb. When `DraftRunner` has no base class, delete
-  this section and the contract's reason changes to plain layering.
+`DraftRunner` (`meridian.application.assistants.runner`) holds one object for
+each part and has no base class (GUIDELINES §8, composition): the shared session
+code (`_Sessions`: the repair loop and what every verb shares), the side passes
+(`_Passes`), and one object for each group of verbs (`_ReviewRuns`,
+`_ReviseRuns`, `_ConsistencyRuns`, `_ShortRuns`). Each object gets what it reads
+when it is made and has no reference to the runner. The runner itself has the
+builder run, every `start_*` and the chain between runs. The `runner chain`
+contract above holds the order of the modules.
 
 ---
 

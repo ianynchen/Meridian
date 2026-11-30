@@ -30,12 +30,24 @@ from meridian.application.assistants.lookups import (
 )
 from meridian.application.assistants.prompts import (
     decisions_prompt,
+    decisions_repair_prompt,
+    decisions_retry_prompt,
+    decisions_system,
     extract_prompt,
+    extract_system,
     prd_draft_prompt,
+    prd_draft_system,
+    repair_prompt,
+    retry_prompt,
+    revise_repair_prompt,
+    revise_retry_prompt,
 )
 from meridian.application.assistants.sessions import (
+    _TEXT,
+    _built,
+    _head,
     _json,
-    _Runs,
+    _Sessions,
     _Sources,
     _suggestions,
     _Verb,
@@ -44,6 +56,8 @@ from meridian.application.authoring import (
     ChecksFailed,
     render_markdown,
 )
+from meridian.application.authoring.service import AuthoringService
+from meridian.application.docmodel import output_schema, revise_schema
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -51,9 +65,10 @@ from meridian.application.ports import (
     SuggestionRow,
     ThreadMessageRow,
 )
-from meridian.application.sweep import Draft, SweepItem
+from meridian.application.sweep import DecisionSweep, Draft, SweepItem
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
+    Declaration,
     DocFinding,
 )
 
@@ -148,8 +163,58 @@ def _decision_records(
     return drafts, problems
 
 
-class _ShortRuns(_Runs):
-    """The PRD draft, extract, decisions and lookup runs."""
+#: The decisions verb's output: one text field of labelled records (decisions-system.md),
+#: which `_decision_records` parses. Never an array of objects: with one, the API refused
+#: the turn as `reasoning_extraction` in 11 of 15 runs, with one text field in 0 of 15
+#: (MERIDIAN-86).
+_DECISIONS_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["records"],
+    "properties": {"records": _TEXT},
+}
+
+
+class _ShortRuns:
+    """The PRD draft, extract, decisions and lookup runs: an object that the runner holds.
+    `sweep` records the decisions in Binnacle (None: no decisions run). Concurrency: it keeps
+    no state of a run."""
+
+    def __init__(
+        self,
+        service: AuthoringService,
+        declaration: Declaration,
+        sessions: _Sessions,
+        sweep: DecisionSweep | None,
+    ) -> None:
+        self._service = service
+        self._declaration = declaration
+        self._sessions = sessions
+        self._sweep = sweep
+        self._draft = _built(
+            lambda: _Verb(
+                _head(declaration, "prd") + prd_draft_system(),
+                output_schema(declaration, "prd"),
+                retry_prompt,
+                repair_prompt,
+            )
+        )
+        self._extract = _built(
+            lambda: _Verb(
+                _head(declaration, "frd") + extract_system(),
+                revise_schema(declaration, "frd"),
+                revise_retry_prompt,
+                revise_repair_prompt,
+            )
+        )
+        self._decisions = _built(
+            lambda: _Verb(
+                decisions_system(),
+                _DECISIONS_SCHEMA,
+                decisions_retry_prompt,
+                decisions_repair_prompt,
+            )
+        )
 
     async def run_lookup(
         self,

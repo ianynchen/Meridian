@@ -22,7 +22,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import passes as passes_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.review import _Marker
+from meridian.application.assistants.review import _Marker, _ReviewRuns
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.sources import parse_cite
 from meridian.application.authoring import AuthoringService, ChecksFailed
@@ -248,7 +248,7 @@ async def test_the_evidence_rows_stay_linked_to_their_threads_when_gaps_are_adde
         note = f"The code did not read {cite}."
         return [_Marker(parse_cite(cite), "open-questions", None, "hash", note=note)]
 
-    monkeypatch.setattr(DraftRunner, "_markers", markers)
+    monkeypatch.setattr(_ReviewRuns, "_markers", markers)
     seen: dict[str, str] = {}
 
     def first(quote: str) -> list[Any]:

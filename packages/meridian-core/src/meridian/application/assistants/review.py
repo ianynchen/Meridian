@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 from binnacle_core import Decision
 
 from meridian.application.assistants.budget import (
+    Limits,
     limits_for,
 )
 from meridian.application.assistants.engine import (
@@ -50,7 +51,7 @@ from meridian.application.assistants.sessions import (
     DESCRIBE_SECTION,
     _coherence_findings,
     _json,
-    _Runs,
+    _Sessions,
     _Sources,
     _tool_limit_item,
     _Verb,
@@ -71,6 +72,7 @@ from meridian.application.authoring import (
 from meridian.application.authoring.render import quotable_places, quotable_texts
 from meridian.application.authoring.service import (
     NOT_CHECKED,
+    AuthoringService,
     _anchor,
     folded,
     quoted,
@@ -86,7 +88,7 @@ from meridian.application.ports import (
     RunRow,
     ThreadRow,
 )
-from meridian.application.sweep import is_deciding
+from meridian.application.sweep import DecisionSweep, is_deciding
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
     Declaration,
@@ -422,7 +424,7 @@ class _Turn:
 
 
 class _ReviewTask:
-    """One task of a review run's submit (`DraftRunner.run_review`). A task has up to four
+    """One task of a review run's submit (`_ReviewRuns.run_review`). A task has up to four
     steps; the run does each step of every task in the order of `_REVIEW_TASKS`, then the next
     step:
 
@@ -709,11 +711,38 @@ _REVIEW_TASKS: tuple[type[_ReviewTask], ...] = (
 )
 
 
-class _ReviewRuns(_Runs):
-    """The review run and what only it reads and checks."""
+class _ReviewRuns:
+    """The review run and what only it reads and checks: an object that the runner holds.
 
-    #: The side passes; `DraftRunner.__init__` sets it.
-    _passes: _Passes
+    `sweep` reads the decisions of Binnacle (None: none); `limits` are the limits of each verb;
+    the four switches turn the side passes of a review on. Concurrency: it keeps no state of a
+    run, so the reviews of different documents can run at the same time.
+    """
+
+    def __init__(
+        self,
+        service: AuthoringService,
+        declaration: Declaration,
+        sessions: _Sessions,
+        passes: _Passes,
+        sweep: DecisionSweep | None,
+        limits: Mapping[str, Limits],
+        *,
+        rating_pass: bool,
+        explain_pass: bool,
+        completeness_pass: bool,
+        owner_brief_pass: bool,
+    ) -> None:
+        self._service = service
+        self._declaration = declaration
+        self._sessions = sessions
+        self._passes = passes
+        self._sweep = sweep
+        self._limits = limits
+        self._rating_pass = rating_pass
+        self._explain_pass = explain_pass
+        self._completeness_pass = completeness_pass
+        self._owner_brief_pass = owner_brief_pass
 
     async def _decisions_part(self) -> str:
         """The `review_decisions_part` of a deciding document's review prompt."""

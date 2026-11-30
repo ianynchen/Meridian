@@ -259,7 +259,7 @@ gives no parent part.
 
 ### 7.6 Built
 
-`consistency_due(runs, changed, parent_changed)`; `DraftRunner._parent_changes` (from, to,
+`consistency_due(runs, changed, parent_changed)`; `_ConsistencyRuns.parent_changes` (from, to,
 blocks); the pass prompt's section "The parent's changes"; the pass usage adds
 `parent_changed` (a count) and `parent_revision`. Tests: `test_consistency_due.py`
 (`test_a_parent_change_alone_is_due`), `test_consistency_pass.py` (a parent change alone runs

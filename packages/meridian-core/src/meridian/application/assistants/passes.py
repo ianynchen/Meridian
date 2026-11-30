@@ -3,8 +3,8 @@ pass (completeness-pass §3), the explain session (readable-items §3) and the o
 session (owner-brief §3). Each is one side session (`_Passes._side_session`) with its prompt
 input, its checks and what code stores. A pass never fails the run that calls it.
 
-`_Passes` is an object that the runner holds (`DraftRunner._passes`), not a part of its
-class chain: it has its own state and builds its own verbs.
+`_Passes` is an object that the runner (`DraftRunner._passes`), its review run and its revise
+run hold: it has its own state and builds its own verbs.
 """
 
 import asyncio

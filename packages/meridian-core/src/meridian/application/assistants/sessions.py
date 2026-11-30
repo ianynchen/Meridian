@@ -2,10 +2,9 @@
 (`attempts`), the outcome of a run (`fail`), and the prompt parts that more than one verb
 reads.
 
-`_Sessions` is an object that the runner holds (`DraftRunner._sessions`). `_Runs` declares the
-state that each verb class of `DraftRunner` reads (`_ReviewRuns`, `_ReviseRuns`,
-`_ConsistencyRuns`, `_ShortRuns`); it has no method. The modules have an order: `sessions`,
-`passes`, the four verb modules, `runner`; a module uses only the modules before it.
+`_Sessions` is an object that the runner (`DraftRunner._sessions`) and each of its verb
+objects hold. The modules of the runner have an order: `sessions`, `passes`, the four verb
+modules, `runner`; a module uses only the modules before it.
 """
 
 import asyncio
@@ -22,7 +21,6 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from uuid import UUID, uuid4
 
 from meridian.application.assistants.budget import (
@@ -77,7 +75,6 @@ from meridian.application.ports import (
     ThreadMessageRow,
     ThreadRow,
 )
-from meridian.application.sweep import DecisionSweep
 from meridian.domain.authoring import IllegalOp, StoredContent, UnknownBlock
 from meridian.domain.docmodel import (
     Declaration,
@@ -302,6 +299,10 @@ def _suggestions(
         [(s["reason"], s["changes"]) for s in suggestions],
         [ReviewItem.model_validate(i) for i in items],
     )
+
+
+#: A text field of a verb's output schema.
+_TEXT: dict[str, object] = {"type": "string", "minLength": 1}
 
 
 class _Sessions:
@@ -579,39 +580,6 @@ class _Sessions:
             )
         _log_outcome(done)
         return done
-
-
-class _Runs:
-    """The state of the runner, which its verb classes and `DraftRunner` read;
-    `DraftRunner.__init__` sets each attribute. The classes on it are parts of one
-    `DraftRunner` (docs/ARCHITECTURE.md, the deviation from GUIDELINES §8), so this base has
-    no method.
-
-    Concurrency: as `DraftRunner`.
-    """
-
-    _limits: Mapping[str, Limits]
-    _prompt_chars: int | None
-    _read_chars: int | None
-    _source_refs: dict[str, str]
-    _web_lookups: bool
-    _consistency_pass: bool
-    _rating_pass: bool
-    _explain_pass: bool
-    _completeness_pass: bool
-    _owner_brief_pass: bool
-    _sweep: DecisionSweep | None
-    _service: AuthoringService
-    _sources: dict[str, Path]
-    _engine: AgentEngine
-    _declaration: Declaration
-    _draft: _Verb
-    _extract: _Verb
-    _decisions: _Verb
-    _builder: _Verb
-    _consistency: _Verb
-    #: The session code; an object.
-    _sessions: _Sessions
 
 
 def _add_usage(total: dict[str, object], usage: dict[str, object]) -> None:

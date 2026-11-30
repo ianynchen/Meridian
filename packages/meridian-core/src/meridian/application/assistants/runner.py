@@ -7,14 +7,13 @@ its result is stored and the run `succeeded` in one transaction (`submit_draft`,
 `submit_suggestions`, `apply_review` or `submit_extraction` with the run id), or the run
 `failed` with a reason and nothing is stored (`fail_run`). Either way releases the lock.
 
-`DraftRunner` is made of one class for each group of verbs, each on `_Runs` (`sessions.py`:
-the declared state): `_ReviewRuns` (`review.py`), `_ReviseRuns` (`revise.py`),
-`_ConsistencyRuns` (`consistency.py`) and `_ShortRuns` (`verbs.py`). This module has what is
-left: the builder run, every `start_*`, the background tasks and the chain between runs. It
-holds two objects: the shared session code (`_sessions`, `sessions.py`: the repair loop and
-what every verb shares) and the side passes (`_passes`, `passes.py`). The modules have an order:
-`sessions`, `passes`, the four verb modules (which do not use each other), `runner`; a module
-uses only the modules before it.
+`DraftRunner` has the builder run, every `start_*`, the background tasks and the chain between
+runs. It holds one object for each other part, and each object gets what it reads when it is
+made: the shared session code (`_sessions`, `sessions.py`: the repair loop and what every verb
+shares), the side passes (`_passes`, `passes.py`), and one object for each group of verbs:
+`_ReviewRuns` (`review.py`), `_ReviseRuns` (`revise.py`), `_ConsistencyRuns` (`consistency.py`)
+and `_ShortRuns` (`verbs.py`). The modules have an order: `sessions`, `passes`, the four verb
+modules (which do not use each other), `runner`; a module uses only the modules before it.
 """
 
 import asyncio
@@ -60,25 +59,14 @@ from meridian.application.assistants.prompts import (
     builder_retry_prompt,
     builder_system,
     consistency_fix_note,
-    consistency_repair_prompt,
-    consistency_retry_prompt,
-    consistency_system,
-    decisions_repair_prompt,
-    decisions_retry_prompt,
-    decisions_system,
     describe_note,
     design_details_note,
     design_note,
     details_note,
-    extract_system,
     low_level_design_note,
     open_prompt_record,
     options_note,
-    prd_draft_system,
     repair_prompt,
-    retry_prompt,
-    revise_repair_prompt,
-    revise_retry_prompt,
 )
 from meridian.application.assistants.review import (
     _latest_full,
@@ -95,7 +83,6 @@ from meridian.application.assistants.sessions import (
     DESCRIBE_SECTION,
     _built,
     _has_describe_section,
-    _head,
     _log_escaped,
     _Sessions,
     _source_lines,
@@ -117,8 +104,6 @@ from meridian.application.authoring import (
 from meridian.application.docmodel import (
     builder_schema,
     choice_section,
-    output_schema,
-    revise_schema,
     settle_section,
 )
 from meridian.application.ports import (
@@ -229,31 +214,7 @@ def consistency_due(
     )
 
 
-_TEXT: dict[str, object] = {"type": "string", "minLength": 1}
-#: The decisions verb's output: one text field of labelled records (decisions-system.md),
-#: which `_decision_records` parses. Never an array of objects: with one, the API refused
-#: the turn as `reasoning_extraction` in 11 of 15 runs, with one text field in 0 of 15
-#: (MERIDIAN-86).
-_DECISIONS_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["records"],
-    "properties": {"records": _TEXT},
-}
-
-
-#: The consistency verb's output: one text field of BLOCK/TEXT/WHY records or NONE
-#: (consistency-system.md), which `_stale_records` parses; one text field for the reason of
-#: `_DECISIONS_SCHEMA` (MERIDIAN-86).
-_CONSISTENCY_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["records"],
-    "properties": {"records": _TEXT},
-}
-
-
-class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
+class DraftRunner:
     """Runs the PRD draft, revise, review, extract, detail, describe and options verbs through an
     `AgentEngine`; `sources` are the configured source repositories a describe run reads.
 
@@ -261,9 +222,6 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
     class, keeps one run per document; `start_prd_draft` schedules the work on the running
     event loop and holds each task until it ends.
     """
-
-    #: The background tasks of the runs that this instance started.
-    _tasks: set[asyncio.Task[RunRow]]
 
     def __init__(
         self,
@@ -284,15 +242,10 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
         owner_brief_pass: bool = False,
     ) -> None:
         self._limits = limits or {}
-        self._prompt_chars = prompt_chars
         self._read_chars = read_chars
         self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
         self._web_lookups = web_lookups
         self._consistency_pass = consistency_pass
-        self._rating_pass = rating_pass
-        self._explain_pass = explain_pass
-        self._completeness_pass = completeness_pass
-        self._owner_brief_pass = owner_brief_pass
         self._sweep = sweep
         self._service = service
         if sweep is not None:
@@ -300,30 +253,6 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
         self._sources = dict(sources or {})
         self._engine = engine
         self._declaration = declaration
-        self._draft = _built(
-            lambda: _Verb(
-                _head(declaration, "prd") + prd_draft_system(),
-                output_schema(declaration, "prd"),
-                retry_prompt,
-                repair_prompt,
-            )
-        )
-        self._extract = _built(
-            lambda: _Verb(
-                _head(declaration, "frd") + extract_system(),
-                revise_schema(declaration, "frd"),
-                revise_retry_prompt,
-                revise_repair_prompt,
-            )
-        )
-        self._decisions = _built(
-            lambda: _Verb(
-                decisions_system(),
-                _DECISIONS_SCHEMA,
-                decisions_retry_prompt,
-                decisions_repair_prompt,
-            )
-        )
         self._builder = _built(
             lambda: _Verb(
                 builder_system(),
@@ -332,19 +261,43 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
                 repair_prompt,  # never sent: a builder output has no check
             )
         )
-        self._consistency = _built(
-            lambda: _Verb(
-                consistency_system(),
-                _CONSISTENCY_SCHEMA,
-                consistency_retry_prompt,
-                consistency_repair_prompt,
-            )
-        )
         self._passes = _Passes(service, declaration, engine, prompt_chars, read_chars)
         self._sessions = _Sessions(
             service, declaration, engine, self._limits, prompt_chars, web_lookups
         )
-        self._tasks = set()
+        self._review_runs = _ReviewRuns(
+            service,
+            declaration,
+            self._sessions,
+            self._passes,
+            sweep,
+            self._limits,
+            rating_pass=rating_pass,
+            explain_pass=explain_pass,
+            completeness_pass=completeness_pass,
+            owner_brief_pass=owner_brief_pass,
+        )
+        self._revise_runs = _ReviseRuns(
+            service,
+            declaration,
+            self._sessions,
+            self._passes,
+            sweep,
+            self._limits,
+            prompt_chars,
+            explain_pass,
+        )
+        self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
+        self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep)
+        # The work of each verb, under the names that the API, the tests and the evals call.
+        self.run_review = self._review_runs.run_review
+        self.run_revise = self._revise_runs.run_revise
+        self.run_consistency = self._consistency_runs.run_consistency
+        self.run_prd_draft = self._short_runs.run_prd_draft
+        self.run_extract = self._short_runs.run_extract
+        self.run_decisions = self._short_runs.run_decisions
+        self.run_lookup = self._short_runs.run_lookup
+        self._tasks: set[asyncio.Task[RunRow]] = set()
 
     @property
     def source_names(self) -> list[str]:
@@ -716,7 +669,7 @@ class DraftRunner(_ReviewRuns, _ReviseRuns, _ConsistencyRuns, _ShortRuns):
                 and consistency_due(
                     runs,
                     await self._service.changed_since(document_id, since.base_revision_id),
-                    (await self._parent_changes(document_id, runs))[2],
+                    (await self._consistency_runs.parent_changes(document_id, runs))[2],
                 )
             ):
                 run = await self._service.start_run(document_id, "consistency", latest.id)
