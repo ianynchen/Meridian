@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 25
+version: 26
 updated: 2026-11-29
-hash: 8d16a21171ce
+hash: a6974a90fb46
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -265,7 +265,9 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
   still lists the operations that it calls in Contracts (detail); its `detail` says how
   this component uses each one. A caller still writes an Error Handling item for each
   error that it meets, and names the builder's error or code, for example
-  `CON-LIB-02.renew` `OnHold`. Find the builder in the TDD: the `responsibility` of each
+  `CON-LIB-02.renew` `OnHold`. When the description of `read_items` lists the ratified
+  low-level TDD of the builder, read its contract detail and use its exact names. Find the
+  builder in the TDD: the `responsibility` of each
   component and the `description` of the contract. When the TDD does not say which
   component builds an operation, raise a defect of the TDD with `parent_item` set to the
   contract: the TDD does not say which component builds the operation.
