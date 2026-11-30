@@ -6,6 +6,11 @@ All notable changes to `meridian-cli` are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `meridian serve --host localhost` (and `::1`) keeps the loopback Host allowlist; only a
+  non-loopback `--host` opens it (DNS rebinding).
+
 ### Added
 
 - `meridian docmodel show <type> (--template | --checks | --schema |

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { blockText } from "@/lib/blockText";
 import { childFor, startableItems } from "@/lib/children";
 import { comparison } from "@/lib/comparison";
 import { decisionsNote } from "@/lib/decisions";
@@ -20,6 +21,7 @@ import {
 import { evidenceLine } from "@/lib/evidence";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
+import { openItemGroups } from "@/lib/itemGroups";
 import { ownerBriefNotes } from "@/lib/ownerBrief";
 import { cited, readable, recordsTable, typeName } from "@/lib/readable";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
@@ -47,7 +49,6 @@ type Block = components["schemas"]["BlockOut"];
 type Decision = components["schemas"]["DecisionOut"];
 type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
-type Passage = components["schemas"]["PassageOut"];
 
 const NO_SOURCES = "No source repositories in meridian.toml";
 // The low-level TDD section whose items the page draws as diagrams (low-level-flows §3.4).
@@ -110,32 +111,6 @@ function OptionsTable({
       </tbody>
     </table>
   );
-}
-
-// An item block reads `label — field: value; …`; lists show comma-separated, a shape
-// as `behavioural — given: …; when: …; then: …`; a cited parent passage as
-// `<section>: <start of its text>`.
-function blockText(b: Block, sec: Section, passages: Passage[]): string {
-  if (!b.fields) return readable(b.markdown ?? "");
-  const shapeFields = sec.shape_fields;
-  const shown = Object.fromEntries(
-    Object.entries(b.fields)
-      .filter(([k]) => !(k in sec.record_fields))
-      .map(([k, v]) => [
-        k,
-        sec.block_fields.includes(k) && v != null
-          ? [v].flat().map((x) => cited(String(x), passages, 60))
-          : v,
-      ]),
-  );
-  const text = fieldsToText(shown, shapeFields);
-  return `${b.label} — ${Object.entries(text)
-    .map(([k, v]) =>
-      shapeFields.includes(k)
-        ? `${k}: ${v.replace(/^shape: (.*)\n?/, "$1 — ").replace(/\n/g, "; ")}`
-        : `${k}: ${sec.list_fields.includes(k) ? v.replace(/\n/g, ", ") : v}`,
-    )
-    .join("; ")}`;
 }
 
 // Each `records` field of an item as a table under its line (R2).
@@ -494,15 +469,7 @@ export default function DocumentPage() {
         detail.children,
       )
     : new Set<string>();
-  // shortcut: closed items are hidden; show them again when the owner needs the history.
-  // The API sorts open items by section, then by rating, so each section is one run.
-  const groups: [string, Item[]][] = [];
-  for (const item of detail.items.filter((i) => i.state === "open")) {
-    const section = item.section ?? "Removed text";
-    const last = groups.at(-1);
-    if (last?.[0] === section) last[1].push(item);
-    else groups.push([section, [item]]);
-  }
+  const groups = openItemGroups(detail.items);
 
   function startEdit(b: Block, sec: Section) {
     const fields = b.fields ?? {};
@@ -1319,9 +1286,10 @@ export default function DocumentPage() {
                 </label>
                 <button
                   type="button"
-                  disabled={running || busy || why.trim() === ""}
+                  disabled={blocked || why.trim() === ""}
                   title={
-                    why.trim() === "" ? "Write a reason first." : undefined
+                    blockedWhy ??
+                    (why.trim() === "" ? "Write a reason first." : undefined)
                   }
                   onClick={() =>
                     void act(
@@ -1348,7 +1316,8 @@ export default function DocumentPage() {
           <pre style={PRE}>{readable(detail.suggestion.markdown)}</pre>
           <button
             type="button"
-            disabled={running || busy}
+            disabled={blocked}
+            title={blockedWhy}
             onClick={() =>
               detail.suggestion &&
               void act(() =>
@@ -1375,7 +1344,8 @@ export default function DocumentPage() {
           </p>
           <button
             type="button"
-            disabled={running || busy || reason.trim() === ""}
+            disabled={blocked || reason.trim() === ""}
+            title={blockedWhy}
             onClick={() =>
               void act(
                 () =>

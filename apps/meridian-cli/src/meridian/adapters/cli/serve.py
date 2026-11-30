@@ -134,7 +134,9 @@ class _Stoppable(Protocol):
 def allowed_hosts(host: str) -> list[str]:
     """The loopback names only on a loopback bind (DNS rebinding); another `--host` is the
     operator's choice."""
-    return ["127.0.0.1", "localhost"] if host == "127.0.0.1" else ["*"]
+    loopback = ("127.0.0.1", "localhost", "::1", "[::1]")
+    # the Host header keeps an IPv6 address's brackets, so the pattern needs them
+    return ["127.0.0.1", "localhost", "[::1]"] if host in loopback else ["*"]
 
 
 def _uvicorn_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:

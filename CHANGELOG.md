@@ -155,6 +155,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   turn. Before, a design phase got one check per turn and could use all its turns.
 
 ### Fixed
+- Audit fixes (2026-11-30): a newline inside a list entry or shape value is now the
+  finding `field-newline`, so a save cannot silently split or wedge the item in the web's
+  line-based edit boxes; a non-string `covers` tag value is a `field-type` finding, not a
+  crash; `describe_checks` states the cross-document stem rule and the one-line rules;
+  door findings on saves, accepts and add-item are differenced against the base, so a
+  normalization-rule change cannot wedge the operator's work on blocks nobody touched (an
+  agent round still repairs its own in the loop); threads raised in one write keep their
+  order (migration `0025-thread-order`); `meridian serve --host localhost` (and `::1`)
+  keeps the loopback Host allowlist; the document page's suggestion Accept/Reject disable
+  while a block edit is open. Removed the unused `GET /runs/{run_id}` endpoint (the
+  document detail carries the run).
 - The `review-anchor-unresolved` message names what is wrong: "<section> is not a section of
   this document", "<section> holds no items; give item null to anchor on it", or "<section>
   has no item <item>". Before, every case gave "a review item anchors to a declared section and

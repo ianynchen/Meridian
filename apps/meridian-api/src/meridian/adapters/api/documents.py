@@ -945,8 +945,4 @@ def documents_router(deps: AppDeps) -> APIRouter:
             run = None
         return Ratified(ratification_id=row.id, decisions_run_id=None if run is None else run.id)
 
-    @router.get("/runs/{run_id}", responses=_ERRORS, summary="One agent run")
-    async def get_run(run_id: UUID) -> RunOut:
-        return _run_out(await service.get_run(run_id))
-
     return router

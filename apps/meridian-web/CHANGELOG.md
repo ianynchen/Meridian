@@ -6,6 +6,16 @@ All notable changes to `meridian-web` are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The document-level suggestion's Accept and Reject disable while a block edit is open,
+  like every other action (DEC-0020).
+
+### Changed
+
+- `blockText` and the open-item grouping moved from the document page into `src/lib`
+  (`blockText.ts`, `itemGroups.ts`), where they are unit-tested.
+
 ### Added
 
 - Initial package scaffold: a Next.js App Router application with one page

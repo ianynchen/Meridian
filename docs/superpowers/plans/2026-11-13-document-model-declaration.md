@@ -825,6 +825,7 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]
   | `field-unknown` | an item has a key that is not a declared field, `id` (when the item has an `id_pattern`), or `block_id` |
   | `field-missing` | a required field is absent, `null`, blank after `strip()`, or (for `many`) an empty list |
   | `field-type` | a value is not a `str` (or, for `many`, not a list of `str`; for a shape field, not a mapping) |
+  | `field-newline` | a list entry or a shape value holds a newline (the portal's edit boxes are line-based; added 2026-11-30, audit fix) |
   | `tag-invalid` | a tag's value is not one of its declared values |
   | `mention-malformed` | a mention does not match `#[a-z0-9][a-z0-9-]*` |
   | `id-missing` | an item whose section declares an `id_pattern` has no `id` |
