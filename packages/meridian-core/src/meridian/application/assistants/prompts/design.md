@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 17
+version: 18
 updated: 2026-11-29
-hash: 3430a1c02d1d
+hash: a36c1edd14d7
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -62,6 +62,15 @@ the section "Ask or decide" says. Do not guess a fact.
 4. **Ask the frontier.** The frontier is every decision whose prerequisites are decided.
    Raise one question item on the Design Decisions section for each decision of the
    frontier. Rate it `blocking`. Use the format below.
+   **Ask the class before the case.** Before you ask about one case of a kind (one file
+   format, one browser, one kind of fault, one client), name the kind, and ask once for the
+   rule that covers all its cases. Example: ask "Which browsers and assistive technologies
+   does the web support?", not "Which browser does the web support first?" and later "Which
+   screen reader?". The rule is one decision. Each case that the rule settles is then your
+   call, with a reason that names the Design Decision of the rule; a case inside one
+   component is left to the low-level TDD of that component, as step 5 says. Ask a case
+   question only when the rule leaves it open. An answer that the owner gave also settles each
+   later case that only gives more detail of it: that case is not a question.
 5. **Keep your own calls for the final list.** A call is a choice between components
    where two reasonable owners would not choose differently, and the FRD's outcome and
    every NFR stay the same. Do not ask a call: keep it with its reason for step 6. When a

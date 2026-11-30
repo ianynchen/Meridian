@@ -532,6 +532,17 @@ verb:
    the documents is a call too, unless its options give a user or the owner a different
    result, or change whether an NFR is met, and the documents do not settle it
    (tdd-decide-first §2.3, MERIDIAN-100).
+   **Ask the class before the case** (owner idea, 2026-11-29). Before a round asks about one
+   case of a kind (one file format, one browser, one kind of fault, one test tool), it asks
+   once for the rule of the kind; each case that the rule settles is a call, and so is each
+   later case that only gives more detail of an owner answer. Measured on the Converter
+   adapter of trial 7, three runs per arm from the same TDD, each recommendation accepted:
+   today's prompt asked 9, 9 and 11 questions (about 4, 3 and 6 follow-on cases of an earlier
+   answer; one run reached no calls list in 8 rounds); with the rule, 4, 8 and 5 (about 0, 2
+   and 1 follow-on cases). Known limit: a case that fits no class can be missed (one run left
+   out display formats such as 50% read as 0.5); the review catches it. The TDD prompt
+   (`design.md`) has the same rule (owner, 2026-11-29), not measured there yet
+   (tdd-decide-first §2.3).
    **The builder owns an operation's details** (owner ruling, trial 7, MERIDIAN-107). A
    low-level TDD defines the input and output shapes, the errors and the finding codes of
    an operation only when its component builds that operation; a caller names them by

@@ -203,6 +203,12 @@ bytes the 20 MB limit is" and the low-level TDD asked 18 such questions (part si
 wait, worker thread); the driver took every recommendation. The rule is in `design.md` and
 `low-level-design.md`, step 5.
 
+**Ask the class before the case** (owner, 2026-11-29): before a round asks about one case of
+a kind, it asks once for the rule of the kind; each case that the rule settles is a call, and
+so is each later case that only gives more detail of an owner answer. Measured on the
+low-level prompt (low-level-tdd step 5: 9.7 questions on average before, 5.7 after); the owner
+asked for it in `design.md` too, where it is not measured yet.
+
 **Words the owner knows** (MERIDIAN-102): a question and an explanation name a goal,
 requirement or item by its meaning first, then its id, and name each agent by its job ("the
 draft agent", not "the agent"); the list "The agent's calls" keeps its words, because code

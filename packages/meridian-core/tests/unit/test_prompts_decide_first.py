@@ -171,3 +171,12 @@ def test_the_fits_criterion_of_a_low_level_tdd_asks_for_the_builder_rule():
     assert "only for the operations that this component builds" in fits.question
     details = load_declaration().document_type("low-level-tdd").section("contract-details")
     assert "named by reference" in details.guidance
+
+
+def test_a_round_asks_the_class_before_the_case():
+    for note in (design_note(), low_level_design_note()):
+        t = " ".join(note.split())
+        assert "**Ask the class before the case.**" in t
+        assert "Ask a case question only when the rule leaves it open." in t
+        assert "The rule is one decision." in t
+        assert "names the Design Decision of the rule" in t

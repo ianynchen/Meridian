@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- A design round (TDD and low-level TDD) asks the class before the case (low-level-tdd step 5,
+  tdd-decide-first §2.3): one rule for a kind of case, then each case it settles is a call.
+  Measured on trial 7's Converter adapter (3 runs per arm): 9.7 questions on average before, 5.7
+  after; follow-on cases about 4.3 before, 1 after.
 - A routed item keeps the review's rating (owner ruling 2026-11-29, design-evidence §2.1). The
   code no longer makes a routed item `blocking` because a child cites its parent item, at raise
   time or when a child's save cites it. In trial 7 that rule made almost every routed item
@@ -18,8 +22,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   its description lists each sibling with its contract details and their operations
   (MERIDIAN-107, low-level-tdd step 5). A caller can then use the builder's exact names. A
   draft sibling is not read.
-
-### Added
 - The completeness pass (MERIDIAN-91, `docs/components/completeness-pass.md`): with
   `[agents] completeness_pass = true` (default `false`), a full review of a low-level TDD opens
   a `complete` session (`[agents.verbs] complete = "<profile>"`; use an Opus profile) after its

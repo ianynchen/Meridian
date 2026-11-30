@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 26
+version: 27
 updated: 2026-11-29
-hash: a6974a90fb46
+hash: 082f83301a2c
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -84,6 +84,14 @@ path of a TDD item impossible.
    frontier is every local choice whose prerequisites are decided. Raise one question
    item on the Design Decisions section for each choice of the frontier. Rate it
    `blocking`. Use the format below.
+   **Ask the class before the case.** Before you ask about one case of a kind (one file
+   format, one browser, one kind of fault, one test tool), name the kind, and ask once for
+   the rule that covers all its cases. Example: ask "Which browsers and assistive
+   technologies does the web support?", not "Which browsers do the tests run in?" and later
+   "Which screen reader?". The rule is one decision. Each case that the rule settles is then
+   your call, with a reason that names the Design Decision of the rule. Ask a case question
+   only when the rule leaves it open. An answer that the owner gave also settles each later
+   case that only gives more detail of it: that case is a call, not a question.
 5. **Keep your own calls for the final list.** Every open local choice is a question or a
    call. A call is a choice with one clear answer that changes no FR, AC or NFR outcome.
    Do not ask a call: keep it with its reason for step 6. When a choice fails this test,
