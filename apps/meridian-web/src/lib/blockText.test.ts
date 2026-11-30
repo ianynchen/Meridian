@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BlockOut, PassageOut, SectionOut } from "./blockText";
-import { blockText } from "./blockText";
+import { blockParts, blockText } from "./blockText";
 
 function section(over: Partial<SectionOut> = {}): SectionOut {
   return {
@@ -63,5 +63,47 @@ describe("blockText", () => {
     expect(blockText(b, sec, passages)).toBe(
       "AC-ACME-001.1 — tags: a, b; requirement: Requirements: The operator retries.",
     );
+  });
+});
+
+describe("blockParts", () => {
+  it("gives each field of an item block as a name and its text", () => {
+    const b = block({
+      fields: { statement: "It works.", tags: ["a", "b"], rows: [{ n: 1 }] },
+    });
+    const sec = section({
+      list_fields: ["tags"],
+      record_fields: { rows: [] },
+    });
+    expect(blockParts(b, sec, [])).toEqual([
+      ["statement", "It works."],
+      ["tags", "a, b"],
+    ]);
+  });
+
+  it("gives a shape as one text and a cited passage by its section", () => {
+    const passages: PassageOut[] = [
+      { block_id: "REQ-1", section: "Requirements", text: "It retries." },
+    ];
+    const b = block({
+      fields: {
+        criterion: { shape: "behavioural", given: "a card", when: "it fails" },
+        requirement: "REQ-1",
+      },
+    });
+    const sec = section({
+      shape_fields: ["criterion"],
+      block_fields: ["requirement"],
+    });
+    expect(blockParts(b, sec, passages)).toEqual([
+      ["criterion", "behavioural — given: a card; when: it fails"],
+      ["requirement", "Requirements: It retries."],
+    ]);
+  });
+
+  it("gives null for a narrative block", () => {
+    expect(
+      blockParts(block({ markdown: "A goal." }), section(), []),
+    ).toBeNull();
   });
 });
