@@ -446,11 +446,12 @@ start.
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
-- `[agents.verbs.rate]`, `[agents.verbs.explain]` or `[agents.verbs.complete]` is a table:
-  `rate`, `explain` and `complete` take a profile name only;
+- `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]` or
+  `[agents.verbs.owner_brief]` is a table: `rate`, `explain`, `complete` and `owner_brief` take a
+  profile name only;
 - `[agents] web_lookups`, `[agents] delete_transcripts`, `[agents] consistency_pass`,
-  `[agents] rating_pass`, `[agents] explain_pass` or `[agents] completeness_pass` is not `true`
-  or `false`;
+  `[agents] rating_pass`, `[agents] explain_pass`, `[agents] completeness_pass` or
+  `[agents] owner_brief_pass` is not `true` or `false`;
 - a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
   not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
@@ -540,6 +541,24 @@ out `-n`.
 - The run's `usage["explain"]` gives the number explained, the dropped quotes, the tokens
   and the state. When the state is `failed`, the items have no explanation; the review is not
   affected.
+
+### Owner brief
+
+- `[agents] owner_brief_pass = false` is the default, until the measure of
+  `docs/components/owner-brief.md` §4 passes. With `true`, each review of a **TDD** or a
+  **low-level TDD** opens one more session after it stores its items, at the same time as the
+  explain session. The session writes the owner brief of the reviewed revision in five parts:
+  what this is, how it works, the decisions that matter, the risks, and what is not built. The
+  page shows it at the top, and each statement links to the blocks it comes from.
+- `[agents.verbs] owner_brief = "<profile>"` names its profile. Without it the session uses the
+  default profile.
+- Code checks the citations (a block id that is no block is dropped; a statement with no
+  citation left is dropped) and each decision id (a Design Decision of the document or of its
+  `follows`; else the decision is dropped). When "what" or "how" is empty after the drops, no
+  brief is stored.
+- The run's `usage["owner_brief"]` gives the counts per part, the drops, the tokens and the
+  state. When the state is `failed`, the page keeps the older brief (with the line "This brief
+  is from revision N"); the review is not affected.
 
 ### Completeness pass
 

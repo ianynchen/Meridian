@@ -20,7 +20,7 @@ import {
 import { evidenceLine } from "@/lib/evidence";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
-import { canAccept } from "@/lib/items";
+import { ownerBriefNotes } from "@/lib/ownerBrief";
 import { cited, readable, recordsTable, typeName } from "@/lib/readable";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
 import {
@@ -33,19 +33,21 @@ import {
   waitingOnYou,
 } from "@/lib/whatNeedsYou";
 import { FlowDiagram } from "./FlowDiagram";
+import {
+  type Act,
+  type Api,
+  ExplanationParts,
+  ReplyAccept,
+  WaitingFold,
+} from "./ItemParts";
+import { OwnerBrief } from "./OwnerBrief";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
 type Decision = components["schemas"]["DecisionOut"];
 type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
-type Explanation = components["schemas"]["ExplanationOut"];
 type Passage = components["schemas"]["PassageOut"];
-type Api = ReturnType<typeof createApi>;
-type Act = (
-  call: () => Promise<{ error?: unknown }>,
-  after?: () => void,
-) => Promise<void>;
 
 const NO_SOURCES = "No source repositories in meridian.toml";
 // The low-level TDD section whose items the page draws as diagrams (low-level-flows §3.4).
@@ -172,31 +174,6 @@ function RecordsTables({ b, sec }: { b: Block; sec: Section }) {
   });
 }
 
-// The explain session's four parts under an item's text (readable-items §3.5).
-function ExplanationParts({ explanation }: { explanation: Explanation }) {
-  return (
-    <dl>
-      <dt>Background</dt>
-      <dd>{explanation.background}</dd>
-      <dt>In plain words</dt>
-      <dd>{explanation.plain}</dd>
-      <dt>The documents say</dt>
-      <dd>
-        {explanation.says.map((s, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the quotes never change order
-          <p key={i}>
-            {s.id && <>{s.id}: </>}
-            <q>{s.quote}</q>
-          </p>
-        ))}
-        {explanation.absent && <p>{explanation.absent}</p>}
-      </dd>
-      <dt>If it stays</dt>
-      <dd>{explanation.effect}</dd>
-    </dl>
-  );
-}
-
 function ItemRow({
   item,
   api,
@@ -215,7 +192,6 @@ function ItemRow({
   answerWhy?: string;
 }) {
   const [reason, setReason] = useState("");
-  const [reply, setReply] = useState("");
   const path = { params: { path: { item_id: item.id } } };
   const open = item.state === "open";
   const noReason = reason.trim() === "";
@@ -262,17 +238,13 @@ function ItemRow({
       ))}
       {open && (
         <div>
-          {canAccept(item) && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void act(() => api.POST("/items/{item_id}/accept", path))
-              }
-            >
-              {item.reopened ? "Accept the point" : "Accept"}
-            </button>
-          )}
+          <ReplyAccept
+            item={item}
+            api={api}
+            act={act}
+            busy={busy}
+            answerWhy={answerWhy}
+          />
           {!isComment && (
             <label>
               Reason
@@ -329,61 +301,6 @@ function ItemRow({
                   )}
                 </>
               )}
-              <label>
-                Reply
-                <input
-                  value={reply}
-                  onChange={(e) => setReply(e.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                disabled={busy || reply.trim() === ""}
-                title={reply.trim() === "" ? "Write a reply first." : undefined}
-                onClick={() =>
-                  void act(
-                    () =>
-                      api.POST("/items/{item_id}/reply", {
-                        ...path,
-                        body: { body: reply },
-                      }),
-                    () => setReply(""),
-                  )
-                }
-              >
-                Send reply
-              </button>
-              <button
-                type="button"
-                disabled={
-                  busy ||
-                  (reply.trim() === "" && !isComment) ||
-                  answerWhy !== undefined
-                }
-                title={
-                  answerWhy ??
-                  (reply.trim() === "" && !isComment
-                    ? "Write your answer first."
-                    : undefined)
-                }
-                onClick={() =>
-                  void act(async () => {
-                    // On a comment, an empty reply is fine: the comment is the instruction.
-                    if (reply.trim() !== "") {
-                      const sent = await api.POST("/items/{item_id}/reply", {
-                        ...path,
-                        body: { body: reply },
-                      });
-                      if (sent.error) return sent;
-                      // The reply is saved: clear it now, so a failed suggest cannot send it twice.
-                      setReply("");
-                    }
-                    return api.POST("/items/{item_id}/suggest", path);
-                  })
-                }
-              >
-                Answer and suggest the edit
-              </button>
               {isComment && (
                 <button
                   type="button"
@@ -501,27 +418,31 @@ export default function DocumentPage() {
     }
   }
 
-  // Open the block's section first, then scroll to the block (§3.3).
-  function showBlock(sectionId: string, blockId: string) {
+  // Open the block's section first, then scroll to the block (§3.3); no block: the section.
+  function showBlock(sectionId: string, blockId: string | null) {
     setSectionOpen(sectionId, true);
+    const anchor = blockId ? `block-${blockId}` : `section-${sectionId}`;
     requestAnimationFrame(() =>
-      document.getElementById(`block-${blockId}`)?.scrollIntoView(),
+      document.getElementById(anchor)?.scrollIntoView(),
     );
   }
 
-  // A link from a child's page names a block in the hash: open its section once.
+  // A link from a child's page names a block (or a section, owner-brief §3.5) in the hash:
+  // open its section once.
   const [hashShown, setHashShown] = useState(false);
   useEffect(() => {
     if (!detail || hashShown) return;
     setHashShown(true);
     const block = /^#block-(.+)$/.exec(window.location.hash)?.[1];
-    const sec = detail.sections.find((s) =>
-      s.blocks.some((b) => b.block_id === block),
+    const section = /^#section-(.+)$/.exec(window.location.hash)?.[1];
+    const sec = detail.sections.find(
+      (s) => s.id === section || s.blocks.some((b) => b.block_id === block),
     );
-    if (block && sec) {
+    if (sec) {
       setOpenSections((prev) => ({ ...prev, [sec.id]: true }));
+      const anchor = block ? `block-${block}` : `section-${sec.id}`;
       requestAnimationFrame(() =>
-        document.getElementById(`block-${block}`)?.scrollIntoView(),
+        document.getElementById(anchor)?.scrollIntoView(),
       );
     }
   }, [detail, hashShown]);
@@ -801,12 +722,32 @@ export default function DocumentPage() {
     ),
   ]);
   const canDraft = !running && !detail.revision && !detail.suggestion;
+  // Why "Answer and suggest the edit" cannot start a run now (Items list and "Waiting on you").
+  const answerWhy = editOpen
+    ? EDIT_FIRST
+    : running
+      ? "Wait for the agent's run to finish."
+      : undefined;
+  const briefNotes = ownerBriefNotes(
+    detail.owner_brief?.revision_seq ?? null,
+    detail.revision?.seq ?? null,
+    detail.run?.owner_brief_pending ?? false,
+  );
 
   return (
     <main>
       <p>{detail.document.type_title}</p>
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
+      {detail.revision && (briefNotes.length > 0 || detail.owner_brief) && (
+        <OwnerBrief
+          brief={detail.owner_brief ?? null}
+          notes={briefNotes}
+          documentId={id}
+          sections={detail.sections}
+          onShow={showBlock}
+        />
+      )}
       {detail.revision && (
         <section>
           <h2>What needs you</h2>
@@ -817,9 +758,14 @@ export default function DocumentPage() {
             <ul>
               {waiting.map((i) => (
                 <li key={i.id}>
-                  <a href={`#item-${i.id}`}>
-                    {i.severity ?? i.kind}: {waitingLine(i)}
-                  </a>
+                  <WaitingFold
+                    item={i}
+                    line={waitingLine(i)}
+                    api={api}
+                    act={act}
+                    busy={running || busy}
+                    answerWhy={answerWhy}
+                  />
                 </li>
               ))}
             </ul>
@@ -1052,6 +998,7 @@ export default function DocumentPage() {
           {detail.sections.map((sec) => (
             <details
               key={sec.id}
+              id={`section-${sec.id}`}
               open={openSections[sec.id] ?? sec.id === OPEN_FIRST}
               onToggle={(e) => setSectionOpen(sec.id, e.currentTarget.open)}
             >
@@ -1460,13 +1407,7 @@ export default function DocumentPage() {
                     act={act}
                     busy={running || busy}
                     childType={detail.child_type ?? undefined}
-                    answerWhy={
-                      editOpen
-                        ? EDIT_FIRST
-                        : running
-                          ? "Wait for the agent's run to finish."
-                          : undefined
-                    }
+                    answerWhy={answerWhy}
                   />
                 ))}
               </ul>

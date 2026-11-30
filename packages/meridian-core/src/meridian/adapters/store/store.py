@@ -1124,6 +1124,25 @@ class MeridianStore:
                     (_json(explanation), thread_id),
                 )
 
+    async def set_owner_brief(self, revision_id: UUID, brief: Json) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q("UPDATE {s}.revision SET owner_brief = %s::jsonb WHERE id = %s"),
+                (_json(brief), revision_id),
+            )
+
+    async def owner_brief(self, document_id: UUID) -> tuple[int, Json] | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT seq, owner_brief FROM {s}.revision WHERE document_id = %s"
+                    " AND owner_brief IS NOT NULL ORDER BY seq DESC LIMIT 1"
+                ),
+                (document_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else (found["seq"], found["owner_brief"])
+
     async def verified_evidence(
         self, document_id: UUID
     ) -> dict[tuple[str, str | None], str | None]:

@@ -1967,6 +1967,15 @@ class AuthoringService:
         §3.5), in one transaction."""
         await self._store.set_explanations(rows)
 
+    async def set_owner_brief(self, revision_id: UUID, brief: Json) -> None:
+        """Write the owner brief of reviewed revision `revision_id` (owner-brief §3.5)."""
+        await self._store.set_owner_brief(revision_id, brief)
+
+    async def owner_brief(self, document_id: UUID) -> tuple[int, Json] | None:
+        """The seq and the owner brief of the document's newest revision that has one; None
+        when none has (owner-brief §3.5)."""
+        return await self._store.owner_brief(document_id)
+
     async def verified_evidence(
         self, document_id: UUID
     ) -> dict[tuple[str, str | None], str | None]:

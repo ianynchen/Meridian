@@ -22,6 +22,8 @@ class RunOut(BaseModel):
     result: str | None = None  # a narrow re-check's result line (design-review-loop §4)
     # The review's explain session still runs after the run ended (readable-items §3.5).
     explain_pending: bool = False
+    # Its owner brief session too (owner-brief §3.1): the page says a new brief is being written.
+    owner_brief_pending: bool = False
 
 
 class DocumentSummary(BaseModel):
@@ -69,6 +71,40 @@ class ExplanationOut(BaseModel):
     says: list[SaysOut]
     absent: str | None
     effect: str
+
+
+class CiteOut(BaseModel):
+    """A block an owner brief statement comes from: this document's or an ancestor's."""
+
+    document_id: UUID
+    section_id: str
+    block_id: str | None  # None: the section's heading, cited as the whole section
+
+
+class BriefStatementOut(BaseModel):
+    text: str
+    cites: list[CiteOut]
+
+
+class BriefDecisionOut(BaseModel):
+    id: str  # a Design Decision of the document or of its follows
+    block: CiteOut  # the decision's own block
+    background: str
+    choice: str
+    effect: str
+    cites: list[CiteOut]
+
+
+class OwnerBriefOut(BaseModel):
+    """The owner brief of a reviewed revision (owner-brief §3.3, §3.5): a reading aid, not
+    part of the document."""
+
+    revision_seq: int  # the revision it was written from
+    what: list[BriefStatementOut]
+    how: list[BriefStatementOut]
+    decisions: list[BriefDecisionOut]
+    risks: list[BriefStatementOut]
+    not_built: list[BriefStatementOut]
 
 
 class ItemOut(BaseModel):
@@ -210,6 +246,7 @@ class DocumentDetail(BaseModel):
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
     parent_notice: str | None  # the gate reason while a document above is draft
     evidence_summary: EvidenceSummaryOut | None  # None: no review checked evidence yet
+    owner_brief: OwnerBriefOut | None  # the newest revision's that has one; None: none has
 
 
 class StartChildIn(BaseModel):

@@ -108,6 +108,67 @@
         "title": "BlockOut",
         "type": "object"
       },
+      "BriefDecisionOut": {
+        "properties": {
+          "background": {
+            "title": "Background",
+            "type": "string"
+          },
+          "block": {
+            "$ref": "#/components/schemas/CiteOut"
+          },
+          "choice": {
+            "title": "Choice",
+            "type": "string"
+          },
+          "cites": {
+            "items": {
+              "$ref": "#/components/schemas/CiteOut"
+            },
+            "title": "Cites",
+            "type": "array"
+          },
+          "effect": {
+            "title": "Effect",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "block",
+          "background",
+          "choice",
+          "effect",
+          "cites"
+        ],
+        "title": "BriefDecisionOut",
+        "type": "object"
+      },
+      "BriefStatementOut": {
+        "properties": {
+          "cites": {
+            "items": {
+              "$ref": "#/components/schemas/CiteOut"
+            },
+            "title": "Cites",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "cites"
+        ],
+        "title": "BriefStatementOut",
+        "type": "object"
+      },
       "ChildOut": {
         "properties": {
           "id": {
@@ -170,6 +231,38 @@
           "reason"
         ],
         "title": "ChoiceOut",
+        "type": "object"
+      },
+      "CiteOut": {
+        "description": "A block an owner brief statement comes from: this document's or an ancestor's.",
+        "properties": {
+          "block_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Id"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "section_id": {
+            "title": "Section Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "section_id",
+          "block_id"
+        ],
+        "title": "CiteOut",
         "type": "object"
       },
       "CommentIn": {
@@ -410,6 +503,16 @@
             "title": "Items",
             "type": "array"
           },
+          "owner_brief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerBriefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -545,7 +648,8 @@
           "coverage",
           "parent_passages",
           "parent_notice",
-          "evidence_summary"
+          "evidence_summary",
+          "owner_brief"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -1115,6 +1219,60 @@
         "title": "NewItemIn",
         "type": "object"
       },
+      "OwnerBriefOut": {
+        "description": "The owner brief of a reviewed revision (owner-brief \u00a73.3, \u00a73.5): a reading aid, not\npart of the document.",
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/BriefDecisionOut"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "how": {
+            "items": {
+              "$ref": "#/components/schemas/BriefStatementOut"
+            },
+            "title": "How",
+            "type": "array"
+          },
+          "not_built": {
+            "items": {
+              "$ref": "#/components/schemas/BriefStatementOut"
+            },
+            "title": "Not Built",
+            "type": "array"
+          },
+          "revision_seq": {
+            "title": "Revision Seq",
+            "type": "integer"
+          },
+          "risks": {
+            "items": {
+              "$ref": "#/components/schemas/BriefStatementOut"
+            },
+            "title": "Risks",
+            "type": "array"
+          },
+          "what": {
+            "items": {
+              "$ref": "#/components/schemas/BriefStatementOut"
+            },
+            "title": "What",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision_seq",
+          "what",
+          "how",
+          "decisions",
+          "risks",
+          "not_built"
+        ],
+        "title": "OwnerBriefOut",
+        "type": "object"
+      },
       "PassageOut": {
         "description": "One block of the parent's latest ratified revision, which a `block` field can cite.",
         "properties": {
@@ -1323,6 +1481,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "owner_brief_pending": {
+            "default": false,
+            "title": "Owner Brief Pending",
+            "type": "boolean"
           },
           "reason": {
             "anyOf": [

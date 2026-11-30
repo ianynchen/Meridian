@@ -1,16 +1,19 @@
 """The slice-2 REST surface: blocks, suggestions, revise, review, items, ratify (journey §5)."""
 
 import asyncio
-from datetime import datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from conftest import FakeEngine, good, payload
 from test_documents import create, settle
 
 from meridian.adapters.api import AppDeps
+from meridian.adapters.api.documents import _explain_pending
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.ports import RunRow
 
 REVIEW_ITEM = {
     "kind": "question",
@@ -360,3 +363,35 @@ async def test_an_item_carries_its_explanation(
     await deps.service.set_explanations([(UUID(item["id"]), explanation)])
     (item,) = (await detail(client, doc_id))["items"]
     assert item["explanation"] == explanation
+
+
+async def test_the_view_carries_the_newest_owner_brief_with_its_revision(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """The page shows it above "What needs you" and says when it is from an older revision
+    (owner-brief §3.5)."""
+    doc_id = await ready(client, engine, deps)
+    assert (await detail(client, doc_id))["owner_brief"] is None
+    cite = {"document_id": doc_id, "section_id": "business-problem", "block_id": BLOCK[0]}
+    said = {"text": "S.", "cites": [cite]}
+    brief = {"what": [said], "how": [said], "risks": [], "not_built": [],
+             "decisions": [{"id": "DD-X-01", "block": cite, "background": "B.", "choice": "C.",
+                            "effect": "E.", "cites": [cite]}]}  # fmt: skip
+    view = await deps.service.document_view(UUID(doc_id))
+    assert view.latest_revision is not None
+    await deps.service.set_owner_brief(view.latest_revision.id, brief)
+    await revise(client, engine, deps, doc_id, revise_turn("r"))
+    shown = await detail(client, doc_id)
+    assert shown["owner_brief"] == {**brief, "revision_seq": 1}
+
+
+def test_an_owner_brief_session_that_still_runs_keeps_the_page_waiting() -> None:
+    """The explain session's time rule (owner-brief §3.1); a restart loses it."""
+    now = datetime.now(UTC)
+    run = RunRow(
+        id=uuid4(), document_id=uuid4(), verb="review", base_revision_id=None,
+        state="succeeded", reason=None, attempts=1, started_at=now, ended_at=now,
+        usage={"owner_brief": {"state": "running"}, "explain": {"state": "ok"}},
+    )  # fmt: skip
+    assert _explain_pending(run, "owner_brief") and not _explain_pending(run)
+    assert not _explain_pending(replace(run, ended_at=now - timedelta(minutes=6)), "owner_brief")

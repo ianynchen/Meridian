@@ -107,6 +107,12 @@ def explain_system() -> str:
     return _text("explain-system.md")
 
 
+def owner_brief_system() -> str:
+    """The owner brief verb's system prompt: the five parts, the citations, the words rule and
+    an example (owner-brief §3.3)."""
+    return _text("owner-brief-system.md")
+
+
 def complete_system(ratings: str) -> str:
     """The complete verb's system prompt: the four checks of a low-level TDD, their rules, the
     output with the declaration's `ratings` (one `- id: meaning` line each) and an example
@@ -254,6 +260,19 @@ def explain_repair_prompt(problems: str) -> str:
     """An explain session's repair turn: the reason its last turn had no usable output, or the
     failed checks, one line each (readable-items §3.4)."""
     return Template(_text("explain-repair.md")).substitute(problems=problems)
+
+
+def owner_brief_prompt(document: str, follows: str) -> str:
+    """An owner brief session's first prompt: the whole reviewed revision (`document`,
+    markdown) and the parent decisions it follows (`follows`, JSON), verbatim (owner-brief
+    §3.2)."""
+    return Template(_text("owner-brief.md")).substitute(document=document, follows=follows)
+
+
+def owner_brief_repair_prompt(problems: str) -> str:
+    """An owner brief session's repair turn: the reason its last turn had no usable output, or
+    the failed checks, one line each (owner-brief §3.4)."""
+    return Template(_text("owner-brief-repair.md")).substitute(problems=problems)
 
 
 def complete_prompt(document: str, items: str, open_items: str) -> str:

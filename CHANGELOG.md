@@ -22,6 +22,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   no pass; the low-level TDDs with the pass settled fastest.
 
 ### Added
+- The owner brief (MERIDIAN-89, `docs/components/owner-brief.md`): with
+  `[agents] owner_brief_pass = true` (default `false`), a review of a TDD or a low-level TDD
+  opens an `owner_brief` session (`[agents.verbs] owner_brief = "<profile>"`) after it stores
+  its items, at the same time as the explain session. The session writes a five-part brief of
+  the reviewed revision (what this is, how it works, the decisions that matter, the risks, what
+  is not built), each statement with the blocks it cites. Code drops a citation that is not a
+  block of the document or of an ancestor, a statement with no citation left, and a decision
+  whose id is not a Design Decision of the document or of its `follows`; a count over its limit,
+  an item id in a text or a control character gets one repair turn. Code resolves each citation
+  to its document and section and stores the brief in the new `revision.owner_brief` column
+  (migration 0024). `DocumentDetail.owner_brief` carries the newest one with its
+  `revision_seq`, and `RunOut.owner_brief_pending` keeps the page polling. The page shows the
+  brief above "What needs you", with links to the cited blocks, and says when it is from an
+  older revision or a new one is being written. `usage["owner_brief"]` records the pass; a
+  failure never fails the review.
+- "Waiting on you" opens each item in place (owner-brief §3.6): its full note, its explanation
+  and the reply and accept controls, one component that the Items list uses too.
 - A low-level run's `read_items` also reads each ratified sibling low-level TDD, read only, and
   its description lists each sibling with its contract details and their operations
   (MERIDIAN-107, low-level-tdd step 5). A caller can then use the builder's exact names. A

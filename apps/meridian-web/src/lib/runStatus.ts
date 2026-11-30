@@ -33,13 +33,15 @@ export function runStatusText(run: RunOut | null): string {
 
 /** Whether the page keeps polling: a run is running, or the latest run is a builder or
  * consistency run, whose next run the runner starts when it ends (a poll in that gap sees no running run),
- * or a review whose explain session still writes the items' explanations. */
+ * or a review whose explain session still writes the items' explanations, or whose owner
+ * brief session still writes the owner brief. */
 export function keepsPolling(run: RunOut | null): boolean {
   return (
     run !== null &&
     (run.state === "running" ||
       run.verb === "builder" ||
       run.verb === "consistency" ||
-      run.explain_pending)
+      run.explain_pending ||
+      run.owner_brief_pending)
   );
 }

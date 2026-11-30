@@ -97,6 +97,9 @@ from meridian.application.assistants.prompts import (
     low_level_design_note,
     open_prompt_record,
     options_note,
+    owner_brief_prompt,
+    owner_brief_repair_prompt,
+    owner_brief_system,
     parent_items_part,
     prd_draft_prompt,
     prd_draft_system,
@@ -1450,6 +1453,150 @@ def _explanation(
     return {**parts, "says": says, "absent": absent, "effect": entry.get("effect")}, dropped
 
 
+#: The parts of an owner brief, each with the least and the most statements (owner-brief §3.3).
+_BRIEF_PARTS = {
+    "what": (3, 5),
+    "how": (3, 8),
+    "decisions": (0, 8),
+    "risks": (0, 5),
+    "not_built": (0, 5),
+}
+#: The text parts of an owner brief's entries: no item id in them (owner-brief §3.4).
+_BRIEF_TEXTS = ("text", "background", "choice", "effect")
+#: The document types whose review writes an owner brief (owner-brief §3.1).
+_BRIEF_TYPES = frozenset({"tdd", "low-level-tdd"})
+
+
+def _closed(properties: dict[str, object]) -> dict[str, object]:
+    """A JSON Schema object in strict-mode style: closed, every property required."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": properties,
+        "required": list(properties),
+    }
+
+
+_CITES = {"type": "array", "items": {"type": "string"}}
+_STATEMENTS = {
+    "type": "array",
+    "items": _closed({"text": {"type": "string"}, "cites": _CITES}),
+}
+#: An owner brief session's output (owner-brief §3.3): a list of one brief; each statement
+#: `{text, cites}` (`cites`: block ids), each decision `{id, background, choice, effect, cites}`.
+_OWNER_BRIEF_SCHEMA = _closed(
+    {
+        "owner_brief": {
+            "type": "array",
+            "items": _closed(
+                {
+                    **{part: _STATEMENTS for part in _BRIEF_PARTS},
+                    "decisions": {
+                        "type": "array",
+                        "items": _closed(
+                            {
+                                **{k: {"type": "string"} for k in ("id", *_BRIEF_TEXTS[1:])},
+                                "cites": _CITES,
+                            }
+                        ),
+                    },
+                }
+            ),
+        }
+    }
+)
+
+
+def _owner_brief_problems(given: Sequence[Mapping[str, object]], graph: ItemGraph) -> list[str]:
+    """The checks of an owner brief session's output that get a repair turn (owner-brief §3.4):
+    a list of one, every part present with its count, and no control character and no id (an
+    item id or a block id of `graph`, the document's and its ancestors') in a text part."""
+    label = {block: item for item, block in graph.ids.items()}
+    if len(given) != 1:
+        return [f"the list has {len(given)} entries; give 1"]
+    problems: list[str] = []
+    for part, (least, most) in _BRIEF_PARTS.items():
+        entries = given[0].get(part)
+        if not isinstance(entries, list):
+            problems.append(f"{part} is missing")
+            continue
+        if not least <= len(entries) <= most:
+            problems.append(f"{part} has {len(entries)} entries; give {least} to {most}")
+        for n, entry in enumerate(entries, 1):
+            for key in _BRIEF_TEXTS:
+                if not isinstance(text := entry.get(key), str):
+                    continue
+                if _CONTROL.search(text):
+                    problems.append(
+                        f"{part} {n}: {key} contains a control character (only tab and newline)"
+                    )
+                if named := sorted(label.get(b, b) for b in graph.named_in(text)):
+                    problems.append(
+                        f"{part} {n}: {key} names {named[0]}; put an id only in cites or id"
+                    )
+    return problems
+
+
+def _block_places(content: StoredContent, document_id: UUID) -> dict[str, dict[str, str | None]]:
+    """Each block of `content` with a section, as an owner brief's resolved citation
+    `{document_id, section_id, block_id}` (owner-brief §3.5). A section's header block resolves
+    to the section only (`block_id` None): the page has no anchor for a header."""
+    places: dict[str, dict[str, str | None]] = {
+        b: {"document_id": str(document_id), "section_id": s, "block_id": None}
+        for s, b in content.section_headers.items()
+    }
+    for section_id, blocks in content.narrative.items():
+        for block in blocks:
+            if block.block_id is not None:
+                places[block.block_id] = {"document_id": str(document_id),
+                                          "section_id": section_id, "block_id": block.block_id}  # fmt: skip
+    for section_id, items in content.structured.items():
+        for item in items:
+            b = str(item["block_id"])
+            places[b] = {"document_id": str(document_id), "section_id": section_id, "block_id": b}
+    return places
+
+
+def _owner_brief(
+    brief: Mapping[str, object],
+    places: Mapping[str, Mapping[str, str | None]],
+    decisions: Mapping[str, Mapping[str, str | None]],
+) -> tuple[dict[str, list[dict[str, object]]], list[dict[str, object]]]:
+    """The stored owner brief of a session's checked `brief` (owner-brief §3.4, §3.5): each
+    citation resolved by `places` (a block id that is not in it is dropped), a statement with
+    no citation left dropped, and a decision whose `id` is not in `decisions`, or is the id of an
+    earlier kept decision, dropped; a kept decision gets the `block` of its id. Returns the brief and the drops (`part`, `n`,
+    `reason`)."""
+    out: dict[str, list[dict[str, object]]] = {}
+    dropped: list[dict[str, object]] = []
+    for part in _BRIEF_PARTS:
+        kept: list[dict[str, object]] = []
+        entries = brief[part]
+        assert isinstance(entries, list)  # the schema's shape
+        for n, entry in enumerate(entries, 1):
+            cites = []
+            for cite in entry["cites"]:
+                if cite in places:
+                    cites.append(places[cite])
+                else:
+                    dropped.append({"part": part, "n": n, "reason": f"{cite!r} is not a block"})
+            if part == "decisions" and entry["id"] not in decisions:
+                reason = f"{entry['id']!r} is not a Design Decision of the document or its follows"
+                dropped.append({"part": part, "n": n, "reason": reason})
+                continue
+            if part == "decisions" and any(d["id"] == entry["id"] for d in kept):
+                dropped.append({"part": part, "n": n, "reason": f"a second {entry['id']!r}"})
+                continue
+            if not cites:
+                dropped.append({"part": part, "n": n, "reason": "no citation is left"})
+                continue
+            kept.append({**entry, "cites": cites})
+            if part == "decisions":
+                kept[-1]["block"] = decisions[entry["id"]]
+        out[part] = kept
+    return out, dropped
+
+
 def _phase_missing(
     verb: str,
     doc_type: DocumentType,
@@ -1976,6 +2123,7 @@ class DraftRunner:
         rating_pass: bool = False,
         explain_pass: bool = False,
         completeness_pass: bool = False,
+        owner_brief_pass: bool = False,
     ) -> None:
         self._limits = limits or {}
         self._prompt_chars = prompt_chars
@@ -1986,6 +2134,7 @@ class DraftRunner:
         self._rating_pass = rating_pass
         self._explain_pass = explain_pass
         self._completeness_pass = completeness_pass
+        self._owner_brief_pass = owner_brief_pass
         self._sweep = sweep
         self._service = service
         if sweep is not None:
@@ -2047,6 +2196,14 @@ class DraftRunner:
                 explain_schema(),
                 explain_repair_prompt,
                 repair_prompt,  # never sent: a failed check is sent as `explain_repair_prompt`
+            )
+        )
+        self._owner_brief = _built(
+            lambda: _Verb(
+                owner_brief_system(),
+                _OWNER_BRIEF_SCHEMA,
+                owner_brief_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `owner_brief_repair_prompt`
             )
         )
         self._complete = _built(
@@ -4213,6 +4370,9 @@ class DraftRunner:
                 )
             if self._explain_pass:  # the page polls until the explain session ends (§3.5)
                 usage["explain"] = {"state": "running"}
+            owner_brief = self._owner_brief_pass and reviewed_type.id in _BRIEF_TYPES
+            if owner_brief:  # and until the owner brief session ends (owner-brief §3.1)
+                usage["owner_brief"] = {"state": "running"}
             threads = await self._service.apply_review(
                 run.document_id,
                 output,
@@ -4241,17 +4401,23 @@ class DraftRunner:
                     )
                 except Exception:
                     logger.exception("run %s: the builder counts were not stored", run.id)
+            after: list[Coroutine[object, object, None]] = []
             if self._explain_pass:  # after the store and the rating (readable-items §3.1)
-                await self._explain_pass_on(
-                    run,
-                    new_items,
-                    explain_at,
-                    threads,
-                    stored_now[0],
-                    parent_now[0] if parent_now else None,
-                    sort_texts,
-                    deadline,
+                after.append(
+                    self._explain_pass_on(
+                        run,
+                        new_items,
+                        explain_at,
+                        threads,
+                        stored_now[0],
+                        parent_now[0] if parent_now else None,
+                        sort_texts,
+                        deadline,
+                    )
                 )
+            if owner_brief:  # it reads no item: at the same time as the explain session
+                after.append(self._owner_brief_pass_on(run, stored_now[0], deadline))
+            await asyncio.gather(*after)
 
         time_cap = limits_for(self._limits, run.verb).time_cap_seconds
         # The review's cap starts in `_attempts`, a little later: the rater's time is not more.
@@ -4560,6 +4726,95 @@ class DraftRunner:
             )
         except Exception:
             logger.exception("run %s: the explain usage was not stored", run.id)
+
+    async def _owner_brief_pass_on(
+        self, run: RunRow, stored: StoredContent, deadline: float | None
+    ) -> None:
+        """The owner brief session of review run `run` on a TDD or a low-level TDD (owner-brief
+        §3), after its items are stored: one `owner_brief` session reads the reviewed revision
+        `stored` whole, with the parent decisions its Design Summary `follows`, and code stores
+        the checked brief (`_owner_brief`) on `run.base_revision_id`. `usage["owner_brief"]`
+        records the counts per part, the drops, the tokens and the state (`ok`, or `failed`
+        with the reason). It never raises: a failure loses only the owner brief."""
+        tokens: dict[str, object] = {}
+        dropped: list[dict[str, object]] = []
+        record: dict[str, object] = {"counts": {}, "dropped": dropped, "tokens": tokens}
+        state: dict[str, object] = {"state": "ok"}
+        decl = self._declaration
+        try:
+            doc = (await self._service.document_view(run.document_id)).document
+            title = doc.title
+            ancestors = await self._service.ancestors(run.document_id)
+            places: dict[str, dict[str, str | None]] = {}
+            while doc.parent_id is not None:  # the ancestors are keyed by their type
+                doc = (await self._service.document_view(doc.parent_id)).document
+                if doc.doc_type in ancestors:
+                    places.update(_block_places(ancestors[doc.doc_type], doc.id))
+            places.update(_block_places(stored, run.document_id))
+            summary = next(iter(stored.structured.get("design-summary", ())), {})
+            follows = summary.get("follows")
+            follows = follows if isinstance(follows, list) else []
+            parent = ancestors.get("tdd")
+            followed = [
+                e
+                for e in ([] if parent is None else parent.structured.get("design-decisions", []))
+                if e.get("id") in follows
+            ]
+            decisions = {
+                str(e["id"]): places[str(e["block_id"])]
+                for e in [*stored.structured.get("design-decisions", ()), *followed]
+                if "id" in e
+            }
+            follows_part = _json(
+                [
+                    {"block": e["block_id"], **{k: v for k, v in e.items() if k not in _NOT_TEXT}}
+                    for e in followed
+                ]
+            )
+            graph = item_graph(decl, stored, ancestors)
+            reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read_chars))
+            given = await self._side_session(
+                "owner_brief",
+                "owner brief session",
+                self._owner_brief,
+                lambda: owner_brief_prompt(render_markdown(decl, title, stored), follows_part),
+                "owner_brief",
+                lambda given: _owner_brief_problems(given, graph),
+                deadline,
+                tokens,
+                (reads.tool(),),
+            )
+            if isinstance(given, str):
+                state = {"state": "failed", "reason": given}
+            else:
+                brief, lost = _owner_brief(given[0], places, decisions)
+                dropped += lost
+                record["counts"] = {part: len(brief[part]) for part in _BRIEF_PARTS}
+                if empty := [part for part in ("what", "how") if not brief[part]]:
+                    reason = f"no statement of {' and '.join(empty)} has a citation left"
+                    state = {"state": "failed", "reason": reason}
+                else:
+                    assert run.base_revision_id is not None  # a review's is set
+                    await self._service.set_owner_brief(run.base_revision_id, brief)
+                    # This run's evidence attach (`_attach`, before this pass) saved the next
+                    # revision with the same blocks: it is the latest, so it gets the brief too.
+                    latest = (await self._service.document_view(run.document_id)).latest_revision
+                    if (
+                        latest is not None
+                        and latest.id != run.base_revision_id
+                        and latest.saved_by == engine_actor().as_str()
+                        and (latest.note or "").endswith(f"(review {run.id})")
+                    ):
+                        await self._service.set_owner_brief(latest.id, brief)
+        except Exception as exc:  # the review is stored: only the owner brief is lost
+            logger.exception("run %s: the owner brief was not stored", run.id)
+            state = {"state": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+        try:
+            await self._service.add_run_usage(
+                run.id, {"owner_brief": {**record, **state}, "prompts": dict(prompt_record())}
+            )
+        except Exception:
+            logger.exception("run %s: the owner brief usage was not stored", run.id)
 
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
         """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1
