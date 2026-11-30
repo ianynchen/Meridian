@@ -1,6 +1,6 @@
 # The consistency pass (MERIDIAN-87, option B)
 
-Status: built, 2026-11-27. Scope: the low-level TDD only, as a trial (like the builder pass).
+Status: built, 2026-11-27. Scope: the low-level TDD, and the TDD since 2026-11-29 (§8).
 
 ## 1. Why
 
@@ -39,7 +39,7 @@ Goals:
 Non-goals:
 - Conflicts that must be reasoned out (order of steps, invalid examples). They stay with the
   full review.
-- The TDD, FRD and PRD. Low-level TDD only, until a trial shows the gain.
+- The FRD and PRD. (The TDD was a non-goal until trial 7 showed the gain; see §8.)
 - Removing copies from the document (option D failed).
 
 Anti-goals (a failure even if it works):
@@ -61,11 +61,12 @@ Anti-goals (a failure even if it works):
 
 ### 4.1 When it runs (code decides)
 
-On the owner's Review of a low-level TDD (`start_review`), before the review starts, code
+On the owner's Review of a TDD or a low-level TDD (§8; `start_review`), before the review starts, code
 starts a `consistency` run when all of these are true:
 
-- the document is a low-level TDD;
-- it has a succeeded full or narrow review (the first review has the builder pass instead);
+- the document is a TDD or a low-level TDD;
+- it has a succeeded full or narrow review (the first review of a low-level TDD has the
+  builder pass instead);
 - the latest revision differs from the revision that the latest succeeded review read (its
   base revision) in at least one block;
 - no `consistency` run has started since the latest succeeded review started (one pass for
@@ -268,3 +269,33 @@ gives no parent part; a parent label is refused).
 Known limit (recorded, not fixed): the parent's changed blocks are counted against the parent's
 latest revision, not the ratified one read for the text; they are the same while the parent is
 ratified, and a save to the parent between the two reads is the only gap.
+
+## 8. The TDD too (MERIDIAN-109, 2026-11-29)
+
+### 8.1 Why
+
+Trial 7 measured the pass on four low-level TDDs: 27 consistency runs and 8 fix runs, and the
+low-level documents settled fastest (the Meridian API in one re-check). The TDD had no pass,
+and it had the long tail: about nine re-checks in one day, each with one or two new real gaps,
+mostly side effects of earlier fixes. Example: a fix let `convert` return markers such as
+`[unsupported chart]`; a block of the TDD that states the Draft runner's readable-text rule
+kept the old text. Each TDD fix then sent three or four children back for a review.
+
+### 8.2 The design
+
+The same pass, with no new mechanism:
+
+- **When:** as §4.1 and §7.3, for a TDD as for a low-level TDD: on the owner's Review, after a
+  succeeded review, when the TDD changed since that review or its parent (the FRD) changed
+  since the TDD was last checked against it, and no pass ran since that review started.
+- **The pass, the fix and the measures:** as §4.2 to §5. The system prompt names "a design
+  document (a TDD or a low-level TDD)".
+- **Not changed:** the builder pass stays a low-level step; the FRD and the PRD get no pass.
+- **The children:** a TDD fix still reaches each child through §7 (the child's own pass reads
+  the parent's changes at its next Review). This section only makes the TDD itself consistent
+  before its review.
+
+### 8.3 Measures
+
+In the next trial: the TDD's consistency runs, the blocks named, the fixes accepted, and the
+TDD re-checks after the first review (trial 7: about nine).

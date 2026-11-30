@@ -83,6 +83,7 @@ def runner(
         fake,
         {name: path for name, (path, _) in sources.items()},
         limits=limits,
+        consistency_pass=False,  # its own tests: consistency-pass §8
     )
 
 

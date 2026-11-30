@@ -81,7 +81,8 @@ async def detailing(service: AuthoringService, store: MeridianStore) -> UUID:
 
 def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, DraftRunner]:
     fake = FakeEngine(list(script))
-    return fake, DraftRunner(service, load_declaration(), fake)
+    # The TDD's consistency pass (consistency-pass §8) has its own tests; these script reviews.
+    return fake, DraftRunner(service, load_declaration(), fake, consistency_pass=False)
 
 
 #: The self-check answers of a design or details phase: `ok` for the choice group and for
