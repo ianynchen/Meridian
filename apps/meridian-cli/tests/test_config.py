@@ -413,7 +413,7 @@ def test_complete_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
 
 
 def test_owner_brief_pass_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
-    """Off until the measure of owner-brief §4 passes."""
+    """On by default since the owner's reading test (owner-brief §3.7); `false` turns it off."""
     one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
     assert load(tmp_path, one).owner_brief_pass is True
     assert load(tmp_path, "[agents]\nowner_brief_pass = false\n" + one).owner_brief_pass is False

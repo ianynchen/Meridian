@@ -25,7 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Added
 - The owner brief (MERIDIAN-89, `docs/components/owner-brief.md`): with
-  `[agents] owner_brief_pass = true` (default `false`), a review of a TDD or a low-level TDD
+  `[agents] owner_brief_pass = true` (on by default, see Changed), a review of a TDD or a low-level TDD
   opens an `owner_brief` session (`[agents.verbs] owner_brief = "<profile>"`) after it stores
   its items, at the same time as the explain session. The session writes a five-part brief of
   the reviewed revision (what this is, how it works, the decisions that matter, the risks, what
