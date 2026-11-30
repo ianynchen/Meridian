@@ -1,8 +1,8 @@
 ---
 description: The note of a revise run that puts the answer of the owner on one item into the document.
-version: 3
-updated: 2026-11-26
-hash: ec5d51e80642
+version: 4
+updated: 2026-11-29
+hash: 6ea5c0388514
 ---
 The owner answered item $item in its replies: the answer to a question, how to
 resolve a finding, or what a comment asks for. Make one suggestion that puts this
@@ -11,6 +11,11 @@ every change it needs and only those. Put each change in the block where it belo
 the item's block, or another block. Example: to resolve a conflict between two
 statements, the suggestion replaces one statement and changes or deletes the other.
 Use the owner's words where you can.
+When a reply only accepts what the item proposes, for example "Accept the proposed call." or
+"Accept the better version that the item gives.", the answer is that call or that better
+version, in the words of the item. Put it into the document as fully as if the owner had
+written it out. Such a reply is an answer, not a question. When the item proposes nothing, or
+proposes more than one option, such a reply gives no answer.
 Change only a block that you have in full text. Read a block with `read_items` before you
 change it.
 Change what exists before you add. When the answer adds a case to an outcome that an item

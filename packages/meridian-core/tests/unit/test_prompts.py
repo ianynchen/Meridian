@@ -147,6 +147,12 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
         " constraints and NFRs) and against the rest of this document." in flat
     )
     assert "raise one finding of class `conflict` that quotes both texts." in flat
+    # Trial 7: a reply that only accepts the item's proposal changed nothing (MERIDIAN-99).
+    assert (
+        'When a reply only accepts what the item proposes, for example "Accept the proposed'
+        ' call."' in flat
+    )
+    assert "Such a reply is an answer, not a question." in flat
 
 
 def test_the_review_agent_does_not_ask_the_owner_to_edit() -> None:
