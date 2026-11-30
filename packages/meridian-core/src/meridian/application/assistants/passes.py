@@ -1,9 +1,13 @@
 """The side passes of the agent runner: the rating pass (rating-pass §3), the completeness
 pass (completeness-pass §3), the explain session (readable-items §3) and the owner brief
-session (owner-brief §3). Each is one side session (`_Sessions._side_session`) with its prompt
+session (owner-brief §3). Each is one side session (`_Passes._side_session`) with its prompt
 input, its checks and what code stores. A pass never fails the run that calls it.
+
+`_Passes` is an object that the runner holds (`DraftRunner._passes`), not a part of its
+class chain: it has its own state and builds its own verbs.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -13,24 +17,36 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from meridian.application.assistants.budget import (
     ReadBudget,
     fit,
 )
+from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
     complete_prompt,
+    complete_repair_prompt,
+    complete_system,
     explain_prompt,
+    explain_repair_prompt,
+    explain_system,
     owner_brief_prompt,
+    owner_brief_repair_prompt,
+    owner_brief_system,
     prompt_record,
     rate_prompt,
+    rate_repair_prompt,
+    rate_system,
+    repair_prompt,
+    ste_system,
 )
 from meridian.application.assistants.sessions import (
-    _RATE_LEAST,
+    _add_usage,
+    _built,
     _json,
-    _Sessions,
+    _Verb,
 )
 from meridian.application.authoring import (
     render_markdown,
@@ -38,13 +54,17 @@ from meridian.application.authoring import (
 from meridian.application.authoring.render import quotable_places, quotable_texts
 from meridian.application.authoring.service import (
     _CONTROL,
+    AuthoringService,
     folded,
     quoted,
     review_item_findings,
 )
 from meridian.application.docmodel import (
     ItemGraph,
+    complete_schema,
+    explain_schema,
     item_graph,
+    rate_schema,
 )
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -52,6 +72,7 @@ from meridian.application.ports import (
 )
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
+    Declaration,
     DocFinding,
     Normalization,
 )
@@ -430,10 +451,135 @@ def _owner_brief(
     return out, dropped
 
 
-class _Passes(_Sessions):
-    """The side passes: each takes the items or the content of a run and never raises."""
+#: The rater's own time cap, the time it leaves the review's cap, and the least time left for
+#: it to start (rating-pass §3.6), in seconds.
+_RATE_SECONDS, _RATE_MARGIN, _RATE_LEAST = 300.0, 30.0, 60.0
 
-    async def _rating_pass_on(
+
+class _Passes:
+    """The side passes: each takes the items or the content of a run and never raises.
+
+    `prompt_chars` and `read_chars` are the runner's budgets (None: no limit). Concurrency: an
+    instance keeps no state of a run, so the passes of different runs can run at the same time.
+    """
+
+    def __init__(
+        self,
+        service: AuthoringService,
+        declaration: Declaration,
+        engine: AgentEngine,
+        prompt_chars: int | None,
+        read_chars: int | None,
+    ) -> None:
+        self._service = service
+        self._declaration = declaration
+        self._engine = engine
+        self._prompt_chars = prompt_chars
+        self._read_chars = read_chars
+        self._rate = _built(
+            lambda: _Verb(
+                rate_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
+                rate_schema(declaration),
+                rate_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `rate_repair_prompt` too
+            )
+        )
+        self._explain = _built(
+            lambda: _Verb(
+                explain_system(),
+                explain_schema(),
+                explain_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `explain_repair_prompt`
+            )
+        )
+        self._owner_brief = _built(
+            lambda: _Verb(
+                owner_brief_system(),
+                _OWNER_BRIEF_SCHEMA,
+                owner_brief_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `owner_brief_repair_prompt`
+            )
+        )
+        self._complete = _built(
+            lambda: _Verb(
+                complete_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
+                complete_schema(declaration, "low-level-tdd"),
+                complete_repair_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `complete_repair_prompt`
+            )
+        )
+
+    async def _side_session(
+        self,
+        verb: str,
+        who: str,
+        spec: _Verb,
+        first: Callable[[], str],
+        key: str,
+        check: Callable[[list[Mapping[str, object]]], list[str]],
+        deadline: float | None,
+        tokens: dict[str, object],
+        tools: Sequence[EngineTool] = (),
+        seconds: float | None = None,
+    ) -> list[Mapping[str, object]] | str:
+        """A second session of a review run, `who` (rating-pass §3.6, readable-items §3.6): a
+        `verb` session of `spec` with `tools`, whose first prompt is `first()` and whose output's
+        `key` list must pass `check` (the problems, one each; none: it passes). At most 2 turns,
+        the second a repair; the tokens are added to `tokens`. Its time is the smaller of
+        `seconds` (None: `_RATE_SECONDS`) and the time to `deadline` (loop time; None: no cap) less
+        `_RATE_MARGIN`; with less than `_RATE_LEAST` left it does not run. Returns the list, or
+        the reason it failed: both turns failed, the time ended or the engine failed. It never
+        raises; the session is closed."""
+        seconds = _RATE_SECONDS if seconds is None else seconds
+        if deadline is not None:
+            left = deadline - asyncio.get_running_loop().time()
+            if left < _RATE_LEAST:
+                return f"{left:.0f} seconds left of the run's time cap"
+            seconds = min(seconds, left - _RATE_MARGIN)
+        prompt_record().update(spec.prompts)  # the run's record: only the review's so far
+        first_prompt = first()
+        cap = asyncio.timeout(seconds)
+        session: AgentSession | None = None
+        reason = "no turn"
+        try:
+            async with cap:
+                session = await self._engine.open_session(
+                    session_id=str(uuid4()),
+                    system_prompt=ste_system() + "\n\n" + spec.system,
+                    output_schema=spec.schema,
+                    tools=tools,
+                    verb=verb,
+                )
+                prompt = first_prompt
+                for _ in range(2):
+                    turn = await session.turn(prompt)
+                    _add_usage(tokens, turn.usage)
+                    if not turn.ok or turn.structured_output is None:
+                        reason = turn.reason or "no structured output"
+                        prompt = spec.retry(reason) + "\n\n" + first_prompt
+                        continue
+                    given = turn.structured_output[key]
+                    assert isinstance(given, list)  # the schema's shape
+                    if problems := check(given):
+                        reason = "; ".join(problems[:3])
+                        prompt = spec.retry("\n".join(f"- {p}" for p in problems))
+                        continue
+                    return given
+        except Exception as exc:  # any engine error too: the review is not failed (§3.6)
+            if isinstance(exc, TimeoutError) and cap.expired():
+                reason = f"the {who} stopped at its time cap of {seconds:g} seconds"
+            else:  # the engine's own timeout (an SDK or socket one) is an engine error
+                logger.exception("the %s session failed", verb)
+                reason = f"{type(exc).__name__}: {exc}"
+        finally:
+            if session is not None:
+                try:  # a close error never fails the review
+                    await session.close()
+                except Exception:
+                    logger.exception("the %s session did not close", verb)
+        return reason
+
+    async def rating_pass_on(
         self,
         items: Sequence[Mapping[str, object]],
         candidates: Sequence[int],
@@ -479,7 +625,7 @@ class _Passes(_Sessions):
                 changes.append({"n": i + 1, "from": was, "to": to})
         return out, {**record, "state": "ok"}
 
-    async def _completeness_pass_on(
+    async def completeness_pass_on(
         self,
         run: RunRow,
         items: Sequence[Mapping[str, object]],
@@ -583,7 +729,7 @@ class _Passes(_Sessions):
         gaps = gap_items(kept)
         return gaps, {**record, "gaps": len(gaps), "by_check": by_check, "state": "ok"}
 
-    async def _explain_pass_on(
+    async def explain_pass_on(
         self,
         run: RunRow,
         items: Sequence[Mapping[str, object]],
@@ -666,7 +812,7 @@ class _Passes(_Sessions):
         except Exception:
             logger.exception("run %s: the explain usage was not stored", run.id)
 
-    async def _owner_brief_pass_on(
+    async def owner_brief_pass_on(
         self, run: RunRow, stored: StoredContent, deadline: float | None
     ) -> None:
         """The owner brief session of review run `run` on a TDD or a low-level TDD (owner-brief

@@ -17,6 +17,7 @@ from test_review_coherence import reviewed as reviewed_coherence
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants import passes as passes_module
 from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
@@ -265,7 +266,7 @@ async def test_two_failed_turns_leave_the_review_succeeded_with_no_explanation(
 async def test_an_explain_session_past_its_time_cap_fails_only_the_explanation(
     service: AuthoringService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(sessions_module, "_RATE_SECONDS", 0.05)
+    monkeypatch.setattr(passes_module, "_RATE_SECONDS", 0.05)
 
     async def hang(session: Any) -> EngineTurn:
         await asyncio.sleep(5)

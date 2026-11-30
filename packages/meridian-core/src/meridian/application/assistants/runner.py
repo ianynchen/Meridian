@@ -7,10 +7,11 @@ its result is stored and the run `succeeded` in one transaction (`submit_draft`,
 `submit_suggestions`, `apply_review` or `submit_extraction` with the run id), or the run
 `failed` with a reason and nothing is stored (`fail_run`). Either way releases the lock.
 
-`DraftRunner` is the last class of a chain, one module each; a module uses only the modules
-before it: `_Sessions` (`sessions.py`: the repair loop and what every verb shares), `_Passes`
-(`passes.py`: the side passes), `_ReviewRuns` (`review.py`: the review run and its tasks), then
-this module: the other verbs, every `start_*` and the chain between runs.
+`DraftRunner` is the last class of a chain: `_Sessions` (`sessions.py`: the repair loop and
+what every verb shares), `_ReviewRuns` (`review.py`: the review run and its tasks), then this
+module: the other verbs, every `start_*` and the chain between runs. The side passes are an
+object that it holds (`_passes`, `passes.py`). The modules have an order: `sessions`, `passes`,
+`review`, `runner`; a module uses only the modules before it.
 """
 
 import asyncio
@@ -64,16 +65,12 @@ from meridian.application.assistants.lookups import (
     lookup_system,
     unchecked_facts,
 )
-from meridian.application.assistants.passes import (
-    _OWNER_BRIEF_SCHEMA,
-)
+from meridian.application.assistants.passes import _Passes
 from meridian.application.assistants.prompts import (
     answer_note,
     builder_prompt,
     builder_retry_prompt,
     builder_system,
-    complete_repair_prompt,
-    complete_system,
     consistency_fix_note,
     consistency_prompt,
     consistency_repair_prompt,
@@ -87,19 +84,13 @@ from meridian.application.assistants.prompts import (
     design_details_note,
     design_note,
     details_note,
-    explain_repair_prompt,
-    explain_system,
     extract_prompt,
     extract_system,
     low_level_design_note,
     open_prompt_record,
     options_note,
-    owner_brief_repair_prompt,
-    owner_brief_system,
     prd_draft_prompt,
     prd_draft_system,
-    rate_repair_prompt,
-    rate_system,
     repair_prompt,
     retry_prompt,
     revise_prompt,
@@ -147,12 +138,9 @@ from meridian.application.docmodel import (
     ItemGraph,
     builder_schema,
     choice_section,
-    complete_schema,
-    explain_schema,
     flow_coverage,
     item_graph,
     output_schema,
-    rate_schema,
     revise_schema,
     settle_section,
 )
@@ -1353,38 +1341,7 @@ class DraftRunner(_ReviewRuns):
                 consistency_repair_prompt,
             )
         )
-        self._rate = _built(
-            lambda: _Verb(
-                rate_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
-                rate_schema(declaration),
-                rate_repair_prompt,
-                repair_prompt,  # never sent: a failed check is sent as `rate_repair_prompt` too
-            )
-        )
-        self._explain = _built(
-            lambda: _Verb(
-                explain_system(),
-                explain_schema(),
-                explain_repair_prompt,
-                repair_prompt,  # never sent: a failed check is sent as `explain_repair_prompt`
-            )
-        )
-        self._owner_brief = _built(
-            lambda: _Verb(
-                owner_brief_system(),
-                _OWNER_BRIEF_SCHEMA,
-                owner_brief_repair_prompt,
-                repair_prompt,  # never sent: a failed check is sent as `owner_brief_repair_prompt`
-            )
-        )
-        self._complete = _built(
-            lambda: _Verb(
-                complete_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
-                complete_schema(declaration, "low-level-tdd"),
-                complete_repair_prompt,
-                repair_prompt,  # never sent: a failed check is sent as `complete_repair_prompt`
-            )
-        )
+        self._passes = _Passes(service, declaration, engine, prompt_chars, read_chars)
         #: The revise and review verbs of each document type, built on first use.
         self._typed: dict[tuple[str, str, bool, bool, bool], _Verb] = {}
         self._tasks: set[asyncio.Task[RunRow]] = set()
@@ -2362,8 +2319,8 @@ class DraftRunner(_ReviewRuns):
         """The explain session of revise run `run` (readable-items §3.8) on `asks`, the
         questions it raised on its own document: each found by its note among the threads that
         are not in `before` (the run lock: only this run raised them), and explained against
-        the latest revision, as a review's items are (`_explain_pass_on`). It never raises: the
-        run is stored, so a failure loses only the explanations."""
+        the latest revision, as a review's items are (`_Passes.explain_pass_on`). It never
+        raises: the run is stored, so a failure loses only the explanations."""
         try:
             new = {
                 m.body: m.thread_id
@@ -2390,7 +2347,7 @@ class DraftRunner(_ReviewRuns):
             except Exception:
                 logger.exception("run %s: the explain usage was not stored", run.id)
             return
-        await self._explain_pass_on(
+        await self._passes.explain_pass_on(
             run,
             [a.model_dump(by_alias=True) for a, _ in found],
             range(len(found)),

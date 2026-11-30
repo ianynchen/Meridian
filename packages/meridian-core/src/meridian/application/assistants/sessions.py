@@ -1,10 +1,10 @@
 """The session code that every verb of the agent runner shares: the repair loop of a run
-(`_attempts`), the side session of a review run (`_side_session`), the outcome of a run
-(`_fail`), the background tasks, and the prompt parts that more than one verb reads.
+(`_attempts`), the outcome of a run (`_fail`), the background tasks, and the prompt parts
+that more than one verb reads.
 
 `_Sessions` is the first class of the chain that makes `DraftRunner`
-(`runner.py`): `_Sessions`, `_Passes` (`passes.py`), `_ReviewRuns` (`review.py`), `DraftRunner`.
-A module of the chain uses only the modules before it.
+(`runner.py`): `_Sessions`, `_ReviewRuns` (`review.py`), `DraftRunner`. The modules have an
+order: `sessions`, `passes`, `review`, `runner`; a module uses only the modules before it.
 """
 
 import asyncio
@@ -236,11 +236,6 @@ def _coherence_findings(
     return findings
 
 
-#: The rater's own time cap, the time it leaves the review's cap, and the least time left for
-#: it to start (rating-pass §3.6), in seconds.
-_RATE_SECONDS, _RATE_MARGIN, _RATE_LEAST = 300.0, 30.0, 60.0
-
-
 def _head(declaration: Declaration, doc_type: str) -> str:
     """The format instructions and the drafting criteria that open a write verb's prompt."""
     criteria = review_criteria_part(declaration, doc_type, drafting=True)
@@ -323,10 +318,6 @@ class _Sessions:
     _decisions: _Verb
     _builder: _Verb
     _consistency: _Verb
-    _rate: _Verb
-    _explain: _Verb
-    _owner_brief: _Verb
-    _complete: _Verb
     _typed: dict[tuple[str, str, bool, bool, bool], _Verb]
     _tasks: set[asyncio.Task[RunRow]]
 
@@ -429,76 +420,6 @@ class _Sessions:
         items, *ancestors = texts[: len(wide) + 1]
         parent = "\n\n".join([*ancestors[-1:], *ancestors[:-1]]) or None
         return items, parent
-
-    async def _side_session(
-        self,
-        verb: str,
-        who: str,
-        spec: _Verb,
-        first: Callable[[], str],
-        key: str,
-        check: Callable[[list[Mapping[str, object]]], list[str]],
-        deadline: float | None,
-        tokens: dict[str, object],
-        tools: Sequence[EngineTool] = (),
-        seconds: float | None = None,
-    ) -> list[Mapping[str, object]] | str:
-        """A second session of a review run, `who` (rating-pass §3.6, readable-items §3.6): a
-        `verb` session of `spec` with `tools`, whose first prompt is `first()` and whose output's
-        `key` list must pass `check` (the problems, one each; none: it passes). At most 2 turns,
-        the second a repair; the tokens are added to `tokens`. Its time is the smaller of
-        `seconds` (None: `_RATE_SECONDS`) and the time to `deadline` (loop time; None: no cap) less
-        `_RATE_MARGIN`; with less than `_RATE_LEAST` left it does not run. Returns the list, or
-        the reason it failed: both turns failed, the time ended or the engine failed. It never
-        raises; the session is closed."""
-        seconds = _RATE_SECONDS if seconds is None else seconds
-        if deadline is not None:
-            left = deadline - asyncio.get_running_loop().time()
-            if left < _RATE_LEAST:
-                return f"{left:.0f} seconds left of the run's time cap"
-            seconds = min(seconds, left - _RATE_MARGIN)
-        prompt_record().update(spec.prompts)  # the run's record: only the review's so far
-        first_prompt = first()
-        cap = asyncio.timeout(seconds)
-        session: AgentSession | None = None
-        reason = "no turn"
-        try:
-            async with cap:
-                session = await self._engine.open_session(
-                    session_id=str(uuid4()),
-                    system_prompt=ste_system() + "\n\n" + spec.system,
-                    output_schema=spec.schema,
-                    tools=tools,
-                    verb=verb,
-                )
-                prompt = first_prompt
-                for _ in range(2):
-                    turn = await session.turn(prompt)
-                    _add_usage(tokens, turn.usage)
-                    if not turn.ok or turn.structured_output is None:
-                        reason = turn.reason or "no structured output"
-                        prompt = spec.retry(reason) + "\n\n" + first_prompt
-                        continue
-                    given = turn.structured_output[key]
-                    assert isinstance(given, list)  # the schema's shape
-                    if problems := check(given):
-                        reason = "; ".join(problems[:3])
-                        prompt = spec.retry("\n".join(f"- {p}" for p in problems))
-                        continue
-                    return given
-        except Exception as exc:  # any engine error too: the review is not failed (§3.6)
-            if isinstance(exc, TimeoutError) and cap.expired():
-                reason = f"the {who} stopped at its time cap of {seconds:g} seconds"
-            else:  # the engine's own timeout (an SDK or socket one) is an engine error
-                logger.exception("the %s session failed", verb)
-                reason = f"{type(exc).__name__}: {exc}"
-        finally:
-            if session is not None:
-                try:  # a close error never fails the review
-                    await session.close()
-                except Exception:
-                    logger.exception("the %s session did not close", verb)
-        return reason
 
     async def _parent_items(self, document_id: UUID) -> str:
         """`parent_items_part` with the open items that the document raised on its parent."""
