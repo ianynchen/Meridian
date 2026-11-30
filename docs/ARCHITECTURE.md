@@ -164,26 +164,28 @@ app-shell dependency and never depends on `meridian-web`.
 ### The agent runner is a chain of classes (a deviation from GUIDELINES §8)
 
 `DraftRunner` (`meridian.application.assistants.runner`) is made by inheritance:
-`_Sessions` (`sessions.py`: the repair loop and what every verb shares) is the
-base of one class for each group of verbs — `_ReviewRuns` (`review.py`),
+there is one class for each group of verbs — `_ReviewRuns` (`review.py`),
 `_ReviseRuns` (`revise.py`), `_ConsistencyRuns` (`consistency.py`), `_ShortRuns`
-(`verbs.py`) — and `DraftRunner` (the builder run, every `start_*`, the chain
-between runs) inherits all four. The side passes
-(`passes.py`) are no longer in the chain: `_Passes` is an object that the runner
-holds. GUIDELINES §8 permits inheritance only for framework integration,
+(`verbs.py`) — each on `_Runs` (`sessions.py`: the declared state, no method),
+and `DraftRunner` (the builder run, every `start_*`, the chain between runs)
+inherits all four. Two parts are no longer in the chain; they are objects that
+the runner holds: the side passes (`_Passes`, `passes.py`) and the shared
+session code (`_Sessions`, `sessions.py`: the repair loop and what every verb
+shares). GUIDELINES §8 permits inheritance only for framework integration,
 sealed type hierarchies and exception hierarchies. This chain is none of these.
 
 - **Why (owner decision, 2026-11-30, MERIDIAN-114):** `runner.py` had 5,506 lines
   in one class. The chain splits it by a move only: each method keeps its text,
   so a script can compare it with the code before. Composition in the same step
   would change each `self.` call, and that comparison would not be possible.
-- **Tradeoff accepted:** the chain is one class in six files (`sessions.py`, the
-  four verb modules, `runner.py`). Each of them reaches all the state through
-  `self`; only the import order is a boundary (the `runner chain` contract
-  above; the four verb modules do not import each other).
+- **Tradeoff accepted:** the chain is one class in six files (the four verb
+  modules, `runner.py`, and its declared state, `_Runs`, in `sessions.py`). Each
+  verb module and `runner.py` reaches all the state through `self`;
+  only the import order is a boundary (the `runner chain` contract above; the
+  four verb modules do not import each other).
 - **End condition:** the chain is temporary. Each class of it becomes an object
-  that the runner holds, in this order: the side passes (done), then the shared
-  session code, then each verb. When `DraftRunner` has no base class, delete
+  that the runner holds, in this order: the side passes (done), the shared
+  session code (done), then each verb. When `DraftRunner` has no base class, delete
   this section and the contract's reason changes to plain layering.
 
 ---

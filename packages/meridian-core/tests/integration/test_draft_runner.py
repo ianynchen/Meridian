@@ -410,7 +410,7 @@ async def test_the_end_of_a_run_is_logged_with_its_ids_in_the_message(
 async def test_the_write_verbs_read_the_drafting_criteria(service: AuthoringService):
     drafts = runner(service, FakeEngine([]))
     assert "- goals-fit:" in drafts._draft.system and "  - security:" in drafts._draft.system
-    assert "- testable:" in drafts._verb("revise", "frd").system
+    assert "- testable:" in drafts._sessions.verb("revise", "frd").system
 
 
 async def test_a_run_records_each_prompt_file_it_used_repair_included(service: AuthoringService):

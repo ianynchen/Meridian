@@ -43,7 +43,7 @@ so the record starts now.
    - A cached verb carries `prompts`: the files read when it was built. Each run that uses
      it adds them to its record. The system prompts that were module constants
      (`STE_SYSTEM` and six more) become cached functions (`ste_system()`).
-   - `_attempts` puts the record in `usage["prompts"]` before the first turn, so the saved
+   - `_Sessions.attempts` puts the record in `usage["prompts"]` before the first turn, so the saved
      run, on success or failure, lists each file used, retry and repair prompts included.
      Example: `{"ste.md": "a1b2c3d4e5f6", "design.md": "9f3c…", "repair.md": "77e0…"}`.
    - A change to the frontmatter only does not change the hash.
