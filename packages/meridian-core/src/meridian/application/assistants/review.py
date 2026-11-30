@@ -50,6 +50,7 @@ from meridian.application.assistants.sessions import (
     DESCRIBE_SECTION,
     _coherence_findings,
     _json,
+    _Sessions,
     _Sources,
     _tool_limit_item,
     _Verb,
@@ -630,7 +631,7 @@ class _CompletenessTask(_ReviewTask):
     async def before_store(self) -> None:
         turn, review = self.turn, self.review
         if review.complete is None:  # a repeated attempt appends the same gaps (§3.1)
-            review.complete = await self.runner._completeness_pass_on(
+            review.complete = await self.runner._passes.completeness_pass_on(
                 review.run, turn.items, review.content, review.deadline
             )
         gaps, turn.usage["complete"] = review.complete
@@ -646,7 +647,7 @@ class _RatingTask(_ReviewTask):
 
     async def before_store(self) -> None:
         turn, review = self.turn, self.review
-        rated, turn.usage["rating"] = await self.runner._rating_pass_on(
+        rated, turn.usage["rating"] = await self.runner._passes.rating_pass_on(
             turn.items, turn.rate_at, review.content, review.parent, review.deadline
         )
         turn.output = {**turn.output, "new_items": rated}
@@ -663,7 +664,7 @@ class _ExplainTask(_ReviewTask):
 
     async def after(self) -> None:
         turn, review = self.turn, self.review
-        await self.runner._explain_pass_on(
+        await self.runner._passes.explain_pass_on(
             review.run,
             turn.items,
             turn.explain_at,
@@ -686,7 +687,7 @@ class _OwnerBriefTask(_ReviewTask):
 
     async def after(self) -> None:
         review = self.review
-        await self.runner._owner_brief_pass_on(review.run, review.content, review.deadline)
+        await self.runner._passes.owner_brief_pass_on(review.run, review.content, review.deadline)
 
 
 #: The tasks of a review run's submit, in their order. To change what a review does, change
@@ -708,8 +709,11 @@ _REVIEW_TASKS: tuple[type[_ReviewTask], ...] = (
 )
 
 
-class _ReviewRuns(_Passes):
+class _ReviewRuns(_Sessions):
     """The review run and what only it reads and checks."""
+
+    #: The side passes; `DraftRunner.__init__` sets it.
+    _passes: _Passes
 
     async def _decisions_part(self) -> str:
         """The `review_decisions_part` of a deciding document's review prompt."""

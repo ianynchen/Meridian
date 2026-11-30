@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- The side passes of the agent runner are an object that the runner holds (`_Passes` in
+  `passes.py`; MERIDIAN-114), not a class of its chain: it has its own state, builds its own four
+  verbs and runs its own side session. No change in what a pass does.
 - `runner.py` is split into a chain of four modules (MERIDIAN-114): `sessions.py` (the repair loop
   and what every verb shares), `passes.py` (the rating, completeness, explain and owner brief
   passes), `review.py` (the review run and its tasks) and `runner.py` (the other verbs, every
