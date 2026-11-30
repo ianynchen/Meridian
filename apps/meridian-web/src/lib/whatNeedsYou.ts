@@ -39,7 +39,7 @@ export type DecisionWithOrigin = Decision & {
 };
 
 const ORDER: OriginKind[] = ["never-asked", "agent-call", "answer"];
-// The runner's own test (runner.py `_CALLS_WORDS`): no case, with ' or ’.
+// The runner's own test (revise.py `_CALLS_WORDS`): no case, with ' or ’.
 const AGENT_CALL = /agent['’]s call/i;
 const HEX8 = /\b[0-9a-f]{8}\b/gi;
 const DECISION_ID = /\bDD-[A-Za-z0-9]+-\d+\b/g;

@@ -1,0 +1,363 @@
+"""The short verbs of the agent runner: the PRD draft (journey §2), the extraction of an FRD's
+features (journey §6), the decision records of a ratified document and the web lookup
+(web-lookups).
+"""
+
+import re
+from collections.abc import (
+    Mapping,
+    Sequence,
+)
+from typing import Literal
+from uuid import UUID
+
+from binnacle_core import Actor
+
+from meridian.application.assistants.engine import (
+    AgentSession,
+    WebScope,
+)
+from meridian.application.assistants.lookups import (
+    LOOKUP_SCHEMA,
+    check_lookup,
+    fact_line,
+    lookup_item,
+    lookup_note,
+    lookup_prompt,
+    lookup_repair_prompt,
+    lookup_retry_prompt,
+    lookup_system,
+)
+from meridian.application.assistants.prompts import (
+    decisions_prompt,
+    extract_prompt,
+    prd_draft_prompt,
+)
+from meridian.application.assistants.sessions import (
+    _json,
+    _Sessions,
+    _Sources,
+    _suggestions,
+    _Verb,
+)
+from meridian.application.authoring import (
+    ChecksFailed,
+    render_markdown,
+)
+from meridian.application.identity import agent
+from meridian.application.identity import engine as engine_actor
+from meridian.application.ports import (
+    RunRow,
+    SuggestionRow,
+    ThreadMessageRow,
+)
+from meridian.application.sweep import Draft, SweepItem
+from meridian.domain.authoring import StoredContent
+from meridian.domain.docmodel import (
+    DocFinding,
+)
+
+_RECORD_FIELDS = ("SCENARIO", "DECISION", "RATIONALE", "CONSEQUENCES")
+_RECORD_LABEL = re.compile(  # markdown around a label and its case are allowed
+    r"^[\s>#*_-]*(RECORD|SCENARIO|DECISION|RATIONALE|ALTERNATIVE|REJECTED BECAUSE|CONSEQUENCES)"
+    r"[*_]*\s*:[*_]*\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+def _decision_records(
+    text: str,
+) -> tuple[list[Draft], list[tuple[str, str | None, str]]]:
+    """The drafts of a decisions output, one per `RECORD:` line (a record with a problem
+    too, so the run's counts see it), and its format problems as (code, item, message).
+    A line with no label continues the field before it. Text before the first record is
+    ignored; unlabelled text after an empty line or a code fence is a problem, so that it
+    is never stored."""
+    records: list[list[tuple[str, str]]] = []
+    stray: list[list[str]] = []  # each record's unlabelled lines that belong to no field
+    gap = False  # an empty line or a code fence since the last line of a field
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("```"):
+            gap = True
+            continue
+        m = _RECORD_LABEL.match(line)
+        label = m.group(1).upper() if m else None
+        if label == "RECORD":
+            assert m is not None
+            records.append([("RECORD", m.group(2).strip().strip("`").strip())])
+            stray.append([])
+        elif not records:
+            pass  # text before the first record
+        elif m and label:
+            records[-1].append((label, m.group(2).strip()))
+        elif len(records[-1]) == 1:
+            stray[-1].append(f"the line `{line}` has no known label")
+        elif gap:
+            stray[-1].append(
+                f"the text `{line}` is outside a field; write each field on its own lines,"
+                " with no empty line inside it"
+            )
+        else:  # a continuation of the field before it
+            name, value = records[-1][-1]
+            records[-1][-1] = (name, f"{value}\n{line}".strip())
+        gap = False
+    if not records:
+        return [], [("decisions-format", None, "the output has no RECORD: line")]
+    drafts: list[Draft] = []
+    problems: list[tuple[str, str | None, str]] = []
+    for fields, notes in zip(records, stray, strict=True):
+        item = fields[0][1]
+        if not item:
+            problems.append(("decisions-format", None, "a RECORD: line has no item id"))
+            continue
+        problems += [("decisions-format", item, f"{item}: {n}") for n in notes]
+        values = {label: [v for x, v in fields[1:] if x == label] for label in _RECORD_FIELDS}
+        for label in _RECORD_FIELDS:
+            if not any(values[label]):
+                problems.append(("decisions-format", item, f"{item} has no {label}"))
+            elif len(values[label]) > 1:
+                problems.append(("decisions-format", item, f"{item} has {label} twice"))
+        pairs = [(x, v) for x, v in fields[1:] if x in ("ALTERNATIVE", "REJECTED BECAUSE")]
+        options = tuple((pairs[k][1], pairs[k + 1][1]) for k in range(0, len(pairs) - 1, 2))
+        if len(pairs) % 2 or any(
+            x != want or not v
+            for (x, v), want in zip(pairs, ("ALTERNATIVE", "REJECTED BECAUSE") * len(pairs))
+        ):
+            problems.append(
+                (
+                    "decisions-format",
+                    item,
+                    (
+                        f"{item}: each ALTERNATIVE needs one REJECTED BECAUSE line after it,"
+                        " or remove the ALTERNATIVE line if the document names no alternative"
+                    ),
+                )
+            )
+        first = {label: (values[label] or [""])[0] for label in _RECORD_FIELDS}
+        drafts.append(
+            Draft(
+                item=item,
+                scenario=first["SCENARIO"],
+                decision=first["DECISION"],
+                reasoning=first["RATIONALE"],  # the record keeps its name `reasoning`
+                options_considered=options,
+                consequences=first["CONSEQUENCES"],
+            )
+        )
+    return drafts, problems
+
+
+class _ShortRuns(_Sessions):
+    """The PRD draft, extract, decisions and lookup runs."""
+
+    async def run_lookup(
+        self,
+        run: RunRow,
+        suggestion: SuggestionRow,
+        fact: str,
+        scope: WebScope,
+        mode: Literal["gated", "observed", "url"],
+    ) -> RunRow:
+        """Do the work of lookup run `run`, as `run_prd_draft` does. The verdict goes on the
+        section of the suggestion's first change as one item; a URL lookup of a fact that has
+        an item from an earlier lookup replies on that item, and a `contradicted` verdict also
+        raises a new finding."""
+        verb = _Verb(lookup_system(mode), LOOKUP_SCHEMA, lookup_retry_prompt, lookup_repair_prompt)
+        use = {
+            "gated": f"Use only this approved query: {scope.value}",
+            "observed": "Pick your own queries.",
+            "url": f"Read only this page: {scope.value}",
+        }[mode]
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            return lookup_prompt(fact, suggestion.reason, use), verb
+
+        async def submit(
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
+        ) -> object:
+            if problems := check_lookup(output):
+                raise ChecksFailed(
+                    [
+                        DocFinding(
+                            code="lookup-output", section=None, item=None, field=None, message=p
+                        )
+                        for p in problems
+                    ]
+                )
+            calls = await session.web_calls()
+            section = str(suggestion.changes[0]["section"])
+            earlier = (
+                await self._earlier_item(run.document_id, fact) if scope.kind == "url" else None
+            )
+            if earlier is None:
+                await self._service.raise_items(
+                    run.document_id,
+                    [lookup_item(section, fact, output, calls)],
+                    engine_actor(),
+                    run_id=run.id,
+                )
+            else:
+                await self._service.reply(
+                    earlier, lookup_note(fact, output, calls), engine_actor(), run_id=run.id
+                )
+                if output["verdict"] == "contradicted":
+                    await self._service.raise_items(
+                        run.document_id,
+                        [lookup_item(section, fact, output, calls)],
+                        engine_actor(),
+                        run_id=run.id,
+                    )
+            await self._service.succeed_run(run.id, run.document_id, attempt, usage)
+            return None
+
+        return await self._attempts(run, first_prompt, submit, web=scope)
+
+    async def _earlier_item(self, document_id: UUID, fact: str) -> UUID | None:
+        """The newest thread that an earlier lookup of `fact` raised: its first message is the
+        engine's and has the fact's line."""
+        messages = await self._service.thread_messages(document_id)
+        first: dict[UUID, ThreadMessageRow] = {}
+        for message in messages:
+            first.setdefault(message.thread_id, message)
+        mine = [
+            t.id
+            for t in await self._service.threads(document_id)
+            if (m := first.get(t.id)) is not None
+            and m.author == engine_actor().as_str()
+            and fact_line(fact) in m.body.splitlines()
+        ]
+        return mine[-1] if mine else None  # threads come oldest first
+
+    async def run_prd_draft(self, run: RunRow) -> RunRow:
+        """Do the work of `run` and return its final row.
+
+        Attempt 1 sends the title and brief. A turn with no structured output, or output
+        that fails the checks, is an attempt; the reason or the findings go back in the
+        same session, up to the verb's `max_attempts`. Any other error fails the run with
+        `"<type>: <message>"`. The session is always closed. Does not raise for a failed
+        run; a run already ended elsewhere (failed at restart) is logged and left as is.
+        """
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            doc = (await self._service.document_view(run.document_id)).document
+            prompt = prd_draft_prompt(doc.title, doc.brief_problem or "", doc.brief_proposal or "")
+            return prompt, self._draft
+
+        async def submit(
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
+        ) -> object:
+            return await self._service.submit_draft(
+                run.document_id, output, agent(), run_id=run.id, attempts=attempt, usage=usage
+            )
+
+        return await self._attempts(run, first_prompt, submit)
+
+    async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
+        """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1
+        sends the PRD's latest revision (ratified) with its block markers; the output is
+        an FRD revise's, and `submit_extraction` creates the FRD from it, its revision 1
+        saved by `operator`. A goal no feature claims goes back as a finding."""
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            view = await self._service.document_view(run.document_id)
+            # The run lock: nothing saves between `start_extract` and here.
+            assert view.latest_revision is not None
+            stored = StoredContent.model_validate(view.latest_revision.content)
+            markdown = render_markdown(self._declaration, view.document.title, stored)
+            return extract_prompt(markdown), self._extract
+
+        async def submit(
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
+        ) -> object:
+            return await self._service.submit_extraction(
+                run.document_id,
+                *_suggestions(output),
+                agent(),
+                operator=operator,
+                run_id=run.id,
+                attempts=attempt,
+                usage=usage,
+            )
+
+        return await self._attempts(run, first_prompt, submit)
+
+    async def run_decisions(
+        self, run: RunRow, items: Sequence[SweepItem], sources: _Sources | None = None
+    ) -> RunRow:
+        """Do the work of decisions run `run`, as `run_extract` does. Attempt 1 sends the
+        ratified revision the run is based on and `items` as JSON; the output's text is
+        parsed (`_decision_records`) and checked (each record has every field, each item
+        has one record, no other item has one), recorded in Binnacle, and the
+        run marked succeeded. A Binnacle error fails the run; a new run skips what is
+        recorded."""
+        assert self._sweep is not None
+        sweep = self._sweep
+        wanted = [i.item_id for i in items]
+
+        async def first_prompt() -> tuple[str, _Verb]:
+            assert run.base_revision_id is not None
+            doc = (await self._service.document_view(run.document_id)).document
+            stored = await self._service.stored_revision(run.base_revision_id)
+            markdown = render_markdown(self._declaration, doc.title, stored)
+            listed = [
+                {
+                    "item": i.item_id,
+                    "fields": dict(i.fields),
+                    "alternatives": [{"item": a, "why_rejected": why} for a, why in i.alternatives],
+                }
+                for i in items
+            ]
+            return decisions_prompt(markdown, _json(listed)), self._decisions
+
+        async def submit(
+            output: Mapping[str, object],
+            attempt: int,
+            usage: dict[str, object],
+            session: AgentSession,
+        ) -> object:
+            raw = output["records"]
+            assert isinstance(raw, str)  # the schema's shape
+            drafts, problems = _decision_records(raw)
+            counts = {i: sum(d.item == i for d in drafts) for i in {d.item for d in drafts}}
+            problems += [
+                ("decisions-missing", i, f"{i} has no record") for i in wanted if i not in counts
+            ]
+            problems += [
+                ("decisions-unknown", i, f"{i} is not a decision to record")
+                for i in counts
+                if i not in wanted
+            ]
+            problems += [
+                ("decisions-twice", i, f"{i} has more than one record")
+                for i, n in counts.items()
+                if n > 1
+            ]
+            if problems:
+                raise ChecksFailed(
+                    [
+                        DocFinding(code=c, section=None, item=i, field=None, message=m)
+                        for c, i, m in problems
+                    ]
+                )
+            doc = (await self._service.document_view(run.document_id)).document
+            await sweep.record(
+                document_id=run.document_id,
+                title=doc.title,
+                run_id=run.id,
+                items=items,
+                drafts=drafts,
+            )
+            await self._service.succeed_run(run.id, run.document_id, attempt, usage)
+            return None
+
+        return await self._attempts(run, first_prompt, submit, sources)

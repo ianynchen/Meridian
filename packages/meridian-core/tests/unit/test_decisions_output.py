@@ -2,7 +2,7 @@
 (MERIDIAN-86: an array of objects in the output makes the API refuse the turn as
 `reasoning_extraction`, 11 of 15 runs against 0 of 15 for one text field)."""
 
-from meridian.application.assistants.runner import _decision_records
+from meridian.application.assistants.verbs import _decision_records
 from meridian.application.sweep import Draft
 
 TWO = """RECORD: DD-ACME-01

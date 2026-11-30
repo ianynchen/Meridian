@@ -14,7 +14,7 @@ from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import passes as passes_module
-from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants import revise as revise_module
 from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
@@ -64,14 +64,14 @@ class Prompt(str):
 def spy(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """The total length of the texts that `fit` returned, per call."""
     sizes: list[int] = []
-    real = runner_module.fit
+    real = revise_module.fit
 
     def fit(parts: Any, budget: int | None) -> Any:
         texts, ok = real(parts, budget)
         sizes.append(sum(map(len, texts)))
         return texts, ok
 
-    for module in (runner_module, passes_module, sessions_module):  # each module that fits
+    for module in (revise_module, passes_module, sessions_module):  # each module that fits
         monkeypatch.setattr(module, "fit", fit)
     return sizes
 

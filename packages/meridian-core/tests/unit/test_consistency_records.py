@@ -3,8 +3,8 @@ NONE, parsed and checked by code as the decisions output is (consistency-pass §
 
 from docmodel_fixtures import _stored
 
+from meridian.application.assistants.consistency import Stale, _block_labels, _stale_records
 from meridian.application.assistants.prompts import consistency_fix_note
-from meridian.application.assistants.runner import Stale, _block_labels, _stale_records
 from meridian.application.docmodel import load_declaration
 from meridian.domain.docmodel import DocFinding
 

@@ -82,7 +82,8 @@ name = "runner chain"
 type = "layers"
 layers = [
   "meridian.application.assistants.runner",
-  "meridian.application.assistants.review",
+  # one verb each, independent of each other
+  "meridian.application.assistants.review | meridian.application.assistants.revise | meridian.application.assistants.consistency | meridian.application.assistants.verbs",
   "meridian.application.assistants.passes",
   "meridian.application.assistants.sessions",
 ]
