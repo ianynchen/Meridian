@@ -504,6 +504,11 @@ the slice.
 
 ## 9. Owner decisions (2026-12-01)
 
+**Changed on 2026-12-01, not built yet:** clarifying questions at plan time are allowed.
+The rules "the planner cannot ask anyone" (§4, rule 1) and "a plan decides nothing; each gap
+is a finding on the low-level TDD" (§3) are replaced. The design is
+[plan-clarifications.md](plan-clarifications.md).
+
 The owner agreed to each proposal:
 
 1. The first component is the Converter adapter. It is a feature that the owner uses for
