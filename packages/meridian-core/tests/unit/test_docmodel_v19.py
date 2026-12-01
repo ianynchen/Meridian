@@ -12,6 +12,9 @@ def _without_size(declaration: object) -> dict:  # type: ignore[type-arg]
     d.pop("version")
     plan = next(t for t in d["document_types"] if t["id"] == "plan")
     plan["review_criteria"] = [c for c in plan["review_criteria"] if c["id"] != "size"]
+    for criterion in plan["review_criteria"]:
+        if criterion["id"] == "full":  # it permits the size reason in a goal
+            criterion["question"] = ""
     return d
 
 
@@ -19,7 +22,7 @@ def test_v19_is_the_default() -> None:
     assert D.version == 19
 
 
-def test_v19_differs_from_v18_only_by_the_size_criterion() -> None:
+def test_v19_differs_from_v18_only_by_the_size_criterion_and_its_reason() -> None:
     assert _without_size(load_declaration(18)) == _without_size(D)
 
 

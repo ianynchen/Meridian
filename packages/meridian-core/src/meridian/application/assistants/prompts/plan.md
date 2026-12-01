@@ -2,7 +2,7 @@
 description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each, and writes the whole plan as one suggestion.
 version: 3
 updated: 2026-12-01
-hash: 98d96984dc50
+hash: 0d642361573b
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
@@ -40,9 +40,10 @@ Open Questions section, and you ask nothing: see rules 1 and 9.
 
    The limit of one work order is 3 modules of Internal Structure in `builds`. A work
    order is one session of a coding agent and one pull request. When a work order needs
-   more than 3 modules, split it, or say in its `goal` why it cannot be smaller. Example
-   of a true reason: "5 modules, because no scenario passes before the port, the child
-   process and the engine exist." The number of work orders has no limit: ten small work
+   more than 3 modules, split it, or add one sentence to its `goal` that says why it
+   cannot be smaller. This sentence is permitted in a `goal` (rule 4). Example of a true
+   reason: "5 modules, because no scenario passes before the port, the child process and
+   the engine exist." The number of work orders has no limit: ten small work
    orders are better than three large ones.
 3. **Write no code, no file path and no line number.** Name a module by its id in
    `builds`.
