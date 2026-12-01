@@ -1,6 +1,7 @@
 # The plan stage, first slice
 
-Status: design, for the owner (2026-11-30). Not built. An independent review checked each
+Status: the owner agreed to the design (2026-12-01). In work: the declaration and the code
+checks are built (§6); the plan run, the executor pass and the web part are not. An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
@@ -46,7 +47,7 @@ Declaration v17 adds the type `plan`: parent `low-level-tdd`, created from its p
 
 | Section | Content |
 |---|---|
-| Parent link | The low-level TDD and its component. Filled by Meridian |
+| Parent link | The low-level TDD. Filled by Meridian |
 | Plan summary | One record: `goal` (what the component can do when all work orders are done), `checks` (the commands that must pass in the repository after each work order). It has `role: gate`: code needs one gate section in each type, as the place of the tool-limit finding |
 | Work orders | A list, ids `WO-{prefix}-NN` |
 
@@ -159,8 +160,8 @@ did not have before.
 | 3 | Each id in `builds`, `proof` and `depends_on` exists | The declaration's reference check | No |
 | 4 | A work order has a `proof`, or a `no_proof` with text; not both | A new check: one of two fields | Yes, small |
 | 5 | `depends_on` has no cycle, and no work order depends on itself | The self case is the `ref-self` finding that exists. The cycle is a new check: a walk of the dependency graph | Yes, small |
-| 6 | Each name in `area` is a module of Internal Structure, and each module is in `area` of one or more work orders | A new check: compare the names with no difference of case and of space at the ends. No such comparison exists today | Yes, small |
-| 7 | **The proof can pass when the work order is done.** For each scenario in `proof` of a work order, code finds the flows that the scenario needs. Each of them must be in `builds` of this work order, or of a work order that it depends on (directly or through others) | A new check. A scenario cites contract details and error items. An error item needs each flow that has an ending which `handles` it. A contract detail needs each flow that `implements` or `calls` one of its operations. The dependency walk of check 5 gives what is built | Yes |
+| 6 | Each name in `area` is a module of Internal Structure, and each module is in `area` of one or more work orders | A new check: compare the names with no difference of case and of space at the ends. No such comparison exists today. A module in no `area` is a coverage gap, as checks 1 and 2 | Yes, small |
+| 7 | **The proof can pass when the work order is done.** For each scenario in `proof` of a work order, code finds what the scenario needs. Each need must be in `builds` of this work order, or of a work order that it depends on (directly or through others) | A new check. A scenario cites contract details and error items. An error item needs one flow that has an ending which `handles` it. A contract detail needs itself, and one flow that `implements` or `calls` one of its operations. The dependency walk of check 5 gives what is built | Yes |
 | 8 | The plan is for the ratified revision of its parent | The parent-change rule that each child document has: a changed parent sends the plan back to draft | No |
 
 Check 7 is the one that the other systems do not have. Meridian can have it because the
@@ -171,6 +172,11 @@ item "the file is too large", and the ending "too large" of flow `LF-PRI4-02` ha
 item. If the work order with that scenario in `proof` does not build `LF-PRI4-02`, and no
 work order before it does, the scenario cannot pass after it. Code finds this with no
 model.
+
+The need is "one flow", not "each flow" (changed at the build, 2026-12-01). Two flows can
+call the same operation, and a scenario tests one of them. With "each flow", the check
+would refuse a correct plan, and the planner could only pass it with larger work orders.
+So check 7 finds a proof that cannot pass; it does not show that a proof will pass.
 
 A scenario does not name a flow directly, and its `contracts` and `errors` fields are not
 required. So check 7 says nothing about a scenario that cites neither. The declaration
@@ -321,11 +327,11 @@ cannot be added as data only: some code names the document types.
 |---|---|
 | Declaration | `v17.yaml`: the type `plan`, its sections, its review criteria, `plan` as the child type of `low-level-tdd`; the lane text `goes_to: work-order` becomes `plan`; the delta kinds `data` and `configuration` (§5.4) |
 | Checks | Checks 4 to 7 of §5.1, with tests, and in the generated check description. The coverage check in the plan run's submit |
-| Service | `plan` in the stream table (`design`). The system parent link of a plan: the low-level TDD and its component |
+| Service | `plan` in the stream table (`design`). The system parent link of a plan: the low-level TDD |
 | Runner | The run verb `plan`: a revise run with the note `plan.md`, its scope (Plan summary, Work orders), and the three rules that code checks (§4). The builder run for a plan and for each work order, and the `parent` pile (§5.3). The plan's routed items in its own prompts, as for a low-level TDD |
 | Review | No change to the task list. The builder sort gets the `parent` pile. The completeness pass and the owner brief already leave out a plan |
 | Configuration | `plan` in the run verbs of the configuration |
-| Database | One migration that makes two lists longer: the document types (`plan`) and the run verbs (`plan`). No new table. The document state view needs no change |
+| Database | Two migrations, each makes one list longer: the document types (`plan`, migration `0026-plan`, built) and the run verbs (`plan`, with the plan run). No new table. The document state view needs no change |
 | API | The plan starts with the route that starts each child document (it exists). One new route starts the plan run |
 | Web | The two buttons on a document page. The Plan column of the project page shows the plan and its state; the stage line counts the plans. The type name shows as "plan", not "PLAN" |
 
@@ -350,6 +356,8 @@ the slice.
 - Check 7 sees only what a scenario cites, and a scenario can cite nothing (§5.1). A need
   that is not a contract detail or an error item (a module, a data entity) is for the
   review's `order` criterion.
+- A low-level TDD with no item in Internal Structure gives check 6 nothing to compare. Each
+  `area` name is then accepted.
 - A module is named by its text, not by an id. A renamed module in the low-level TDD makes
   check 6 fail until the plan is changed. That is correct, but the message must say so.
 - The plan has no place for a question. A planner that needs a choice raises it on the
@@ -360,13 +368,15 @@ the slice.
 - `checks` is a field of the plan summary in this slice. It belongs to the system's
   configuration when the Systems list exists.
 
-## 9. Open for the owner
+## 9. Owner decisions (2026-12-01)
 
-1. The first component. Proposed: the Converter adapter (a new and small component, its
-   low-level TDD is ratified, it touches no other component's code).
-2. The executor pass: the builder run made general with one more pile (§5.3, proposed), or
-   a separate pass of side sessions. The first is one mechanism for both levels. The
-   second is less change to the builder run, and two mechanisms for one job.
-3. A module in `area`: by its name, with check 6 (proposed for this slice), or an id for
-   each module of Internal Structure in v17. The id is the cleaner rule, but the ratified
-   low-level TDDs have none, so the first plan could not use it.
+The owner agreed to each proposal:
+
+1. The first component is the Converter adapter. It is a feature that the owner uses for
+   tests only. The code that a coding agent writes for its work orders goes into a
+   throwaway worktree, not into Meridian.
+2. The executor pass is the builder run made general, with the `parent` pile (§5.3).
+3. A work order names a module by its name, with check 6.
+4. A TDD contract gets a `provider` field, and code checks a cycle at the TDD (§5.4). After
+   the first slice.
+5. A delta item can have the kinds `data` and `configuration` (§5.4). In v17.

@@ -4,6 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- The plan, the child of a low-level TDD (`docs/components/plan.md`; owner decision 2026-12-01).
+  Declaration v17 adds the type `plan` with a Plan Summary and a list of work orders
+  (`WO-{prefix}-NN`: `title`, `goal`, `builds`, `proof`, `no_proof`, `depends_on`, `area`), and
+  its four review criteria. A ratified low-level TDD can start its plan; no agent run writes a
+  plan yet. Code checks each work order (`application/docmodel/work_orders.py`): it has a proof
+  or a reason for none, not both (`work-order-proof`); no work order depends on itself through
+  others (`work-order-cycle`); each `area` is a module of the low-level TDD
+  (`work-order-area-unknown`) and, at Ratify, each module is in an `area`
+  (`work-order-module-unused`); each scenario in `proof` can pass, because the work order or one
+  that it depends on builds what the scenario tests (`work-order-proof-unbuilt`). The
+  declaration's own rules check that each flow, contract detail, delta item and scenario of the
+  low-level TDD is in a work order. Migration `0026-plan` lets a document have the type `plan`.
+- A delta item of a low-level TDD can have the kind `data` (a table, a column, a file format) or
+  `configuration` (a key, its type, its default), so a plan cannot leave out a thing that the
+  design adds (v17).
+
 ### Changed
 - Meridian's web app starts from projects (`apps/meridian-web`; owner decision 2026-11-30). The
   landing page has four entries: Projects, Systems, Decisions, Entities. The projects list shows

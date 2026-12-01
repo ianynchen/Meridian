@@ -113,6 +113,7 @@ _STREAMS = {
     "frd": "requirements",
     "tdd": "design",
     "low-level-tdd": "design",
+    "plan": "design",
 }
 
 # The gap report every extraction raises on the features section (FR-1.14d).

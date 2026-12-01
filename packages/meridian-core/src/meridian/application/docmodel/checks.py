@@ -14,6 +14,11 @@ import re
 from collections.abc import Mapping, Sequence
 
 from meridian.application.assistants.sources import evidence_in
+from meridian.application.docmodel.work_orders import (
+    check_work_orders,
+    check_work_orders_against_parent,
+    describe_work_order_checks,
+)
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import (
     RECORD_KEY,
@@ -46,6 +51,7 @@ COMPLETENESS_CODES: frozenset[str] = frozenset(
         "settle-open",
         "flow-error-unhandled",
         "flow-implements-unknown",
+        "work-order-module-unused",
     }
 )
 #: The only findings a review item raise cares about; the content was checked when it was saved.
@@ -72,6 +78,7 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
         _Checker(declaration, doc_type, content).run()
         + check_contracts(declaration, content)
         + check_flows(declaration, content)
+        + check_work_orders(declaration, content)
         + _evidence_required(doc_type, content.structured)
     )
 
@@ -553,7 +560,11 @@ def check_against_parent(
             ancestors[doc_type.parent].structured,
         )
         findings += _evidence_required(doc_type, content.structured, parent)
-    return findings + _contract_owners(declaration, doc_type, content, ancestors)
+    return (
+        findings
+        + _contract_owners(declaration, doc_type, content, ancestors)
+        + check_work_orders_against_parent(declaration, content, ancestors)
+    )
 
 
 def _contract_owners(
@@ -1684,6 +1695,7 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
                     name = f"{referrer.id}.{field.name}"
                     article = "an" if name[0] in "aeiou" else "a"
                     lines.append(f"{target.id}: every item is named by {article} {name}")
+    lines.extend(describe_work_order_checks(doc_type))
     kinds = ", ".join(kind.id for kind in declaration.item_kinds)
     ratings = ", ".join(rating.id for rating in declaration.ratings)
     lines.append(f"review items: kind is one of {kinds}")
