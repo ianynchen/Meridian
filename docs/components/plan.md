@@ -1,0 +1,372 @@
+# The plan stage, first slice
+
+Status: design, for the owner (2026-11-30). Not built. An independent review checked each
+claim about the code of today against the code; §6 lists what must change.
+
+Research and the owner's decisions: `docs/research/plan-formats.md`.
+
+## 1. Why
+
+A ratified low-level TDD says what one component is and how it works. A coding agent
+cannot build all of it in one session, and a person cannot review all of it in one pull
+request. The plan cuts the design into work orders: each one is one pull request, and
+each one says how to know that it is done.
+
+Owner decisions (2026-11-30): a work order is an item of a plan; one work order is one
+pull request; a plan holds modules and no code. The build order is one thin slice from one
+ratified low-level TDD to a merged pull request. This document is the first part of that
+slice: the plan and its work orders. Tickets, systems and execution come after it.
+
+The owner's experience from the trials: the prompt and the checks decide the quality.
+§4 and §5 are the main parts of this document.
+
+## 2. What the slice does
+
+- A ratified low-level TDD gets a button **Start the plan**. It makes a `plan` document,
+  the child of that low-level TDD.
+- One agent run, the plan run, writes the whole plan as one suggestion: a short summary
+  and a list of work orders.
+- Code checks the plan (§5). A review run reads it with plan criteria, and one more
+  session for each work order tests if a coding agent can build it (§5.3).
+- The owner reads the work orders, comments, and ratifies the plan.
+- The project page shows the plan of each component in its Plan column.
+
+Not in this slice: tickets and the issue tracker, the Systems list, the execution of a
+work order, a learning step after the work, work orders that run at the same time, and
+the dependencies between the work orders of different components (§5.4).
+
+## 3. The plan document
+
+A plan cites the design by id. It does not describe the design again. The low-level TDD
+already has the flows (`LF-`), the contract details (`CD-`), the error handling (`EH-`),
+the integration scenarios (`IS-`) with exact expected results, and the delta items
+(`DELTA-`).
+
+Declaration v17 adds the type `plan`: parent `low-level-tdd`, created from its parent.
+
+| Section | Content |
+|---|---|
+| Parent link | The low-level TDD and its component. Filled by Meridian |
+| Plan summary | One record: `goal` (what the component can do when all work orders are done), `checks` (the commands that must pass in the repository after each work order). It has `role: gate`: code needs one gate section in each type, as the place of the tool-limit finding |
+| Work orders | A list, ids `WO-{prefix}-NN` |
+
+| Field of a work order | Type | Content |
+|---|---|---|
+| `title` | text | A short name. It becomes the title of the pull request |
+| `goal` | text | What exists after this work order, in one or two sentences, in words that a reader outside the project understands |
+| `builds` | refs, many | The flows, contract details and delta items of the low-level TDD that this work order builds |
+| `proof` | refs, many | The integration scenarios that must pass after this work order |
+| `no_proof` | text | Why no scenario can pass after this work order. Only when `proof` is empty |
+| `depends_on` | refs, many | The work orders that must be merged first |
+| `area` | text, many | The modules of Internal Structure that it touches, by their names |
+
+A plan has no Open Questions section and no Design Decisions section. A plan decides
+nothing about the design. When the planner needs a fact that the low-level TDD does not
+have, that is a finding on the low-level TDD. It goes there with `parent_item`. The
+routing is general (it uses the document's parent), so it needs no new code. The item
+becomes an open item on the low-level TDD. The low-level TDD keeps its state, and the
+plan cannot be ratified while the item is open; a blocking routed item cannot be
+deferred.
+
+Internal Structure and Data Model items have no ids today, so a work order names a module
+by its name (`area`), and code compares the name (§5.1, check 6). An id for each module
+(`MOD-`) would make `area` a reference with the `covers` rule, with no new check. But the
+low-level TDDs that are ratified have no such ids, so this slice uses the name (§9,
+point 3).
+
+## 4. The prompt
+
+The plan run is a revise run with its own note, `plan.md`, as the low-level design run is
+a revise run with the note `low-level-design.md`. It uses the same output shape, the same
+repair loop and the same read tools. It has one phase and asks the owner nothing.
+
+Each rule below comes from a problem that a trial showed. The table says which.
+
+| # | Rule in the prompt | The problem it prevents |
+|---|---|---|
+| 1 | "You are the planner. You cannot ask anyone. A coding agent does each work order, and it cannot ask anyone." | The builder pass used these words and found real gaps. A planner that thinks it can ask leaves gaps open |
+| 2 | "A plan adds no design. Do not decide a choice, a data shape, an error rule or a limit. When the low-level TDD does not say a thing that a work order needs, raise a finding on the low-level TDD with `parent_item`. Do not write the missing fact into the work order." | Trial 7: an agent made a choice with no word to the owner, and later documents were built on it |
+| 3 | The cut rule as a test, with one good and one bad example (below) | A rule with no example was read in different ways in each run |
+| 4 | The steps of the work, in order (below) | A design round that had no order asked the case before the class, and later answers cancelled earlier ones |
+| 5 | "Write no code, no file path and no line number. `area` holds module names only." | Paths go stale, and a plan with code is a second design |
+| 6 | "`goal` says what exists after the work order. Use the words of a reader outside the project. Put ids in `builds`, `proof` and `depends_on` only." | The owner could not read a line that was a list of ids (MERIDIAN-102, MERIDIAN-106) |
+| 7 | "Do not return an empty plan. When the low-level TDD cannot be cut, raise the findings that say why." | 10 of 44 answer runs of trial 7 changed nothing and said nothing |
+| 8 | "Make one suggestion. Put every work order in it." | The low-level design run has this rule, because a plan in parts cannot be checked |
+| 9 | The list of the checks that code runs (§5.1), in the prompt: "Code runs these checks on your plan. Check each one before you answer." | A repair turn costs a full turn. A model that knows the check passes it at the first attempt more often |
+
+**The cut rule in the prompt.**
+
+> One work order is one pull request. A reviewer can approve it alone, and after it at
+> least one scenario passes that did not pass before. A work order is a slice through the
+> component, not a layer of it.
+>
+> Good: "The adapter converts a Markdown file: the convert flow for Markdown, the contract
+> detail of convert, and the scenarios of a Markdown file." After it, a Markdown file
+> converts.
+>
+> Bad: "All data classes of the adapter." No scenario passes after it. It is a layer.
+> Put each data class in the work order of the first flow that uses it.
+
+**The steps in the prompt.**
+
+1. Read the low-level TDD and list its scenarios, flows, contract details and delta items.
+2. Find the first slice: the smallest set of flows that makes one positive scenario pass
+   from end to end. That is work order 1.
+3. For each work order after it: add the flows and contract details that make the next
+   group of scenarios pass. Put a negative scenario and a boundary scenario in the work
+   order that builds the flow that they test.
+4. For each work order, write `depends_on`: the work orders that build what its scenarios
+   need.
+5. For each work order, write `area` from Internal Structure.
+6. Run the checks of §5.1 on your plan. Correct it. Then answer.
+
+Code also checks three of these rules, so they do not depend on the model: rule 7 (an
+empty output is a finding, as for a design round), rule 8 (more than one suggestion is a
+finding) and "asks nothing" (a question item in a plan run is a finding). The plan run
+can change only the Plan summary and the Work orders (the scope check of a verb).
+
+The list of rule 9 is not written by hand. The declaration's check description
+(`describe_checks`) already generates the list of checks for the prompt of each type. The
+new checks join it, so the prompt and the code cannot differ.
+
+The system prompt has the format instructions that the declaration generates, as for each
+document type. The prompt file has a version and a hash, as each prompt file has
+(`docs/components/prompt-versions.md`), so a run records which text made it.
+
+**Words.** The prompt is written in ASD-STE100, as the other prompts are, and it tells the
+agent to write `goal` and `title` in the same way (the shared `ste.md` rules).
+
+## 5. The checks
+
+Code decides if a plan can be ratified. A model's opinion raises items; it does not open
+or close the gate.
+
+### 5.1 Checks by code
+
+Each failed check goes back to the agent in the repair loop of the plan run, and each one
+stops Ratify. One point needs care: a coverage gap (checks 1 and 2) stops only Ratify
+today, and the repair loop does not see it. The extraction run of an FRD has the same
+need and runs the coverage check in its own submit. The plan run does the same, so the
+agent gets "no work order builds flow LF-PRI4-03" in the same run.
+
+On an owner's edit, a failed check refuses the save, and only for a failure that the plan
+did not have before.
+
+| # | Check | How | New code? |
+|---|---|---|---|
+| 1 | Each flow, contract detail and delta item of the low-level TDD is in `builds` of one or more work orders | The declaration's `covers` rule on the `builds` field. It works for a parent's sections and for more than one target (the TDD's `nfr-conformance.nfr` uses it so today) | No |
+| 2 | Each integration scenario is in `proof` of one or more work orders | `covers` on the `proof` field | No |
+| 3 | Each id in `builds`, `proof` and `depends_on` exists | The declaration's reference check | No |
+| 4 | A work order has a `proof`, or a `no_proof` with text; not both | A new check: one of two fields | Yes, small |
+| 5 | `depends_on` has no cycle, and no work order depends on itself | The self case is the `ref-self` finding that exists. The cycle is a new check: a walk of the dependency graph | Yes, small |
+| 6 | Each name in `area` is a module of Internal Structure, and each module is in `area` of one or more work orders | A new check: compare the names with no difference of case and of space at the ends. No such comparison exists today | Yes, small |
+| 7 | **The proof can pass when the work order is done.** For each scenario in `proof` of a work order, code finds the flows that the scenario needs. Each of them must be in `builds` of this work order, or of a work order that it depends on (directly or through others) | A new check. A scenario cites contract details and error items. An error item needs each flow that has an ending which `handles` it. A contract detail needs each flow that `implements` or `calls` one of its operations. The dependency walk of check 5 gives what is built | Yes |
+| 8 | The plan is for the ratified revision of its parent | The parent-change rule that each child document has: a changed parent sends the plan back to draft | No |
+
+Check 7 is the one that the other systems do not have. Meridian can have it because the
+low-level TDD already has the links: a scenario names the error items and the contract
+details that it tests, a flow ending names the error item that it handles, and a flow
+names the operation that it implements. Example: scenario `IS-PRI4-07` cites the error
+item "the file is too large", and the ending "too large" of flow `LF-PRI4-02` handles that
+item. If the work order with that scenario in `proof` does not build `LF-PRI4-02`, and no
+work order before it does, the scenario cannot pass after it. Code finds this with no
+model.
+
+A scenario does not name a flow directly, and its `contracts` and `errors` fields are not
+required. So check 7 says nothing about a scenario that cites neither. The declaration
+makes each contract detail and each error item appear in one or more scenarios, so the
+hole is a single scenario, not a whole part of the design. The review's `order` criterion
+covers it.
+
+**Not a gate in this slice:** the size of a work order. The count of scenarios and flows
+for each work order is recorded with the run. A limit comes after we see real numbers.
+Example: the Meridian web low-level TDD has 56 scenarios and 13 flows; nobody knows yet
+if 5 work orders or 12 is right for it.
+
+### 5.2 Checks by a model: the review
+
+The review run of a plan is the review run that exists, with the plan's criteria in the
+declaration. The review reads the plan and its low-level TDD.
+
+| Criterion | The question |
+|---|---|
+| `slice` | After each work order alone, with the ones it depends on, can its `proof` pass? Is a work order a layer (only data classes, only tests, only set-up)? |
+| `whole` | Does a behaviour of the low-level TDD have no work order? Look at the parts with no ids: Internal Structure, Data Model, NFR Conformance, Risks |
+| `no-design` | Does the plan state a fact about the design that the low-level TDD does not have, or one that disagrees with it? |
+| `order` | Does a work order need something that only a later work order builds, which check 7 cannot see (a module, a data entity)? |
+
+The rating pass and the explain session run as for each review. The completeness pass and
+the owner brief do not run for a plan: a plan is short.
+
+### 5.3 The executor pass
+
+This is the check that matters most, because it tests the hand-off before any code is
+written.
+
+Meridian has this check one level up: the builder pass. On the first review of a
+low-level TDD, a builder run takes the planner's role and lists each question that it
+would have to guess. The review then sorts each question into a pile, and code checks the
+sort: `answered` (with a quote from the documents, which code verifies), `agent-call` or
+`owner`.
+
+**Proposal: use the same mechanism, not a second one.** For a plan, the builder run asks
+its questions for each work order, with the coding agent's role: "You must build this
+work order. You cannot ask anyone. List each question that you would have to guess."
+
+- For one work order, it gets **only** what the coding agent will get: the work order,
+  the blocks that it cites, the plan summary, and the read tool over the low-level TDD and
+  its ancestors. It does not get the other work orders.
+- The review sorts each question, and code checks the sort, as today:
+  - `answered`, with a quote: the documents have the answer. When the quote is in a block
+    that the work order does not cite, code raises an item on the plan: "cite this block".
+  - `parent` (a new pile, in place of `agent-call` and `owner`): no document answers it.
+    Code raises a finding on the low-level TDD with `parent_item`. A plan has no agent's
+    call: a choice by the planner is a design decision, and rule 2 of the prompt forbids
+    it.
+- No question for a work order: the work order is ready.
+
+What is new: the builder run works for a plan and for each work order; one more pile; and
+it runs at each full review of a plan, not only at the first one, because a changed work
+order needs the test again.
+
+Cost: one short session for each work order, at each full review of the plan. For the
+first component this is about 4 to 6 sessions.
+
+### 5.4 Dependencies
+
+Owner rulings (2026-11-30): a cycle of dependencies is checked at design time, not in the
+plan. A thing that does not exist yet is a task of a plan, also when it is not code (a
+table, a configuration key). Nothing that the design adds can be left out.
+
+**Inside one plan.** The planner writes `depends_on`. Checks 5 and 7 hold it.
+
+**Across components.** Nobody writes it. Code computes it from the design, so it cannot be
+wrong or old. The plan of one component can be written before the plan of another exists,
+and a document can refer only to its parents, so a work order cannot name a work order of
+another plan.
+
+How code computes it. The low-level TDDs already hold the data:
+
+- a flow has `implements`: the operation that this component builds;
+- a step of a flow has `calls`: the operation of another component that it uses.
+
+1. Take work order X of component A. `builds` gives its flows.
+2. Each step of those flows that has `calls` gives an operation, for example
+   `CON-PRI-04.convert`.
+3. Find the flow, in the low-level TDD of another component, whose `implements` is that
+   operation. That gives component B and a flow of B.
+4. In B's plan, find the work order Y whose `builds` has that flow.
+5. X needs Y. When B has no plan yet, X needs "component B, no plan yet".
+
+Trial 7 shows that the data is there: the Converter adapter implements `CON-PRI-04.convert`
+and calls nothing; the Draft runner calls `CON-PRI-04.convert` and operations of
+`CON-PRI-05`; Meridian web calls the operations of `CON-PRI-01` and `CON-PRI-02`, which the
+Meridian API implements.
+
+Use of the result:
+
+- A work order can start when each work order that it needs is merged. On a ticket, that
+  is a "blocked by" link.
+- The same data gives the order of the components. A component that calls nothing comes
+  first. This is why the Converter adapter is proposed as the first component.
+
+**A cycle is a design fault, found at design time.** Two levels:
+
+- *The TDD.* A contract names its `parties`, but not which party provides it. v17 adds
+  `provider` to a contract. Then code builds the graph "component uses component" from the
+  contracts of one TDD, and a cycle is a blocking finding on the TDD, before a low-level
+  TDD exists. The owner settles it in the design (for example, one operation moves to
+  another component).
+- *The low-level TDDs.* A cycle that only the flows show (flow 1 of A calls B, and the
+  flow of B that it reaches calls back into flow 1 of A) is a finding on the low-level TDD
+  whose save closes the cycle.
+
+A plan can then assume that the order exists. If the computation of the order still finds
+a cycle between work orders, that is a fault of a plan's cut, and code reports it on the
+plan that closes it.
+
+**A thing that does not exist yet.** One component owns each thing. The TDD says so for
+data (`owns_data` of a component). The owner's plan has the work order that makes it.
+Another component reaches it through an operation of the owner, and the rule above then
+gives the dependency. Example: two components need a table, and the store owns the data.
+The table is a work order of the store's plan. The two components call store operations,
+so their work orders need that work order.
+
+Code can only check that a plan covers what the design lists. So the design must list each
+thing that it adds:
+
+- The Architecture Delta of a low-level TDD is that list: "each change this component makes
+  to the architecture". Check 1 already makes each delta item a part of a work order.
+- v17 adds two values to the `kind` of a delta item: `data` (a table, a column, a file
+  format) and `configuration` (a key, its type, its default). A new table or a new
+  configuration key is then a delta item with an id, and no plan can leave it out.
+- A work order that only makes such a thing has no scenario that passes after it. It
+  uses `no_proof`, with the reason and with what shows that it is done (for example "the
+  migration runs on an empty database and on a copy of the trial database").
+
+A low-level TDD that was ratified before v17 can lack these delta items. The executor pass
+then asks "where does this table come from?", and that is a finding on the low-level TDD.
+
+The cross-component computation, the `provider` field and the cycle checks are after the
+first slice: the first component calls no other component. The two new delta kinds are in
+the first slice, because they change what a plan must cover.
+
+## 6. What code changes
+
+The generators of the declaration name no document type, so the template, the output
+schema, the format instructions and most checks come from `v17.yaml` alone. But the type
+cannot be added as data only: some code names the document types.
+
+| Part | Change |
+|---|---|
+| Declaration | `v17.yaml`: the type `plan`, its sections, its review criteria, `plan` as the child type of `low-level-tdd`; the lane text `goes_to: work-order` becomes `plan`; the delta kinds `data` and `configuration` (§5.4) |
+| Checks | Checks 4 to 7 of §5.1, with tests, and in the generated check description. The coverage check in the plan run's submit |
+| Service | `plan` in the stream table (`design`). The system parent link of a plan: the low-level TDD and its component |
+| Runner | The run verb `plan`: a revise run with the note `plan.md`, its scope (Plan summary, Work orders), and the three rules that code checks (§4). The builder run for a plan and for each work order, and the `parent` pile (§5.3). The plan's routed items in its own prompts, as for a low-level TDD |
+| Review | No change to the task list. The builder sort gets the `parent` pile. The completeness pass and the owner brief already leave out a plan |
+| Configuration | `plan` in the run verbs of the configuration |
+| Database | One migration that makes two lists longer: the document types (`plan`) and the run verbs (`plan`). No new table. The document state view needs no change |
+| API | The plan starts with the route that starts each child document (it exists). One new route starts the plan run |
+| Web | The two buttons on a document page. The Plan column of the project page shows the plan and its state; the stage line counts the plans. The type name shows as "plan", not "PLAN" |
+
+## 7. Measure
+
+On a copy of the trial-7 database, for one ratified low-level TDD:
+
+1. The plan run: the number of work orders, the number of repair turns, and which checks
+   of §5.1 failed at the first attempt. Target: the plan passes all code checks in at most
+   2 turns.
+2. The executor pass: the questions for each work order, and how many are real (the
+   driver reads each one).
+3. The owner reads the plan for 10 minutes. Target: the owner can say what each work order
+   builds and in which order, and asks no "what does this mean" question.
+4. Cost and time of the plan run and of one full review.
+
+The real test of a plan is the execution of its first work order. That is the next part of
+the slice.
+
+## 8. Known limits
+
+- Check 7 sees only what a scenario cites, and a scenario can cite nothing (§5.1). A need
+  that is not a contract detail or an error item (a module, a data entity) is for the
+  review's `order` criterion.
+- A module is named by its text, not by an id. A renamed module in the low-level TDD makes
+  check 6 fail until the plan is changed. That is correct, but the message must say so.
+- The plan has no place for a question. A planner that needs a choice raises it on the
+  low-level TDD, and the plan waits until that item is closed. That is slow, and it is the
+  purpose: the design is decided in the design.
+- The owner must then change a ratified low-level TDD to close the item. That sends the
+  low-level TDD to draft and its plan with it, by the parent-change rule.
+- `checks` is a field of the plan summary in this slice. It belongs to the system's
+  configuration when the Systems list exists.
+
+## 9. Open for the owner
+
+1. The first component. Proposed: the Converter adapter (a new and small component, its
+   low-level TDD is ratified, it touches no other component's code).
+2. The executor pass: the builder run made general with one more pile (§5.3, proposed), or
+   a separate pass of side sessions. The first is one mechanism for both levels. The
+   second is less change to the builder run, and two mechanisms for one job.
+3. A module in `area`: by its name, with check 6 (proposed for this slice), or an id for
+   each module of Internal Structure in v17. The id is the cleaner rule, but the ratified
+   low-level TDDs have none, so the first plan could not use it.
