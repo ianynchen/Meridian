@@ -17,13 +17,15 @@ from meridian.domain.docmodel import Normalization
 V1 = load_declaration(1).normalization
 
 
-def _fastest(markdown: str, runs: int = 5) -> float:
-    """The quickest of `runs` normalizations, in seconds: the minimum drops scheduler noise."""
+def _fastest(markdown: str, runs: int = 15) -> float:
+    """The quickest of `runs` normalizations, in seconds of this thread's processor time: the
+    time that another process has the processor does not count, and the minimum drops the
+    rest of the noise."""
     best = float("inf")
     for _ in range(runs):
-        started = time.perf_counter()
+        started = time.thread_time()
         normalize_markdown(markdown, V1)
-        best = min(best, time.perf_counter() - started)
+        best = min(best, time.thread_time() - started)
     return best
 
 
@@ -128,27 +130,37 @@ def test_normalize_is_idempotent_under_fuzz() -> None:
         assert normalize_markdown(once, V1) == once, markdown
 
 
+def _backtick_runs(count: int) -> str:
+    """Backtick runs of the lengths 1 to `count`, each a different length: no span closes."""
+    return "".join("`" * i + "x" for i in range(1, count + 1))
+
+
 @pytest.mark.parametrize(
-    "hostile",
+    ("hostile", "quarter"),
     [
-        "".join("`" * i + "x" for i in range(1, 140)),  # backtick runs: no span ever closes
-        "**a " * 2500,  # unclosed strong openers
-        "~~a " * 2500,  # unclosed strikethrough openers
-        "__a " * 2500,  # unclosed underscore-strong openers
-        "](" * 5000,  # link targets that never close
-        "http://" + "." * 9990,  # a bare url with no valid last character
+        # Half as many runs is a quarter of the characters. A cut of the text is not the same
+        # shape: its last, cut run closes the tail of an earlier run, so one long span is
+        # protected and the cut costs much less than a quarter (MERIDIAN-42).
+        (_backtick_runs(139), _backtick_runs(69)),
+        ("**a " * 2500, "**a " * 625),  # unclosed strong openers
+        ("~~a " * 2500, "~~a " * 625),  # unclosed strikethrough openers
+        ("__a " * 2500, "__a " * 625),  # unclosed underscore-strong openers
+        ("](" * 5000, "](" * 1250),  # link targets that never close
+        # a bare url with no valid last character
+        ("http://" + "." * 9990, "http://" + "." * 2492),
     ],
 )
-def test_pathological_blocks_normalize_in_linear_time(hostile: str) -> None:
+def test_pathological_blocks_normalize_in_linear_time(hostile: str, quarter: str) -> None:
     """One hostile paragraph must not stall the service (regex backtracking DoS): every
     shape that used to rescan the rest of the block per opener is one linear scan now.
-    The check is a ratio, so a slow machine cannot fail it: four times the input costs
-    about four times as much when linear, and about sixteen when quadratic, as the lazy
-    regexes were (80-330 ms at the size bound)."""
+    The check is a ratio, so a slow machine cannot fail it: `hostile` is four times
+    `quarter`, the same shape, and costs about four times as much when linear, and about
+    sixteen when quadratic, as the lazy regexes were (80-330 ms at the size bound)."""
     assert len(hostile) <= MAX_BLOCK_LENGTH
+    assert 3.9 < len(hostile) / len(quarter) < 4.1
     full = _fastest(hostile)
-    quarter = _fastest(hostile[: len(hostile) // 4])
-    assert full < 8 * quarter + 0.002
+    small = _fastest(quarter)
+    assert full < 8 * small + 0.002
     assert full < 1.0
 
 
