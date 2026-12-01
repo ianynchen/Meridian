@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- A component design can say that an acceptance criterion is proven elsewhere (v18; second
+  plan trial run, MERIDIAN-115). Several components realize one FR together, so the rule "each
+  criterion of a realized FR has a scenario in this design" refused a design whose system
+  tests had moved out. Design Summary has `proven_elsewhere`: entries with the criterion and
+  the reason. Such a criterion needs no scenario in this design (the new field attribute
+  `covers_except`). The second design phase can write Design Summary for this. The review
+  criterion `alone` asks if each reason is true. `low-level-design.md` is version 30.
+
+### Changed
 - A work order names what it builds by id (declaration v18; from the first plan trial,
   MERIDIAN-115). A module of Internal Structure and an entity of the Data Model of a low-level
   TDD have ids (`MOD-{prefix}-NN`, `ENT-{prefix}-NN`). `builds` of a work order names them, and

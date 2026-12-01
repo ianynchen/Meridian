@@ -295,7 +295,9 @@ block-diff revision format are piece 3.
 - v18 (after the first plan trial) gives a module and a data entity of a low-level TDD an id
   (`MOD-`, `ENT-`), adds the scenario field `needs` and the low-level criterion `alone`, and
   changes a work order: `builds` names modules and data entities too, `follows` names Design
-  Decisions, and `area` is gone. [plan.md](plan.md) §3 and §5.6.
+  Decisions, and `area` is gone. Design Summary has `proven_elsewhere` (a criterion that no
+  scenario of this component can prove, with the reason), read by the new field attribute
+  `covers_except`. [plan.md](plan.md) §3 and §5.6.
 
 ## 4. What is generated
 

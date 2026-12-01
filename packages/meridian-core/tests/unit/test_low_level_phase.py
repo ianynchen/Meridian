@@ -238,3 +238,33 @@ def test_design_2_does_not_check_the_flow_coverage():
              "contract-details": [], "integration-scenarios": [{"name": "S."}]}  # fmt: skip
     findings = _phase_missing("low-level-design-2", doc_type, after, COMPONENT, {})
     assert not [f for f in findings if f.code.startswith("flow-")]
+
+
+def test_an_fr_whose_every_ac_is_proven_elsewhere_needs_no_scenario():
+    entry = {"entry": "e1", "criterion": "AC-SRCH-001.1", "reason": "The search service."}
+    summary = {"design-summary": [{**SUMMARY_2["design-summary"][0], "proven_elsewhere": [entry]}]}
+    assert design_2({**summary, "integration-scenarios": []}) == [
+        # the section still needs an item; the FR asks for none
+        (
+            "low-level-design-2-missing",
+            "integration-scenarios",
+            None,
+            "a low-level-design-2 run writes Integration Scenarios: it has no item",
+        )
+    ]
+    # one of two ACs elsewhere: the FR keeps its positive and its negative scenario
+    doc_type = load_declaration().document_type("low-level-tdd")
+    acs = [*ACS, {"id": "AC-SRCH-001.2", "requirement": "REQ-SRCH-001"}]
+    after = {**DESIGN_2, **summary, "integration-scenarios": [POSITIVE]}
+    found = _phase_missing("low-level-design-2", doc_type, after, COMPONENT, {}, acs=acs)
+    assert [f.message for f in found] == [
+        "add a negative Integration Scenario whose requirements name REQ-SRCH-001 or one of its ACs"
+    ]
+
+
+def test_design_2_cannot_drop_realizes_when_it_replaces_the_summary():
+    doc_type = load_declaration().document_type("low-level-tdd")
+    component = {**COMPONENT, "realizes": ["REQ-SRCH-001"]}
+    dropped = {"design-summary": [{"summary": "S."}]}
+    found = _phase_missing("low-level-design-2", doc_type, {**DESIGN_2, **dropped}, component, {})
+    assert [(f.section, f.field) for f in found] == [("design-summary", "realizes")]

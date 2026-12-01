@@ -126,6 +126,7 @@ _VERB_SECTIONS = {
     ),
     "low-level-design-2": (
         "design-decisions",  # a new choice of the design is a decision, not a question
+        "design-summary",  # `proven_elsewhere`: an AC that no scenario of this component proves
         "integration-scenarios",
         "nfr-conformance",
         "risks",
@@ -134,6 +135,8 @@ _VERB_SECTIONS = {
     "plan": ("work-orders",),  # and the Plan Summary, its gate section
     FIX_VERB: ("work-orders",),  # the fix of a plan review's blocking findings (plan §5.5)
 }
+#: The Design Summary field that lists the ACs that no scenario of the component can prove.
+_PROVEN_ELSEWHERE = "proven_elsewhere"
 #: The section whose item ends the design rounds: the design is drafted.
 _SCENARIOS_SECTION = "integration-scenarios"
 #: The ancestor sections an answer run sees in full: every answer checks them (spec §1 rule 4).
@@ -750,10 +753,10 @@ def _phase_missing(
         for c in parent.get("contracts", ())
         if component.get("id") in listed(c.get("parties"))
     }
-    if verb == "low-level-design-2":
-        return findings + _design_2_missing(after, parent, ours, named, acs)
-    if verb != "low-level-design-1":
+    if verb not in ("low-level-design-1", "low-level-design-2"):
         return findings
+    # In design 2 too: it can replace the Design Summary item (for `proven_elsewhere`), and
+    # each coverage rule of the scenarios reads `realizes` from it.
     if (realizes := listed(component.get("realizes"))) and any(
         not item.get("realizes") for item in after.get(_SUMMARY_SECTION, ())
     ):
@@ -767,6 +770,8 @@ def _phase_missing(
                 f" realizes: {', '.join(map(str, realizes))}",
             )
         )
+    if verb == "low-level-design-2":
+        return findings + _design_2_missing(after, parent, ours, named, acs)
     details = after.get("contract-details", ())
     detailed = {item.get("contract") for item in details}
     # an operation counts only in a detail of its own contract (fix ruling b)
@@ -822,6 +827,16 @@ def _design_2_missing(
     code = "low-level-design-2-missing"
     fr_of = {str(a.get("id")): str(a.get("requirement")) for a in acs}
     scenarios = after.get(_SCENARIOS_SECTION, ())
+    # An FR whose every AC the document gives as proven elsewhere needs no scenario here.
+    elsewhere = {
+        str(entry.get("criterion"))
+        for item in after.get(_SUMMARY_SECTION, ())
+        for entry in listed(item.get(_PROVEN_ELSEWHERE))
+        if isinstance(entry, Mapping)
+    }
+    exempt = {
+        fr for fr in fr_of.values() if all(ac in elsewhere for ac, of in fr_of.items() if of == fr)
+    }
     findings = [
         DocFinding(
             code=code,
@@ -834,6 +849,7 @@ def _design_2_missing(
         for fr in dict.fromkeys(
             str(r) for item in after.get(_SUMMARY_SECTION, ()) for r in listed(item.get("realizes"))
         )
+        if fr not in exempt
         for kind in ("positive", "negative")
         if not any(
             s.get("kind") == kind

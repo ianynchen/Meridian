@@ -515,13 +515,21 @@ document_types:
         title: Design Summary
         part: structured
         required: true
-        guidance: "What this component does in this design, the requirements it realizes, and the high-level decisions it follows."
+        guidance: "What this component does in this design, the requirements it realizes, and the high-level decisions it follows. `proven_elsewhere`: each acceptance criterion of a realized requirement that no scenario of this component can prove, because it tests another component or the system, with the reason. Such a criterion needs no scenario here."
         holds: record
         item:
           fields:
             - {name: summary, type: text, required: true}
             - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
             - {name: follows, type: ref, to: tdd.design-decisions, many: true, required: false}
+            - name: proven_elsewhere  # a criterion of a realized FR that no scenario of this component can prove
+              type: records
+              key: entry  # e1, e2, ... (a record key is in code form)
+              required: false
+              fields:
+                - {name: entry, type: text, required: true}
+                - {name: criterion, type: ref, to: frd.acceptance-criteria, required: true}
+                - {name: reason, type: text, required: true}
       - id: internal-structure
         title: Internal Structure
         part: structured
@@ -624,7 +632,7 @@ document_types:
             - {name: given, type: text, required: true}
             - {name: input, type: text, required: true}
             - {name: expected, type: text, required: true}
-            - {name: requirements, type: ref, to: [frd.functional-requirements, frd.acceptance-criteria], many: true, required: false, covers_from: design-summary.realizes}
+            - {name: requirements, type: ref, to: [frd.functional-requirements, frd.acceptance-criteria], many: true, required: false, covers_from: design-summary.realizes, covers_except: design-summary.proven_elsewhere.criterion}
             - {name: contracts, type: ref, to: contract-details, many: true, required: false, covers: true}
             - {name: errors, type: ref, to: error-handling, many: true, required: false, covers: true}
             - {name: nfrs, type: ref, to: nfr-conformance, many: true, required: false}
@@ -700,7 +708,7 @@ document_types:
       - {id: plannable, question: "Could a planner write the implementation plan from this document, with no question about a choice, a data shape, an error rule, a contract or a check? Does each unit in Internal Structure give its job and its interface? Does each realized FR have a positive and a negative scenario, and a boundary scenario where a limit exists? Does each pass/fail NFR have a scenario? Is each `expected` exact (the result and the state after)?"}
       - {id: fits, question: "Does the design keep the TDD's contracts, Design Decisions and chosen option, and take up each delta entry, contract and extension seam that the TDD gives to this component? Does it define shapes, errors and finding codes only for the operations that this component builds? A definition of an operation that another component builds is a finding: the document must name those details by reference."}
       - {id: failure, question: "Does each failure of this component (a dependency down, a refused write, a timeout, bad input) have its handling and a visible result? A failure with no handling is blocking."}
-      - {id: alone, question: "Can each Integration Scenario run with only this component and the components in its `needs`? A scenario that needs a component which `needs` does not name is a finding. A scenario that starts from a user's action or from another component's operation, and only passes through this component, is a system test: say which part this component can prove alone."}
+      - {id: alone, question: "Can each Integration Scenario run with only this component and the components in its `needs`? A scenario that needs a component which `needs` does not name is a finding. A scenario that starts from a user's action or from another component's operation, and only passes through this component, is a system test: say which part this component can prove alone. Is each `proven_elsewhere` reason true: can this component really prove no part of that criterion?"}
       - {id: unmet, question: "Is there an input or a condition that this component will meet in its real use, that no requirement names, and whose result the document does not give: an empty input, a very large input, a wrong encoding, two requests at the same time, a dependency that answers two times? Raise a case only when it is probable for this component and its wrong result does harm; say the input and the result that a reasonable person expects. When the document covers such cases and no other case passes this test, raise nothing. Raise at most five. Do not raise a case that a scenario, an Error Handling item or a Risks entry has, or one that the criterion `failure` or `plannable` raises."}
       - {id: meets, question: "Does the design realize each FR in `realizes`? Does each NFR entry give a mechanism and a `verification` that can show the target?"}
       - {id: verified, question: "For each statement about how the existing system works today: does it cite its evidence? Read each cited place. Does it say what the statement says? A statement with no cite, or a cite that does not match, is a finding. When two sources disagree, raise one finding with both cites; do not pick one."}
