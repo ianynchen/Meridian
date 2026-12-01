@@ -44,6 +44,7 @@ from meridian.application.assistants.prompts import (
     review_builder_part,
     review_decisions_part,
     review_evidence_part,
+    review_executor_part,
     review_no_binnacle_part,
     review_prompt,
     review_web_note,
@@ -101,7 +102,10 @@ from meridian.domain.docmodel import (
 
 logger = logging.getLogger(__name__)
 
-_PILES = ("answered", "agent-call", "owner")
+_PILES = ("answered", "agent-call", "owner", "parent")
+#: The types whose owner-started review has the executor pass first (plan §5.3): a coding
+#: agent reads each work order and lists what it would have to guess.
+EXECUTOR_TYPES = frozenset({"plan"})
 
 
 def _builder_questions(builder: RunRow | None) -> list[Mapping[str, object]]:
@@ -113,6 +117,13 @@ def _builder_questions(builder: RunRow | None) -> list[Mapping[str, object]]:
     return list(questions) if isinstance(questions, list) else []
 
 
+def _failed_sessions(builder: RunRow) -> list[str]:
+    """The work orders whose session of executor pass `builder` gave no list (plan §5.3)."""
+    built = (builder.usage or {}).get("builder")
+    failed = built.get("failed") if isinstance(built, Mapping) else None
+    return [str(f.get("work_order")) for f in failed or () if isinstance(f, Mapping)]
+
+
 def _builder_sort(
     asked: Sequence[Mapping[str, object]],
     sort: Sequence[Mapping[str, object]],
@@ -121,12 +132,17 @@ def _builder_sort(
     stored: StoredContent,
     doc_type: DocumentType,
 ) -> tuple[list[DocFinding], list[dict[str, object]]]:
-    """The check of a review's `builder_sort` (§5) and the items it raises. Each question
+    """The check of a review's `builder_sort` (§5) and the items it raises. A pile that is
+    not for the document's type is `builder-unsorted`: `parent` is for a type of
+    `EXECUTOR_TYPES` only, and `owner` for each other type (a plan has no question for its
+    owner: a gap is the design's). Each question
     needs one entry (`builder-unsorted`: none, two, an `n` of no question, or an
     `agent-call` with no call); an `answered` quote must be in `texts` (`builder-quote`).
     An `agent-call` raises an advisory `[plannable]` finding with the call, an `owner` a
     blocking one (with its call when it gives one), on the question's block or item id (one
-    not in `stored`: the gate section)."""
+    not in `stored`: the gate section). A `parent` entry (a plan's review, plan §5.3) raises
+    a blocking finding with its `parent_item`, which Meridian puts on that item of the
+    parent; with no `parent_item` it is `builder-unsorted`."""
     problems: list[tuple[str, str]] = []
     count = {n: sum(e.get("n") == n for e in sort) for n in range(1, len(asked) + 1)}
     problems += [
@@ -153,6 +169,11 @@ def _builder_sort(
         if not isinstance(n, int) or count.get(n) != 1:
             continue
         q = asked[n - 1]
+        if pile == ("owner" if doc_type.id in EXECUTOR_TYPES else "parent"):
+            problems.append(
+                ("builder-unsorted", f"question {n}: the pile {pile} is not for this document")
+            )
+            continue
         if pile == "answered":
             if not isinstance(quote, str) or not quoted(quote, texts, rules):
                 problems.append(
@@ -161,6 +182,12 @@ def _builder_sort(
             continue
         if pile == "agent-call" and not (isinstance(call, str) and call.strip()):
             problems.append(("builder-unsorted", f"question {n}: an agent-call needs its call"))
+            continue
+        parent_item = e.get("parent_item")
+        if pile == "parent" and not (isinstance(parent_item, str) and parent_item.strip()):
+            problems.append(
+                ("builder-unsorted", f"question {n}: a parent entry needs its parent_item")
+            )
             continue
         section, item = anchors.get(str(q.get("block")), (gate, None))
         note = f"[plannable] {q.get('question')} {q.get('why')}"
@@ -174,6 +201,7 @@ def _builder_sort(
                 # an `owner` entry may carry a call too, so the owner can accept it in one reply
                 "note": note
                 + (f" Proposed call: {call}" if isinstance(call, str) and call.strip() else ""),
+                **({"parent_item": parent_item} if pile == "parent" else {}),
             }
         )
     findings = [
@@ -543,12 +571,33 @@ class _BuilderSortTask(_ReviewTask):
         )
         turn.found += problems
         turn.output = {k: v for k, v in turn.output.items() if k != "builder_sort"}
+        executor = review.reviewed_type.id in EXECUTOR_TYPES
+        if executor:  # the pass runs at each Review of the owner: an open item is not raised again
+            raised = await self._not_open(raised)
         turn.add(
             raised,
-            # an `agent-call` item; an `owner` one is blocking by rule (§3.2)
-            rate=[k for k, i in enumerate(raised) if i["rating"] == "advisory"],
+            # an `agent-call` item; an `owner` one is blocking by rule (§3.2). A plan's
+            # `agent-call` is not rated: a blocking item on a plan would start a fix round
+            # for a gap that the plan cannot decide (plan §5.3).
+            rate=[k for k, i in enumerate(raised) if i["rating"] == "advisory" and not executor],
             explain=True,
         )
+
+    async def _not_open(self, raised: list[dict[str, object]]) -> list[dict[str, object]]:
+        """`raised` without each item whose note is the first message of an item that is
+        open already, on the document or raised by it on its parent."""
+        service, document_id = self.runner._service, self.review.run.document_id
+        routed = await service.raised_on_parent(document_id)
+        open_ = {t.id for t in await service.threads(document_id) if t.state == "open"}
+        open_ |= {t.id for t in routed if t.state == "open"}
+        messages = list(await service.thread_messages(document_id))
+        if routed:
+            messages += await service.thread_messages(routed[0].document_id)
+        first: dict[object, str] = {}
+        for message in messages:
+            first.setdefault(message.thread_id, message.body)
+        notes = [body for thread, body in first.items() if thread in open_]
+        return [i for i in raised if not any(str(i["note"]) in body for body in notes)]
 
     async def stored(self) -> None:
         builder = self.review.builder
@@ -1233,7 +1282,12 @@ class _ReviewRuns:
                 )
             if asked:
                 listed = [{"n": n, **q} for n, q in enumerate(asked, 1)]
-                tail.append("\n\n" + review_builder_part(_json(listed)))
+                part = (  # a plan's questions come from the executor pass (plan §5.3)
+                    review_executor_part
+                    if view.document.doc_type in EXECUTOR_TYPES
+                    else review_builder_part
+                )
+                tail.append("\n\n" + part(_json(listed)))
             shown_items, parent = await self._sessions.fit_first(
                 view.document,
                 stored,
@@ -1279,6 +1333,11 @@ class _ReviewRuns:
                 usage["result"] = (
                     f"The builder pass failed: {builder.reason}. The review ran without the"
                     " planner's questions."
+                )
+            elif builder is not None and (lost := _failed_sessions(builder)):
+                usage["result"] = (  # an executor pass: some work orders have no questions
+                    f"The executor pass gave no questions for {', '.join(lost)}: its session"
+                    " failed. The review ran without them. Select Review to try again."
                 )
             usage["new_blocking"] = sum(
                 i.get("rating") == "blocking" and not i.get("parent_item") for i in new_items

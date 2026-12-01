@@ -69,9 +69,11 @@ from meridian.application.assistants.prompts import (
     options_note,
     plan_fix_note,
     plan_note,
+    prompt_record,
     repair_prompt,
 )
 from meridian.application.assistants.review import (
+    EXECUTOR_TYPES,
     _latest_full,
     _ReviewRuns,
 )
@@ -716,12 +718,57 @@ class DraftRunner:
                 run = await self._service.start_run(document_id, "consistency", latest.id)
                 self._schedule(self._consistency_then(run, sources))
                 return run  # a later review: the consistency pass first (consistency-pass §4.1)
+        if view.document.doc_type in EXECUTOR_TYPES:
+            run = await self._service.start_run(document_id, "builder", latest.id)
+            self._schedule(self._execute_then_review(run))
+            return run  # the executor pass first (plan §5.3)
         run = await self._service.start_run(document_id, "review", latest.id)
         if view.document.doc_type in _FIX_LOOP_TYPES:
             self._schedule(self._review_then_fix(run, sources))
         else:
             self._schedule(self.run_review(run, sources, built))
         return run
+
+    async def run_executor(self, run: RunRow) -> RunRow:
+        """Do the work of builder run `run` on a plan: the executor pass (plan §5.3), one
+        session for each work order (`_Passes.executor_pass_on`). Its questions are stored
+        in `usage["builder"]`, as a builder run's, with the work orders whose session
+        failed. The run fails only when the pass cannot start (a failed read)."""
+        try:
+            view = await self._service.document_view(run.document_id)
+            assert view.latest_revision is not None  # a review request names a revision
+            stored = StoredContent.model_validate(view.latest_revision.content)
+            ancestors = await self._service.ancestors(run.document_id)
+            record = await self._passes.executor_pass_on(
+                view.document.title, stored, ancestors, None
+            )
+            tokens = record.pop("tokens")
+            assert isinstance(tokens, dict)
+            usage = {"prompts": dict(prompt_record()), "builder": record, **tokens}
+            await self._service.succeed_run(run.id, run.document_id, 1, usage)
+        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
+            return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+        return await self._service.get_run(run.id)
+
+    async def _execute_then_review(self, run: RunRow) -> RunRow:
+        """The executor pass `run`, then, when it has ended (failed too), the review that
+        sorts its questions, then the review-fix loop, as `_build_then_review` and
+        `_review_then_fix`. Returns the last run."""
+        built = await self.run_executor(run)
+        open_prompt_record()  # the review's own record of prompt files
+        try:  # the lock first: no other run starts in the gap
+            latest = (await self._service.document_view(run.document_id)).latest_revision
+            assert latest is not None
+            review = await self._service.start_run(run.document_id, "review", latest.id)
+        except Exception:
+            logger.exception("run %s: the review after the executor pass did not start", run.id)
+            return built
+        try:
+            sources = await self._sources_for(run.document_id)
+        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
+            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+        reviewed = await self.run_review(review, sources, built, follows=PENDING)
+        return await self._fix_loop.run(reviewed)
 
     async def _review_then_fix(self, run: RunRow, sources: _Sources | None) -> RunRow:
         """Review run `run`, then the review-fix loop on its blocking findings (plan §5.5).

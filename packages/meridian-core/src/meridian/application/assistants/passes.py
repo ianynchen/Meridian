@@ -26,9 +26,12 @@ from meridian.application.assistants.budget import (
 from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
+    builder_retry_prompt,
     complete_prompt,
     complete_repair_prompt,
     complete_system,
+    executor_prompt,
+    executor_system,
     explain_prompt,
     explain_repair_prompt,
     explain_system,
@@ -56,15 +59,18 @@ from meridian.application.authoring.service import (
     _CONTROL,
     AuthoringService,
     folded,
+    listed,
     quoted,
     review_item_findings,
 )
 from meridian.application.docmodel import (
     ItemGraph,
+    builder_schema,
     complete_schema,
     explain_schema,
     item_graph,
     rate_schema,
+    work_order_section,
 )
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -147,6 +153,11 @@ _COMPLETE_SECONDS = 300.0
 _COMPLETE_CHECK = re.compile(r"\[complete: (endings|names|inputs|errors)\]")
 #: The fields of a stored item that are not its text.
 _NOT_TEXT = ("block_id", "authored_by")
+
+
+def _fields(item: Mapping[str, object]) -> dict[str, object]:
+    """A stored item as a prompt shows it: with no block id and no author."""
+    return {k: v for k, v in item.items() if k not in _NOT_TEXT}
 
 
 def _rated(item: Mapping[str, object]) -> bool:
@@ -500,6 +511,14 @@ class _Passes:
                 repair_prompt,  # never sent: a failed check is sent as `owner_brief_repair_prompt`
             )
         )
+        self._executor = _built(
+            lambda: _Verb(
+                executor_system(),
+                builder_schema(),
+                builder_retry_prompt,
+                repair_prompt,  # never sent: an executor output has no check
+            )
+        )
         self._complete = _built(
             lambda: _Verb(
                 complete_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
@@ -508,6 +527,106 @@ class _Passes:
                 repair_prompt,  # never sent: a failed check is sent as `complete_repair_prompt`
             )
         )
+
+    async def executor_pass_on(
+        self,
+        title: str,
+        plan: StoredContent,
+        ancestors: Mapping[str, StoredContent],
+        deadline: float | None,
+    ) -> dict[str, object]:
+        """The executor pass of a plan (plan §5.3): one `executor` session for each work
+        order, all at the same time. A session gets its work order, the plan summary, the
+        work orders that it depends on, and the design (the parent of `plan`, the first of
+        `ancestors`) with the items that the work order names in full; it lists the
+        questions that a coding agent would have to guess. Returns the `builder` record of
+        the run: `questions` (each with `block`, the block of its work order, `work_order`
+        and `about`, the design item that the session named), `failed` (the work orders
+        whose session gave no list, with the reason) and `tokens`. It never raises for a
+        failed session: that work order has no questions and is in `failed`."""
+        doc_type = self._declaration.document_type(plan.document_type)
+        section = work_order_section(doc_type)
+        orders = list(plan.structured.get(section.id, ())) if section is not None else []
+        design = next(iter(ancestors.values()), None)
+        tokens: dict[str, object] = {}
+        if design is None or not orders:
+            return {"questions": [], "failed": [], "tokens": tokens}
+        gate = next(s.id for s in doc_type.sections if s.role == "gate")
+        summary = [_fields(item) for item in plan.structured.get(gate, ())]
+        by_id = {str(o.get("id")): o for o in orders}
+        blocks = {  # the block of each design item, by its id
+            str(item["id"]): str(item["block_id"])
+            for items in design.structured.values()
+            for item in items
+            if isinstance(item.get("id"), str)
+        }
+        items = {
+            str(item["id"]): item
+            for held in design.structured.values()
+            for item in held
+            if isinstance(item.get("id"), str)
+        }
+        design_title = f"{title}: the low-level TDD"
+
+        async def one(order: Mapping[str, object]) -> list[Mapping[str, object]] | str:
+            try:
+                return await session_of(order)
+            except Exception as exc:
+                logger.exception("the executor session of %s did not start", order.get("id"))
+                return f"{type(exc).__name__}: {exc}"
+
+        async def session_of(order: Mapping[str, object]) -> list[Mapping[str, object]] | str:
+            named = {
+                str(v) for key in ("builds", "follows", "proof") for v in listed(order.get(key))
+            }
+            # one more step: what its scenarios name (the errors and contract details)
+            named |= {
+                str(v) for i in named & items.keys() for f in items[i].values() for v in listed(f)
+            }
+            full = {blocks[i] for i in named if i in blocks}
+            before = [
+                {k: by_id[str(d)].get(k) for k in ("id", "title", "goal", "builds")}
+                for d in listed(order.get("depends_on"))
+                if str(d) in by_id
+            ]
+            reads = ItemReads(
+                self._declaration, design_title, plan, ancestors, ReadBudget(self._read_chars)
+            )
+            return await self._side_session(
+                "executor",
+                "executor session",
+                self._executor,
+                lambda: executor_prompt(
+                    _json(_fields(order)),
+                    _json(summary),
+                    _json(before),
+                    render_markdown(self._declaration, design_title, design, full=full),
+                ),
+                "questions",
+                lambda given: [],
+                deadline,
+                tokens,
+                (reads.tool(),),
+            )
+
+        results = await asyncio.gather(*(one(order) for order in orders))
+        questions: list[dict[str, object]] = []
+        failed: list[dict[str, object]] = []
+        for order, given in zip(orders, results, strict=True):
+            if isinstance(given, str):
+                failed.append({"work_order": order.get("id"), "reason": given})
+                continue
+            questions += [
+                {
+                    "question": q.get("question"),
+                    "why": q.get("why"),
+                    "block": order["block_id"],  # the review raises its item on the work order
+                    "work_order": order.get("id"),
+                    "about": q.get("block"),
+                }
+                for q in given
+            ]
+        return {"questions": questions, "failed": failed, "tokens": tokens}
 
     async def _side_session(
         self,

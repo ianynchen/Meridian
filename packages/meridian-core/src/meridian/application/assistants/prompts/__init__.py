@@ -290,6 +290,28 @@ def complete_repair_prompt(problems: str) -> str:
     return Template(_text("complete-repair.md")).substitute(problems=problems)
 
 
+def executor_system() -> str:
+    """The executor session's system prompt: the coding agent who lists the questions it
+    would have to guess to build one work order (plan §5.3)."""
+    return _text("executor-system.md")
+
+
+def executor_prompt(work_order: str, summary: str, before: str, design: str) -> str:
+    """An executor session's first prompt: one work order and the plan summary (JSON), the
+    work orders done before it (`before`, JSON), and the design with the items that the
+    work order names in full."""
+    return Template(_text("executor.md")).substitute(
+        work_order=work_order, summary=summary, before=before, design=design
+    )
+
+
+def review_executor_part(questions: str) -> str:
+    """The part the review of a plan after an executor pass adds to its first prompt: the
+    coding agent's questions (`questions`, JSON, each with its `n`) and how to sort them
+    (plan §5.3)."""
+    return Template(_text("review-executor.md")).substitute(questions=questions)
+
+
 def review_builder_part(questions: str) -> str:
     """The part the review after a builder pass adds to its first prompt: the planner's
     questions (`questions`, JSON, each with its `n`) and how to sort them (§5)."""

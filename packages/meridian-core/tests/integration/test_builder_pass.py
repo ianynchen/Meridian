@@ -279,7 +279,12 @@ async def test_builder_counts_by_pile_in_usage(
 
     done = await runs_by_verb(service, doc_id)
     assert done["review"].state == "succeeded"
-    assert done["builder"].usage["builder"]["piles"] == {"answered": 1, "agent-call": 1, "owner": 1}
+    assert done["builder"].usage["builder"]["piles"] == {
+        "answered": 1,
+        "agent-call": 1,
+        "owner": 1,
+        "parent": 0,  # the pile of a plan's review
+    }
     assert len(await service.threads(doc_id)) == 2  # an answered question raises no item
 
 
