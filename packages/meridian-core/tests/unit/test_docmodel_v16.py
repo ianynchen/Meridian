@@ -10,7 +10,7 @@ from meridian.application.docmodel import (
 from meridian.application.docmodel.template import empty_content
 from meridian.domain.docmodel import Field
 
-D = load_declaration()
+D = load_declaration(16)
 SECTION = "flows"
 
 
@@ -27,7 +27,7 @@ def _without_new_parts(declaration: object) -> dict:  # type: ignore[type-arg]
     return d
 
 
-def test_v16_is_the_default() -> None:
+def test_v16_is_version_16() -> None:
     assert D.version == 16
 
 

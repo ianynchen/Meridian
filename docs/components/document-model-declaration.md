@@ -24,7 +24,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v16.yaml`). One file per
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v17.yaml`). One file per
   version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
@@ -236,7 +236,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v16.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v17.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
@@ -288,6 +288,10 @@ block-diff revision format are piece 3.
 - v16 (low-level flows, MERIDIAN-94) adds the low-level TDD section Flows after Error Handling,
   and the optional Error Handling field `outside_flows`. The fields and the checks are in
   [low-level-flows.md](low-level-flows.md) §3.1 and §3.3. Nothing else changes from v15.
+- v17 (the plan stage) adds the type `plan`, the child of a low-level TDD: a Plan Summary and
+  a list of work orders. It adds the kinds `data` and `configuration` to a low-level delta item,
+  and the lane of a design names the plan in place of the work order. The fields and the checks
+  are in [plan.md](plan.md) §3 and §5.1. Nothing else changes from v16.
 
 ## 4. What is generated
 

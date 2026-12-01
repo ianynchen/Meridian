@@ -62,6 +62,7 @@ def test_levels_are_disjoint():
         "settle-open",
         "flow-error-unhandled",
         "flow-implements-unknown",
+        "work-order-module-unused",
     }
     assert not COMPLETENESS_CODES & ITEM_CODES
 
