@@ -95,6 +95,9 @@ class Field(BaseModel):
     # dotted ref only: "section.field" of this type; the ids it names, and the target items
     # that refer to them, must be named (coverage relative to that field, v15)
     covers_from: str | None = None
+    # with `covers_from` only: "section.field" or "section.records.field" of this type; an id
+    # that it names needs no coverage here (the document says why it is proven elsewhere)
+    covers_except: str | None = None
     # records only (R2): the sub-fields of each record, and the sub-field that names a record
     fields: tuple["Field", ...] = ()
     key: str | None = None
@@ -133,6 +136,8 @@ class Field(BaseModel):
             raise ValueError(
                 "'covers_from' is only for a ref whose targets are all dotted, not with 'covers'"
             )
+        if self.covers_except is not None and self.covers_from is None:
+            raise ValueError("'covers_except' needs 'covers_from'")
         if isinstance(self.to, tuple):
             if self.type != "ref":
                 raise ValueError("a list 'to' is only for refs")
@@ -541,8 +546,23 @@ class Declaration(BaseModel):
                             self._check_ref(doc_type, types, ref)
                     if field.type == "block" and field.to != doc_type.parent:
                         raise ValueError(f"'{field.to}' is not the parent of '{doc_type.id}'")
+                    if field.covers_except is not None:
+                        self._check_covers_except(doc_type, field.covers_except)
         self._check_forced_ratings(types)
         return self
+
+    @staticmethod
+    def _check_covers_except(doc_type: DocumentType, path: str) -> None:
+        """`path` is "section.field" or "section.records.field" of `doc_type`, and names a ref."""
+        section_id, _, rest = path.partition(".")
+        names = rest.split(".") if rest else []
+        section = next((s for s in doc_type.sections if s.id == section_id), None)
+        fields = section.item.fields if section is not None and section.item is not None else ()
+        found = next((f for f in fields if names and f.name == names[0]), None)
+        if found is not None and len(names) == 2:
+            found = next((f for f in found.fields if f.name == names[1]), None)
+        if found is None or found.type != "ref" or len(names) not in (1, 2):
+            raise ValueError(f"'covers_except: {path}' names no ref field of '{doc_type.id}'")
 
     def _is_known_type(self, name: str, types: dict[str, DocumentType]) -> bool:
         retired_until = RETIRED_STREAM_TYPES.get(name)

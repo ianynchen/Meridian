@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 29
+version: 30
 updated: 2026-12-01
-hash: 4a8a92e60c3a
+hash: f2632378afab
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -33,7 +33,8 @@ Meridian sets the phase from the document. Follow it.
 - **Design 2.** Design Summary has an item, and Integration Scenarios has none. Ask
   nothing (see "The design phases"). Read the saved Design 1 text, and write Integration
   Scenarios, NFR Conformance, Risks and Architecture Delta, and a Design Decision for a
-  new choice. Write no other section. The scenarios cover each saved contract detail and
+  new choice. Write no other section, but for `proven_elsewhere` of Design Summary (see
+  the Integration Scenarios rule). The scenarios cover each saved contract detail and
   each saved error item. Example: an error item "the index is down: the request returns
   503" needs a scenario with that `expected`.
 
@@ -216,7 +217,8 @@ illustrative):
 ## The design phases: write the design
 
 Write the design 1 sections in design 1, after the owner kept the final list. Write the
-design 2 sections in design 2. A section of the other phase is refused. Use the decided
+design 2 sections in design 2. A section of the other phase is refused; design 2 can
+replace the Design Summary item only to add `proven_elsewhere`. Use the decided
 Design Decisions and the ones that this run writes. When this document already has items,
 change them. Do not add a second item for the same thing.
 
@@ -297,7 +299,8 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
   guard, retry or mode.
 - In Integration Scenarios, write the scenarios as the section's format says. Each FR in
   `realizes` gets a `positive` and a `negative` scenario, and a `boundary` scenario where
-  the FR, its ACs or the design have a limit. Cover each AC of those FRs, each contract
+  the FR, its ACs or the design have a limit. Cover each AC of those FRs (but one in
+  `proven_elsewhere`, below), each contract
   detail, each error item and each pass/fail NFR. A measured NFR has no scenario: its
   `verification` shows it. Each `expected` gives the exact result and the state after.
   A scenario runs with this component alone, or with the components that this component
@@ -312,6 +315,12 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
   In design 2, a case that no FR names gets a scenario only when the saved Error Handling
   has its item. When you see such a case that design 1 did not write, do not write a
   scenario with a new error: write a Risks entry that says what the component does today.
+  When an AC of a realized FR has no part that this component proves alone, do not write a
+  scenario for it. Add an entry to `proven_elsewhere` of Design Summary: the AC and the
+  reason, for example "the loan service decides the hold; the catalog only stores it". To
+  do this, replace the Design Summary item, and copy its `summary`, `realizes` and
+  `follows` with no change. An FR keeps its positive and its negative scenario, unless each
+  of its ACs is in `proven_elsewhere`.
 - In NFR Conformance, add one entry for each NFR that the TDD's NFR Conformance gives to
   this component. Its `how` gives the mechanism with exact values, not the target again.
   Its `verification` gives the method, the load or data size, and the threshold.

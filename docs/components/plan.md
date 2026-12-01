@@ -400,6 +400,17 @@ In v18:
   to raise the system test as an advisory finding on the TDD's key flow. The review
   criterion `alone` checks that a scenario names what it needs.
 
+**A criterion that this component cannot prove** (second trial run, 2026-12-01). The rule
+"each acceptance criterion of a realized FR has a scenario here" was too strict: several
+components realize one FR together, and each proves some of its criteria. Example: the
+Converter adapter helps to realize the FR "a failed import shows its reason", but the
+criterion "the model provider returns only errors" has no converter part. v18: Design
+Summary has `proven_elsewhere`, a list of entries with the criterion and the reason. A
+criterion in it needs no scenario here (`covers_except` on the scenario's `requirements`).
+The review criterion `alone` asks if each reason is true. The count for the whole project
+(each criterion has a scenario in some component, or a system test) is a job of the check
+over all designs (MERIDIAN-118).
+
 Until the integration plan exists (MERIDIAN-118), a system test lives as that finding on
 the TDD, so none is lost. The work queue will read `needs` to make a work order wait on
 the work order of another component; nothing reads it for that today.

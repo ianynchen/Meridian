@@ -171,6 +171,8 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
                 )
                 if others:
                     description += f", and each item of {' and '.join(others)} that refers to one"
+                if field.covers_except is not None:
+                    description += f", except an item that `{field.covers_except}` names"
         else:
             description = f"the label of an item in {doc_type.section(field.targets[0]).title}"
     if not field.required:

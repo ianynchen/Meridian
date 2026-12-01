@@ -720,6 +720,12 @@ def _required_from(
             item_id = item.get("id")
             if isinstance(item_id, str) and any(roots & set(_ref_values(item, r)) for r in refs):
                 required.add(item_id)
+    if field.covers_except is not None:  # the document says that these are proven elsewhere
+        section, name, *sub = field.covers_except.split(".")
+        for held in content.structured.get(section, ()):
+            if isinstance(held, Mapping):
+                holders = _rows(held, name) if sub else [held]
+                required -= {v for h in holders for v in _ref_values(h, sub[0] if sub else name)}
     return required
 
 
@@ -1781,6 +1787,11 @@ def _field_lines(
                 lines.append(
                     f"{section.id}: {field.name} names each id that {field.covers_from} names, "
                     f"and each item of {' or of '.join(places)} that refers to one of them"
+                    + (
+                        f", except an id that {field.covers_except} names"
+                        if field.covers_except is not None
+                        else ""
+                    )
                 )
             if field.stem:
                 lines.append(f"{section.id}: {field.name} shares the stem of the item's own id")
