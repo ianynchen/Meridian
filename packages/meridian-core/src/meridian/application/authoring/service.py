@@ -5,6 +5,7 @@ it stores, so a refused submission leaves nothing behind (FR-1.15).
 """
 
 import itertools
+import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -106,6 +107,8 @@ from meridian.domain.docmodel import (
     is_prefix,
 )
 from meridian.domain.docmodel.content import DocFinding
+
+logger = logging.getLogger(__name__)
 
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream,
 # and its FRD joins it.
@@ -641,12 +644,97 @@ class AuthoringService:
         closes, reanchors = await self._save_closes(
             doc.id, revision_id, seq, final, (), None, moved, before
         )
-        return await self._store.accept_suggestion(
+        # Only an owner amends, and not while a review of the document is asked for or a
+        # run works on a child (the child's check could not be written, as at `ratify`).
+        clean = (
+            actor.kind == "human"
+            and all(r.completed_at is not None for r in await self._store.review_requests(doc.id))
+            and await self._child_running(await self._store.children_of(doc.id)) is None
+        )
+        added = self._amendment(doc, before, final) if clean else 0
+        note = (
+            f"Amendment: {added} clarification{'s' if added > 1 else ''} added" if added else None
+        )
+        row = await self._store.accept_suggestion(
             suggestion_id,
-            self._new_revision(revision_id, doc.id, doc.doc_type, latest.seq, final, actor),
+            self._new_revision(
+                revision_id, doc.id, doc.doc_type, latest.seq, final, actor, attach_note=note
+            ),
             closes,
             reanchors,
         )
+        if added:
+            await self._ratify_amendment(doc, row, final, actor)
+        return row
+
+    def _amendment(self, doc: DocumentRow, before: StoredContent, final: StoredContent) -> int:
+        """The number of items that `final` adds to `before`, when the save is an amendment
+        of a ratified document (plan-clarifications §4): `doc` is ratified, and the only
+        change is new items at the end of a section that the declaration marks
+        `amendment`. Else 0: the save is a normal one, and the document is draft after it."""
+        doc_type = self._declaration.document_type(doc.doc_type)
+        marked = {s.id for s in doc_type.sections if s.amendment}
+        if doc.state != "ratified" or not marked or before.narrative != final.narrative:
+            return 0
+        added = 0
+        for section in {*before.structured, *final.structured}:
+            old, new = before.structured.get(section, ()), final.structured.get(section, ())
+            if section not in marked:
+                if old != new:
+                    return 0
+            elif tuple(new[: len(old)]) != tuple(old):
+                return 0
+            else:
+                added += len(new) - len(old)
+        return added
+
+    async def _ratify_amendment(
+        self, doc: DocumentRow, revision: RevisionRow, content: StoredContent, actor: Actor
+    ) -> None:
+        """Keep `doc` ratified after amendment revision `revision`: a ratification of that
+        revision by `actor` (the owner who accepted it), with the parent pin of the
+        ratification before. The revision opened no review request. A child of `doc` is
+        checked as at each ratification of its parent (`_check_child`): one that was ratified
+        is draft after it, and must take up the new entry.
+
+        shortcut: the revision and its ratification are two transactions, so a failure here
+        (a proposal is live, a run works) makes the save a normal one: the document is draft
+        with a review request; one transaction when the store gains it."""
+        rules = self._declaration.normalization
+        previous = (await self._store.ratifications(doc.id))[-1]  # `doc` is ratified
+        outbox = {
+            "payload_version": 1,
+            "markdown": render_markdown(self._declaration, doc.title, content, layer="normalized"),
+            "content": canonical_form(content, rules),
+            "content_hash": revision.content_hash,
+            "declaration_version": revision.declaration_version,
+        }
+        try:
+            await self._store.record_ratification(
+                NewRatification(
+                    id=uuid4(),
+                    document_id=doc.id,
+                    revision_id=revision.id,
+                    content_hash=revision.content_hash,
+                    ratified_by=actor.as_str(),
+                    ratified_at=datetime.now(UTC),
+                    items_snapshot=items_snapshot(
+                        await self._store.threads(doc.id),
+                        await self._store.thread_messages(doc.id),
+                    ),
+                    parent_ratification_id=previous.parent_ratification_id,
+                ),
+                outbox,
+                amendment=True,
+            )
+        except Exception:
+            logger.exception("document %s: the amendment %s was not ratified", doc.id, revision.id)
+            await self._store.add_review_request(
+                NewReviewRequest(uuid4(), doc.id, revision.id, "save")
+            )
+            return
+        for child in await self._store.children_of(doc.id):
+            await self._check_child(child)
 
     async def reject_suggestion(self, suggestion_id: UUID, reason: str, actor: Actor) -> None:
         """Reject a waiting suggestion with a typed reason; the others stay (DEC-0020; human

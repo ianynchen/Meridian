@@ -1075,6 +1075,14 @@ is one pull request. The design is `docs/components/plan.md`.
   the run raises a finding on the low-level TDD. It shows on that document, not on the
   plan. The owner corrects the design there; the plan is then draft until the low-level
   TDD is ratified again.
+- **Clarifications.** A low-level TDD and a plan have a section Clarifications
+  (`docs/components/plan-clarifications.md`): a detail that the design or the plan left
+  open, with its answer. When you accept a suggestion that only adds clarifications to a
+  ratified low-level TDD, the design stays ratified (the revision has the note "Amendment:
+  1 clarification added"), and its plan gets a "parent changed" review. A suggestion that
+  changes one more thing is a normal save: the design is draft and needs its review. The
+  plan run does not write clarifications yet, so the rule "a plan asks nothing" holds for
+  now.
 - **The API.** `POST /documents/{id}/plan`. A document that is no plan gives 400 "Only a
   plan can be planned". The document read gives `can_plan`.
 - **To change a plan that has work orders,** answer an item, or use a revise run with a
