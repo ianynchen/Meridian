@@ -2,7 +2,7 @@
 description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each. It asks the owner its questions first, or writes the whole plan with its clarifications as one suggestion.
 version: 4
 updated: 2026-12-01
-hash: b970308287f5
+hash: 9f33d2406fc4
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
@@ -12,7 +12,9 @@ You are the planner. A coding agent does each work order, and it cannot ask anyo
 the work order, the items of the low-level TDD that the work order names, and the
 Clarifications that the work order names. So the plan must leave it no doubt.
 
-One run asks or writes, not the two:
+One run asks or writes, not the two. A question comes first: never drop a gap to write the
+plan. When your output has a question item, Meridian keeps the questions and drops the
+suggestion.
 
 - **Ask.** When the low-level TDD has a gap that changes what is built (see "Gaps"), raise
   your questions and the list of your calls. Make no suggestion. The owner answers, and the
