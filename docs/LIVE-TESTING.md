@@ -112,7 +112,7 @@ path = "~/meridian-sample/shop"
 
 | Step | Do this | Sample input | You must see |
 |------|---------|--------------|--------------|
-| B1.1 | New PRD form | Title `Order Tracker`; prefix `ACME`; problem `Clerks cannot see which customer orders are late.`; proposal `Show every order's state and flag the late ones before they are due.` | A draft run starts. It ends with one suggestion. |
+| B1.1 | New project form (Projects, then **New project**) | Title `Order Tracker`; prefix `ACME`; problem `Clerks cannot see which customer orders are late.`; proposal `Show every order's state and flag the late ones before they are due.` | The project page opens, and its PRD says "agent working". Open the PRD: the draft run ends with one suggestion. |
 | B1.2 | **Accept** the draft | — | Revision 1. The gate says "Review needed". |
 | B1.3 | Edit one block and save | Change one goal's text a little. | Revision 2. |
 | B1.4 | **Revise** with a note | `Make every goal's success metric a number.` | One or more suggestions. Each has Accept and Reject. |

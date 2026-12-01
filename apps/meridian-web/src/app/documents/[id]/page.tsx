@@ -23,7 +23,13 @@ import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
 import { openItemGroups } from "@/lib/itemGroups";
 import { ownerBriefNotes } from "@/lib/ownerBrief";
-import { cited, readable, recordsTable, typeName } from "@/lib/readable";
+import {
+  cited,
+  fieldLabel,
+  readable,
+  recordsTable,
+  typeName,
+} from "@/lib/readable";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
 import {
   citedParentDecisions,
@@ -34,6 +40,7 @@ import {
   waitingLine,
   waitingOnYou,
 } from "@/lib/whatNeedsYou";
+import { ProjectCrumb } from "../ProjectCrumb";
 import { FlowDiagram } from "./FlowDiagram";
 import {
   type Act,
@@ -95,7 +102,7 @@ function OptionsTable({
       <tbody>
         {t.rows.map((r) => (
           <tr key={r.field}>
-            <th scope="row">{r.field}</th>
+            <th scope="row">{fieldLabel(r.field)}</th>
             {r.cells.map((cell, i) => (
               <td
                 key={t.columns[i].label}
@@ -133,7 +140,7 @@ function BlockBody({
       <dl className="fields">
         {parts.map(([name, text]) => (
           <div key={name}>
-            <dt>{name}</dt>
+            <dt>{fieldLabel(name)}</dt>
             <dd>{text}</dd>
           </div>
         ))}
@@ -150,13 +157,13 @@ function RecordsTables({ b, sec }: { b: Block; sec: Section }) {
     return (
       <table key={k}>
         <caption>
-          {b.label} — {k}
+          {b.label} — {fieldLabel(k)}
         </caption>
         <thead>
           <tr>
             {t.columns.map((c) => (
               <th key={c} scope="col">
-                {c}
+                {fieldLabel(c)}
               </th>
             ))}
           </tr>
@@ -576,7 +583,7 @@ export default function DocumentPage() {
         setDraftRecords({ ...draftRecords, [k]: next });
       return (
         <fieldset key={k}>
-          <legend>{k}</legend>
+          <legend>{fieldLabel(k)}</legend>
           {rows.map((row, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a new row has no key yet
             <p key={i}>
@@ -585,7 +592,7 @@ export default function DocumentPage() {
                   key={s.name}
                   style={{ display: "inline-block", marginRight: "0.5em" }}
                 >
-                  {s.name}
+                  {fieldLabel(s.name)}
                   {s.many ? " (comma-separated)" : ""}{" "}
                   {/* A textarea: a text sub-field may hold line breaks, kept on save. */}
                   <textarea
@@ -621,7 +628,7 @@ export default function DocumentPage() {
     return Object.keys(draftFields).map((k) =>
       sec.block_fields.includes(k) ? (
         <fieldset key={k}>
-          <legend>{k}</legend>
+          <legend>{fieldLabel(k)}</legend>
           {passages.map((p) => (
             <label key={p.block_id} style={{ display: "block" }}>
               <input
@@ -647,7 +654,7 @@ export default function DocumentPage() {
         <p key={k}>
           {sec.shape_fields.includes(k) ? (
             <label>
-              {k}
+              {fieldLabel(k)}
               <br />
               <textarea
                 value={draftFields[k]}
@@ -664,7 +671,7 @@ export default function DocumentPage() {
           ) : (
             // A textarea: a text value may hold line breaks, and a list is one entry per line.
             <label>
-              {k}
+              {fieldLabel(k)}
               {sec.list_fields.includes(k) ? " (one per line)" : ""}
               <br />
               <textarea
@@ -741,7 +748,7 @@ export default function DocumentPage() {
 
   return (
     <main>
-      <p>{detail.document.type_title}</p>
+      <ProjectCrumb documentId={id} type={typeName(detail.document.doc_type)} />
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
       {detail.revision && (briefNotes.length > 0 || detail.owner_brief) && (

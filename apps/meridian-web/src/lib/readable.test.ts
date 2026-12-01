@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cited, readable, recordsTable, typeName } from "./readable";
+import {
+  cited,
+  fieldLabel,
+  readable,
+  recordsTable,
+  typeName,
+} from "./readable";
 
 describe("readable", () => {
   it("drops the block-id markers and keeps the text", () => {
@@ -54,5 +60,19 @@ describe("recordsTable", () => {
       ],
     });
     expect(recordsTable(null, subs).rows).toEqual([]);
+  });
+});
+
+describe("fieldLabel", () => {
+  it("sets the words apart and starts with a capital", () => {
+    expect(fieldLabel("owns_data")).toBe("Owns data");
+    expect(fieldLabel("choice")).toBe("Choice");
+    expect(fieldLabel("")).toBe("");
+  });
+
+  it("writes an abbreviation in capitals", () => {
+    expect(fieldLabel("nfr_fit")).toBe("NFR fit");
+    expect(fieldLabel("nfrs")).toBe("NFRs");
+    expect(fieldLabel("parent_tdd")).toBe("Parent TDD");
   });
 });

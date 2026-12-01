@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { createApi, errorDetail } from "@/lib/generated/client";
 
-/** The new-PRD form: plain inputs, no editor (DEC-0011). */
+/** The new-project form: a project starts with a product brief, and Meridian makes its PRD
+ * from it. Plain inputs, no editor (DEC-0011). */
 export default function NewDocumentPage() {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -24,7 +25,7 @@ export default function NewDocumentPage() {
           brief_proposal: String(form.get("brief_proposal")),
         },
       });
-      if (data) router.push(`/documents/${data.document_id}`);
+      if (data) router.push(`/projects/${data.document_id}`);
       else setError(errorDetail(apiError));
     } catch (e) {
       setError(String(e));
@@ -35,7 +36,11 @@ export default function NewDocumentPage() {
 
   return (
     <main>
-      <h1>New PRD</h1>
+      <h1>New project</h1>
+      <p>
+        A project starts with a product brief. Meridian makes the PRD of the
+        project from it.
+      </p>
       <form onSubmit={submit}>
         <p>
           <label>

@@ -71,8 +71,10 @@ comes before speed and cost (owner, 2026-11).
 
 ## Capabilities and Constraints
 
-- Web surface today (apps/meridian-web, Next.js and React): the document list, the new-document
-  page, and the document page (sections and blocks, the owner brief, "What needs you", items
+- Web surface today (apps/meridian-web, Next.js and React): the landing page (Projects, Systems,
+  Decisions, Entities), the projects list, the project page (a project is a root PRD and the
+  documents under it, until Meridian has a project record), the new-project form, and the
+  document page (sections and blocks, the owner brief, "What needs you", items
   with reply and accept, suggestions with a diff, runs, ratify).
 - packages/meridian-ui is the shared component package. It holds only a placeholder today.
 - The web tier has no application logic and no data access; each write goes through the API

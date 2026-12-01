@@ -600,7 +600,8 @@ out `-n`.
 
 Open a document page. Each block has its own actions.
 
-- **Draft.** The draft starts when you submit the New PRD form. The first draft arrives as
+- **Draft.** The draft starts when you submit the New project form (Projects, then **New
+  project**). The project page opens; open its PRD. The first draft arrives as
   one suggestion. **Accept** saves it as revision 1; or write a reason and reject it. After
   a reject or a failed run, the button is **Draft again** (or **Retry** after a failure).
 - **Edit.** Change the text of one block and save. Each save makes a new revision and

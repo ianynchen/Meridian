@@ -1,0 +1,527 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T02:00:39+00:00",
+  "title": "Design System: Meridian",
+  "extensions": {
+    "colorMeta": {
+      "shell": {
+        "role": "secondary",
+        "displayName": "Chart Navy",
+        "canonical": "oklch(0.27 0.05 245)",
+        "tonalRamp": [
+          "oklch(0.150 0.026 245)",
+          "oklch(0.264 0.035 245)",
+          "oklch(0.379 0.041 245)",
+          "oklch(0.493 0.047 245)",
+          "oklch(0.607 0.047 245)",
+          "oklch(0.721 0.041 245)",
+          "oklch(0.836 0.035 245)",
+          "oklch(0.950 0.026 245)"
+        ]
+      },
+      "shell-ink": {
+        "role": "secondary",
+        "displayName": "Shell Ink",
+        "canonical": "oklch(0.96 0.01 245)",
+        "tonalRamp": [
+          "oklch(0.150 0.005 245)",
+          "oklch(0.264 0.007 245)",
+          "oklch(0.379 0.008 245)",
+          "oklch(0.493 0.009 245)",
+          "oklch(0.607 0.009 245)",
+          "oklch(0.721 0.008 245)",
+          "oklch(0.836 0.007 245)",
+          "oklch(0.950 0.005 245)"
+        ]
+      },
+      "shell-dim": {
+        "role": "secondary",
+        "displayName": "Shell Dim",
+        "canonical": "oklch(0.8 0.03 245)",
+        "tonalRamp": [
+          "oklch(0.150 0.016 245)",
+          "oklch(0.264 0.021 245)",
+          "oklch(0.379 0.025 245)",
+          "oklch(0.493 0.028 245)",
+          "oklch(0.607 0.028 245)",
+          "oklch(0.721 0.025 245)",
+          "oklch(0.836 0.021 245)",
+          "oklch(0.950 0.016 245)"
+        ]
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Pale Blue Ground",
+        "canonical": "oklch(0.975 0.006 245)",
+        "tonalRamp": [
+          "oklch(0.150 0.003 245)",
+          "oklch(0.264 0.004 245)",
+          "oklch(0.379 0.005 245)",
+          "oklch(0.493 0.006 245)",
+          "oklch(0.607 0.006 245)",
+          "oklch(0.721 0.005 245)",
+          "oklch(0.836 0.004 245)",
+          "oklch(0.950 0.003 245)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Cool Surface",
+        "canonical": "oklch(0.95 0.008 245)",
+        "tonalRamp": [
+          "oklch(0.150 0.004 245)",
+          "oklch(0.264 0.006 245)",
+          "oklch(0.379 0.007 245)",
+          "oklch(0.493 0.008 245)",
+          "oklch(0.607 0.008 245)",
+          "oklch(0.721 0.007 245)",
+          "oklch(0.836 0.006 245)",
+          "oklch(0.950 0.004 245)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "White Panel",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Blue-Black Ink",
+        "canonical": "oklch(0.24 0.02 250)",
+        "tonalRamp": [
+          "oklch(0.150 0.010 250)",
+          "oklch(0.264 0.014 250)",
+          "oklch(0.379 0.017 250)",
+          "oklch(0.493 0.019 250)",
+          "oklch(0.607 0.019 250)",
+          "oklch(0.721 0.017 250)",
+          "oklch(0.836 0.014 250)",
+          "oklch(0.950 0.010 250)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Slate Muted",
+        "canonical": "oklch(0.46 0.02 250)",
+        "tonalRamp": [
+          "oklch(0.150 0.010 250)",
+          "oklch(0.264 0.014 250)",
+          "oklch(0.379 0.017 250)",
+          "oklch(0.493 0.019 250)",
+          "oklch(0.607 0.019 250)",
+          "oklch(0.721 0.017 250)",
+          "oklch(0.836 0.014 250)",
+          "oklch(0.950 0.010 250)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(0.89 0.01 250)",
+        "tonalRamp": [
+          "oklch(0.150 0.005 250)",
+          "oklch(0.264 0.007 250)",
+          "oklch(0.379 0.008 250)",
+          "oklch(0.493 0.009 250)",
+          "oklch(0.607 0.009 250)",
+          "oklch(0.721 0.008 250)",
+          "oklch(0.836 0.007 250)",
+          "oklch(0.950 0.005 250)"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Strong Hairline",
+        "canonical": "oklch(0.78 0.015 250)",
+        "tonalRamp": [
+          "oklch(0.150 0.008 250)",
+          "oklch(0.264 0.010 250)",
+          "oklch(0.379 0.012 250)",
+          "oklch(0.493 0.014 250)",
+          "oklch(0.607 0.014 250)",
+          "oklch(0.721 0.012 250)",
+          "oklch(0.836 0.010 250)",
+          "oklch(0.950 0.008 250)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Link Blue",
+        "canonical": "oklch(0.45 0.16 258)",
+        "tonalRamp": [
+          "oklch(0.150 0.084 258)",
+          "oklch(0.264 0.111 258)",
+          "oklch(0.379 0.133 258)",
+          "oklch(0.493 0.151 258)",
+          "oklch(0.607 0.151 258)",
+          "oklch(0.721 0.133 258)",
+          "oklch(0.836 0.111 258)",
+          "oklch(0.950 0.084 258)"
+        ]
+      },
+      "accent-strong": {
+        "role": "primary",
+        "displayName": "Deep Link Blue",
+        "canonical": "oklch(0.36 0.16 258)",
+        "tonalRamp": [
+          "oklch(0.150 0.084 258)",
+          "oklch(0.264 0.111 258)",
+          "oklch(0.379 0.133 258)",
+          "oklch(0.493 0.151 258)",
+          "oklch(0.607 0.151 258)",
+          "oklch(0.721 0.133 258)",
+          "oklch(0.836 0.111 258)",
+          "oklch(0.950 0.084 258)"
+        ]
+      },
+      "accent-tint": {
+        "role": "primary",
+        "displayName": "Link Tint",
+        "canonical": "oklch(0.93 0.04 258)",
+        "tonalRamp": [
+          "oklch(0.150 0.021 258)",
+          "oklch(0.264 0.028 258)",
+          "oklch(0.379 0.033 258)",
+          "oklch(0.493 0.038 258)",
+          "oklch(0.607 0.038 258)",
+          "oklch(0.721 0.033 258)",
+          "oklch(0.836 0.028 258)",
+          "oklch(0.950 0.021 258)"
+        ]
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Error Red",
+        "canonical": "oklch(0.45 0.17 28)",
+        "tonalRamp": [
+          "oklch(0.150 0.089 28)",
+          "oklch(0.264 0.118 28)",
+          "oklch(0.379 0.141 28)",
+          "oklch(0.493 0.161 28)",
+          "oklch(0.607 0.161 28)",
+          "oklch(0.721 0.141 28)",
+          "oklch(0.836 0.118 28)",
+          "oklch(0.950 0.089 28)"
+        ]
+      },
+      "ok": {
+        "role": "tertiary",
+        "displayName": "Ratified Green",
+        "canonical": "oklch(0.46 0.12 152)",
+        "tonalRamp": [
+          "oklch(0.150 0.063 152)",
+          "oklch(0.264 0.083 152)",
+          "oklch(0.379 0.100 152)",
+          "oklch(0.493 0.114 152)",
+          "oklch(0.607 0.114 152)",
+          "oklch(0.721 0.100 152)",
+          "oklch(0.836 0.083 152)",
+          "oklch(0.950 0.063 152)"
+        ]
+      },
+      "ok-bg": {
+        "role": "tertiary",
+        "displayName": "Ratified Green Tint",
+        "canonical": "oklch(0.94 0.045 152)",
+        "tonalRamp": [
+          "oklch(0.150 0.024 152)",
+          "oklch(0.264 0.031 152)",
+          "oklch(0.379 0.037 152)",
+          "oklch(0.493 0.043 152)",
+          "oklch(0.607 0.043 152)",
+          "oklch(0.721 0.037 152)",
+          "oklch(0.836 0.031 152)",
+          "oklch(0.950 0.024 152)"
+        ]
+      },
+      "work": {
+        "role": "tertiary",
+        "displayName": "In-Work Amber",
+        "canonical": "oklch(0.47 0.1 75)",
+        "tonalRamp": [
+          "oklch(0.150 0.052 75)",
+          "oklch(0.264 0.069 75)",
+          "oklch(0.379 0.083 75)",
+          "oklch(0.493 0.095 75)",
+          "oklch(0.607 0.095 75)",
+          "oklch(0.721 0.083 75)",
+          "oklch(0.836 0.069 75)",
+          "oklch(0.950 0.052 75)"
+        ]
+      },
+      "work-bg": {
+        "role": "tertiary",
+        "displayName": "In-Work Amber Tint",
+        "canonical": "oklch(0.94 0.055 85)",
+        "tonalRamp": [
+          "oklch(0.150 0.029 85)",
+          "oklch(0.264 0.038 85)",
+          "oklch(0.379 0.046 85)",
+          "oklch(0.493 0.052 85)",
+          "oklch(0.607 0.052 85)",
+          "oklch(0.721 0.046 85)",
+          "oklch(0.836 0.038 85)",
+          "oklch(0.950 0.029 85)"
+        ]
+      },
+      "you": {
+        "role": "tertiary",
+        "displayName": "Waits Red",
+        "canonical": "oklch(0.48 0.18 30)",
+        "tonalRamp": [
+          "oklch(0.150 0.094 30)",
+          "oklch(0.264 0.125 30)",
+          "oklch(0.379 0.149 30)",
+          "oklch(0.493 0.170 30)",
+          "oklch(0.607 0.170 30)",
+          "oklch(0.721 0.149 30)",
+          "oklch(0.836 0.125 30)",
+          "oklch(0.950 0.094 30)"
+        ]
+      },
+      "you-bg": {
+        "role": "tertiary",
+        "displayName": "Waits Red Tint",
+        "canonical": "oklch(0.94 0.035 30)",
+        "tonalRamp": [
+          "oklch(0.150 0.018 30)",
+          "oklch(0.264 0.024 30)",
+          "oklch(0.379 0.029 30)",
+          "oklch(0.493 0.033 30)",
+          "oklch(0.607 0.033 30)",
+          "oklch(0.721 0.029 30)",
+          "oklch(0.836 0.024 30)",
+          "oklch(0.950 0.018 30)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The one title of a page."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "A main part of a page, with a rule above it."
+      },
+      "subtitle": {
+        "displayName": "Subtitle",
+        "purpose": "A part of a section; the heading of a panel."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running text, at most 52ch wide, with tabular numbers."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "A term, a form label, a caption; at weight 400, the secondary line."
+      },
+      "tag": {
+        "displayName": "Tag",
+        "purpose": "The text of a state tag."
+      },
+      "id": {
+        "displayName": "Id",
+        "purpose": "The id of a component or an item, after its name."
+      }
+    },
+    "shadows": [
+      {
+        "name": "current-part-line",
+        "value": "0 2px 0 var(--shell-ink)",
+        "purpose": "The line under the current part in the shell bar. Not depth."
+      },
+      {
+        "name": "tag-ring",
+        "value": "inset 0 0 0 1px var(--line-strong)",
+        "purpose": "The ring of a 'not started' tag. Not depth."
+      },
+      {
+        "name": "dot-empty",
+        "value": "0 0 0 4px var(--bg), inset 0 0 0 2px var(--line-strong)",
+        "purpose": "A stage that is not started: an empty ring with a halo in the ground colour."
+      },
+      {
+        "name": "dot-work",
+        "value": "0 0 0 4px var(--bg), inset 0 0 0 4px var(--work)",
+        "purpose": "A stage in work: a thick amber ring."
+      },
+      {
+        "name": "dot-waits",
+        "value": "0 0 0 3px var(--bg), 0 0 0 5px var(--you)",
+        "purpose": "A stage with a document that waits on the owner: a red ring round the dot."
+      }
+    ],
+    "motion": [
+      {
+        "name": "landed",
+        "value": "2.4s cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The tint that fades on the block that a link opened. With reduced motion: no fade, a 2px accent outline."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "fields",
+        "value": "40rem"
+      },
+      {
+        "name": "wide",
+        "value": "48rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Stage line, large",
+      "kind": "custom",
+      "description": "The chain of a project page: one dot for each stage, with its documents and their tags under it.",
+      "html": "<ol class=\"ds-chain\"><li class=\"ds-ok\"><b>PRD</b><a href=\"#\">Import PRD</a><span class=\"ds-tag ds-tag-ok\">ratified</span></li><li class=\"ds-work ds-waits\"><b>FRD</b><a href=\"#\">Import PRD</a><span class=\"ds-tag ds-tag-work\">draft</span><span class=\"ds-tag ds-tag-you\">3 items wait on you</span></li><li><b>TDD</b><span class=\"ds-tag ds-tag-none\">not started</span></li></ol>",
+      "css": ".ds-tag { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px; font: 600 0.78rem/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; white-space: nowrap; } .ds-tag-ok { background: var(--ok-bg); color: var(--ok); } .ds-tag-work { background: var(--work-bg); color: var(--work); } .ds-tag-you { background: var(--you-bg); color: var(--you); } .ds-tag-none { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); } .ds-tag-nb { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--line) 4px 5px); color: var(--muted); } .ds-chain { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; background: var(--bg); color: var(--ink); font: 1rem/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; } .ds-chain::before { position: absolute; top: 1.05rem; right: 0; left: 0; height: 2px; background: var(--line-strong); content: ''; } .ds-chain > li { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.4rem; padding: 2.2rem 1.25rem 0.25rem 0; } .ds-chain > li::before { position: absolute; top: 0.55rem; left: 0; width: 1rem; height: 1rem; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 4px var(--bg), inset 0 0 0 2px var(--line-strong); content: ''; } .ds-chain > li.ds-ok::before { background: var(--ok); box-shadow: 0 0 0 4px var(--bg); } .ds-chain > li.ds-work::before { box-shadow: 0 0 0 4px var(--bg), inset 0 0 0 4px var(--work); } .ds-chain > li.ds-work.ds-waits::before { box-shadow: inset 0 0 0 4px var(--work), 0 0 0 3px var(--bg), 0 0 0 5px var(--you); } .ds-chain b, .ds-chain a { flex-basis: 100%; } .ds-chain b { font-weight: 650; line-height: 1.25; } .ds-chain a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 0.18em; } .ds-chain a:hover { color: var(--accent-strong); text-decoration-thickness: 2px; } .ds-chain a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }"
+    },
+    {
+      "name": "Stage line, small",
+      "kind": "custom",
+      "description": "A row of the projects list: one dot for each stage, with the state in words under it.",
+      "html": "<ol class=\"ds-strip\"><li class=\"ds-ok\"><span>PRD</span><span>ratified</span></li><li class=\"ds-ok\"><span>FRD</span><span>ratified</span></li><li class=\"ds-work\"><span>Low-level TDDs</span><span>5 of 8, 4 ratified</span></li><li><span>Plans</span><span>not started</span></li></ol>",
+      "css": ".ds-strip { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; background: var(--bg); color: var(--ink); font: 0.85rem/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; } .ds-strip::before { position: absolute; top: 0.4rem; right: 14%; left: 0.4rem; height: 2px; background: var(--line-strong); content: ''; } .ds-strip > li { position: relative; display: flex; flex-direction: column; padding: 1.35rem 0.5rem 0 0; } .ds-strip > li::before { position: absolute; top: 0; left: 0; width: 0.85rem; height: 0.85rem; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 3px var(--bg), inset 0 0 0 2px var(--line-strong); content: ''; } .ds-strip > li.ds-ok::before { background: var(--ok); box-shadow: 0 0 0 3px var(--bg); } .ds-strip > li.ds-work::before { box-shadow: 0 0 0 3px var(--bg), inset 0 0 0 4px var(--work); } .ds-strip span:first-child { font-weight: 600; } .ds-strip span:last-child { color: var(--muted); } .ds-strip > li.ds-ok span:last-child { color: var(--ok); } .ds-strip > li.ds-work span:last-child { color: var(--work); font-weight: 600; }"
+    },
+    {
+      "name": "State tags",
+      "kind": "chip",
+      "refersTo": "tag-ok",
+      "description": "The five kinds of tag: done or ratified, in work, waits on the owner, not started, not built yet.",
+      "html": "<span class=\"ds-tag ds-tag-ok\">ratified</span> <span class=\"ds-tag ds-tag-work\">draft</span> <span class=\"ds-tag ds-tag-you\">3 items wait on you</span> <span class=\"ds-tag ds-tag-none\">not started</span> <span class=\"ds-tag ds-tag-nb\">not built yet</span>",
+      "css": ".ds-tag { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px; font: 600 0.78rem/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; white-space: nowrap; } .ds-tag-ok { background: var(--ok-bg); color: var(--ok); } .ds-tag-work { background: var(--work-bg); color: var(--work); } .ds-tag-you { background: var(--you-bg); color: var(--you); } .ds-tag-none { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); } .ds-tag-nb { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--line) 4px 5px); color: var(--muted); }"
+    },
+    {
+      "name": "Waits control",
+      "kind": "button",
+      "refersTo": "button-waits",
+      "description": "The link in a page head that says how many items wait and opens the first document that waits.",
+      "html": "<a class=\"ds-btn-waits\" href=\"#\">7 items wait on you. Open the first: Import PRD (TDD)</a>",
+      "css": ".ds-btn-waits { display: inline-block; padding: 0.45rem 0.9rem; border-radius: 6px; background: var(--you); color: var(--panel); font: 600 0.875rem/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; text-decoration: none; } .ds-btn-waits:hover { background: oklch(0.4 0.17 30); } .ds-btn-waits:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action of a page head, as a link (New project).",
+      "html": "<a class=\"ds-btn-primary\" href=\"#\">New project</a>",
+      "css": ".ds-btn-primary { display: inline-block; padding: 0.45rem 0.9rem; border-radius: 6px; background: var(--shell); color: var(--shell-ink); font: 600 0.875rem/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; text-decoration: none; } .ds-btn-primary:hover { background: var(--ink); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Default button",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "Each button of a document page: reply, accept, ratify.",
+      "html": "<button class=\"ds-btn\">Accept</button> <button class=\"ds-btn\" disabled>Ratify</button>",
+      "css": ".ds-btn { padding: 0.35rem 0.8rem; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); font: 0.875rem/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; cursor: pointer; } .ds-btn:hover:not(:disabled) { border-color: var(--ink); background: var(--surface); } .ds-btn:active:not(:disabled) { background: var(--line); } .ds-btn:disabled { border-color: var(--line); background: transparent; color: var(--muted); cursor: not-allowed; } .ds-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A control under its label, at reading width.",
+      "html": "<label class=\"ds-label\">The problem users face today<input class=\"ds-input\" type=\"text\" value=\"A PRD must start from an empty form.\"></label>",
+      "css": ".ds-label { display: block; max-width: 52ch; color: var(--muted); font: 600 0.875rem/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; } .ds-input { display: block; width: 100%; box-sizing: border-box; margin-top: 0.25rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); font: 400 1rem/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; } .ds-input:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }"
+    },
+    {
+      "name": "Shell bar",
+      "kind": "nav",
+      "refersTo": "shell",
+      "description": "The site header: the brand name and the four parts of the product.",
+      "html": "<header class=\"ds-shell\"><nav aria-label=\"Main\"><a class=\"ds-brand\" href=\"#\">Meridian</a><a href=\"#\" aria-current=\"page\">Projects</a><a href=\"#\">Systems</a><a href=\"#\">Decisions</a><a href=\"#\">Entities</a></nav></header>",
+      "css": ".ds-shell { background: var(--shell); color: var(--shell-ink); } .ds-shell nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.75rem; padding: 0.8rem 1rem; font: 0.875rem/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; } .ds-shell a { padding-bottom: 0.15rem; color: var(--shell-dim); text-decoration: none; } .ds-shell a:hover, .ds-shell a[aria-current='page'] { color: var(--shell-ink); } .ds-shell a[aria-current='page'] { box-shadow: 0 2px 0 var(--shell-ink); } .ds-shell a:focus-visible { outline: 2px solid var(--shell-ink); outline-offset: 2px; border-radius: 2px; } .ds-shell .ds-brand { margin-right: 1rem; color: var(--shell-ink); font-size: 1rem; font-weight: 650; }"
+    },
+    {
+      "name": "Panel with table",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "The line of work for each component: a white panel that holds one table; a column that is not built is hatched.",
+      "html": "<section class=\"ds-panel\"><h2>From the TDD, one line of work for each component</h2><p>1 of 2 components have a low-level TDD. 1 is ratified.</p><table><thead><tr><th scope=\"col\">Component</th><th scope=\"col\">Low-level TDD</th><th scope=\"col\">Plan <span class=\"ds-tag ds-tag-nb\">not built yet</span></th></tr></thead><tbody><tr><th scope=\"row\">Meridian API <span class=\"ds-id\">COMP-PRI-02</span></th><td><a href=\"#\">Meridian API</a> <span class=\"ds-tag ds-tag-ok\">ratified</span></td><td class=\"ds-nb\"></td></tr><tr><th scope=\"row\">Document model <span class=\"ds-id\">COMP-PRI-06</span></th><td><span class=\"ds-tag ds-tag-none\">not started</span> <a href=\"#\">Start it on the TDD page</a></td><td class=\"ds-nb\"></td></tr></tbody></table></section>",
+      "css": ".ds-tag { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px; font: 600 0.78rem/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; white-space: nowrap; } .ds-tag-ok { background: var(--ok-bg); color: var(--ok); } .ds-tag-work { background: var(--work-bg); color: var(--work); } .ds-tag-you { background: var(--you-bg); color: var(--you); } .ds-tag-none { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); } .ds-tag-nb { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--line) 4px 5px); color: var(--muted); } .ds-panel { padding: 1.25rem 1.5rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: 1rem/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; } .ds-panel h2 { margin: 0; font-size: 1.2rem; font-weight: 650; line-height: 1.25; } .ds-panel > p { margin: 0.25rem 0 0.75rem; color: var(--muted); font-size: 0.875rem; } .ds-panel table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.45; } .ds-panel th, .ds-panel td { padding: 0.5rem 1rem 0.5rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } .ds-panel thead th { border-bottom-color: var(--line-strong); color: var(--muted); font-size: 0.8125rem; font-weight: 600; } .ds-panel tbody th { font-weight: 400; } .ds-panel tbody tr:last-child > * { border-bottom: 0; } .ds-panel td.ds-nb { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--line) 4px 5px); } .ds-panel a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 0.18em; } .ds-panel a:hover { color: var(--accent-strong); text-decoration-thickness: 2px; } .ds-panel a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; } .ds-id { color: var(--muted); font: 600 0.78rem/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; white-space: nowrap; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Project Map",
+    "overview": "A project is a map, not a folder. The documents of a project are one chain: product brief, PRD, FRD, TDD. After the TDD, the work is one line for each component. The page draws that chain as a line of dots, and each dot shows the state of its stage. The owner reads the line, sees what waits, and opens that document.\n\nThe system is quiet and dense. One technical owner uses it at a desk, for long sessions, on long documents. A dark blue bar at the top holds the four parts of the product. Under it, the ground is a pale blue-tinted grey with dark ink. White panels and thin rules divide the page. Colour is rare, and each state colour has one meaning. The faces are the system stacks of the device, on purpose. Each surface so far is for one of two visitor modes: Operate (the project pages) or Read (the document page).\n\nThe system does not show a part of the product as built when it is not. Such a part gets a hatched grey mark and the words \"not built yet\". It gets no invented data.",
+    "keyCharacteristics": [
+      "A dark blue shell bar, a pale blue ground, white panels, thin rules.",
+      "Four state colours, one meaning each. An empty ring means not started.",
+      "The stage line is the signature: a line of state dots, large on a project page, small in each row of the projects list.",
+      "Prose stops at a reading width (52ch). Tables use the full column.",
+      "Each state has words. Colour is never the only sign.",
+      "System sans face for text, system monospace face for ids."
+    ],
+    "rules": [
+      {
+        "name": "The One Meaning Rule",
+        "body": "Green means done or ratified. Amber means in work. Red means waits on the owner. Hatched grey means not built in Meridian yet. An empty ring means not started. Do not give a state colour a second meaning.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words With Colour Rule",
+        "body": "Each state colour comes with words: \"ratified\", \"draft\", \"3 items wait on you\", \"not started\", \"not built yet\". A dot on the stage line has its text under it or next to it.",
+        "section": "colors"
+      },
+      {
+        "name": "The Hatch Rule",
+        "body": "A part that Meridian does not have yet is hatched (135 degrees, a 1px `line` stripe each 5px), not coloured. The hatch cannot be read as a state of the project.",
+        "section": "colors"
+      },
+      {
+        "name": "The Reading Width Rule",
+        "body": "A paragraph, a list item, a term and a heading stop at 52ch. A table, a stage line and a panel use the full column.",
+        "section": "typography"
+      },
+      {
+        "name": "The Meaning Before Ids Rule",
+        "body": "The name comes first in the sans face. The id comes after it, small, muted, in the monospace face. An id never stands in the place of a name.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Headings, labels and tags are in sentence case. No text is in capitals and no text has wide letter spacing.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Ground Rule",
+        "body": "Depth comes from tone and a hairline: ground, then surface, then white panel. A blurred shadow is not in the system.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use each state colour for its one meaning: `ok` done or ratified, `work` in work, `you` waits on the owner.",
+      "Do put words with each state colour, in a tag or under a dot.",
+      "Do show a project as a stage line. Use the large size on the page of one project and the small size in a list.",
+      "Do mark a part that is not built with the hatch and the words \"not built yet\", and invent no data for it.",
+      "Do put what waits on the owner first: at the right of the page head, and at the top of a list.",
+      "Do keep prose at 52ch, and let a table, a stage line and a panel use the full column.",
+      "Do put the name before the id, and set the id small, muted and in the monospace face.",
+      "Do make depth with tone and a 1px rule: ground, surface, white panel.",
+      "Do use the five steps of the type scale for new text, and the system stacks for the faces. A different face is an owner decision.",
+      "Do keep the 2px focus outline on each control and link."
+    ],
+    "donts": [
+      "Don't use `you` red for decoration, for emphasis or for a general warning. An error message uses `danger` text and the alert role.",
+      "Don't show a state with colour only.",
+      "Don't fill a part that is not built with sample data, a count or a state colour.",
+      "Don't add a blurred shadow to a surface.",
+      "Don't give a state tag a solid ground. The solid `you` ground belongs to the one control that opens what waits.",
+      "Don't put more than one solid control in a page head.",
+      "Don't set text in capitals or with wide letter spacing.",
+      "Don't put a panel in a panel. A panel sits on the ground.",
+      "Don't add motion for decoration. The landing mark is the only motion, and it has a reduced-motion form."
+    ]
+  }
+}

@@ -1,0 +1,363 @@
+---
+
+name: Meridian
+description: The portal of the document pipeline. It shows where each project is and what waits on the owner.
+colors:
+shell: "oklch(0.27 0.05 245)"
+shell-ink: "oklch(0.96 0.01 245)"
+shell-dim: "oklch(0.8 0.03 245)"
+bg: "oklch(0.975 0.006 245)"
+surface: "oklch(0.95 0.008 245)"
+panel: "oklch(1 0 0)"
+ink: "oklch(0.24 0.02 250)"
+muted: "oklch(0.46 0.02 250)"
+line: "oklch(0.89 0.01 250)"
+line-strong: "oklch(0.78 0.015 250)"
+accent: "oklch(0.45 0.16 258)"
+accent-strong: "oklch(0.36 0.16 258)"
+accent-tint: "oklch(0.93 0.04 258)"
+danger: "oklch(0.45 0.17 28)"
+ok: "oklch(0.46 0.12 152)"
+ok-bg: "oklch(0.94 0.045 152)"
+work: "oklch(0.47 0.1 75)"
+work-bg: "oklch(0.94 0.055 85)"
+you: "oklch(0.48 0.18 30)"
+you-bg: "oklch(0.94 0.035 30)"
+typography:
+headline:
+fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
+fontSize: "1.728rem"
+fontWeight: 650
+lineHeight: 1.25
+letterSpacing: "-0.01em"
+title:
+fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
+fontSize: "1.44rem"
+fontWeight: 650
+lineHeight: 1.25
+subtitle:
+fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
+fontSize: "1.2rem"
+fontWeight: 600
+lineHeight: 1.25
+body:
+fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
+fontSize: "1rem"
+fontWeight: 400
+lineHeight: 1.6
+fontFeature: "'tnum'"
+label:
+fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
+fontSize: "0.875rem"
+fontWeight: 600
+lineHeight: 1.6
+tag:
+fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
+fontSize: "0.78rem"
+fontWeight: 600
+lineHeight: 1.5
+id:
+fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
+fontSize: "0.78rem"
+fontWeight: 600
+lineHeight: 1.4
+rounded:
+focus: "2px"
+control: "6px"
+panel: "8px"
+pill: "999px"
+spacing:
+tag-gap: "0.4rem"
+cell: "0.5rem"
+row: "1.1rem"
+panel: "1.5rem"
+page-top: "2.5rem"
+section: "3.5rem"
+page-bottom: "6rem"
+components:
+shell:
+backgroundColor: "{colors.shell}"
+textColor: "{colors.shell-ink}"
+typography: "{typography.label}"
+padding: "0.8rem clamp(1rem, 4vw, 3rem)"
+nav-link:
+textColor: "{colors.shell-dim}"
+nav-link-current:
+textColor: "{colors.shell-ink}"
+tag-ok:
+backgroundColor: "{colors.ok-bg}"
+textColor: "{colors.ok}"
+typography: "{typography.tag}"
+rounded: "{rounded.pill}"
+padding: "0.05rem 0.5rem"
+tag-work:
+backgroundColor: "{colors.work-bg}"
+textColor: "{colors.work}"
+typography: "{typography.tag}"
+rounded: "{rounded.pill}"
+padding: "0.05rem 0.5rem"
+tag-you:
+backgroundColor: "{colors.you-bg}"
+textColor: "{colors.you}"
+typography: "{typography.tag}"
+rounded: "{rounded.pill}"
+padding: "0.05rem 0.5rem"
+tag-none:
+textColor: "{colors.muted}"
+typography: "{typography.tag}"
+rounded: "{rounded.pill}"
+padding: "0.05rem 0.5rem"
+tag-nb:
+textColor: "{colors.muted}"
+typography: "{typography.tag}"
+rounded: "{rounded.pill}"
+padding: "0.05rem 0.5rem"
+button-waits:
+backgroundColor: "{colors.you}"
+textColor: "{colors.panel}"
+typography: "{typography.label}"
+rounded: "{rounded.control}"
+padding: "0.45rem 0.9rem"
+button-waits-hover:
+backgroundColor: "oklch(0.4 0.17 30)"
+textColor: "{colors.panel}"
+button-primary:
+backgroundColor: "{colors.shell}"
+textColor: "{colors.shell-ink}"
+typography: "{typography.label}"
+rounded: "{rounded.control}"
+padding: "0.45rem 0.9rem"
+button-primary-hover:
+backgroundColor: "{colors.ink}"
+textColor: "{colors.shell-ink}"
+button-default:
+backgroundColor: "{colors.panel}"
+textColor: "{colors.ink}"
+rounded: "{rounded.control}"
+padding: "0.35rem 0.8rem"
+button-default-hover:
+backgroundColor: "{colors.surface}"
+button-default-disabled:
+textColor: "{colors.muted}"
+input:
+backgroundColor: "{colors.panel}"
+textColor: "{colors.ink}"
+rounded: "{rounded.control}"
+padding: "0.45rem 0.6rem"
+panel:
+backgroundColor: "{colors.panel}"
+textColor: "{colors.ink}"
+rounded: "{rounded.panel}"
+padding: "1.25rem 1.5rem 0.5rem"
+code-block:
+backgroundColor: "{colors.surface}"
+rounded: "{rounded.control}"
+padding: "0.75rem 1rem"
+---
+
+# Design System: Meridian
+
+## Overview
+
+**Creative North Star: "The Project Map"**
+
+A project is a map, not a folder. The documents of a project are one chain: product brief, PRD, FRD, TDD. After the TDD, the work is one line for each component. The page draws that chain as a line of dots, and each dot shows the state of its stage. The owner reads the line, sees what waits, and opens that document.
+
+The system is quiet and dense. One technical owner uses it at a desk, for long sessions, on long documents. A dark blue bar at the top holds the four parts of the product. Under it, the ground is a pale blue-tinted grey with dark ink. White panels and thin rules divide the page. Colour is rare, and each state colour has one meaning. The faces are the system stacks of the device, on purpose. Each surface so far is for one of two visitor modes: Operate (the project pages) or Read (the document page).
+
+The system does not show a part of the product as built when it is not. Such a part gets a hatched grey mark and the words "not built yet". It gets no invented data.
+
+**Key Characteristics:**
+- A dark blue shell bar, a pale blue ground, white panels, thin rules.
+- Four state colours, one meaning each. An empty ring means not started.
+- The stage line is the signature: a line of state dots, large on a project page, small in each row of the projects list.
+- Prose stops at a reading width (52ch). Tables use the full column.
+- Each state has words. Colour is never the only sign.
+- System sans face for text, system monospace face for ids.
+
+## Colors
+
+The palette is a cool blue-tinted neutral range with one blue for links, one dark navy for the shell, and three state colours.
+
+### Primary
+
+- **Link Blue** (`accent`): each link in the page body, the focus outline, the border of a control that has focus.
+- **Deep Link Blue** (`accent-strong`): a link on hover, and the summary line of a fold on hover.
+- **Link Tint** (`accent-tint`): the text selection, and the tint that fades on the block that a link opened.
+
+### Secondary
+
+- **Chart Navy** (`shell`): the ground of the shell bar and of the primary button ("New project").
+- **Shell Ink** (`shell-ink`): the brand name, the current part, a part on hover, the text of the primary button.
+- **Shell Dim** (`shell-dim`): a part of the product that is not the current part.
+
+### Tertiary
+
+- **Ratified Green** (`ok` on `ok-bg`): done or ratified. A filled dot on the stage line; a tag; the state text under a small dot.
+- **In-Work Amber** (`work` on `work-bg`): in work. Each document state that is not "ratified", and "agent working". A thick amber ring with an open centre on the stage line.
+- **Waits Red** (`you` on `you-bg`): waits on the owner. A tag with the count of items; a ring round a large dot; the solid ground of the control that opens the first document that waits.
+- **Error Red** (`danger`): the text of an error message (an element with the alert role). It is not a state of a project.
+
+### Neutral
+
+- **Pale Blue Ground** (`bg`): the page. Also the halo round each dot, which cuts the stage line.
+- **Cool Surface** (`surface`): a code block; a button on hover.
+- **White Panel** (`panel`): a panel on the ground; the ground of a button and of an input; the text on the waits control.
+- **Blue-Black Ink** (`ink`): body text and headings; the hover ground of the primary button.
+- **Slate Muted** (`muted`): secondary text: the crumb, a lead line, a label, a table head, an id, a list marker.
+- **Hairline** (`line`): the rule between rows, blocks and folds; the border of a panel; the stripes of the hatch.
+- **Strong Hairline** (`line-strong`): the rule under a page head and above a main section; the stage line; an empty ring; the border of a control.
+
+### Named Rules
+
+**The One Meaning Rule.** Green means done or ratified. Amber means in work. Red means waits on the owner. Hatched grey means not built in Meridian yet. An empty ring means not started. Do not give a state colour a second meaning.
+
+**The Words With Colour Rule.** Each state colour comes with words: "ratified", "draft", "3 items wait on you", "not started", "not built yet". A dot on the stage line has its text under it or next to it.
+
+**The Hatch Rule.** A part that Meridian does not have yet is hatched (135 degrees, a 1px `line` stripe each 5px), not coloured. The hatch cannot be read as a state of the project.
+
+## Typography
+
+**Display Font:** none. The largest text is the page title.
+**Body Font:** the system sans stack (system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif)
+**Label/Mono Font:** the system monospace stack (ui-monospace, "SF Mono", Menlo, Consolas, monospace)
+
+**Character:** Plain and exact. The system faces are a decision, not a default: the product is a tool for long reading at a desk, and it loads no font. The monospace face marks data: an id is data.
+
+### Hierarchy
+
+The scale has five steps with a ratio of 1.2: 0.875rem, 1rem, 1.2rem, 1.44rem, 1.728rem.
+
+- **Headline** (650, 1.728rem, 1.25, -0.01em): the one title of a page.
+- **Title** (650, 1.44rem, 1.25): a main part of a page. It has a `line-strong` rule above it, and more space above (3.5rem) than below (1rem).
+- **Subtitle** (600, 1.2rem, 1.25): a part of a section; the heading of a panel.
+- **Body** (400, 1rem, 1.6): running text, at most 52ch wide. Numbers are tabular.
+- **Label** (600, 0.875rem, `muted`): the term of a term list, a form label, a table caption. The same size at weight 400 is the secondary line: the crumb, the count next to a page title, the note under a panel heading.
+- **Tag** (600, 0.78rem, 1.5): the text of a state tag.
+- **Id** (600, 0.78rem, 1.4, monospace, `muted`): the id of a component or an item, after its name.
+
+A table is one step tighter than body text (0.9375rem, 1.45), and its head is small and muted (0.8125rem, 600). The name of a row that is a link (a project, a part of the product) is 1.15rem at weight 650.
+
+### Named Rules
+
+**The Reading Width Rule.** A paragraph, a list item, a term and a heading stop at 52ch. A table, a stage line and a panel use the full column.
+
+**The Meaning Before Ids Rule.** The name comes first in the sans face. The id comes after it, small, muted, in the monospace face. An id never stands in the place of a name.
+
+**The Sentence Case Rule.** Headings, labels and tags are in sentence case. No text is in capitals and no text has wide letter spacing.
+
+## Layout
+
+One column, centred, at most 72rem wide. The side gutter is `clamp(1rem, 4vw, 3rem)`. The page starts 2.5rem under the shell bar and ends with 6rem of space. The shell bar uses the same width and gutter, so the brand name is in line with the page title.
+
+A page starts with a head: the name of the page at the left, and at the right what waits on the owner or the main action of the page. A `line-strong` rule closes the head. A crumb (the way back) can be above the head, and a muted lead line can be under it.
+
+Lists of rows (the four parts, the projects) have a `line-strong` rule at the top and a `line` rule under each row, with 1.1rem of space in a row. A row of the landing page is a grid: 12rem for the name, the text, then the count or tag. A block of a document shows its fields in two columns: 9.5rem for the name of the field, then the text at reading width.
+
+The system does not have spacing custom properties. The spacing tokens in the front matter are the literal values that the stylesheet uses again and again.
+
+Responsive changes:
+- Below 48rem: the stage line turns. The stages go down the page and the line is at their left. A row of the landing page becomes one column. A table scrolls sideways, with columns of at least 9rem. The table in the panel does not scroll: it hides the two columns that are not built and shows one line of text for them.
+- Below 40rem: the fields of a block become one column, the name above the text.
+- From 48rem: the last column of a table is at least 11rem wide.
+
+## Elevation & Depth
+
+The system is flat. No surface has a shadow for depth. A panel is white on the pale ground with a 1px `line` border; that step in tone is the only depth.
+
+`box-shadow` draws lines and rings, not depth: the 2px line under the current part in the shell bar, the ring of a "not started" tag, and the rings and halo of each dot on the stage line.
+
+### Named Rules
+
+**The Flat Ground Rule.** Depth comes from tone and a hairline: ground, then surface, then white panel. A blurred shadow is not in the system.
+
+## Shapes
+
+Corners are small and of four kinds: controls and code blocks (6px), panels (8px), tags (a full pill, 999px), and the focus outline (2px). A dot on the stage line is a circle. Rules and borders are 1px; the stage line itself is 2px. The focus sign is a 2px `accent` outline with a 2px offset; in the shell bar the outline is `shell-ink`.
+
+The hatch (see The Hatch Rule) is the one texture. It fills a tag, and a table cell of a column that is not built.
+
+## Components
+
+### Stage line (signature)
+
+A line of state dots: one dot for each stage of a project, in order, on one 2px `line-strong` line. Each dot has a halo in the ground colour, which cuts the line on each side of it.
+
+- **Done or ratified:** a dot filled with `ok`.
+- **In work:** a 4px `work` ring with an open centre.
+- **Not started:** an empty ring (2px, `line-strong`).
+- **Waits on the owner (large size only):** a `you` ring round the dot, with a gap in the ground colour. It adds to the state of the dot; it does not replace it.
+- **Large (the chain of a project page):** four stages in four equal columns; 1rem dots; under each dot the stage name (600, 1rem), then each document as a link on its own line with its tags in a row under it.
+- **Small (a row of the projects list):** seven stages in seven equal columns; 0.85rem dots; under each dot the stage name (600, 0.85rem) and the state in words, in the state colour.
+- **Narrow window:** the line turns to the vertical (see Layout).
+
+### Tags
+
+A small pill with words. It is not a control.
+- **Style:** the tag type, a full pill, padding 0.05rem 0.5rem, no line break in it.
+- **Kinds:** `ok` (green on green tint), `work` (amber on amber tint), `you` (red on red tint), `none` (muted text, a 1px `line-strong` ring, no ground), `nb` (muted text on the hatch).
+- **With a link:** the link first, then its tags, with one gap (0.3rem down, 0.4rem across) also when they wrap.
+
+### Buttons
+
+Quiet and small. One strong control on a page at most.
+- **Shape:** gently curved (6px).
+- **Waits control:** a link with a solid `you` ground and white text (600, 0.875rem, padding 0.45rem 0.9rem). It says how many items wait and opens the first document that waits. The solid ground keeps it apart from a state tag. It is darker on hover.
+- **Primary:** a link with the `shell` ground and `shell-ink` text, the same size as the waits control ("New project"). On hover the ground is `ink`.
+- **Default:** white, a 1px `line-strong` border, 0.875rem, padding 0.35rem 0.8rem. On hover the border is `ink` and the ground is `surface`; when pressed the ground is `line`. When disabled it has no ground, a `line` border and muted text.
+- **Block action:** a default button, one size smaller (0.8125rem). It always shows its border, so it reads as a button (owner, 2026-11-30).
+
+### Cards / Containers
+
+- **Panel:** white, a 1px `line` border, an 8px corner, padding 1.25rem 1.5rem 0.5rem, no shadow. It holds one table with a subtitle and a muted note above it. The last row has no rule. So far there is one use: the line of work for each component.
+- **Page head:** see Layout.
+- **Block of a document:** no box. Blocks are divided by a `line` rule, with the id of the block above it in the monospace face.
+- **Fold:** a `details` element with a `line` rule above it. The summary is a full-width line; it turns `accent-strong` on hover. A fold in a list item has no rules.
+
+### Inputs / Fields
+
+- **Style:** white, a 1px `line-strong` border, a 6px corner, padding 0.45rem 0.6rem, at most 52ch wide. The label is above the control, muted, 0.875rem, weight 600.
+- **Focus:** the border turns `accent` and the outline sits on the border.
+- **Choice:** a check box or a radio button is in one line with its text, in `ink` at weight 400.
+
+### Tables
+
+Full column width. Each row has a `line` rule under it; the head has a `line-strong` rule and small muted text. Cells align to the top and to the left, with no ground and no vertical rules. A cell of a column that is not built is hatched and holds text for a screen reader only.
+
+### Navigation
+
+- **Shell bar:** a `shell` bar across the window. The brand name (650, 1rem, `shell-ink`) is first, then the four parts of the product at 0.875rem with a 1.75rem gap. The parts wrap on a narrow window; there is no menu button.
+- **States:** a part is `shell-dim`; on hover and when current it is `shell-ink`; the current part has a 2px line under it. A document page marks Projects as current.
+- **Crumb:** a muted line (0.875rem) above the page title, with links back: "Projects / the project / the type of document".
+- **Links:** `accent` with a 1px underline. On hover: `accent-strong` and a 2px underline. Links in the shell bar have no underline.
+
+### Landing mark
+
+When a link opens a block or a section of a document, that block gets the `accent-tint` ground for 2.4 seconds, and the tint fades (`cubic-bezier(0.16, 1, 0.3, 1)`). With reduced motion there is no fade: the block gets a 2px `accent` outline. This is the only motion in the system.
+
+## Do's and Don'ts
+
+### Do:
+
+- **Do** use each state colour for its one meaning: `ok` done or ratified, `work` in work, `you` waits on the owner.
+- **Do** put words with each state colour, in a tag or under a dot.
+- **Do** show a project as a stage line. Use the large size on the page of one project and the small size in a list.
+- **Do** mark a part that is not built with the hatch and the words "not built yet", and invent no data for it.
+- **Do** put what waits on the owner first: at the right of the page head, and at the top of a list.
+- **Do** keep prose at 52ch, and let a table, a stage line and a panel use the full column.
+- **Do** put the name before the id, and set the id small, muted and in the monospace face.
+- **Do** make depth with tone and a 1px rule: ground, surface, white panel.
+- **Do** use the five steps of the type scale for new text, and the system stacks for the faces. A different face is an owner decision.
+- **Do** keep the 2px focus outline on each control and link.
+
+### Don't:
+
+- **Don't** use `you` red for decoration, for emphasis or for a general warning. An error message uses `danger` text and the alert role.
+- **Don't** show a state with colour only.
+- **Don't** fill a part that is not built with sample data, a count or a state colour.
+- **Don't** add a blurred shadow to a surface.
+- **Don't** give a state tag a solid ground. The solid `you` ground belongs to the one control that opens what waits.
+- **Don't** put more than one solid control in a page head.
+- **Don't** set text in capitals or with wide letter spacing.
+- **Don't** put a panel in a panel. A panel sits on the ground.
+- **Don't** add motion for decoration. The landing mark is the only motion, and it has a reduced-motion form.

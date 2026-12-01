@@ -37,3 +37,23 @@ export function recordsTable(
     rows: recordsToRows(value, subs).map((r) => subs.map((s) => r[s.name])),
   };
 }
+
+// The words of a field name that are abbreviations, as a reader writes them.
+const ABBREVIATIONS: Record<string, string> = {
+  nfr: "NFR",
+  nfrs: "NFRs",
+  prd: "PRD",
+  frd: "FRD",
+  tdd: "TDD",
+};
+
+// A field's name as a label: its words apart, an abbreviation in capitals, the first
+// letter a capital ("owns_data" -> "Owns data", "nfr_fit" -> "NFR fit"). The stored name
+// stays as it is.
+export function fieldLabel(name: string): string {
+  const words = name
+    .split("_")
+    .map((w) => ABBREVIATIONS[w] ?? w)
+    .join(" ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
