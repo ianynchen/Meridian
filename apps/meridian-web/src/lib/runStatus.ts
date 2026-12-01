@@ -16,7 +16,8 @@ const WORDS: Record<string, [string, string]> = {
   "low-level-design": ["running a design round", "design round"],
   plan: ["writing the plan", "plan run"],
   "plan-fix": ["fixing the blocking findings of the review", "fix run"],
-  builder: ["listing the planner's questions", "builder pass"],
+  // of a low-level TDD (the planner) and of a plan (the coding agent, one for each work order)
+  builder: ["listing what a builder would have to guess", "builder pass"],
   consistency: [
     "checking the round's changes against the document",
     "consistency pass",

@@ -2,7 +2,8 @@
 
 Status: the owner agreed to the design (2026-12-01). In work: the declaration and the code
 checks are built, the plan run with its prompt, its API route and its button (§6), and
-the review-fix loop (§5.5); the executor pass and the web part of the project page are not. An independent review checked each
+the review-fix loop (§5.5) and the executor pass (§5.3); the web part of the project page
+is not. An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
@@ -235,37 +236,49 @@ the owner brief do not run for a plan: a plan is short.
 
 ### 5.3 The executor pass
 
-This is the check that matters most, because it tests the hand-off before any code is
-written.
+Built (2026-12-01). This check tests the hand-off before any code is written.
 
-Meridian has this check one level up: the builder pass. On the first review of a
-low-level TDD, a builder run takes the planner's role and lists each question that it
-would have to guess. The review then sorts each question into a pile, and code checks the
-sort: `answered` (with a quote from the documents, which code verifies), `agent-call` or
-`owner`.
+Meridian has this check one level up: the builder pass. On the first review of a low-level
+TDD, a builder run takes the planner's role and lists each question that it would have to
+guess. The review then sorts each question into a pile, and code checks the sort.
 
-**Proposal: use the same mechanism, not a second one.** For a plan, the builder run asks
-its questions for each work order, with the coding agent's role: "You must build this
-work order. You cannot ask anyone. List each question that you would have to guess."
+For a plan, the same mechanism runs for each work order, with the coding agent's role:
+"You must build this work order. You cannot ask anyone. List each question that you would
+have to guess."
 
-- For one work order, it gets **only** what the coding agent will get: the work order,
-  the blocks that it cites, the plan summary, and the read tool over the low-level TDD and
-  its ancestors. It does not get the other work orders.
-- The review sorts each question, and code checks the sort, as today:
-  - `answered`, with a quote: the documents have the answer. When the quote is in a block
-    that the work order does not cite, code raises an item on the plan: "cite this block".
-  - `parent` (a new pile, in place of `agent-call` and `owner`): no document answers it.
-    Code raises a finding on the low-level TDD with `parent_item`. A plan has no agent's
-    call: a choice by the planner is a design decision, and rule 2 of the prompt forbids
-    it.
-- No question for a work order: the work order is ready.
+- When the owner starts a review of a plan, a `builder` run comes first
+  (`DraftRunner.run_executor`). It opens one session for each work order, all at the same
+  time (`_Passes.executor_pass_on`, prompts `executor-system.md` and `executor.md`).
+- A session gets what the coding agent will get: its work order, the plan summary, the work
+  orders that it depends on (with what each built), and the design with the items that the
+  work order names in full; each other item of the design is one outline line, and the
+  session can read it with the read tool. It does not get the other work orders.
+- A session that gives no list (two failed turns, or its time cap) does not stop the
+  review: the run records that work order under `failed`.
+- The review that follows sorts each question (prompt `review-executor.md`), and code checks
+  the sort, as for a builder pass:
+  - `answered`, with a quote that code finds in the documents: no item.
+  - `agent-call`: any reasonable call gives a correct build, and nothing outside the work
+    order depends on it. Code raises an advisory item on the work order, with the call.
+  - `parent`: no document answers it, and a wrong call can make the build wrong. It is a gap
+    of the design. The entry names the item of the low-level TDD (`parent_item`), and code
+    raises a blocking finding on that item. The plan cannot be ratified while it is open.
+- Then the review-fix loop runs (§5.5).
 
-What is new: the builder run works for a plan and for each work order; one more pile; and
-it runs at each full review of a plan, not only at the first one, because a changed work
-order needs the test again.
+Two differences from the first design of this section, with the reasons:
 
-Cost: one short session for each work order, at each full review of the plan. For the
-first component this is about 4 to 6 sessions.
+- The pile `agent-call` stays. The first design had only `answered` and `parent`. Without
+  `agent-call`, each small free choice of the coding agent (the name of a helper) would be a
+  blocking finding on the design.
+- The pass runs before a review that the owner starts, not before each review of the fix
+  loop. One loop can have four reviews; a pass before each one would cost four sessions
+  for each work order. After a fix, the owner's next Review runs the pass again.
+
+Not built: the item "cite this block" for an `answered` question whose quote is in a block
+that the work order does not name. The coding agent has the read tool over the whole
+design, so the build does not depend on it.
+
+Cost: one session for each work order, at each review that the owner starts.
 
 ### 5.4 Dependencies
 

@@ -1043,7 +1043,11 @@ is one pull request. The design is `docs/components/plan.md`.
    only while the plan has no work order.
 3. Read the suggestion and accept it. Then select **Review**: each save opens a review
    request, and Ratify is refused with "Review needed" until a review has read the
-   revision. The review reads the plan with the criteria `slice`, `full`, `whole`,
+   revision. Before the review, the **executor pass** runs (a `builder` run): one session
+   for each work order reads it as the coding agent and lists each question that it would
+   have to guess. The review sorts each question: the documents answer it (no item), the
+   coding agent can decide it (an advisory item on the work order), or the design has a gap
+   (a blocking finding on the low-level TDD, which holds the plan). The review reads the plan with the criteria `slice`, `full`, `whole`,
    `no-design` and `order`.
 4. When the review raised a blocking finding, a **fix run** starts by itself. Meridian
    applies its change with no Accept, and a review reads the plan again. This goes on

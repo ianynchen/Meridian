@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The executor pass of a plan (`docs/components/plan.md` §5.3). Before a review of a plan that
+  the owner starts, a `builder` run opens one session for each work order, all at the same
+  time. Each session reads its work order as the coding agent that must build it (the work
+  order, the plan summary, what the work orders before it built, and the design with the
+  named items in full) and lists each question that it would have to guess. The review sorts
+  each question, and code checks the sort: `answered` with a quote (no item), `agent-call`
+  (an advisory item on the work order), or the new pile `parent` (a blocking finding on the
+  named item of the low-level TDD, which holds the plan). A session that fails does not stop
+  the review. Prompts `executor-system.md`, `executor.md`, `review-executor.md`.
 - The size of one work order has a limit (declaration v19; owner decision 2026-12-01). One
   work order builds at most 3 modules of Internal Structure, or its goal says why it cannot be
   smaller. The plan prompt (`plan.md` version 3) and the fix prompt have the rule, and the new

@@ -20,6 +20,8 @@ from meridian.application.assistants.engine import EngineTurn
 from meridian.application.authoring import AuthoringService
 from meridian.application.identity import operator
 
+#: The executor session of the one work order: the coding agent has no question.
+NO_QUESTION = turn({"questions": []})
 LAYER = {"kind": "finding", "rating": "blocking", "section": "work-orders", "item": None,
          "class": "weak", "note": "The goal does not say which page.",
          "quote": "The web serves a page."}  # fmt: skip
@@ -66,8 +68,8 @@ async def looped(
     service: AuthoringService, plan_id: UUID, *script: Any
 ) -> tuple[FakeEngine, list[tuple[str, str]]]:
     """The owner's Review with `script`; the runs of the document since, oldest first."""
-    before = len(await service.runs_for(plan_id))
-    fake, runs = runner(service, *script)
+    before = len(await service.runs_for(plan_id)) + 1  # the executor pass comes first
+    fake, runs = runner(service, NO_QUESTION, *script)
     await runs.start_review(plan_id)
     await runs.wait_idle()
     after = list(reversed(await service.runs_for(plan_id)))[before:]
@@ -98,7 +100,7 @@ async def test_a_blocking_finding_is_fixed_applied_and_reviewed_again(
     [order] = (await latest(meridian_store, plan_id)).structured["work-orders"]
     assert (order["id"], order["goal"]) == ("WO-ACME3-01", NEW_GOAL)
     # the fix run got the finding by its id, and the rules of a fix
-    note = fake.sessions[1][3].prompts[0]
+    note = fake.sessions[2][3].prompts[0]  # 0: the executor session, 1: the review
     assert "The goal does not say which page." in note and "Work as a surgeon" in note
     assert not (await service.document_view(plan_id)).open_threads
     assert await last_result(service, plan_id) == (

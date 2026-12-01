@@ -178,6 +178,7 @@ async def test_a_review_of_a_plan_lists_what_the_plan_raised_on_the_low_level_td
     await runs.start_plan(plan_id)
     await runs.wait_idle()
     await service.request_review(plan_id, operator())
+    # the plan's suggestion waits, so the plan has no work order and no executor session
     fake, runs = runner(service, turn(review()))
     await runs.start_review(plan_id)
     await runs.wait_idle()
