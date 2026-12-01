@@ -23,7 +23,13 @@ import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
 import { openItemGroups } from "@/lib/itemGroups";
 import { ownerBriefNotes } from "@/lib/ownerBrief";
-import { cited, readable, recordsTable, typeName } from "@/lib/readable";
+import {
+  cited,
+  fieldLabel,
+  readable,
+  recordsTable,
+  typeName,
+} from "@/lib/readable";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
 import {
   citedParentDecisions,
@@ -134,7 +140,7 @@ function BlockBody({
       <dl className="fields">
         {parts.map(([name, text]) => (
           <div key={name}>
-            <dt>{name}</dt>
+            <dt>{fieldLabel(name)}</dt>
             <dd>{text}</dd>
           </div>
         ))}
@@ -151,13 +157,13 @@ function RecordsTables({ b, sec }: { b: Block; sec: Section }) {
     return (
       <table key={k}>
         <caption>
-          {b.label} — {k}
+          {b.label} — {fieldLabel(k)}
         </caption>
         <thead>
           <tr>
             {t.columns.map((c) => (
               <th key={c} scope="col">
-                {c}
+                {fieldLabel(c)}
               </th>
             ))}
           </tr>
@@ -577,7 +583,7 @@ export default function DocumentPage() {
         setDraftRecords({ ...draftRecords, [k]: next });
       return (
         <fieldset key={k}>
-          <legend>{k}</legend>
+          <legend>{fieldLabel(k)}</legend>
           {rows.map((row, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a new row has no key yet
             <p key={i}>
@@ -586,7 +592,7 @@ export default function DocumentPage() {
                   key={s.name}
                   style={{ display: "inline-block", marginRight: "0.5em" }}
                 >
-                  {s.name}
+                  {fieldLabel(s.name)}
                   {s.many ? " (comma-separated)" : ""}{" "}
                   {/* A textarea: a text sub-field may hold line breaks, kept on save. */}
                   <textarea
@@ -622,7 +628,7 @@ export default function DocumentPage() {
     return Object.keys(draftFields).map((k) =>
       sec.block_fields.includes(k) ? (
         <fieldset key={k}>
-          <legend>{k}</legend>
+          <legend>{fieldLabel(k)}</legend>
           {passages.map((p) => (
             <label key={p.block_id} style={{ display: "block" }}>
               <input

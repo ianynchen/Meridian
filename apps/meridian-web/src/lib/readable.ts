@@ -37,3 +37,10 @@ export function recordsTable(
     rows: recordsToRows(value, subs).map((r) => subs.map((s) => r[s.name])),
   };
 }
+
+// A field's name as a label: its words apart, the first letter a capital
+// ("owns_data" -> "Owns data"). The stored name stays as it is.
+export function fieldLabel(name: string): string {
+  const words = name.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

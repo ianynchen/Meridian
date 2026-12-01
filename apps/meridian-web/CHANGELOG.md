@@ -13,6 +13,9 @@ All notable changes to `meridian-web` are documented here. Format follows
 
 ### Changed
 
+- On the document page, the Edit and Comment buttons of a block always show their border (they
+  showed it only under the pointer), and a field's name shows as a label: "Owns data" for
+  `owns_data`, "Choice" for `choice`. The stored names do not change.
 - The app starts from projects: a landing page (Projects, Systems, Decisions, Entities), the
   projects list at `/projects`, a project page at `/projects/[id]` (a map: the chain to the TDD,
   then one row for each component), and the new-project form at `/projects/new` (was

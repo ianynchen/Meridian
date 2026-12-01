@@ -453,27 +453,11 @@ details[id] {
   }
 }
 
-/* The actions of a block stay quiet until the owner wants one. */
+/* The actions of a block: small buttons that always look like buttons (owner, 2026-11-30). */
 .block > button {
-  margin: 0.25rem 0.25rem 0 0;
-  padding: 0.2rem 0.55rem;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-}
-
-.block > button:first-of-type {
-  margin-left: -0.55rem;
-}
-
-.block > button:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-}
-
-.block > button:disabled {
-  border-color: transparent;
+  margin: 0.35rem 0.4rem 0 0;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.8125rem;
 }
 
 /* The block or section that a link opened: a tint that fades, so the owner sees where

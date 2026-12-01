@@ -305,7 +305,7 @@ Quiet and small. One strong control on a page at most.
 - **Waits control:** a link with a solid `you` ground and white text (600, 0.875rem, padding 0.45rem 0.9rem). It says how many items wait and opens the first document that waits. The solid ground keeps it apart from a state tag. It is darker on hover.
 - **Primary:** a link with the `shell` ground and `shell-ink` text, the same size as the waits control ("New project"). On hover the ground is `ink`.
 - **Default:** white, a 1px `line-strong` border, 0.875rem, padding 0.35rem 0.8rem. On hover the border is `ink` and the ground is `surface`; when pressed the ground is `line`. When disabled it has no ground, a `line` border and muted text.
-- **Block action:** a default button with no border and no ground and muted text, until hover. The actions of a block stay quiet until the owner wants one.
+- **Block action:** a default button, one size smaller (0.8125rem). It always shows its border, so it reads as a button (owner, 2026-11-30).
 
 ### Cards / Containers
 
