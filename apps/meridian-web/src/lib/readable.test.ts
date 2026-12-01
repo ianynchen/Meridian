@@ -69,4 +69,10 @@ describe("fieldLabel", () => {
     expect(fieldLabel("choice")).toBe("Choice");
     expect(fieldLabel("")).toBe("");
   });
+
+  it("writes an abbreviation in capitals", () => {
+    expect(fieldLabel("nfr_fit")).toBe("NFR fit");
+    expect(fieldLabel("nfrs")).toBe("NFRs");
+    expect(fieldLabel("parent_tdd")).toBe("Parent TDD");
+  });
 });

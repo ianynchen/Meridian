@@ -102,7 +102,7 @@ function OptionsTable({
       <tbody>
         {t.rows.map((r) => (
           <tr key={r.field}>
-            <th scope="row">{r.field}</th>
+            <th scope="row">{fieldLabel(r.field)}</th>
             {r.cells.map((cell, i) => (
               <td
                 key={t.columns[i].label}
@@ -654,7 +654,7 @@ export default function DocumentPage() {
         <p key={k}>
           {sec.shape_fields.includes(k) ? (
             <label>
-              {k}
+              {fieldLabel(k)}
               <br />
               <textarea
                 value={draftFields[k]}
@@ -671,7 +671,7 @@ export default function DocumentPage() {
           ) : (
             // A textarea: a text value may hold line breaks, and a list is one entry per line.
             <label>
-              {k}
+              {fieldLabel(k)}
               {sec.list_fields.includes(k) ? " (one per line)" : ""}
               <br />
               <textarea
