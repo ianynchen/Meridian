@@ -105,7 +105,7 @@ async def test_a_blocking_finding_is_fixed_applied_and_reviewed_again(
     assert not (await service.document_view(plan_id)).open_threads
     assert await last_result(service, plan_id) == (
         "The fix loop is done after 1 fix round: no blocking finding is open."
-        " Read the document, then ratify it."
+        " Answer each question that is open. Read the document, then ratify it."
     )
     assert (await service.gate(plan_id)).reasons == ()  # the owner's turn: read and ratify
 

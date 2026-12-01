@@ -134,8 +134,9 @@ def _builder_sort(
 ) -> tuple[list[DocFinding], list[dict[str, object]]]:
     """The check of a review's `builder_sort` (§5) and the items it raises. A pile that is
     not for the document's type is `builder-unsorted`: `parent` is for a type of
-    `EXECUTOR_TYPES` only, and `owner` for each other type (a plan has no question for its
-    owner: a gap is the design's). Each question
+    `EXECUTOR_TYPES` only (a fault of the design). An `owner` entry of such a type is a gap
+    (plan-clarifications §5): it raises a blocking question item for the owner, whose note
+    ends with its `home` (`design` or `plan`; else `builder-unsorted`). Each question
     needs one entry (`builder-unsorted`: none, two, an `n` of no question, or an
     `agent-call` with no call); an `answered` quote must be in `texts` (`builder-quote`).
     An `agent-call` raises an advisory `[plannable]` finding with the call, an `owner` a
@@ -169,7 +170,8 @@ def _builder_sort(
         if not isinstance(n, int) or count.get(n) != 1:
             continue
         q = asked[n - 1]
-        if pile == ("owner" if doc_type.id in EXECUTOR_TYPES else "parent"):
+        executor = doc_type.id in EXECUTOR_TYPES
+        if pile == "parent" and not executor:
             problems.append(
                 ("builder-unsorted", f"question {n}: the pile {pile} is not for this document")
             )
@@ -189,18 +191,25 @@ def _builder_sort(
                 ("builder-unsorted", f"question {n}: a parent entry needs its parent_item")
             )
             continue
+        asks = pile == "owner" and executor  # a gap: the owner's answer is a clarification
+        if asks and e.get("home") not in ("design", "plan"):
+            problems.append(
+                ("builder-unsorted", f"question {n}: an owner entry needs its home: design or plan")
+            )
+            continue
         section, item = anchors.get(str(q.get("block")), (gate, None))
         note = f"[plannable] {q.get('question')} {q.get('why')}"
+        if isinstance(call, str) and call.strip():
+            # an `owner` entry may carry a call too, so the owner can accept it in one reply
+            note += f" Proposed call: {call}"
         raised.append(
             {
-                "kind": "finding",  # the declaration's classed kind
+                "kind": "question" if asks else "finding",  # finding: the classed kind
                 "rating": "advisory" if pile == "agent-call" else "blocking",
-                "class": "missing",
+                **({} if asks else {"class": "missing"}),
                 "section": section,
                 "item": item,
-                # an `owner` entry may carry a call too, so the owner can accept it in one reply
-                "note": note
-                + (f" Proposed call: {call}" if isinstance(call, str) and call.strip() else ""),
+                "note": note + (f"\n\nHome: {e['home']}" if asks else ""),
                 **({"parent_item": parent_item} if pile == "parent" else {}),
             }
         )
@@ -424,6 +433,8 @@ class _Turn:
     #: explain session explains.
     rate_at: list[int] = field(default_factory=list)
     explain_at: list[int] = field(default_factory=list)
+    #: The offsets of the items that code made as questions for the owner (a plan's gap).
+    ask_at: list[int] = field(default_factory=list)
     #: The number of items when the checks passed: the evidence rows link to these.
     linked: int = 0
     #: The ids of the stored items, in the order of `items`; set by the store.
@@ -447,6 +458,7 @@ class _Turn:
         `rate`; with `explain`, the explain session explains each one."""
         start = len(self.items)
         self.rate_at += [start + k for k in rate]
+        self.ask_at += [start + k for k, i in enumerate(items) if i.get("kind") == "question"]
         if explain:
             self.explain_at += range(start, start + len(items))
         self.output = {**self.output, "new_items": [*self.items, *items]}
@@ -1361,6 +1373,7 @@ class _ReviewRuns:
                 attempts=attempt,
                 usage=usage,
                 started_at=run.started_at,
+                questions=turn.ask_at,
             )
             for task in tasks:
                 await task.stored()

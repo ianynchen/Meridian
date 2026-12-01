@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The executor pass of a plan asks the owner about a gap
+  (`docs/components/plan-clarifications.md` §8). In the review of a plan, the pile `owner`
+  raises a blocking question item on the work order, with the proposed call and the home
+  of the answer. Before, the gap was a blocking finding on the low-level TDD, which opened
+  the design again. The pile `parent` is now only for a fault of the design. The fix loop
+  does not take a question. `review-executor.md` is version 2.
 - A plan run can ask (declaration v21; `docs/components/plan-clarifications.md` §8). One
   run asks or writes. An ask run raises question items on the plan, each with the home of
   its answer (`Home: design` or `Home: plan`), and the list "The agent's calls". The plan
@@ -12,8 +18,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   each kept call as a clarification of the plan (field `home`), and a work order names them
   in `keeps`. When the owner ratifies the plan, Meridian copies each clarification with the
   home `design` into the low-level TDD as an amendment: the low-level TDD stays ratified.
-  New checks: `plan-home`, `plan-clarification-missing`; `plan-asks` now refuses an output
-  that asks and writes. `plan.md` is version 4.
+  New checks: `plan-home`, `plan-clarification-missing`. Code drops the suggestion of an
+  output that asks. `plan.md` is version 4.
 - Clarifications (declaration v20; `docs/components/plan-clarifications.md`, owner decision
   2026-12-01). A low-level TDD and a plan have a list section Clarifications: one entry has
   the item that it is about, the question, the answer and its source (`owner`, `call`,

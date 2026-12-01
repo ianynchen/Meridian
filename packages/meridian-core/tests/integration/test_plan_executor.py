@@ -72,6 +72,26 @@ async def test_a_gap_of_the_design_goes_to_the_design_and_holds_the_plan(
     assert [r.verb for r in await service.runs_for(plan_id)][:2] == ["review", "builder"]
 
 
+async def test_a_gap_is_a_question_for_the_owner_and_starts_no_fix_round(
+    service: AuthoringService, design: Design
+) -> None:
+    plan_id = await written(service, design)
+    sort = [{"n": 1, "pile": "owner", "call": "The orders page.", "home": "design",
+             "quote": None, "parent_item": None}]  # fmt: skip
+    await reviewed(service, plan_id, [ASKED], sort)
+    [item] = (await service.document_view(plan_id)).open_threads
+    assert (item.kind, item.severity) == ("question", "blocking")
+    assert await service.raised_on_parent(plan_id) == []  # the design is not opened again
+    # the question holds the plan, and no fix run tries to answer it
+    assert [r.verb for r in await service.runs_for(plan_id)][:2] == ["review", "builder"]
+    assert (await service.gate(plan_id)).reasons == ("1 blocking item open",)
+    # an answer that is only in the thread does not reach the coding agent: the gate holds
+    await service.reply(item.id, "The orders page.", operator())
+    await service.accept_item(item.id, operator())
+    [reason] = (await service.gate(plan_id)).reasons
+    assert reason.startswith("Clarifications: 1 accepted question has no entry")
+
+
 async def test_a_call_of_the_coding_agent_is_an_advisory_item_on_the_work_order(
     service: AuthoringService, design: Design
 ) -> None:

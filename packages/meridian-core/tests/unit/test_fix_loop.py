@@ -60,9 +60,11 @@ class Fake:
 
     async def threads(self, _: object) -> list[Any]:
         count = self.open_after.pop(0)
-        return [SimpleNamespace(state="open", severity="blocking")] * count + [
-            SimpleNamespace(state="open", severity="advisory"),
-            SimpleNamespace(state="answered", severity="blocking"),
+        return [SimpleNamespace(state="open", severity="blocking", kind="finding")] * count + [
+            SimpleNamespace(state="open", severity="advisory", kind="finding"),
+            # a question waits for the owner: no fix run can answer it
+            SimpleNamespace(state="open", severity="blocking", kind="question"),
+            SimpleNamespace(state="answered", severity="blocking", kind="finding"),
         ]
 
     async def suggestions(self, _: object) -> list[Any]:

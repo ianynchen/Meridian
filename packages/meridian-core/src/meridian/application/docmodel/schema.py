@@ -186,11 +186,13 @@ def review_schema(
         entry = _object(
             {
                 "n": {"type": "integer"},
-                # `parent`: a plan's review, for a gap of the design (plan §5.3)
+                # `parent`: a plan's review, for a fault of the design (plan §5.3)
                 "pile": {"enum": ["answered", "agent-call", "owner", "parent"]},
                 "quote": dict(_OPTIONAL_STRING),
                 "call": dict(_OPTIONAL_STRING),
                 "parent_item": dict(_OPTIONAL_STRING),
+                # of an `owner` entry of a plan's review: design or plan (plan-clarifications §3)
+                "home": dict(_OPTIONAL_STRING),
             }
         )
         parts["builder_sort"] = {"type": "array", "items": entry}

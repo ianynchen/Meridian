@@ -1079,6 +1079,13 @@ is one pull request. The design is `docs/components/plan.md`.
   list of calls, or reply to it first. Then press the plan button again: the run writes
   the plan and records each answer in the section Clarifications. The button is not there
   while a question is open.
+- **A question from the executor pass.** In a review of the plan, the coding agent's
+  question that no document answers, and that can make the build wrong, shows as a
+  blocking question on its work order, with a proposed call and its home. Reply (for
+  example "I take the proposed call"), select the answer run on the question, accept its
+  suggestion, and accept the question. The answer is then a clarification of the plan,
+  and the work order names it. The design is not opened. When you accept the question
+  with no answer run, the gate says "Clarifications: 1 accepted question has no entry".
 - **A fault of the design** (two items that do not agree) is a finding on the low-level
   TDD. It shows on that document, not on the plan. The owner corrects the design there;
   the plan is then draft until the low-level TDD is ratified again.

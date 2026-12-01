@@ -162,8 +162,8 @@ _ONE_SUGGESTION = DocFinding(
     message="A low-level-design round makes at most one suggestion",
 )
 #: The checks of a plan run (plan §4, plan-clarifications §5): one suggestion; an output
-#: with a suggestion, a question or a finding on the low-level TDD; an output that asks
-#: (question items on the plan, each with its home) has no suggestion.
+#: with a suggestion, a question or a finding on the low-level TDD; an item on the plan is
+#: a question item with its home. Code drops the suggestion of an output that asks.
 _PLAN_ONE = DocFinding(
     code="plan-one",
     section=None,
@@ -184,9 +184,9 @@ _PLAN_MIXED = DocFinding(
     section=None,
     item=None,
     field=None,
-    message="A plan run asks or writes, not the two: an item on the plan is a question item"
-    ' (or the list "The agent\'s calls"), and an output with one has no suggestion. The plan'
-    " is written after the owner answers. Raise a fault of the design with parent_item",
+    message="An item on the plan is a question item: raise each gap as a question with its"
+    ' Home line, or put it on the list "The agent\'s calls". Do not drop a gap to write the'
+    " plan. Raise a fault of the design with parent_item",
 )
 #: The line of a plan question that proposes the home of its answer (plan-clarifications §3).
 _HOME = re.compile(r"^[\s*_>`-]*Home:[\s*_`]*(design|plan)\b", re.IGNORECASE | re.MULTILINE)
@@ -1201,8 +1201,12 @@ class _ReviseRuns:
                     found += [_PLAN_ASKS] if local else []
                 else:
                     calls = _calls_item(items)
-                    if local and (suggestions or any(i.kind != "question" for i in local)):
+                    if any(i.kind != "question" for i in local):
                         found.append(_PLAN_MIXED)
+                    elif local:
+                        # An output that asks: the plan is written after the answers. A
+                        # refusal made the planner drop its questions (trial, 2026-12-01).
+                        suggestions = []
                     found += [
                         DocFinding(
                             code="plan-home",
@@ -1211,7 +1215,8 @@ class _ReviseRuns:
                             field="note",
                             message="end the question with the line `Home: design` (the"
                             " answer matters to another component, an operator or a later"
-                            " plan) or `Home: plan` (it matters only to the coder)",
+                            " plan) or `Home: plan` (it matters only to the coder). Keep the"
+                            " question: do not drop it to write the plan",
                         )
                         for i in local
                         if i.kind == "question" and i is not calls and not _HOME.search(i.note)

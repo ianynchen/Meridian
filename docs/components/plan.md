@@ -262,9 +262,14 @@ have to guess."
   - `answered`, with a quote that code finds in the documents: no item.
   - `agent-call`: any reasonable call gives a correct build, and nothing outside the work
     order depends on it. Code raises an advisory item on the work order, with the call.
-  - `parent`: no document answers it, and a wrong call can make the build wrong. It is a gap
-    of the design. The entry names the item of the low-level TDD (`parent_item`), and code
-    raises a blocking finding on that item. The plan cannot be ratified while it is open.
+  - `owner`: no document answers it, and a wrong call can make the build wrong. It is a
+    gap. Code raises a blocking question item on the work order, with the proposed call and
+    the home of the answer. The owner's answer becomes a clarification
+    ([plan-clarifications.md](plan-clarifications.md) §8). The plan cannot be ratified
+    while the question is open, and the design is not opened.
+  - `parent`: the design has a fault (two items that do not agree). The entry names the
+    item of the low-level TDD (`parent_item`), and code raises a blocking finding on that
+    item. The plan cannot be ratified while it is open.
 - Then the review-fix loop runs (§5.5).
 
 Two differences from the first design of this section, with the reasons:
@@ -375,7 +380,8 @@ architect"); a new check follows each fix; a cap stops the loop and gives it to 
 
 The loop, after a review of a plan that the owner started:
 
-1. Count the open blocking items on the plan. None: the loop is done, and the owner reads
+1. Count the open blocking items on the plan that are not questions (a question waits
+   for the owner). None: the loop is done, and the owner reads
    the plan. (Meridian has two ratings; "critical and major" is `blocking`. An advisory
    item stays for the owner.)
 2. A **fix run** (verb `plan-fix`, prompt `plan-fix.md`) gets those findings. It makes one
