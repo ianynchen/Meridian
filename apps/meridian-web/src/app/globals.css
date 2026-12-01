@@ -1,17 +1,32 @@
-/* The reading layout of the portal (MERIDIAN-110). The pages are plain semantic HTML, so
-   this file styles elements; the few classes are the parts of a document block. */
+/* The portal's stylesheet: the reading layout (MERIDIAN-110) and the project pages. Most
+   pages are plain semantic HTML, so this file styles elements; the classes are the parts of
+   a document block, the site header, and the parts of the project pages. */
 
 :root {
-  --bg: oklch(0.985 0.003 85);
-  --surface: oklch(0.962 0.004 85);
-  --ink: oklch(0.24 0.015 260);
-  --muted: oklch(0.46 0.015 260);
-  --line: oklch(0.89 0.006 260);
-  --line-strong: oklch(0.78 0.01 260);
+  /* The shell: the dark bar that holds the four parts of the product. */
+  --shell: oklch(0.27 0.05 245);
+  --shell-ink: oklch(0.96 0.01 245);
+  --shell-dim: oklch(0.8 0.03 245);
+
+  --bg: oklch(0.975 0.006 245);
+  --surface: oklch(0.95 0.008 245);
+  --panel: oklch(1 0 0);
+  --ink: oklch(0.24 0.02 250);
+  --muted: oklch(0.46 0.02 250);
+  --line: oklch(0.89 0.01 250);
+  --line-strong: oklch(0.78 0.015 250);
   --accent: oklch(0.45 0.16 258);
   --accent-strong: oklch(0.36 0.16 258);
   --accent-tint: oklch(0.93 0.04 258);
   --danger: oklch(0.45 0.17 28);
+
+  /* The states, one meaning each: done, in work, waits on the owner. */
+  --ok: oklch(0.46 0.12 152);
+  --ok-bg: oklch(0.94 0.045 152);
+  --work: oklch(0.47 0.1 75);
+  --work-bg: oklch(0.94 0.055 85);
+  --you: oklch(0.48 0.18 30);
+  --you-bg: oklch(0.94 0.035 30);
 
   /* Prose is capped here; tables may use the full column. */
   --measure: 52ch;
@@ -43,7 +58,7 @@ body {
 }
 
 main {
-  max-width: 68rem;
+  max-width: 72rem;
   margin: 0 auto;
   padding: 2.5rem clamp(1rem, 4vw, 3rem) 6rem;
 }
@@ -484,5 +499,519 @@ details[id] {
     animation: none;
     outline: 2px solid var(--accent);
     outline-offset: 0.5rem;
+  }
+}
+
+/* --- The shell: the site header with the four parts of the product --- */
+
+.shell {
+  background: var(--shell);
+  color: var(--shell-ink);
+}
+
+.shell nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.75rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0.8rem clamp(1rem, 4vw, 3rem);
+  font-size: var(--step--1);
+}
+
+.shell a {
+  padding-bottom: 0.15rem;
+  color: var(--shell-dim);
+  text-decoration: none;
+}
+
+.shell a:hover,
+.shell a[aria-current="page"] {
+  color: var(--shell-ink);
+}
+
+.shell a[aria-current="page"] {
+  box-shadow: 0 2px 0 var(--shell-ink);
+}
+
+.shell a:focus-visible {
+  outline-color: var(--shell-ink);
+}
+
+.shell .brand {
+  margin-right: 1rem;
+  color: var(--shell-ink);
+  font-size: var(--step-0);
+  font-weight: 650;
+}
+
+/* --- Shared parts of the project pages --- */
+
+.crumb {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+/* The page's name at the left; what waits, or its main action, at the right. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.head h1 {
+  margin: 0;
+}
+
+.head > span:not(.tag) {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.lead {
+  margin: 0.9rem 0 0;
+  color: var(--muted);
+}
+
+.tag {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.tag.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.tag.work {
+  background: var(--work-bg);
+  color: var(--work);
+}
+
+.tag.you {
+  background: var(--you-bg);
+  color: var(--you);
+}
+
+.tag.none {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--muted);
+}
+
+/* Not built in Meridian yet: hatched, so it cannot be read as a state of the project. */
+.tag.nb {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    var(--line) 4px 5px
+  );
+  color: var(--muted);
+}
+
+/* What waits on the owner, as the control that opens the first document that waits: a
+   solid ground, so it cannot be read as a state tag. */
+a.you {
+  padding: 0.45rem 0.9rem;
+  border-radius: 6px;
+  background: var(--you);
+  color: var(--panel);
+  font-size: var(--step--1);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+a.you:hover {
+  background: oklch(0.4 0.17 30);
+  color: var(--panel);
+}
+
+/* Text for a screen reader only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.narrow-only {
+  display: none;
+}
+
+a.button {
+  padding: 0.45rem 0.9rem;
+  border-radius: 6px;
+  background: var(--shell);
+  color: var(--shell-ink);
+  font-size: var(--step--1);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+a.button:hover {
+  background: var(--ink);
+  color: var(--shell-ink);
+}
+
+.id {
+  color: var(--muted);
+  font: 600 0.78rem / 1.4 var(--mono);
+  white-space: nowrap;
+}
+
+/* --- The landing page: the four parts --- */
+
+.parts {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line-strong);
+  list-style: none;
+}
+
+.parts > li {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.25rem 1.5rem;
+  max-width: none;
+  margin: 0;
+  padding: 1.1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.parts a {
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.parts span:not(.tag) {
+  color: var(--muted);
+}
+
+.parts .tag {
+  margin-left: 0.6rem;
+}
+
+/* --- The stage line. Large: the chain of a project. Small: a row of the projects list. --- */
+
+.chain,
+.strip,
+.projects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chain {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 1.75rem;
+}
+
+.chain::before,
+.strip::before {
+  position: absolute;
+  top: 1.05rem;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--line-strong);
+  content: "";
+}
+
+.chain > li {
+  position: relative;
+  max-width: none;
+  margin: 0;
+  padding: 2.2rem 1.25rem 0.25rem 0;
+}
+
+.chain > li::before,
+.strip > li::before {
+  position: absolute;
+  top: 0.55rem;
+  left: 0;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 4px var(--bg),
+    inset 0 0 0 2px var(--line-strong);
+  content: "";
+}
+
+.chain > li.ok::before,
+.strip > li.ok::before {
+  background: var(--ok);
+  box-shadow: 0 0 0 4px var(--bg);
+}
+
+.chain > li.work::before,
+.strip > li.work::before {
+  box-shadow:
+    0 0 0 4px var(--bg),
+    inset 0 0 0 4px var(--work);
+}
+
+/* A stage with a document that waits on the owner: a red ring round its dot. */
+.chain > li.waits::before {
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 5px var(--you);
+}
+
+.chain > li.work.waits::before {
+  box-shadow:
+    inset 0 0 0 4px var(--work),
+    0 0 0 3px var(--bg),
+    0 0 0 5px var(--you);
+}
+
+.chain h2,
+.panel h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--step-0);
+}
+
+.panel h2,
+#brief h2 {
+  font-size: var(--step-1);
+}
+
+/* A document with its tags: the link on its own line, the tags in a row under it. */
+.chain p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.4rem;
+  margin: 0.25rem 0 0;
+}
+
+.chain p > a {
+  flex-basis: 100%;
+}
+
+/* The line of work for each component: a panel on the ground. */
+.panel {
+  margin-top: 2rem;
+  padding: 1.25rem 1.5rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.panel > p {
+  margin: 0.25rem 0 0.75rem;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.panel table {
+  margin: 0;
+}
+
+.panel tbody th {
+  font-weight: 400;
+}
+
+.panel thead .tag {
+  margin-left: 0.25rem;
+}
+
+/* The link and its tags in one cell: one gap between them, also when they wrap. */
+.with-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.4rem;
+}
+
+/* A cell of a column that Meridian does not fill yet: hatched, as the tag is. */
+.panel td.nb {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    var(--line) 4px 5px
+  );
+}
+
+.panel th:nth-child(n + 3),
+.panel td:nth-child(n + 3) {
+  width: 17%;
+  min-width: 8rem;
+  white-space: nowrap;
+}
+
+.panel tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+/* --- The projects list --- */
+
+.projects {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line-strong);
+}
+
+.projects > li {
+  max-width: none;
+  margin: 0;
+  padding: 1.1rem 0 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.projects > li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.projects > li > div > a {
+  margin-right: auto;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.projects > li > div > span:not(.tag) {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.strip {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.strip::before {
+  top: 0.4rem;
+  right: 14%;
+  left: 0.4rem;
+}
+
+.strip > li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  margin: 0;
+  padding: 1.35rem 0.5rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.strip > li::before {
+  top: 0;
+  width: 0.85rem;
+  height: 0.85rem;
+  box-shadow:
+    0 0 0 3px var(--bg),
+    inset 0 0 0 2px var(--line-strong);
+}
+
+.strip > li.ok::before {
+  box-shadow: 0 0 0 3px var(--bg);
+}
+
+.strip > li.work::before {
+  box-shadow:
+    0 0 0 3px var(--bg),
+    inset 0 0 0 4px var(--work);
+}
+
+/* Not built in Meridian yet: a dashed ring, so it cannot be read as "not started". */
+.strip > li.nb::before {
+  border: 1.5px dashed var(--line-strong);
+  box-shadow: 0 0 0 3px var(--bg);
+}
+
+.strip span:first-child {
+  font-weight: 600;
+}
+
+.strip span:last-child {
+  color: var(--muted);
+}
+
+.strip > li.ok span:last-child {
+  color: var(--ok);
+}
+
+.strip > li.work span:last-child {
+  color: var(--work);
+  font-weight: 600;
+}
+
+@media (max-width: 47.99rem) {
+  .parts > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The two columns that are not built yet give their room to the two that are. */
+  .panel table {
+    display: table;
+  }
+
+  .panel th,
+  .panel td {
+    min-width: 0;
+  }
+
+  .panel th:nth-child(n + 3),
+  .panel td:nth-child(n + 3) {
+    display: none;
+  }
+
+  .narrow-only {
+    display: block;
+  }
+
+  /* The stage line turns: the stages go down the page, the line at their left. */
+  .chain,
+  .strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chain::before,
+  .strip::before {
+    top: 0.75rem;
+    right: auto;
+    bottom: 0.75rem;
+    left: 0.44rem;
+    width: 2px;
+    height: auto;
+  }
+
+  .chain > li,
+  .strip > li {
+    padding: 0.35rem 0 0.6rem 1.75rem;
+  }
+
+  .chain > li::before,
+  .strip > li::before {
+    top: 0.6rem;
+  }
+
+  .strip > li {
+    flex-direction: row;
+    gap: 0.5rem;
   }
 }

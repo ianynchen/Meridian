@@ -34,6 +34,7 @@ import {
   waitingLine,
   waitingOnYou,
 } from "@/lib/whatNeedsYou";
+import { ProjectCrumb } from "../ProjectCrumb";
 import { FlowDiagram } from "./FlowDiagram";
 import {
   type Act,
@@ -741,7 +742,7 @@ export default function DocumentPage() {
 
   return (
     <main>
-      <p>{detail.document.type_title}</p>
+      <ProjectCrumb documentId={id} type={typeName(detail.document.doc_type)} />
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
       {detail.revision && (briefNotes.length > 0 || detail.owner_brief) && (

@@ -1,0 +1,38 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const PARTS = [
+  ["/projects", "Projects"],
+  ["/systems", "Systems"],
+  ["/decisions", "Decisions"],
+  ["/entities", "Entities"],
+] as const;
+
+/** The site header: the four parts of the product. A document belongs to a project, so a
+ * document page marks Projects. */
+export function Nav() {
+  const path = usePathname();
+  const here = (href: string) =>
+    path.startsWith(href) ||
+    (href === "/projects" && path.startsWith("/documents"));
+  return (
+    <header className="shell">
+      <nav aria-label="Main">
+        <Link href="/" className="brand">
+          Meridian
+        </Link>
+        {PARTS.map(([href, label]) => (
+          <Link
+            key={href}
+            href={href}
+            aria-current={here(href) ? "page" : undefined}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+    </header>
+  );
+}

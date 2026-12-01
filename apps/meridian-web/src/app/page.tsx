@@ -2,49 +2,67 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { documentTree } from "@/lib/documentTree";
-import type { components } from "@/lib/generated/api";
-import { createApi, errorDetail } from "@/lib/generated/client";
-
-type Summary = components["schemas"]["DocumentSummary"];
+import { createApi } from "@/lib/generated/client";
+import { projects, type Summary } from "@/lib/projects";
+import { Tag, tally, useDetails, waitsText } from "./projects/parts";
 
 /**
- * The documents list. A client component on purpose (DEC-0009): the browser
- * calls the API, the Node tier holds no data access.
+ * The landing page: the four parts of the product. A client component on purpose
+ * (DEC-0009): the browser calls the API, the Node tier holds no data access.
  */
-export default function DocumentsPage() {
+export default function HomePage() {
+  // Every document; null until the answer comes, and when it does not come.
   const [documents, setDocuments] = useState<Summary[] | null>(null);
-  const [error, setError] = useState("");
 
   useEffect(() => {
     createApi()
       .GET("/documents")
-      .then(({ data, error: apiError }) => {
-        if (data) setDocuments(data);
-        else setError(errorDetail(apiError));
-      })
-      .catch((e: unknown) => setError(String(e)));
+      .then(({ data }) => data && setDocuments(data))
+      .catch(() => {
+        // The Projects page shows the error; here the entry only has no count.
+      });
   }, []);
+
+  const { details, failed } = useDetails(documents ?? []);
+  const count = documents && projects(documents).length;
+  const { waiting, reading } = tally(documents ?? [], details, failed);
 
   return (
     <main>
       <h1>Meridian</h1>
-      <p>
-        <Link href="/documents/new">New PRD</Link>
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {documents === null && !error && <p>Loading…</p>}
-      <ul>
-        {documents &&
-          documentTree(documents).map(({ document: d, depth }) => (
-            <li
-              key={d.id}
-              style={depth ? { marginLeft: `${2 * depth}em` } : undefined}
-            >
-              <Link href={`/documents/${d.id}`}>{d.title}</Link> — {d.state}
-              {d.running_run && " — agent working"}
-            </li>
-          ))}
+      <ul className="parts">
+        <li>
+          <Link href="/projects">Projects</Link>
+          <span>Each project goes from a product brief to work orders.</span>
+          {count !== null && (
+            <span>
+              {count} {count === 1 ? "project" : "projects"}
+              {!reading && waiting > 0 && (
+                <Tag kind="you">{waitsText(waiting)}</Tag>
+              )}
+            </span>
+          )}
+        </li>
+        <li>
+          <Link href="/systems">Systems</Link>
+          <span>
+            Each system with its issue tracker and its call graph from Sextant.
+          </span>
+          <Tag kind="nb">not built yet</Tag>
+        </li>
+        <li>
+          <Link href="/decisions">Decisions</Link>
+          <span>The decisions that Binnacle holds, from every project.</span>
+          <Tag kind="nb">not built yet</Tag>
+        </li>
+        <li>
+          <Link href="/entities">Entities</Link>
+          <span>
+            The entities that Binnacle holds: services, components and the other
+            things that the documents name.
+          </span>
+          <Tag kind="nb">not built yet</Tag>
+        </li>
       </ul>
     </main>
   );

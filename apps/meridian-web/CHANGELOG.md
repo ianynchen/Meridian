@@ -13,6 +13,12 @@ All notable changes to `meridian-web` are documented here. Format follows
 
 ### Changed
 
+- The app starts from projects: a landing page (Projects, Systems, Decisions, Entities), the
+  projects list at `/projects`, a project page at `/projects/[id]` (a map: the chain to the TDD,
+  then one row for each component), and the new-project form at `/projects/new` (was
+  `/documents/new`). A site header is on each page, and a document page shows "Projects /
+  <project> / <type>". The stylesheet has a dark shell and four state colours. See the root
+  changelog.
 - Version 0.2.0 (owner confirmed, 2026-11-30): the reading layout and the one Send button.
 - An open item has one **Send** button under its reply, in place of **Send reply** and **Answer
   and suggest the edit**. A check box, **Suggest edit from this answer**, is on by default: with

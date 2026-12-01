@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- Meridian's web app starts from projects (`apps/meridian-web`; owner decision 2026-11-30). The
+  landing page has four entries: Projects, Systems, Decisions, Entities. The projects list shows
+  each project with a line of its seven stages (brief, PRD, FRD, TDD, low-level TDDs, plans, work
+  orders) and what waits on the owner. A project page is a map: the chain from the product brief
+  to the TDD, then one row for each component of the TDD with its low-level TDD. A project is a
+  root PRD and the documents under it; Meridian has no project record yet. Plans, work orders,
+  Systems, Decisions and Entities say "not built yet". Each page has a header with the four
+  parts, and a document page links back to its project. The new-PRD form is now the new-project
+  form at `/projects/new`. No server change.
 - An open item has one **Send** button under its reply (`apps/meridian-web`, version 0.2.0), in
   place of **Send reply** and **Answer and suggest the edit**: the two labels were too close in
   meaning. A check box, **Suggest edit from this answer**, is on by default; with it, Send also
