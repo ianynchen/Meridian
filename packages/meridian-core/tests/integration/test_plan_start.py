@@ -12,6 +12,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, ChecksFailed, RatificationRefused
 from meridian.application.identity import engine, operator
 from meridian.application.ports import NewReviewRequest
+from meridian.domain.authoring import StoredContent
 
 
 async def test_a_ratified_low_level_tdd_starts_its_plan_and_the_plan_ratifies_when_whole(
@@ -86,3 +87,25 @@ async def test_a_ratified_plan_gives_its_design_clarifications_to_the_low_level_
     assert await state(meridian_store, low_id) == "ratified"
     assert await state(meridian_store, plan.id) == "ratified"
     assert (await service.gate(plan.id)).reasons == ()
+
+
+async def test_coverage_leaves_out_an_item_of_the_parent_that_has_no_id(
+    service: AuthoringService,  # noqa: F811
+    design: Design,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A design ratified before v18 has modules with no id (the plan trial of 2026-12-01).
+    plan = await service.start_child(design.low[C3], operator())
+    real = service._ancestors
+
+    async def old_design(doc: object) -> dict[str, StoredContent]:
+        found = await real(doc)  # type: ignore[arg-type]
+        low = found["low-level-tdd"]
+        flows = [{k: v for k, v in i.items() if k != "id"} for i in low.structured["flows"]]
+        found["low-level-tdd"] = low.model_copy(
+            update={"structured": {**low.structured, "flows": flows}}
+        )
+        return found
+
+    monkeypatch.setattr(service, "_ancestors", old_design)
+    assert "Flows" not in {c.section for c in await service.coverage(plan.id)}

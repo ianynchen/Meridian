@@ -1285,6 +1285,8 @@ class AuthoringService:
                 declared = target_section.item
                 assert declared is not None  # a ref targets a structured section
                 for entry in ancestors[ancestor].structured.get(target, ()):
+                    if not isinstance(entry.get("id"), str):
+                        continue  # ratified before its section had ids: nothing can name it
                     target_id = str(entry["id"])
                     found.append(
                         Coverage(
