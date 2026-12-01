@@ -92,6 +92,7 @@ from meridian.domain.authoring import (
     renormalized,
     successors,
     to_change_ops,
+    with_item_ids,
 )
 from meridian.domain.docmodel import (
     RECORD_KEY,
@@ -1716,9 +1717,15 @@ class AuthoringService:
             for t in await self._store.open_threads(child.id)
             if t.id in first and first[t.id].author == meridian.as_str()
         }
+        # Under the rules that the child was saved with, as the gate reads it: a child of an
+        # older declaration must not get a finding for a rule that it could not know.
+        rules = load_declaration(latest.declaration_version)
+        document = content.as_document_content()
         items = [
             item
-            for f in _save_findings(self._checks(content.as_document_content(), ancestors))
+            for f in _save_findings(
+                check_document(rules, document) + check_against_parent(rules, document, ancestors)
+            )
             if f.section is not None
             and (_anchor(content, item := _conflict(f)), item.note) not in raised
         ]
@@ -2086,6 +2093,10 @@ class AuthoringService:
         latest version at its next save (piece-2 §3), so its untouched blocks must not keep
         the old rules' text. A proposal records no version; one with no revision under it
         is re-derived too, a no-op when it was written under these rules."""
+        # An item of a section that got its id pattern in a later version gets its id here.
+        # Also for a revision of this version: a save that does not come through here (a
+        # review's evidence marks) can move a document to this version with no ids.
+        content = with_item_ids(self._declaration, content)
         if latest is not None and latest.declaration_version == self._declaration.version:
             return content
         return renormalized(content, self._declaration.normalization)

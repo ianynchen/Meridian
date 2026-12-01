@@ -56,11 +56,11 @@ Declaration v17 adds the type `plan`: parent `low-level-tdd`, created from its p
 |---|---|---|
 | `title` | text | A short name. It becomes the title of the pull request |
 | `goal` | text | What exists after this work order, in one or two sentences, in words that a reader outside the project understands |
-| `builds` | refs, many | The flows, contract details and delta items of the low-level TDD that this work order builds |
+| `builds` | refs, many | The modules (`MOD-`), data entities (`ENT-`), flows, contract details and delta items of the low-level TDD that this work order builds |
 | `proof` | refs, many | The integration scenarios that must pass after this work order |
 | `no_proof` | text | Why no scenario can pass after this work order. Only when `proof` is empty |
 | `depends_on` | refs, many | The work orders that must be merged first |
-| `area` | text, many | The modules of Internal Structure that it touches, by their names |
+| `follows` | refs, many | The Design Decisions of the low-level TDD that the work order must keep (a rule, a text, a limit) |
 
 A plan has no Open Questions section and no Design Decisions section. A plan decides
 nothing about the design. When the planner needs a fact that the low-level TDD does not
@@ -70,11 +70,15 @@ becomes an open item on the low-level TDD. The low-level TDD keeps its state, an
 plan cannot be ratified while the item is open; a blocking routed item cannot be
 deferred.
 
-Internal Structure and Data Model items have no ids today, so a work order names a module
-by its name (`area`), and code compares the name (§5.1, check 6). An id for each module
-(`MOD-`) would make `area` a reference with the `covers` rule, with no new check. But the
-low-level TDDs that are ratified have no such ids, so this slice uses the name (§9,
-point 3).
+**After the first trial (2026-12-01): ids, not names.** The first plan of the Converter
+adapter had the same contract detail and delta item in `builds` of 7 of its 8 work orders,
+because the design holds six file formats in one contract detail. So `builds` did not show
+the cut, the coverage check said little, and a work order could not cite the rules in
+Internal Structure or the texts in Design Decisions. v18 gives each module (`MOD-`) and
+each data entity (`ENT-`) an id. `builds` names them, with the `covers` rule: each module
+and each entity is in a work order. `follows` names Design Decisions. The field `area` and
+check 6 are gone. An item of a design that was saved before v18 gets its id at the next
+save of that design; until then a plan cannot name it.
 
 ## 4. The prompt
 
@@ -90,7 +94,7 @@ Each rule below comes from a problem that a trial showed. The table says which.
 | 2 | "A plan adds no design. Do not decide a choice, a data shape, an error rule or a limit. When the low-level TDD does not say a thing that a work order needs, raise a finding on the low-level TDD with `parent_item`. Do not write the missing fact into the work order." | Trial 7: an agent made a choice with no word to the owner, and later documents were built on it |
 | 3 | The cut rule as a test, with one good and one bad example (below) | A rule with no example was read in different ways in each run |
 | 4 | The steps of the work, in order (below) | A design round that had no order asked the case before the class, and later answers cancelled earlier ones |
-| 5 | "Write no code, no file path and no line number. `area` holds module names only." | Paths go stale, and a plan with code is a second design |
+| 5 | "Write no code, no file path and no line number. Name a module by its id in `builds`." | Paths go stale, and a plan with code is a second design |
 | 6 | "`goal` says what exists after the work order. Use the words of a reader outside the project. Put ids in `builds`, `proof` and `depends_on` only." | The owner could not read a line that was a list of ids (MERIDIAN-102, MERIDIAN-106) |
 | 7 | "Do not return an empty plan. When the low-level TDD cannot be cut, raise the findings that say why." | 10 of 44 answer runs of trial 7 changed nothing and said nothing |
 | 8 | "Make one suggestion. Put every work order in it." | The low-level design run has this rule, because a plan in parts cannot be checked |
@@ -129,7 +133,8 @@ yet. A rule is left out or done later only with a very good reason and the owner
    order that builds the flow that they test.
 4. For each work order, write `depends_on`: the work orders that build what its scenarios
    need.
-5. For each work order, write `area` from Internal Structure.
+5. For each work order, write in `builds` the modules and data entities that it makes, and
+   in `follows` the Design Decisions that it must keep.
 6. Run the checks of §5.1 on your plan. Correct it. Then answer.
 
 Code also checks three of these rules, so they do not depend on the model: rule 7 (an
@@ -171,7 +176,7 @@ did not have before.
 | 3 | Each id in `builds`, `proof` and `depends_on` exists | The declaration's reference check | No |
 | 4 | A work order has a `proof`, or a `no_proof` with text; not both | A new check: one of two fields | Yes, small |
 | 5 | `depends_on` has no cycle, and no work order depends on itself | The self case is the `ref-self` finding that exists. The cycle is a new check: a walk of the dependency graph | Yes, small |
-| 6 | Each name in `area` is a module of Internal Structure, and each module is in `area` of one or more work orders | A new check: compare the names with no difference of case and of space at the ends. No such comparison exists today. A module in no `area` is a coverage gap, as checks 1 and 2 | Yes, small |
+| 6 | (removed in v18) Each module and each data entity is in `builds` of one or more work orders | The `covers` rule of check 1, since v18 gives them ids | No |
 | 7 | **The proof can pass when the work order is done.** For each scenario in `proof` of a work order, code finds what the scenario needs. Each need must be in `builds` of this work order, or of a work order that it depends on (directly or through others) | A new check. A scenario cites contract details and error items. An error item needs one flow that has an ending which `handles` it. A contract detail needs itself, and one flow that `implements` or `calls` one of its operations. The dependency walk of check 5 gives what is built | Yes |
 | 8 | The plan is for the ratified revision of its parent | The parent-change rule that each child document has: a changed parent sends the plan back to draft | No |
 
@@ -373,10 +378,36 @@ Known limits: the round count lives in the running loop, so a restart of the ser
 the loop, and the owner's next Review starts a new one with a new count. A fix run cannot
 reply on a finding; its reasons are in the `reason` of its suggestion.
 
+### 5.6 A scenario that needs other components
+
+From the first trial (2026-12-01): 18 of the 30 scenarios of the Converter adapter also
+need the web, the API, the draft runner or the store. The planner put them in a last work
+order that nobody can finish, and raised a blocking finding on the design.
+
+The rule (owner, 2026-12-01): a test goes into a work order when every part that it needs
+exists after that work order. A missing part that this component calls is a dependency:
+the work order waits. A missing part that calls this component means that the test is a
+system test: it does not belong to this component.
+
+In v18:
+
+- A scenario has the field `needs`: the other components that must run for it.
+- Code checks the low-level TDD (`scenario-system-test`, `docmodel/scenarios.py`): each
+  component in `needs` is one that this component calls. It calls a component when a step
+  of one of its flows calls an operation of a contract that has that component as a party.
+  Only direct calls count: a test through three components is a system test.
+- The design prompt tells the agent to keep the part that the component proves alone, and
+  to raise the system test as an advisory finding on the TDD's key flow. The review
+  criterion `alone` checks that a scenario names what it needs.
+
+Until the integration plan exists (MERIDIAN-118), a system test lives as that finding on
+the TDD, so none is lost. The work queue will read `needs` to make a work order wait on
+the work order of another component; nothing reads it for that today.
+
 ## 6. What code changes
 
 The generators of the declaration name no document type, so the template, the output
-schema, the format instructions and most checks come from `v17.yaml` alone. But the type
+schema, the format instructions and most checks come from the declaration file alone. But the type
 cannot be added as data only: some code names the document types.
 
 | Part | Change |
@@ -413,10 +444,16 @@ the slice.
 - Check 7 sees only what a scenario cites, and a scenario can cite nothing (§5.1). A need
   that is not a contract detail or an error item (a module, a data entity) is for the
   review's `order` criterion.
-- A low-level TDD with no item in Internal Structure gives check 6 nothing to compare. Each
-  `area` name is then accepted.
-- A module is named by its text, not by an id. A renamed module in the low-level TDD makes
-  check 6 fail until the plan is changed. That is correct, but the message must say so.
+- A design that was ratified before v18 has no ids on its modules and data entities until
+  its next save. A plan of such a design cannot name them, and the coverage rule has
+  nothing to ask for them.
+- The first save of a design under v18 gives each module and each entity its id, so each of
+  these blocks shows as changed one time, and a waiting suggestion that reads one of them
+  is out of date.
+- A plan that was saved under v17 keeps its `area` values as unknown keys. Make such a plan
+  again. (Only trial databases have one.)
+- The scenario check cannot tell the provider of a contract from a second user of it
+  (§5.6); the `provider` field of §5.4 makes it exact.
 - The plan has no place for a question. A planner that needs a choice raises it on the
   low-level TDD, and the plan waits until that item is closed. That is slow, and it is the
   purpose: the design is decided in the design.
@@ -437,7 +474,9 @@ The owner agreed to each proposal:
    tests only. The code that a coding agent writes for its work orders goes into a
    throwaway worktree, not into Meridian.
 2. The executor pass is the builder run made general, with the `parent` pile (§5.3).
-3. A work order names a module by its name, with check 6.
+3. A work order names a module by its name, with check 6. Changed after the first trial
+   (2026-12-01, "Build the two now"): a module and a data entity have ids, and `builds`
+   names them (§3).
 4. A TDD contract gets a `provider` field, and code checks a cycle at the TDD (§5.4). After
    the first slice.
 5. A delta item can have the kinds `data` and `configuration` (§5.4). In v17.

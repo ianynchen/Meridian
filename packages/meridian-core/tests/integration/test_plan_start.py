@@ -33,7 +33,7 @@ async def test_a_ratified_low_level_tdd_starts_its_plan_and_the_plan_ratifies_wh
     with pytest.raises(RatificationRefused):
         await ratify(service, meridian_store, plan.id)
 
-    order = {"title": "Serve a page", "goal": "The web serves a page.", "area": ["Web"]}
+    order = {"title": "Serve a page", "goal": "The web serves a page."}
     with pytest.raises(ChecksFailed, match="work-order-proof"):  # a save refuses check 4
         await add(service, meridian_store, plan.id, "work-orders", order | {"builds": [flow]})
     await add(service, meridian_store, plan.id, "work-orders",

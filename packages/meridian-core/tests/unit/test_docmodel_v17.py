@@ -4,7 +4,7 @@ kinds `data` and `configuration` (docs/components/plan.md §3, §5.4)."""
 from meridian.application.docmodel import load_declaration
 from meridian.domain.docmodel import Field
 
-D = load_declaration()
+D = load_declaration(17)
 
 
 def _without_new_parts(declaration: object) -> dict:  # type: ignore[type-arg]
@@ -30,7 +30,7 @@ def _fields(fields: tuple[Field, ...]) -> dict[str, Field]:
     return {f.name: f for f in fields}
 
 
-def test_v17_is_the_default() -> None:
+def test_v17_is_version_17() -> None:
     assert D.version == 17
 
 

@@ -3,6 +3,11 @@ stays a gap, also when it was the highest of its section."""
 
 # ruff: noqa: F811 (a test names the fixture that it imports)
 
+import asyncio
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
 from test_frd import accept_all, latest
 from test_low_level_state import C3, Design, design, service  # noqa: F401 (fixtures)
 from test_tdd_ratify import add
@@ -20,7 +25,7 @@ async def test_the_id_of_a_deleted_last_item_is_not_given_again(
     scenario = str(low.structured["integration-scenarios"][0]["id"])
     plan_id = (await service.start_child(design.low[C3], operator())).id
     assert await meridian_store.used_item_ids(plan_id) == frozenset()
-    order = {"title": "Serve", "goal": "The web serves a page.", "builds": [flow], "area": ["Web"]}
+    order = {"title": "Serve", "goal": "The web serves a page.", "builds": [flow]}
     await add(service, meridian_store, plan_id, "work-orders", order | {"proof": [scenario]})
     await add(service, meridian_store, plan_id, "work-orders", order | {"no_proof": "Set-up."})
     first, second = (await latest(meridian_store, plan_id)).structured["work-orders"]
@@ -49,3 +54,47 @@ async def test_the_id_of_a_deleted_last_item_is_not_given_again(
     await accept_all(service, plan_id)
     ids = [o["id"] for o in (await latest(meridian_store, plan_id)).structured["work-orders"]]
     assert ids == ["WO-ACME3-01", "WO-ACME3-03", "WO-ACME3-04"]
+
+
+async def _strip_module_ids(store: MeridianStore, doc_id: object, version: int) -> None:
+    """Make the latest revision as one saved before v18: no id on a module, and `version`."""
+
+    def run() -> None:
+        with psycopg.connect(store._dsn) as conn:
+            conn.execute(f"SET search_path TO {store.schema_name}")
+            row = conn.execute(
+                "SELECT id, content FROM revision WHERE document_id = %s ORDER BY seq DESC LIMIT 1",
+                (doc_id,),
+            ).fetchone()
+            assert row is not None
+            revision_id, content = row
+            modules = content["structured"]["internal-structure"]
+            content["structured"]["internal-structure"] = [
+                {k: v for k, v in m.items() if k != "id"} for m in modules
+            ]
+            conn.execute(
+                "UPDATE revision SET content = %s, declaration_version = %s WHERE id = %s",
+                (Jsonb(content), version, revision_id),
+            )
+
+    await asyncio.to_thread(run)
+
+
+@pytest.mark.parametrize("version", [17, 18])
+async def test_a_module_saved_before_it_had_an_id_gets_one_at_the_next_save(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design, version: int
+) -> None:
+    # 17: a design of the older declaration. 18: one that a save outside the usual path (a
+    # review's evidence marks) moved to this declaration with no ids.
+    low_id = design.low[C3]
+    module = {"module": "Pages", "responsibility": "Serves a page."}
+    await add(service, meridian_store, low_id, "internal-structure", module)
+    await _strip_module_ids(meridian_store, low_id, version)
+    [before] = (await latest(meridian_store, low_id)).structured["internal-structure"]
+    assert "id" not in before
+
+    await add(service, meridian_store, low_id, "risks", {"risk": "Load.", "mitigation": "A cache."})
+    [after] = (await latest(meridian_store, low_id)).structured["internal-structure"]
+    assert (after["id"], after["block_id"]) == ("MOD-ACME3-01", before["block_id"])
+    saved = await meridian_store.latest_revision(low_id)
+    assert saved is not None and saved.declaration_version == 18

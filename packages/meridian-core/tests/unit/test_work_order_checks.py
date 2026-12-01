@@ -9,7 +9,6 @@ from meridian.application.docmodel import (
     describe_checks,
     load_declaration,
 )
-from meridian.application.docmodel.checks import COMPLETENESS_CODES
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import DocFinding, DocumentContent
 
@@ -34,8 +33,8 @@ LOW = StoredContent(
     narrative={},
     structured={
         "internal-structure": (
-            {**META, "module": "Loan service", "responsibility": "renews"},
-            {**META, "module": "Reminder job", "responsibility": "reminds"},
+            {**META, "id": "MOD-LIB3-01", "module": "Loan service", "responsibility": "renews"},
+            {**META, "id": "MOD-LIB3-02", "module": "Reminder job", "responsibility": "reminds"},
         ),
         "contract-details": (
             {**META, "id": "CD-LIB3-01", "contract": "CON-LIB-02",
@@ -61,12 +60,12 @@ LOW = StoredContent(
 )  # fmt: skip
 RENEW = {
     "id": "WO-LIB3-01", "title": "Renew a loan", "goal": "A reader can renew a loan.",
-    "builds": ["LF-LIB3-01", "CD-LIB3-01"], "proof": ["IS-LIB3-01"], "area": ["Loan service"],
+    "builds": ["MOD-LIB3-01", "LF-LIB3-01", "CD-LIB3-01"], "proof": ["IS-LIB3-01"],
 }  # fmt: skip
 REMIND = {
     "id": "WO-LIB3-02", "title": "Remind", "goal": "A reader gets a reminder.",
-    "builds": ["LF-LIB3-02", "CD-LIB3-02"], "proof": ["IS-LIB3-02"],
-    "depends_on": ["WO-LIB3-01"], "area": ["Reminder job"],
+    "builds": ["MOD-LIB3-02", "LF-LIB3-02", "CD-LIB3-02"], "proof": ["IS-LIB3-02"],
+    "depends_on": ["WO-LIB3-01"],
 }  # fmt: skip
 
 
@@ -130,21 +129,6 @@ def test_a_work_order_that_names_itself_is_ref_self_only() -> None:
     assert [f.code for f in found] == ["ref-self"]
 
 
-def test_an_area_is_a_module_of_the_parent_whatever_its_case() -> None:
-    assert against(RENEW | {"area": ["  loan SERVICE "]}, REMIND) == []
-    [finding] = against(
-        RENEW | {"area": ["Loans"]}, REMIND | {"area": ["Loan service", "Reminder job"]}
-    )
-    assert (finding.code, finding.item) == ("work-order-area-unknown", "WO-LIB3-01")
-    assert "Loan service, Reminder job" in finding.message
-
-
-def test_a_module_in_no_area_stops_ratify_and_not_a_save() -> None:
-    [finding] = against(RENEW, REMIND | {"area": ["Loan service"]})
-    assert finding.code == "work-order-module-unused" and "'Reminder job'" in finding.message
-    assert finding.code in COMPLETENESS_CODES
-
-
 def test_a_scenario_needs_the_flow_that_handles_its_error() -> None:
     # IS-LIB3-02 tests EH-LIB3-02, which only LF-LIB3-02 handles; WO-LIB3-01 does not build it.
     first = RENEW | {
@@ -181,7 +165,6 @@ def test_a_dependency_through_a_second_work_order_counts() -> None:
     third = {
         "id": "WO-LIB3-03", "title": "Prove", "goal": "The renew scenario passes.",
         "builds": ["CD-LIB3-01"], "proof": ["IS-LIB3-01"], "depends_on": ["WO-LIB3-02"],
-        "area": ["Loan service"],
     }  # fmt: skip
     assert against(first | {"builds": ["LF-LIB3-01"]}, REMIND, third) == []
     assert (
@@ -214,17 +197,11 @@ def test_a_scenario_that_cites_nothing_and_text_that_is_an_id_need_nothing() -> 
     assert codes(check_against_parent(D, plan(RENEW, lone), {"low-level-tdd": low})) == []
 
 
-def test_a_parent_with_no_module_accepts_each_area() -> None:
-    low = LOW.model_copy(update={"structured": LOW.structured | {"internal-structure": ()}})
-    found = check_against_parent(D, plan(RENEW | {"area": ["x"]}, REMIND), {"low-level-tdd": low})
-    assert codes(found) == []
-
-
 def test_malformed_work_orders_give_findings_and_no_exception() -> None:
     bad = plan(
         "not an item",  # type: ignore[arg-type]
         {"id": 7, "builds": "LF-LIB3-01"},
-        RENEW | {"depends_on": [{"a": 1}, "WO-LIB3-99"], "proof": [["IS-LIB3-01"]], "area": "x"},
+        RENEW | {"depends_on": [{"a": 1}, "WO-LIB3-99"], "proof": [["IS-LIB3-01"]]},
     )
     own_codes = {f.code for f in check_document(D, bad)}
     assert "item-malformed" in own_codes and "work-order-proof" in own_codes
@@ -232,13 +209,12 @@ def test_malformed_work_orders_give_findings_and_no_exception() -> None:
 
 
 def test_no_parent_no_finding() -> None:
-    assert check_against_parent(D, plan(RENEW | {"area": ["x"]}), {}) == []
+    assert check_against_parent(D, plan(RENEW | {"proof": ["IS-LIB3-02"]}), {}) == []
 
 
 def test_the_checks_are_in_the_description() -> None:
     lines = [line for line in describe_checks(D, "plan") if line.startswith("work-orders: ")]
     assert "work-orders: an item has proof, or no_proof with text; not both" in lines
     assert any("depends on itself" in line for line in lines)
-    assert any("module of an item of the parent" in line for line in lines)
     assert any("a flow with an ending that handles" in line for line in lines)
     assert not any("no_proof" in line for line in describe_checks(D, "low-level-tdd"))

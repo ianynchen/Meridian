@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from meridian.application.assistants.sources import evidence_in
+from meridian.application.docmodel.scenarios import check_scenario_needs, describe_scenario_checks
 from meridian.application.docmodel.work_orders import (
     check_work_orders,
     check_work_orders_against_parent,
@@ -51,7 +52,6 @@ COMPLETENESS_CODES: frozenset[str] = frozenset(
         "settle-open",
         "flow-error-unhandled",
         "flow-implements-unknown",
-        "work-order-module-unused",
     }
 )
 #: The only findings a review item raise cares about; the content was checked when it was saved.
@@ -564,6 +564,7 @@ def check_against_parent(
         findings
         + _contract_owners(declaration, doc_type, content, ancestors)
         + check_work_orders_against_parent(declaration, content, ancestors)
+        + check_scenario_needs(declaration, content, ancestors)
     )
 
 
@@ -1696,6 +1697,7 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
                     article = "an" if name[0] in "aeiou" else "a"
                     lines.append(f"{target.id}: every item is named by {article} {name}")
     lines.extend(describe_work_order_checks(doc_type))
+    lines.extend(describe_scenario_checks(doc_type))
     kinds = ", ".join(kind.id for kind in declaration.item_kinds)
     ratings = ", ".join(rating.id for rating in declaration.ratings)
     lines.append(f"review items: kind is one of {kinds}")

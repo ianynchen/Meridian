@@ -24,7 +24,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v17.yaml`). One file per
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v18.yaml`). One file per
   version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
@@ -236,7 +236,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v17.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v18.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
@@ -292,6 +292,10 @@ block-diff revision format are piece 3.
   a list of work orders. It adds the kinds `data` and `configuration` to a low-level delta item,
   and the lane of a design names the plan in place of the work order. The fields and the checks
   are in [plan.md](plan.md) §3 and §5.1. Nothing else changes from v16.
+- v18 (after the first plan trial) gives a module and a data entity of a low-level TDD an id
+  (`MOD-`, `ENT-`), adds the scenario field `needs` and the low-level criterion `alone`, and
+  changes a work order: `builds` names modules and data entities too, `follows` names Design
+  Decisions, and `area` is gone. [plan.md](plan.md) §3 and §5.6.
 
 ## 4. What is generated
 

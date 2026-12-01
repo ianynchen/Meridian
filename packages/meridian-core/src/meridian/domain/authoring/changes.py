@@ -874,6 +874,30 @@ def _rewrite_item_text(
                         holder[name] = rewrite(holder[name], section_id, where, at)
 
 
+def with_item_ids(declaration: Declaration, stored: StoredContent) -> StoredContent:
+    """`stored` with an id for each item that has none in a section whose items have an id
+    pattern: content saved before the section got its pattern (v18 gave ids to the modules
+    and the data entities of a low-level TDD), moving to this declaration at its next save.
+    Each pattern counts on from its highest id, in document order, so two reads give the
+    same ids. A dotted pattern is left: its number comes from the item that it covers."""
+    doc_type = declaration.document_type(stored.document_type)
+    counters = _highest(doc_type, stored)
+    structured = dict(stored.structured)
+    for section in doc_type.sections:
+        pattern = section.item.id_pattern if section.item is not None else None
+        items = stored.structured.get(section.id, ())
+        if not pattern or pattern.endswith(".N") or all("id" in item for item in items):
+            continue
+        numbered = []
+        for item in items:
+            if "id" not in item:
+                count = counters[(pattern, None)] = counters.get((pattern, None), 0) + 1
+                item = {"id": format_id(pattern, stored.prefix, count), **item}
+            numbered.append(item)
+        structured[section.id] = tuple(numbered)
+    return stored.model_copy(update={"structured": structured})
+
+
 def _highest(
     doc_type: DocumentType, base: StoredContent, used: Collection[str] = ()
 ) -> dict[tuple[str, int | None], int]:

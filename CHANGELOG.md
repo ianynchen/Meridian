@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- A work order names what it builds by id (declaration v18; from the first plan trial,
+  MERIDIAN-115). A module of Internal Structure and an entity of the Data Model of a low-level
+  TDD have ids (`MOD-{prefix}-NN`, `ENT-{prefix}-NN`). `builds` of a work order names them, and
+  each one must be in a work order. A new field, `follows`, names the Design Decisions that a
+  work order must keep. The field `area` and its two checks (`work-order-area-unknown`,
+  `work-order-module-unused`) are removed. An item that was saved before v18 gets its id at
+  the next save of its document (`with_item_ids`). `plan.md` is version 2.
+- A scenario of a component design needs only what its component calls (v18; MERIDIAN-118). A
+  scenario has the field `needs`, the other components that must run for it. Code refuses a
+  scenario that needs a component which this component does not call
+  (`scenario-system-test`): it is a system test, and no work order of the component can prove
+  it. The design run keeps the part that the component proves alone and raises the system
+  test on the key flow of the TDD. The low-level review has the criterion `alone`.
+  `low-level-design.md` is version 29.
+
 ### Added
 - The review-fix loop of a plan (`docs/components/plan.md` §5.5; owner rulings 2026-12-01,
   after GSD's revision loop and superpowers' fix loop). After a review of a plan raises a
