@@ -385,6 +385,13 @@ default = "sonnet"                        # every verb not listed
 review = "codex"                          # one example verb on the Codex profile
 ```
 
+**A review by a different model.** A document is written by the profile of its writing
+verb (`design`, `low-level-design`, `plan`, `revise`) and reviewed by the profile of
+`review`. When the two are different models, as in the example, the review is a second
+opinion from another model, not the writer's model reading its own text. This is
+configuration only. gstack and Compound Engineering use a second model for the review of
+a plan (`docs/research/plan-formats.md` §8).
+
 Every agent limit is set in the file. Each value is a positive integer or the string
 `"none"` (no limit). A key that is absent keeps its default.
 

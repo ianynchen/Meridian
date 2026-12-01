@@ -17,6 +17,8 @@ def _without_new_parts(declaration: object) -> dict:  # type: ignore[type-arg]
             e for e in doc_type["lane"]["does_not_belong"] if e["goes_to"] not in ("plan", "work-order")
         ]  # fmt: skip
     low = next(t for t in d["document_types"] if t["id"] == "low-level-tdd")
+    # The cases that no requirement names (plan-formats §8, row "Review Focus").
+    low["review_criteria"] = [c for c in low["review_criteria"] if c["id"] != "unmet"]
     delta = next(s for s in low["sections"] if s["id"] == "architecture-delta")
     delta["guidance"] = ""
     kind = next(f for f in delta["item"]["fields"] if f["name"] == "kind")
@@ -61,6 +63,21 @@ def test_the_work_order_fields() -> None:
     assert fields["proof"].covers and not fields["proof"].required
     assert (fields["depends_on"].to, fields["depends_on"].many) == ("work-orders", True)
     assert fields["area"].type == "text" and fields["area"].many
+
+
+def test_a_low_level_review_asks_for_the_cases_that_no_scenario_covers() -> None:
+    criteria = D.document_type("low-level-tdd").review_criteria
+    assert [c.id for c in criteria] == [
+        "plannable",
+        "fits",
+        "failure",
+        "unmet",
+        "meets",
+        "verified",
+    ]
+    unmet = next(c for c in criteria if c.id == "unmet")
+    # an end condition: with none, each review could ask for five more cases
+    assert "raise nothing" in unmet.question and "at most five" in unmet.question
 
 
 def test_a_delta_item_can_be_data_or_configuration() -> None:
