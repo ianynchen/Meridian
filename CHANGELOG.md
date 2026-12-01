@@ -73,6 +73,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   no pass; the low-level TDDs with the pass settled fastest.
 
 ### Added
+- `docs/components/plan.md`: the design of the plan stage, first slice (not built): the `plan`
+  document type with work orders as its items, the plan run's prompt rules, the checks by code
+  (coverage, dependency cycles, and that a work order's proof can pass when it is done), the
+  review criteria, and the executor pass.
 - `README.md`: what Meridian is, its status, the repository layout, the requirements, a quick
   start, the development rules and a map of the documents.
 - `docs/research/plan-formats.md`: how other plan-driven coding-agent systems build a plan, a
