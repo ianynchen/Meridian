@@ -7,7 +7,7 @@ it stores, so a refused submission leaves nothing behind (FR-1.15).
 import itertools
 import logging
 import re
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -193,6 +193,17 @@ _BLOCK_PREFIX, _FIELD_PREFIX = (
 #: The class the code sets on the question item "The agent's calls" of a low-level-design
 #: round (design-evidence §3). Only the owner closes that item, with Accept.
 CALLS_CLASS: Final = "agent-calls"
+#: The section that records the owner's answers, and the field that only a plan's has
+#: (plan-clarifications §3): the gate counts its entries against the accepted questions.
+_CLARIFICATIONS: Final = "clarifications"
+_HOME_FIELD: Final = "home"
+
+
+def _field_names(decl: Declaration, stored: StoredContent) -> set[str]:
+    """The field names of the Clarifications item of the document's type; empty with none."""
+    section = decl.document_type(stored.document_type).section(_CLARIFICATIONS)
+    return {f.name for f in section.item.fields} if section.item is not None else set()
+
 
 #: The reason on the page, on Start of a child and on a child's Ratify (owner ruling R1).
 DECISIONS_PENDING: Final = "Ratify is not finished: the decisions are not recorded"
@@ -1363,8 +1374,12 @@ class AuthoringService:
         attempts: int,
         usage: dict[str, object] | None,
         started_at: datetime,
+        questions: Collection[int] = (),
     ) -> list[UUID]:
-        """A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
+        """`questions`: the offsets in `new_items` of the question items that code made (a gap
+        that the executor pass found; plan-clarifications §5). They keep their kind.
+
+        A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
         shape, stored in one transaction: the new items (checked at the item level, of the
         declaration's classed kind, anchored to the latest revision), the replies, each
         `answered` item closed `answered` with its quote as the reason, each `reopen`
@@ -1445,7 +1460,8 @@ class AuthoringService:
                 reopens.append(message(thread, j.evidence))
         assert self._declaration.classed_kind is not None  # `review_schema` needs one too
         items = [
-            i.model_copy(update={"kind": self._declaration.classed_kind}) for i in review.new_items
+            i if n in questions else i.model_copy(update={"kind": self._declaration.classed_kind})
+            for n, i in enumerate(review.new_items)
         ]
         pairs: list[tuple[NewThread, NewThreadMessage]] = []
         try:
@@ -1727,6 +1743,22 @@ class AuthoringService:
                 reasons.append(f"{n} blocking item{'s' if n > 1 else ''} open")
             stored = StoredContent.model_validate(latest.content)
             titles = {s.id: s.title for s in decl.document_type(stored.document_type).sections}
+            if _CLARIFICATIONS in titles and _HOME_FIELD in _field_names(decl, stored):
+                # An answer that is only in its thread never reaches the coding agent
+                # (plan-clarifications §8). The count is the check: no id links the two.
+                asked = sum(
+                    t.kind == "question" and t.state == "accepted" and t.class_ != CALLS_CLASS
+                    for t in threads
+                )
+                kept = sum(
+                    e.get("source") == "owner" for e in stored.structured.get(_CLARIFICATIONS, ())
+                )
+                if (n := asked - kept) > 0:
+                    reasons.append(
+                        f"{titles[_CLARIFICATIONS]}: {n} accepted question"
+                        f"{'s have' if n > 1 else ' has'} no entry with the source `owner`;"
+                        " start the answer run on the question, or write the entry"
+                    )
             content = stored.as_document_content()
             # Every finding against the parent gates: a save may keep a known failure (journey §7).
             reasons += [

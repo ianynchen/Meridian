@@ -3,7 +3,7 @@
 Status: accepted by the owner (2026-12-01). Built: the two sections and the amendment rule
 (§3, §4; declaration v20), the plan run that asks or writes, and the copy of a design
 answer into the low-level TDD at the ratification of the plan (§5, §8; declaration v21).
-Not built: the executor pile `parent` as a question (§5). §8 says how the build differs
+The executor pass asks the owner about a gap (§5, §8). §8 says how the build differs
 from §4 to §6. It changes `docs/components/plan.md` §3, §4, §5.3 and §5.5.
 
 ## 1. Why
@@ -126,8 +126,8 @@ The executor pass keeps its three piles, with one change:
 | Pile | Today | After |
 |---|---|---|
 | `answered` | No item | No item |
-| `agent-call` | An advisory item on the work order | A call on the list, with its home |
-| `parent` | A blocking finding on the low-level TDD | A question item on the plan for the owner, with the proposed call. The answer becomes a clarification |
+| `agent-call` | An advisory item on the work order | A call on the list, with its home (as built, §8: no change, an advisory item) |
+| `parent` | A blocking finding on the low-level TDD | A question item on the plan for the owner, with the proposed call. The answer becomes a clarification (as built, §8: the pile `owner`; `parent` stays for a fault) |
 
 A fault of the design stays a finding on the low-level TDD: two items that do not agree, or
 a scenario that no component can prove. That is not a gap; the design is wrong.
@@ -199,6 +199,24 @@ How this meets the three checks of §4:
 
 The cost: a sibling design sees the entry only after the plan is ratified, not when the
 owner answers.
+
+**The executor pass asks the owner.** In the review of a plan, the pile `owner` is for a
+gap: Meridian raises a blocking question item on the work order, with the proposed call
+and the line `Home: design` or `Home: plan`. The design is not opened. The pile `parent`
+stays for a fault of the design (two items that do not agree). The owner replies, starts
+the answer run on the question (it writes the clarification and names it in `keeps` of the
+work order), accepts its suggestion and accepts the question. The fix loop does not take
+a question. The gate of a plan counts: each accepted question needs an entry of
+Clarifications with the source `owner`, so an answer that is only in its thread holds the
+ratification.
+
+Trial of 2026-12-01 (the plan of "Draft runner", Sonnet writes, Opus reviews): four
+reviews gave 5, 1, 1 and 0 questions. Each answer run took about 20 seconds. The plan was
+ratified with 7 clarifications, 4 of them copied into the low-level TDD, which stayed
+ratified. Open points from the trial: the advisory calls of the coding agent are raised
+again in other words at each review (13, then 35, 52, 68 open), and an open question can
+be raised again in other words in the same way. A question on a work order that a fix run
+deletes is withdrawn with it.
 
 The fix run of the review-fix loop can change a clarification (its `home`, the words of
 its `answer`). It cannot delete one.

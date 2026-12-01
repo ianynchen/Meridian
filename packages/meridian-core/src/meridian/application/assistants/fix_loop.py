@@ -74,11 +74,12 @@ class FixLoop:
 
     async def blocking(self, document_id: UUID) -> list[ThreadRow]:
         """The open blocking items on the document itself, oldest first. An item that the
-        document raised on its parent is on the parent, so it is not here."""
+        document raised on its parent is on the parent, so it is not here. A question waits
+        for the owner, so it is not here: no fix run can answer it (plan-clarifications §5)."""
         return [
             t
             for t in await self._service.threads(document_id)
-            if t.state == "open" and t.severity == "blocking"
+            if t.state == "open" and t.severity == "blocking" and t.kind != "question"
         ]
 
     async def apply(self, fixed: RunRow) -> bool:
@@ -150,7 +151,7 @@ def _line(reason: str, fixes: int, open_: int) -> str:
     left = f"{open_} blocking finding{'s are' if open_ != 1 else ' is'} open"
     return {
         "done": f"The fix loop is done after {rounds}: no blocking finding is open."
-        " Read the document, then ratify it.",
+        " Answer each question that is open. Read the document, then ratify it.",
         "stalled": f"The fix loop stopped after {rounds}: the count of blocking findings did"
         f" not go down, and {left}. Answer them, or change the document.",
         "cap": f"The fix loop stopped at its limit of {rounds}: {left}. Answer them, or"

@@ -1,8 +1,8 @@
 ---
 description: The part of a plan review prompt that lists the coding agent's questions of the executor pass, and how to sort each one in builder_sort.
-version: 1
+version: 2
 updated: 2026-12-01
-hash: ec1b7e41a55f
+hash: 7b614552c76e
 ---
 # The coding agent's questions
 
@@ -23,19 +23,27 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
   build: the choice stays inside this work order, and no other work order, component,
   contract or scenario depends on it. Give in `call` the call that you propose. Meridian
   raises an advisory finding on the work order, with your call.
-- `parent`: the documents do not answer it, and a wrong call can make the build wrong or a
-  scenario fail. This is a gap of the design, not of the plan: a plan decides nothing.
-  Give in `parent_item` the full id of the item of the low-level TDD that must say it, for
-  example `MOD-LIB3-02`, and in `call` the call that you propose, or null. Meridian raises
-  a blocking finding on that item of the low-level TDD.
+- `owner`: the documents do not answer it, and a wrong call can make the build wrong or a
+  scenario fail. This is a gap: the owner decides it. Give in `call` the call that you
+  propose, or null, so that the owner can accept it in one reply. Give in `home` where the
+  answer is kept: `design` when it matters to another component, an operator, a later plan
+  or a person who changes the component; `plan` when only the coder of this work order
+  needs it. Meridian raises a blocking question on the work order. The owner's answer
+  becomes an item of Clarifications of the plan, and the design is not opened again.
+- `parent`: the design has a fault, not a gap: two items of the low-level TDD that do not
+  agree, or a scenario that no component can prove. No answer of the owner can be a
+  clarification, because the design must change. Give in `parent_item` the full id of the
+  item of the low-level TDD, for example `MOD-LIB3-02`, and in `call` the change that you
+  propose, or null. Meridian raises a blocking finding on that item of the low-level TDD.
 
 Give null for a field that the pile does not use. Do not raise an item in `new_items` for a
 question of this list: Meridian raises it from your entry. Meridian refuses an output that
-does not sort each question once, an `answered` entry whose quote is not in the text, and
-a `parent` entry with no `parent_item`.
+does not sort each question once, an `answered` entry whose quote is not in the text, a
+`parent` entry with no `parent_item`, and an `owner` entry with no `home`.
 
 Example: the question "What does renew return when the catalog does not answer?". The
 design says "when the catalog does not answer, the loan is refused with `CatalogDown`".
-Give `answered` with that quote. When no document says it, give `parent` with the module
-that holds the renew rule. The question "What is the name of the helper that builds the
+Give `answered` with that quote. When no document says it, give `owner` with the home
+`design`: another component sees the result. When the design says in one item "refused"
+and in another item "retried", give `parent`. The question "What is the name of the helper that builds the
 log line?": give `agent-call`.

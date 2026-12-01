@@ -1,8 +1,8 @@
 ---
 description: The note of a revise run that puts the answer of the owner on one item into the document.
-version: 5
+version: 6
 updated: 2026-11-30
-hash: e713ddafabab
+hash: f65b4fcd4620
 ---
 The owner answered item $item in its replies: the answer to a question, how to
 resolve a finding, or what a comment asks for. Make one suggestion that puts this
@@ -33,6 +33,13 @@ When you judge that the document already says the answer, do not return an empty
 Raise one finding of class `conflict` that quotes the words of the block that already say it,
 and the words of the reply; make no change. A rule that is only related to the answer does
 not count: the block must state each part of the answer.
+Only when the document is a plan (it has the section Work Orders) and the item is a
+question about a detail that the documents do not say: do not write the answer into the item's block. Add one item
+to Clarifications: `about` is the id of the item of the parent document that the answer adds
+detail to (or the id of the item's block), `question` is the gap in one sentence,
+`answer` is the rule with the exact names and texts, `source` is `owner`, and `home` is the
+home that the last line "Home:" of the item or of a reply names. Then add the label of the
+new item to the field `keeps` of the item's block.
 Raise no new items, except the question item for each entry that you add to Open
 Questions, and the conflict findings above. If the replies ask a question
 and give no answer, suggest nothing.

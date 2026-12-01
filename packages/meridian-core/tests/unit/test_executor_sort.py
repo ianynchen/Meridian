@@ -1,5 +1,6 @@
 """The sort of the executor pass's questions in a plan review (docs/components/plan.md §5.3):
-the pile `parent` sends a gap of the design to the design."""
+the pile `owner` asks the owner about a gap, the pile `parent` sends a fault of the design
+to the design."""
 
 from meridian.application.assistants.review import _builder_sort
 from meridian.application.docmodel import load_declaration
@@ -48,6 +49,17 @@ def test_an_agent_call_stays_on_the_work_order() -> None:
     assert problems == [] and item["rating"] == "advisory" and "parent_item" not in item
 
 
-def test_a_plan_has_no_owner_pile() -> None:
-    problems, raised = sort({"pile": "owner", "call": None})
-    assert problems == ["question 1: the pile owner is not for this document"] and raised == []
+def test_an_owner_entry_raises_a_blocking_question_with_its_home() -> None:
+    # A gap of the design is a question for the owner, not a finding that opens the design.
+    problems, [item] = sort({"pile": "owner", "call": "Refuse.", "home": "design"})
+    assert problems == []
+    assert (item["kind"], item["rating"], item["item"]) == ("question", "blocking", "WO-LIB3-01")
+    assert item["note"] == "[plannable] Q? W. Proposed call: Refuse.\n\nHome: design"
+    assert "parent_item" not in item and "class" not in item
+
+
+def test_an_owner_entry_needs_its_home() -> None:
+    for missing in ({}, {"home": None}, {"home": "elsewhere"}):
+        problems, raised = sort({"pile": "owner", "call": None, **missing})
+        assert problems == ["question 1: an owner entry needs its home: design or plan"]
+        assert raised == []
