@@ -28,7 +28,8 @@ ORDER = {
     "label": "W1", "title": "Serve a page", "goal": "The web serves a page.",
     "builds": [FLOW], "proof": [SCENARIO],
 }  # fmt: skip
-QUESTION = {"kind": "question", "rating": "blocking", "section": "work-orders", "note": "Which?"}
+FINDING = {"kind": "finding", "rating": "blocking", "section": "work-orders",
+           "class": "missing", "note": "The design does not say which."}  # fmt: skip
 
 
 def plan(
@@ -117,7 +118,7 @@ async def test_a_run_writes_the_plan_in_one_suggestion(
     [
         (plan([SUMMARY], [change("work-orders", ORDER)]), "plan-one — "),
         (plan(), "plan-empty — "),
-        (plan([SUMMARY, change("work-orders", ORDER)], items=[QUESTION]), "plan-asks — "),
+        (plan([SUMMARY, change("work-orders", ORDER)], items=[FINDING]), "plan-asks — "),
         (plan([change("risks", {"risk": "R.", "mitigation": "M."})]), "plan-scope — "),
         # a coverage gap, which a save does not read: the scenario is in no work order
         (
@@ -285,3 +286,20 @@ async def test_a_question_with_no_home_is_repaired(
     await runs.wait_idle()
     assert (await service.get_run(run.id)).attempts == 2
     assert "plan-home — " in fake.sessions[0][3].prompts[1]
+
+
+async def test_an_output_that_asks_and_writes_keeps_the_questions_only(
+    service: AuthoringService,
+    design: Design,
+) -> None:
+    # A refusal of the mix made the planner drop its questions (plan trial, 2026-12-01).
+    plan_id = await started(service, design)
+    _, runs = runner(service, plan([SUMMARY, change("work-orders", ORDER)], items=[ASK]))
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
+    assert str((done.usage or {})["result"]).startswith("The plan is not written: the planner")
+    assert await service.suggestions(plan_id) == []
+    [question] = await service.threads(plan_id)
+    assert question.kind == "question"

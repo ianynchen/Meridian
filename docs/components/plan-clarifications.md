@@ -169,7 +169,10 @@ The build keeps the rules of §2 to §4 and uses less machinery than §5 and §6
   list "The agent's calls" as one more question item, and no suggestion; or
 - one suggestion with the Clarifications, the Plan Summary and the work orders.
 
-Code refuses a mix (`plan-asks`), a question with no home (`plan-home`) and a plan that does
+When an output has a question item and a suggestion, code keeps the questions and drops
+the suggestion (the first trial refused the mix, and the planner then dropped its questions
+to write the plan). Code refuses an item on the plan that is no question (`plan-asks`), a
+question with no home (`plan-home`) and a plan that does
 not record an accepted question (`plan-clarification-missing`: the label of a new
 clarification starts with the first 8 characters of the id of the question). A plan run
 does not start while a question on the plan is open; the document read gives
