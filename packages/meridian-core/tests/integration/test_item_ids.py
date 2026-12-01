@@ -14,6 +14,7 @@ from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 
 
@@ -80,16 +81,17 @@ async def _strip_module_ids(store: MeridianStore, doc_id: object, version: int) 
     await asyncio.to_thread(run)
 
 
-@pytest.mark.parametrize("version", [17, 18])
+@pytest.mark.parametrize("version", [17, None])
 async def test_a_module_saved_before_it_had_an_id_gets_one_at_the_next_save(
-    service: AuthoringService, meridian_store: MeridianStore, design: Design, version: int
+    service: AuthoringService, meridian_store: MeridianStore, design: Design, version: int | None
 ) -> None:
-    # 17: a design of the older declaration. 18: one that a save outside the usual path (a
-    # review's evidence marks) moved to this declaration with no ids.
+    # 17: a design of an older declaration. None: one that a save outside the usual path (a
+    # review's evidence marks) moved to the newest declaration with no ids.
+    newest = load_declaration().version
     low_id = design.low[C3]
     module = {"module": "Pages", "responsibility": "Serves a page."}
     await add(service, meridian_store, low_id, "internal-structure", module)
-    await _strip_module_ids(meridian_store, low_id, version)
+    await _strip_module_ids(meridian_store, low_id, version or newest)
     [before] = (await latest(meridian_store, low_id)).structured["internal-structure"]
     assert "id" not in before
 
@@ -97,4 +99,4 @@ async def test_a_module_saved_before_it_had_an_id_gets_one_at_the_next_save(
     [after] = (await latest(meridian_store, low_id)).structured["internal-structure"]
     assert (after["id"], after["block_id"]) == ("MOD-ACME3-01", before["block_id"])
     saved = await meridian_store.latest_revision(low_id)
-    assert saved is not None and saved.declaration_version == 18
+    assert saved is not None and saved.declaration_version == newest

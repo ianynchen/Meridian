@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- The size of one work order has a limit (declaration v19; owner decision 2026-12-01). One
+  work order builds at most 3 modules of Internal Structure, or its goal says why it cannot be
+  smaller. The plan prompt (`plan.md` version 3) and the fix prompt have the rule, and the new
+  review criterion `size` checks it as a blocking question. The number of work orders in a
+  plan has no limit.
+
 ### Changed
 - A component design can say that an acceptance criterion is proven elsewhere (v18; second
   plan trial run, MERIDIAN-115). Several components realize one FR together, so the rule "each

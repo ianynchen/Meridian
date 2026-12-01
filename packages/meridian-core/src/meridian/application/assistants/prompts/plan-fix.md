@@ -1,8 +1,8 @@
 ---
 description: The note of a plan-fix run. After a review of a plan, one run fixes the blocking findings of the review with the smallest change, as one suggestion that Meridian applies.
-version: 1
+version: 2
 updated: 2026-12-01
-hash: 701d5f417b79
+hash: 09737b1e4372
 ---
 Fix the blocking findings that the review raised on this plan. The parent document is the
 low-level TDD of the component. You are the planner who wrote the plan. You cannot ask
@@ -35,7 +35,8 @@ $findings
 5. Raise no item on the plan, and close no item. The next review reads the plan again and
    closes each finding that the text now answers.
 6. The rules of a plan stay: one work order is one pull request and a slice, not a layer;
-   each item of `builds` is built in full; a work order has a `proof`, or a `no_proof` with
+   each item of `builds` is built in full; a work order builds at most 3 modules, or its
+   `goal` says why it cannot be smaller; a work order has a `proof`, or a `no_proof` with
    the reason; no code, no file path and no line number.
 
 The section "Ask or decide" of the system prompt does not apply to a plan.

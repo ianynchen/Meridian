@@ -200,10 +200,22 @@ makes each contract detail and each error item appear in one or more scenarios, 
 hole is a single scenario, not a whole part of the design. The review's `order` criterion
 covers it.
 
-**Not a gate in this slice:** the size of a work order. The count of scenarios and flows
-for each work order is recorded with the run. A limit comes after we see real numbers.
-Example: the Meridian web low-level TDD has 56 scenarios and 13 flows; nobody knows yet
-if 5 work orders or 12 is right for it.
+**The size of one work order** (owner decision 2026-12-01, v19). Two things are apart:
+
+- The number of work orders in a plan has no limit. A component can be one microservice
+  and need ten work orders or more.
+- One work order builds at most 3 modules of Internal Structure (the `MOD-` ids in
+  `builds`), or its `goal` says why it cannot be smaller. One work order is one session of
+  a coding agent and one pull request. A reason is allowed because the first work order
+  must build the frame of the component before one scenario can pass.
+
+The plan prompt has the rule, and the review criterion `size` checks it as a blocking
+question: is the work order over the limit, and if yes, is its reason true? A model
+judges the reason, so this is a review question and not a code check. The number 3 is a
+start value from the other systems (GSD: 2 to 3 tasks for a plan; gstack and Compound:
+more than 8 files or 2 new classes stops the unit). In the second trial run, the first
+work order of the Converter adapter had 5 modules, 3 data entities and 8 scenarios, and
+nothing stopped it. The value changes when more plans give data.
 
 ### 5.2 Checks by a model: the review
 

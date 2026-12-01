@@ -6,7 +6,7 @@ follows; `area` is gone."""
 from meridian.application.docmodel import load_declaration
 from meridian.domain.docmodel import Field
 
-D = load_declaration()
+D = load_declaration(18)
 LOW = D.document_type("low-level-tdd")
 PLAN = D.document_type("plan")
 
@@ -48,7 +48,7 @@ def _without_new_parts(declaration: object) -> dict:  # type: ignore[type-arg]
     return d
 
 
-def test_v18_is_the_default() -> None:
+def test_v18_is_version_18() -> None:
     assert D.version == 18
 
 
