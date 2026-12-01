@@ -155,7 +155,7 @@ path = "~/meridian-sample/shop"
 | B4.4 | **Comment** on any block | `Is SQLite enough for 50 clerks?` | A thread on that block. It does not stop Ratify. |
 | B4.5 | **Review** | — | The agent answers in the comment thread. |
 | B4.6 | **Propose options** | — | 2 or 3 options, each `candidate`. Solution Options shows one column for each option. |
-| B4.7 | Comment on one option, then **Answer and suggest the edit** | `choose B` | One suggestion: B is `chosen`, each other option is `rejected` with a reason. |
+| B4.7 | Comment on one option, then **Send** (with **Suggest edit from this answer** on) | `choose B` | One suggestion: B is `chosen`, each other option is `rejected` with a reason. |
 | B4.8 | Accept it | — | Rejected options are grey and last. **Propose options** is gone. |
 
 - [ ] B4.1 — [ ] B4.2 — [ ] B4.3 — [ ] B4.4 — [ ] B4.5 — [ ] B4.6 — [ ] B4.7 — [ ] B4.8

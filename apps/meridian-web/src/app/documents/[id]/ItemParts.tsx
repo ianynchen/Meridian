@@ -19,7 +19,7 @@ type Actions = {
   api: Api;
   act: Act;
   busy: boolean;
-  // Why "Answer and suggest the edit" cannot start a run now; undefined when it can.
+  // Why "Suggest edit from this answer" cannot start a run now; undefined when it can.
   answerWhy?: string;
 };
 
@@ -53,11 +53,18 @@ export function ExplanationParts({
 }
 
 /** The Accept button and the reply box of an open item: the Items list and the fold of
- * "Waiting on you" use the same one (owner-brief §3.6). A reopened item has no reply box. */
+ * "Waiting on you" use the same one (owner-brief §3.6). A reopened item has no reply box.
+ * One Send button: it saves the reply and, with the check box on (the default), starts the
+ * agent's run that suggests the edit from it. */
 export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
   const [reply, setReply] = useState("");
+  const [suggest, setSuggest] = useState(true);
   const path = { params: { path: { item_id: item.id } } };
   const isComment = item.kind === "comment"; // never accepted
+  const willSuggest = suggest && answerWhy === undefined;
+  const empty = reply.trim() === "";
+  // On a comment, an empty reply is fine when the agent suggests: the comment is the instruction.
+  const nothing = empty && !(isComment && willSuggest);
   return (
     <>
       {canAccept(item) && (
@@ -75,43 +82,32 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
         <>
           <label>
             Reply
-            <input value={reply} onChange={(e) => setReply(e.target.value)} />
+            <textarea
+              value={reply}
+              onChange={(e) => setReply(e.target.value)}
+              rows={3}
+            />
           </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={willSuggest}
+              disabled={answerWhy !== undefined}
+              aria-describedby={answerWhy ? `why-${item.id}` : undefined}
+              onChange={(e) => setSuggest(e.target.checked)}
+            />
+            Suggest edit from this answer
+          </label>
+          {answerWhy && <p id={`why-${item.id}`}>{answerWhy}</p>}
           <button
             type="button"
-            disabled={busy || reply.trim() === ""}
-            title={reply.trim() === "" ? "Write a reply first." : undefined}
-            onClick={() =>
-              void act(
-                () =>
-                  api.POST("/items/{item_id}/reply", {
-                    ...path,
-                    body: { body: reply },
-                  }),
-                () => setReply(""),
-              )
-            }
-          >
-            Send reply
-          </button>
-          <button
-            type="button"
-            disabled={
-              busy ||
-              (reply.trim() === "" && !isComment) ||
-              answerWhy !== undefined
-            }
-            title={
-              answerWhy ??
-              (reply.trim() === "" && !isComment
-                ? "Write your answer first."
-                : undefined)
-            }
+            disabled={busy || nothing}
+            title={nothing ? "Write a reply first." : undefined}
             onClick={() =>
               void act(async () => {
-                // On a comment, an empty reply is fine: the comment is the instruction.
-                if (reply.trim() !== "") {
-                  const sent = await api.POST("/items/{item_id}/reply", {
+                let sent: { error?: unknown } = {};
+                if (!empty) {
+                  sent = await api.POST("/items/{item_id}/reply", {
                     ...path,
                     body: { body: reply },
                   });
@@ -119,11 +115,13 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
                   // The reply is saved: clear it now, so a failed suggest cannot send it twice.
                   setReply("");
                 }
-                return api.POST("/items/{item_id}/suggest", path);
+                return willSuggest
+                  ? api.POST("/items/{item_id}/suggest", path)
+                  : sent;
               })
             }
           >
-            Answer and suggest the edit
+            Send
           </button>
         </>
       )}

@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- An open item has one **Send** button under its reply (`apps/meridian-web`, version 0.2.0), in
+  place of **Send reply** and **Answer and suggest the edit**: the two labels were too close in
+  meaning. A check box, **Suggest edit from this answer**, is on by default; with it, Send also
+  starts the agent's run that suggests the edit. The reply box is a text area.
 - The portal has a reading layout (MERIDIAN-110; `apps/meridian-web/src/app/globals.css`, its
   first stylesheet): a text column of about 75 characters in place of the full window width, a
   sans-serif face with more line space, a rule and space above each main part, and styled
