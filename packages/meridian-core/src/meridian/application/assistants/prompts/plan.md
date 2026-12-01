@@ -1,8 +1,8 @@
 ---
 description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each, and writes the whole plan as one suggestion.
-version: 1
+version: 2
 updated: 2026-12-01
-hash: 966a5e9b97ab
+hash: 5ee021af32f0
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
@@ -37,17 +37,22 @@ Open Questions section, and you ask nothing: see rules 1 and 9.
    and approve the other part. Join two work orders when neither has a scenario that
    passes without the other. Put set-up, configuration and data classes in the work order
    whose scenario needs them.
-3. **Write no code, no file path and no line number.** `area` holds module names only, as
-   Internal Structure writes them.
+3. **Write no code, no file path and no line number.** Name a module by its id in
+   `builds`.
 4. **`title` and `goal` are for a reader outside the project.** `title` is a short name;
    it becomes the title of the pull request. `goal` says what exists after the work order,
-   in one or two sentences. Put ids only in `builds`, `proof` and `depends_on`. Example of
+   in one or two sentences. Put ids only in `builds`, `follows`, `proof` and `depends_on`. Example of
    a goal: "A reader can renew a loan, and a loan with a hold is refused." Not: "Builds
    LF-LIB3-01 and CD-LIB3-01." Not: "Implement the renew flow." That is an activity, not
    a result.
-5. **Name each thing that the design gives.** Each flow, each contract detail and each
-   delta item of the low-level TDD is in `builds` of one or more work orders. Each
-   integration scenario is in `proof` of one or more work orders.
+5. **Name each thing that the design gives.** Each module of Internal Structure, each
+   entity of the Data Model, each flow, each contract detail and each delta item of the
+   low-level TDD is in `builds` of one or more work orders. `builds` shows the cut: give a
+   work order the modules and the entities that it makes, not only the flow or the contract
+   detail that many work orders share. Each integration scenario is in `proof` of one or
+   more work orders. In `follows`, name each Design Decision that the work order must keep
+   (a rule, a text, a limit), so the coding agent gets it. Name only an id that the
+   low-level TDD shows. When a module or an entity has no id there, leave it out.
 6. **Build each item in full.** A work order builds the whole of each item in `builds`, as
    the low-level TDD writes it. Do not make an item smaller. Do not write "first version",
    "basic", "simplified", "for now" or "later" in a `goal`. When one item is in two work
@@ -65,7 +70,8 @@ Open Questions section, and you ask nothing: see rules 1 and 9.
 ## The steps
 
 1. Read the low-level TDD. List its integration scenarios, flows, contract details, error
-   handling items and delta items, and the modules of Internal Structure.
+   handling items and delta items, the modules of Internal Structure, the entities of the
+   Data Model and the Design Decisions.
 2. Find the first slice: the smallest set of flows that makes one positive scenario pass
    from end to end. That is the first work order.
 3. For each work order after it: add the flows and contract details that make the next
@@ -76,8 +82,8 @@ Open Questions section, and you ask nothing: see rules 1 and 9.
    item. A scenario that tests a contract detail needs that detail, and a flow that
    implements or calls an operation of it. Each need is in `builds` of the work order or
    of a work order that it depends on.
-5. For each work order, write `area` from Internal Structure. Each module is in the `area`
-   of one or more work orders.
+5. For each work order, write in `builds` the modules of Internal Structure and the entities
+   of the Data Model that it makes, and in `follows` the Design Decisions that it must keep.
 6. Write the Plan Summary. `goal`: what the component can do when all work orders are
    done. `checks`: the commands that must pass in the repository after each work order.
    Take them from the documents, or from the files of the repository that give its rules

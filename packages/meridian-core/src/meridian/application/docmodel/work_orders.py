@@ -6,8 +6,6 @@ fields `builds`, `proof` and `depends_on`. The checks read data only: ids and na
 - `work-order-proof`: a work order has `proof` and `no_proof`, or neither;
 - `work-order-cycle`: a work order depends on itself through other work orders (the direct
   case is `ref-self`);
-- `work-order-area-unknown`: a name in `area` is no module of the parent;
-- `work-order-module-unused`: a module of the parent is in no `area` (read at Ratify only);
 - `work-order-proof-unbuilt`: a scenario in `proof` tests a contract detail or an error
   item that this work order, with the ones it depends on, does not build.
 """
@@ -17,11 +15,10 @@ from collections.abc import Mapping, Sequence
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, DocFinding, DocumentContent, DocumentType, Section
 
-_BUILDS, _PROOF, _NO_PROOF, _DEPENDS_ON, _AREA = "builds", "proof", "no_proof", "depends_on", "area"
-#: What the checks read in the parent: the module name of an Internal Structure item, and the
-#: fields of a flow (low-level-flows §3.1).
-_MODULE, _STEPS, _ENDINGS, _HANDLES, _IMPLEMENTS, _CALLS = (
-    "module", "steps", "endings", "handles", "implements", "calls",
+_BUILDS, _PROOF, _NO_PROOF, _DEPENDS_ON = "builds", "proof", "no_proof", "depends_on"
+#: What the checks read in the parent: the fields of a flow (low-level-flows §3.1).
+_STEPS, _ENDINGS, _HANDLES, _IMPLEMENTS, _CALLS = (
+    "steps", "endings", "handles", "implements", "calls",
 )  # fmt: skip
 
 Item = Mapping[str, object]
@@ -70,8 +67,8 @@ def check_work_orders(declaration: Declaration, content: DocumentContent) -> lis
 def check_work_orders_against_parent(
     declaration: Declaration, content: DocumentContent, ancestors: Mapping[str, StoredContent]
 ) -> list[DocFinding]:
-    """`work-order-area-unknown`, `work-order-module-unused` and `work-order-proof-unbuilt`,
-    which read the parent. `[]` when `ancestors` lacks the parent."""
+    """`work-order-proof-unbuilt`, which reads the parent. `[]` when `ancestors` lacks the
+    parent."""
     doc_type = declaration.document_type(content.document_type)
     section = work_order_section(doc_type)
     if section is None or doc_type.parent is None or doc_type.parent not in ancestors:
@@ -87,9 +84,7 @@ def check_work_orders_against_parent(
         for item in parent.get(doc_type.ref_target(target)[1], ())
         if isinstance(item.get("id"), str)
     }
-    return _areas(section.id, orders, parent_type, parent) + _proofs(
-        section.id, orders, parent_type, parent, buildable
-    )
+    return _proofs(section.id, orders, parent_type, parent, buildable)
 
 
 def describe_work_order_checks(doc_type: DocumentType) -> list[str]:
@@ -101,56 +96,12 @@ def describe_work_order_checks(doc_type: DocumentType) -> list[str]:
         f"{section.id}: an item has {_PROOF}, or {_NO_PROOF} with text; not both",
         f"{section.id}: no item depends on itself through the {_DEPENDS_ON} of other items",
         (
-            f"{section.id}: each {_AREA} entry is the {_MODULE} of an item of the parent, and each"
-            f" {_MODULE} of the parent is in the {_AREA} of an item"
-        ),
-        (
             f"{section.id}: for each scenario in {_PROOF}, the item or an item that it depends on"
             f" has in {_BUILDS}: each contract detail that the scenario names, a flow that"
             f" implements or calls an operation of that detail, and a flow with an ending that"
             f" handles each error item that the scenario names"
         ),
     ]
-
-
-def _areas(
-    section_id: str,
-    orders: Mapping[str, Item],
-    parent_type: DocumentType,
-    parent: Mapping[str, Sequence[Item]],
-) -> list[DocFinding]:
-    """Check 6: the names of `area` against the modules of the parent, with no difference of
-    case and of space at the ends."""
-    modules: dict[str, str] = {}
-    for section in parent_type.sections:
-        if section.item is not None and any(f.name == _MODULE for f in section.item.fields):
-            for item in parent.get(section.id, ()):
-                if isinstance(name := item.get(_MODULE), str) and name.strip():
-                    modules[_name(name)] = name.strip()
-    if not modules:  # the parent names no module (Internal Structure is not required)
-        return []
-    listed = ", ".join(modules.values())
-    findings, used = [], set()
-    for order_id, order in orders.items():
-        for area in _refs(order, _AREA):
-            used.add(_name(area))
-            if _name(area) not in modules:
-                findings.append(
-                    DocFinding(
-                        code="work-order-area-unknown", section=section_id, item=order_id,
-                        field=_AREA,
-                        message=f"{area!r} is no module of the parent's Internal Structure"
-                        f" (its modules: {listed}); write the name as it is there",
-                    )
-                )  # fmt: skip
-    return findings + [
-        DocFinding(
-            code="work-order-module-unused", section=section_id, item=None, field=None,
-            message=f"no work order has the module {name!r} in {_AREA}",
-        )
-        for key, name in modules.items()
-        if key not in used
-    ]  # fmt: skip
 
 
 def _proofs(
@@ -259,7 +210,3 @@ def _rows(item: Item, name: str) -> list[Item]:
 
 def _has_text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
-
-
-def _name(text: str) -> str:
-    return text.strip().casefold()

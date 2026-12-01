@@ -1406,7 +1406,7 @@ class _ReviseRuns:
     ) -> list[DocFinding]:
         """The coverage gaps of a plan run's suggestion (plan §5.1): the `COMPLETENESS_CODES`
         findings of the content after it, the ancestors' included (a flow or a scenario in
-        no work order, a module in no `area`). A save does not read them, so without this
+        no work order, a module or a data entity in no work order). A save does not read them, so without this
         only the Ratify gate would, after the run. `[]` with no suggestion."""
         if not suggestions:
             return []

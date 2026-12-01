@@ -1055,12 +1055,18 @@ is one pull request. The design is `docs/components/plan.md`.
    open.
 
 - **What code refuses.** A work order with no `proof` and no `no_proof`, or with the two
-  (`work-order-proof`); a cycle of `depends_on` (`work-order-cycle`); an `area` that is no
-  module of the low-level TDD (`work-order-area-unknown`); a scenario in `proof` that
-  cannot pass, because no work order before it builds what it tests
-  (`work-order-proof-unbuilt`). At Ratify also: a flow, contract detail, delta item or
-  scenario in no work order, and a module in no `area`. The plan run gets each of these in
-  its repair turn.
+  (`work-order-proof`); a cycle of `depends_on` (`work-order-cycle`); a scenario in `proof`
+  that cannot pass, because no work order before it builds what it tests
+  (`work-order-proof-unbuilt`). At Ratify also: a module, data entity, flow, contract
+  detail, delta item or scenario in no work order. The plan run gets each of these in its
+  repair turn.
+- **A work order names what it builds by id.** A module of Internal Structure has an id
+  (`MOD-`), and a data entity too (`ENT-`). A design that was saved before declaration 18
+  gets these ids at its next save.
+- **A scenario of a design needs only what its component calls.** A scenario names the
+  other components that it needs (`needs`). Code refuses one that needs a component which
+  this component does not call (`scenario-system-test`): that test is a system test, and
+  the design run raises it on the key flow of the TDD.
 - **A plan asks nothing.** When the low-level TDD lacks a fact that a work order needs,
   the run raises a finding on the low-level TDD. It shows on that document, not on the
   plan. The owner corrects the design there; the plan is then draft until the low-level

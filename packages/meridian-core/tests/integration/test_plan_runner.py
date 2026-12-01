@@ -26,7 +26,7 @@ SUMMARY = change("plan-summary", {"goal": "The web serves a page.", "checks": ["
 FLOW, SCENARIO = "LF-ACME3-01", "IS-ACME3-01"  # of the low-level TDD of C3 (the `design` fixture)
 ORDER = {
     "label": "W1", "title": "Serve a page", "goal": "The web serves a page.",
-    "builds": [FLOW], "proof": [SCENARIO], "area": ["Web"],
+    "builds": [FLOW], "proof": [SCENARIO],
 }  # fmt: skip
 QUESTION = {"kind": "question", "rating": "blocking", "section": "work-orders", "note": "Which?"}
 

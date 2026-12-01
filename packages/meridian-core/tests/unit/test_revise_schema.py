@@ -153,6 +153,37 @@ def test_a_dotted_id_counts_its_minor_under_its_major_from_the_history() -> None
     assert not any(value in (40, 5) for value in highest.values())
 
 
+def test_an_item_saved_before_its_section_had_ids_gets_one_and_keeps_it() -> None:
+    from meridian.domain.authoring import with_item_ids
+
+    latest = load_declaration()
+    old = BASE.model_copy(
+        update={
+            "document_type": "low-level-tdd",
+            "prefix": "LIB3",
+            "structured": {
+                "internal-structure": (
+                    {"block_id": "b1", "authored_by": "agent:x", "module": "Loans"},
+                    {
+                        "block_id": "b2",
+                        "authored_by": "agent:x",
+                        "id": "MOD-LIB3-04",
+                        "module": "Jobs",
+                    },
+                    {"block_id": "b3", "authored_by": "agent:x", "module": "Mail"},
+                ),
+                "flows": ({"block_id": "b4", "authored_by": "agent:x", "id": "LF-LIB3-01"},),
+            },
+        }
+    )
+    once = with_item_ids(latest, old)
+    assert [i["id"] for i in once.structured["internal-structure"]] == [
+        "MOD-LIB3-05", "MOD-LIB3-04", "MOD-LIB3-06",
+    ]  # fmt: skip
+    assert once.structured["flows"] == old.structured["flows"]
+    assert with_item_ids(latest, once) == once and with_item_ids(latest, old) == once
+
+
 def test_two_inserts_at_the_end_keep_their_order() -> None:
     changes = [change("goals", "insert", item=goal(f"N{n}", f"Goal {n}")) for n in (1, 2)]
     revised = apply_changes(

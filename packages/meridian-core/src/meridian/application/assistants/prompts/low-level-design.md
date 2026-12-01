@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 28
+version: 29
 updated: 2026-12-01
-hash: 83f4d56fe6ad
+hash: 4a8a92e60c3a
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -300,6 +300,15 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
   the FR, its ACs or the design have a limit. Cover each AC of those FRs, each contract
   detail, each error item and each pass/fail NFR. A measured NFR has no scenario: its
   `verification` shows it. Each `expected` gives the exact result and the state after.
+  A scenario runs with this component alone, or with the components that this component
+  calls: name each such component in `needs`. A test that needs a component which calls
+  this one is a system test, and no work order of this component can prove it. Example for
+  a catalog that the loan service calls: "ask the catalog for the holds of a book with
+  none; it returns an empty list" is a scenario here; "a member renews a loan in the page
+  and sees 'on hold'" needs the web and the loan service, which call the catalog, so it
+  is a system test. Do not write a system test here. Write the part that
+  this component proves alone, and raise the system test as an advisory finding on the
+  key flow of the TDD with `parent_item`, with its given, input and expected.
   In design 2, a case that no FR names gets a scenario only when the saved Error Handling
   has its item. When you see such a case that design 1 did not write, do not write a
   scenario with a new error: write a Risks entry that says what the component does today.

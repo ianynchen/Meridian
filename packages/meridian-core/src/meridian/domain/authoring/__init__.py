@@ -21,6 +21,7 @@ from meridian.domain.authoring.changes import (
     diff,
     successors,
     to_change_ops,
+    with_item_ids,
 )
 from meridian.domain.authoring.model import (
     StoredContent,
@@ -68,4 +69,5 @@ __all__ = [
     "split_paragraphs",
     "successors",
     "to_change_ops",
+    "with_item_ids",
 ]
