@@ -12,7 +12,7 @@ nothing here does I/O.
 import copy
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -625,13 +625,16 @@ def to_change_ops(
     changes: Sequence[Mapping[str, object]],
     base: StoredContent,
     known: frozenset[str] = frozenset(),
+    used: Collection[str] = (),
 ) -> tuple[ChangeOp, ...]:
     """One suggestion's changes, in the shape `revise_schema` gives them, as ops on `base`.
 
     `replace` and `delete` name a block of `base` by `block_id`; `insert` goes after
     `after`, or at the end of its section when `after` is None (DEC-0020). Meridian
     assigns the ids of inserted items as in a first draft (journey §2), counting on from
-    the highest number `base` uses, and every same-document ref that names a label of
+    the highest number that `base` or `used` holds. `used` is every item id that a revision
+    of the document ever had: an id is never given to a second item, so a deleted item
+    leaves a gap (MERIDIAN-116). Every same-document ref that names a label of
     the suggestion becomes that label's id; a replaced item keeps its id, and its label
     names it. The text the suggestion writes is rewritten and scanned as
     `_text_rewriter` says; `known` is the item ids of the ancestors, which it may cite.
@@ -713,7 +716,12 @@ def to_change_ops(
                 findings += _dropped(section, old, fields, change.get("remove"))
         steps.append((str(action), section_id, block, markdown, fields, slot))
     _number_items(
-        doc_type, base.prefix, inserted, findings, counters=_highest(doc_type, base), labels=labels
+        doc_type,
+        base.prefix,
+        inserted,
+        findings,
+        counters=_highest(doc_type, base, used),
+        labels=labels,
     )
     written = {s: [*inserted.get(s, []), *replaced.get(s, [])] for s in {*inserted, *replaced}}
     _rewrite_refs(doc_type, written, labels, findings)
@@ -866,20 +874,19 @@ def _rewrite_item_text(
                         holder[name] = rewrite(holder[name], section_id, where, at)
 
 
-def _highest(doc_type: DocumentType, base: StoredContent) -> dict[tuple[str, int | None], int]:
-    """(pattern, major) -> the highest number `base` uses: a dotted id counts its minor
-    under its major, any other id its number.
-
-    shortcut: the highest number in the base, not the highest ever used, so an id deleted
-    from the end can be given again once; scan every revision before TDDs cite ids."""
+def _highest(
+    doc_type: DocumentType, base: StoredContent, used: Collection[str] = ()
+) -> dict[tuple[str, int | None], int]:
+    """(pattern, major) -> the highest number that `base` or `used` holds: a dotted id counts
+    its minor under its major, any other id its number. `used` is the ids of the earlier
+    revisions, of every section; each pattern takes the ids of its own form."""
     highest: dict[tuple[str, int | None], int] = {}
     for section in doc_type.sections:
         if section.item is None or section.item.id_pattern is None:
             continue
         pattern = section.item.id_pattern
         regex = id_regex(pattern, base.prefix)
-        for item in base.structured.get(section.id, ()):
-            item_id = item.get("id")
+        for item_id in (*(i.get("id") for i in base.structured.get(section.id, ())), *used):
             if not isinstance(item_id, str) or not regex.fullmatch(item_id):
                 continue
             number = int(stem(item_id) or 0)  # a matching id always has digits

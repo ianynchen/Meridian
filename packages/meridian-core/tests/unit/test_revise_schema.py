@@ -127,6 +127,32 @@ def test_new_ids_continue_from_the_highest_in_the_base() -> None:
     assert ops[0].fields["id"] == "GOAL-SRCH-003"
 
 
+def test_an_id_that_an_earlier_revision_had_is_not_given_again() -> None:
+    # GOAL-SRCH-002, the highest id, is deleted: the base alone would give 002 again.
+    gone = apply_changes(BASE, [DeleteBlock(block_id=GOAL_2)], "agent:x", declaration=V)
+    new = [change("goals", "insert", item=goal("G9", "More"))]
+    again = to_change_ops(V, "prd", new, gone)
+    assert isinstance(again[0], InsertAfter) and again[0].fields is not None
+    assert again[0].fields["id"] == "GOAL-SRCH-002"  # with no history: the old behaviour
+    used = {"GOAL-SRCH-001", "GOAL-SRCH-002", "NFR-SRCH-009", "not an id"}
+    ops = to_change_ops(V, "prd", new, gone, used=used)
+    assert isinstance(ops[0], InsertAfter) and ops[0].fields is not None
+    assert ops[0].fields["id"] == "GOAL-SRCH-003"  # the gap stays; another pattern's id is not read
+
+
+def test_a_dotted_id_counts_its_minor_under_its_major_from_the_history() -> None:
+    from meridian.domain.authoring.changes import _highest
+
+    frd = load_declaration().document_type("frd")
+    empty = BASE.model_copy(update={"document_type": "frd", "prefix": "ACME", "structured": {}})
+    # AC-ACME-001.3 was deleted; an id of another prefix and an undotted NFR move no counter.
+    used = {"AC-ACME-001.3", "AC-ACME-001.12", "AC-ACME-002.1", "AC-ACME1-001.40", "NFR-ACME-005"}
+    highest = _highest(frd, empty, used)
+    pattern = frd.section("acceptance-criteria").item.id_pattern  # type: ignore[union-attr]
+    assert (highest[(pattern, 1)], highest[(pattern, 2)]) == (12, 1)
+    assert not any(value in (40, 5) for value in highest.values())
+
+
 def test_two_inserts_at_the_end_keep_their_order() -> None:
     changes = [change("goals", "insert", item=goal(f"N{n}", f"Goal {n}")) for n in (1, 2)]
     revised = apply_changes(

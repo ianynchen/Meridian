@@ -567,8 +567,9 @@ class AuthoringService:
         """Accept a waiting suggestion: apply it to the latest revision and save, in one
         transaction (DEC-0020; human only).
 
-        The stored changes become ops against the latest revision now, so new item ids are
-        the next free ids of that revision and two suggestions never take the same one. The
+        The stored changes become ops against the latest revision now, so new item ids come
+        after every id that the document ever had (MERIDIAN-116), and two suggestions never
+        take the same one. The
         save-level checks refuse only failures the latest revision does not already have.
         The new revision is saved by `actor`, its changed blocks authored by the agent, and
         opens a 'save' review request. No item closes as `edited` or `answered` (only the
@@ -595,6 +596,7 @@ class AuthoringService:
             )
         rules = self._declaration.normalization
         ancestors = await self._ancestors(doc)
+        used = await self._store.used_item_ids(doc.id)
         with _nesting_as_finding():
             before = self._current(stored, latest)
             try:
@@ -604,6 +606,7 @@ class AuthoringService:
                     suggestion.changes,
                     before,
                     _item_ids(ancestors),
+                    used,
                 )
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
@@ -700,7 +703,13 @@ class AuthoringService:
         with _nesting_as_finding():
             before = self._current(stored, latest)
         checked = self._checked_suggestions(
-            doc.doc_type, stored, before, suggestions, author, await self._ancestors(doc)
+            doc.doc_type,
+            stored,
+            before,
+            suggestions,
+            author,
+            await self._ancestors(doc),
+            await self._store.used_item_ids(doc.id),
         )
         rows = [row for row, _ in checked]
         local, threads = await self._routed(doc, review_items, author)
@@ -756,7 +765,13 @@ class AuthoringService:
             with _nesting_as_finding():
                 before = self._current(stored, latest)
             self._checked_suggestions(
-                doc.doc_type, stored, before, suggestions, author, await self._ancestors(doc)
+                doc.doc_type,
+                stored,
+                before,
+                suggestions,
+                author,
+                await self._ancestors(doc),
+                await self._store.used_item_ids(doc.id),
             )
         except ChecksFailed as exc:
             return exc.findings
@@ -772,11 +787,13 @@ class AuthoringService:
         suggestions: Sequence[tuple[str, Sequence[Mapping[str, object]]]],
         author: Actor,
         ancestors: Mapping[str, StoredContent],
+        used: frozenset[str] = frozenset(),
     ) -> list[tuple[NewSuggestion, StoredContent]]:
         """Each suggestion checked alone against `before` (`stored` as the current rules
         read it): its changes as ops, then the save-level failures, the ancestors' included,
-        that `before` does not already have. Returns each as a row (with the hashes of the
-        `stored` blocks it reads) and the content it makes. A problem names its suggestion
+        that `before` does not already have. `used` is the item ids that the document ever
+        had (`to_change_ops`); a new document has none. Returns each as a row (with the
+        hashes of the `stored` blocks it reads) and the content it makes. A problem names its suggestion
         ("suggestion 2: ..."). Raises `ChecksFailed`, `UnknownBlock` and `IllegalOp`."""
         rules = self._declaration.normalization
         checked = []
@@ -788,7 +805,7 @@ class AuthoringService:
                 with _nesting_as_finding():
                     try:
                         ops = to_change_ops(
-                            self._declaration, doc_type, changes, before, _item_ids(ancestors)
+                            self._declaration, doc_type, changes, before, _item_ids(ancestors), used
                         )
                     except LabelsInvalid as exc:
                         raise ChecksFailed(list(exc.findings)) from exc
@@ -1135,11 +1152,12 @@ class AuthoringService:
             raise StaleBase(f"base_seq {base_seq} is not the latest revision")
         insert = {"section": section_id, "action": "insert", "after": None, "item": dict(fields)}
         ancestors = await self._ancestors(doc)
+        used = await self._store.used_item_ids(doc.id)
         with _nesting_as_finding():
             before = self._current(StoredContent.model_validate(latest.content), latest)
             try:
                 ops = to_change_ops(
-                    self._declaration, doc.doc_type, [insert], before, _item_ids(ancestors)
+                    self._declaration, doc.doc_type, [insert], before, _item_ids(ancestors), used
                 )
             except LabelsInvalid as exc:
                 raise ChecksFailed(list(exc.findings)) from exc
