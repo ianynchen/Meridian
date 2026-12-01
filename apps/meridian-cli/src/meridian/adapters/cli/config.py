@@ -34,6 +34,7 @@ RUN_VERBS = frozenset(
         "builder",
         "consistency",
         "plan",
+        "plan-fix",
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.

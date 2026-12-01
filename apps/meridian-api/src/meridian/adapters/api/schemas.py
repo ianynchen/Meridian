@@ -24,6 +24,8 @@ class RunOut(BaseModel):
     explain_pending: bool = False
     # Its owner brief session too (owner-brief §3.1): the page says a new brief is being written.
     owner_brief_pending: bool = False
+    # The review-fix loop starts another run after this one (plan §5.5): the page keeps polling.
+    fix_loop_pending: bool = False
 
 
 class DocumentSummary(BaseModel):

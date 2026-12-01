@@ -1482,6 +1482,11 @@
             "title": "Explain Pending",
             "type": "boolean"
           },
+          "fix_loop_pending": {
+            "default": false,
+            "title": "Fix Loop Pending",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",

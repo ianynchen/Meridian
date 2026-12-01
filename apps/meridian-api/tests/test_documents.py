@@ -186,6 +186,7 @@ async def test_a_failed_run_shows_its_reason(
         "result",
         "explain_pending",
         "owner_brief_pending",
+        "fix_loop_pending",
     }
     assert run["explain_pending"] is False  # only a review with the explain pass waits
     assert run["owner_brief_pending"] is False

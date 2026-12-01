@@ -14,6 +14,7 @@ function run(state: string, over: Partial<RunOut> = {}): RunOut {
     ended_at: null,
     explain_pending: false,
     owner_brief_pending: false,
+    fix_loop_pending: false,
     ...over,
   };
 }
@@ -119,6 +120,25 @@ describe("plan verb", () => {
     expect(
       runStatusText(run("succeeded", { verb: "plan", result: "Not written." })),
     ).toBe("Not written.");
+  });
+});
+
+describe("plan-fix verb", () => {
+  it("names the fix run and keeps the page polling between the runs of the loop", () => {
+    expect(runStatusText(run("running", { verb: "plan-fix" }))).toBe(
+      "The agent is fixing the blocking findings of the review…",
+    );
+    expect(
+      keepsPolling(
+        run("succeeded", { verb: "review", fix_loop_pending: true }),
+      ),
+    ).toBe(true);
+    expect(keepsPolling(run("succeeded", { verb: "review" }))).toBe(false);
+    expect(
+      runStatusText(
+        run("succeeded", { verb: "review", fix_loop_pending: true }),
+      ),
+    ).toBe("The review-fix loop goes on: the next run starts by itself…");
   });
 });
 

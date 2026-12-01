@@ -1110,6 +1110,11 @@ export interface components {
              */
             explain_pending: boolean;
             /**
+             * Fix Loop Pending
+             * @default false
+             */
+            fix_loop_pending: boolean;
+            /**
              * Id
              * Format: uuid
              */

@@ -4,6 +4,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- The review-fix loop of a plan (`docs/components/plan.md` §5.5; owner rulings 2026-12-01,
+  after GSD's revision loop and superpowers' fix loop). After a review of a plan raises a
+  blocking finding, a fix run (the new verb `plan-fix`, prompt `plan-fix.md`) makes the
+  smallest change that removes the findings. Meridian applies its suggestion with no Accept by
+  the owner (`AuthoringService.apply_fix`; an exception to DEC-0020 for this run only), and a
+  review reads the plan again. The loop stops when no blocking finding is open, after 3 fix
+  rounds, when the count of findings does not go down, or when a fix run changes nothing; the
+  last run says why in its result line. Then the owner reads and ratifies. The loop is its own
+  module (`assistants/fix_loop.py`): it names no verb and no document type, and each step is
+  one method, so another document type or another order can use the same parts. Migration
+  `0028-plan-fix-verb`; `plan-fix` is a verb of `[agents.verbs]`; a run has `fix_loop_pending`.
+
 ### Fixed
 - An item id is never given to a second item (MERIDIAN-116). The number of a new item counted
   on from the highest id of the latest revision only, so the id of a deleted last item was

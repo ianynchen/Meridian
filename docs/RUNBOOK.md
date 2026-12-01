@@ -408,7 +408,8 @@ The first three keys go in `[agents]` (all verbs) or in a verb table, which wins
 cap, also a run that has no tools. The verbs are `draft`, `revise`, `review`, `extract`,
 `detail`, `describe`, `options`, `design`, `design-details`, `low-level-design`,
 `decisions`, `lookup`, `builder` (the builder pass, see "The design review loop") and
-`plan` (the plan run, see "The plan").
+`plan` (the plan run, see "The plan") and `plan-fix` (the fix run of the review-fix loop; it has its own table, so the profile and
+the limits of `[agents.verbs.plan]` do not apply to it).
 The two Details phases and the design phases use the verb of their run, not the name of the
 phase. Example: details 1 and details 2 both read `[agents.verbs.design-details]` (there is
 no `design-details-1` table); design 1 and design 2 of a low-level TDD read
@@ -1044,7 +1045,14 @@ is one pull request. The design is `docs/components/plan.md`.
    request, and Ratify is refused with "Review needed" until a review has read the
    revision. The review reads the plan with the criteria `slice`, `full`, `whole`,
    `no-design` and `order`.
-4. Ratify the plan when no blocking item is open.
+4. When the review raised a blocking finding, a **fix run** starts by itself. Meridian
+   applies its change with no Accept, and a review reads the plan again. This goes on
+   until no blocking finding is open, for at most 3 fix rounds. The loop stops earlier
+   when the count of blocking findings does not go down, or when a fix run changes
+   nothing. The last run says in its line why the loop ended.
+5. Read the plan. Each revision that the loop saved is in the history, by `engine:meridian`.
+   Answer or reject a finding that is still open. Ratify the plan when no blocking item is
+   open.
 
 - **What code refuses.** A work order with no `proof` and no `no_proof`, or with the two
   (`work-order-proof`); a cycle of `depends_on` (`work-order-cycle`); an `area` that is no
