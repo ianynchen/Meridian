@@ -1,9 +1,10 @@
 # Clarifying questions at plan time
 
 Status: accepted by the owner (2026-12-01). Built: the two sections and the amendment rule
-without its model check (§3, §4; declaration v20). Not built: the plan run with questions,
-the executor pile `parent` as a question, and the model check (§5). It changes
-`docs/components/plan.md` §3, §4, §5.3 and §5.5.
+(§3, §4; declaration v20), the plan run that asks or writes, and the copy of a design
+answer into the low-level TDD at the ratification of the plan (§5, §8; declaration v21).
+Not built: the executor pile `parent` as a question (§5). §8 says how the build differs
+from §4 to §6. It changes `docs/components/plan.md` §3, §4, §5.3 and §5.5.
 
 ## 1. Why
 
@@ -157,3 +158,53 @@ it starts no fix round.
 3. **Facts marked "not checked".** Proposed: they are saved as clarifications with that
    mark, and the coding agent must check each one before it builds. The research work
    (MERIDIAN-117) will lower their number.
+
+## 8. As built (2026-12-01)
+
+The build keeps the rules of §2 to §4 and uses less machinery than §5 and §6 name.
+
+**One run asks or writes.** A plan run has no stored phase. Its output is one of:
+
+- question items on the plan (each note ends with `Home: design` or `Home: plan`), with the
+  list "The agent's calls" as one more question item, and no suggestion; or
+- one suggestion with the Clarifications, the Plan Summary and the work orders.
+
+Code refuses a mix (`plan-asks`), a question with no home (`plan-home`) and a plan that does
+not record an accepted question (`plan-clarification-missing`: the label of a new
+clarification starts with the first 8 characters of the id of the question). A plan run
+does not start while a question on the plan is open; the document read gives
+`can_plan: false` then.
+
+**All clarifications are written in the plan.** A clarification of a plan has the field
+`home` (v21). The planner writes each answer and each kept call in the Clarifications of
+the plan, and a work order names them in `keeps`. So the coding agent gets all of them
+from one document.
+
+**The low-level TDD gets its copy at the ratification of the plan.** When the owner
+ratifies the plan, code copies each entry with the home `design` into the Clarifications
+of the low-level TDD (a new `CL-` id, no `home`), as an amendment by that owner: the
+low-level TDD stays ratified, and the plan pins the new ratification. An entry that the
+low-level TDD has is not copied again.
+
+How this meets the three checks of §4:
+
+1. Code: the copy adds entries only.
+2. The owner: the owner answered the question or kept the call, and ratifies the plan.
+3. A model: the review of the plan (a different model can do it) has the criterion
+   `no-design`, which asks for an entry in the wrong home and for an entry that contradicts
+   the low-level TDD. A blocking finding stops the ratification. There is no second check.
+
+The cost: a sibling design sees the entry only after the plan is ratified, not when the
+owner answers.
+
+The fix run of the review-fix loop can change a clarification (its `home`, the words of
+its `answer`). It cannot delete one.
+
+Known limits (recorded as issues, not built):
+
+- An entry is copied one time, by its question and answer. When the owner changes the
+  answer of a copied entry and ratifies the plan again, the low-level TDD gets a second
+  entry, and the first one stays.
+- The owner changes a home by a reply; no button moves a question.
+- A question that the owner rejects is not shown to the next run, so the planner can ask
+  it again.

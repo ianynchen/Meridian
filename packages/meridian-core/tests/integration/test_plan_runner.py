@@ -58,7 +58,13 @@ async def started(service: AuthoringService, design: Design) -> UUID:
 def test_the_note_has_the_checks_and_the_routed_items() -> None:
     note = plan_note("- the checks", "[the items]")
     assert "$" not in note
-    for words in ("- the checks", "[the items]", "A plan adds no design", "not a layer"):
+    for words in (
+        "- the checks",
+        "[the items]",
+        "A plan makes no silent choice",
+        "Home: design",
+        "not a layer",
+    ):
         assert words in note
 
 
@@ -207,3 +213,75 @@ async def test_work_orders_name_each_other_by_label(
     assert (one["id"], two["id"], two["depends_on"]) == (
         "WO-ACME3-01", "WO-ACME3-02", ["WO-ACME3-01"],
     )  # fmt: skip
+
+
+ASK = {"kind": "question", "rating": "blocking", "section": "clarifications",
+       "note": "Which level has the log line? Options: info, debug. I recommend info.\n\nHome: design"}  # fmt: skip
+CALLS = {"kind": "question", "rating": "advisory", "section": "clarifications",
+         "note": "The agent's calls\n\n1. The port is one file. Home: plan."}  # fmt: skip
+
+
+def clarification(label: str, home: str, source: str = "owner") -> dict[str, Any]:
+    return change("clarifications", {
+        "label": label, "about": FLOW, "question": "Which level?", "answer": "info.",
+        "source": source, "home": home,
+    })  # fmt: skip
+
+
+async def test_a_run_asks_and_the_next_run_writes_the_answers_as_clarifications(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    design: Design,
+) -> None:
+    plan_id = await started(service, design)
+    _, runs = runner(service, plan(items=[ASK, CALLS]))
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert done.state == "succeeded"
+    assert str((done.usage or {})["result"]).startswith("The plan is not written: the planner")
+    question, calls = await service.threads(plan_id)
+    assert (question.kind, calls.class_) == ("question", "agent-calls")
+    # the plan waits for its owner
+    with pytest.raises(ValueError, match="^The plan has open questions"):
+        await runs.start_plan(plan_id)
+    await service.reply(question.id, "info", operator())
+    await service.accept_item(question.id, operator())
+    await service.accept_item(calls.id, operator())
+
+    q, c = str(question.id)[:8], str(calls.id)[:8]
+    order = change("work-orders", ORDER | {"keeps": [q, f"{c}-1"]})
+    recorded = [clarification(q, "design"), clarification(f"{c}-1", "plan", "call")]
+    fake, runs = runner(
+        service,
+        plan([SUMMARY, clarification(q, "design"), order]),  # the kept call is not recorded
+        plan([SUMMARY, *recorded, order]),
+    )
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    first, repair = fake.sessions[0][3].prompts
+    assert f"- {q}:" in first and "human:" in first and "info" in first
+    assert "plan-clarification-missing — " in repair
+    assert f"the owner accepted the question {c}" in repair
+    [waiting] = [s for s in await service.suggestions(plan_id) if s.row.state == "waiting"]
+    await service.accept_suggestion(waiting.row.id, operator())
+    content = await latest(meridian_store, plan_id)
+    assert [(e["id"], e["home"]) for e in content.structured["clarifications"]] == [
+        ("PC-ACME3-01", "design"), ("PC-ACME3-02", "plan"),
+    ]  # fmt: skip
+    assert content.structured["work-orders"][0]["keeps"] == ["PC-ACME3-01", "PC-ACME3-02"]
+
+
+async def test_a_question_with_no_home_is_repaired(
+    service: AuthoringService,
+    design: Design,
+) -> None:
+    plan_id = await started(service, design)
+    fake, runs = runner(
+        service, plan(items=[ASK | {"note": "Which level has the log line?"}]), plan(items=[ASK])
+    )
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    assert "plan-home — " in fake.sessions[0][3].prompts[1]

@@ -689,13 +689,19 @@ class AuthoringService:
         return added
 
     async def _ratify_amendment(
-        self, doc: DocumentRow, revision: RevisionRow, content: StoredContent, actor: Actor
-    ) -> None:
+        self,
+        doc: DocumentRow,
+        revision: RevisionRow,
+        content: StoredContent,
+        actor: Actor,
+        skip: UUID | None = None,
+    ) -> bool:
         """Keep `doc` ratified after amendment revision `revision`: a ratification of that
         revision by `actor` (the owner who accepted it), with the parent pin of the
         ratification before. The revision opened no review request. A child of `doc` is
         checked as at each ratification of its parent (`_check_child`): one that was ratified
-        is draft after it, and must take up the new entry.
+        is draft after it, and must take up the new entry. Not child `skip`: the plan that
+        gave the entry (`_amend_parent`). False when the ratification failed.
 
         shortcut: the revision and its ratification are two transactions, so a failure here
         (a proposal is live, a run works) makes the save a normal one: the document is draft
@@ -732,9 +738,74 @@ class AuthoringService:
             await self._store.add_review_request(
                 NewReviewRequest(uuid4(), doc.id, revision.id, "save")
             )
-            return
+            return False
         for child in await self._store.children_of(doc.id):
-            await self._check_child(child)
+            if child.id != skip:
+                await self._check_child(child)
+        return True
+
+    async def _amend_parent(self, doc: DocumentRow, content: StoredContent, actor: Actor) -> bool:
+        """At the ratification of `doc` (a plan) by `actor`: copy each of its clarifications
+        with the home `design` into the amendment section of its parent, and keep the parent
+        ratified (plan-clarifications §3, §4). The review of the plan checked the home and
+        that no entry contradicts the design; the owner who ratifies accepts the entries. An
+        entry that the parent has (the same question and answer) is not copied again. True
+        when the parent got a new ratification. Raises `RatificationRefused` when the parent
+        cannot take the entries."""
+        assert doc.parent_id is not None
+        parent = await self._document(doc.parent_id)
+        target = next(
+            (s for s in self._declaration.document_type(parent.doc_type).sections if s.amendment),
+            None,
+        )
+        latest = await self._store.latest_revision(parent.id)
+        if target is None or target.item is None or latest is None:
+            return False
+        stored = StoredContent.model_validate(latest.content)
+        with _nesting_as_finding():
+            before = self._current(stored, latest)
+        names = [f.name for f in target.item.fields]
+        has = {(i.get("question"), i.get("answer")) for i in before.structured.get(target.id, ())}
+        new = [
+            {name: entry[name] for name in names if name in entry}
+            for entry in content.structured.get(target.id, ())
+            if entry.get("home") == "design"
+            and (entry.get("question"), entry.get("answer")) not in has
+        ]
+        if not new:
+            return False
+        refused = RatificationRefused(
+            f"The {parent.doc_type.upper()} cannot take the clarifications of this document:"
+            " a review of it is open, or it has a proposal. Settle that, then ratify again"
+        )
+        if (
+            any(r.completed_at is None for r in await self._store.review_requests(parent.id))
+            or await self._store.live_proposal(parent.id) is not None
+        ):
+            raise refused
+        changes = [
+            {"section": target.id, "action": "insert", "block_id": None, "after": None, "item": e}
+            for e in new
+        ]
+        ops = to_change_ops(
+            self._declaration,
+            parent.doc_type,
+            changes,
+            before,
+            _item_ids(await self._ancestors(parent)),
+            await self._store.used_item_ids(parent.id),
+        )
+        final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
+        n = len(new)
+        note = f"Amendment: {n} clarification{'s' if n > 1 else ''} added (plan {doc.id})"
+        row = await self._store.attach_revision(
+            self._new_revision(
+                uuid4(), parent.id, parent.doc_type, latest.seq, final, actor, attach_note=note
+            )
+        )
+        if not await self._ratify_amendment(parent, row, final, actor, skip=doc.id):
+            raise refused
+        return True
 
     async def reject_suggestion(self, suggestion_id: UUID, reason: str, actor: Actor) -> None:
         """Reject a waiting suggestion with a typed reason; the others stay (DEC-0020; human
@@ -1214,6 +1285,8 @@ class AuthoringService:
                 declared = target_section.item
                 assert declared is not None  # a ref targets a structured section
                 for entry in ancestors[ancestor].structured.get(target, ()):
+                    if not isinstance(entry.get("id"), str):
+                        continue  # ratified before its section had ids: nothing can name it
                     target_id = str(entry["id"])
                     found.append(
                         Coverage(
@@ -1694,6 +1767,9 @@ class AuthoringService:
         snapshot (the one read the gate was judged on) against a race. Raises `RatificationRefused`,
         `ValueError` (agent actor), `DocumentNotFound`.
 
+        A document whose clarifications have the home `design` first gives them to its
+        parent as an amendment (`_amend_parent`), and then pins that new ratification.
+
         A document with a parent pins the parent's latest ratification as
         `parent_ratification_id` (the argument is not read), is gated against that
         ratification's revision, and is refused while the parent has none. Without a parent,
@@ -1731,6 +1807,13 @@ class AuthoringService:
             raise RatificationRefused(
                 f"revision {latest.seq} does not match its stored hash; refusing to attest it"
             )
+        if await self._child_running([doc]) is not None:  # before the parent is amended
+            raise RatificationRefused("A run works on the document; wait for it to finish")
+        if doc.parent_id is not None and await self._amend_parent(doc, stored, actor):
+            # the entries are only added, so what the gate read of the parent holds
+            ratification = await self._parent_ratification(doc)
+            assert ratification is not None
+            parent_ratification_id = ratification.id
         now = datetime.now(UTC)
         outbox = {
             "payload_version": 1,

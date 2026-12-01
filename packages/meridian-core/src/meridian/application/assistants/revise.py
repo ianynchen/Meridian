@@ -107,6 +107,7 @@ _NO_SEXTANT_NOTE = (
 )
 #: The sections a design and a design-details run (by `_phase_verb` key) change, besides the
 #: `role: gate` ones (the choice section is an options run's).
+_CLARIFICATIONS = "clarifications"
 _VERB_SECTIONS = {
     "design": ("design-summary", "components", "design-decisions", "key-flows", "contracts"),
     # The split Details (design-review-loop §2): the phase comes from the content.
@@ -132,8 +133,11 @@ _VERB_SECTIONS = {
         "risks",
         "architecture-delta",
     ),
-    "plan": ("work-orders",),  # and the Plan Summary, its gate section
-    FIX_VERB: ("work-orders",),  # the fix of a plan review's blocking findings (plan §5.5)
+    "plan": ("work-orders", _CLARIFICATIONS),  # and the Plan Summary, its gate section
+    FIX_VERB: (
+        "work-orders",
+        _CLARIFICATIONS,
+    ),  # the fix of a plan review's blocking findings (plan §5.5)
 }
 #: The Design Summary field that lists the ACs that no scenario of the component can prove.
 _PROVEN_ELSEWHERE = "proven_elsewhere"
@@ -157,8 +161,9 @@ _ONE_SUGGESTION = DocFinding(
     field=None,
     message="A low-level-design round makes at most one suggestion",
 )
-#: The checks of a plan run (plan §4): one suggestion; an output with a suggestion or a
-#: finding on the low-level TDD; no item on the plan itself.
+#: The checks of a plan run (plan §4, plan-clarifications §5): one suggestion; an output
+#: with a suggestion, a question or a finding on the low-level TDD; an output that asks
+#: (question items on the plan, each with its home) has no suggestion.
 _PLAN_ONE = DocFinding(
     code="plan-one",
     section=None,
@@ -171,20 +176,36 @@ _PLAN_EMPTY = DocFinding(
     section=None,
     item=None,
     field=None,
-    message="A plan run has no suggestion and no item: write the plan, or raise with"
-    " parent_item the findings that say why the low-level TDD cannot be cut",
+    message="A plan run has no suggestion and no item: write the plan, ask your questions,"
+    " or raise with parent_item the findings that say why the low-level TDD cannot be cut",
 )
+_PLAN_MIXED = DocFinding(
+    code="plan-asks",
+    section=None,
+    item=None,
+    field=None,
+    message="A plan run asks or writes, not the two: an item on the plan is a question item"
+    ' (or the list "The agent\'s calls"), and an output with one has no suggestion. The plan'
+    " is written after the owner answers. Raise a fault of the design with parent_item",
+)
+#: The line of a plan question that proposes the home of its answer (plan-clarifications §3).
+_HOME = re.compile(r"^[\s*_>`-]*Home:[\s*_`]*(design|plan)\b", re.IGNORECASE | re.MULTILINE)
 _PLAN_ASKS = DocFinding(
     code="plan-asks",
     section=None,
     item=None,
     field=None,
-    message="A plan run raises no item on the plan: a plan asks nothing and decides nothing;"
-    " raise a missing fact as a finding on the low-level TDD with parent_item",
+    message="A plan-fix run raises no item on the plan: raise a missing fact as a finding on"
+    " the low-level TDD with parent_item",
 )
 #: The one-suggestion check of a plan-fix run (plan §5.5), in its words.
 _FIX_ONE_SUGGESTION = _PLAN_ONE.model_copy(
     update={"message": "A plan-fix run makes one suggestion: put every change in it"}
+)
+#: The result line of a plan run that asked.
+_PLAN_WAITS = (
+    "The plan is not written: the planner has questions. Answer and accept each question,"
+    " and accept the list of the agent's calls. Then write the plan again."
 )
 #: The result line of a plan run that raised only findings on the low-level TDD.
 _PLAN_NOT_WRITTEN = (
@@ -1087,6 +1108,13 @@ class _ReviseRuns:
                     " decided Design Decision whose rationale starts with its ref):\n"
                     + "\n".join(f"- {ref}: {text}" for ref, text in missing)
                 )
+            if run.verb == "plan" and (answers := await self._plan_answers(run.document_id)):
+                tail.append(
+                    "\n\nAnswered questions, with the list of your calls that the owner kept"
+                    " (write each answer and each kept call as an item of Clarifications; the"
+                    " label of the item starts with the ref):\n"
+                    + "\n".join(f"- {ref}:\n  " + "\n  ".join(texts) for ref, texts in answers)
+                )
             fixed = [revise_prompt("", "", "", "", ""), *tail]  # the template and every later part
             if run.item_id is not None:
                 prompt, full, graph = await self._answer_prompt(
@@ -1168,8 +1196,27 @@ class _ReviseRuns:
                     raise ChecksFailed([_FIX_ONE_SUGGESTION if fixes else _PLAN_ONE])
                 if not suggestions and not items and not fixes:  # a fix can find no fault
                     found.append(_PLAN_EMPTY)
-                if any(item.parent_item is None for item in items):
-                    found.append(_PLAN_ASKS)
+                local = [item for item in items if item.parent_item is None]
+                if fixes:
+                    found += [_PLAN_ASKS] if local else []
+                else:
+                    calls = _calls_item(items)
+                    if local and (suggestions or any(i.kind != "question" for i in local)):
+                        found.append(_PLAN_MIXED)
+                    found += [
+                        DocFinding(
+                            code="plan-home",
+                            section=i.section,
+                            item=i.item,
+                            field="note",
+                            message="end the question with the line `Home: design` (the"
+                            " answer matters to another component, an operator or a later"
+                            " plan) or `Home: plan` (it matters only to the coder)",
+                        )
+                        for i in local
+                        if i.kind == "question" and i is not calls and not _HOME.search(i.note)
+                    ]
+                    found += await self._plan_unrecorded(run.document_id, suggestions)
                 found += await self._check_scope(run.document_id, run.verb, suggestions)
                 found += await self._plan_gaps(run.document_id, suggestions)
             elif run.verb in ("options", *_VERB_SECTIONS):
@@ -1231,7 +1278,21 @@ class _ReviseRuns:
             if asks:  # the page polls until the explain session ends (§3.5)
                 usage["explain"] = {"state": "running"}
                 before = {m.thread_id for m in await self._service.thread_messages(run.document_id)}
-            if rounds:
+            if run.verb == "plan" and calls is not None:  # the store marks the list
+                usage["result"] = _PLAN_WAITS
+                stored_rows = await self._service.submit_round(
+                    run.document_id,
+                    suggestions,
+                    items,
+                    [],
+                    [],
+                    agent(),
+                    run_id=run.id,
+                    attempts=attempt,
+                    usage=usage,
+                    calls=calls,
+                )
+            elif rounds:
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
                 if not (suggestions or items or answered or replies):
@@ -1254,7 +1315,8 @@ class _ReviseRuns:
                     usage["consistency_fix"] = {"blocks": sorted(fix), "pass_run": str(pass_run)}
                 no_change = run.item_id is not None and not suggestions and not items
                 if run.verb == "plan" and not suggestions:  # the page must say why (plan §4)
-                    usage["result"] = _PLAN_NOT_WRITTEN
+                    waits = any(i.parent_item is None for i in items)
+                    usage["result"] = _PLAN_WAITS if waits else _PLAN_NOT_WRITTEN
                 if run.verb == FIX_VERB and not suggestions:
                     usage["result"] = "The fix run changed nothing."
                 if run.verb == FIX_VERB and suggestions:  # the loop applies it and reviews
@@ -1414,6 +1476,46 @@ class _ReviseRuns:
             if change.get("section") not in {s.id for s in allowed}
         ]
         return outside
+
+    async def _plan_answers(self, document_id: UUID) -> list[tuple[str, list[str]]]:
+        """(ref, the texts of its messages, oldest first) of each question of the plan that
+        the owner accepted, the list "The agent's calls" included. `ref` is the first 8
+        characters of the item id."""
+        messages = await self._service.thread_messages(document_id)
+        return [
+            (str(t.id)[:8], [f"{m.author}: {m.body}" for m in messages if m.thread_id == t.id])
+            for t in await self._service.threads(document_id)
+            if t.kind == "question" and t.state == "accepted"
+        ]
+
+    async def _plan_unrecorded(
+        self,
+        document_id: UUID,
+        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
+    ) -> list[DocFinding]:
+        """`plan-clarification-missing` for each accepted question of the plan that the
+        plan's suggestion does not record: no new item of Clarifications has a label that
+        starts with its ref (plan-clarifications §5). `[]` with no suggestion."""
+        if not suggestions:
+            return []
+        labels = [
+            str(item.get("label", ""))
+            for _, changes in suggestions
+            for c in changes
+            if c.get("section") == _CLARIFICATIONS and isinstance(item := c.get("item"), Mapping)
+        ]
+        return [
+            DocFinding(
+                code="plan-clarification-missing",
+                section=_CLARIFICATIONS,
+                item=None,
+                field=None,
+                message=f"the owner accepted the question {ref}: write its answer as an item"
+                f" of Clarifications whose label starts with {ref}",
+            )
+            for ref, _ in await self._plan_answers(document_id)
+            if not any(label.startswith(ref) for label in labels)
+        ]
 
     async def _plan_gaps(
         self,
