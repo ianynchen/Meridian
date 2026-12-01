@@ -1,8 +1,8 @@
 ---
 description: The note of a plan-fix run. After a review of a plan, one run fixes the blocking findings of the review with the smallest change, as one suggestion that Meridian applies.
-version: 1
+version: 2
 updated: 2026-12-01
-hash: 701d5f417b79
+hash: 1a63b16ed22b
 ---
 Fix the blocking findings that the review raised on this plan. The parent document is the
 low-level TDD of the component. You are the planner who wrote the plan. You cannot ask
@@ -23,8 +23,11 @@ $findings
 
 1. Make one suggestion. Put every change in it. In its `reason`, write one line for each
    finding: its id, and what you changed, or why you changed nothing for it.
-2. Fix each finding in full. Do not make a work order smaller to remove a finding, and do
-   not move a part of the design out of the plan.
+2. Fix each finding in full. Do not take an item out of the plan to remove a finding, and
+   do not move a part of the design out of the plan. A split is not that: for a finding on
+   the size of a work order, cut it into two work orders that keep each item and each
+   scenario, when each part has a scenario that passes alone. When no part can pass alone,
+   keep the work order and say why in its `goal`.
 3. When a finding is wrong (the plan already does what it asks, or the low-level TDD says
    the opposite), change nothing for it, and say so in the `reason` with the item of the
    low-level TDD that shows it. When each finding is wrong, return no suggestion. The owner
@@ -35,7 +38,8 @@ $findings
 5. Raise no item on the plan, and close no item. The next review reads the plan again and
    closes each finding that the text now answers.
 6. The rules of a plan stay: one work order is one pull request and a slice, not a layer;
-   each item of `builds` is built in full; a work order has a `proof`, or a `no_proof` with
+   each item of `builds` is built in full; a work order builds at most 3 modules, or its
+   `goal` says why it cannot be smaller; a work order has a `proof`, or a `no_proof` with
    the reason; no code, no file path and no line number.
 
 The section "Ask or decide" of the system prompt does not apply to a plan.
