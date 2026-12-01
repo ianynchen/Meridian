@@ -14,6 +14,7 @@ const WORDS: Record<string, [string, string]> = {
   "design-details": ["drafting the details", "details draft"],
   decisions: ["recording the decisions", "decision records"],
   "low-level-design": ["running a design round", "design round"],
+  plan: ["writing the plan", "plan run"],
   builder: ["listing the planner's questions", "builder pass"],
   consistency: [
     "checking the round's changes against the document",

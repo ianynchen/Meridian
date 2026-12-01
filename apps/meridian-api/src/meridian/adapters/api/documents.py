@@ -62,6 +62,7 @@ from meridian.application.assistants.runner import (
     can_design,
     can_design_details,
     can_low_level_design,
+    can_plan,
 )
 from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import (
@@ -595,6 +596,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and idle
             and not structured.get("integration-scenarios")
             and can_low_level_design(service, doc_type),
+            can_plan=rev is not None
+            and idle
+            and can_plan(doc_type)
+            and not structured.get("work-orders"),
             can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
             decisions_notice=await service.decisions_notice(document_id),
             coverage=[
@@ -732,6 +737,15 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def low_level_design(document_id: UUID) -> Started:
         return Started(run=_run_out(await deps.runner.start_low_level_design(document_id)))
+
+    @router.post(
+        "/documents/{document_id}/plan",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a run that writes the plan: the work orders of the parent's design",
+    )
+    async def plan(document_id: UUID) -> Started:
+        return Started(run=_run_out(await deps.runner.start_plan(document_id)))
 
     def _sweep() -> DecisionSweep:
         if deps.sweep is None:

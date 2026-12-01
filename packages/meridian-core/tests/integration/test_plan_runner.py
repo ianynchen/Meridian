@@ -1,0 +1,208 @@
+"""The plan run against the real scratch store, with the scripted fake engine
+(docs/components/plan.md §4): the note, the refusals, the checks of its output through the
+repair loop, and a finding on the low-level TDD."""
+
+# ruff: noqa: F811 (a test names the fixture that it imports)
+
+from typing import Any
+from uuid import UUID
+
+import pytest
+from test_draft_runner import FakeEngine, prompts_used
+from test_frd import change, latest
+from test_low_level_state import C3, Design, design, service  # noqa: F401 (fixtures)
+from test_review_runner import review
+from test_revise_runner import turn
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.prompts import plan_note
+from meridian.application.assistants.runner import DraftRunner, can_plan
+from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+
+SUMMARY = change("plan-summary", {"goal": "The web serves a page.", "checks": ["scripts/check.sh"]})
+FLOW, SCENARIO = "LF-ACME3-01", "IS-ACME3-01"  # of the low-level TDD of C3 (the `design` fixture)
+ORDER = {
+    "label": "W1", "title": "Serve a page", "goal": "The web serves a page.",
+    "builds": [FLOW], "proof": [SCENARIO], "area": ["Web"],
+}  # fmt: skip
+QUESTION = {"kind": "question", "rating": "blocking", "section": "work-orders", "note": "Which?"}
+
+
+def plan(
+    *suggestions: list[dict[str, Any]], items: list[dict[str, Any]] | None = None
+) -> EngineTurn:
+    return turn(
+        {
+            "suggestions": [{"reason": "The plan.", "changes": s} for s in suggestions],
+            "review_items": items or [],
+        }
+    )
+
+
+GOOD = plan([SUMMARY, change("work-orders", ORDER)])
+
+
+def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, DraftRunner]:
+    fake = FakeEngine(list(script))
+    return fake, DraftRunner(service, load_declaration(), fake)
+
+
+async def started(service: AuthoringService, design: Design) -> UUID:
+    """The started plan of the ratified low-level TDD of C3: one flow, one scenario."""
+    return (await service.start_child(design.low[C3], operator())).id
+
+
+def test_the_note_has_the_checks_and_the_routed_items() -> None:
+    note = plan_note("- the checks", "[the items]")
+    assert "$" not in note
+    for words in ("- the checks", "[the items]", "A plan adds no design", "not a layer"):
+        assert words in note
+
+
+def test_can_plan_is_the_type_with_work_orders() -> None:
+    declaration = load_declaration()
+    assert can_plan(declaration.document_type("plan"))
+    for type_id in ("prd", "frd", "tdd", "low-level-tdd"):
+        assert not can_plan(declaration.document_type(type_id))
+
+
+async def test_start_refuses_a_document_that_is_no_plan(
+    service: AuthoringService,
+    design: Design,
+) -> None:
+    _, runs = runner(service)
+    with pytest.raises(ValueError, match="^Only a plan can be planned$"):
+        await runs.start_plan(design.low[C3])
+    assert await service.runs_for(design.low[C3]) == []
+
+
+async def test_a_run_writes_the_plan_in_one_suggestion(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    design: Design,
+) -> None:
+    plan_id = await started(service, design)
+    fake, runs = runner(service, GOOD)
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (run.verb, done.state, done.attempts) == ("plan", "succeeded", 1)
+    assert {"ste.md", "revise-system.md", "revise.md", "plan.md"} <= await prompts_used(
+        service, run.id
+    )
+    prompt = fake.sessions[0][3].prompts[0]
+    # the generated check list, and the parent with the ids that the plan names
+    assert "- work-orders: an item has proof, or no_proof with text; not both" in prompt
+    assert FLOW in prompt and SCENARIO in prompt
+    [waiting] = [s for s in await service.suggestions(plan_id) if s.row.state == "waiting"]
+    await service.accept_suggestion(waiting.row.id, operator())
+    [order] = (await latest(meridian_store, plan_id)).structured["work-orders"]
+    assert (order["id"], order["builds"], order["proof"]) == ("WO-ACME3-01", [FLOW], [SCENARIO])
+    assert (await service.gate(plan_id)).reasons == ("Review needed",)
+    with pytest.raises(ValueError, match="^Work Orders has an item; the plan is drafted$"):
+        await runs.start_plan(plan_id)
+
+
+@pytest.mark.parametrize(
+    ("first", "said"),
+    [
+        (plan([SUMMARY], [change("work-orders", ORDER)]), "plan-one — "),
+        (plan(), "plan-empty — "),
+        (plan([SUMMARY, change("work-orders", ORDER)], items=[QUESTION]), "plan-asks — "),
+        (plan([change("risks", {"risk": "R.", "mitigation": "M."})]), "plan-scope — "),
+        # a coverage gap, which a save does not read: the scenario is in no work order
+        (
+            plan([SUMMARY, change("work-orders", ORDER | {"proof": [], "no_proof": "None."})]),
+            f"no work-orders.proof names {SCENARIO}",
+        ),
+        # a save-level check of a work order, in the same repair turn
+        (
+            plan(
+                [SUMMARY, change("work-orders", {k: v for k, v in ORDER.items() if k != "proof"})]
+            ),
+            "work-order-proof — ",
+        ),
+    ],
+)
+async def test_a_refused_output_is_repaired_in_the_next_turn(
+    service: AuthoringService,
+    design: Design,
+    first: EngineTurn,
+    said: str,
+) -> None:
+    plan_id = await started(service, design)
+    fake, runs = runner(service, first, GOOD)
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2), done.reason
+    ((_, _, _, session),) = fake.sessions
+    assert said in session.prompts[1], session.prompts[1]
+    assert len(await service.suggestions(plan_id)) == 1
+
+
+async def test_a_finding_on_the_low_level_tdd_goes_to_it_and_needs_no_plan(
+    service: AuthoringService,
+    design: Design,
+) -> None:
+    plan_id = await started(service, design)
+    finding = {"kind": "finding", "rating": "blocking", "section": "work-orders",
+               "class": "missing", "note": "The flow names no module.", "parent_item": FLOW}  # fmt: skip
+    _, runs = runner(service, plan(items=[finding]))
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert done.state == "succeeded"
+    # no plan and no item on the plan: the result line says why
+    assert str((done.usage or {})["result"]).startswith("The plan is not written: ")
+    assert await service.threads(plan_id) == []
+    [routed] = await service.raised_on_parent(plan_id)
+    assert routed.document_id == design.low[C3]
+    # the next run's note lists it, so the planner does not raise it again
+    fake, runs = runner(service, GOOD)
+    await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    assert "The flow names no module." in fake.sessions[0][3].prompts[0]
+
+
+async def test_a_review_of_a_plan_lists_what_the_plan_raised_on_the_low_level_tdd(
+    service: AuthoringService, design: Design
+) -> None:
+    plan_id = await started(service, design)
+    finding = {"kind": "finding", "rating": "advisory", "section": "work-orders",
+               "class": "missing", "note": "The flow names no module.", "parent_item": FLOW}  # fmt: skip
+    _, runs = runner(service, plan([SUMMARY, change("work-orders", ORDER)], items=[finding]))
+    await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    await service.request_review(plan_id, operator())
+    fake, runs = runner(service, turn(review()))
+    await runs.start_review(plan_id)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    assert "# Findings on the low-level TDD" in prompt
+    assert "The flow names no module." in prompt
+
+
+async def test_work_orders_name_each_other_by_label(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+) -> None:
+    # One flow in two work orders: the second one names the first by its label.
+    plan_id = await started(service, design)
+    first = ORDER | {"label": "NEW-1", "proof": [], "no_proof": "The next work order proves it."}
+    second = ORDER | {"label": "NEW-2", "title": "Prove it", "depends_on": ["NEW-1"]}
+    _, runs = runner(
+        service, plan([SUMMARY, change("work-orders", first), change("work-orders", second)])
+    )
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1), done.reason
+    [waiting] = [s for s in await service.suggestions(plan_id) if s.row.state == "waiting"]
+    await service.accept_suggestion(waiting.row.id, operator())
+    one, two = (await latest(meridian_store, plan_id)).structured["work-orders"]
+    assert (one["id"], two["id"], two["depends_on"]) == (
+        "WO-ACME3-01", "WO-ACME3-02", ["WO-ACME3-01"],
+    )  # fmt: skip

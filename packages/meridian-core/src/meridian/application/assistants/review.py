@@ -40,6 +40,7 @@ from meridian.application.assistants.passes import (
     _quote_rule,
 )
 from meridian.application.assistants.prompts import (
+    plan_parent_items_part,
     review_builder_part,
     review_decisions_part,
     review_evidence_part,
@@ -1213,6 +1214,9 @@ class _ReviewRuns:
                 tail.append("\n\n" + review_web_note())
             if view.document.doc_type == "low-level-tdd":
                 tail.append("\n\n" + await self._sessions.parent_items(run.document_id))
+            if view.document.doc_type == "plan":
+                routed = await self._sessions.routed_items(run.document_id)
+                tail.append("\n\n" + plan_parent_items_part(routed))
             if groups:
                 tail.append(
                     "\n\nCoherence groups (the group id, its kind and the ids of its blocks; a"

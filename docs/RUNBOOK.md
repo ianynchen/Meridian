@@ -400,7 +400,8 @@ The first three keys go in `[agents]` (all verbs) or in a verb table, which wins
 `[agents]`. `prompt_chars` and `read_chars` go in `[agents]` only. Every run has the time
 cap, also a run that has no tools. The verbs are `draft`, `revise`, `review`, `extract`,
 `detail`, `describe`, `options`, `design`, `design-details`, `low-level-design`,
-`decisions`, `lookup` and `builder` (the builder pass, see "The design review loop").
+`decisions`, `lookup`, `builder` (the builder pass, see "The design review loop") and
+`plan` (the plan run, see "The plan").
 The two Details phases and the design phases use the verb of their run, not the name of the
 phase. Example: details 1 and details 2 both read `[agents.verbs.design-details]` (there is
 no `design-details-1` table); design 1 and design 2 of a low-level TDD read
@@ -1021,6 +1022,38 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   button. The API answers 400. An advisory item can be deferred.
 - **Web search.** With `[agents] web_lookups = true`, the rounds and the low-level review can
   search the web. The round tool cap is 150 (the review keeps 60). The round time cap is 1800 seconds.
+
+### The plan
+
+A plan cuts the ratified low-level TDD of one component into work orders. One work order
+is one pull request. The design is `docs/components/plan.md`.
+
+1. Open a ratified low-level TDD and select **Start the PLAN**. Meridian makes the plan
+   with only its parent link.
+2. On the plan, select **Write the plan**. The button starts a `plan` run. One agent
+   writes the Plan Summary and every work order as one suggestion. The button is there
+   only while the plan has no work order.
+3. Read the suggestion and accept it. Then select **Review**: each save opens a review
+   request, and Ratify is refused with "Review needed" until a review has read the
+   revision. The review reads the plan with the criteria `slice`, `full`, `whole`,
+   `no-design` and `order`.
+4. Ratify the plan when no blocking item is open.
+
+- **What code refuses.** A work order with no `proof` and no `no_proof`, or with the two
+  (`work-order-proof`); a cycle of `depends_on` (`work-order-cycle`); an `area` that is no
+  module of the low-level TDD (`work-order-area-unknown`); a scenario in `proof` that
+  cannot pass, because no work order before it builds what it tests
+  (`work-order-proof-unbuilt`). At Ratify also: a flow, contract detail, delta item or
+  scenario in no work order, and a module in no `area`. The plan run gets each of these in
+  its repair turn.
+- **A plan asks nothing.** When the low-level TDD lacks a fact that a work order needs,
+  the run raises a finding on the low-level TDD. It shows on that document, not on the
+  plan. The owner corrects the design there; the plan is then draft until the low-level
+  TDD is ratified again.
+- **The API.** `POST /documents/{id}/plan`. A document that is no plan gives 400 "Only a
+  plan can be planned". The document read gives `can_plan`.
+- **To change a plan that has work orders,** answer an item, or use a revise run with a
+  note. The plan run writes a plan only one time.
 
 ### The design review loop
 

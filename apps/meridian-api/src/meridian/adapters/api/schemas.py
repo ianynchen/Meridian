@@ -240,6 +240,7 @@ class DocumentDetail(BaseModel):
     can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
     can_low_level_design: bool  # a child item, no Integration Scenarios item, a revision, idle
+    can_plan: bool  # a type with work orders, no work order yet, a revision, idle
     can_record_decisions: bool  # ratified, something not yet in Binnacle, idle
     decisions_notice: str | None  # "Ratify is not finished" while decisions are not recorded
     coverage: list[CoverageOut]

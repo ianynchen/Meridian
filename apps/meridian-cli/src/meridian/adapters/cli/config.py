@@ -33,6 +33,7 @@ RUN_VERBS = frozenset(
         "lookup",
         "builder",
         "consistency",
+        "plan",
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.

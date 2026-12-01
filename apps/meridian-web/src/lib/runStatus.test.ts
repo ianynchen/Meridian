@@ -108,6 +108,20 @@ describe("runStatusText", () => {
   });
 });
 
+describe("plan verb", () => {
+  it("names the plan run, and shows why a plan was not written", () => {
+    expect(runStatusText(run("running", { verb: "plan" }))).toBe(
+      "The agent is writing the plan…",
+    );
+    expect(runStatusText(run("failed", { verb: "plan", reason: "x" }))).toBe(
+      "The plan run failed: x",
+    );
+    expect(
+      runStatusText(run("succeeded", { verb: "plan", result: "Not written." })),
+    ).toBe("Not written.");
+  });
+});
+
 describe("consistency verb", () => {
   it("says what the agent does", () => {
     expect(runStatusText(run("running", { verb: "consistency" }))).toBe(
