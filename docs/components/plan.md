@@ -140,8 +140,10 @@ yet. A rule is left out or done later only with a very good reason and the owner
 
 Code also checks three of these rules, so they do not depend on the model: rule 7 (an
 empty output is a finding, as for a design round), rule 8 (more than one suggestion is a
-finding) and "asks nothing" (a question item in a plan run is a finding). The plan run
-can change only the Plan summary and the Work orders (the scope check of a verb).
+finding) and "asks or writes" (an output with a question item and a suggestion is a
+finding; [plan-clarifications.md](plan-clarifications.md) §8 replaced "asks nothing"). The
+plan run can change only the Plan summary, the Clarifications and the Work orders (the
+scope check of a verb).
 
 The list of rule 9 is not written by hand. The declaration's check description
 (`describe_checks`) already generates the list of checks for the prompt of each type. The
@@ -504,7 +506,7 @@ the slice.
 
 ## 9. Owner decisions (2026-12-01)
 
-**Changed on 2026-12-01, not built yet:** clarifying questions at plan time are allowed.
+**Changed on 2026-12-01 (built, see its §8):** clarifying questions at plan time are allowed.
 The rules "the planner cannot ask anyone" (§4, rule 1) and "a plan decides nothing; each gap
 is a finding on the low-level TDD" (§3) are replaced. The design is
 [plan-clarifications.md](plan-clarifications.md).

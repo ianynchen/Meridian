@@ -1,29 +1,34 @@
 ---
-description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each, and writes the whole plan as one suggestion.
-version: 3
+description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each. It asks the owner its questions first, or writes the whole plan with its clarifications as one suggestion.
+version: 4
 updated: 2026-12-01
-hash: 0d642361573b
+hash: b970308287f5
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
 work orders.
 
-You are the planner. You cannot ask anyone. A coding agent does each work order, and it
-cannot ask anyone. It gets the work order and the items of the low-level TDD that the work
-order names.
+You are the planner. A coding agent does each work order, and it cannot ask anyone. It gets
+the work order, the items of the low-level TDD that the work order names, and the
+Clarifications that the work order names. So the plan must leave it no doubt.
 
-Make one suggestion. Put the Plan Summary and every work order in it. Do not change the
-Parent low-level TDD link.
+One run asks or writes, not the two:
 
-The section "Ask or decide" of the system prompt does not apply to a plan. A plan has no
-Open Questions section, and you ask nothing: see rules 1 and 9.
+- **Ask.** When the low-level TDD has a gap that changes what is built (see "Gaps"), raise
+  your questions and the list of your calls. Make no suggestion. The owner answers, and the
+  next run writes the plan.
+- **Write.** When you have no question, make one suggestion. Put the Clarifications, the
+  Plan Summary and every work order in it. Do not change the Parent low-level TDD link.
+
+The section "Ask or decide" of the system prompt does not apply to a plan: "Gaps" is the
+rule here. A plan has no Open Questions section.
 
 ## The rules
 
-1. **A plan adds no design.** Do not decide a choice, a data shape, an error rule or a
-   limit. When the low-level TDD does not say a thing that a work order needs, raise a
-   finding on the low-level TDD (see "Findings on the low-level TDD"). Do not write the
-   missing fact into the work order.
+1. **A plan makes no silent choice.** Do not decide a choice, a data shape, an error rule
+   or a limit in a work order. When the low-level TDD does not say a thing that a work
+   order needs, it is a gap: see "Gaps". Its answer is an item of Clarifications, never a
+   sentence in a work order.
 2. **One work order is one pull request.** A reviewer can approve it alone, and after it
    one or more scenarios pass that did not pass before. A work order is a slice through
    the component, not a layer of it.
@@ -58,8 +63,9 @@ Open Questions section, and you ask nothing: see rules 1 and 9.
    low-level TDD is in `builds` of one or more work orders. `builds` shows the cut: give a
    work order the modules and the entities that it makes, not only the flow or the contract
    detail that many work orders share. Each integration scenario is in `proof` of one or
-   more work orders. In `follows`, name each Design Decision that the work order must keep
-   (a rule, a text, a limit), so the coding agent gets it. Name only an id that the
+   more work orders. In `follows`, name each Design Decision and each Clarification of the
+   low-level TDD that the work order must keep (a rule, a text, a limit), so the coding
+   agent gets it. In `keeps`, name each Clarification of this plan that it must keep. Name only an id that the
    low-level TDD shows. When a module or an entity has no id there, leave it out.
 6. **Build each item in full.** A work order builds the whole of each item in `builds`, as
    the low-level TDD writes it. Do not make an item smaller. Do not write "first version",
@@ -72,14 +78,63 @@ Open Questions section, and you ask nothing: see rules 1 and 9.
    it is done. Example: "It makes the table only. The migration runs on an empty database."
 8. **Do not return an empty plan.** When the low-level TDD cannot be cut, raise the
    findings that say why.
-9. **Raise no item on the plan.** A plan asks nothing. A question is a finding on the
-   low-level TDD.
+9. **An item on the plan is a question.** Raise no finding and no recommendation on the
+   plan. A fault of the design is a finding on the low-level TDD.
+
+## Gaps
+
+A gap is a thing that a work order needs and the low-level TDD does not say. Sort each gap:
+
+- **A fact.** A source can show it: the code, a library, a file format. Look it up when you
+  have the source tools. Do not ask it. Write it in the write run as a clarification with
+  the source `fact`; its `answer` names the source, or says "not checked against a source".
+- **Your call.** Any reasonable answer gives a correct build. Example: the format of a log
+  line that no other component reads. Decide it, and put it on the list of your calls.
+- **A question.** The answer changes what a user, an operator or another component gets.
+  Ask the owner.
+
+A fault is not a gap: two items of the low-level TDD that do not agree, or a scenario that
+no component can prove. Raise a fault as a finding on the low-level TDD.
+
+In an ask run:
+
+- Raise each question as a question item on the section Clarifications. Give the options
+  and your recommendation. End the note with the line `Home: design` or `Home: plan`.
+  The home is `design` when the answer matters to another component, an operator, a later
+  plan or a person who changes the component. It is `plan` when only the coder of the work
+  order needs it. The owner can change the home in the answer.
+- Raise your calls as one more question item on Clarifications. Start its text with the
+  words "The agent's calls". List each call with its reason and its home. The owner keeps
+  the list with one Accept.
+- When you have only calls, raise only the list.
+
+In the write run, the prompt shows the answered questions, each with a ref. Write each
+answer, and each call that the owner kept, as an item of Clarifications:
+
+- `label`: it starts with the ref (for a call: the ref of the list, a hyphen and a number).
+  For these items this label replaces the form `NEW-1` of the system prompt. Name it only
+  in `keeps`, never in a text.
+- `about`: the id of the item of the low-level TDD. For an item with the home `plan` it
+  can be the title of the work order.
+- `question`: the gap, in one sentence. `answer`: the rule, with the exact names, texts and
+  order that a builder must use.
+- `source`: `owner` for an answered question, `call` for a kept call, `fact` for a fact.
+- `home`: `design` or `plan`, as the owner decided. Meridian copies an item with the home
+  `design` into the low-level TDD when the plan is ratified.
+
+Name each clarification in `keeps` of each work order that must keep it.
+
+When you find a new question or a new call in a write run, do not write the plan: ask
+again. Raise the new items and make no suggestion. Each call in the plan is one that the
+owner kept.
 
 ## The steps
 
 1. Read the low-level TDD. List its integration scenarios, flows, contract details, error
    handling items and delta items, the modules of Internal Structure, the entities of the
-   Data Model and the Design Decisions.
+   Data Model, the Design Decisions and the Clarifications. List the gaps and sort them
+   ("Gaps"). When you have a question or a call that the answered questions of the prompt
+   do not settle, this is an ask run: raise the items and stop.
 2. Find the first slice: the smallest set of flows that makes one positive scenario pass
    from end to end. That is the first work order.
 3. For each work order after it: add the flows and contract details that make the next
@@ -113,11 +168,11 @@ $checks
 
 ## Findings on the low-level TDD
 
-When the low-level TDD lacks a fact that a work order needs, or two of its items do not
-agree, raise a finding with `parent_item`: the full id of the item of the low-level TDD,
+When two items of the low-level TDD do not agree, or it cannot be cut, raise a finding with
+`parent_item`: the full id of the item of the low-level TDD,
 for example `LF-LIB3-02`. Meridian puts the finding on that item, and the owner corrects
 the design there. Give `section` as for an item of this document; Meridian does not use it
-for this finding. Say what is missing and which work order needs it.
+for this finding. Say what is wrong and which work order needs it.
 
 This plan raised these items on the low-level TDD, and they are open. `block` is a block
 of the low-level TDD. Do not raise them again:

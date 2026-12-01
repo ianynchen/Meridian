@@ -63,6 +63,7 @@ from meridian.application.assistants.runner import (
     can_design_details,
     can_low_level_design,
     can_plan,
+    plan_waits,
 )
 from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import (
@@ -600,7 +601,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
             can_plan=rev is not None
             and idle
             and can_plan(doc_type)
-            and not structured.get("work-orders"),
+            and not structured.get("work-orders")
+            and not plan_waits(await service.threads(document_id)),
             can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
             decisions_notice=await service.decisions_notice(document_id),
             coverage=[

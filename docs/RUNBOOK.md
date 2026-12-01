@@ -1071,18 +1071,25 @@ is one pull request. The design is `docs/components/plan.md`.
   other components that it needs (`needs`). Code refuses one that needs a component which
   this component does not call (`scenario-system-test`): that test is a system test, and
   the design run raises it on the key flow of the TDD.
-- **A plan asks nothing.** When the low-level TDD lacks a fact that a work order needs,
-  the run raises a finding on the low-level TDD. It shows on that document, not on the
-  plan. The owner corrects the design there; the plan is then draft until the low-level
-  TDD is ratified again.
+- **A plan run can ask.** When the low-level TDD has a gap, the first run writes no plan.
+  It raises its questions on the plan, and one item "The agent's calls" with the choices
+  that it made. Each question says the home of its answer: `Home: design` (the answer
+  matters outside this plan) or `Home: plan` (only the coder needs it). Reply to each
+  question and press Accept; say another home in the reply if you want one. Accept the
+  list of calls, or reply to it first. Then press the plan button again: the run writes
+  the plan and records each answer in the section Clarifications. The button is not there
+  while a question is open.
+- **A fault of the design** (two items that do not agree) is a finding on the low-level
+  TDD. It shows on that document, not on the plan. The owner corrects the design there;
+  the plan is then draft until the low-level TDD is ratified again.
 - **Clarifications.** A low-level TDD and a plan have a section Clarifications
   (`docs/components/plan-clarifications.md`): a detail that the design or the plan left
   open, with its answer. When you accept a suggestion that only adds clarifications to a
   ratified low-level TDD, the design stays ratified (the revision has the note "Amendment:
   1 clarification added"), and its plan gets a "parent changed" review. A suggestion that
-  changes one more thing is a normal save: the design is draft and needs its review. The
-  plan run does not write clarifications yet, so the rule "a plan asks nothing" holds for
-  now.
+  changes one more thing is a normal save: the design is draft and needs its review.
+  When you ratify a plan, Meridian copies each clarification of the plan with the home
+  `design` into the low-level TDD in this way; the two documents stay ratified.
 - **The API.** `POST /documents/{id}/plan`. A document that is no plan gives 400 "Only a
   plan can be planned". The document read gives `can_plan`.
 - **To change a plan that has work orders,** answer an item, or use a revise run with a

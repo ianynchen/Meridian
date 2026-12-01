@@ -7,7 +7,7 @@ import pytest
 from meridian.application.docmodel import load_declaration
 from meridian.domain.docmodel import Field, Section
 
-D = load_declaration()
+D = load_declaration(20)
 LOW = D.document_type("low-level-tdd")
 PLAN = D.document_type("plan")
 
@@ -31,7 +31,7 @@ def _without_new_parts(declaration: object) -> dict:  # type: ignore[type-arg]
     return d
 
 
-def test_v20_is_the_default() -> None:
+def test_v20_is_version_20() -> None:
     assert D.version == 20
 
 

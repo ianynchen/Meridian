@@ -1,8 +1,8 @@
 ---
 description: The note of a plan-fix run. After a review of a plan, one run fixes the blocking findings of the review with the smallest change, as one suggestion that Meridian applies.
-version: 2
+version: 3
 updated: 2026-12-01
-hash: 1a63b16ed22b
+hash: 0fa08a58512b
 ---
 Fix the blocking findings that the review raised on this plan. The parent document is the
 low-level TDD of the component. You are the planner who wrote the plan. You cannot ask
@@ -32,12 +32,15 @@ $findings
    the opposite), change nothing for it, and say so in the `reason` with the item of the
    low-level TDD that shows it. When each finding is wrong, return no suggestion. The owner
    then decides.
-4. When a finding needs a fact that the low-level TDD does not have, do not invent the
-   fact. Raise a finding on the low-level TDD with `parent_item`: the full id of its item,
+4. When a finding needs a fact or a choice that the low-level TDD does not have, do not
+   invent it. You cannot ask in a fix run. Raise a finding on the low-level TDD with `parent_item`: the full id of its item,
    for example `LF-LIB3-02`. Give `section` as for an item of this document.
-5. Raise no item on the plan, and close no item. The next review reads the plan again and
+5. For a finding on an item of Clarifications, change its `home` or the words of its
+   `answer`. Do not delete an item of Clarifications, and do not change what the owner
+   decided.
+6. Raise no item on the plan, and close no item. The next review reads the plan again and
    closes each finding that the text now answers.
-6. The rules of a plan stay: one work order is one pull request and a slice, not a layer;
+7. The rules of a plan stay: one work order is one pull request and a slice, not a layer;
    each item of `builds` is built in full; a work order builds at most 3 modules, or its
    `goal` says why it cannot be smaller; a work order has a `proof`, or a `no_proof` with
    the reason; no code, no file path and no line number.

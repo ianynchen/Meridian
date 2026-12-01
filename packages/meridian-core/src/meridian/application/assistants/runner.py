@@ -206,6 +206,12 @@ def can_plan(doc_type: DocumentType) -> bool:
     return work_order_section(doc_type) is not None
 
 
+def plan_waits(threads: Sequence[ThreadRow]) -> bool:
+    """Whether a plan waits for its owner (plan-clarifications §5): a question item on it is
+    open. The list "The agent's calls" is a question item, and Accept closes it."""
+    return any(t.kind == "question" and t.state == "open" for t in threads)
+
+
 #: The types whose review is followed by the review-fix loop (plan §5.5; owner ruling
 #: 2026-12-01: the plan only for now). A plan decides nothing, so an agent can fix each
 #: finding; a finding on a design often needs the owner's decision first.
@@ -464,7 +470,8 @@ class DraftRunner:
     async def start_plan(self, document_id: UUID) -> RunRow:
         """Start a revise run of verb `plan` (plan §4): it writes the whole plan as one
         suggestion. Raises `ValueError` when the document's type has no work orders or its
-        Work Orders section has an item, else as `start_revise`."""
+        Work Orders section has an item, or while a question on the plan is open
+        (`plan_waits`), else as `start_revise`."""
         open_prompt_record()
 
         def refusal(
@@ -478,6 +485,12 @@ class DraftRunner:
             return None
 
         doc = (await self._service.document_view(document_id)).document
+        planned = can_plan(self._declaration.document_type(doc.doc_type))
+        if planned and plan_waits(await self._service.threads(document_id)):
+            raise ValueError(
+                "The plan has open questions: answer and accept each one, and accept the"
+                " list of the agent's calls"
+            )
         note = plan_note(
             "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type)),
             await self._sessions.routed_items(document_id),
