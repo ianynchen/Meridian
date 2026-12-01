@@ -27,8 +27,7 @@ product.
 | Plan, work orders | Not built yet |
 | Systems, Decisions and Entities pages | Not built yet |
 
-`CHANGELOG.md` is the current record of what is built. `docs/PROJECT.md` has the
-delivery record of the earlier parts; it is behind for the newest stages.
+`docs/PROJECT.md` has the status of each part. `CHANGELOG.md` has each change.
 
 ## How it works
 
