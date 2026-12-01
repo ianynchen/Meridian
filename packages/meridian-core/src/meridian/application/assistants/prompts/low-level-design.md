@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 27
-updated: 2026-11-29
-hash: 082f83301a2c
+version: 28
+updated: 2026-12-01
+hash: 83f4d56fe6ad
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -287,11 +287,22 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
   seam.
 - Fill the Data Model, the Error Handling and the Risks sections from the decisions, the
   TDD and the code.
+- In design 1, think also of what the component will meet and no FR names: an empty
+  input, a very large input, a wrong encoding, two requests at the same time, a dependency
+  that answers late or two times. A requirement that says nothing about an input does not
+  permit a result that does harm. Take the cases that are probable in the real use of
+  this component and whose wrong result does harm, at most five. Write an Error Handling
+  item for each, and a flow ending that handles it; design 2 then writes its scenario. The
+  size test decides how much is built: a case needs a visible, exact result, not a new
+  guard, retry or mode.
 - In Integration Scenarios, write the scenarios as the section's format says. Each FR in
   `realizes` gets a `positive` and a `negative` scenario, and a `boundary` scenario where
   the FR, its ACs or the design have a limit. Cover each AC of those FRs, each contract
   detail, each error item and each pass/fail NFR. A measured NFR has no scenario: its
   `verification` shows it. Each `expected` gives the exact result and the state after.
+  In design 2, a case that no FR names gets a scenario only when the saved Error Handling
+  has its item. When you see such a case that design 1 did not write, do not write a
+  scenario with a new error: write a Risks entry that says what the component does today.
 - In NFR Conformance, add one entry for each NFR that the TDD's NFR Conformance gives to
   this component. Its `how` gives the mechanism with exact values, not the target again.
   Its `verification` gives the method, the load or data size, and the threshold.

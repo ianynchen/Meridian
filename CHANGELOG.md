@@ -12,6 +12,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   (`MeridianStore.used_item_ids`), and a deleted item leaves a gap. The rule is from the
   comparison with other planning systems (`docs/research/plan-formats.md` §8).
 
+### Changed
+- The low-level design covers the cases that no requirement names (owner decision 2026-12-01;
+  from superpowers' "Review Focus", `docs/research/plan-formats.md` §8). The design 1 phase
+  writes an Error Handling item and a flow ending for at most five probable inputs or
+  conditions that no FR names and whose wrong result does harm (an empty input, a very large
+  input, two requests at the same time); design 2 writes their scenarios. The review of a
+  low-level TDD has a new criterion, `unmet` (v17): it raises such a case only when the
+  document gives no result for it, and raises nothing when no case passes that test.
+  `low-level-design.md` is version 28.
+- The RUNBOOK says how to get a review by a different model from the writer's: the `review`
+  verb gets its own profile. No code change.
+
 ### Added
 - The plan run (`docs/components/plan.md` §4): on a plan with no work order, **Write the
   plan** starts a run of the new verb `plan` (`POST /documents/{id}/plan`; the document read
