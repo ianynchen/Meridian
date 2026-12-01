@@ -371,6 +371,20 @@ def low_level_design_note() -> str:
     return _text("low-level-design.md")
 
 
+def plan_parent_items_part(items: str) -> str:
+    """The part a plan review adds to its first prompt: how to raise a finding on the
+    low-level TDD (`parent_item`) and the open items that the plan raised there (`items`,
+    JSON). The plan run has the same rules in its note (`plan.md`)."""
+    return Template(_text("plan-parent-items.md")).substitute(items=items)
+
+
+def plan_note(checks: str, items: str) -> str:
+    """The note of a plan run (docs/components/plan.md §4): the rules of the plan verb, the
+    checks that code runs on a plan (`checks`, one line each) and the open items that the
+    plan raised on its low-level TDD (`items`, JSON)."""
+    return Template(_text("plan.md")).substitute(checks=checks, items=items)
+
+
 def sources_part(sources: str, skipped: str, *, review: bool, current_architecture: bool) -> str:
     """The part a run on a design-stream document adds to its first prompt: the read tools
     at each source's commit (`sources`, one `name@commit` per line; "": `no-sources.md`),

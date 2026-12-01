@@ -417,6 +417,10 @@
             "title": "Can Options",
             "type": "boolean"
           },
+          "can_plan": {
+            "title": "Can Plan",
+            "type": "boolean"
+          },
           "can_record_decisions": {
             "title": "Can Record Decisions",
             "type": "boolean"
@@ -643,6 +647,7 @@
           "can_design",
           "can_design_details",
           "can_low_level_design",
+          "can_plan",
           "can_record_decisions",
           "decisions_notice",
           "coverage",
@@ -3024,6 +3029,76 @@
           }
         },
         "summary": "Start a run that proposes the solution options"
+      }
+    },
+    "/documents/{document_id}/plan": {
+      "post": {
+        "operationId": "plan_documents__document_id__plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a run that writes the plan: the work orders of the parent's design"
       }
     },
     "/documents/{document_id}/ratify": {

@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The plan run (`docs/components/plan.md` §4): on a plan with no work order, **Write the
+  plan** starts a run of the new verb `plan` (`POST /documents/{id}/plan`; the document read
+  gives `can_plan`). One agent reads the ratified low-level TDD and writes the Plan Summary
+  and every work order as one suggestion (prompt `plan.md`, with the list of the code checks
+  that the declaration generates). Code refuses, in the same repair turn: more than one
+  suggestion (`plan-one`), an empty output (`plan-empty`), an item on the plan itself
+  (`plan-asks`; a missing fact is a finding on the low-level TDD), a change outside the Plan
+  Summary and the Work Orders (`plan-scope`), and a coverage gap that a save does not read (a
+  flow or a scenario in no work order). Migration `0027-plan-verb`; `plan` is a verb of
+  `[agents.verbs]`.
+- The plan prompt and the plan review take rules from the planner and plan-check prompts of
+  GSD, superpowers, gstack, Compound Engineering and Spec Kit (owner ruling 2026-12-01; the
+  comparison is `docs/research/plan-formats.md` §8): no reduced item, a size test in the two
+  directions, a goal as a result. v17 has a fifth plan criterion, `full`.
 - The plan, the child of a low-level TDD (`docs/components/plan.md`; owner decision 2026-12-01).
   Declaration v17 adds the type `plan` with a Plan Summary and a list of work orders
   (`WO-{prefix}-NN`: `title`, `goal`, `builds`, `proof`, `no_proof`, `depends_on`, `area`), and

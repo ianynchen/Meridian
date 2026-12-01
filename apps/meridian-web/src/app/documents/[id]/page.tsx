@@ -915,6 +915,22 @@ export default function DocumentPage() {
           Draft the design
         </button>
       )}
+      {detail.can_plan && (
+        <button
+          type="button"
+          disabled={blocked}
+          title={blockedWhy}
+          onClick={() =>
+            void act(() =>
+              api.POST("/documents/{document_id}/plan", {
+                params: { path: { document_id: id } },
+              }),
+            )
+          }
+        >
+          Write the plan
+        </button>
+      )}
       {detail.can_design_details && (
         <button
           type="button"

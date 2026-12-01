@@ -37,6 +37,7 @@ from meridian.application.docmodel.schema import (
     revise_schema,
 )
 from meridian.application.docmodel.template import empty_content, render_template
+from meridian.application.docmodel.work_orders import work_order_section
 
 __all__ = [
     "DeclarationError",
@@ -66,4 +67,5 @@ __all__ = [
     "review_schema",
     "revise_schema",
     "settle_section",
+    "work_order_section",
 ]

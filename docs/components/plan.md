@@ -1,7 +1,8 @@
 # The plan stage, first slice
 
 Status: the owner agreed to the design (2026-12-01). In work: the declaration and the code
-checks are built (§6); the plan run, the executor pass and the web part are not. An independent review checked each
+checks are built, and the plan run with its prompt, its API route and its button (§6); the
+executor pass and the web part of the project page are not. An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
@@ -94,6 +95,16 @@ Each rule below comes from a problem that a trial showed. The table says which.
 | 7 | "Do not return an empty plan. When the low-level TDD cannot be cut, raise the findings that say why." | 10 of 44 answer runs of trial 7 changed nothing and said nothing |
 | 8 | "Make one suggestion. Put every work order in it." | The low-level design run has this rule, because a plan in parts cannot be checked |
 | 9 | The list of the checks that code runs (§5.1), in the prompt: "Code runs these checks on your plan. Check each one before you answer." | A repair turn costs a full turn. A model that knows the check passes it at the first attempt more often |
+| 10 | "Build each item in full. Do not make an item smaller. Do not write 'first version', 'simplified', 'for now' or 'later' in a goal. When one item is in two work orders, each goal says which part it builds." | Not from a trial. GSD, Compound Engineering and gstack have this rule, and GSD's checker always blocks on it. Our coverage check sees a dropped id, not a weakened item |
+| 11 | Two tests for the size: split when a reviewer could reject one part and approve the other; join when neither part has a scenario that passes alone | Not from a trial. superpowers and GSD have these tests. We have no size number yet (§5.1) |
+| 12 | A goal is a result, not an activity, with a bad example ("Implement the renew flow") | Not from a trial. GSD: a goal is "outcome-shaped, not task-shaped" |
+
+Rules 10 to 12 come from the comparison, rule by rule, with the planner and plan-check
+prompts of GSD, superpowers, gstack, Compound Engineering and Spec Kit (owner ruling,
+2026-12-01: these are industry practice; we deviate only with a reason).
+`docs/research/plan-formats.md` §8 has the comparison, and each rule that is not taken
+yet. A rule is left out or done later only with a very good reason and the owner's consent
+(second ruling, 2026-12-01). When a plan of a trial is bad, look there first.
 
 **The cut rule in the prompt.**
 
@@ -196,7 +207,8 @@ declaration. The review reads the plan and its low-level TDD.
 
 | Criterion | The question |
 |---|---|
-| `slice` | After each work order alone, with the ones it depends on, can its `proof` pass? Is a work order a layer (only data classes, only tests, only set-up)? |
+| `slice` | Read the fields, not only the title. After each work order alone, with the ones it depends on, can its `proof` pass? Is a work order a layer (only data classes, only tests, only set-up)? Is it too large (a reviewer could reject one part and approve the other) or too small (no scenario passes without another work order)? |
+| `full` | Does a `goal` or a `no_proof` make an item of `builds` smaller than the low-level TDD writes it (a first version, a simplified case, a part left for later that no work order builds)? When one item is in two work orders, does each goal say its part, and do the parts make the whole? A reduced item is blocking. Is each goal a result, not an activity? |
 | `whole` | Does a behaviour of the low-level TDD have no work order? Look at the parts with no ids: Internal Structure, Data Model, NFR Conformance, Risks |
 | `no-design` | Does the plan state a fact about the design that the low-level TDD does not have, or one that disagrees with it? |
 | `order` | Does a work order need something that only a later work order builds, which check 7 cannot see (a module, a data entity)? |
@@ -365,8 +377,12 @@ the slice.
   purpose: the design is decided in the design.
 - The owner must then change a ratified low-level TDD to close the item. That sends the
   low-level TDD to draft and its plan with it, by the parent-change rule.
-- `checks` is a field of the plan summary in this slice. It belongs to the system's
-  configuration when the Systems list exists.
+- `checks` is a field of the plan summary in this slice. The plan run takes the commands
+  from the documents or from the rule files of the repository (its README, `AGENTS.md`), and
+  writes "not given" when none names one. It belongs to the system's configuration when
+  the Systems list exists.
+- A plan run that raises only findings on the low-level TDD writes no plan. The run then
+  says so in its result line, and **Write the plan** shows again.
 
 ## 9. Owner decisions (2026-12-01)
 

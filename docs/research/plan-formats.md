@@ -168,6 +168,66 @@ adapter, execution), then wider. The plan stage is first.
 Not decided: the first component (proposed: the Converter adapter), what runs the
 coding agent, and a learning step after the work.
 
+## 8. The planner and plan-check prompts, rule by rule (2026-12-01)
+
+Sections 2 to 4 compare what a plan is. This section compares the rules that each system
+gives its planner and the checks that it runs on a plan, with Meridian's plan prompt
+(`prompts/plan.md`) and checks (`docs/components/plan.md` §5). Read: GSD
+(`gsd-planner.md`, `gsd-plan-checker.md`, `plan-phase.md`), superpowers 7.0.2
+(`writing-plans`), gstack (`plan-eng-review`, `plan-ceo-review`), Compound Engineering
+(`ce-plan`, `ce-doc-review` and its reviewers), Spec Kit (`tasks.md`, `analyze.md`).
+
+**Owner ruling (2026-12-01).** These are industry practice. Meridian can deviate, but not
+without a good reason. When a plan of a trial is bad, look first at what these systems do
+and Meridian does not: the table "Not taken yet" below.
+
+**Second owner ruling (2026-12-01).** "We don't defer without a very good reason and require
+user consent." So the table "Not taken yet" is a list of proposals. A row is a deviation
+only when its last column says that the owner agreed.
+
+**Equal or stronger in Meridian**
+
+| Their rule | Meridian |
+|---|---|
+| Each requirement has a unit (GSD dimension 1, Spec Kit pass E, Compound origin re-read): a model checks it | Code checks it: each flow, contract detail, delta item and scenario is in a work order |
+| A unit with no requirement (Spec Kit "unmapped tasks", Compound whole-doc reviewer) | `builds` is required and can name only ids of the design |
+| No cycle and no forward reference (GSD dimension 3) | Code: `work-order-cycle`, `work-order-proof-unbuilt` |
+| Each unit has an automated, specific proof (GSD `<verify>`, Compound test scenarios) | `proof` names scenarios with exact expected results; `no_proof` says what shows that it is done |
+| A vertical slice, not a layer; the first unit goes end to end (GSD MVP mode, Spec Kit story phases) | The cut rule with a good and a bad example; step 2 of the prompt |
+| After each unit a user can do something new (GSD MVP mode) | After each work order a scenario passes that did not pass before |
+| Missing fact: flag it, do not invent it (GSD, Compound, gstack) | A finding on the low-level TDD; code refuses an item on the plan (`plan-asks`) |
+| "Could another instance execute without a question?" (GSD), the feasibility reviewer (Compound) | The executor pass: a session tries each work order (plan.md §5.3) |
+| The repository is safe after each merge (Compound PR groups) | `checks` of the Plan Summary must pass after each work order |
+
+**Taken into the prompt and the criteria on 2026-12-01**
+
+| Their rule | Source | In Meridian |
+|---|---|---|
+| No scope reduction: "v1", "simplified", "for now", "wired later" are forbidden, and the checker always blocks | GSD planner and dimension 7b; Compound "never trims what it did [ask]"; gstack "Never cut an established contract" | Prompt rule 6; review criterion `full`, blocking |
+| Size in the two directions: split where a reviewer could reject one part and approve its neighbour; combine when neither is meaningful alone | superpowers "Task Right-Sizing"; GSD "combine signals" | Prompt rule 2; criterion `slice` |
+| One maker for each shared thing | Compound PR groups | An item in two work orders: each goal says its part (prompt rule 6, criterion `full`) |
+| A goal is an outcome, not a task | GSD goal-backward step 1 | Prompt rule 4, with a bad example |
+| The checker reads the fields, not the names | GSD "DO NOT trust task names alone" | The text of criterion `slice` |
+
+**Not taken yet: each row needs the owner's consent**
+
+| Their rule | Source | The proposed reason (not agreed until the owner says so) |
+|---|---|---|
+| Exact file paths in each unit, and the test code | superpowers, GSD, Spec Kit | **The owner agreed (2026-11-30):** a plan holds modules and no code; the low-level TDD has the detail by id. Look here first when the executor pass or a coding agent asks "which file" |
+| A size number (2 to 3 tasks, half a context window; 8 files or 2 new classes stops the review) | GSD, gstack, Compound scope guardian | **The owner agreed to deviate (2026-12-01).** A low-level TDD is often one microservice and can have many more than 3 items; the owner had no trouble with 10 or more items in one unit. A hard number would have no answer for a work order that really is larger. The two size tests of the prompt stay. Look here first when a coding agent cannot finish a work order in one session |
+| Waves and parallel marks; "same wave, no shared file" | GSD, Spec Kit `[P]` | Not in the first slice: work orders run one at a time |
+| A word scan for scope reduction by code | GSD checker scans a word list | Meridian's code checks do not read wording (FR-1.3a); the criterion `full` does it with a model. Look here when a reduced work order passes the review |
+| A list of deferred work in the plan ("NOT in scope") | gstack, Compound, GSD exclusions | A plan cannot defer: the design is the scope. To defer a thing, the owner changes the low-level TDD |
+| A cap of 3 check rounds, then the person decides | GSD revision loop | The owner starts each review in Meridian; a cap is a rule of a trial driver |
+| A second model as outside voice; reviews by personas | gstack, Compound cross-model pass | gstack's README: "have not shown a measured gain yet". Look here when the review misses faults that the executor pass or the coding agent finds |
+| Project rules (`CLAUDE.md`) checked against the plan | GSD dimension 10 | A plan has no code and no paths, so it can break few such rules. It belongs to the execution of a work order |
+| The five failure modes that the spec implies and no test exercises ("Review Focus") | superpowers | This is the job of the integration scenarios and the `plannable` criterion of the low-level TDD, one level up |
+| A unit id never changes or is used again | Compound | Meridian assigns the ids. Known fault: the highest id is used again after its item is deleted |
+
+Not read in full: gstack's reality rows (their text is in a binary), parts of the Compound
+reference files, GSD's successor repository (`open-gsd/gsd-core`), which adds checks of
+the verify commands.
+
 ## 7. Sources
 
 Local paths are under `~/.claude/plugins/cache/claude-plugins-official/` and

@@ -45,7 +45,7 @@ def test_the_plan_is_the_child_of_a_low_level_tdd_started_from_it() -> None:
     assert plan.section("parent-low-level-tdd-link").populated_by == "system"
     # Each type has one gate section: the place of the tool-limit finding.
     assert [s.id for s in plan.sections if s.role == "gate"] == ["plan-summary"]
-    assert [c.id for c in plan.review_criteria] == ["slice", "whole", "no-design", "order"]
+    assert [c.id for c in plan.review_criteria] == ["slice", "full", "whole", "no-design", "order"]
 
 
 def test_the_work_order_fields() -> None:

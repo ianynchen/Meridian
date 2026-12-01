@@ -749,7 +749,8 @@ document_types:
             - {name: depends_on, type: ref, to: work-orders, many: true, required: false}
             - {name: area, type: text, many: true, required: true}
     review_criteria:
-      - {id: slice, question: "After each work order alone, with the ones it depends on, can its `proof` pass? Is a work order a layer and not a slice (only data classes, only tests, only set-up)? A layer is a finding."}
+      - {id: slice, question: "Read the fields of each work order, not only its title. After each work order alone, with the ones it depends on, can its `proof` pass? Is a work order a layer and not a slice (only data classes, only tests, only set-up)? A layer is a finding. Is a work order too large (a reviewer could reject one part of it and approve the other part) or too small (it has no scenario that passes without another work order)?"}
+      - {id: full, question: "Does a `goal` or a `no_proof` make an item of `builds` smaller than the low-level TDD writes it: a first version, a simplified case, a part left for later that no work order builds? When one item is in two work orders, does each `goal` say its part, and do the parts make the whole item? A reduced item is blocking. Is each `goal` a result that a reader can see, not an activity?"}
       - {id: whole, question: "Does a behaviour of the low-level TDD have no work order? Look at the parts with no ids: Internal Structure, Data Model, NFR Conformance, Risks."}
       - {id: no-design, question: "Does the plan state a fact about the design that the low-level TDD does not have, or one that disagrees with it? Does it hold code, a file path or a line number? Each is a finding."}
       - {id: order, question: "Does a work order need something that only a later work order builds, and that its `depends_on` does not name (a module, a data entity)?"}

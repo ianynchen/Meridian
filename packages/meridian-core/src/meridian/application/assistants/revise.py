@@ -66,10 +66,13 @@ from meridian.application.authoring.service import (
 )
 from meridian.application.docmodel import (
     ItemGraph,
+    check_against_parent,
+    check_document,
     choice_section,
     flow_coverage,
     item_graph,
 )
+from meridian.application.docmodel.checks import COMPLETENESS_CODES
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -126,6 +129,7 @@ _VERB_SECTIONS = {
         "risks",
         "architecture-delta",
     ),
+    "plan": ("work-orders",),  # and the Plan Summary, its gate section
 }
 #: The section whose item ends the design rounds: the design is drafted.
 _SCENARIOS_SECTION = "integration-scenarios"
@@ -146,6 +150,36 @@ _ONE_SUGGESTION = DocFinding(
     item=None,
     field=None,
     message="A low-level-design round makes at most one suggestion",
+)
+#: The checks of a plan run (plan §4): one suggestion; an output with a suggestion or a
+#: finding on the low-level TDD; no item on the plan itself.
+_PLAN_ONE = DocFinding(
+    code="plan-one",
+    section=None,
+    item=None,
+    field=None,
+    message="A plan run makes one suggestion: put the Plan Summary and every work order in it",
+)
+_PLAN_EMPTY = DocFinding(
+    code="plan-empty",
+    section=None,
+    item=None,
+    field=None,
+    message="A plan run has no suggestion and no item: write the plan, or raise with"
+    " parent_item the findings that say why the low-level TDD cannot be cut",
+)
+_PLAN_ASKS = DocFinding(
+    code="plan-asks",
+    section=None,
+    item=None,
+    field=None,
+    message="A plan run raises no item on the plan: a plan asks nothing and decides nothing;"
+    " raise a missing fact as a finding on the low-level TDD with parent_item",
+)
+#: The result line of a plan run that raised only findings on the low-level TDD.
+_PLAN_NOT_WRITTEN = (
+    "The plan is not written: the low-level TDD lacks what a work order needs. The run"
+    " raised its findings on the low-level TDD. Close them there, then write the plan again."
 )
 #: The check of a TDD's design phase: its output holds one suggestion.
 _DESIGN_ONE = DocFinding(
@@ -1105,6 +1139,15 @@ class _ReviseRuns:
                     found.append(_phase_asks(key))
                 found += await self._check_scope(run.document_id, key, suggestions)
                 found += await self._check_phase(run.document_id, key, suggestions)
+            elif run.verb == "plan":
+                if len(suggestions) > 1:
+                    raise ChecksFailed([_PLAN_ONE])
+                if not suggestions and not items:
+                    found.append(_PLAN_EMPTY)
+                if any(item.parent_item is None for item in items):
+                    found.append(_PLAN_ASKS)
+                found += await self._check_scope(run.document_id, run.verb, suggestions)
+                found += await self._plan_gaps(run.document_id, suggestions)
             elif run.verb in ("options", *_VERB_SECTIONS):
                 found += await self._check_scope(run.document_id, run.verb, suggestions)
             if coherence and decision_group is None:
@@ -1186,6 +1229,8 @@ class _ReviseRuns:
                 if fix is not None:
                     usage["consistency_fix"] = {"blocks": sorted(fix), "pass_run": str(pass_run)}
                 no_change = run.item_id is not None and not suggestions and not items
+                if run.verb == "plan" and not suggestions:  # the page must say why (plan §4)
+                    usage["result"] = _PLAN_NOT_WRITTEN
                 if no_change:  # a success that changes nothing must say so (MERIDIAN-99)
                     usage["result"] = _NO_CHANGE
                 stored_rows = await self._service.submit_suggestions(
@@ -1341,6 +1386,30 @@ class _ReviseRuns:
             if change.get("section") not in {s.id for s in allowed}
         ]
         return outside
+
+    async def _plan_gaps(
+        self,
+        document_id: UUID,
+        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
+    ) -> list[DocFinding]:
+        """The coverage gaps of a plan run's suggestion (plan §5.1): the `COMPLETENESS_CODES`
+        findings of the content after it, the ancestors' included (a flow or a scenario in
+        no work order, a module in no `area`). A save does not read them, so without this
+        only the Ratify gate would, after the run. `[]` with no suggestion."""
+        if not suggestions:
+            return []
+        view = await self._service.document_view(document_id)
+        assert view.latest_revision is not None  # the run lock keeps the revision
+        stored = StoredContent.model_validate(view.latest_revision.content)
+        changes = [c for _, cs in suggestions for c in cs]
+        after = _content_after(self._declaration, stored, changes)[0].as_document_content()
+        ancestors = await self._service.ancestors(document_id)
+        return [
+            f
+            for f in check_document(self._declaration, after)
+            + check_against_parent(self._declaration, after, ancestors)
+            if f.code in COMPLETENESS_CODES
+        ]
 
     async def _check_coherence(
         self,

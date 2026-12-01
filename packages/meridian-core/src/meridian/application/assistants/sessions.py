@@ -435,9 +435,13 @@ class _Sessions:
 
     async def parent_items(self, document_id: UUID) -> str:
         """`parent_items_part` with the open items that the document raised on its parent."""
+        return parent_items_part(await self.routed_items(document_id))
+
+    async def routed_items(self, document_id: UUID) -> str:
+        """The open items that the document raised on its parent, as JSON."""
         routed = await self._service.raised_on_parent(document_id)
         messages = await self._service.thread_messages(routed[0].document_id) if routed else []
-        return parent_items_part(_json(_items(routed, messages, set())))
+        return _json(_items(routed, messages, set()))
 
     async def ancestor_markdowns(
         self, doc: DocumentRow, full: Collection[str] | None = None

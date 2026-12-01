@@ -66,6 +66,7 @@ from meridian.application.assistants.prompts import (
     low_level_design_note,
     open_prompt_record,
     options_note,
+    plan_note,
     repair_prompt,
 )
 from meridian.application.assistants.review import (
@@ -104,7 +105,9 @@ from meridian.application.authoring import (
 from meridian.application.docmodel import (
     builder_schema,
     choice_section,
+    describe_checks,
     settle_section,
+    work_order_section,
 )
 from meridian.application.ports import (
     DocumentRow,
@@ -189,6 +192,12 @@ def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> b
     item of its parent (`AuthoringService.item_section`). The revision and the run lock are
     the caller's."""
     return service.item_section(doc_type) is not None
+
+
+def can_plan(doc_type: DocumentType) -> bool:
+    """Whether a `doc_type` document allows a plan run: the type has work orders. The
+    revision, the empty Work Orders section and the run lock are the caller's."""
+    return work_order_section(doc_type) is not None
 
 
 #: The types that get the consistency pass before a later review (consistency-pass §4.1, §8):
@@ -440,6 +449,29 @@ class DraftRunner:
         return await self._start_verb(
             document_id, refusal, low_level_design_note(), "low-level-design"
         )
+
+    async def start_plan(self, document_id: UUID) -> RunRow:
+        """Start a revise run of verb `plan` (plan §4): it writes the whole plan as one
+        suggestion. Raises `ValueError` when the document's type has no work orders or its
+        Work Orders section has an item, else as `start_revise`."""
+        open_prompt_record()
+
+        def refusal(
+            doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
+        ) -> str | None:
+            section = work_order_section(doc_type)
+            if section is None:
+                return "Only a plan can be planned"
+            if structured.get(section.id):
+                return f"{section.title} has an item; the plan is drafted"
+            return None
+
+        doc = (await self._service.document_view(document_id)).document
+        note = plan_note(
+            "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type)),
+            await self._sessions.routed_items(document_id),
+        )
+        return await self._start_verb(document_id, refusal, note, "plan")
 
     async def _start_verb(
         self,
