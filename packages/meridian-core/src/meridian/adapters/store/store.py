@@ -512,6 +512,17 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else RevisionRow(**found)
 
+    async def used_item_ids(self, document_id: UUID) -> frozenset[str]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT DISTINCT jsonb_object_keys(item_hashes) AS id FROM {s}.revision"
+                    " WHERE document_id = %s"
+                ),
+                (document_id,),
+            )
+            return frozenset(row["id"] for row in await cur.fetchall())
+
     async def revisions(self, document_id: UUID) -> list[RevisionRow]:
         async with self._tx() as conn:
             cur = await conn.execute(

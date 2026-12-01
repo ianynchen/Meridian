@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+- An item id is never given to a second item (MERIDIAN-116). The number of a new item counted
+  on from the highest id of the latest revision only, so the id of a deleted last item was
+  given to the next new item. Example: `WO-PRI4-05` is deleted, and the next new work order
+  was `WO-PRI4-05` again. Now the count reads the ids of every revision of the document
+  (`MeridianStore.used_item_ids`), and a deleted item leaves a gap. The rule is from the
+  comparison with other planning systems (`docs/research/plan-formats.md` §8).
+
 ### Added
 - The plan run (`docs/components/plan.md` §4): on a plan with no work order, **Write the
   plan** starts a run of the new verb `plan` (`POST /documents/{id}/plan`; the document read

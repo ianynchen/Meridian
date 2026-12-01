@@ -546,6 +546,12 @@ class DocumentStore(Protocol):
         """Every revision of the document, oldest first."""
         ...
 
+    async def used_item_ids(self, document_id: UUID) -> frozenset[str]:
+        """Each item id that a revision of the document ever had (the keys of every
+        `item_hashes`): a new item never gets one of them again. Empty for a document with
+        no revision, and for an unknown document."""
+        ...
+
     async def get_revision(self, revision_id: UUID) -> RevisionRow | None: ...
 
     async def insert_threads(
