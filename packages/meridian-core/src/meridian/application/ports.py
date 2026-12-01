@@ -612,9 +612,12 @@ class DocumentStore(Protocol):
         ...
 
     async def record_ratification(
-        self, ratification: NewRatification, outbox_payload: Json
+        self, ratification: NewRatification, outbox_payload: Json, *, amendment: bool = False
     ) -> RatificationRow:
-        """Inserts the ratification and its `document_ratified` outbox row (occurred_at =
+        """`amendment` (the document was ratified before this revision, which only adds
+        clarifications): a waiting suggestion does not refuse it.
+
+        Inserts the ratification and its `document_ratified` outbox row (occurred_at =
         ratified_at). Raises `StaleRevision` unless the revision is still the latest,
         `LiveProposal` while the document has a live proposal, `SuggestionWaiting` while a
         suggestion waits, `StaleThreads` unless

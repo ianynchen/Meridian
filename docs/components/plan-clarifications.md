@@ -1,7 +1,9 @@
 # Clarifying questions at plan time
 
-Status: design, for the owner (2026-12-01). Not built. It changes `docs/components/plan.md`
-§3, §4, §5.3 and §5.5.
+Status: accepted by the owner (2026-12-01). Built: the two sections and the amendment rule
+without its model check (§3, §4; declaration v20). Not built: the plan run with questions,
+the executor pile `parent` as a question, and the model check (§5). It changes
+`docs/components/plan.md` §3, §4, §5.3 and §5.5.
 
 ## 1. Why
 
@@ -57,14 +59,14 @@ The two documents get a section **Clarifications**. One entry:
 
 | Field | Content |
 |---|---|
-| id | `CL-{prefix}-NN` |
+| id | `CL-{prefix}-NN` in a low-level TDD, `PC-{prefix}-NN` in a plan (a plan has the prefix of its low-level TDD, so the two forms must differ) |
 | `about` | The item that the entry adds detail to: an item of the low-level TDD, or a work order |
 | `question` | The gap, in one sentence |
 | `answer` | The rule, with the exact names, texts and order that a builder must use |
 | `source` | `owner` (an answered question), `call` (a call that the owner kept), or `fact` (with its source, or "not checked") |
 
-A work order names in `follows` the clarifications that it must keep, of the two documents,
-as it names Design Decisions today. So the coding agent gets them with its work order.
+A work order names the clarifications that it must keep, as it names Design Decisions
+today: the entries of the low-level TDD in `follows`, the entries of its plan in `keeps`. So the coding agent gets them with its work order.
 
 The planner proposes the home of each entry. The review of the plan checks it (a design
 answer in the plan is a finding). The owner sees the home with the question and can move
@@ -92,9 +94,12 @@ failed conversion", where the design says that it logs each outcome.
 What an amendment does to the other documents:
 
 - The plan that asked reads the new entry at once.
-- No child document goes back to draft for an amendment. Today a new revision of a
-  low-level TDD sends its plan to draft. An amendment revision must not do this, so the
-  state rule must tell an amendment from each other revision (§6).
+- A plan that is ratified goes back to draft, as for each new ratification of its parent:
+  it must take up the new entry. (The first text of this design said that no child goes to
+  draft. As built, an amendment is a new ratification of the amendment revision, by the
+  owner who accepted the entry, with the same pin of the TDD. So no state rule and no
+  migration changes. Only a run of the plan itself adds a clarification, and that plan is a
+  draft then, so the case is rare.)
 - A sibling design can read the entry, as it reads the ratified design today.
 
 The section must not become a second design. When the low-level TDD is next changed for a
@@ -137,7 +142,7 @@ it starts no fix round.
 | Plan run | Rounds: the phase from the open questions and the kept list, as `_design_phase`. The check `plan-asks` goes; a question item on the plan is allowed in a round |
 | Prompts | `plan.md`: the three kinds in place of "you cannot ask anyone"; `review-executor.md`: the pile `parent` gives a question. `plan-fix.md`: no change |
 | Service | The amendment save: a save by the engine of entries that the owner accepted, with the three checks of §4 |
-| State | A revision is marked as an amendment when it is saved. A ratified low-level TDD stays ratified after an amendment revision, and its plan does not go to draft for it (the `document_state` view, one migration) |
+| State | No change: the accept of an amendment records a ratification of the new revision (`AuthoringService._ratify_amendment`). The revision has the note "Amendment: N clarification(s) added" |
 | Low-level design run | It puts the open clarifications into their items when it next changes the design |
 | Web | A question on a plan shows its home; the Clarifications section shows as each section |
 

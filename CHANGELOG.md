@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Clarifications (declaration v20; `docs/components/plan-clarifications.md`, owner decision
+  2026-12-01). A low-level TDD and a plan have a list section Clarifications: one entry has
+  the item that it is about, the question, the answer and its source (`owner`, `call`,
+  `fact`). A work order names the entries that it must keep (`follows` for the design,
+  `keeps` for the plan). The amendment rule: when the owner accepts a suggestion that only
+  adds clarifications to a ratified low-level TDD, the design stays ratified (a new
+  ratification of that revision, by that owner). Each other save sends it to draft, as
+  before. The plan run does not write clarifications yet.
 - The executor pass of a plan (`docs/components/plan.md` §5.3). Before a review of a plan that
   the owner starts, a `builder` run opens one session for each work order, all at the same
   time. Each session reads its work order as the coding agent that must build it (the work

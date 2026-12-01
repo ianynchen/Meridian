@@ -770,7 +770,7 @@ class MeridianStore:
     # -- ratification ------------------------------------------------------
 
     async def record_ratification(
-        self, ratification: NewRatification, outbox_payload: Json
+        self, ratification: NewRatification, outbox_payload: Json, *, amendment: bool = False
     ) -> RatificationRow:
         async with self._tx() as conn:
             await self._lock(conn, ratification.document_id)
@@ -788,7 +788,7 @@ class MeridianStore:
                 ),
                 (ratification.document_id,),
             )
-            if await cur.fetchone() is not None:
+            if not amendment and await cur.fetchone() is not None:
                 raise SuggestionWaiting(str(ratification.document_id))
             latest = await self._latest_revision(conn, ratification.document_id)
             if latest is None or latest.id != ratification.revision_id:

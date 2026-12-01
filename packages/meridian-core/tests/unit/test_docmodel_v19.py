@@ -4,7 +4,7 @@ number of its work orders."""
 
 from meridian.application.docmodel import load_declaration
 
-D = load_declaration()
+D = load_declaration(19)
 
 
 def _without_size(declaration: object) -> dict:  # type: ignore[type-arg]
@@ -18,7 +18,7 @@ def _without_size(declaration: object) -> dict:  # type: ignore[type-arg]
     return d
 
 
-def test_v19_is_the_default() -> None:
+def test_v19_is_version_19() -> None:
     assert D.version == 19
 
 

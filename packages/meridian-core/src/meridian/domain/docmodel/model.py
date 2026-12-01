@@ -251,11 +251,16 @@ class Section(BaseModel):
     item: Item | None = None
     choice: Choice | None = None
     settle: Settle | None = None
+    #: A save that only adds items to this section is an amendment: a ratified document
+    #: stays ratified (plan-clarifications §4). A list section only.
+    amendment: bool = False
 
     @model_validator(mode="after")
     def _structural(self) -> "Section":
         if self.part == "narrative" and (self.holds is not None or self.item is not None):
             raise ValueError("narrative section takes no 'holds' or 'item'")
+        if self.amendment and self.holds != "list":
+            raise ValueError("'amendment' is only for a list section")
         if self.part == "structured" and (self.holds is None or self.item is None):
             raise ValueError("structured section needs 'holds' and 'item'")
         if self.choice is not None:
