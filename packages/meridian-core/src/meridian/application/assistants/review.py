@@ -1069,7 +1069,12 @@ class _ReviewRuns:
         )
 
     async def run_review(
-        self, run: RunRow, sources: _Sources | None = None, builder: RunRow | None = None
+        self,
+        run: RunRow,
+        sources: _Sources | None = None,
+        builder: RunRow | None = None,
+        *,
+        follows: str | None = None,
     ) -> RunRow:
         """Do the work of review run `run`, as `run_prd_draft` does, with the verb of the
         document's type. Attempt 1 sends the latest revision with its block markers, its
@@ -1079,7 +1084,10 @@ class _ReviewRuns:
         `run_revise`: the read tools, the time cap and the tool-limit finding. A TDD or low-level TDD
         review gets the web search of `_Sessions.open_web`. After the builder run `builder` (§5),
         the prompt lists its questions and the output sorts each one (`builder_sort`): code
-        raises the `[plannable]` items and adds the counts by pile to the builder run's usage."""
+        raises the `[plannable]` items and adds the counts by pile to the builder run's usage.
+        With `follows`, the caller starts another run when this one has ended: the run's usage
+        gets `{follows: {"state": "running"}}` in the transaction that ends it, so the page
+        keeps polling in the gap (the review-fix loop, plan §5.5)."""
         try:  # outside `_Sessions.attempts`, so a failed read must fail the run here
             doc = (await self._service.document_view(run.document_id)).document
         except Exception as exc:  # noqa: BLE001 - as in `_Sessions.attempts`
@@ -1265,6 +1273,8 @@ class _ReviewRuns:
                 await task.before_store()
             new_items = turn.items
             usage["review_scope"] = scope
+            if follows is not None:
+                usage[follows] = {"state": "running"}
             if builder is not None and builder.state == "failed":  # the page shows it (§5)
                 usage["result"] = (
                     f"The builder pass failed: {builder.reason}. The review ran without the"

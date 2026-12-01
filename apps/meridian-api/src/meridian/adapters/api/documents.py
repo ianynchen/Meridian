@@ -123,6 +123,7 @@ def _run_out(run: RunRow) -> RunOut:
         result=result if isinstance(result := (run.usage or {}).get("result"), str) else None,
         explain_pending=_explain_pending(run),
         owner_brief_pending=_explain_pending(run, "owner_brief"),
+        fix_loop_pending=_explain_pending(run, "fix_loop"),
     )
 
 

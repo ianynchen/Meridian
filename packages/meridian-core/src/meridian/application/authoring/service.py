@@ -116,6 +116,10 @@ _STREAMS = {
     "plan": "design",
 }
 
+#: The verb of the run that fixes the blocking findings of a plan review (plan §5.5). The
+#: engine applies its suggestion (`AuthoringService.apply_fix`).
+FIX_VERB = "plan-fix"
+
 # The gap report every extraction raises on the features section (FR-1.14d).
 _GAP_REPORT = (
     "Extraction decomposed the PRD without knowledge of the current system: no architecture"
@@ -580,6 +584,20 @@ class AuthoringService:
         `ValueError` (agent actor, not waiting), `UnknownBlock`, `IllegalOp`, `ChecksFailed`,
         `StaleBase` (a save landed meanwhile), `RunInProgress`."""
         _require_human(actor, "accept a suggestion")
+        return await self._accept(suggestion_id, actor)
+
+    async def apply_fix(self, suggestion_id: UUID) -> RevisionRow:
+        """Apply the waiting suggestion of a `plan-fix` run with no Accept by the owner: the
+        review-fix loop of a plan (plan §5.5; owner ruling 2026-12-01, an exception to
+        DEC-0020). As `accept_suggestion`, saved by the engine. Raises `ValueError` for a
+        suggestion of any other run, else as `accept_suggestion`."""
+        suggestion = await self.get_suggestion(suggestion_id)
+        if (await self.get_run(suggestion.run_id)).verb != FIX_VERB:
+            raise ValueError(f"only the suggestion of a {FIX_VERB} run is applied with no Accept")
+        return await self._accept(suggestion_id, engine())
+
+    async def _accept(self, suggestion_id: UUID, actor: Actor) -> RevisionRow:
+        """`accept_suggestion`, saved by `actor`."""
         suggestion = await self._store.get_suggestion(suggestion_id)
         if suggestion is None:
             raise LookupError(f"no suggestion {suggestion_id}")

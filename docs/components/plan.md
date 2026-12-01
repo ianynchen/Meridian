@@ -1,8 +1,8 @@
 # The plan stage, first slice
 
 Status: the owner agreed to the design (2026-12-01). In work: the declaration and the code
-checks are built, and the plan run with its prompt, its API route and its button (§6); the
-executor pass and the web part of the project page are not. An independent review checked each
+checks are built, the plan run with its prompt, its API route and its button (§6), and
+the review-fix loop (§5.5); the executor pass and the web part of the project page are not. An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
@@ -329,6 +329,50 @@ The cross-component computation, the `provider` field and the cycle checks are a
 first slice: the first component calls no other component. The two new delta kinds are in
 the first slice, because they change what a plan must cover.
 
+### 5.5 The review-fix loop
+
+Owner rulings (2026-12-01): after the review agent is done, a fix process addresses the
+blocking findings; it works as GSD's does, with no Accept by the owner for each fix, and
+the owner reviews after the automatic loop; the plan only for now; the fix run starts by
+itself; the loop is built from parts that can be used again and put in another order.
+
+What the other systems do (`docs/research/plan-formats.md` §8): the writer fixes, not the
+reviewer; the fix is the smallest change for the named findings (GSD: "Surgeon, not
+architect"); a new check follows each fix; a cap stops the loop and gives it to the person
+(GSD: 3 rounds, and a stop when the count of issues does not go down).
+
+The loop, after a review of a plan that the owner started:
+
+1. Count the open blocking items on the plan. None: the loop is done, and the owner reads
+   the plan. (Meridian has two ratings; "critical and major" is `blocking`. An advisory
+   item stays for the owner.)
+2. A **fix run** (verb `plan-fix`, prompt `plan-fix.md`) gets those findings. It makes one
+   suggestion with the smallest change, says in its `reason` what it did for each finding,
+   and raises a missing fact as a finding on the low-level TDD. It has each check of a plan
+   run (§4, §5.1). When each finding is wrong, it returns no suggestion.
+3. **Meridian applies the suggestion** as the engine, with no Accept. This is an exception
+   to DEC-0020 (the owner accepts each suggestion), by the owner's ruling, and only for the
+   suggestion of a `plan-fix` run. The save-level checks apply as for an Accept.
+4. A **review** reads the new revision. It closes each finding that the text now answers,
+   and it can raise new ones.
+5. Back to step 1. The loop stops when the count of blocking findings did not go down
+   since the review before, after 3 fix rounds, when a fix run changed nothing, or when a
+   run failed. The last run then says why in its result line, and the owner decides.
+
+The owner still ratifies. Each revision that the loop saved is in the history, with the
+engine as its author and the fix run's reason.
+
+**Parts.** `assistants/fix_loop.py` has the loop. It names no verb and no document type:
+it gets its two runs as functions (fix, review), and the runner says for which document
+types it runs (`_FIX_LOOP_TYPES`, the plan only). Each step is one method: the blocking
+findings, the stop rule (`stop_reason`, a pure function), the apply, the mark on a run.
+`run` holds only the order and the stop rules. A later loop for another document type, or
+with another order of steps, uses the same parts.
+
+Known limits: the round count lives in the running loop, so a restart of the server ends
+the loop, and the owner's next Review starts a new one with a new count. A fix run cannot
+reply on a finding; its reasons are in the `reason` of its suggestion.
+
 ## 6. What code changes
 
 The generators of the declaration name no document type, so the template, the output
@@ -343,6 +387,7 @@ cannot be added as data only: some code names the document types.
 | Runner | The run verb `plan`: a revise run with the note `plan.md`, its scope (Plan summary, Work orders), and the three rules that code checks (§4). The builder run for a plan and for each work order, and the `parent` pile (§5.3). The plan's routed items in its own prompts, as for a low-level TDD |
 | Review | No change to the task list. The builder sort gets the `parent` pile. The completeness pass and the owner brief already leave out a plan |
 | Configuration | `plan` in the run verbs of the configuration |
+| Review-fix loop | §5.5: `assistants/fix_loop.py`, the verb `plan-fix` with its prompt and migration `0028-plan-fix-verb`, `AuthoringService.apply_fix`, the page's poll mark `fix_loop_pending` |
 | Database | Two migrations, each makes one list longer: the document types (`plan`, migration `0026-plan`, built) and the run verbs (`plan`, with the plan run). No new table. The document state view needs no change |
 | API | The plan starts with the route that starts each child document (it exists). One new route starts the plan run |
 | Web | The two buttons on a document page. The Plan column of the project page shows the plan and its state; the stage line counts the plans. The type name shows as "plan", not "PLAN" |

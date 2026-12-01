@@ -25,6 +25,7 @@ from meridian.application.assistants.budget import (
 from meridian.application.assistants.engine import (
     AgentSession,
 )
+from meridian.application.assistants.fix_loop import PENDING as FIX_PENDING
 from meridian.application.assistants.groups import (
     Group,
     coherence_groups,
@@ -53,6 +54,7 @@ from meridian.application.assistants.sources import (
 )
 from meridian.application.authoring import (
     CALLS_CLASS,
+    FIX_VERB,
     ChecksFailed,
     parent_covers,
     render_markdown,
@@ -130,6 +132,7 @@ _VERB_SECTIONS = {
         "architecture-delta",
     ),
     "plan": ("work-orders",),  # and the Plan Summary, its gate section
+    FIX_VERB: ("work-orders",),  # the fix of a plan review's blocking findings (plan §5.5)
 }
 #: The section whose item ends the design rounds: the design is drafted.
 _SCENARIOS_SECTION = "integration-scenarios"
@@ -175,6 +178,10 @@ _PLAN_ASKS = DocFinding(
     field=None,
     message="A plan run raises no item on the plan: a plan asks nothing and decides nothing;"
     " raise a missing fact as a finding on the low-level TDD with parent_item",
+)
+#: The one-suggestion check of a plan-fix run (plan §5.5), in its words.
+_FIX_ONE_SUGGESTION = _PLAN_ONE.model_copy(
+    update={"message": "A plan-fix run makes one suggestion: put every change in it"}
 )
 #: The result line of a plan run that raised only findings on the low-level TDD.
 _PLAN_NOT_WRITTEN = (
@@ -1139,10 +1146,11 @@ class _ReviseRuns:
                     found.append(_phase_asks(key))
                 found += await self._check_scope(run.document_id, key, suggestions)
                 found += await self._check_phase(run.document_id, key, suggestions)
-            elif run.verb == "plan":
+            elif run.verb in ("plan", FIX_VERB):
+                fixes = run.verb == FIX_VERB
                 if len(suggestions) > 1:
-                    raise ChecksFailed([_PLAN_ONE])
-                if not suggestions and not items:
+                    raise ChecksFailed([_FIX_ONE_SUGGESTION if fixes else _PLAN_ONE])
+                if not suggestions and not items and not fixes:  # a fix can find no fault
                     found.append(_PLAN_EMPTY)
                 if any(item.parent_item is None for item in items):
                     found.append(_PLAN_ASKS)
@@ -1231,6 +1239,10 @@ class _ReviseRuns:
                 no_change = run.item_id is not None and not suggestions and not items
                 if run.verb == "plan" and not suggestions:  # the page must say why (plan §4)
                     usage["result"] = _PLAN_NOT_WRITTEN
+                if run.verb == FIX_VERB and not suggestions:
+                    usage["result"] = "The fix run changed nothing."
+                if run.verb == FIX_VERB and suggestions:  # the loop applies it and reviews
+                    usage[FIX_PENDING] = {"state": "running"}
                 if no_change:  # a success that changes nothing must say so (MERIDIAN-99)
                     usage["result"] = _NO_CHANGE
                 stored_rows = await self._service.submit_suggestions(

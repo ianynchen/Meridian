@@ -378,6 +378,13 @@ def plan_parent_items_part(items: str) -> str:
     return Template(_text("plan-parent-items.md")).substitute(items=items)
 
 
+def plan_fix_note(findings: str, checks: str, items: str) -> str:
+    """The note of a plan-fix run (plan §5.5): the blocking findings to fix (`findings`, one
+    line each), the checks that code runs on a plan (`checks`) and the open items that the
+    plan raised on its low-level TDD (`items`, JSON)."""
+    return Template(_text("plan-fix.md")).substitute(findings=findings, checks=checks, items=items)
+
+
 def plan_note(checks: str, items: str) -> str:
     """The note of a plan run (docs/components/plan.md §4): the rules of the plan verb, the
     checks that code runs on a plan (`checks`, one line each) and the open items that the

@@ -48,6 +48,7 @@ from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
 )
+from meridian.application.assistants.fix_loop import PENDING, FixLoop
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.lookups import (
     unchecked_facts,
@@ -66,6 +67,7 @@ from meridian.application.assistants.prompts import (
     low_level_design_note,
     open_prompt_record,
     options_note,
+    plan_fix_note,
     plan_note,
     repair_prompt,
 )
@@ -98,6 +100,7 @@ from meridian.application.assistants.verbs import (
     _ShortRuns,
 )
 from meridian.application.authoring import (
+    FIX_VERB,
     AuthoringService,
     parent_covers,
     render_markdown,
@@ -113,6 +116,7 @@ from meridian.application.ports import (
     DocumentRow,
     RatificationRow,
     RunRow,
+    ThreadRow,
 )
 from meridian.application.sweep import DecisionSweep, SweepItem, is_deciding, sweep_items
 from meridian.domain.authoring import StoredContent
@@ -200,6 +204,10 @@ def can_plan(doc_type: DocumentType) -> bool:
     return work_order_section(doc_type) is not None
 
 
+#: The types whose review is followed by the review-fix loop (plan §5.5; owner ruling
+#: 2026-12-01: the plan only for now). A plan decides nothing, so an agent can fix each
+#: finding; a finding on a design often needs the owner's decision first.
+_FIX_LOOP_TYPES = frozenset({"plan"})
 #: The types that get the consistency pass before a later review (consistency-pass §4.1, §8):
 #: the TDD too since trial 7, where its long tail of re-checks had no pass.
 _CONSISTENCY_TYPES = frozenset({"tdd", "low-level-tdd"})
@@ -297,6 +305,7 @@ class DraftRunner:
             explain_pass,
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
+        self._fix_loop = FixLoop(service, fix=self._run_fix, review=self._run_next_review)
         self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep)
         # The work of each verb, under the names that the API, the tests and the evals call.
         self.run_review = self._review_runs.run_review
@@ -708,8 +717,63 @@ class DraftRunner:
                 self._schedule(self._consistency_then(run, sources))
                 return run  # a later review: the consistency pass first (consistency-pass §4.1)
         run = await self._service.start_run(document_id, "review", latest.id)
-        self._schedule(self.run_review(run, sources, built))
+        if view.document.doc_type in _FIX_LOOP_TYPES:
+            self._schedule(self._review_then_fix(run, sources))
+        else:
+            self._schedule(self.run_review(run, sources, built))
         return run
+
+    async def _review_then_fix(self, run: RunRow, sources: _Sources | None) -> RunRow:
+        """Review run `run`, then the review-fix loop on its blocking findings (plan §5.5).
+        Returns the last run of the loop."""
+        return await self._fix_loop.run(await self.run_review(run, sources, follows=PENDING))
+
+    async def _run_fix(self, document_id: UUID, findings: Sequence[ThreadRow]) -> RunRow | None:
+        """The fix step of the loop: a `FIX_VERB` run on the latest revision, to its end. Its
+        note names `findings` by their ids and first lines. None when it cannot start (a run
+        started in the gap)."""
+        open_prompt_record()  # the fix run's own record of prompt files
+        messages = await self._service.thread_messages(document_id)
+        lines = "\n".join(
+            f"- {t.id}: "
+            + next((m.body for m in messages if m.thread_id == t.id), "").split("\n", 1)[0][:300]
+            for t in findings
+        )
+        doc = (await self._service.document_view(document_id)).document
+        note = plan_fix_note(
+            lines,
+            "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type)),
+            await self._sessions.routed_items(document_id),
+        )
+        try:  # the lock first: no other run starts in the gap
+            latest = (await self._service.document_view(document_id)).latest_revision
+            assert latest is not None  # a review read a revision
+            run = await self._service.start_run(document_id, FIX_VERB, latest.id)
+        except Exception:
+            logger.exception("document %s: the fix run did not start", document_id)
+            return None
+        try:
+            sources = await self._sources_for(document_id)  # a fresh read budget
+        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
+            return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+        return await self.run_revise(run, note, sources)
+
+    async def _run_next_review(self, document_id: UUID) -> RunRow | None:
+        """The review step of the loop: a review of the latest revision, to its end (the
+        applied fix opened its request). None when it cannot start, as `_run_fix`."""
+        open_prompt_record()  # the review's own record of prompt files
+        try:
+            latest = (await self._service.document_view(document_id)).latest_revision
+            assert latest is not None
+            review = await self._service.start_run(document_id, "review", latest.id)
+        except Exception:
+            logger.exception("document %s: the review after the fix did not start", document_id)
+            return None
+        try:
+            sources = await self._sources_for(document_id)
+        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
+            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
+        return await self.run_review(review, sources, follows=PENDING)
 
     async def _build_then_review(self, run: RunRow, sources: _Sources | None) -> RunRow:
         """The builder run `run`, then, when it has ended (failed too), the review run that
