@@ -32,7 +32,8 @@ The owner's experience from the trials: the prompt and the checks decide the qua
 - The project page shows the plan of each component in its Plan column.
 
 Not in this slice: tickets and the issue tracker, the Systems list, the execution of a
-work order, a learning step after the work, work orders that run at the same time.
+work order, a learning step after the work, work orders that run at the same time, and
+the dependencies between the work orders of different components (§5.4).
 
 ## 3. The plan document
 
@@ -231,6 +232,85 @@ order needs the test again.
 Cost: one short session for each work order, at each full review of the plan. For the
 first component this is about 4 to 6 sessions.
 
+### 5.4 Dependencies
+
+Owner rulings (2026-11-30): a cycle of dependencies is checked at design time, not in the
+plan. A thing that does not exist yet is a task of a plan, also when it is not code (a
+table, a configuration key). Nothing that the design adds can be left out.
+
+**Inside one plan.** The planner writes `depends_on`. Checks 5 and 7 hold it.
+
+**Across components.** Nobody writes it. Code computes it from the design, so it cannot be
+wrong or old. The plan of one component can be written before the plan of another exists,
+and a document can refer only to its parents, so a work order cannot name a work order of
+another plan.
+
+How code computes it. The low-level TDDs already hold the data:
+
+- a flow has `implements`: the operation that this component builds;
+- a step of a flow has `calls`: the operation of another component that it uses.
+
+1. Take work order X of component A. `builds` gives its flows.
+2. Each step of those flows that has `calls` gives an operation, for example
+   `CON-PRI-04.convert`.
+3. Find the flow, in the low-level TDD of another component, whose `implements` is that
+   operation. That gives component B and a flow of B.
+4. In B's plan, find the work order Y whose `builds` has that flow.
+5. X needs Y. When B has no plan yet, X needs "component B, no plan yet".
+
+Trial 7 shows that the data is there: the Converter adapter implements `CON-PRI-04.convert`
+and calls nothing; the Draft runner calls `CON-PRI-04.convert` and operations of
+`CON-PRI-05`; Meridian web calls the operations of `CON-PRI-01` and `CON-PRI-02`, which the
+Meridian API implements.
+
+Use of the result:
+
+- A work order can start when each work order that it needs is merged. On a ticket, that
+  is a "blocked by" link.
+- The same data gives the order of the components. A component that calls nothing comes
+  first. This is why the Converter adapter is proposed as the first component.
+
+**A cycle is a design fault, found at design time.** Two levels:
+
+- *The TDD.* A contract names its `parties`, but not which party provides it. v17 adds
+  `provider` to a contract. Then code builds the graph "component uses component" from the
+  contracts of one TDD, and a cycle is a blocking finding on the TDD, before a low-level
+  TDD exists. The owner settles it in the design (for example, one operation moves to
+  another component).
+- *The low-level TDDs.* A cycle that only the flows show (flow 1 of A calls B, and the
+  flow of B that it reaches calls back into flow 1 of A) is a finding on the low-level TDD
+  whose save closes the cycle.
+
+A plan can then assume that the order exists. If the computation of the order still finds
+a cycle between work orders, that is a fault of a plan's cut, and code reports it on the
+plan that closes it.
+
+**A thing that does not exist yet.** One component owns each thing. The TDD says so for
+data (`owns_data` of a component). The owner's plan has the work order that makes it.
+Another component reaches it through an operation of the owner, and the rule above then
+gives the dependency. Example: two components need a table, and the store owns the data.
+The table is a work order of the store's plan. The two components call store operations,
+so their work orders need that work order.
+
+Code can only check that a plan covers what the design lists. So the design must list each
+thing that it adds:
+
+- The Architecture Delta of a low-level TDD is that list: "each change this component makes
+  to the architecture". Check 1 already makes each delta item a part of a work order.
+- v17 adds two values to the `kind` of a delta item: `data` (a table, a column, a file
+  format) and `configuration` (a key, its type, its default). A new table or a new
+  configuration key is then a delta item with an id, and no plan can leave it out.
+- A work order that only makes such a thing has no scenario that passes after it. It
+  uses `no_proof`, with the reason and with what shows that it is done (for example "the
+  migration runs on an empty database and on a copy of the trial database").
+
+A low-level TDD that was ratified before v17 can lack these delta items. The executor pass
+then asks "where does this table come from?", and that is a finding on the low-level TDD.
+
+The cross-component computation, the `provider` field and the cycle checks are after the
+first slice: the first component calls no other component. The two new delta kinds are in
+the first slice, because they change what a plan must cover.
+
 ## 6. What code changes
 
 The generators of the declaration name no document type, so the template, the output
@@ -239,7 +319,7 @@ cannot be added as data only: some code names the document types.
 
 | Part | Change |
 |---|---|
-| Declaration | `v17.yaml`: the type `plan`, its sections, its review criteria, `plan` as the child type of `low-level-tdd`; the lane text `goes_to: work-order` becomes `plan` |
+| Declaration | `v17.yaml`: the type `plan`, its sections, its review criteria, `plan` as the child type of `low-level-tdd`; the lane text `goes_to: work-order` becomes `plan`; the delta kinds `data` and `configuration` (§5.4) |
 | Checks | Checks 4 to 7 of §5.1, with tests, and in the generated check description. The coverage check in the plan run's submit |
 | Service | `plan` in the stream table (`design`). The system parent link of a plan: the low-level TDD and its component |
 | Runner | The run verb `plan`: a revise run with the note `plan.md`, its scope (Plan summary, Work orders), and the three rules that code checks (§4). The builder run for a plan and for each work order, and the `parent` pile (§5.3). The plan's routed items in its own prompts, as for a low-level TDD |
