@@ -73,6 +73,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   no pass; the low-level TDDs with the pass settled fastest.
 
 ### Added
+- `README.md`: what Meridian is, its status, the repository layout, the requirements, a quick
+  start, the development rules and a map of the documents.
+- `docs/research/plan-formats.md`: how other plan-driven coding-agent systems build a plan, a
+  proposal for Meridian's plan stage, and the owner's decisions (a work order is an item of the
+  plan; one work order is one pull request; a plan holds modules and no code).
 - The owner brief (MERIDIAN-89, `docs/components/owner-brief.md`): with
   `[agents] owner_brief_pass = true` (on by default, see Changed), a review of a TDD or a low-level TDD
   opens an `owner_brief` session (`[agents.verbs] owner_brief = "<profile>"`) after it stores
