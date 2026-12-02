@@ -412,10 +412,58 @@ Every agent limit is set in the file. Each value is a positive integer or the st
 | `max_attempts` | 3 | Turns in one run, the first included |
 | `prompt_chars` | 300000 | Size of the prompt; over it, parts are reduced |
 | `read_chars` | 300000 | Size of all tool results in one run |
+| `input_tokens` | none | Soft cap on the input tokens of one run |
+| `output_tokens` | none | Soft cap on the output tokens of one run |
+| `allowed_tools` | each tool | The tools that a session can have |
 
-The first three keys go in `[agents]` (all verbs) or in a verb table, which wins over
-`[agents]`. `prompt_chars` and `read_chars` go in `[agents]` only. Every run has the time
-cap, also a run that has no tools. The verbs are `draft`, `revise`, `review`, `extract`,
+Each key goes in `[agents]` (all verbs), in a type table or in a verb table. The verb wins
+over its type, and the type over `[agents]`. Every run has the time cap, also a run that has
+no tools.
+
+**The token caps are soft.** Code checks them after each turn, on the sum of the turns of
+the run. A good turn that passes a cap is kept. No more turn is sent after it (no repair
+turn, no second try): the run fails with the reason "stopped at its token cap". The caps
+act on a run, not on the small side sessions (the rater, the explanation, the owner brief).
+The input cap counts all the input: the new tokens, and for Claude also the tokens that are
+read from the cache and written to it. Known limit: on Codex, a second turn in one session
+can count the tokens of the first turn again, so a cap can stop a Codex run early.
+
+**The allowed tools.** The tools are `read_items` (an item of the document or of a document
+above it), `list_files`, `read_file` and `search` (a source repository), and `web_search`
+and `fetch_url` (the web). With `allowed_tools`, a session can have only the tools of the
+list. A run that needs a tool that is not on the list stops before it calls a model, and its
+reason names the tool, for example "review needs the tool read_file". A lookup needs its
+one web tool (`web_search` for a search, `fetch_url` for a page) and refuses with no run
+when that tool is not allowed. The web is an extra of a design round: a round whose verb
+does not allow `web_search` runs with no web, and one that allows `web_search` but not
+`fetch_url` searches and reads no page. In a side session (the rater, the executor pass)
+a tool that is not allowed skips that session, and the run goes on. `allowed_tools = "none"`
+in a verb table takes away the list of its type: each tool is allowed again.
+
+**The limits of one tool.** A table `tools.<tool>` in `[agents]`, in a type table or in a
+verb table sets, for one run (a session that opens again after a lost one keeps its counts):
+
+| Key | Meaning | What the agent gets at the limit |
+| --- | --- | --- |
+| `max_calls` | The number of calls of this tool | "the limit of 40 calls of read_file is reached; use what you have" |
+| `result_chars` | The size of one result | The first characters, and the note "(cut at 30000 of 51234 characters)" |
+| `timeout_seconds` | The time of one call | "the tool search did not answer in 30 seconds" |
+
+```toml
+[agents.types.reviewer]
+allowed_tools = ["read_items", "read_file", "list_files", "search"]
+output_tokens = 20000
+
+[agents.types.reviewer.tools.read_file]
+max_calls = 40
+result_chars = 30000
+```
+
+The limits of tools are joined tool by tool: a verb table can add a limit for one more
+tool, and the limits of its type for the other tools stay. For one tool, the table of the
+verb replaces the whole table of its type: write each key again there. A call that
+`max_calls` refuses still counts as one of the `tool_calls` of the session. The two web tools run in the
+backend, so a `tools.web_search` or `tools.fetch_url` table stops the start. The verbs are `draft`, `revise`, `review`, `extract`,
 `detail`, `describe`, `options`, `design`, `design-details`, `low-level-design`,
 `decisions`, `lookup`, `builder` (the builder pass, see "The design review loop") and
 `plan` (the plan run, see "The plan") and `plan-fix` (the fix run of the review-fix loop; it has its own table, so the profile and
@@ -472,8 +520,8 @@ profile of its type, else `default`. A limit is used in this order: the verb tab
 table, `[agents]`, the shipped default. Example: with the tables above,
 `[agents.verbs]` `builder = "sonnet"` keeps the builder pass on Sonnet, and its time cap is
 still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, and `executor`: the
-sessions of the builder run on a plan) take only the profile of their type; they have no
-limits of their own. One limit in a type table gives all verbs of the type the same value.
+sessions of the builder run on a plan) take the profile and the limits of their type; they
+have no table of their own. One limit in a type table gives all verbs of the type the same value.
 Example: `tool_calls = 100` in `[agents.types.designer]` lowers `design` from its shipped 150
 and raises `plan` from 60. The older `[models]` form can have type tables for limits only. An unknown type or key stops the
 start.
@@ -503,6 +551,9 @@ start.
 - `[agents.types]` names an unknown agent type, profile or key;
 - a profile has an `effort` that is not one of the five values, or a `langchain` profile
   has an `effort`;
+- `allowed_tools` or a `tools` table names a tool that Meridian does not have, a `tools`
+  table has a key that is not `max_calls`, `result_chars` or `timeout_seconds`, or a web
+  tool has a `tools` table;
 - `[agents]` or a profile has a key that Meridian does not know (a wrong spelling, for
   example `efort` or `explain_pas`);
 - `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]` or

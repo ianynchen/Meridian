@@ -10,6 +10,7 @@ from test_draft_runner import FakeEngine, payload, prompts_used
 from test_revise_runner import change, turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineCapabilities, WebScope
 from meridian.application.assistants.lookups import MARKER, fact_line
 from meridian.application.assistants.runner import DraftRunner
@@ -101,6 +102,26 @@ async def test_a_wrong_request_is_refused_and_stores_nothing(
 
     assert fake.sessions == []
     again = await service.start_run(doc_id, "lookup", None)  # no lock was taken
+    assert again.state == "running"
+
+
+# Intent (MERIDIAN-25): a run refuses to start when a tool that it needs is not allowed. A
+# lookup is its one web action, so a lookup with no such tool has nothing to do.
+@pytest.mark.parametrize(
+    ("args", "tool"),
+    [({"query": "q"}, "web_search"), ({"url": "https://e.com/a"}, "fetch_url")],
+)
+async def test_a_lookup_refuses_when_its_web_tool_is_not_allowed(
+    service: AuthoringService, args: Any, tool: str
+):
+    doc_id, suggestion = await waiting(service)
+    fake = FakeEngine([], caps=GATED)
+    limits = {"lookup": Limits(allowed_tools=frozenset({"read_items"}))}
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=limits)
+    with pytest.raises(ValueError, match=f"lookup needs the tool {tool}"):
+        await runs.start_lookup(doc_id, suggestion, FACT, **args)
+    assert fake.sessions == []
+    again = await service.start_run(doc_id, "lookup", None)  # no run was started
     assert again.state == "running"
 
 

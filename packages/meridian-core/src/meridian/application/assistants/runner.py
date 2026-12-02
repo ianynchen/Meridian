@@ -37,6 +37,8 @@ from meridian.application.assistants.budget import (
     DEFAULT_READ_CHARS,
     Limits,
     ReadBudget,
+    ToolNotAllowed,
+    limits_for,
     size_for,
 )
 from meridian.application.assistants.consistency import (
@@ -966,6 +968,14 @@ class DraftRunner:
         if query is not None and url is not None:
             raise ValueError("give either a query or a url, not both")
         caps = self._engine.capabilities("lookup")
+        allowed = limits_for(self._limits, "lookup").allowed_tools
+        needed = "fetch_url" if url is not None else "web_search"
+        if allowed is not None and needed not in allowed:
+            # a lookup is its one web action: with no such tool it refuses to start
+            raise ToolNotAllowed(
+                f"lookup needs the tool {needed}, and the configuration does not allow it"
+                " (allowed_tools of lookup)"
+            )
         scope: WebScope
         mode: Literal["gated", "observed", "url"]
         if url is not None:

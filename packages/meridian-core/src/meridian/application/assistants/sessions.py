@@ -32,6 +32,7 @@ from meridian.application.assistants.budget import (
     size_for,
 )
 from meridian.application.assistants.engine import (
+    SEARCH_ONLY,
     AgentEngine,
     AgentSession,
     EngineTool,
@@ -391,7 +392,8 @@ class _Sessions:
         if allowed is not None and "web_search" not in allowed:
             return None  # the owner did not allow the web for this verb (MERIDIAN-25)
         if self._web_lookups and self._engine.capabilities(verb).web_search is not None:
-            return WebScope("open", "")
+            pages = allowed is None or "fetch_url" in allowed
+            return WebScope("open", "" if pages else SEARCH_ONLY)
         return None
 
     async def fit_first(

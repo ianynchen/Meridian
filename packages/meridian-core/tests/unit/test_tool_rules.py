@@ -62,3 +62,24 @@ async def test_a_slow_tool_stops_at_its_time_limit() -> None:
     limits = Limits(tool_limits={"search": ToolLimits(timeout_seconds=0.01)})
     [search] = governed([tool("search", delay=1.0)], limits, "review")
     assert await search.handler(q="x") == "the tool search did not answer in 0.01 seconds"
+
+
+# Reviewer finding: Claude reports the cached part of the input apart from `input_tokens`,
+# so a cap on `input_tokens` alone let a run read 500,000 cached tokens under a cap of
+# 200,000. The input cap is on all the input: new, cached and written to the cache.
+def test_the_input_cap_counts_the_cached_input_too() -> None:
+    from meridian.application.assistants.budget import over_token_cap
+
+    claude = {
+        "input_tokens": 10,
+        "cache_read_input_tokens": 500,
+        "cache_creation_input_tokens": 100,
+    }
+    assert over_token_cap(claude, Limits(input_tokens=600)) == (
+        "610 input tokens used, the cap is 600"
+    )
+    assert over_token_cap(claude, Limits(input_tokens=610)) is None
+    assert over_token_cap({"output_tokens": 5}, Limits(input_tokens=1)) is None
+    assert over_token_cap({"output_tokens": 5}, Limits(output_tokens=4)) == (
+        "5 output tokens used, the cap is 4"
+    )

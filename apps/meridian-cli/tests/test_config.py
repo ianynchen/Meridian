@@ -724,3 +724,16 @@ def test_the_token_caps_and_the_tool_rules_are_keys_of_agents(tmp_path: Path) ->
     assert (limits.input_tokens, limits.output_tokens) == (5, None)
     assert limits.allowed_tools == frozenset({"read_items"})
     assert limits.tool_limits == {"read_items": ToolLimits(max_calls=3)}
+
+
+# The ticket: "none" means no limit. A verb must be able to take away the list of its type
+# without naming each tool.
+def test_none_for_allowed_tools_means_each_tool(tmp_path: Path) -> None:
+    text = (
+        ONE
+        + '[agents.types.reviewer]\nallowed_tools = ["read_items"]\n'
+        + '[agents.verbs.builder]\nallowed_tools = "none"\n'
+    )
+    cfg = load(tmp_path, text)
+    assert cfg.limits["review"].allowed_tools == frozenset({"read_items"})
+    assert cfg.limits["builder"].allowed_tools is None

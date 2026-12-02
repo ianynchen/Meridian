@@ -139,10 +139,14 @@ def _rules(table: dict[str, object], where: str) -> dict[str, object]:
     table), as `Limits` fields: each `LIMIT_KEYS` value, `allowed_tools` as a set of names of
     `TOOLS`, and `tool_limits` from the `tools` tables."""
     rules: dict[str, object] = {k: _limit(table[k], k, where) for k in LIMIT_KEYS if k in table}
-    if "allowed_tools" in table:
+    if table.get("allowed_tools") == "none":  # each tool: it takes away the list of a type
+        rules["allowed_tools"] = None
+    elif "allowed_tools" in table:
         names = table["allowed_tools"]
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-            raise ConfigError(f"{where} allowed_tools: a list of tool names is required")
+            raise ConfigError(
+                f'{where} allowed_tools: a list of tool names, or "none", is required'
+            )
         for name in names:
             if name not in TOOLS:
                 raise ConfigError(

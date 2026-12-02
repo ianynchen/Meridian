@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 from meridian.application.assistants.budget import (
     Limits,
     ReadBudget,
+    ToolNotAllowed,
     fit,
     governed,
     limits_for,
@@ -739,6 +740,9 @@ class _Passes:
         except Exception as exc:  # any engine error too: the review is not failed (§3.6)
             if isinstance(exc, TimeoutError) and cap.expired():
                 reason = f"the {who} stopped at its time cap of {seconds:g} seconds"
+            elif isinstance(exc, ToolNotAllowed):  # a configuration fact, not a fault
+                logger.warning("the %s session did not start: %s", verb, exc)
+                reason = str(exc)
             else:  # the engine's own timeout (an SDK or socket one) is an engine error
                 logger.exception("the %s session failed", verb)
                 reason = f"{type(exc).__name__}: {exc}"

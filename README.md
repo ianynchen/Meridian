@@ -146,13 +146,21 @@ What you can set:
 | The thinking depth of a model | `effort` in the profile: `low`, `medium`, `high`, `xhigh`, `max` (Claude and Codex) | `effort = "high"` |
 | The model for a kind of agent | `[agents.types.<type>]`: `drafter`, `designer`, `editor`, `reviewer`, `recorder`, `researcher` | `[agents.types.reviewer]` `profile = "opus"` |
 | The model for one verb | `[agents.verbs]`, a profile name or a table | `review = "codex"` |
-| The limits | `time_cap_seconds`, `tool_calls`, `max_attempts` in `[agents]`, a type table or a verb table; `prompt_chars`, `read_chars` in `[agents]` | `time_cap_seconds = 900` |
+| The limits of a run | `time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars` in `[agents]`, a type table or a verb table | `time_cap_seconds = 900` |
+| The soft token caps | `input_tokens`, `output_tokens`, in the same three places | `output_tokens = 20000` |
+| The tools that an agent can use | `allowed_tools`, in the same three places | `allowed_tools = ["read_items", "read_file"]` |
+| The limits of one tool | `[agents.types.<type>.tools.<tool>]`: `max_calls`, `result_chars`, `timeout_seconds` | `max_calls = 40` |
 | The passes of a review | `[agents]`: `consistency_pass`, `rating_pass`, `explain_pass`, `completeness_pass`, `owner_brief_pass` | `explain_pass = true` |
 | The source repositories | `[[sources]]`: `name`, `path`, `ref` | `path = "~/code/my-service"` |
 
 Rules:
 
-- A limit is a positive integer or `"none"` (no limit).
+- A limit is a positive integer or `"none"` (no limit). As shipped, a run has a time cap
+  (1,800 seconds), a number of tool calls (60), a number of attempts (3) and the two sizes
+  (300,000 characters each). It has no token cap, each tool is allowed, and no tool has a
+  limit of its own.
+- A run that needs a tool that `allowed_tools` does not have stops before it calls a model,
+  and its reason names the tool.
 - A value is taken in this order: the verb, then its agent type, then `[agents]`, then the
   shipped default.
 - To get a second opinion from another model, give the type `reviewer` another profile

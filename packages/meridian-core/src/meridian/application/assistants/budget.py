@@ -71,16 +71,26 @@ def size_for(
     return default if limits is None else getattr(limits, key)
 
 
+#: The usage keys that are input of a run. Claude reports the cached part apart from
+#: `input_tokens`; a backend that has no such key adds nothing.
+_INPUT_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
 def over_token_cap(usage: Mapping[str, object], limits: Limits) -> str | None:
     """Why a run with the token `usage` so far must send no more turn, or None: the first
-    cap of `limits` that the sum of its turns passes."""
-    for key, cap in (
-        ("input_tokens", limits.input_tokens),
-        ("output_tokens", limits.output_tokens),
+    cap of `limits` that the sum of its turns passes. The input is all the input: new,
+    read from the cache and written to the cache."""
+
+    def total(keys: Sequence[str]) -> float:
+        values = (usage.get(key, 0) for key in keys)
+        return sum(v for v in values if isinstance(v, int | float) and not isinstance(v, bool))
+
+    for name, keys, cap in (
+        ("input tokens", _INPUT_KEYS, limits.input_tokens),
+        ("output tokens", ("output_tokens",), limits.output_tokens),
     ):
-        used = usage.get(key, 0)
-        if cap is not None and isinstance(used, int | float) and used > cap:
-            return f"{used:g} {key.replace('_', ' ')} used, the cap is {cap}"
+        if cap is not None and (used := total(keys)) > cap:
+            return f"{used:g} {name} used, the cap is {cap}"
     return None
 
 
