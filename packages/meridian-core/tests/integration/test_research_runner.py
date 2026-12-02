@@ -698,3 +698,27 @@ async def test_a_join_that_fails_its_check_two_times_changes_nothing_and_fails_n
     assert len((await service.document_view(doc_id)).open_threads) == 2  # the questions too
     record = (done.usage or {})["research"]["join"]  # type: ignore[index]
     assert record["failed"].startswith("same_questions 1: question 7 does not exist")
+
+
+async def test_a_decisions_subject_that_found_nothing_opens_no_join(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+) -> None:
+    """A join needs two questions, or a recorded decision and another claim to check; a
+    `decisions` session that found nothing decides nothing (review of 2026-12-02)."""
+    doc_id = await tdd(service, meridian_store)
+
+    async def looks(session: SubjectSession) -> EngineTurn:
+        await {t.name: t for t in session.tools}["read_file"].handler(source="app", path="app.py")
+        return found(nothing("Looked for recorded decisions on the queue."))
+
+    fake = SubjectEngine({"decisions": [looks], "libraries": [found(claim())]})
+    runs = runner(service, fake, sources)
+
+    run = await runs.start_research(doc_id, ["app"], ["decisions", "libraries"])
+    await runs.wait_idle()
+
+    assert sorted(s.subject for s in fake.sessions) == ["decisions", "libraries"]  # no join
+    record = ((await service.get_run(run.id)).usage or {})["research"]["join"]  # type: ignore[index]
+    assert record == {"skipped": "no two questions and no decision to check"}

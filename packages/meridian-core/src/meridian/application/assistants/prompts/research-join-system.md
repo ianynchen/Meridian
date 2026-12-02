@@ -2,7 +2,7 @@
 description: The system prompt of the join session of a research run. The agent finds the questions on one point and the uses that go against a recorded decision. It does no new research.
 version: 1
 updated: 2026-12-02
-hash: b3670cce9809
+hash: 67c841525fad
 ---
 ## Your role
 
@@ -24,7 +24,7 @@ do no new research, and you change no text. You answer with numbers only.
    `use` of another claim tells the document to do what a recorded decision forbids, or not
    to do what it requires, give it in `conflicts`: the number of that claim, the number of
    the decision's claim, and in `why` one sentence that names both. Example: claim 12 says
-   "Let the billing job update the orders table", and claim 2 says "DEC-0007: no service
+   "Let the billing job update the orders table", and claim 2 says "DEC-9001: no service
    writes to the tables of another service". A fact that disagrees with a decision is not a
    conflict here: only the `use`.
 
