@@ -7,6 +7,7 @@ import { createApi, errorDetail } from "@/lib/generated/client";
 import {
   componentsOf,
   type Project,
+  planOf,
   projectOf,
   type Summary,
 } from "@/lib/projects";
@@ -66,6 +67,39 @@ function Node({
         );
       })}
     </li>
+  );
+}
+
+/** The plan of one component in the map: its link and state, or how to start it. A plan
+ * starts from a ratified low-level TDD, on that document's page. */
+function PlanCell({
+  plan,
+  lowLevel,
+  details,
+}: {
+  plan: Summary | undefined;
+  lowLevel: Summary | undefined;
+  details: Record<string, Detail>;
+}) {
+  if (!lowLevel) return null;
+  if (!plan)
+    return (
+      <div className="with-tags">
+        <Tag kind="none">not started</Tag>
+        {lowLevel.state === "ratified" && (
+          <Link href={`/documents/${lowLevel.id}`}>
+            Start it on the low-level TDD page
+          </Link>
+        )}
+      </div>
+    );
+  const waits = waitingIn(details, plan.id);
+  return (
+    <div className="with-tags">
+      <Link href={`/documents/${plan.id}`}>Plan</Link>
+      <StateTag doc={plan} />
+      {waits ? <Tag kind="you">{waitsText(waits)}</Tag> : null}
+    </div>
   );
 }
 
@@ -188,9 +222,7 @@ export default function ProjectPage() {
                 <tr>
                   <th scope="col">Component</th>
                   <th scope="col">Low-level TDD</th>
-                  <th scope="col">
-                    Plan <Tag kind="nb">not built yet</Tag>
-                  </th>
+                  <th scope="col">Plan</th>
                   <th scope="col">
                     Work orders <Tag kind="nb">not built yet</Tag>
                   </th>
@@ -229,8 +261,12 @@ export default function ProjectPage() {
                           )}
                         </div>
                       </td>
-                      <td className="nb">
-                        <span className="sr-only">not built yet</span>
+                      <td>
+                        <PlanCell
+                          plan={doc ? planOf(project, doc.id) : undefined}
+                          lowLevel={doc}
+                          details={details}
+                        />
                       </td>
                       <td className="nb">
                         <span className="sr-only">not built yet</span>
@@ -240,7 +276,7 @@ export default function ProjectPage() {
                 })}
               </tbody>
             </table>
-            <p className="narrow-only">Plans and work orders: not built yet.</p>
+            <p className="narrow-only">Work orders: not built yet.</p>
           </>
         )}
       </section>
