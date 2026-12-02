@@ -1,7 +1,7 @@
 """The checks on the claims of a research session (docs/components/research.md §4.5):
 each claim has a cite that code can check, and each subject has an answer."""
 
-from meridian.application.assistants.research import check_claims, join
+from meridian.application.assistants.research import apply_join, check_claims, check_join, join
 
 PAGE = "https://docs.example.com/queue"
 PAGES = {PAGE: "The method push_all is deprecated since 4.0. Use push_many."}
@@ -216,3 +216,62 @@ def test_a_decision_is_judged_by_the_claims_that_its_field_points_to() -> None:
     no_fact = {"tdd": content("tdd", research=[claim("nothing-found")])}
     [reason] = _rests_on_no_fact(decl, low, no_fact)
     assert reason.endswith("DD-ACME3-01 rests on RS-ACME-01, which states no fact (nothing-found)")
+
+
+# The join session (research.md §4.3, rule 17): research trial of 2026-12-02, two subjects
+# asked the same question, and a `use` contradicted a recorded decision.
+
+LIB = {"subject": "libraries", "claim": "MarkItDown has no time limit.", "status": "cited",
+       "url": PAGE, "quote": "q", "use": "Run it in a child process."}  # fmt: skip
+PIT = {**LIB, "subject": "pitfalls", "claim": "The caller must set a time limit."}
+TOOLS = {**LIB, "subject": "pitfalls", "claim": "Tool permissions are outside the model.",
+         "use": "Give the import agent only tools that write to its draft."}  # fmt: skip
+DEC = {"subject": "decisions", "claim": "DEC-0018: agent turns have no tools.",
+       "status": "verified", "evidence": ["x"], "use": "Run each session tool-less."}  # fmt: skip
+ASK = [{"question": "Which budget?", "rating": "blocking"},
+       {"question": "Which budget, in other words?", "rating": "advisory"},
+       {"question": "Which store?", "rating": "advisory"}]  # fmt: skip
+
+
+def test_the_join_check_refuses_numbers_that_do_not_exist_and_wrong_conflicts() -> None:
+    claims = [LIB, PIT, TOOLS, DEC]
+    good = {"same_questions": [[1, 2]],
+            "conflicts": [{"claim": 3, "decision": 4, "why": "DEC-0018 says tool-less."}]}  # fmt: skip
+    assert check_join(good, claims, ASK) == []
+    bad = {"same_questions": [[0, 3], [3, 3], [1, 3]],
+           "conflicts": [{"claim": 4, "decision": 1, "why": "x"}, {"claim": 9, "decision": 4, "why": "x"}]}  # fmt: skip
+    assert check_join(bad, claims, ASK) == [
+        "same_questions 1: question 0 does not exist",
+        "same_questions 2: a group needs two questions or more",
+        "same_questions 2: question 3 is in two groups",
+        "same_questions 3: question 3 is in two groups",
+        "conflicts 1: claim 1 is not a claim of the subject decisions",
+        "conflicts 1: claim 4 is a recorded decision; only another claim can conflict with it",
+        "conflicts 2: claim 9 does not exist",
+    ]
+
+
+def test_the_join_makes_one_question_of_each_group_and_drops_a_use_against_a_decision() -> None:
+    # live check of 2026-12-02: a merge that keeps one item and drops the rest lost facts, so
+    # the join merges no claim; it joins the questions of one point into one item
+    verdict = {"same_questions": [[3, 1]],
+               "conflicts": [{"claim": 3, "decision": 4, "why": "DEC-0018 says tool-less."}]}  # fmt: skip
+    claims, questions, record = apply_join(verdict, [LIB, PIT, TOOLS, DEC], ASK[:2] + [ASK[1]])
+    assert claims == [LIB, PIT, {k: v for k, v in TOOLS.items() if k != "use"}, DEC]
+    assert questions == [
+        {"question": "1. Which budget?\n2. Which budget, in other words?", "rating": "blocking"},
+        ASK[1],
+    ]
+    assert record == {
+        "questions_joined": [{"questions": ["Which budget?", "Which budget, in other words?"]}],
+        "uses_dropped": [{"claim": TOOLS["claim"], "use": TOOLS["use"],
+                          "decision": DEC["claim"], "why": "DEC-0018 says tool-less."}],
+    }  # fmt: skip
+
+
+def test_a_decision_that_found_nothing_decides_nothing() -> None:
+    looked = {**DEC, "status": "nothing-found", "claim": "Looked for decisions on tools."}
+    verdict = {"same_questions": [], "conflicts": [{"claim": 1, "decision": 2, "why": "x"}]}
+    assert check_join(verdict, [TOOLS, looked], ASK) == [
+        "conflicts 1: claim 2 is nothing-found: it decides nothing"
+    ]

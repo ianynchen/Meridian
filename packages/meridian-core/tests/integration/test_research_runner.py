@@ -63,6 +63,13 @@ def found(*claims: dict[str, Any], ask: Sequence[dict[str, str]] = ()) -> Engine
     )
 
 
+def joined(
+    questions: Sequence[list[int]] = (), conflicts: Sequence[dict[str, object]] = ()
+) -> EngineTurn:
+    """An answer of the join session."""
+    return turn({"same_questions": list(questions), "conflicts": list(conflicts)})
+
+
 @dataclass
 class SubjectSession:
     steps: dict[str, list[Any]]
@@ -78,7 +85,11 @@ class SubjectSession:
         if not self.prompts:  # the first prompt names the one subject of the session
             # (the Describe run names none)
             self.subject = "".join(re.findall(r"^# Your subject: (\S+)$", prompt, re.MULTILINE))
+            if prompt.startswith("# The research to join"):
+                self.subject = "join"
         self.prompts.append(prompt)
+        if self.subject == "join" and not self.steps.get("join"):
+            return joined()  # a test that does not look at the join finds nothing to join
         step = self.steps[self.subject].pop(0)
         if callable(step):
             step = await step(self)
@@ -190,8 +201,12 @@ async def test_one_session_for_each_subject_and_code_stores_the_checked_claims(
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.reason) == ("research", "succeeded", None)
     # no source: the subject `existing` (Describe) is left out, and no recorded decision is read
-    assert sorted(s.subject for s in fake.sessions) == ["architecture", "libraries", "pitfalls"]
+    subjects = [s for s in fake.sessions if s.subject != "join"]
+    assert sorted(s.subject for s in subjects) == ["architecture", "libraries", "pitfalls"]
+    # each subject session searches; with no two questions and no recorded decision, the run
+    # opens no join session
     assert set(fake.verbs) == {"research"} and fake.webs == [WebScope("open", "")] * 3
+    assert len(fake.sessions) == 3
     assert all(s.closed and len(s.prompts) == 1 for s in fake.sessions)
     assert "# Your subject: pitfalls" not in fake.of("libraries").prompts[0]
     assert "6 to 18 months" in fake.systems[0]
@@ -390,7 +405,8 @@ async def test_a_fact_with_no_source_is_a_question_on_the_research_section(
         "Research: 0 facts on 1 subject. Nothing found: libraries. 1 question for you."
         " Web access was off."
     )
-    assert [s.subject for s in fake.sessions] == ["libraries"]  # the one subject asked for
+    # the one subject asked for; with one claim and one question the join has nothing to do
+    assert [s.subject for s in fake.sessions] == ["libraries"]
     assert fake.webs == [None]
     assert "Web access is off" in fake.of("libraries").prompts[0]
     [item] = (await service.document_view(doc_id)).open_threads
@@ -595,3 +611,114 @@ async def test_a_session_does_not_see_the_old_claims_of_the_subjects_that_run_ag
     prompt = fake.of("libraries").prompts[0]
     assert "Old libraries fact." not in prompt
     assert "A pitfalls fact." in prompt  # another subject's claim stays in view
+
+
+async def test_the_join_makes_one_item_of_two_questions_and_drops_a_use_against_a_decision(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+) -> None:
+    """Research trial of 2026-12-02: two subjects asked one question in other words (the
+    design then wrote two decisions), and the `use` of a pitfalls claim went against a
+    recorded decision that the subject `decisions` found (research.md §4.3, rule 17)."""
+    doc_id = await tdd(service, meridian_store)
+    decision = claim("DEC-0018: agent turns have no tools.", status="verified", url="", quote="",
+                     evidence=[cite(sources, "app.py")], use="Run each session tool-less.")  # fmt: skip
+    tools = claim(use="Give the report agent only tools that write to its own file.")
+
+    async def reads_then_decides(session: SubjectSession) -> EngineTurn:
+        await {t.name: t for t in session.tools}["read_file"].handler(source="app", path="app.py")
+        return found(decision)
+
+    budget = {"question": "Does the owner raise the PDF budget?", "rating": "blocking"}
+    same = {"question": "Must the TDD raise the PDF budget?", "rating": "advisory"}
+    fake = SubjectEngine(
+        {
+            "decisions": [reads_then_decides],
+            "libraries": [found(claim(), ask=[budget])],
+            "pitfalls": [found(claim("push_all goes away in 4.0."), tools, ask=[same])],
+            # claims 1 decisions, 2 libraries, 3 and 4 pitfalls; questions 1 and 2
+            "join": [joined([[1, 2]], [{"claim": 4, "decision": 1, "why": "DEC-0018."}])],
+            "": [answer(entry([cite(sources, "app.py")]))],  # Describe is not asked for
+        }
+    )
+    runs = runner(service, fake, sources)
+
+    run = await runs.start_research(doc_id, ["app"], ["decisions", "libraries", "pitfalls"])
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert done.state == "succeeded"
+    join_prompt = fake.of("join").prompts[0]
+    assert '"number": 4' in join_prompt and "Give the report agent only tools" in join_prompt
+    stored = await research(service, doc_id)
+    # no claim is merged: each fact stays; the conflicting claim keeps its fact, not its `use`
+    assert [(c["subject"], c["claim"]) for c in stored] == [
+        ("decisions", "DEC-0018: agent turns have no tools."),
+        ("libraries", "push_all is deprecated since version 4.0."),
+        ("pitfalls", "push_all goes away in 4.0."),
+        ("pitfalls", "push_all is deprecated since version 4.0."),
+    ]
+    assert "use" in stored[2] and "use" not in stored[3]
+    # the two questions on one point are one item, with both texts, at the highest rating
+    [question] = [
+        t for t in (await service.document_view(doc_id)).open_threads if t.kind == "question"
+    ]
+    assert question.severity == "blocking"
+    [body] = [m.body for m in await service.thread_messages(doc_id) if m.thread_id == question.id]
+    assert body == f"1. {budget['question']}\n2. {same['question']}"
+    record = (done.usage or {})["research"]["join"]  # type: ignore[index]
+    assert record["questions_joined"] == [{"questions": [budget["question"], same["question"]]}]
+    assert (
+        "Joined: 1 group of questions on one point, one item each. 1 use left out: it goes"
+        " against a recorded decision." in str((done.usage or {})["result"])
+    )
+
+
+async def test_a_join_that_fails_its_check_two_times_changes_nothing_and_fails_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    doc_id = await tdd(service, meridian_store)
+    fake = SubjectEngine(
+        {
+            "libraries": [found(claim(), ask=[{"question": "A?", "rating": "advisory"}])],
+            "pitfalls": [found(claim("Another."), ask=[{"question": "B?", "rating": "advisory"}])],
+            "join": [joined([[1, 9]]), joined([[7, 1]])],
+        }
+    )
+    runs = runner(service, fake)
+
+    run = await runs.start_research(doc_id, [], ["libraries", "pitfalls"])
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert done.state == "succeeded"
+    assert "same_questions 1: question 9 does not exist" in fake.of("join").prompts[1]
+    assert len(await research(service, doc_id)) == 2  # the claims as they came
+    assert len((await service.document_view(doc_id)).open_threads) == 2  # the questions too
+    record = (done.usage or {})["research"]["join"]  # type: ignore[index]
+    assert record["failed"].startswith("same_questions 1: question 7 does not exist")
+
+
+async def test_a_decisions_subject_that_found_nothing_opens_no_join(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+) -> None:
+    """A join needs two questions, or a recorded decision and another claim to check; a
+    `decisions` session that found nothing decides nothing (review of 2026-12-02)."""
+    doc_id = await tdd(service, meridian_store)
+
+    async def looks(session: SubjectSession) -> EngineTurn:
+        await {t.name: t for t in session.tools}["read_file"].handler(source="app", path="app.py")
+        return found(nothing("Looked for recorded decisions on the queue."))
+
+    fake = SubjectEngine({"decisions": [looks], "libraries": [found(claim())]})
+    runs = runner(service, fake, sources)
+
+    run = await runs.start_research(doc_id, ["app"], ["decisions", "libraries"])
+    await runs.wait_idle()
+
+    assert sorted(s.subject for s in fake.sessions) == ["decisions", "libraries"]  # no join
+    record = ((await service.get_run(run.id)).usage or {})["research"]["join"]  # type: ignore[index]
+    assert record == {"skipped": "no two questions and no decision to check"}
