@@ -35,7 +35,8 @@ def id_regex(pattern: str, prefix: str | None) -> re.Pattern[str]:
         elif part == ".N":
             out.append(r"\.\d+")
         elif part and set(part) == {"N"}:
-            out.append(rf"\d{{{len(part)}}}")
+            # the width or more: `format_id` writes item 100 of `NN` as 100 (MERIDIAN-124)
+            out.append(rf"\d{{{len(part)},}}")
         else:
             out.append(re.escape(part))
     # re.ASCII: \d must mean [0-9]. Without it a fullwidth or Arabic-Indic digit

@@ -43,6 +43,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   gave an error, so it read another copy): it writes them in `gaps`, which the run record
   keeps. A fact that the document needs and that has no source is still a question
   (research-only check of 2026-12-02).
+- Item ids no longer repeat after item 99 of an `NN` pattern (or 999 of `NNN`): an id
+  pattern matches its width or more digits, as the ids that Meridian writes have them.
+  Before, every new item after 99 got the same id (MERIDIAN-124).
 - An open advisory question on the Research section's header no longer holds the design
   rounds of a TDD, and a round does not list it: it waits for the owner as each advisory
   does (research trial of 2026-12-02).
