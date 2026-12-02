@@ -73,7 +73,7 @@ from meridian.application.authoring import (
     ChecksFailed,
     RatificationRefused,
     can_defer,
-    parent_covers,
+    detail_sections,
     render_markdown,
 )
 from meridian.application.docmodel import choice_section, load_declaration
@@ -215,7 +215,7 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
     stored = StoredContent.model_validate(content)
     out = []
     doc_type = declaration.document_type(stored.document_type)
-    featured = {s.id for s, _ in parent_covers(doc_type) if s.item and s.item.id_pattern}
+    featured = detail_sections(doc_type)
     for section in doc_type.sections:
         if section.part == "narrative":
             blocks = [

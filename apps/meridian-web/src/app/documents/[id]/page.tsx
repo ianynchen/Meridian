@@ -832,25 +832,27 @@ export default function DocumentPage() {
       )}
       {detail.revision && (
         <p>
-          <a
-            href="#export"
-            onClick={(e) => {
+          <button
+            type="button"
+            onClick={() => {
               // made at the click: the document is not copied into the page on each render
               const url = URL.createObjectURL(
                 new Blob([readable(detail.revision?.markdown ?? "")], {
                   type: "text/markdown;charset=utf-8",
                 }),
               );
-              e.currentTarget.href = url;
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = exportFileName(
+                detail.document.title,
+                detail.document.doc_type,
+              );
+              link.click();
               setTimeout(() => URL.revokeObjectURL(url), 60_000);
             }}
-            download={exportFileName(
-              detail.document.title,
-              detail.document.doc_type,
-            )}
           >
             Export as Markdown
-          </a>
+          </button>
         </p>
       )}
       {detail.revision && (briefNotes.length > 0 || detail.owner_brief) && (

@@ -3010,6 +3010,28 @@ def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
     ]
 
 
+def detail_sections(doc_type: DocumentType) -> set[str]:
+    """The ids of the sections whose items get the run "Draft details" (journey §6): a
+    section that covers an ancestor (`parent_covers`), whose items have ids, and that
+    another section of the type covers in its turn (an FRD's features, which its
+    requirements name). A plan's work orders cover the design, but nothing is drafted
+    under a work order, so they are not one."""
+    covered_here = {
+        target
+        for section in doc_type.sections
+        if section.item is not None
+        for field in section.item.fields
+        if field.type == "ref" and field.covers
+        for target in field.targets
+        if "." not in target
+    }
+    return {
+        s.id
+        for s, _ in parent_covers(doc_type)
+        if s.item and s.item.id_pattern and s.id in covered_here
+    }
+
+
 def _item_ref(child: DocumentType) -> Field | None:
     """The ref field of the child's system section that names one parent item (the
     low-level TDD's component), or None: the child type is then not per-item."""
