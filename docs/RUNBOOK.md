@@ -947,7 +947,9 @@ After you pull this change, restart `meridian serve`. The start applies migratio
   calls". To keep the list, press **Accept** on it; to change a call, name it in a reply
   (the next round asks it). When you are satisfied with the changed calls, press **Accept** on
   the calls item. Meridian chooses the phase from the document: rounds while a
-  question is open or the list is not accepted, then the design. The options question on
+  question is open or the list is not accepted, then the design. An open advisory question
+  on the Research section's header (where the research run raises its questions) does not
+  count, and a round does not list it: it waits for you, as each advisory does. The options question on
   Solution Options does not count once one option is `chosen`. Press **Accept** on each
   answered question when the answer is final. The design run writes the kept calls, the
   Design Summary and the New & Changed Components, and asks nothing (`design-scope`); a

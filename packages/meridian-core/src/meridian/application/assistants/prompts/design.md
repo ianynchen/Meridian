@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 18
-updated: 2026-11-29
-hash: a36c1edd14d7
+version: 19
+updated: 2026-12-02
+hash: 7e4dd1ac43c0
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -90,7 +90,8 @@ the section "Ask or decide" says. Do not guess a fact.
    low-level TDD of COMP-LOAN-02". Name the one component that owns the choice.
 6. **When the frontier is empty.** The frontier is empty when every decision is decided,
    deferred, or settled by a reply that this round writes as `decided`, and no question
-   waits. Do not count the item "The agent's calls" itself.
+   waits. Do not count the item "The agent's calls" itself. An open advisory question on
+   the Research section waits for the owner: it does not count here.
    - If the final list was not raised, raise one question item on the Design Decisions
      section. Start its text with the words "The agent's calls". List each call with its
      reason, and write nothing else. Meridian marks this item as the list.

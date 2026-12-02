@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 30
-updated: 2026-12-01
-hash: f2632378afab
+version: 31
+updated: 2026-12-02
+hash: 95970d22fcea
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -110,7 +110,8 @@ path of a TDD item impossible.
    the answer changes what the caller sees when the index is down.
 6. **When the frontier is empty.** The frontier is empty when every local choice is
    decided, or settled by a reply that this round writes as `decided`, and no question
-   waits. Do not count the item "The agent's calls" itself. Do not close that item, and do
+   waits. Do not count the item "The agent's calls" itself. An open advisory question on
+   the Research section waits for the owner: it does not count here. Do not close that item, and do
    not put it in `answered`: only the owner closes it.
    - If the final list was not raised, raise one question item on the Design Decisions
      section. Start its text with the words "The agent's calls". List each call with its
