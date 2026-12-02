@@ -98,6 +98,10 @@ owner fixed in MERIDIAN-117. The second group is new from this study.
 | 13 | Search general terms only, never the product name | gstack `office-hours/sections/landscape.md` |
 | 14 | Primary sources only; facts are the agent's job | Matt Pocock `research`, `grilling` |
 
+Owner ruling of 2026-12-01 on rules 1 and 4: Meridian has no "assumed" claim. "Each
+research item should have a cite. There can be no hallucination or fake claims." A
+fact with no source becomes a research question (`docs/components/research.md` §4.5).
+
 ### 4.2 New from this study
 
 | # | Rule | From | Why it is worth it |

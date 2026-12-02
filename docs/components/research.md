@@ -29,6 +29,18 @@ the code.
 4. The rules of `docs/research/research-step.md` §4.1 apply. A deviation needs a very
    good reason and the owner's consent.
 
+Rulings on this design (2026-12-01):
+
+5. The subjects of §4.2: features, domain, pitfalls and the existing system at the PRD;
+   libraries and architecture at the TDD. Agreed.
+6. The four rules of §6 are not built now. Agreed.
+7. **Web search is allowed by default, with no approval of a query.** "If the agent
+   wants to search 1000 URLs why do I have to approval all of them?"
+8. **Each research item has a cite.** "There can be no hallucination or fake claims.
+   Same as code or decision etc". So the status `assumed` of GSD does not exist here:
+   this changes rules 1 and 4 of the study. A fact with no source is not a claim; it
+   is a research question (§4.5).
+
 ## 3. Terms
 
 - **Research run:** one run of the new verb `research` on a document, before the first
@@ -57,7 +69,7 @@ One item is one claim:
 | id | `RS-{prefix}-NN` | So that a decision and a check can name the claim. |
 | `subject` | tag | One of the subjects of the document type (§4.2). Empty only for `skipped`. |
 | `claim` | text | One fact, in one or two sentences. |
-| `status` | tag | `verified`, `cited`, `assumed`, `confirmed`, `nothing-found` or `skipped`. |
+| `status` | tag | `verified`, `cited`, `owner`, `nothing-found` or `skipped`. |
 | `evidence` | text | The cite of a `verified` claim, in the existing cite form. The existing evidence check reads a field of this name (`sources.py`, `evidence_in`). |
 | `url`, `quote` | text | The page and the words of a `cited` claim. |
 | `inference` | text, optional | What the agent concludes from the fact. Kept apart from the fact (rule 15). |
@@ -68,10 +80,9 @@ The statuses:
 | Status | Meaning | Source | Code check |
 |---|---|---|---|
 | `verified` | The run read it in the code or in a recorded decision. | `evidence`: `<host>/<owner>/<repo>@<commit>:<path>#L<a>-L<b>` or `binnacle:<source>:<id>` (the forms of `design-evidence.md` §1.2) | The existing evidence check: the run read that file, or Binnacle holds that record. |
-| `cited` | The run read it on the web. | `url` and `quote` | The URL is in the recorded web calls of this run. Not checked when the scope is search only (no page is opened; §9). |
-| `assumed` | From the model's own knowledge, or a source that was not available. | None | None. The owner confirms it (§4.5). |
-| `confirmed` | An `assumed` claim that the owner confirmed. | None; the owner's accept is the record | Only code sets it. |
-| `nothing-found` | The run looked and found nothing for this subject, or the session of the subject failed. | None; `claim` says what it looked for, or why it failed | One for each subject at most. |
+| `cited` | The run read it on the web. | `url` and `quote` | The run opened that URL (the recorded fetch calls), and the quote is in the page text that the run got. A search result alone is not a source: the run must open the page. |
+| `owner` | The owner gave the fact, as the answer to a research question. | The id of the answered item | Only code sets it (§4.5). |
+| `nothing-found` | The run looked and found nothing for this subject, or the session of the subject failed. It states no fact. | None; `claim` says what it looked for, or why it failed | One for each subject at most. |
 | `skipped` | The owner skipped the research. | None; `claim` is the owner's reason | Only code sets it; it is the only claim of the section. |
 
 Example of a claim:
@@ -145,7 +156,8 @@ add one join session that does no new research (rule 17).
 **The prompt rules** (one shared prompt part for each subject session):
 
 - "Your training data is 6 to 18 months old. A fact from your own knowledge is a
-  hypothesis: check it, or give it the status `assumed`." (rule 2)
+  hypothesis: find its source and cite it. If you find no source, do not write it as
+  a claim: raise a question that says what you looked for." (rule 2, ruling 8)
 - Source order: the code and the recorded decisions; then official documentation and
   the project's own repository; then other pages. Follow a claim back to the source
   that owns it. One source that many pages repeat is one source. (rules 14, 4)
@@ -173,28 +185,44 @@ The start of a research run takes the owner's choice of `sources`, as Describe d
 (DEC-0023 ruling 2). With no source (a new project), the subject `existing` is left out
 and the check "each subject has a claim" does not ask for it.
 
+**What is worth research.** No new cap. Two rules decide the size of the research:
+
+- Each session writes its questions first, and for each question the decision of this
+  document that the answer can change. A question whose answer changes nothing is not
+  researched (superpowers: "Ask a question only when the answer would change what gets
+  built"; Compound: "If a finding shaped nothing ... do not pad the plan with it").
+  The questions and their decisions are stored with the run, so the owner sees why each
+  search was made.
+- The stop rules above: coverage, or nothing new.
+
 **Limits.** The verb `research` belongs to the agent type `researcher`, so the limits
-of `[agents.types.researcher]` apply. This design adds no limit. For a trial, the
-owner's rule applies: no limit without the owner's approval.
+of `[agents.types.researcher]` apply to each session (time, tool calls, tokens, read
+size), as for each run. They are a safety stop, not the way to set the size. This
+design adds no limit. The first trial records the calls and the time of each subject;
+a cap is proposed to the owner only if a session does not stop by itself.
 
 ### 4.4 Web access
 
-**This needs an owner ruling (question 3 in §8).** The open web scope exists: the run
-searches by itself, and each query and URL is recorded with the run and shown to the
-owner. But the owner gave it "for these two verbs only" (the decide rounds and the TDD
-review; `tdd-decide-first.md` §2.2, ruling 3). For each other verb, a human approves
-each query (`web-lookups.md` decisions 1 and 13). A research run that waits for an
-approval of each query is not usable (a run makes many queries), so this design asks
-for the open scope for the verb `research` too. On a PRD this means that queries which
-come from the owner's brief leave the machine with no approval; the rule "general terms
-only" is then a prompt rule.
+Ruling 7: the research run searches and opens pages by itself, with no approval of a
+query or a URL. Each query and URL is recorded with the run and shown to the owner, as
+on the decide rounds (`tdd-decide-first.md` §2.2).
 
-The machine switch `web_lookups` stays. When it is off, or the profile of the verb
-cannot search:
+The switch `[agents] web_lookups` changes its default from `false` to `true`. This
+replaces `web-lookups.md` decisions 1, 7 and 13 (off by default; a human approves each
+request and its exact query). The owner can still set it to `false`, or remove
+`web_search` and `fetch_url` from the allowed tools of the type `researcher`. A new
+decision record states the change. The "Check on the web" action on a suggestion keeps
+its form in this design (question 1 in §8).
+
+The research run needs `fetch_url` and not only the search, because a `cited` claim
+must come from a page that the run opened (ruling 8).
+
+When web access is off, or the profile of the verb cannot search or fetch:
 
 - the run does local research only;
-- each fact that needs the web gets the status `assumed`, and the `claim` ends with
-  "web access was off" (rule 19);
+- a fact that needs the web is not written as a claim. The subject gets a
+  `nothing-found` claim that says "web access was off", and the facts that a decision
+  needs become research questions (rule 19);
 - the run says so in its result line. It does not fail.
 
 ### 4.5 The checks and the gate (code)
@@ -208,7 +236,8 @@ turn, as for the other runs):
 | A `cited` claim has a URL from the recorded web calls and a quote | "RS-…: the run did not open `<url>`" |
 | Each subject has one claim or more | "subject `pitfalls` has no claim; write a `nothing-found` claim" |
 | A `verified` claim has `evidence`; a `cited` claim has `url` and `quote`; the other statuses have none | |
-| The run writes only `verified`, `cited`, `assumed` and `nothing-found` | "RS-…: only Meridian sets `confirmed`" |
+| The run writes only `verified`, `cited` and `nothing-found` | "RS-…: only Meridian sets `owner`" |
+| A `cited` claim's quote is in the page text that the run got | "RS-…: the page does not hold the quote" |
 
 The claims go in as a suggestion on the Research section, as each run's output does.
 The owner accepts it or asks for a change.
@@ -230,19 +259,20 @@ refuse to start when:
 
 The same pattern as `plan_waits` for the plan run.
 
-**Assumed claims** (rule 4). The research run raises one list item, "Assumed claims",
-in the form of "The agent's calls": one line for each `assumed` claim, a check box for
-each, "Select all", and "Other:". When the owner keeps a line, code sets the status of
-that claim to `confirmed` and attaches a revision (actor `engine`, with a note that
-names the claims), as `_keep_calls` does for the calls of a plan. A line that the owner
-does not keep stays `assumed`.
+**A fact with no source** (ruling 8). The run cannot store it as a claim: the checks
+refuse a claim with no cite. The run raises a research question in its place, with what
+it looked for. Example: "I found no source for the rate limit of the HealthRoster API.
+Do you know it, or do you have the document?" When the owner answers with the fact, code
+adds a claim with the status `owner` whose source is the id of that answered item, and
+attaches a revision (actor `engine`), as `_keep_calls` does for the calls of a plan.
+When the owner gives a URL or a file, a new research run reads it.
 
 **Use by a decision** (rule 10). Each item of the sections `solution-options` and
 `design-decisions` (TDD, low-level TDD) and `constraints-assumptions` (PRD) gets an
 optional field `research`: the ids of the claims it rests on. This is the existing field
 type `ref` with `many: true` (`to: research`; in a low-level TDD
-`to: [research, tdd.research]`), so the existing check refuses an id that does not exist. The ratification gate gives a reason when a decided item names a claim
-that is `assumed`: "DEC-… rests on RS-…, which the owner did not confirm."
+`to: [research, tdd.research]`), so the existing check refuses an id that does not exist. A decision cannot rest on a `nothing-found` or `skipped` claim: the ratification
+gate gives the reason "DEC-… rests on RS-…, which states no fact."
 
 **Review.** One new criterion for each type that has the section: "Does the document
 follow each claim's `use`? Does a statement of fact in the document that is specific or
@@ -276,7 +306,7 @@ slice (§7, slice 4).
 
 A project without sources and without recorded decisions has no `existing` subject; the
 PRD research is then web research only. With web access off, the run gives only
-`assumed` claims, and the result line says "no research was possible: web access is off
+`nothing-found` claims, and the result line says "no research was possible: web access is off
 and the project has no sources". The gate then needs the owner's skip.
 
 ## 5. Interface changes
@@ -284,7 +314,8 @@ and the project has no sources". The gate then needs the owner's skip.
 - **Declaration v22:** the section `research` (`prd` and `tdd`; `low-level-tdd` later), the field `research` on
   the items of §4.5, the subjects of each type, one review criterion for each type.
 - **Migration:** `research` in the `agent_run.verb` CHECK (GUIDELINES §7: for approval).
-- **Config:** `research` is a run verb (it has a run row and its own limits and
+- **Config:** the default of `web_lookups` becomes `true` (the example file, the README
+  and the RUNBOOK change with it). `research` is a run verb (it has a run row and its own limits and
   allowed tools), in `VERB_TYPES` with the type `researcher`. No new key.
 - **Service:** a save by code that sets the status of the kept claims and attaches a
   revision (§4.5); revision 1 with only the Research section for a document with no
@@ -294,7 +325,7 @@ and the project has no sources". The gate then needs the owner's skip.
   `can_research`.
 - **Web:** the two actions on the document page; the Research section in the readable
   page (claims grouped by subject, the status as a label, the source as a link); the
-  "Assumed claims" list uses the calls-list component.
+  queries and URLs of the run.
 - **Prompts:** `research-system.md`, `research.md`, one part for each subject; the
   options, design and low-level design prompts get the Research section and the rule
   "follow each `use`; name the claims that a decision rests on".
@@ -319,7 +350,7 @@ These need the owner's consent (question 2 in §8).
    Describe inside it, the check and repair of each session, the join, the submit; web
    scope.
 3. **The gate and the use.** The gate on `start_options`; skip with a reason; the
-   "Assumed claims" list; the field `research` and the ratification reason; the review
+   `owner` claim from an answered question; the field `research` and the ratification reason; the review
    criterion; the prompts of options, design and low-level design; the pages.
 4. **The PRD.** The subjects of the PRD; the gate on `start_prd_draft`; the decision
    record that supersedes part of DEC-0023; the FRD prompt gets the PRD's research.
@@ -329,25 +360,18 @@ These need the owner's consent (question 2 in §8).
 
 ## 8. Questions for the owner
 
-1. **Subjects before the requirements.** GSD researches stack, features, architecture
-   and pitfalls before the requirements. I propose features, domain, pitfalls and the
-   existing system for the PRD, and libraries and architecture at the TDD (§4.2).
-   Reason: the TDD research covers them at the time the design needs them; at the PRD
-   they are early and they pull the requirements toward a solution, which the PRD's lane
-   forbids. Do you agree, or do you want the four GSD subjects at the PRD?
-2. **Four rules not built now** (§6): the age windows, the fresh-context verifier, the
-   research firewall, and the query check in code. Do you agree?
-3. **Web search without an approval of each query, for the research run** (§4.4). You
-   gave this for the decide rounds and the TDD review only. I propose the same for the
-   verb `research`, on a TDD and on a PRD, with each query recorded and shown. The
-   machine switch `web_lookups` stays, and it is off by default. Do you agree?
+1. **"Check on the web" on a suggestion.** Today the owner approves the exact query of
+   that lookup (`web-lookups.md` decision 13). Ruling 7 says no approval. I propose to
+   start that lookup with one click and no query edit, in the PRD slice. Not needed for
+   slices 1 to 3.
 
 ## 9. Known issues, recorded and not designed for
 
-- With a search-only scope no page is opened, so code cannot check the URL of a `cited`
-  claim against a read. The claim keeps the status `cited` and its URL.
-- Code checks that a `cited` URL was opened, not that the page supports the claim (see
-  §6, rule 23).
+- If the record of a fetch on an observed backend (Codex) does not hold the page text,
+  code cannot compare the quote. To check in slice 2. Without the text, a `cited` claim
+  is refused on that backend, because ruling 8 allows no claim that code cannot check.
+- Code checks that the page holds the quote, not that the quote supports the claim
+  (see §6, rule 23). The review criterion reads for this.
 - A search result page is recorded, but on an observed backend (Codex) the quote cannot
   be compared with the page text.
 - Two subject sessions can write the same fact in other words; the join drops exact
