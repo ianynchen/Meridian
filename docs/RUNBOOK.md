@@ -713,10 +713,15 @@ out `-n`.
 
 ### The research run
 
-- `POST /documents/{id}/research` starts a research run on a TDD (a PRD has the section,
-  but its research comes in a later part). The body gives `sources` (the names of the
+- `POST /documents/{id}/research` starts a research run on a TDD or a PRD. The body gives `sources` (the names of the
   source repositories that the sessions read; an empty list is no source) and, optionally,
   `subjects` (none: each subject). The portal has no button for it yet.
+- **A new PRD (`POST /documents`) starts its research first**, with the subjects
+  `features`, `domain`, `pitfalls` (web) and `existing` (local, only with `sources`).
+  The first draft starts by itself when the research ends with no open blocking question;
+  else answer the question, then start the draft. With `"skip_research": "<reason>"` the PRD
+  skips the research: the skip is recorded as a research run, and each first draft (also a
+  redraft after a reject) carries one `skipped` claim for each subject (DEC-0025).
 - The run opens one session for each subject, all at the same time. Each session has the
   limits of the verb `research` (agent type `researcher`): its own time cap, tool calls and
   read budget. So a TDD run can use up to four times those limits.

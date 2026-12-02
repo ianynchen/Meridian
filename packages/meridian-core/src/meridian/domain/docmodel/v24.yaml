@@ -1,0 +1,841 @@
+version: 24
+
+normalization:
+  strip: [emphasis, strong]
+
+criterion_shapes:
+  behavioural: [given, when, then]
+  threshold: [metric, operator, value, conditions]
+  invariant: [always]
+
+item_kinds:
+  recommendation: "The agent proposed this content; the operator's input did not state it."
+  question: "The agent could not know this. It wrote an entry in Open Questions, or it asks on the section where the answer goes."
+  assumption: "The agent took this to be true and wrote an entry in Constraints & Assumptions."
+  confirmation: "An assumption the agent is less sure of; it asks the operator to confirm it."
+  finding: "A problem in the document: in its text, or in how well it does its job (FR-2.2)."
+
+classed_kind: finding
+finding_classes: [ambiguous, conflict, missing, weak, redundant, out-of-lane]
+
+ratings:
+  blocking: {ratification: refuse, meaning: "If this item stays as it is, would someone who builds from this document build the wrong thing, or be unable to build it? If yes, rate it blocking. Ratification is refused while the item is open."}
+  advisory: {ratification: none, meaning: "The document is right to build from; the item makes it clearer or better. No effect on ratification."}
+
+forced_ratings:
+  - {kind: question, document_type: prd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+  - {kind: question, document_type: frd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+  - {kind: question, document_type: tdd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+  - {kind: question, document_type: low-level-tdd, section: open-questions, field: class, equals: ARCH-DETERMINING, rating: blocking}
+
+quality_areas:
+  - {id: security, title: "Security", types: [prd, tdd], question: "Where are the trust boundaries, who may do what, and what stops hostile input?"}
+  - {id: privacy, title: "Privacy", types: [prd, tdd], question: "Which personal data, or data that a requirement limits, is received, stored or sent, to whom, and for how long?"}
+  - {id: availability, title: "Availability", types: [prd, tdd], question: "What does a user see while a part is down or restarting?"}
+  - {id: reliability, title: "Reliability", types: [tdd], question: "When work fails part way, what is cleaned up, and can it be retried or resumed?"}
+  - {id: performance, title: "Performance", types: [prd, tdd], question: "Which step grows with the input or the users, and where is the limit?"}
+  - {id: data-integrity, title: "Data integrity", types: [tdd], question: "Can two writers, a partial write or a migration leave data wrong?"}
+  - {id: observability, title: "Observability", types: [tdd], question: "What log, metric or trace shows that a flow is slow or failed?"}
+  - {id: extensibility, title: "Extensibility", types: [tdd], question: "For each feature the PRD names as a NOT-YET non-goal or in Grouping & Sequencing: which part must change to add it?"}
+  - {id: operability, title: "Operability", types: [tdd], question: "How is it deployed, configured, migrated and rolled back?"}
+  - {id: compatibility, title: "Compatibility", types: [tdd], question: "Which API, event or schema do others depend on, and does this change break them?"}
+  - {id: usability, title: "Usability", types: [prd, tdd], question: "Where there is a user interface: can the task be done clearly, by keyboard and screen reader?"}
+  - {id: cost, title: "Cost", types: [prd, tdd], question: "How many model calls, how much compute and storage does one use of the feature take?"}
+
+document_types:
+  prd:
+    title: Product Requirements Document
+    parent: null
+    created_from: brief
+    lane:
+      belongs:
+        - "the problem and who has it"
+        - "the outcomes wanted and how success is measured"
+        - "the limits: non-goals, constraints, product-wide quality targets"
+      does_not_belong:
+        - {what: "individual requirements and acceptance criteria", goes_to: frd}
+        - {what: "how the product is built: components, technology, data design", goes_to: tdd}
+    review_criteria:
+      - {id: goals-fit, question: "Does each goal solve part of the problem in the context sections, as an outcome and not a feature? Does each success metric measure that outcome, at a cost the team can carry (recorded in use, an automated eval, or a count), not a manual audit? For each goal, what is the most likely way that the product ships as written and still does not reach it?"}
+      - {id: scope, question: "Do the non-goals bound the scope where a reader would assume more? Does a goal conflict with a non-goal?"}
+      - {id: quality-areas, question: "For each area that applies to PRDs and that the product clearly touches, is there an NFR with a target, a non-goal, or a stated reason? Example: a product that stores members' addresses and payment cards touches security and privacy.", areas: true}
+      - {id: roles, question: "Is every role that a goal or NFR names a persona?"}
+      - {id: assumptions, question: "Is each assumption that would change the product if false stated, as an assumption or an open question?"}
+      - {id: research, question: "Does the document follow each claim's `use` in the Research section, or say why not? Does each constraint or assumption that a claim bears on name it in `research`? Does an item rest on a claim that states no fact (`nothing-found`, `skipped`)? Does a statement of fact about the users, the domain, its rules (a law, a standard) or comparable products rest on a claim, or say that it is not checked? Do not question a claim itself: code checked its source."}
+    sections:
+      - {id: business-problem, title: Business Problem, part: narrative, role: context, required: true,
+         guidance: "Why this product exists, and what it costs not to build it."}
+      - {id: current-state, title: Current State, part: narrative, role: context, required: false,
+         guidance: "What exists today, cited from known facts about the current system. Leave empty when nothing is known."}
+      - {id: product-description, title: Product Description, part: narrative, role: context, required: true,
+         guidance: "What the thing is and how someone encounters it. Three to five sentences."}
+      - id: personas
+        title: Personas
+        part: structured
+        role: material
+        required: true
+        guidance: "The named roles that use the product. Few."
+        holds: list
+        item:
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: description, type: text, required: true}
+      - id: goals
+        title: Goals & Success Metrics
+        part: structured
+        role: material
+        required: true
+        guidance: "Outcomes, not features. Each goal carries a measurable condition that shows it was met."
+        holds: list
+        item:
+          id_pattern: "GOAL-{prefix}-NNN"
+          fields:
+            - {name: outcome, type: text, required: true}
+            - {name: success_metric, type: text, required: true}
+      - id: non-goals
+        title: Non-Goals
+        part: structured
+        role: material
+        required: false
+        guidance: "What the product will not do. NEVER means it is ruled out; NOT-YET means leave room for it. One line of why."
+        holds: list
+        item:
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: tag, type: tag, values: [NEVER, NOT-YET], required: true}
+            - {name: why, type: text, required: true}
+      - id: nfrs
+        title: Product-wide NFRs
+        part: structured
+        role: input
+        required: false
+        guidance: "Quality targets that hold for the whole product. Each states a measurable target."
+        holds: list
+        item:
+          id_pattern: "NFR-{prefix}-NNN"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: target, type: text, required: true}
+      - id: constraints-assumptions
+        title: Constraints & Assumptions
+        part: structured
+        role: material
+        required: false
+        guidance: "A constraint is a fact imposed on the product. An assumption is something taken to be true that would invalidate features if false."
+        holds: list
+        item:
+          fields:
+            - {name: kind, type: tag, values: [constraint, assumption], required: true}
+            - {name: statement, type: text, required: true}
+            - {name: research, type: ref, to: research, many: true, required: false}  # the claims this item rests on
+      - id: grouping-sequencing
+        title: Grouping & Sequencing
+        part: structured
+        role: material
+        required: false
+        guidance: "Which goals must ship together, and which are meaningless before others. Each entry names one subject goal, the relation, and the goals it relates to."
+        holds: list
+        item:
+          fields:
+            - {name: goal, type: ref, to: goals, required: true}
+            - {name: relation, type: tag, values: [ships-with, requires], required: true}
+            - {name: related_goals, type: ref, to: goals, required: true, many: true}
+            - {name: why, type: text, required: true}
+      - id: terminology
+        title: Terminology
+        part: structured
+        role: material
+        required: false
+        guidance: "One name per concept, and the near-synonyms that are deliberately not the same thing."
+        holds: table
+        item:
+          fields:
+            - {name: term, type: text, required: true}
+            - {name: definition, type: text, required: true}
+            - {name: not_the_same_as, type: text, required: false, many: true}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known. ARCH-DETERMINING: a product question whose answer shapes the architecture. DEFERRABLE: can be answered later."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+      - id: research
+        title: Research
+        part: structured
+        populated_by: code
+        role: context
+        required: false
+        guidance: "What a research run found, one claim for each fact. `subject`: the area of the research. `claim`: one fact, in one or two sentences. `status`: `verified` (the run read it in the code or in a recorded decision; `evidence` has the cite), `cited` (the run read it on a web page; `url` and `quote`), `nothing-found` (the run looked and found nothing; `claim` says what it looked for). Only Meridian sets `owner` (the owner gave the fact) and `skipped`. Each fact has a cite: a fact with no source is not a claim, it is a question to the owner. `inference`: what follows from the fact; keep it apart from the fact. `use`: what this document must do with it, as one instruction (example: \"State the export formats as an open question; three comparable products offer CSV only\"), not a list of options. Only a research run adds claims here."
+        holds: list
+        item:
+          id_pattern: "RS-{prefix}-NN"
+          fields:
+            - {name: subject, type: tag, values: [features, domain, pitfalls, existing], required: true}
+            - {name: claim, type: text, required: true}
+            - {name: status, type: tag, values: [verified, cited, owner, nothing-found, skipped], required: true}
+            - {name: evidence, type: text, many: true, required: false, evidence: required, evidence_when: [{field: status, values: [verified]}]}
+            - {name: url, type: text, required: false}
+            - {name: quote, type: text, required: false}
+            - {name: inference, type: text, required: false}
+            - {name: use, type: text, required: false}
+  frd:
+    title: Feature Requirements Document
+    parent: prd
+    created_from: extraction
+    lane:
+      belongs:
+        - "the features of one product, each with its behaviours"
+        - "how each behaviour is verified"
+      does_not_belong:
+        - {what: "product-wide context, goals and vocabulary", goes_to: prd}
+        - {what: "how the features are built: components, technology, data design", goes_to: tdd}
+        - {what: "rules for how the product computes a result (algorithms, ranking, matching)", goes_to: tdd}
+    review_criteria:
+      - {id: delivers, question: "Does each feature really deliver the PRD goals it claims? (Code already checks that every goal is claimed.) Does a requirement narrow what the PRD asks, with a delay, a gate, a cap or a skip that the PRD does not state? Is there a mechanism that no PRD goal or NFR needs?"}
+      - {id: paths, question: "Walk each user path step by step: start, success, failure, cancel or interruption, input limits, a repeat or a second run at the same time. Is each step a real user reaches covered? When the PRD names more than one role, does each requirement that changes data or settings name the role that may do it? When work goes on after the user leaves, does a requirement say where the user finds its state and its result?"}
+      - {id: testable, question: "Can each AC be checked on one input, or a small fixed set, in a few minutes? Is a PRD metric named by its id and not copied? Is each term that decides whether an action is refused or stopped, a rating or a target defined, with one example on each side of the line?"}
+      - {id: lane, question: "Is there design (algorithms, components), restated PRD text, or a duplicate?"}
+    sections:
+      - id: features
+        title: Features
+        part: structured
+        required: true
+        guidance: "One capability each, with its own acceptance criteria. Split when each part delivers value on its own or different roles own the work; merge when the requirements break without each other, complete one task together, or fit in one sentence."
+        holds: list
+        item:
+          id_pattern: "FEAT-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: summary, type: text, required: true}
+            - {name: goals, type: ref, to: prd.goals, many: true, required: true, covers: true}
+            - {name: derived_from, type: block, to: prd, many: true, required: true}
+      - id: parent-prd-link
+        title: Parent PRD link
+        part: structured
+        required: true
+        populated_by: system
+        guidance: "The PRD this FRD was extracted from. Filled in by Meridian."
+        holds: record
+        item:
+          fields:
+            - {name: prd, type: text, required: true}
+      - {id: user-stories, title: User Stories, part: narrative, required: false,
+         guidance: "Few. Each names a role, an outcome, and the reason."}
+      - id: functional-requirements
+        title: Functional Requirements
+        part: structured
+        required: true
+        guidance: "One behaviour each."
+        holds: list
+        item:
+          id_pattern: "REQ-{prefix}-NNN"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: true, covers: true}
+      - id: acceptance-criteria
+        title: Acceptance Criteria
+        part: structured
+        required: true
+        guidance: "Each belongs to one requirement, shares its number, and has one shape: behavioural, threshold or invariant. Each one checks a direct outcome of its requirement, and is checked on one input, or a small fixed set, in a few minutes."
+        holds: list
+        item:
+          id_pattern: "AC-{prefix}-NNN.N"
+          fields:
+            - {name: requirement, type: ref, to: functional-requirements, required: true, covers: true, stem: true}
+            - {name: criterion, type: shape, required: true}
+      - id: feature-nfrs
+        title: Feature-specific NFRs
+        part: structured
+        required: false
+        guidance: "Only targets specific to one feature, or tightenings of a PRD NFR, which is named by id and not restated."
+        holds: list
+        item:
+          id_pattern: "NFR-{prefix}-NNN.N"
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: target, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: true}
+            - {name: tightens, type: ref, to: prd.nfrs, required: false, stem: true}
+      - id: dependencies
+        title: Dependencies & Affected Components
+        part: structured
+        required: false
+        guidance: "The components this feature depends on or changes, each as a #mention."
+        holds: list
+        item:
+          fields:
+            - {name: mention, type: mention, required: true}
+      - id: out-of-scope
+        title: Out of Scope
+        part: structured
+        required: false
+        guidance: "What these features deliberately leave out, and where it goes instead."
+        holds: list
+        item:
+          fields:
+            - {name: statement, type: text, required: true}
+            - {name: feature, type: ref, to: features, required: false}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known, classed as in the PRD."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+  tdd:
+    title: Technical Design Document
+    parent: frd
+    created_from: parent
+    lane:
+      belongs:
+        - "the approach and the options rejected"
+        - "the component cut and the contracts between components"
+        - "the decisions that two components could make incompatibly"
+        - "how each NFR is allocated to components, the rollout order, and the delta entries"
+      does_not_belong:
+        - {what: "behaviours and acceptance criteria", goes_to: frd}
+        - {what: "outcomes and product-wide limits", goes_to: prd}
+        - {what: "one component's internals: structure, data model, error handling", goes_to: low-level-tdd}
+        - {what: "the cut of the work into work orders, and their order", goes_to: plan}
+    review_criteria:
+      - {id: options, question: "Before the owner chooses (no option is chosen yet): is each option's `nfr_fit` true for each NFR target, and is each option consistent with Current Architecture and the promoted decisions? After the choice, this criterion does not apply."}
+      - {id: meets, question: "Is each requirement realized by a component or flow that can do it? Can each NFR's conformance approach meet its target? Does the design narrow a requirement, with a delay, a gate, a cap or a skip that the FRD does not state? For each component that the design reuses, what does it store, log or send of the data in the flow, and for how long? Does that meet each constraint and NFR?"}
+      - {id: simplest, question: "What in the Current Architecture already does each part? Is there a component, contract or mechanism that no requirement or area needs? Add a guard, retry or mode only when leaving it out causes harm that nobody would catch in time, or when adding it later is expensive: stored data or its format, a contract between components, money, or security. Making the work more thorough, robust, or explicit is not a consequence."}
+      - {id: component-cut, question: "Does each component have one responsibility and own its data? Do two components write the same data without a stated rule? Check the eight red flags, and name the component and the reason for each: a shallow component (a large contract over little hidden work); one decision in two components; a split by execution order instead of by what each one owns; a pass-through component; two components that write the same data; two ways to do one task; internals that another component can reach past the contract; a list kept by hand in two places. Does each choice that the design leaves to a low-level TDD name the one component that owns it? A choice left with no owner is a finding."}
+      - {id: failure, question: "For each new flow or integration, name one realistic failure in production. Does the design say what happens? A failure with no handling and no visible result is blocking."}
+      - {id: fits, question: "Is the design consistent with Current Architecture and the promoted decisions?"}
+      - {id: cross-cutting, areas: true, question: "Is each area's entry sound for this design: does the named decision or component really carry it, and is each 'Not affected' reason true? Do not raise again a finding that another criterion already raised."}
+      - {id: verified, question: "For each statement about how the existing system works today: does it cite its evidence? Read each cited place. Does it say what the statement says? A statement with no cite, or a cite that does not match, is a finding. When two sources disagree, raise one finding with both cites; do not pick one."}
+      - {id: research, question: "Does the document follow each claim's `use` in the Research section, or say why not? Does each option and decision that a claim bears on name it in `research`? Does an item rest on a claim that states no fact (`nothing-found`, `skipped`)? Does a statement of fact that is specific or can change (a version, a limit, a behaviour of a library or an outside service) rest on a claim, or say that it is not checked? Do not question a claim itself: code checked its source."}
+    sections:
+      - id: parent-frd-link
+        title: Parent FRD link
+        part: structured
+        required: true
+        populated_by: system
+        guidance: "The FRD this TDD designs. Filled in by Meridian."
+        holds: record
+        item:
+          fields:
+            - {name: frd, type: text, required: true}
+      - id: solution-options
+        title: Solution Options
+        part: structured
+        required: true
+        guidance: "The candidate approaches, each with its components, decisions, NFR fit, risks and cost on the current system. Mark one chosen and say why each other was rejected."
+        holds: list
+        choice: {field: state, chosen: chosen, rejected: rejected, reason: why_rejected}
+        item:
+          id_pattern: "OPT-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: summary, type: text, required: true}
+            - {name: components, type: text, required: true}
+            - {name: decisions, type: text, required: true}
+            - {name: nfr_fit, type: text, required: true}
+            - {name: risks, type: text, required: true}
+            - {name: current_cost, type: text, required: true}
+            - {name: state, type: tag, values: [candidate, chosen, rejected], required: true}
+            - {name: why_rejected, type: text, required: false}
+            - {name: reuses, type: text, required: false}
+            - {name: research, type: ref, to: research, many: true, required: false}  # the claims this item rests on
+      - id: design-summary
+        title: Design Summary
+        part: structured
+        required: true
+        guidance: "The chosen design in a few sentences."
+        holds: record
+        item:
+          fields:
+            - {name: summary, type: text, required: true}
+            - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: true, covers: true}
+            - {name: not_built, type: text, required: false}
+      - id: current-architecture
+        title: Current Architecture
+        part: structured
+        required: false
+        guidance: "What exists today that this design builds on. Each entry is stated, not observed, and cites the evidence, in the form `<host>/<owner>/<repo>@<commit>:<path>#L<a>-L<b>`."
+        holds: list
+        item:
+          fields:
+            - {name: entity, type: mention, required: true}
+            - {name: kind, type: tag, values: [component, endpoint, dependency, data-contract, boundary-property], required: true}
+            - {name: description, type: text, required: true}
+            - {name: as_of, type: text, required: true}
+            - {name: evidence, type: text, many: true, required: false, evidence: required}
+      - id: research
+        title: Research
+        part: structured
+        populated_by: code
+        required: false
+        guidance: "What a research run found, one claim for each fact. `subject`: the area of the research. `claim`: one fact, in one or two sentences. `status`: `verified` (the run read it in the code or in a recorded decision; `evidence` has the cite), `cited` (the run read it on a web page; `url` and `quote`), `nothing-found` (the run looked and found nothing; `claim` says what it looked for). Only Meridian sets `owner` (the owner gave the fact) and `skipped`. Each fact has a cite: a fact with no source is not a claim, it is a question to the owner. `inference`: what follows from the fact; keep it apart from the fact. `use`: what this document must do with it, as one instruction (example: \"Use push_many; push_all is deprecated since 4.0\"), not a list of options. Only a research run adds claims here."
+        holds: list
+        item:
+          id_pattern: "RS-{prefix}-NN"
+          fields:
+            - {name: subject, type: tag, values: [existing, decisions, libraries, architecture, pitfalls], required: true}
+            - {name: claim, type: text, required: true}
+            - {name: status, type: tag, values: [verified, cited, owner, nothing-found, skipped], required: true}
+            - {name: evidence, type: text, many: true, required: false, evidence: required, evidence_when: [{field: status, values: [verified]}]}
+            - {name: url, type: text, required: false}
+            - {name: quote, type: text, required: false}
+            - {name: inference, type: text, required: false}
+            - {name: use, type: text, required: false}
+      - id: components
+        title: New & Changed Components
+        part: structured
+        required: true
+        guidance: "The component cut: each component added or changed, what it is responsible for, and the data it owns."
+        holds: list
+        item:
+          id_pattern: "COMP-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: op, type: tag, values: [add, change], required: true}
+            - {name: responsibility, type: text, required: true}
+            - {name: owns_data, type: text, required: false}
+            - {name: existing, type: mention, required: false}
+            - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
+      - id: key-flows
+        title: Key Flows
+        part: structured
+        required: false
+        guidance: "The main flows through the components, step by step, and the requirements each realizes. `uses` names each contract operation that the flow calls. A step that crosses from one component to another names its operation as <contract id>.<operation name>."
+        holds: list
+        item:
+          id_pattern: "FLOW-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: uses, type: ref, to: contracts.operations, many: true, required: true}
+            - {name: steps, type: text, required: true}
+            - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
+      - id: contracts
+        title: Contracts
+        part: structured
+        required: false
+        guidance: "The contracts between components: APIs, events and schemas, the parties to each, and its operations. `parties` names the new and changed components; `others` names the Current Architecture entities that are parties. Each operation gives its input, its output, its errors, and in `writes` the components whose owned data it writes. An operation that no key flow uses says why in `outside_flows`."
+        holds: list
+        item:
+          id_pattern: "CON-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: kind, type: tag, values: [api, event, schema], required: true}
+            - {name: op, type: tag, values: [add, change], required: true}
+            - {name: parties, type: ref, to: components, many: true, required: true}
+            - {name: others, type: mention, many: true, required: false}
+            - name: description
+              type: text
+              required: true
+              evidence: required  # R4
+              evidence_when: [{field: op, values: [change]}, {field: others, set: true}, {mentions: current-architecture}]
+            - name: operations
+              type: records
+              key: name
+              required: true
+              fields:
+                - {name: name, type: text, required: true}
+                - {name: input, type: text, required: true}
+                - {name: output, type: text, required: true}
+                - {name: errors, type: text, required: true}
+                - {name: writes, type: ref, to: components, many: true, required: false}
+                - {name: outside_flows, type: text, required: false}
+      - id: design-decisions
+        title: Design Decisions
+        part: structured
+        required: false
+        guidance: "Decisions that two components could make incompatibly. Give the question, the alternatives with why each was rejected, the choice and the rationale."
+        holds: list
+        settle: {field: state, open: pending, settled: decided, needs: [choice, rationale]}
+        item:
+          id_pattern: "DD-{prefix}-NN"
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: state, type: tag, values: [pending, decided], required: true}
+            - {name: alternatives, type: text, required: true}
+            - {name: choice, type: text, required: false}
+            - {name: rationale, type: text, required: false}
+            - {name: research, type: ref, to: research, many: true, required: false}  # the claims this item rests on
+      - id: nfr-conformance
+        title: NFR Conformance
+        part: structured
+        required: false
+        guidance: "How each NFR is met, and by which components."
+        holds: list
+        item:
+          fields:
+            - {name: nfr, type: ref, to: [prd.nfrs, frd.feature-nfrs], required: true, covers: true}
+            - {name: how, type: text, required: true}
+            - {name: components, type: text, required: true}
+      - id: cross-cutting-concerns
+        title: Cross-cutting Concerns
+        part: structured
+        required: true
+        guidance: "One entry for each quality area: the mechanism at the level of the whole design, and the components that carry it, or 'Not affected: <reason>'."
+        holds: list
+        item:
+          fields:
+            - {name: area, type: tag, values_from: quality_areas, required: true, covers: true}
+            - {name: entry, type: text, required: true}
+            - {name: components, type: ref, to: components, many: true, required: false}
+      - {id: rollout, title: Rollout & Migration, part: narrative, required: false,
+         guidance: "The order of the change, data migration, and how to go back."}
+      - id: risks
+        title: Risks
+        part: structured
+        required: false
+        guidance: "What could go wrong with this design, and how it is reduced."
+        holds: list
+        item:
+          fields:
+            - {name: risk, type: text, required: true}
+            - {name: mitigation, type: text, required: true}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known, classed as in the PRD."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+      - id: architecture-delta
+        title: Architecture Delta
+        part: structured
+        required: true
+        guidance: "Each change to the system's architecture this design makes, with how it can be verified."
+        holds: list
+        item:
+          id_pattern: "DELTA-{prefix}-NNN"
+          fields:
+            - {name: op, type: tag, values: [add, change, remove], required: true}
+            - {name: kind, type: tag, values: [component, endpoint, dependency, data-contract, boundary-property], required: true}
+            - {name: subject, type: text, required: true}
+            - {name: driven_by, type: ref, to: [frd.functional-requirements, frd.feature-nfrs, prd.nfrs], many: true, required: true}
+            - {name: contract, type: ref, to: contracts, required: false, covers: true}
+            - {name: from, type: text, required: false, evidence: required, evidence_when: [{field: op, values: [change, remove]}]}
+            - {name: to, type: text, required: false}
+            - {name: verification, type: tag, values: [observable, review-only], required: true}
+            - {name: downgrade_reason, type: text, required: false}
+
+  low-level-tdd:
+    title: Low-Level Technical Design Document
+    parent: tdd
+    created_from: parent
+    lane:
+      belongs:
+        - "one component's internals: modules, data model, error handling"
+        - "the detail of the contracts this component provides or uses"
+        - "the decisions that bind only this component"
+      does_not_belong:
+        - {what: "the component cut and the contracts between components", goes_to: tdd}
+        - {what: "the cut of the work into work orders, and their order", goes_to: plan}
+    sections:
+      - id: parent-tdd-link
+        title: Parent TDD link
+        part: structured
+        required: true
+        populated_by: system
+        guidance: "The TDD and the component this document designs. Filled in by Meridian."
+        holds: record
+        item:
+          fields:
+            - {name: tdd, type: text, required: true}
+            - {name: component, type: ref, to: tdd.components, required: true, claims: true}
+      - id: design-summary
+        title: Design Summary
+        part: structured
+        required: true
+        guidance: "What this component does in this design, the requirements it realizes, and the high-level decisions it follows. `proven_elsewhere`: each acceptance criterion of a realized requirement that no scenario of this component can prove, because it tests another component or the system, with the reason. Such a criterion needs no scenario here."
+        holds: record
+        item:
+          fields:
+            - {name: summary, type: text, required: true}
+            - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
+            - {name: follows, type: ref, to: tdd.design-decisions, many: true, required: false}
+            - name: proven_elsewhere  # a criterion of a realized FR that no scenario of this component can prove
+              type: records
+              key: entry  # e1, e2, ... (a record key is in code form)
+              required: false
+              fields:
+                - {name: entry, type: text, required: true}
+                - {name: criterion, type: ref, to: frd.acceptance-criteria, required: true}
+                - {name: reason, type: text, required: true}
+      - id: internal-structure
+        title: Internal Structure
+        part: structured
+        required: false
+        guidance: "The modules inside the component, what each does, and what each depends on. A plan names a module by its id, so give each rule that a builder needs a module of its own."
+        holds: list
+        item:
+          id_pattern: "MOD-{prefix}-NN"
+          fields:
+            - {name: module, type: text, required: true}
+            - {name: responsibility, type: text, required: true}
+            - {name: depends_on, type: text, required: false}
+      - id: contract-details
+        title: Contracts (detail)
+        part: structured
+        required: false
+        guidance: "The detail of each contract this component provides or uses. For an operation that this component builds: its fields, errors, finding codes and versions. For an operation that it calls: how this component uses it, with the builder's shapes, errors and codes named by reference. `operations` names each operation of the contract that the item details."
+        holds: list
+        item:
+          id_pattern: "CD-{prefix}-NN"
+          fields:
+            - {name: contract, type: ref, to: tdd.contracts, required: true, claims: true}
+            - {name: operations, type: ref, to: tdd.contracts.operations, many: true, required: true}
+            - {name: detail, type: text, required: true, evidence: required, evidence_when: [{field: contract}]}
+      - id: data-model
+        title: Data Model
+        part: structured
+        required: false
+        guidance: "The data the component owns: entities, their fields, constraints and state changes."
+        holds: list
+        item:
+          id_pattern: "ENT-{prefix}-NN"
+          fields:
+            - {name: entity, type: text, required: true}
+            - {name: fields, type: text, required: true}
+            - {name: constraints, type: text, required: false}
+            - {name: changes, type: text, required: false}
+      - id: error-handling
+        title: Error Handling
+        part: structured
+        required: false
+        guidance: "How the component fails and recovers, and what it does when a dependency fails."
+        holds: list
+        item:
+          id_pattern: "EH-{prefix}-NN"
+          fields:
+            - {name: failure, type: text, required: true}
+            - {name: handling, type: text, required: true}
+            - {name: outside_flows, type: text, required: false}  # why no flow ending handles it
+      - id: flows
+        title: Flows
+        part: structured
+        required: true
+        guidance: "Each operation that the component implements, and each internal flow (a job, a callback), step by step, with every way it ends. A step that calls another component names its operation as <contract id>.<operation name>. Each error that a step can meet has an ending; each ending says what it writes, what it releases of what the steps took (or why nothing), and what it returns. Use code names for values and resources."
+        holds: list
+        item:
+          id_pattern: "LF-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: refines, type: ref, to: tdd.key-flows, required: false}
+            - {name: implements, type: ref, to: tdd.contracts.operations, required: false}
+            - {name: inputs, type: text, many: true, required: true}
+            - name: steps
+              type: records
+              key: step  # s1, s2, ... (a record key is in code form)
+              required: true
+              fields:
+                - {name: step, type: text, required: true}
+                - {name: actor, type: text, required: true}
+                - {name: action, type: text, required: true}
+                - {name: calls, type: ref, to: tdd.contracts.operations, required: false}
+                - {name: uses, type: text, many: true, required: false}
+                - {name: reads, type: text, many: true, required: false}  # values from own state
+                - {name: gives, type: text, many: true, required: false}
+                - {name: takes, type: text, many: true, required: false}  # resources held: a lock, a row, bytes
+            - name: endings
+              type: records
+              key: name
+              required: true
+              fields:
+                - {name: name, type: text, required: true}
+                - {name: kind, type: tag, values: [success, error, cancel, time-out], required: true}
+                - {name: after, type: text, required: true}
+                - {name: handles, type: ref, to: error-handling, required: false}
+                - {name: writes, type: text, required: true}
+                - {name: releases, type: text, many: true, required: false}
+                - {name: keeps, type: text, required: false}  # why a taken resource is not released here
+                - {name: returns, type: text, required: true}
+      - id: integration-scenarios
+        title: Integration Scenarios
+        part: structured
+        required: true
+        guidance: "The integration test scenarios of this component: for each realized FR a positive and a negative scenario, and a boundary scenario where a limit exists; each contract detail, each error and each pass/fail NFR covered. Not unit tests. A scenario runs with this component alone, or with the components in `needs`: each one is a component that this component calls. A test that needs a component which calls this one is a system test: it does not belong here."
+        holds: list
+        item:
+          id_pattern: "IS-{prefix}-NN"
+          fields:
+            - {name: name, type: text, required: true}
+            - {name: kind, type: tag, values: [positive, negative, boundary], required: true}
+            - {name: given, type: text, required: true}
+            - {name: input, type: text, required: true}
+            - {name: expected, type: text, required: true}
+            - {name: requirements, type: ref, to: [frd.functional-requirements, frd.acceptance-criteria], many: true, required: false, covers_from: design-summary.realizes, covers_except: design-summary.proven_elsewhere.criterion}
+            - {name: contracts, type: ref, to: contract-details, many: true, required: false, covers: true}
+            - {name: errors, type: ref, to: error-handling, many: true, required: false, covers: true}
+            - {name: nfrs, type: ref, to: nfr-conformance, many: true, required: false}
+            - {name: needs, type: ref, to: tdd.components, many: true, required: false}  # the other components that must run
+      - id: design-decisions
+        title: Design Decisions
+        part: structured
+        required: false
+        guidance: "Decisions that bind only this component. Give the question, the alternatives with why each was rejected, the choice and the rationale."
+        holds: list
+        settle: {field: state, open: pending, settled: decided, needs: [choice, rationale]}
+        item:
+          id_pattern: "DD-{prefix}-NN"
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: state, type: tag, values: [pending, decided], required: true}
+            - {name: alternatives, type: text, required: true}
+            - {name: choice, type: text, required: false}
+            - {name: rationale, type: text, required: false}
+            - {name: research, type: ref, to: tdd.research, many: true, required: false}  # the claims this item rests on
+      - id: nfr-conformance
+        title: NFR Conformance
+        part: structured
+        required: false
+        guidance: "How this component meets each NFR that the TDD allocated to it: the mechanism with exact values, and the check that shows the target (the method, the load or data size, the threshold)."
+        holds: list
+        item:
+          id_pattern: "NC-{prefix}-NN"
+          fields:
+            - {name: nfr, type: ref, to: [prd.nfrs, frd.feature-nfrs], required: true}
+            - {name: how, type: text, required: true}
+            - {name: verification, type: text, required: true}
+      - id: risks
+        title: Risks
+        part: structured
+        required: false
+        guidance: "What could go wrong with this design, and how it is reduced."
+        holds: list
+        item:
+          fields:
+            - {name: risk, type: text, required: true}
+            - {name: mitigation, type: text, required: true}
+      - id: open-questions
+        title: Open Questions
+        part: structured
+        role: gate
+        required: false
+        guidance: "What is not yet known, classed as in the PRD."
+        holds: list
+        item:
+          fields:
+            - {name: question, type: text, required: true}
+            - {name: class, type: tag, values: [ARCH-DETERMINING, DEFERRABLE], required: true}
+      - id: clarifications
+        title: Clarifications
+        part: structured
+        required: false
+        amendment: true
+        guidance: "Detail that a plan needed and that this design did not have: one entry for each gap. `about`: the id of the item of this document that the entry adds detail to. `question`: the gap, in one sentence. `answer`: the rule, with the exact names, texts and order that a builder must use. `source`: `owner` (the owner answered the question), `call` (a call of the agent that the owner kept) or `fact` (with its source in the answer, or the words 'not checked against a source'). An entry adds detail; it does not contradict an item of this document. Only a plan run adds entries here."
+        holds: list
+        item:
+          id_pattern: "CL-{prefix}-NN"
+          fields:
+            - {name: about, type: text, required: true}  # the id of an item of this document
+            - {name: question, type: text, required: true}
+            - {name: answer, type: text, required: true}
+            - {name: source, type: tag, values: [owner, call, fact], required: true}
+      - id: architecture-delta
+        title: Architecture Delta
+        part: structured
+        required: false
+        guidance: "Each change this component makes to the architecture, and each thing that it adds and that does not exist yet: a table, a column or a file format (kind `data`), a configuration key with its type and default (kind `configuration`). Take up a TDD entry with parent_entry; an entry without it is a change inside the component."
+        holds: list
+        item:
+          id_pattern: "DELTA-{prefix}-NNN"
+          fields:
+            - {name: parent_entry, type: ref, to: tdd.architecture-delta, required: false, claims: true}
+            - {name: op, type: tag, values: [add, change, remove], required: true}
+            - {name: kind, type: tag, values: [component, endpoint, dependency, data-contract, boundary-property, data, configuration], required: true}
+            - {name: subject, type: text, required: true}
+            - {name: driven_by, type: ref, to: [frd.functional-requirements, frd.feature-nfrs, prd.nfrs], many: true, required: true}
+            - {name: contract, type: ref, to: tdd.contracts, required: false, claims: true}
+            - {name: from, type: text, required: false, evidence: required, evidence_when: [{field: op, values: [change, remove]}]}
+            - {name: to, type: text, required: false}
+            - {name: verification, type: tag, values: [observable, review-only], required: true}
+            - {name: downgrade_reason, type: text, required: false}
+    review_criteria:
+      - {id: plannable, question: "Could a planner write the implementation plan from this document, with no question about a choice, a data shape, an error rule, a contract or a check? Does each unit in Internal Structure give its job and its interface? Does each realized FR have a positive and a negative scenario, and a boundary scenario where a limit exists? Does each pass/fail NFR have a scenario? Is each `expected` exact (the result and the state after)?"}
+      - {id: fits, question: "Does the design keep the TDD's contracts, Design Decisions and chosen option, and take up each delta entry, contract and extension seam that the TDD gives to this component? Does it define shapes, errors and finding codes only for the operations that this component builds? A definition of an operation that another component builds is a finding: the document must name those details by reference."}
+      - {id: failure, question: "Does each failure of this component (a dependency down, a refused write, a timeout, bad input) have its handling and a visible result? A failure with no handling is blocking."}
+      - {id: alone, question: "Can each Integration Scenario run with only this component and the components in its `needs`? A scenario that needs a component which `needs` does not name is a finding. A scenario that starts from a user's action or from another component's operation, and only passes through this component, is a system test: say which part this component can prove alone. Is each `proven_elsewhere` reason true: can this component really prove no part of that criterion?"}
+      - {id: unmet, question: "Is there an input or a condition that this component will meet in its real use, that no requirement names, and whose result the document does not give: an empty input, a very large input, a wrong encoding, two requests at the same time, a dependency that answers two times? Raise a case only when it is probable for this component and its wrong result does harm; say the input and the result that a reasonable person expects. When the document covers such cases and no other case passes this test, raise nothing. Raise at most five. Do not raise a case that a scenario, an Error Handling item or a Risks entry has, or one that the criterion `failure` or `plannable` raises."}
+      - {id: meets, question: "Does the design realize each FR in `realizes`? Does each NFR entry give a mechanism and a `verification` that can show the target?"}
+      - {id: verified, question: "For each statement about how the existing system works today: does it cite its evidence? Read each cited place. Does it say what the statement says? A statement with no cite, or a cite that does not match, is a finding. When two sources disagree, raise one finding with both cites; do not pick one."}
+
+  plan:
+    title: Plan
+    parent: low-level-tdd
+    created_from: parent
+    lane:
+      belongs:
+        - "the cut of one component's design into work orders: one pull request each"
+        - "the order of the work orders, and the scenarios that show that each one is done"
+      does_not_belong:
+        - {what: "a choice, a data shape, an error rule or a limit of the design", goes_to: low-level-tdd}
+    sections:
+      - id: parent-low-level-tdd-link
+        title: Parent low-level TDD link
+        part: structured
+        required: true
+        populated_by: system
+        guidance: "The low-level TDD that this plan cuts into work orders. Filled in by Meridian."
+        holds: record
+        item:
+          fields:
+            - {name: low_level_tdd, type: text, required: true}
+      - id: plan-summary
+        title: Plan Summary
+        part: structured
+        role: gate
+        required: true
+        guidance: "`goal`: what the component can do when all work orders are done. `checks`: the commands that must pass in the repository after each work order."
+        holds: record
+        item:
+          fields:
+            - {name: goal, type: text, required: true}
+            - {name: checks, type: text, many: true, required: true}
+      - id: clarifications
+        title: Clarifications
+        part: structured
+        required: false
+        guidance: "Each answer to a question of the plan run, and each call that the owner kept. `home`: `plan` for detail that only the coder of a work order needs; `design` for an answer that another component, an operator or a later plan needs. Meridian copies an entry with the home `design` into the Clarifications of the low-level TDD when the plan is ratified. `about`: the id of the work order, or of the item of the low-level TDD, that the entry adds detail to. `question`, `answer` and `source` as in the low-level TDD."
+        holds: list
+        item:
+          id_pattern: "PC-{prefix}-NN"
+          fields:
+            - {name: about, type: text, required: true}  # the id of a work order or of a design item
+            - {name: question, type: text, required: true}
+            - {name: answer, type: text, required: true}
+            - {name: source, type: tag, values: [owner, call, fact], required: true}
+            - {name: home, type: tag, values: [design, plan], required: true}  # design: copied into the low-level TDD when the plan is ratified
+      - id: work-orders
+        title: Work Orders
+        part: structured
+        required: true
+        guidance: "One work order is one pull request. `goal` says what exists after it, in words that a reader outside the project understands. `builds` names the modules, data entities, flows, contract details and delta items that it builds; `follows` names the Design Decisions and the Clarifications of the low-level TDD that it must keep; `keeps` names the Clarifications of this plan that it must keep; `proof` names the integration scenarios that must pass after it; `no_proof` says why no scenario can pass after it, and what shows that it is done. `depends_on` names the work orders that must be merged first. No code, no file path, no line number."
+        holds: list
+        item:
+          id_pattern: "WO-{prefix}-NN"
+          fields:
+            - {name: title, type: text, required: true}
+            - {name: goal, type: text, required: true}
+            - {name: builds, type: ref, to: [low-level-tdd.internal-structure, low-level-tdd.data-model, low-level-tdd.flows, low-level-tdd.contract-details, low-level-tdd.architecture-delta], many: true, required: true, covers: true}
+            - {name: follows, type: ref, to: [low-level-tdd.design-decisions, low-level-tdd.clarifications], many: true, required: false}
+            - {name: keeps, type: ref, to: clarifications, many: true, required: false}  # the plan's own clarifications
+            - {name: proof, type: ref, to: low-level-tdd.integration-scenarios, many: true, required: false, covers: true}
+            - {name: no_proof, type: text, required: false}  # only when proof is empty
+            - {name: depends_on, type: ref, to: work-orders, many: true, required: false}
+    review_criteria:
+      - {id: slice, question: "Read the fields of each work order, not only its title. After each work order alone, with the ones it depends on, can its `proof` pass? Is a work order a layer and not a slice (only data classes, only tests, only set-up)? A layer is a finding. Is a work order too large (a reviewer could reject one part of it and approve the other part) or too small (it has no scenario that passes without another work order)?"}
+      - {id: size, question: "Count the modules of Internal Structure (the `MOD-` ids) in `builds` of each work order. One work order is one session of a coding agent and one pull request. A work order that builds more than 3 modules must be split, or its `goal` must say why it cannot be smaller (for example: no scenario passes before the frame of the component exists). Over the limit with no reason is blocking. Over the limit with a reason that is not true is blocking too: the reason is not true when a part of the work order has a scenario that passes without the other part. Raise a work order that is too large here, not under `slice`. The number of work orders in a plan has no limit."}
+      - {id: full, question: "Does a `goal` or a `no_proof` make an item of `builds` smaller than the low-level TDD writes it: a first version, a simplified case, a part left for later that no work order builds? When one item is in two work orders, does each `goal` say its part, and do the parts make the whole item? A reduced item is blocking. Is each `goal` a result that a reader can see, not an activity? One more sentence that gives the reason for the size of the work order is permitted."}
+      - {id: whole, question: "Does a behaviour of the low-level TDD have no work order? Look at the parts that a work order cannot name: NFR Conformance, Risks. Does a work order need a Design Decision that its `follows` does not name?"}
+      - {id: no-design, question: "Does the plan state a fact about the design that the low-level TDD does not have, or one that disagrees with it? Does it hold code, a file path or a line number? Each is a finding. An entry of the plan's Clarifications is not such a fact: it records an answer of the owner, a call that the owner kept, or a fact with its source. Check each entry. Does an entry with the home `plan` hold an answer that another component, an operator or a later plan needs? Does an entry with the home `design` hold detail that only the coder needs? A wrong home is a finding. Does an entry contradict the low-level TDD? That is a blocking finding: Meridian copies an entry with the home `design` into the low-level TDD when the plan is ratified."}
+      - {id: order, question: "Does a work order need something that only a later work order builds, and that its `depends_on` does not name?"}

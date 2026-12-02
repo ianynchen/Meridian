@@ -240,9 +240,10 @@ class DocumentDetail(BaseModel):
     sources: list[str]  # names only, never paths
     describable: bool  # the type has the Current Architecture section
     can_describe: bool
-    can_research: bool  # a draft TDD with a revision and no run working
-    can_skip_research: bool  # as can_research, and a subject has no claim yet
-    research_wait: str | None  # why the options run waits for the research; None: it does not
+    can_research: bool  # a draft PRD or TDD, and no run working
+    can_skip_research: bool  # as can_research, and a subject has no claim or skip yet
+    research_wait: str | None  # why the options or the first draft wait for the research
+    can_draft: bool  # a first draft can start: no run, no suggestion, no content but research
     can_options: bool  # a choice section with no chosen item, a revision, no run working
     can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
@@ -271,6 +272,9 @@ class NewDocumentIn(BaseModel):
     prefix: str
     brief_problem: str
     brief_proposal: str
+    sources: list[str] = []  # the sources that the research reads (research.md §4.7)
+    # the owner's reason to skip the research; with it the draft starts at once
+    skip_research: str | None = None
 
 
 class Created(BaseModel):

@@ -78,6 +78,7 @@ from meridian.application.authoring import (
     RatificationRefused,
     can_defer,
     detail_sections,
+    only_research,
     render_markdown,
 )
 from meridian.application.docmodel import choice_section, load_declaration
@@ -446,9 +447,20 @@ def documents_router(deps: AppDeps) -> APIRouter:
         return [_summary(doc, await running_run(doc.id)) for doc in await service.list_documents()]
 
     @router.post(
-        "/documents", status_code=201, responses=_ERRORS, summary="Create a PRD and start its draft"
+        "/documents",
+        status_code=201,
+        responses=_ERRORS,
+        summary="Create a PRD and start its research; its draft follows (research.md §4.7)",
     )
     async def create_document(body: NewDocumentIn) -> Created:
+        # the checks that can refuse the start come before the PRD exists: a refused start
+        # must not leave a PRD with no run, and a retry must not make a second one
+        if body.skip_research is not None and not body.skip_research.strip():
+            raise ValueError("A skip needs the owner's reason")
+        if body.skip_research is not None and body.sources:
+            raise ValueError("Give sources for the research or a skip, not both")
+        if unknown := sorted(set(body.sources) - set(deps.runner.source_names)):
+            raise ValueError(f"unknown source {unknown[0]!r}")
         doc = await service.create_document(
             doc_type="prd",
             title=body.title,
@@ -457,7 +469,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
             brief_proposal=body.brief_proposal,
             actor=deps.operator,
         )
-        run = await deps.runner.start_prd_draft(doc.id)
+        if body.skip_research is not None:  # the owner's skip: each first draft carries it
+            await service.skip_research(doc.id, body.skip_research, deps.operator)
+            run = await deps.runner.start_prd_draft(doc.id)
+        else:
+            run = await deps.runner.start_prd(doc.id, body.sources)
         return Created(document_id=doc.id, run=_run_out(run))
 
     @router.get("/documents/{document_id}", responses=_ERRORS, summary="One document in full")
@@ -521,19 +537,21 @@ def documents_router(deps: AppDeps) -> APIRouter:
             )
         )
         doc_type = deps.declaration.document_type(doc.doc_type)
-        # the options wait for the research, or the owner's skip (research.md §4.5); only a
-        # document whose options are open waits
+        stored = None if rev is None else StoredContent.model_validate(rev.content)
+        # a first draft is possible while the document holds at most its research (a PRD,
+        # research.md §16); the owner's skip before any revision is a run (`creation_skip`)
+        first = live is None and (stored is None or only_research(stored))
+        skipped = rev is None and await service.creation_skip(document_id) is not None
+        # the options, or a PRD's first draft, wait for the research or the owner's skip
+        # (research.md §4.5, §16); only a document whose next step is open waits
         research_wait = (
-            research_waits(
-                doc_type,
-                None if rev is None else StoredContent.model_validate(rev.content),
-                await service.threads(document_id),
-            )
-            if can_options
+            research_waits(doc_type, stored, await service.threads(document_id))
+            if can_options or (first and not skipped)
             else None
         )
         can_options = can_options and research_wait is None
-        researchable = rev is not None and idle and can_research(doc_type, doc.state)
+        can_draft = idle and first and research_wait is None
+        researchable = idle and can_research(doc_type, doc.state)
         subjects = next(
             (
                 f.values
@@ -619,7 +637,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
             describable=describable,
             can_describe=bool(sources) and idle,
             can_research=researchable,
-            can_skip_research=researchable and any(s not in has_claims for s in subjects),
+            can_skip_research=researchable
+            and not skipped
+            and any(s not in has_claims for s in subjects),
+            can_draft=can_draft,
             research_wait=research_wait,
             can_options=can_options,
             can_design=rev is not None and idle and can_design(doc_type, structured),

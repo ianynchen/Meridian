@@ -23,6 +23,7 @@ export default function NewDocumentPage() {
           prefix: String(form.get("prefix")),
           brief_problem: String(form.get("brief_problem")),
           brief_proposal: String(form.get("brief_proposal")),
+          sources: [], // shortcut: the form has no source or skip field yet (research.md §16)
         },
       });
       if (data) router.push(`/projects/${data.document_id}`);

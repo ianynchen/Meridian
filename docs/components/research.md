@@ -359,9 +359,11 @@ A new decision record supersedes that part of DEC-0023. It is written with the P
 slice (§7, slice 4).
 
 A project without sources and without recorded decisions has no `existing` subject; the
-PRD research is then web research only. With web access off, the run gives only
-`nothing-found` claims, and the result line says "no research was possible: web access is off
-and the project has no sources". The gate then needs the owner's skip.
+PRD research is then web research only. With web access off, no session starts: the run
+fails with the reason "No research was possible: web access is off and no source was
+chosen" and stores no claim (§16). The gate then needs the owner's skip. The rule is the same
+for a TDD: when no subject of the run can read a source, Binnacle or the web, no session
+starts, and the options wait for the skip.
 
 ### 4.8 Components (ruling 10)
 
@@ -677,3 +679,68 @@ question (ruling 8), and a failed subject keeps its gaps in the record. Review o
 the first prompt gave "a version that you did not confirm" as a gap, and the live run then
 wrote the unread version of a library that the document must pin as a gap. This is a
 prompt rule: code cannot tell a gap from a question.
+
+## 16. The PRD (slice 4, 2026-12-02)
+
+1. **A new PRD starts with its research.** `POST /documents` starts a research run with the
+   PRD's subjects: `features`, `domain`, `pitfalls` (web) and `existing` (local, only with
+   named sources). Each web subject has its own PRD prompt (`research-prd-pitfalls.md` and
+   so on; a type-specific prompt `research-{type}-{subject}.md` comes before the general
+   one). The sessions read the owner's brief, because there is no draft yet.
+2. **The claims are revision 1, which holds only the Research section.** The first draft
+   is still possible on such a revision (`only_research`); it keeps the claims and the
+   Research header, and gets the claims in its prompt with `research-use.md`.
+3. **The draft follows the research by itself**, unless a blocking research question is
+   open; then the owner answers it and starts the draft. The draft has the same gate as the
+   options of a TDD (`research_waits`).
+4. **A skip before the first revision is a research run, not a revision.** The owner's
+   reason and name are in the run's `usage["research"]`; each first draft, also a redraft
+   after a reject, carries one `skipped` claim for each subject (`creation_skip`). A skip
+   as revision 1 would make each first draft revision 2 and break the rule "a draft is the
+   first content".
+5. **DEC-0025** supersedes DEC-0023 ruling 1 for the research verb only. **Declaration
+   v24** adds the review criterion `research` to the PRD.
+6. **The FRD reads the PRD's claims** in the parent text (each declared section renders),
+   but gets no rule of use for them yet.
+7. **A first draft can name the claims it keeps** (`build_first_draft(kept=...)`): their ids
+   resolve in a ref and in the text, as `research-use.md` asks. In a PRD the field
+   `research` is on each constraint and assumption.
+8. **The API says when a first draft can start** (`can_draft`): no run, no suggestion, no
+   content but research, and the research gate passes or the owner skipped. `research_wait`
+   also explains a waiting first draft, and research and its skip are offered on a PRD with
+   no revision. A draft asked while the research runs gets 409. `POST /documents` checks
+   the sources and the skip before it makes the PRD, and refuses sources with a skip.
+   Known issue (low probability): a skip reason with a control character or an id of no
+   item is refused only after the PRD exists; the portal then offers the skip again.
+9. **The first draft gets the owner's answers to the research questions**
+   (`prd-draft-answers.md`): each question on the Research section with the owner's replies.
+   Before the draft there is no content that an answer run could change, so an answer would
+   be lost. Found in the PRD trial of 2026-12-02.
+10. **Not built yet:** the portal has no
+   sources or skip field in the new-PRD form (the API has both); the web stops polling if
+   a poll falls in the few milliseconds between the end of the research and the start of
+   the draft (low probability; reload the page).
+
+## 17. Each option names what it breaks (2026-12-02)
+
+The PRD trial of 2026-12-02 asked the owner where an import's run row lives before its PRD
+exists. Option B, "make a hidden PRD first and remove it when the import fails", listed pros
+and cons from general reasoning. It did not say that `agent_run.document_id` is NOT NULL
+with a foreign key (migration 0003), so the removal takes the row that must keep the
+failure reason (NFR-PRI-004). The owner chose B; the answer run wrote it; the conflict
+showed one phase later, in design-details, and needed a second question.
+
+1. **Before the owner chooses.** Each option of a design or low-level design question has
+   a line "Conflicts:" that names each requirement, NFR, recorded decision, rule of the
+   owner or rule of the current code that the option breaks, with its id or cite, or
+   "Conflicts: none found". Code checks that the line is there
+   (`options_without_conflicts`: a question with two or more options); a round with an
+   option that has no line gets a repair turn. The model checks what the line says, and
+   the review checks it again.
+2. **After the owner chooses.** The answer run checks the change against the parent, the
+   rest of the document and, with the source tools, the current code that it changes.
+   When the answer cannot be written without a conflict, it writes nothing for that part
+   and raises one blocking `conflict` finding that quotes both texts, so that the owner
+   chooses again or changes the other text. The owner still decides; the check stops a
+   silent conflict.
+

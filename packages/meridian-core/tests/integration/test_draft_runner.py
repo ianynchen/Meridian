@@ -159,6 +159,13 @@ def runner(
     return DraftRunner(service, load_declaration(), engine, limits=limits)
 
 
+async def ready_prd(service: AuthoringService) -> UUID:
+    """A new PRD whose research the owner skipped: its draft can start (research.md §4.7)."""
+    doc_id = await new_prd(service)
+    await service.skip_research(doc_id, "Not what this test checks.", operator())
+    return doc_id
+
+
 async def new_prd(service: AuthoringService) -> UUID:
     doc = await service.create_document(
         doc_type="prd",
@@ -313,7 +320,7 @@ async def test_a_run_failed_at_restart_stores_nothing_and_keeps_its_reason(
 ):
     """`serve` failed the run while the agent worked: the late result is not stored. The
     race is expected, so it is a warning, not an error."""
-    doc_id = await new_prd(service)
+    doc_id = await ready_prd(service)
     gate = asyncio.Event()
     engine = FakeEngine([good()], gate)
     drafts = runner(service, engine)
@@ -334,7 +341,7 @@ async def test_a_run_failed_at_restart_stores_nothing_and_keeps_its_reason(
 
 
 async def test_a_second_start_while_running_is_refused(service: AuthoringService):
-    doc_id = await new_prd(service)
+    doc_id = await ready_prd(service)
     gate = asyncio.Event()
     engine = FakeEngine([good()], gate)
     drafts = runner(service, engine)
@@ -347,7 +354,7 @@ async def test_a_second_start_while_running_is_refused(service: AuthoringService
     gate.set()
     await drafts.wait_idle()
     assert (await service.get_run(first.id)).state == "succeeded"
-    assert [r.id for r in await service.runs_for(doc_id)] == [first.id]
+    assert [r.id for r in await service.runs_for(doc_id) if r.verb == "draft"] == [first.id]
 
 
 async def test_draft_refused_when_a_revision_exists(service: AuthoringService):
@@ -415,7 +422,7 @@ async def test_the_write_verbs_read_the_drafting_criteria(service: AuthoringServ
 
 
 async def test_a_run_records_each_prompt_file_it_used_repair_included(service: AuthoringService):
-    doc_id = await new_prd(service)
+    doc_id = await ready_prd(service)
     drafts = runner(service, FakeEngine([bad(), good()]))
     run = await drafts.start_prd_draft(doc_id)
     await drafts.wait_idle()
@@ -426,7 +433,7 @@ async def test_a_run_records_each_prompt_file_it_used_repair_included(service: A
 
 
 async def test_a_failed_run_records_each_prompt_file_it_used(service: AuthoringService):
-    doc_id = await new_prd(service)
+    doc_id = await ready_prd(service)
     drafts = runner(service, FakeEngine([nothing()] * 3))
     run = await drafts.start_prd_draft(doc_id)
     await drafts.wait_idle()

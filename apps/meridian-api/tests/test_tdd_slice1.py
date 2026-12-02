@@ -10,6 +10,7 @@ from test_slice2 import detail, turn
 from test_slice3 import EMPTY_REVIEW, extracted
 
 from meridian.adapters.api import AppDeps
+from meridian.application.assistants.engine import EngineCapabilities
 
 
 async def ratified_frd(client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps) -> str:
@@ -153,6 +154,8 @@ async def test_research_starts_a_run_and_the_page_shows_its_claims(
     looked = {"claim": "Looked for queue libraries.", "status": "nothing-found", "evidence": [],
               "url": "", "quote": "", "inference": "", "use": ""}  # fmt: skip
     engine.script = [turn({"questions": [], "claims": [looked], "open_questions": []})]
+    engine.caps = EngineCapabilities(web_search="observed", fetch_url="observed")
+    engine.web_calls = ["search: queue library"]
     started = await client.post(
         f"/documents/{tdd_id}/research", json={"sources": [], "subjects": ["libraries"]}
     )

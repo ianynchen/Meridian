@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Each option of a design or low-level design question names what it breaks (research.md
+  §17): a line "Conflicts:" with each requirement, decision or code rule, or "none found";
+  code refuses an option with no such line. The answer run also checks the owner's answer
+  against the current code it changes, and raises a blocking conflict instead of writing
+  it; an answer run's conflict finding is now blocking on every document type. Found in the
+  PRD trial of 2026-12-02.
+- Research before a PRD's first draft (MERIDIAN-117, slice 4): `POST /documents` starts a
+  research run (subjects `features`, `domain`, `pitfalls`, `existing`); the draft follows
+  unless a blocking research question waits, and gets the claims in its prompt. The body
+  takes `sources` and `skip_research` (the owner's reason). DEC-0025: a research run on a
+  PRD gets tools. Declaration v24: the PRD review criterion `research`.
 - The join session of a research run (research.md §14): after the subject sessions, one
   session finds the questions on one point and the uses that go against a recorded
   decision. Code makes one question item of each group (the questions' own texts, numbered)

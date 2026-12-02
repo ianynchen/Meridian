@@ -796,7 +796,9 @@ export default function DocumentPage() {
       </a>
     );
   };
-  const canDraft = !running && !detail.revision && !detail.suggestion;
+  // The API decides: no run, no suggestion, no content but research, and the research gate
+  // passes (research.md §16).
+  const canDraft = !running && detail.can_draft;
   // Why "Suggest edit from this answer" cannot start a run now (Items list and "Waiting on you").
   const answerWhy = editOpen
     ? EDIT_FIRST
@@ -1791,7 +1793,11 @@ export default function DocumentPage() {
             )
           }
         >
-          {detail.run?.state === "failed" ? "Retry" : "Draft again"}
+          {detail.run?.verb === "research"
+            ? "Write the draft"
+            : detail.run?.state === "failed"
+              ? "Retry"
+              : "Draft again"}
         </button>
       )}
     </main>

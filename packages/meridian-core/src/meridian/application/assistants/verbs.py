@@ -35,7 +35,9 @@ from meridian.application.assistants.prompts import (
     decisions_system,
     extract_prompt,
     extract_system,
+    prd_draft_answers_part,
     prd_draft_prompt,
+    prd_draft_research_part,
     prd_draft_system,
     repair_prompt,
     retry_prompt,
@@ -53,6 +55,7 @@ from meridian.application.assistants.sessions import (
     _Verb,
 )
 from meridian.application.authoring import (
+    RESEARCH_SECTION,
     ChecksFailed,
     render_markdown,
 )
@@ -297,7 +300,9 @@ class _ShortRuns:
         ]
         return mine[-1] if mine else None  # threads come oldest first
 
-    async def run_prd_draft(self, run: RunRow) -> RunRow:
+    async def run_prd_draft(
+        self, run: RunRow, research_skip: tuple[str, Actor] | None = None
+    ) -> RunRow:
         """Do the work of `run` and return its final row.
 
         Attempt 1 sends the title and brief. A turn with no structured output, or output
@@ -308,8 +313,25 @@ class _ShortRuns:
         """
 
         async def first_prompt() -> tuple[str, _Verb]:
-            doc = (await self._service.document_view(run.document_id)).document
+            view = await self._service.document_view(run.document_id)
+            doc = view.document
             prompt = prd_draft_prompt(doc.title, doc.brief_problem or "", doc.brief_proposal or "")
+            # the research before the draft (research.md §4.7): the claims of revision 1
+            if view.latest_revision is not None:
+                stored = StoredContent.model_validate(view.latest_revision.content)
+                claims = [  # a skipped claim states no fact
+                    c
+                    for c in stored.structured.get(RESEARCH_SECTION, ())
+                    if c.get("status") != "skipped"
+                ]
+                if claims:
+                    shown = [{k: v for k, v in c.items() if k not in ("block_id", "authored_by")}
+                             for c in claims]  # fmt: skip
+                    prompt += "\n\n" + prd_draft_research_part(_json(shown))
+                if answers := await self._research_answers(
+                    run.document_id, stored.section_headers.get(RESEARCH_SECTION)
+                ):
+                    prompt += "\n\n" + prd_draft_answers_part(_json(answers))
             return prompt, self._draft
 
         async def submit(
@@ -319,10 +341,36 @@ class _ShortRuns:
             session: AgentSession,
         ) -> object:
             return await self._service.submit_draft(
-                run.document_id, output, agent(), run_id=run.id, attempts=attempt, usage=usage
+                run.document_id,
+                output,
+                agent(),
+                run_id=run.id,
+                attempts=attempt,
+                usage=usage,
+                research_skip=research_skip,
             )
 
         return await self._sessions.attempts(run, first_prompt, submit)
+
+    async def _research_answers(
+        self, document_id: UUID, header: str | None
+    ) -> list[dict[str, object]]:
+        """Each question on the Research section (`header`) that the owner answered, with the
+        owner's replies, oldest first."""
+        if header is None:
+            return []
+        messages: dict[UUID, list[ThreadMessageRow]] = {}
+        for message in await self._service.thread_messages(document_id):
+            messages.setdefault(message.thread_id, []).append(message)
+        answers: list[dict[str, object]] = []
+        for t in await self._service.threads(document_id):
+            if t.kind != "question" or t.block_id != header or t.id not in messages:
+                continue
+            first, *rest = messages[t.id]  # the first message is the question
+            owner = [m.body for m in rest if m.author.startswith("human:")]
+            if owner:
+                answers.append({"question": first.body, "answer": owner})
+        return answers
 
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
         """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1

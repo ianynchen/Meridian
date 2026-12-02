@@ -3,11 +3,7 @@ asks if the document follows its research."""
 
 from meridian.application.docmodel import load_declaration, review_criteria_part
 
-D = load_declaration()
-
-
-def test_v23_is_the_default() -> None:
-    assert D.version == 23
+D = load_declaration(23)
 
 
 def test_v23_differs_from_v22_only_by_the_research_criterion_of_the_tdd() -> None:
@@ -22,7 +18,7 @@ def test_v23_differs_from_v22_only_by_the_research_criterion_of_the_tdd() -> Non
 
     assert without(22) == without(23)
     has = {t.id for t in D.document_types if any(c.id == "research" for c in t.review_criteria)}
-    # the PRD gets it with its research run (research.md §7, slice 4)
+    # the PRD gets it with its research run (research.md §7, slice 4; v24)
     assert has == {"tdd"}
 
 

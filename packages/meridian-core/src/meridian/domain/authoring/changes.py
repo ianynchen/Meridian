@@ -286,6 +286,7 @@ def build_first_draft(
     author: str,
     mint: Callable[[], str] = mint_block_id,
     known: frozenset[str] = frozenset(),
+    kept: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[StoredContent, tuple[ReviewItem, ...]]:
     """The piece-2 agent output as stored content, plus its review items apart.
 
@@ -294,7 +295,9 @@ def build_first_draft(
     Meridian assigns every item id (journey §2): the agent labels its items and
     refers to them by label, and `_assign_ids` numbers them and rewrites those
     references, in refs and in text. `known` is the item ids of the ancestors, which the
-    text may cite. Raises `LabelsInvalid` when a label does not resolve or repeats, or
+    text may cite. `kept` is section -> the ids of the items that the draft keeps from the
+    revision it replaces (a PRD's research claims, research.md §16): a ref or the text may
+    name them by id. Raises `LabelsInvalid` when a label does not resolve or repeats, or
     the text cites an id of no item.
     """
     doc_type = declaration.document_type(type_id)
@@ -341,7 +344,7 @@ def build_first_draft(
         ReviewItem.model_validate(raw) for raw in (raw_items if isinstance(raw_items, list) else [])
     )
     review_items = _assign_ids(
-        declaration, doc_type, prefix, structured, review_items, narrative, known
+        declaration, doc_type, prefix, structured, review_items, narrative, known, kept or {}
     )
     stored = StoredContent(
         document_type=type_id,
@@ -375,9 +378,11 @@ def _assign_ids(
     review_items: tuple[ReviewItem, ...],
     narrative: dict[str, list[str]],
     known: frozenset[str],
+    kept: Mapping[str, frozenset[str]],
 ) -> tuple[ReviewItem, ...]:
     """Give every item of a section with an id pattern its id, in place, and rewrite the
     labels the payload refers to; returns the review items with their anchors rewritten.
+    An id in `kept` (section -> ids) resolves as a label of that section, to itself.
 
     The `label` key is dropped from the stored item, and an `id` the payload carried is
     replaced: the agent never writes an item id. Same-document refs and review-item
@@ -389,11 +394,20 @@ def _assign_ids(
     """
     findings: list[DocFinding] = []
     labels = _number_items(doc_type, prefix, structured, findings)
+    for section_id, kept_ids in kept.items():
+        labels.setdefault(section_id, {}).update({i: i for i in kept_ids})
     _rewrite_refs(doc_type, structured, labels, findings)
     anchored = tuple(_rewrite_anchor(doc_type, review, labels, findings) for review in review_items)
-    ids = known | {
-        i for items in structured.values() for item in items if isinstance(i := item.get("id"), str)
-    }
+    ids = (
+        known
+        | frozenset().union(*kept.values())
+        | {
+            i
+            for items in structured.values()
+            for item in items
+            if isinstance(i := item.get("id"), str)
+        }
+    )
     rewrite = _text_rewriter(declaration, doc_type, labels, ids, findings)
     for section_id, paragraphs in narrative.items():
         paragraphs[:] = [str(rewrite(p, section_id, None, None)) for p in paragraphs]

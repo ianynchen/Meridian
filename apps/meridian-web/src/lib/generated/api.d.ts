@@ -48,7 +48,7 @@ export interface paths {
         /** List documents, newest first */
         get: operations["list_documents_documents_get"];
         put?: never;
-        /** Create a PRD and start its draft */
+        /** Create a PRD and start its research; its draft follows (research.md §4.7) */
         post: operations["create_document_documents_post"];
         delete?: never;
         options?: never;
@@ -782,6 +782,8 @@ export interface components {
             can_design: boolean;
             /** Can Design Details */
             can_design_details: boolean;
+            /** Can Draft */
+            can_draft: boolean;
             /** Can Extract */
             can_extract: boolean;
             /** Can Low Level Design */
@@ -1042,6 +1044,13 @@ export interface components {
             brief_proposal: string;
             /** Prefix */
             prefix: string;
+            /** Skip Research */
+            skip_research?: string | null;
+            /**
+             * Sources
+             * @default []
+             */
+            sources: string[];
             /** Title */
             title: string;
         };

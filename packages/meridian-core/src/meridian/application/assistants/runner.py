@@ -75,7 +75,7 @@ from meridian.application.assistants.prompts import (
     prompt_record,
     repair_prompt,
 )
-from meridian.application.assistants.research_run import _ResearchRuns
+from meridian.application.assistants.research_run import LOCAL_SUBJECTS, _ResearchRuns
 from meridian.application.assistants.review import (
     EXECUTOR_TYPES,
     _latest_full,
@@ -111,6 +111,7 @@ from meridian.application.authoring import (
     RESEARCH_VERB,
     AuthoringService,
     detail_sections,
+    only_research,
     render_markdown,
     research_refusal,
 )
@@ -124,6 +125,7 @@ from meridian.application.docmodel import (
 from meridian.application.ports import (
     DocumentRow,
     RatificationRow,
+    RunInProgress,
     RunRow,
     ThreadRow,
 )
@@ -219,6 +221,10 @@ def can_research(doc_type: DocumentType, state: str) -> bool:
     return research_refusal(doc_type, state) is None
 
 
+#: The reason of a research run in which no subject could run (research.md §4.7).
+NO_RESEARCH = "No research was possible: web access is off and no source was chosen"
+
+
 def research_waits(
     doc_type: DocumentType, stored: StoredContent | None, threads: Sequence[ThreadRow]
 ) -> str | None:
@@ -229,7 +235,7 @@ def research_waits(
     if not can_research(doc_type, "draft"):  # the type rule; a ratified one has no options open
         return None
     if stored is None or not stored.structured.get(RESEARCH_SECTION):
-        return "Run the research or skip it first: the options rest on its claims"
+        return "Run the research or skip it first: the next step rests on its claims"
     header = stored.section_headers.get(RESEARCH_SECTION)
     n = sum(
         t.kind == "question" and t.state == "open" and t.severity == "blocking"
@@ -375,18 +381,36 @@ class DraftRunner:
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
 
-        Raises `ValueError` when the document already has a revision or a suggestion
-        waits (a draft is only ever the first content), `RunInProgress` when another run
+        Raises `ValueError` when the document already has a revision with content outside its
+        Research section, or a suggestion waits (a draft is only ever the first content), or
+        the draft waits for its research (`research_waits`), `RunInProgress` when another run
         works on the document, and `DocumentNotFound`. Nothing is started when it raises.
+        When the owner skipped the research of the PRD before any revision (`creation_skip`),
+        the research does not hold the draft: the draft carries the skip (research.md §4.7).
         """
         open_prompt_record()
         view = await self._service.document_view(document_id)
-        if view.latest_revision is not None:
+        stored = (
+            None
+            if view.latest_revision is None
+            else StoredContent.model_validate(view.latest_revision.content)
+        )
+        if stored is not None and not only_research(stored):
             raise ValueError("the document has a revision; a first draft is not possible")
         if view.live_proposal is not None:
             raise ValueError("a suggestion waits for a decision; decide it first")
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        threads = await self._service.threads(document_id)
+        # the lock first: while the research runs, the answer is 409, not "run the research"
+        if running := [r for r in await self._service.runs_for(document_id) if r.ended_at is None]:
+            raise RunInProgress(f"run {running[0].id} is working on document {document_id}")
+        research_skip = (
+            None if stored is not None else await self._service.creation_skip(document_id)
+        )
+        if research_skip is None and (waits := research_waits(doc_type, stored, threads)):
+            raise ValueError(waits)
         run = await self._service.start_run(document_id, "draft", None)
-        self._schedule(self.run_prd_draft(run))
+        self._schedule(self.run_prd_draft(run, research_skip))
         return run
 
     async def start_revise(self, document_id: UUID, note: str) -> RunRow:
@@ -458,6 +482,8 @@ class DraftRunner:
         document_id: UUID,
         sources: Sequence[str],
         subjects: Sequence[str] | None = None,
+        *,
+        draft_after: bool = False,
     ) -> RunRow:
         """Start a research run in the background and return its `running` row
         (docs/components/research.md §4.3): one session for each subject, and code stores the
@@ -487,15 +513,11 @@ class DraftRunner:
                 raise ValueError(
                     f"unknown subject {subject!r}; the subjects are {', '.join(known)}"
                 )
-        if view.latest_revision is None:
-            raise ValueError("the document has no revision; draft it first")
         left_out: dict[str, str] = {}
         if not sources:
             left_out["existing"] = "no source was chosen"
             if self._sweep is None:
                 left_out["decisions"] = "no source was chosen, and Binnacle is not connected"
-        elif not _has_describe_section(doc_type):
-            left_out["existing"] = "the type has no Current Architecture section"
         for subject in subjects or ():  # a subject that the owner named must run
             if subject in left_out:
                 raise ValueError(
@@ -505,10 +527,18 @@ class DraftRunner:
         asked = [s for s in known if (subjects is None or s in subjects) and s not in left_out]
         # the record of the run names a subject left out only when each subject was asked
         left_out = {s: why for s, why in left_out.items() if s in known and subjects is None}
-        describe = "existing" in asked  # Describe is the session of `existing` (§4.3)
-        research = [s for s in asked if s != "existing"]
+        # the subject `existing` of a type with Current Architecture is Describe (§4.3); of a
+        # PRD it is a local research session
+        describe = "existing" in asked and _has_describe_section(doc_type)
+        research = [s for s in asked if not (describe and s == "existing")]
         if not research:
             return await self.start_describe(document_id, sources)
+        base = None if view.latest_revision is None else view.latest_revision.id
+        if LOCAL_SUBJECTS.isdisjoint(research) and self._sessions.open_web(RESEARCH_VERB) is None:
+            # research.md §4.7: no subject can find a fact, so no session starts; the run says
+            # why, and the next step waits for the owner's skip
+            run = await self._service.start_run(document_id, RESEARCH_VERB, base)
+            return await self._service.fail_run(run.id, NO_RESEARCH, 1, None)
         reads = None
         if sources:
             reads = await self._read_sources(sorted(set(sources)), RESEARCH_VERB)
@@ -516,10 +546,36 @@ class DraftRunner:
                 missing = min(set(sources) - set(reads.sources))
                 ref = self._source_refs.get(missing, "main")
                 raise ValueError(f"source {missing!r} has no origin remote or no origin/{ref}")
-        run = await self._service.start_run(document_id, RESEARCH_VERB, view.latest_revision.id)
+        run = await self._service.start_run(document_id, RESEARCH_VERB, base)
         work = self.run_research(run, research, reads, left_out)
-        self._schedule(self._then_describe(work, sources) if describe else work)
+        if draft_after:
+            self._schedule(self._then_draft(work))
+        else:
+            self._schedule(self._then_describe(work, sources) if describe else work)
         return run
+
+    async def start_prd(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
+        """The start of a new PRD (research.md §4.7): its research run, with the chosen
+        `sources`, then its first draft, which starts by itself when the research has ended
+        and nothing holds it (`research_waits`: a blocking research question waits for the
+        owner, who then starts the draft). This sequence joins the two steps; neither knows
+        the other. Raises as `start_research`."""
+        return await self.start_research(document_id, sources, draft_after=True)
+
+    async def _then_draft(self, research: Coroutine[object, object, RunRow]) -> RunRow:
+        """The research run `research` to its end (failed too), then the first draft, when
+        the gate lets it start. Returns the draft run; the research run when the draft waits
+        (the owner starts it after the answers) or cannot start."""
+        done = await research
+        try:
+            started = await self.start_prd_draft(done.document_id)
+        except ValueError as exc:  # the gate: the owner answers first, or skips
+            logger.info("run %s: the draft waits: %s", done.id, exc)
+            return done
+        except Exception:
+            logger.exception("run %s: the draft after the research did not start", done.id)
+            return done
+        return started
 
     async def _then_describe(
         self, research: Coroutine[object, object, RunRow], sources: Sequence[str]

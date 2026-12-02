@@ -479,12 +479,17 @@ def research_system() -> str:
     return _text("research-system.md")
 
 
-def research_subject_part(subject: str, decisions: str = "") -> str:
+def research_subject_part(subject: str, decisions: str = "", doc_type: str = "") -> str:
     """The subject part of a research session's first prompt: what `subject` is and its
-    questions, from `research-<subject>.md`; `decisions` fills the list of recorded
-    decisions (the subject `decisions`). Raises `FileNotFoundError` for a subject with no
-    file."""
-    return Template(_text(f"research-{subject}.md")).safe_substitute(decisions=decisions)
+    questions, from `research-<doc_type>-<subject>.md` when the type has its own form (a
+    PRD's `pitfalls` are of products, a TDD's of systems), else `research-<subject>.md`;
+    `decisions` fills the list of recorded decisions (the subject `decisions`). Raises
+    `FileNotFoundError` for a subject with no file."""
+    own = f"research-{doc_type}-{subject}.md"
+    name = (
+        own if doc_type and files(__package__).joinpath(own).is_file() else f"research-{subject}.md"
+    )
+    return Template(_text(name)).safe_substitute(decisions=decisions)
 
 
 def research_web_part(mode: str) -> str:
@@ -549,3 +554,24 @@ def research_join_repair_prompt(problems: Sequence[str]) -> str:
 def research_join_retry_prompt(reason: str) -> str:
     """The join session's second turn after a turn with no usable output."""
     return Template(_text("research-join-retry.md")).substitute(reason=reason)
+
+
+def research_brief_part(problem: str, proposal: str) -> str:
+    """The owner's brief, for a research session on a document that has no draft yet."""
+    return Template(_text("research-brief.md")).substitute(problem=problem, proposal=proposal)
+
+
+def prd_draft_answers_part(answers: str) -> str:
+    """The owner's answers to the research questions that a PRD draft gets (research.md §16):
+    with no draft yet, no answer run can put them in the document."""
+    return Template(_text("prd-draft-answers.md")).substitute(answers=answers)
+
+
+def prd_draft_research_part(claims: str) -> str:
+    """The research that a PRD draft gets (research.md §4.7): the claims, as JSON, and the
+    rule to follow each claim's `use` and to name the claims that an item rests on."""
+    return (
+        Template(_text("prd-draft-research.md")).substitute(claims=claims)
+        + "\n\n"
+        + _text("research-use.md")
+    )

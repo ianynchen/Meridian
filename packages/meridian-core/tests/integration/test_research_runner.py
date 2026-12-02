@@ -398,7 +398,7 @@ async def test_a_fact_with_no_source_is_a_question_on_the_research_section(
             "pitfalls": [found(nothing())],
         }
     )
-    runs = runner(service, fake, web=False)
+    runs = runner(service, fake)
 
     run = await runs.start_research(doc_id, [], ["libraries"])
     await runs.wait_idle()
@@ -407,12 +407,9 @@ async def test_a_fact_with_no_source_is_a_question_on_the_research_section(
     assert done.state == "succeeded"
     assert (done.usage or {})["result"] == (
         "Research: 0 facts on 1 subject. Nothing found: libraries. 1 question for you."
-        " Web access was off."
     )
     # the one subject asked for; with one claim and one question the join has nothing to do
     assert [s.subject for s in fake.sessions] == ["libraries"]
-    assert fake.webs == [None]
-    assert "Web access is off" in fake.of("libraries").prompts[0]
     [item] = (await service.document_view(doc_id)).open_threads
     assert (item.kind, item.severity) == ("question", "blocking")
     view = await service.document_view(doc_id)
@@ -443,10 +440,10 @@ async def test_research_refuses_a_type_with_no_section_and_an_unknown_source_or_
         await runs.start_research(doc_id, [], ["existing"])
     with pytest.raises(ValueError, match="^Choose at least one subject$"):
         await runs.start_research(doc_id, [], [])
-    # a PRD has the section, but its research comes with its own decision record (§4.7)
+    # the PRD of this chain is ratified: it takes no more research (research.md §12 item 7)
     frd = await service.document_view(view.document.parent_id)
     assert frd.document.parent_id is not None
-    with pytest.raises(ValueError, match="^Only a TDD can be researched for now"):
+    with pytest.raises(ValueError, match="^A ratified document is not researched"):
         await runs.start_research(frd.document.parent_id, [], ["pitfalls"])
     assert await service.runs_for(doc_id) == []
 

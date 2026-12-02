@@ -426,6 +426,10 @@
             "title": "Can Design Details",
             "type": "boolean"
           },
+          "can_draft": {
+            "title": "Can Draft",
+            "type": "boolean"
+          },
           "can_extract": {
             "title": "Can Extract",
             "type": "boolean"
@@ -686,6 +690,7 @@
           "can_research",
           "can_skip_research",
           "research_wait",
+          "can_draft",
           "can_options",
           "can_design",
           "can_design_details",
@@ -1241,6 +1246,25 @@
           "prefix": {
             "title": "Prefix",
             "type": "string"
+          },
+          "skip_research": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Research"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
           },
           "title": {
             "title": "Title",
@@ -2088,7 +2112,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create a PRD and start its draft"
+        "summary": "Create a PRD and start its research; its draft follows (research.md \u00a74.7)"
       }
     },
     "/documents/{document_id}": {
