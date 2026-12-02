@@ -583,3 +583,23 @@ Known issues from this slice, recorded and not designed for:
 8. **Not built yet:** the rule of §4.6 in the low-level design prompt (outside research
    only for a library or API that no TDD claim covers, or a component of high risk). The
    low-level design runs get the TDD's claims through `research-use.md`.
+
+## 13. Fixes from the TDD trial on a copy (2026-12-02)
+
+The trial compared one TDD with research and one without, on the same code and brief. Its
+findings and their fixes:
+
+1. **An open advisory research question held the design rounds.** A round waits while a
+   question is open, and the research left 9 advisory questions. The rounds then had
+   nothing to ask, and none raised the calls list. Fix: a design or low-level design run
+   leaves out each open advisory question on the Research section's header (where the
+   research run raises its questions) before it chooses the phase and lists the open
+   questions of the round, and the design and low-level design prompts say that such a
+   question does not count for the frontier. It waits for the owner, as each advisory does. A blocking
+   research question already holds the options run. An advisory question on one claim
+   (a review can raise one) still counts. Recorded, not designed for: the design can then
+   decide a point that an advisory research question asks, before the owner answers it.
+2. **Two subjects asked the same question, and the design wrote two decisions** for each
+   pair. **A `use` contradicted a recorded decision** that another subject found (RS-PRI-42
+   against DEC-0018), because the sessions run at the same time. Fix: the join session of
+   §4.3 (rule 17), in the next PR.

@@ -35,6 +35,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   is refused; each subject needs a claim or one `nothing-found`.
 
 ### Fixed
+- An open advisory question on the Research section's header no longer holds the design
+  rounds of a TDD, and a round does not list it: it waits for the owner as each advisory
+  does (research trial of 2026-12-02).
 - A document that was drafted under an older declaration can be ratified when the newer
   declaration adds a section that stays empty. Before, the ratification failed with "section
   … has no header block id". Each stored revision now has a header for each section.

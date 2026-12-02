@@ -1052,3 +1052,27 @@ async def test_a_details_phase_makes_one_suggestion(
         "design-one — -/-/- — A design-details run makes one suggestion"
         in fake.sessions[0][3].prompts[1]
     )
+
+
+async def test_an_open_advisory_research_question_is_not_the_rounds_frontier(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Research trial of 2026-12-02: 9 open advisory research questions held each round,
+    and the rounds had nothing to ask. An advisory question waits for the owner: it holds no
+    round, and a round does not list it as an open question of its frontier."""
+    tdd_id, calls = await calls_raised(service, meridian_store)
+    await service.accept_item(calls, operator())
+    advisory = ReviewItem(kind="question", rating="advisory", section="research",
+                          note="Which log level does the owner want?")  # fmt: skip
+    await service.raise_items(tdd_id, [advisory], engine())
+    assert await phase(service, tdd_id) == "Phase: design"
+    blocking = advisory.model_copy(update={"rating": "blocking", "note": "Which store?"})
+    await service.raise_items(tdd_id, [blocking], engine())
+    assert await phase(service, tdd_id) == "Phase: rounds"
+    # the round lists the blocking research question, and not the advisory one
+    fake, runs = runner(service, ask(QUESTION))
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    listed = fake.sessions[0][3].prompts[0].split("Open questions with their refs")[1]
+    assert "Which store?" in listed
+    assert "Which log level does the owner want?" not in listed

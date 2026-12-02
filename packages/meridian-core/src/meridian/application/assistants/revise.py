@@ -56,6 +56,7 @@ from meridian.application.assistants.sources import (
 from meridian.application.authoring import (
     CALLS_CLASS,
     FIX_VERB,
+    RESEARCH_SECTION,
     ChecksFailed,
     parent_covers,
     render_markdown,
@@ -1039,8 +1040,15 @@ class _ReviseRuns:
             settled = _settled(
                 run.verb, self._declaration.document_type(view.document.doc_type), stored
             )
+            # an open advisory research question waits for the owner and is not the round's
+            # frontier: it holds no round, and the round's list of open questions leaves it out
+            # (research trial of 2026-12-02)
+            research = stored.section_headers.get(RESEARCH_SECTION)
             threads = [
-                t for t in await self._service.threads(run.document_id) if t.block_id not in settled
+                t
+                for t in await self._service.threads(run.document_id)
+                if t.block_id not in settled
+                and not (t.block_id == research and t.state == "open" and t.severity == "advisory")
             ]
             if rounds:
                 phase = _design_phase(stored.structured, threads)

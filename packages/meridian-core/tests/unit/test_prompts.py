@@ -459,3 +459,13 @@ def test_each_deciding_run_follows_the_research(note: Callable[[], str]) -> None
     assert "follow its `use`" in text
     assert "name the claims that it rests on in its field `research`" in text
     assert "`nothing-found` or `skipped` claim states no fact" in text
+
+
+@pytest.mark.parametrize("note", [prompts.design_note, prompts.low_level_design_note])
+def test_an_advisory_research_question_is_not_the_frontier(note: Callable[[], str]) -> None:
+    # research trial of 2026-12-02: the open advisory research questions held each round
+    text = " ".join(note().split())
+    assert (
+        "An open advisory question on the Research section waits for the owner: it does not"
+        " count in this step or in the phase lines above." in text
+    )
