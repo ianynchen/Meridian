@@ -147,7 +147,9 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
         "Before you suggest, check the change against the parent document (its non-goals,"
         " constraints and NFRs) and against the rest of this document." in flat
     )
-    assert "raise one finding of class `conflict` that quotes both texts." in flat
+    assert "raise one finding of class `conflict`, rated `blocking`, that quotes both texts" in flat
+    # the check reaches the code that the answer changes (research.md §17)
+    assert "also check it against the current code that it changes" in flat
     # Trial 7: a reply that only accepts the item's proposal changed nothing (MERIDIAN-99).
     assert (
         'When a reply only accepts what the item proposes, for example "Accept the proposed'

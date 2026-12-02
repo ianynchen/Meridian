@@ -1,8 +1,8 @@
 ---
 description: The note of a revise run that puts the answer of the owner on one item into the document.
-version: 6
-updated: 2026-11-30
-hash: f65b4fcd4620
+version: 7
+updated: 2026-12-02
+hash: 0898f3b5353a
 ---
 The owner answered item $item in its replies: the answer to a question, how to
 resolve a finding, or what a comment asks for. Make one suggestion that puts this
@@ -25,10 +25,16 @@ outcome. When the answer replaces what an item says, change only the text that t
 changes; keep the item's id and every field that the answer does not touch, and do not add a
 second item beside it.
 Before you suggest, check the change against the parent document (its non-goals,
-constraints and NFRs) and against the rest of this document. Write the owner's answer so
-that it does not conflict with them. When it cannot be written without a conflict, make
-no change for that part, and raise one finding of class `conflict` that quotes both
-texts.
+constraints and NFRs) and against the rest of this document. When you have the source
+tools, also check it against the current code that it changes: read the tables, the
+migrations and the contracts that the answer touches. This holds most of all when the
+answer chooses an option of a question. Write the owner's answer so that it does not
+conflict with them. When it cannot be written without a conflict, make no change for that
+part, and raise one finding of class `conflict`, rated `blocking`, that quotes both texts
+(for the code: the line and its cite), so that the owner chooses again or changes the other
+text. Example: the owner chooses "make the record first, remove it when the job fails", and
+a migration says that a run row names its record with a foreign key; the removal would take
+the row that must keep the failure reason.
 When you judge that the document already says the answer, do not return an empty output.
 Raise one finding of class `conflict` that quotes the words of the block that already say it,
 and the words of the reply; make no change. A rule that is only related to the answer does

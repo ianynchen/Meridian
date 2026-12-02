@@ -147,6 +147,59 @@ _PROVEN_ELSEWHERE = "proven_elsewhere"
 _SCENARIOS_SECTION = "integration-scenarios"
 #: The ancestor sections an answer run sees in full: every answer checks them (spec §1 rule 4).
 _ALWAYS_FULL = ("non-goals", "constraints-assumptions", "nfrs", "feature-nfrs")
+#: An option line of a design question: "- **A. In the run table.**" or "- A. In the run table."
+_OPTION = re.compile(r"^[\s>]*(?:[-*]\s*)?(?:\*\*)?([A-E])\.(?:\*\*)?\s")
+
+
+def options_without_conflicts(text: str) -> list[str]:
+    """The letters of the options of a design question that name no conflicts (research.md
+    §17): each option of a question with two or more options says 'Conflicts:'. An option
+    runs from its line to the next option or to the recommendation.
+    shortcut: one note with two questions merges their options by letter; split the note
+    when a trial shows it."""
+    options: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in text.splitlines():
+        if match := _OPTION.match(line):
+            current = options.setdefault(match.group(1), [])
+        elif line.lstrip("*> ").startswith("Recommendation"):
+            current = None
+        if current is not None:
+            current.append(line)
+    if len(options) < 2:
+        return []
+    return [letter for letter, lines in options.items() if "Conflicts:" not in "\n".join(lines)]
+
+
+def _bare_options(items: Sequence[ReviewItem], calls: ReviewItem | None) -> list[DocFinding]:
+    """A finding for each question of a design round whose options do not name their
+    conflicts (`options_without_conflicts`): the run's own questions, not a routed item
+    and not the list "The agent's calls"."""
+    found = []
+    for item in items:
+        if item.kind != "question" or item.parent_item is not None or item is calls:
+            continue
+        if not (letters := options_without_conflicts(item.note)):
+            continue
+        title = next((line for line in item.note.splitlines() if line.strip()), "")[:80]
+        many = len(letters) > 1
+        found.append(
+            DocFinding(
+                code="option-conflicts",
+                section=item.section,
+                item=item.item,
+                field="note",
+                message=f"The question {title!r}: option{'s' if many else ''}"
+                f" {', '.join(letters)} {'have' if many else 'has'} no 'Conflicts:'. Name each"
+                " requirement,"
+                " NFR, recorded decision, owner rule or rule of the current code (for example"
+                " a table rule of a migration) that the option breaks, with its id or cite, or"
+                " write 'Conflicts: none found'",
+            )
+        )
+    return found
+
+
 #: The check of a design round: it holds a suggestion, an item, a close or a reply.
 _EMPTY_ROUND = DocFinding(
     code="empty-round",
@@ -1254,6 +1307,8 @@ class _ReviseRuns:
                     binnacle_ids=None if self._sweep is None else self._sweep.exists,
                     describe=run.verb == "describe",
                 )
+            if rounds and phase == "rounds":  # each option says what it breaks first
+                found += _bare_options(items, calls)
             if fix is not None:
                 assert pass_run is not None  # `_start_fix` gives both
                 if len(suggestions) > 1:

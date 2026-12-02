@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 19
+version: 20
 updated: 2026-12-02
-hash: f51369ff699e
+hash: ea0df3bb9e68
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -134,6 +134,14 @@ item, not a Design Decision.
   later.
 - **The options:** 2 or 3, and "do nothing" when it is reasonable. Each option has its
   pros and its cons. An option with no cons is not finished.
+  Each option also ends with "Conflicts:" and names each requirement, NFR, recorded
+  decision, rule of the owner or rule of the current code that the option breaks, with
+  its id or its cite, for example "Conflicts: NFR-CAT-002 (the row must keep the reason);
+  `run.document_id` is NOT NULL with a foreign key (migration 0003)". Read the code that an
+  option changes before you write the line. Write "Conflicts: none found" when you checked
+  and found none. An option that breaks something stays an option: the owner can choose
+  it and change the other text. Meridian refuses a question with an option that has no
+  "Conflicts:".
 - **A recommendation with its reason and what it gives up.** Tie the reason to a REQ, an
   NFR, a Current Architecture entry or a fact that you found. "It is simpler" is not a
   reason. When the options are equal, say "a taste call; no strong preference".
@@ -167,11 +175,11 @@ the numbers are illustrative):
 > Stakes if we pick wrong: a quote cannot name its page, and REQ-CAT-004 fails. Cost to
 > reverse: high, every stored chunk must be written again.
 > - **A. In the text of each chunk.** Pros: the store table does not change. Cons: each
->   reader must remove the markers from the text.
+>   reader must remove the markers from the text. Conflicts: none found.
 > - **B. In a page field of each chunk row.** Pros: readers get clean text; a search by
->   page is simple. Cons: the store table gets one more field.
+>   page is simple. Cons: the store table gets one more field. Conflicts: none found.
 > - **C. Do not keep page markers.** Pros: nothing to build. Cons: a quote cannot name
->   its page, so REQ-CAT-004 fails.
+>   its page. Conflicts: REQ-CAT-004 (each quote names its page).
 >
 > Recommendation: B, because REQ-CAT-004 needs the page of each quote, and a stored
 > format is expensive to change later. It gives up a store table with no change.
@@ -183,9 +191,9 @@ the numbers are illustrative):
 > Stakes if we pick wrong: a long source fails the time target, and nobody is told.
 > Cost to reverse: medium, the PRD and one flow change.
 > - **A. Refuse a source over 200 pages.** Pros: one run stays inside the target. Cons:
->   the owner must change NFR-CAT-001; a long source is refused.
+>   a long source is refused. Conflicts: NFR-CAT-001 ("whatever the length").
 > - **B. Split a long source into parts.** Pros: no source is refused. Cons: a second
->   flow and a merge step; more to test.
+>   flow and a merge step; more to test. Conflicts: none found.
 >
 > Recommendation: A, because the PRD names no source over 100 pages. It gives up long
 > sources.

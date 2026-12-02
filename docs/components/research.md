@@ -721,3 +721,26 @@ prompt rule: code cannot tell a gap from a question.
    a poll falls in the few milliseconds between the end of the research and the start of
    the draft (low probability; reload the page).
 
+## 17. Each option names what it breaks (2026-12-02)
+
+The PRD trial of 2026-12-02 asked the owner where an import's run row lives before its PRD
+exists. Option B, "make a hidden PRD first and remove it when the import fails", listed pros
+and cons from general reasoning. It did not say that `agent_run.document_id` is NOT NULL
+with a foreign key (migration 0003), so the removal takes the row that must keep the
+failure reason (NFR-PRI-004). The owner chose B; the answer run wrote it; the conflict
+showed one phase later, in design-details, and needed a second question.
+
+1. **Before the owner chooses.** Each option of a design or low-level design question has
+   a line "Conflicts:" that names each requirement, NFR, recorded decision, rule of the
+   owner or rule of the current code that the option breaks, with its id or cite, or
+   "Conflicts: none found". Code checks that the line is there
+   (`options_without_conflicts`: a question with two or more options); a round with an
+   option that has no line gets a repair turn. The model checks what the line says, and
+   the review checks it again.
+2. **After the owner chooses.** The answer run checks the change against the parent, the
+   rest of the document and, with the source tools, the current code that it changes.
+   When the answer cannot be written without a conflict, it writes nothing for that part
+   and raises one blocking `conflict` finding that quotes both texts, so that the owner
+   chooses again or changes the other text. The owner still decides; the check stops a
+   silent conflict.
+

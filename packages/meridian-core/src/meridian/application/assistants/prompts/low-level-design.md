@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 31
+version: 32
 updated: 2026-12-02
-hash: 437f2953a64f
+hash: 95b2bb627c09
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -176,6 +176,14 @@ Walk these parts of the TDD, and find the local choices that each one leaves ope
 - **"Stakes if we pick wrong":** one sentence, with the cost to reverse the choice later.
 - **The options:** 2 or 3, and "do nothing" when it is reasonable. Each option has its
   pros and its cons. An option with no cons is not finished.
+  Each option also ends with "Conflicts:" and names each requirement, NFR, recorded
+  decision, rule of the owner or rule of the current code that the option breaks, with
+  its id or its cite, for example "Conflicts: NFR-CAT-002 (the row must keep the reason);
+  `run.document_id` is NOT NULL with a foreign key (migration 0003)". Read the code that an
+  option changes before you write the line. Write "Conflicts: none found" when you checked
+  and found none. An option that breaks something stays an option: the owner can choose
+  it and change the other text. Meridian refuses a question with an option that has no
+  "Conflicts:".
 - **A recommendation with its reason and what it gives up.** Tie the reason to an FR, an
   AC, an NFR, a TDD item or a fact that you found. "It is simpler" is not a reason. When
   the options are equal, say "a taste call; no strong preference".
@@ -208,9 +216,9 @@ illustrative):
 > Cost to reverse: medium, CON-SRCH-02 and each of its callers change.
 > - **A. In the request handler, before the index query.** Pros: a bad request stops
 >   early, with a clear error. Cons: the index can still return a large page to another
->   caller.
+>   caller. Conflicts: none found.
 > - **B. In the index query.** Pros: every caller gets the limit. Cons: the error comes
->   late, after the query starts.
+>   late, after the query starts. Conflicts: none found.
 >
 > Recommendation: A, because CON-SRCH-02 gives the handler the request fields, and
 > NFR-SRCH-001 is about the queries of this API only. It gives up a limit for other

@@ -469,6 +469,38 @@ async def test_an_empty_design_round_is_repaired(
     assert "A design round has no suggestion, item, close or reply" in session.prompts[1]
 
 
+def _options_question(conflicts: bool) -> dict[str, object]:
+    """A design question with two options; each option names its conflicts or not."""
+    a = "Conflicts: none found. " if conflicts else ""
+    b = "Conflicts: REQ-ACME-001 (the table needs a document). " if conflicts else ""
+    note = (
+        "Q1. Where the row lives.\n"
+        f"- **A. In the run table.** Pros: one table. Cons: a migration. {a}\n"
+        f"- **B. In a new table.** Pros: no migration. Cons: two tables. {b}\n"
+        "Recommendation: A."
+    )
+    return {"kind": "question", "rating": "blocking", "section": "design-decisions", "note": note}
+
+
+async def test_each_option_of_a_design_question_names_its_conflicts(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Before the owner chooses, each option says what it breaks (research.md §17): a question
+    whose options do not name their conflicts is repaired."""
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    bare = turn({"suggestions": [], "review_items": [_options_question(False)], "answered": [],
+                 "replies": []})  # fmt: skip
+    named = turn({"suggestions": [], "review_items": [_options_question(True)], "answered": [],
+                  "replies": []})  # fmt: skip
+    fake, runs = runner(service, bare, named)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    ((_, _, _, session),) = fake.sessions
+    assert "options A, B have no 'Conflicts:'" in session.prompts[1]
+
+
 async def test_a_design_round_with_only_an_item_is_not_empty(
     service: AuthoringService, meridian_store: MeridianStore
 ):
