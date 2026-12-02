@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   citedParentDecisions,
+  clarificationDecisions,
   type Decision,
   decidedDecisions,
   decisionOrigins,
@@ -255,6 +256,59 @@ describe("waitingLine", () => {
     ).toBe("Plain one.");
     expect(waitingLine({ ...base, explanation: null })).toBe(
       "[failure] Note one.",
+    );
+  });
+});
+
+// Intent: the decisions of a plan are its clarifications (the owner's answers and the calls
+// that the owner kept). "Decisions to check" must show them with their origin, as it shows
+// the Design Decisions of a design, so the owner can check what a coding agent will follow.
+describe("clarificationDecisions", () => {
+  const entry = (label: string, source: string) => ({
+    block_id: `b-${label}`,
+    label,
+    fields: {
+      about: "WO-LIB3-01",
+      question: `Question of ${label}?`,
+      answer: `Answer of ${label}. More words.`,
+      source,
+    },
+  });
+  const sections = [
+    { id: "work-orders", blocks: [] },
+    {
+      id: "clarifications",
+      blocks: [
+        entry("PC-LIB3-01", "owner"),
+        entry("PC-LIB3-02", "call"),
+        entry("PC-LIB3-03", "fact"),
+      ],
+    },
+  ];
+
+  it("gives one row for each clarification, with the origin from its source", () => {
+    const rows = clarificationDecisions(sections);
+    expect(
+      rows.map((r) => `${r.id}: ${r.origin}, ${r.originText}`).sort(),
+    ).toEqual([
+      "PC-LIB3-01: answer, answered by the owner",
+      "PC-LIB3-02: agent-call, agent's call, kept by the owner",
+      "PC-LIB3-03: never-asked, a fact from a source; never asked",
+    ]);
+    const [first] = rows.filter((r) => r.id === "PC-LIB3-01");
+    expect(first).toMatchObject({
+      blockId: "b-PC-LIB3-01",
+      sectionId: "clarifications",
+      question: "Question of PC-LIB3-01?",
+      choice: "Answer of PC-LIB3-01. More words.",
+      fromParent: false,
+      answer: null,
+    });
+  });
+
+  it("gives no row for a document with no clarifications", () => {
+    expect(clarificationDecisions([{ id: "work-orders", blocks: [] }])).toEqual(
+      [],
     );
   });
 });

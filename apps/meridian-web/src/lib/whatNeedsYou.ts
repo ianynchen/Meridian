@@ -31,6 +31,8 @@ export type Decision = {
 export type OriginKind = "never-asked" | "agent-call" | "answer";
 
 export type DecisionWithOrigin = Decision & {
+  // The section of the block, when it is not Design Decisions (a clarification).
+  sectionId?: string;
   origin: OriginKind;
   // "answered by human:owner", "agent's call, kept by human:owner", or never asked.
   originText: string;
@@ -134,6 +136,40 @@ export function citedParentDecisions(
   return passages
     .map(passageDecision)
     .filter((d): d is Decision => d !== null && cited.has(d.id));
+}
+
+const CLARIFICATION_ORIGIN: Record<string, [OriginKind, string]> = {
+  owner: ["answer", "answered by the owner"],
+  call: ["agent-call", "agent's call, kept by the owner"],
+  fact: ["never-asked", "a fact from a source; never asked"],
+};
+
+/** The clarifications of a document as decisions to check (plan-clarifications §3): the
+ * decisions of a plan are the owner's answers and the calls that the owner kept. The origin
+ * comes from the entry's `source`. [] for a document with no such section. */
+export function clarificationDecisions(
+  sections: SectionLike[],
+): DecisionWithOrigin[] {
+  return sections
+    .filter((s) => s.id === "clarifications")
+    .flatMap((s) => s.blocks)
+    .map((b): DecisionWithOrigin => {
+      const [origin, originText] =
+        CLARIFICATION_ORIGIN[String(b.fields?.source)] ??
+        CLARIFICATION_ORIGIN.fact;
+      return {
+        id: b.label,
+        blockId: b.block_id,
+        sectionId: "clarifications",
+        question: String(b.fields?.question ?? ""),
+        choice: String(b.fields?.answer ?? ""),
+        rationale: "",
+        fromParent: false,
+        origin,
+        originText,
+        answer: null,
+      };
+    });
 }
 
 /** Decisions sorted never-asked first, then the agent's calls, then answers (§3.2); stable

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   componentsOf,
   projectOf,
+  planOf,
   projects,
   type Summary,
   stages,
@@ -57,7 +58,7 @@ describe("stages", () => {
       "FRD: ok ratified",
       "TDD: ok ratified",
       "Low-level TDDs: work 2 of 8, 1 ratified",
-      "Plans: nb not built",
+      "Plans: none not started",
       "Work orders: nb not built",
     ]);
     expect(stages(first, null)[4].text).toBe("2 started, 1 ratified");
@@ -132,5 +133,44 @@ describe("edge cases", () => {
     expect(componentsOf(tdd)).toEqual([
       { id: "C-1", name: "", child: undefined },
     ]);
+  });
+});
+
+// Intent: plans are built now, so the project map must show how far they are, as it does
+// for the low-level TDDs. A plan belongs to one low-level TDD. The build of the work
+// orders is not built yet, and the map must still say so.
+describe("the plans of a project", () => {
+  const withPlans = projects([
+    ...DOCS.slice(0, 5),
+    doc("pl1", "plan", "l1", "draft"),
+    doc("pl2", "plan", "l2"),
+  ])[0];
+
+  it("counts the plans against the low-level TDDs", () => {
+    const [plans, orders] = stages(withPlans, 2).slice(5);
+    expect(`${plans.label}: ${plans.state} ${plans.text}`).toBe(
+      "Plans: work 2 of 2, 1 ratified",
+    );
+    expect(`${orders.label}: ${orders.state} ${orders.text}`).toBe(
+      "Work orders: nb not built",
+    );
+  });
+
+  it("says the plan stage is done only when each component has a ratified plan", () => {
+    const done = projects([
+      doc("p", "prd", null),
+      doc("f", "frd", "p"),
+      doc("t", "tdd", "f"),
+      doc("l", "low-level-tdd", "t"),
+      doc("pl", "plan", "l"),
+    ])[0];
+    expect(stages(done, 1)[5].state).toBe("ok");
+    // one more component of the TDD has no low-level TDD yet, so no plan
+    expect(stages(done, 2)[5].state).toBe("work");
+  });
+
+  it("finds the plan of a low-level TDD", () => {
+    expect(planOf(withPlans, "l2")?.id).toBe("pl2");
+    expect(planOf(projects(DOCS)[0], "l2")).toBeUndefined();
   });
 });
