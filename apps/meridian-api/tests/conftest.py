@@ -88,6 +88,9 @@ class FakeSession:
     async def web_calls(self) -> list[str]:
         return self.web_calls_result
 
+    async def pages(self) -> dict[str, str]:
+        return {}
+
     async def close(self) -> None:
         pass
 
@@ -101,6 +104,11 @@ class FakeEngine:
     gate: asyncio.Event | None = None
     verbs: list[str | None] = field(default_factory=list)
     webs: list[WebScope | None] = field(default_factory=list)
+    #: no web by default; a test that needs a web research session sets it
+    caps: EngineCapabilities = field(
+        default_factory=lambda: EngineCapabilities(web_search=None, fetch_url=None)
+    )
+    web_calls: list[str] = field(default_factory=list)  # each session's recorded web calls
 
     async def open_session(
         self,
@@ -114,10 +122,10 @@ class FakeEngine:
     ) -> FakeSession:
         self.verbs.append(verb)
         self.webs.append(web)
-        return FakeSession(self.script, self.gate, tools=tools)
+        return FakeSession(self.script, self.gate, tools=tools, web_calls_result=self.web_calls)
 
     def capabilities(self, verb: str) -> EngineCapabilities:
-        return EngineCapabilities(web_search=None, fetch_url=None)
+        return self.caps
 
 
 def _test_dsn() -> str:
@@ -176,7 +184,9 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
     service = AuthoringService(meridian_store, declaration)
     return AppDeps(
         service=service,
-        runner=DraftRunner(service, declaration, engine),
+        # web lookups on, as by default (DEC-0024); the fake engine has no web until a test
+        # sets `caps`
+        runner=DraftRunner(service, declaration, engine, web_lookups=True),
         declaration=declaration,
         operator=operator(),
         portal_origin=PORTAL,

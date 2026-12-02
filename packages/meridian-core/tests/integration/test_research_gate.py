@@ -157,7 +157,8 @@ async def test_research_and_a_skip_never_touch_a_ratified_document_or_a_prd(
     assert frd is not None
     prd = (await service.document_view(frd)).document.parent_id
     assert prd is not None
-    with pytest.raises(ValueError, match="^Only a TDD can be researched for now"):
+    # a ratified PRD takes no research either (research.md §12 item 7)
+    with pytest.raises(ValueError, match=ratified):
         await service.skip_research(prd, "No research for a PRD.", operator())
     assert (await service.document_view(decided)).document.state == "ratified"
 

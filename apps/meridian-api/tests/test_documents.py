@@ -24,7 +24,11 @@ OPENAPI_FILE = Path(__file__).parents[2] / "meridian-web" / "openapi.json"
 
 
 async def create(client: httpx.AsyncClient) -> dict:
-    response = await client.post("/documents", json=NEW)
+    """A new PRD whose research the owner skips at creation: its draft starts at once.
+    (`test_research_prd_api.py` covers the path with research first.)"""
+    response = await client.post(
+        "/documents", json={**NEW, "skip_research": "Not what this test checks."}
+    )
     assert response.status_code == 201, response.text
     return response.json()
 

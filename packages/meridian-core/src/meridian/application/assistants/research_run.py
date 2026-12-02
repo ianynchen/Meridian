@@ -32,6 +32,7 @@ from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
     prompt_record,
     repair_prompt,
+    research_brief_part,
     research_join_prompt,
     research_join_repair_prompt,
     research_join_retry_prompt,
@@ -70,12 +71,12 @@ from meridian.application.authoring import (
     RESEARCH_VERB,
     AuthoringService,
     ChecksFailed,
+    only_research,
     render_markdown,
 )
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import RunRow
 from meridian.application.sweep import DecisionSweep
-from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, ReviewItem
 
 logger = logging.getLogger(__name__)
@@ -250,9 +251,9 @@ class _ResearchRuns:
         usage: dict[str, object] = {"prompts": record}
         try:
             view = await self._service.document_view(run.document_id)
-            assert view.latest_revision is not None  # `start_research` checked it
             doc = view.document
-            stored = StoredContent.model_validate(view.latest_revision.content)
+            # a PRD before its draft has no revision: the research reads its brief
+            stored = self._service.research_base(doc, view.latest_revision)
             ancestors = await self._service.ancestors(doc.id)
             # the claims of the subjects that run again are replaced: a session does not see them
             others = tuple(
@@ -264,6 +265,10 @@ class _ResearchRuns:
                 update={"structured": {**stored.structured, RESEARCH_SECTION: others}}
             )
             document = render_markdown(self._declaration, doc.title, shown)
+            if only_research(stored) and (doc.brief_problem or doc.brief_proposal):
+                document += "\n\n" + research_brief_part(
+                    doc.brief_problem or "", doc.brief_proposal or ""
+                )
             _, parents = await self._sessions.fit_first(
                 doc, stored, [document], f"run {run.id}", verb=RESEARCH_VERB, with_items=False
             )
@@ -295,7 +300,7 @@ class _ResearchRuns:
                 web = None if subject in LOCAL_SUBJECTS else self._sessions.open_web(RESEARCH_VERB)
                 first = research_prompt(
                     subject,
-                    research_subject_part(subject, decisions),
+                    research_subject_part(subject, decisions, doc.doc_type),
                     research_web_part(_web_mode(web)),
                     research_sources_part("" if own is None else _source_lines(own)),
                     document,

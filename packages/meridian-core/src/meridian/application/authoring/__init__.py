@@ -16,6 +16,7 @@ from meridian.application.authoring.service import (
     SuggestionView,
     can_defer,
     detail_sections,
+    only_research,
     parent_covers,
     research_refusal,
 )
@@ -36,6 +37,7 @@ __all__ = [
     "SuggestionView",
     "can_defer",
     "detail_sections",
+    "only_research",
     "parent_covers",
     "render_markdown",
     "research_refusal",
