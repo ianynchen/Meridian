@@ -385,7 +385,11 @@ class _Sessions:
 
     def open_web(self, verb: str) -> WebScope | None:
         """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
-        when web lookups are on and the verb's profile can search; else None."""
+        when web lookups are on, the verb's profile can search, and the allowed tools of the
+        verb have `web_search` (or the verb has no such list); else None."""
+        allowed = limits_for(self._limits, verb).allowed_tools
+        if allowed is not None and "web_search" not in allowed:
+            return None  # the owner did not allow the web for this verb (MERIDIAN-25)
         if self._web_lookups and self._engine.capabilities(verb).web_search is not None:
             return WebScope("open", "")
         return None

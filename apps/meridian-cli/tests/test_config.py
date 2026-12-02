@@ -10,7 +10,10 @@ from meridian.adapters.cli.config import (
     EFFORTS,
     RUN_VERBS,
     SESSION_VERBS,
+    TOOL_LIMIT_KEYS,
+    TOOLS,
     VERB_TYPES,
+    WEB_TOOLS,
     ConfigError,
     MeridianConfig,
     load_config,
@@ -694,3 +697,30 @@ def test_a_bad_tool_rule_or_token_cap_refuses_the_start(
 ) -> None:
     with pytest.raises(ConfigError, match=match):
         load(tmp_path, ONE + tail)
+
+
+# Intent (owner, 2026-12-01): the example shows "all allowed tools" and each new limit, in
+# the same change that adds them. So the example must set each tool rule that the code knows.
+def test_the_example_file_shows_each_tool_and_each_tool_limit() -> None:
+    text = EXAMPLE.read_text(encoding="utf-8")
+    listed = re.search(r"^allowed_tools = \[([^\]]*)\]", text, re.MULTILINE)
+    assert listed, "the example does not set allowed_tools"
+    for tool in TOOLS:
+        assert f'"{tool}"' in text, f"the example does not name the tool {tool}"
+    for tool in sorted(set(TOOLS) - set(WEB_TOOLS)):
+        table = rf"^\[agents\.(types|verbs)\.[a-z_-]+\.tools\.{re.escape(tool)}\]|^\[agents\.tools\.{re.escape(tool)}\]"
+        assert re.search(table, text, re.MULTILINE), f"the example has no limits table for {tool}"
+    for key in TOOL_LIMIT_KEYS:
+        assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not set {key}"
+
+
+def test_the_token_caps_and_the_tool_rules_are_keys_of_agents(tmp_path: Path) -> None:
+    text = (
+        ONE
+        + '[agents]\ninput_tokens = 5\noutput_tokens = "none"\nallowed_tools = ["read_items"]\n'
+        + "[agents.tools.read_items]\nmax_calls = 3\n"
+    )
+    limits = load(tmp_path, text).limits["draft"]
+    assert (limits.input_tokens, limits.output_tokens) == (5, None)
+    assert limits.allowed_tools == frozenset({"read_items"})
+    assert limits.tool_limits == {"read_items": ToolLimits(max_calls=3)}

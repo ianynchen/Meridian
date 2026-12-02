@@ -79,6 +79,7 @@ AGENTS_KEYS = frozenset(
         "profiles", "verbs", "types", "web_lookups", "delete_transcripts", "consistency_pass",
         "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass",
         "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
+        "input_tokens", "output_tokens", "allowed_tools", "tools",
     }
 )  # fmt: skip
 

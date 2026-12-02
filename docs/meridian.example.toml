@@ -73,12 +73,38 @@ owner_brief_pass = true      # the brief for the owner after a review
 time_cap_seconds = 1800      # the time cap of one run
 tool_calls = 60              # tool calls in one session
 max_attempts = 3             # turns in one run, the first included
-prompt_chars = 300000        # the size of a prompt; over it, parts are reduced ([agents] only)
-read_chars = 300000          # the size of all tool results of one run ([agents] only)
+prompt_chars = 300000        # the size of a prompt in characters; over it, parts are reduced
+read_chars = 300000          # the size of all tool results of one run, in characters
+input_tokens = "none"        # a soft cap on the input tokens of one run
+output_tokens = "none"       # a soft cap on the output tokens of one run
+# A token cap is checked after each turn. A good turn that passes it is kept; no more turn
+# (a repair or a second try) is sent after it, and the run stops with the reason.
+
+# The tools that a session can have. This list is each tool that Meridian has; with no
+# `allowed_tools`, each tool is allowed. A run that needs a tool that is not on the list
+# of its verb stops before a session opens, with a reason that names the tool.
+allowed_tools = [
+    "read_items",    # read an item of the document or of a document above it
+    "list_files",    # list the files of a source repository
+    "read_file",     # read one file of a source repository
+    "search",        # search in a source repository
+    "web_search",    # search the web (a design round, with `web_lookups`)
+    "fetch_url",     # read one page of the web
+]
+
+# The limits of one tool, in one session. Each key is optional; "none" is no limit.
+# The two web tools run in the backend and take no table here.
+[agents.tools.read_items]
+max_calls = "none"           # the number of calls; after it the tool says that the limit is reached
+result_chars = "none"        # the size of one result; a longer one is cut, with a note
+timeout_seconds = "none"     # the time of one call; a slower one is stopped
 
 # --- Agent types: one table for all verbs of a type ------------------------------------
-# A type table takes `profile`, `time_cap_seconds`, `tool_calls` and `max_attempts`.
+# A type table takes `profile` and each limit of [agents]: `time_cap_seconds`, `tool_calls`,
+# `max_attempts`, `prompt_chars`, `read_chars`, `input_tokens`, `output_tokens`,
+# `allowed_tools`, and a `tools` table for each tool.
 # Order for a value: the verb, then its type, then [agents], then the shipped default.
+# The limits of tools are joined tool by tool in the same order.
 
 [agents.types.drafter]       # draft, extract, detail
 profile = "sonnet"
@@ -95,12 +121,24 @@ profile = "opus"             # another model than the writer: a real second opin
 time_cap_seconds = 900
 max_attempts = 2
 
+[agents.types.reviewer.tools.read_file]   # a reviewer reads some files, not the repository
+max_calls = 40
+result_chars = 30000
+
 [agents.types.recorder]      # decisions, explain, owner_brief
 profile = "sonnet"
 
 [agents.types.researcher]    # describe, lookup
 profile = "sonnet"
 tool_calls = "none"
+read_chars = 600000          # a researcher reads more source code than the other types
+
+[agents.types.researcher.tools.list_files]
+timeout_seconds = 20
+
+[agents.types.researcher.tools.search]
+timeout_seconds = 30
+result_chars = 20000
 
 # --- Verbs: one verb that differs from its type ----------------------------------------
 # A verb is a profile name (`review = "opus"`), or a table with `profile` and limits.
