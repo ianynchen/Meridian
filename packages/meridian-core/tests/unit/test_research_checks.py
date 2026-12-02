@@ -263,7 +263,15 @@ def test_the_join_makes_one_question_of_each_group_and_drops_a_use_against_a_dec
         ASK[1],
     ]
     assert record == {
-        "questions_joined": [{"into": 1, "questions": ["Which budget?", "Which budget, in other words?"]}],
+        "questions_joined": [{"questions": ["Which budget?", "Which budget, in other words?"]}],
         "uses_dropped": [{"claim": TOOLS["claim"], "use": TOOLS["use"],
                           "decision": DEC["claim"], "why": "DEC-0018 says tool-less."}],
     }  # fmt: skip
+
+
+def test_a_decision_that_found_nothing_decides_nothing() -> None:
+    looked = {**DEC, "status": "nothing-found", "claim": "Looked for decisions on tools."}
+    verdict = {"same_questions": [], "conflicts": [{"claim": 1, "decision": 2, "why": "x"}]}
+    assert check_join(verdict, [TOOLS, looked], ASK) == [
+        "conflicts 1: claim 2 is nothing-found: it decides nothing"
+    ]

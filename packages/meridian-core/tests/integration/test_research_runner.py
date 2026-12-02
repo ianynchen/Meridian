@@ -668,9 +668,7 @@ async def test_the_join_makes_one_item_of_two_questions_and_drops_a_use_against_
     [body] = [m.body for m in await service.thread_messages(doc_id) if m.thread_id == question.id]
     assert body == f"1. {budget['question']}\n2. {same['question']}"
     record = (done.usage or {})["research"]["join"]  # type: ignore[index]
-    assert record["questions_joined"] == [
-        {"into": 1, "questions": [budget["question"], same["question"]]}
-    ]
+    assert record["questions_joined"] == [{"questions": [budget["question"], same["question"]]}]
     assert (
         "Joined: 1 group of questions on one point, one item each. 1 use left out: it goes"
         " against a recorded decision." in str((done.usage or {})["result"])

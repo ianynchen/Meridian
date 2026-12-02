@@ -179,6 +179,10 @@ def check_join(
             problems.append(
                 f"conflicts {i}: claim {decision} is not a claim of the subject {DECISIONS}"
             )
+        elif claims[decision - 1].get("status") == NOTHING_FOUND:
+            problems.append(
+                f"conflicts {i}: claim {decision} is {NOTHING_FOUND}: it decides nothing"
+            )
         if claims[claim - 1].get("subject") == DECISIONS:
             problems.append(
                 f"conflicts {i}: claim {claim} is a recorded decision; only another claim can"
@@ -214,7 +218,7 @@ def apply_join(
         }
         for n in numbers[1:]:
             out_questions[n - 1] = None
-        joined.append({"into": numbers[0], "questions": texts})
+        joined.append({"questions": texts})
     out_claims = [dict(c) for c in claims]
     uses: list[dict[str, object]] = []
     for conflict in verdict.get("conflicts", ()):

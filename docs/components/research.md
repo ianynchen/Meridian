@@ -605,7 +605,7 @@ findings and their fixes:
 2. **Two subjects asked the same question, and the design wrote two decisions** for each
    pair. **A `use` contradicted a recorded decision** that another subject found (RS-PRI-42
    against DEC-0018), because the sessions run at the same time. Fix: the join session of
-   §4.3 (rule 17), in the next PR.
+   §4.3 (rule 17); see §14.
 
 ## 14. The join session (2026-12-02)
 
@@ -648,6 +648,10 @@ session.
 The join session is a session of the verb `research`: it has its profile and limits, no
 tools and no web. It is a component as §4.8 asks: its input is the claims and questions,
 its output the groups, and it knows nothing of the sessions.
+
+Recorded, not designed for: when the door refuses a joined question (for example a control
+character in one of its texts), the whole group is lost, not one question. Low
+probability: a newline is allowed, and the run record counts each refused question.
 
 Recorded, not designed for: the join sees only the claims of the subjects of this run. A
 rerun of one subject is not checked against the stored claims of the other subjects (for

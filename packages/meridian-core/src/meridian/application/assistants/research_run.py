@@ -34,6 +34,7 @@ from meridian.application.assistants.prompts import (
     repair_prompt,
     research_join_prompt,
     research_join_repair_prompt,
+    research_join_retry_prompt,
     research_join_system,
     research_prompt,
     research_repair_prompt,
@@ -45,6 +46,7 @@ from meridian.application.assistants.prompts import (
     ste_system,
 )
 from meridian.application.assistants.research import (
+    DECISIONS,
     NOTHING_FOUND,
     RUN_STATUSES,
     apply_join,
@@ -209,7 +211,7 @@ class _ResearchRuns:
             lambda: _Verb(
                 research_join_system(),
                 JOIN_SCHEMA,
-                research_retry_prompt,
+                research_join_retry_prompt,
                 repair_prompt,  # never sent: a failed check is sent as `research_join_repair_prompt`
             )
         )
@@ -362,7 +364,9 @@ class _ResearchRuns:
         no text of its own. Returns the claims, the questions and the record. With no two
         questions and no recorded decision to check, or on a failure, the claims and
         questions stay as they came. It never raises; the session is closed."""
-        decisions = any(c.get("subject") == "decisions" for c in claims)
+        decisions = any(
+            c.get("subject") == DECISIONS and c.get("status") != NOTHING_FOUND for c in claims
+        )
         if len(questions) < 2 and not (decisions and len(claims) >= 2):
             # nothing to join: no two questions, and no recorded decision and another claim
             return claims, questions, {"skipped": "no two questions and no decision to check"}
@@ -388,7 +392,7 @@ class _ResearchRuns:
                     _add_usage(tokens, turn.usage)
                     if not turn.ok or turn.structured_output is None:
                         reason = turn.reason or "no structured output"
-                        prompt = research_retry_prompt(reason) + "\n\n" + first
+                        prompt = research_join_retry_prompt(reason) + "\n\n" + first
                         continue
                     verdict = turn.structured_output
                     if problems := check_join(verdict, claims, questions):  # type: ignore[arg-type]

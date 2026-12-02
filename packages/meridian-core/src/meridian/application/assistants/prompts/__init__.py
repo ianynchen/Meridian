@@ -544,3 +544,8 @@ def research_join_repair_prompt(problems: Sequence[str]) -> str:
     return Template(_text("research-join-repair.md")).substitute(
         problems="\n".join(f"- {p}" for p in problems)
     )
+
+
+def research_join_retry_prompt(reason: str) -> str:
+    """The join session's second turn after a turn with no usable output."""
+    return Template(_text("research-join-retry.md")).substitute(reason=reason)
