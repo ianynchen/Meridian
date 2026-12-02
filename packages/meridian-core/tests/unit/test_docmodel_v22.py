@@ -13,7 +13,7 @@ from meridian.application.docmodel import (
 )
 from meridian.domain.authoring.changes import build_first_draft
 
-D = load_declaration()
+D = load_declaration(22)
 
 #: (type, section) -> where the `research` field of its items points
 RESTS_ON = {
@@ -34,10 +34,6 @@ def _without_research(declaration: object) -> dict:  # type: ignore[type-arg]
                 fields = section["item"]["fields"]
                 section["item"]["fields"] = [f for f in fields if f["name"] != "research"]
     return d
-
-
-def test_v22_is_the_default() -> None:
-    assert D.version == 22
 
 
 def test_v22_differs_from_v21_only_by_the_research() -> None:

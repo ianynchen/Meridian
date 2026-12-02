@@ -68,6 +68,7 @@ async def options_run(
 ) -> tuple[FakeEngine, object]:
     fake = FakeEngine(list(script))
     runs = DraftRunner(service, load_declaration(), fake)
+    await service.skip_research(doc_id, "Not what this test checks.", operator())
     run = await runs.start_options(doc_id)
     await runs.wait_idle()
     return fake, await service.get_run(run.id)

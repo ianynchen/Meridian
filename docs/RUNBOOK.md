@@ -740,8 +740,19 @@ out `-n`.
   connected. The result line of the run says so.
 - On a backend that opens pages inside its own search (Codex), Meridian has no page text.
   A `cited` claim from such a page is refused, and the fact becomes a question.
-- Nothing stops the options run when the research is missing. That gate, and the skip, come
-  in the next part.
+- **The options run waits for the research.** `start_options` (and the portal's "Propose
+  options") is refused while the Research section of a TDD is empty, or while a blocking
+  question on that section is open. The document detail gives the reason in
+  `research_wait`. Either run the research, or skip it: `POST
+  /documents/{id}/research/skip` with a `reason` (the portal: "Skip the research"). A skip
+  gives each subject that has no claim one `skipped` claim with the reason.
+- **A decision rests on checked claims.** The options, design and low-level design runs
+  get the rule "follow each claim's `use`, and name the claims an item rests on in its
+  field `research`". Ratification is refused while an item rests on a claim that states no
+  fact (`nothing-found` or `skipped`). The TDD review has the criterion `research`
+  (declaration v23).
+- The portal has "Run the research" (with the sources to read) and "Skip the research" on a
+  TDD. The readable Research page comes later.
 
 ### Working a PRD in the portal
 

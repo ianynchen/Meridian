@@ -209,7 +209,16 @@ class _ResearchRuns:
             doc = view.document
             stored = StoredContent.model_validate(view.latest_revision.content)
             ancestors = await self._service.ancestors(doc.id)
-            document = render_markdown(self._declaration, doc.title, stored)
+            # the claims of the subjects that run again are replaced: a session does not see them
+            others = tuple(
+                c
+                for c in stored.structured.get(RESEARCH_SECTION, ())
+                if c.get("subject") not in subjects
+            )
+            shown = stored.model_copy(
+                update={"structured": {**stored.structured, RESEARCH_SECTION: others}}
+            )
+            document = render_markdown(self._declaration, doc.title, shown)
             _, parents = await self._sessions.fit_first(
                 doc, stored, [document], f"run {run.id}", verb=RESEARCH_VERB, with_items=False
             )

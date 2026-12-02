@@ -112,6 +112,7 @@ from meridian.application.authoring import (
     AuthoringService,
     detail_sections,
     render_markdown,
+    research_refusal,
 )
 from meridian.application.docmodel import (
     builder_schema,
@@ -212,19 +213,35 @@ def can_plan(doc_type: DocumentType) -> bool:
     return work_order_section(doc_type) is not None
 
 
-#: The types that a research run takes now. A PRD has the section, but PRD runs keep no
-#: tools until the decision record of research.md §4.7 (slice 4) supersedes DEC-0023
-#: ruling 1, and its subjects `features` and `domain` have no prompt yet.
-_RESEARCH_TYPES = frozenset({"tdd"})
+def can_research(doc_type: DocumentType, state: str) -> bool:
+    """Whether a `doc_type` document in `state` allows research, a run or a skip
+    (research.md §4.3, `research_refusal`). The revision and the run lock are the caller's."""
+    return research_refusal(doc_type, state) is None
 
 
-def can_research(doc_type: DocumentType) -> bool:
-    """Whether a `doc_type` document allows a research run (research.md §4.3): the type has
-    a Research section and is a type that research takes now. The revision and the run lock
-    are the caller's."""
-    return doc_type.id in _RESEARCH_TYPES and any(
-        s.id == RESEARCH_SECTION for s in doc_type.sections
-    )
+def research_waits(
+    doc_type: DocumentType, stored: StoredContent | None, threads: Sequence[ThreadRow]
+) -> str | None:
+    """Why the options run of a `doc_type` document with the content `stored` waits for its
+    research (research.md §4.5), or None: the Research section is empty (no research and no
+    skip), or a blocking question on that section is open. None for a type that research
+    does not take."""
+    if not can_research(doc_type, "draft"):  # the type rule; a ratified one has no options open
+        return None
+    if stored is None or not stored.structured.get(RESEARCH_SECTION):
+        return "Run the research or skip it first: the options rest on its claims"
+    header = stored.section_headers.get(RESEARCH_SECTION)
+    n = sum(
+        t.kind == "question" and t.state == "open" and t.severity == "blocking"
+        and t.block_id == header
+        for t in threads
+    )  # fmt: skip
+    if n:
+        return (
+            f"The research has {n} open blocking question{'s' if n > 1 else ''}: answer"
+            f" {'them' if n > 1 else 'it'} first"
+        )
+    return None
 
 
 def plan_waits(threads: Sequence[ThreadRow]) -> bool:
@@ -460,14 +477,10 @@ class DraftRunner:
             raise ValueError("Choose at least one subject")
         view = await self._service.document_view(document_id)
         doc_type = self._declaration.document_type(view.document.doc_type)
-        section = next((s for s in doc_type.sections if s.id == RESEARCH_SECTION), None)
-        if section is None or section.item is None:
-            raise ValueError("Only a document with a Research section can be researched")
-        if not can_research(doc_type):
-            raise ValueError(
-                "Only a TDD can be researched for now: the research of a PRD comes with its own"
-                " decision record (docs/components/research.md §4.7)"
-            )
+        if refusal := research_refusal(doc_type, view.document.state):
+            raise ValueError(refusal)
+        section = doc_type.section(RESEARCH_SECTION)
+        assert section.item is not None  # the declaration's research section holds claims
         known = next(f.values for f in section.item.fields if f.name == "subject")
         for subject in subjects or ():
             if subject not in known:
@@ -540,6 +553,14 @@ class DraftRunner:
         )
         if any(item.get(rule.field) == rule.chosen for item in stored.get(section.id, ())):
             raise ValueError(f"{section.title} has a {rule.chosen} item; options are closed")
+        content = (
+            None
+            if view.latest_revision is None
+            else StoredContent.model_validate(view.latest_revision.content)
+        )
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        if waits := research_waits(doc_type, content, await self._service.threads(document_id)):
+            raise ValueError(waits)
         return await self._start_revise(document_id, options_note(), "options")
 
     async def start_design(self, document_id: UUID) -> RunRow:

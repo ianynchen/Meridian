@@ -569,3 +569,29 @@ async def test_a_verified_claim_can_cite_a_record_that_binnacle_holds(
     assert (await service.get_run(run.id)).state == "succeeded"
     [stored] = await research(service, doc_id)
     assert (stored["status"], stored["evidence"]) == ("verified", [f"binnacle:{held}"])
+
+
+async def test_a_session_does_not_see_the_old_claims_of_the_subjects_that_run_again(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """Trial of 2026-12-02: a session that saw the old claims of its own subject asked the
+    owner about them, though the run replaced them."""
+    doc_id = await tdd(service, meridian_store)
+    fake = SubjectEngine(
+        {
+            "libraries": [found(claim("Old libraries fact."))],
+            "pitfalls": [found(claim("A pitfalls fact."))],
+        }
+    )
+    runs = runner(service, fake)
+    await runs.start_research(doc_id, [], ["libraries", "pitfalls"])
+    await runs.wait_idle()
+
+    fake.steps["libraries"] = [found(claim("New libraries fact."))]
+    fake.sessions.clear()
+    await runs.start_research(doc_id, [], ["libraries"])
+    await runs.wait_idle()
+
+    prompt = fake.of("libraries").prompts[0]
+    assert "Old libraries fact." not in prompt
+    assert "A pitfalls fact." in prompt  # another subject's claim stays in view

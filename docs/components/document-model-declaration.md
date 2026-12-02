@@ -24,7 +24,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v22.yaml`). One file per
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v23.yaml`). One file per
   version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
@@ -238,7 +238,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v22.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v23.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
@@ -316,6 +316,9 @@ block-diff revision format are piece 3.
   no hand edit can add a claim. The items of Constraints & Assumptions (PRD), Solution
   Options and Design Decisions (TDD, low-level TDD) get the optional field `research`,
   the claims that the item rests on ([research.md](research.md) §4.1, §4.5).
+- v23 adds the review criterion `research` to the TDD: does the document follow each
+  claim's `use`, name the claims an item rests on, and rest no item on a claim that states
+  no fact? The PRD gets it with its research run ([research.md](research.md) §7, slice 4).
 
 ## 4. What is generated
 

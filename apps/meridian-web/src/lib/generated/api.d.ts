@@ -329,6 +329,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/research/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip the research of each subject that has none, with the owner's reason */
+        post: operations["skip_research_documents__document_id__research_skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/review": {
         parameters: {
             query?: never;
@@ -777,6 +794,8 @@ export interface components {
             can_record_decisions: boolean;
             /** Can Research */
             can_research: boolean;
+            /** Can Skip Research */
+            can_skip_research: boolean;
             /** Can Start Child */
             can_start_child: boolean;
             /** Can Start Items */
@@ -807,6 +826,8 @@ export interface components {
             parent_passages: components["schemas"]["PassageOut"][];
             /** Parent Type */
             parent_type: string | null;
+            /** Research Wait */
+            research_wait: string | null;
             revision: components["schemas"]["RevisionOut"] | null;
             run: components["schemas"]["RunOut"] | null;
             /** Sections */
@@ -2411,6 +2432,66 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Started"];
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skip_research_documents__document_id__research_skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {

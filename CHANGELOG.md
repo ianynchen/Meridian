@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The options run of a TDD waits for its research (MERIDIAN-117, slice 3, first part): it is
+  refused while the Research section is empty or a blocking research question is open.
+  `POST /documents/{id}/research/skip` (the owner's reason) skips the subjects with no
+  claim. The options, design and low-level design runs follow each claim's `use` and name
+  the claims an item rests on; ratification is refused while an item rests on a claim
+  that states no fact. Declaration v23: the TDD review criterion `research`. The portal
+  gets "Run the research" and "Skip the research".
 - The research run for a TDD (MERIDIAN-117, second part): `POST /documents/{id}/research`
   starts one run with one session for each subject (recorded decisions, libraries,
   architecture, pitfalls), all at the same time. Only a TDD for now. Each session has its own checks and one
