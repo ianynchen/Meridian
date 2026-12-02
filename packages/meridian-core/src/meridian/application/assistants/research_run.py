@@ -171,8 +171,8 @@ class _Found:
     tool_limit: bool = False
     #: Why the session stopped after a turn that gave an answer (that answer is used).
     stopped: str | None = None
-    #: The gaps of the session's own reading (a page that did not open, a version it did not
-    #: confirm): for the record, not questions for the owner.
+    #: The gaps of the session's own reading (a page that gave an error, so it read another
+    #: copy): for the record, not questions for the owner.
     gaps: Sequence[str] = ()
 
     def record(self) -> dict[str, object]:
