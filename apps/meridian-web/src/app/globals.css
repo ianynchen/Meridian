@@ -452,6 +452,12 @@ details[id] {
   font: 600 0.8125rem / 1.4 var(--mono);
 }
 
+/* The name of an item comes first, in the sans face; its id follows, small and muted. */
+.block-label > .block-name {
+  color: var(--ink);
+  font: 600 var(--step-0) / 1.4 var(--sans);
+}
+
 /* A block's fields: the name in a narrow column, the text at reading width. */
 .fields {
   margin: 0 0 0.5rem;

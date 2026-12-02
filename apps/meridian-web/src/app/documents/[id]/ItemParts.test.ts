@@ -141,6 +141,56 @@ describe("WaitingFold", () => {
     expect(html).not.toMatch(/<textarea[^>]*disabled/);
   });
 
+  // Intent (owner, 2026-12-01): the owner did not see the reply section, because each line
+  // was closed. A blocking question is open at the start. Its text shows the question, the
+  // proposed call and the home apart, and the reply comes before the long explanation.
+  it("opens a blocking question at the start, and keeps other lines closed", () => {
+    const question = { ...ITEM, kind: "question", item_class: null };
+    expect(fold(question)).toMatch(/^<details open="">/);
+    expect(fold(ITEM)).toMatch(/^<details>/); // a finding
+    expect(fold({ ...question, severity: "advisory" })).toMatch(/^<details>/);
+  });
+
+  it("shows the parts of a question of the executor pass apart, with no tag", () => {
+    const html = fold({
+      ...ITEM,
+      kind: "question",
+      item_class: null,
+      text: "[plannable] Which level has the log line? A test reads it. Proposed call: Use info.\n\nHome: design",
+    });
+    expect(html).not.toContain("[plannable]");
+    expect(html).toContain(
+      "Which level has the log line? A test reads it.</p>",
+    );
+    expect(html).toContain("<dt>Proposed call</dt><dd>Use info.</dd>");
+    expect(html).toContain(
+      "<dt>The answer is kept in</dt><dd>the low-level TDD</dd>",
+    );
+  });
+
+  it("puts the reply before the explanation, which is folded", () => {
+    const html = fold(ITEM);
+    expect(html.indexOf(">Send</button>")).toBeLessThan(
+      html.indexOf("<summary>Explanation</summary>"),
+    );
+    expect(html).toContain("A loan is a book that a member has."); // still on the page
+  });
+
+  it("does not repeat the calls of a list above their check boxes", () => {
+    const html = fold({
+      ...ITEM,
+      kind: "question",
+      item_class: "agent-calls",
+      severity: "advisory",
+      explanation: null,
+      text: "The agent's calls\n\nThe coding agent would decide these points itself.\n\n1. WO-LIB3-01: Which page? → Call: The orders page.",
+    });
+    expect(html.match(/Which page\?/g)).toHaveLength(1); // only in its check box
+    expect(html).toContain(
+      "The coding agent would decide these points itself.",
+    );
+  });
+
   it("has no item anchor, so the link still goes to the Items list", () => {
     const html = fold(ITEM);
     expect(html).not.toContain('id="item-');

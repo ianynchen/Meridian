@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   citedParentDecisions,
   clarificationDecisions,
+  coverageGroups,
   type Decision,
   decidedDecisions,
   decisionOrigins,
   firstSentence,
+  questionParts,
   type ViewItem,
   waitingLine,
   waitingOnYou,
@@ -310,5 +312,78 @@ describe("clarificationDecisions", () => {
     expect(clarificationDecisions([{ id: "work-orders", blocks: [] }])).toEqual(
       [],
     );
+  });
+});
+
+// Intent (owner, 2026-12-01, the plan page): the coverage of a plan printed each flow in
+// full, 46,000 pixels. A coverage line must be short: the id, the name of the target, and
+// what names it. Each list has a count, and the gaps come first.
+describe("coverageGroups", () => {
+  const coverage = [
+    {
+      section: "Flows",
+      target_id: "LF-LIB3-01",
+      target_text:
+        "name: Renew a loan; refines: FLOW-LIB-01; steps: step: s1; uses: ['id']",
+      claimed_by: ["WO-LIB3-01", "WO-LIB3-02"],
+    },
+    {
+      section: "Flows",
+      target_id: "LF-LIB3-02",
+      target_text: "name: Return a book; refines: FLOW-LIB-02",
+      claimed_by: [],
+    },
+    {
+      section: "Goals",
+      target_id: "GOAL-LIB-001",
+      target_text:
+        "outcome: No member loses a hold without a notice, in each branch of the library and for each kind of loan that the library gives; metric: 0",
+      claimed_by: ["FR-LIB-001"],
+    },
+  ];
+
+  it("gives one group for each section, with a count, the gaps first, and short rows", () => {
+    const [flows, goals] = coverageGroups(coverage);
+    expect(flows).toMatchObject({ section: "Flows", total: 2, named: 1 });
+    expect(flows.rows).toEqual([
+      { id: "LF-LIB3-02", name: "Return a book", claimedBy: [] },
+      {
+        id: "LF-LIB3-01",
+        name: "Renew a loan",
+        claimedBy: ["WO-LIB3-01", "WO-LIB3-02"],
+      },
+    ]);
+    expect(goals).toMatchObject({ section: "Goals", total: 1, named: 1 });
+    // the first field of the target, cut at 100 characters
+    expect(goals.rows[0].name).toBe(
+      "No member loses a hold without a notice, in each branch of the library and for each kind of loan tha…",
+    );
+  });
+});
+
+// Intent (owner, 2026-12-01): a question of the executor pass is one block of text with a
+// tag. The page must show its parts apart: the question, the proposed call, and the home.
+describe("questionParts", () => {
+  it("splits a question of the executor pass into its parts", () => {
+    const text =
+      "[plannable] Which level has the log line? A test reads the line. Proposed call: Use info.\n\nHome: design";
+    expect(questionParts(text)).toEqual({
+      question: "Which level has the log line? A test reads the line.",
+      call: "Use info.",
+      home: "design",
+    });
+  });
+
+  it("gives the whole text as the question when it has no such parts", () => {
+    expect(questionParts("The loan has no due date.")).toEqual({
+      question: "The loan has no due date.",
+      call: null,
+      home: null,
+    });
+    expect(questionParts("[plannable] Which port? It matters.")).toEqual({
+      question: "Which port? It matters.",
+      call: null,
+      home: null,
+    });
   });
 });

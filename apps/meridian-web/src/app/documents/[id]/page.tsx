@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { blockParts } from "@/lib/blockText";
+import { blockName, idTargets, shownParts } from "@/lib/blockText";
 import { childFor, startableItems } from "@/lib/children";
 import { comparison } from "@/lib/comparison";
 import { decisionsNote } from "@/lib/decisions";
@@ -34,6 +34,8 @@ import {
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
 import {
   citedParentDecisions,
+  clarificationDecisions,
+  coverageGroups,
   decidedDecisions,
   decisionOrigins,
   firstSentence,
@@ -47,6 +49,7 @@ import {
   type Act,
   type Api,
   ExplanationParts,
+  ItemText,
   ReplyAccept,
   WaitingFold,
 } from "./ItemParts";
@@ -128,21 +131,40 @@ function BlockBody({
   b,
   sec,
   passages,
+  links,
 }: {
   b: Block;
   sec: Section;
   passages: Passage[];
+  // Each item id as a link to its block; ids that name no block stay text.
+  links?: (id: string) => React.ReactNode;
 }) {
-  const parts = blockParts(b, sec, passages);
+  const parts = shownParts(b, sec, passages);
   if (!parts) return <div className="prose">{readable(b.markdown ?? "")}</div>;
+  const name = blockName(b);
   return (
     <>
-      {b.label.trim() && <h4 className="block-label">{b.label}</h4>}
+      {(name || b.label.trim()) && (
+        <h4 className="block-label">
+          {name && <span className="block-name">{name} </span>}
+          {b.label.trim() && <span className="id">{b.label}</span>}
+        </h4>
+      )}
       <dl className="fields">
-        {parts.map(([name, text]) => (
-          <div key={name}>
-            <dt>{fieldLabel(name)}</dt>
-            <dd>{text}</dd>
+        {parts.map(([field, text]) => (
+          <div key={field}>
+            <dt>{fieldLabel(field)}</dt>
+            <dd>
+              {links && sec.list_fields.includes(field)
+                ? text.split(", ").map((id, n) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: a list of ids in its stored order
+                    <span key={n}>
+                      {n > 0 && ", "}
+                      {links(id)}
+                    </span>
+                  ))
+                : text}
+            </dd>
           </div>
         ))}
       </dl>
@@ -228,8 +250,9 @@ function ItemRow({
   return (
     <li id={`item-${item.id}`}>
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
-      {item.severity ?? "no rating"} · {item.state}: {item.text}
+      {item.severity ?? "no rating"} · {item.state}
       {item.reopened && " (reopened by a review)"}
+      <ItemText item={item} />
       {item.origin && (
         <p>
           From the {childType ? typeName(childType) : "child document"} of{" "}
@@ -237,7 +260,12 @@ function ItemRow({
         </p>
       )}
       {open && item.reason && <> — reason: {item.reason}</>}
-      {item.explanation && <ExplanationParts explanation={item.explanation} />}
+      {item.explanation && (
+        <details>
+          <summary>Explanation</summary>
+          <ExplanationParts explanation={item.explanation} />
+        </details>
+      )}
       {!open && (
         <p>
           {item.state}
@@ -334,7 +362,9 @@ function ItemRow({
 
 const POLL_MS = 2000;
 // The section of the saved revision that starts open; every other one starts folded (§3.3).
-const OPEN_FIRST = "design-summary";
+// The sections that are open when the page opens: the summary of a design, and the content
+// of a plan (owner, 2026-12-01: the work orders must be in view).
+const OPEN_FIRST = ["design-summary", "plan-summary", "work-orders"];
 
 /**
  * One document: saved revision, the agent's suggestion, its items, and the
@@ -422,7 +452,7 @@ export default function DocumentPage() {
   const [landed, setLanded] = useState<string | null>(null);
 
   function setSectionOpen(sectionId: string, isOpen: boolean) {
-    if ((openSections[sectionId] ?? sectionId === OPEN_FIRST) === isOpen)
+    if ((openSections[sectionId] ?? OPEN_FIRST.includes(sectionId)) === isOpen)
       return;
     const next = { ...openSections, [sectionId]: isOpen };
     setOpenSections(next);
@@ -727,13 +757,44 @@ export default function DocumentPage() {
   }
   const noSources = detail.sources.length === 0;
   const waiting = waitingOnYou(detail.items);
+  // The decisions of a plan are its clarifications. Its work orders name many decisions of
+  // the design in `follows`; the owner checked those at the design, so a plan does not list
+  // them again (owner, 2026-12-01: the work orders were below 40 such rows).
+  const isPlan = detail.sections.some((s) => s.id === "work-orders");
   const toCheck = sortByOrigin([
     ...decisionOrigins(decidedDecisions(detail.sections), detail.items),
-    ...decisionOrigins(
-      citedParentDecisions(detail.sections, detail.parent_passages),
-      parentItems,
-    ),
+    ...clarificationDecisions(detail.sections),
+    ...(isPlan
+      ? []
+      : decisionOrigins(
+          citedParentDecisions(detail.sections, detail.parent_passages),
+          parentItems,
+        )),
   ]);
+  const targets = idTargets(detail.sections, detail.parent_passages);
+  // An item id as a link to its block: in this document, or in the parent's.
+  const idLink = (itemId: string) => {
+    const to = targets.get(itemId);
+    if (!to) return itemId;
+    if (to.section === null)
+      return (
+        <Link href={`/documents/${detail.parent_id}#block-${to.blockId}`}>
+          {itemId}
+        </Link>
+      );
+    const section = to.section;
+    return (
+      <a
+        href={`#block-${to.blockId}`}
+        onClick={(e) => {
+          e.preventDefault();
+          showBlock(section, to.blockId);
+        }}
+      >
+        {itemId}
+      </a>
+    );
+  };
   const canDraft = !running && !detail.revision && !detail.suggestion;
   // Why "Suggest edit from this answer" cannot start a run now (Items list and "Waiting on you").
   const answerWhy = editOpen
@@ -755,9 +816,17 @@ export default function DocumentPage() {
       {detail.revision && (
         <p>
           <a
-            href={`data:text/markdown;charset=utf-8,${encodeURIComponent(
-              readable(detail.revision.markdown),
-            )}`}
+            href="#export"
+            onClick={(e) => {
+              // made at the click: the document is not copied into the page on each render
+              const url = URL.createObjectURL(
+                new Blob([readable(detail.revision?.markdown ?? "")], {
+                  type: "text/markdown;charset=utf-8",
+                }),
+              );
+              e.currentTarget.href = url;
+              setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            }}
             download={exportFileName(
               detail.document.title,
               detail.document.doc_type,
@@ -798,52 +867,66 @@ export default function DocumentPage() {
               ))}
             </ul>
           )}
-          <h3>Decisions to check</h3>
           {toCheck.length === 0 ? (
-            <p>No decided Design Decisions.</p>
+            <>
+              <h3>Decisions to check</h3>
+              <p>No decided Design Decisions.</p>
+            </>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Decision</th>
-                  <th scope="col">Question</th>
-                  <th scope="col">Choice</th>
-                  <th scope="col">Origin</th>
-                </tr>
-              </thead>
-              <tbody>
-                {toCheck.map((d) => (
-                  <tr key={`${d.fromParent}-${d.id}`}>
-                    <th scope="row">
-                      {d.fromParent ? (
-                        <Link
-                          href={`/documents/${detail.parent_id}#block-${d.blockId}`}
-                        >
-                          {d.id}
-                        </Link>
-                      ) : (
-                        <a
-                          href={`#block-${d.blockId}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            showBlock("design-decisions", d.blockId);
-                          }}
-                        >
-                          {d.id}
-                        </a>
-                      )}
-                      {d.fromParent && " (from the TDD)"}
-                    </th>
-                    <td style={PRE}>{d.question}</td>
-                    <td style={PRE}>{firstSentence(d.choice)}</td>
-                    <td style={PRE}>
-                      {d.originText}
-                      {d.answer && <>: {d.answer}</>}
-                    </td>
+            // A long table is folded, so the document itself stays near the top.
+            <details open={toCheck.length <= 10}>
+              <summary>
+                <h3 style={{ display: "inline" }}>
+                  Decisions to check ({toCheck.length})
+                </h3>
+              </summary>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Decision</th>
+                    <th scope="col">Question</th>
+                    <th scope="col">Choice</th>
+                    <th scope="col">Origin</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {toCheck.map((d) => (
+                    <tr key={`${d.fromParent}-${d.id}`}>
+                      <th scope="row">
+                        {d.fromParent ? (
+                          <Link
+                            href={`/documents/${detail.parent_id}#block-${d.blockId}`}
+                          >
+                            {d.id}
+                          </Link>
+                        ) : (
+                          <a
+                            href={`#block-${d.blockId}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              showBlock(
+                                d.sectionId ?? "design-decisions",
+                                d.blockId,
+                              );
+                            }}
+                          >
+                            {d.id}
+                          </a>
+                        )}
+                        {d.fromParent &&
+                          ` (from the ${typeName(detail.parent_type ?? "tdd")})`}
+                      </th>
+                      <td style={PRE}>{d.question}</td>
+                      <td style={PRE}>{firstSentence(d.choice)}</td>
+                      <td style={PRE}>
+                        {d.originText}
+                        {d.answer && <>: {d.answer}</>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
           )}
         </section>
       )}
@@ -1044,7 +1127,7 @@ export default function DocumentPage() {
               key={sec.id}
               id={`section-${sec.id}`}
               className={landed === `section-${sec.id}` ? "landed" : undefined}
-              open={openSections[sec.id] ?? sec.id === OPEN_FIRST}
+              open={openSections[sec.id] ?? OPEN_FIRST.includes(sec.id)}
               onToggle={(e) => setSectionOpen(sec.id, e.currentTarget.open)}
             >
               <summary>
@@ -1093,6 +1176,7 @@ export default function DocumentPage() {
                         b={b}
                         sec={sec}
                         passages={detail.parent_passages}
+                        links={idLink}
                       />
                       {sec.id === FLOWS && b.fields && (
                         <FlowDiagram
@@ -1255,25 +1339,43 @@ export default function DocumentPage() {
           {detail.unclaimed.length > 0 && (
             <p>Not taken by a low-level TDD: {detail.unclaimed.join(", ")}</p>
           )}
-          {[...new Set(detail.coverage.map((c) => c.section))].map(
-            (section) => (
-              <section key={section}>
-                <h3>Coverage of {section}</h3>
-                <ul>
-                  {detail.coverage
-                    .filter((c) => c.section === section)
-                    .map((c) => (
-                      <li key={c.target_id}>
-                        {c.target_id} — {c.target_text}:{" "}
-                        {c.claimed_by.length > 0
-                          ? c.claimed_by.join(", ")
+          {coverageGroups(detail.coverage).map((g) => (
+            // Open only with a gap: a full list is a fact to check, not to read.
+            <details key={g.section} open={g.named < g.total}>
+              <summary>
+                <h3 style={{ display: "inline" }}>
+                  Coverage of {g.section}: {g.named} of {g.total} named
+                </h3>
+              </summary>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{g.section}</th>
+                    <th scope="col">Named by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.rows.map((r) => (
+                    <tr key={r.id}>
+                      <th scope="row">
+                        {r.name} <span className="id">{r.id}</span>
+                      </th>
+                      <td>
+                        {r.claimedBy.length > 0
+                          ? r.claimedBy.map((by, n) => (
+                              <span key={by}>
+                                {n > 0 && ", "}
+                                {idLink(by)}
+                              </span>
+                            ))
                           : "nothing names it (gap)"}
-                      </li>
-                    ))}
-                </ul>
-              </section>
-            ),
-          )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          ))}
           <p>
             <label>
               Note for the agent

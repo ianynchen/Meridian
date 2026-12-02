@@ -238,3 +238,66 @@ export function decisionOrigins(
     }),
   );
 }
+
+export type CoverageRow = { id: string; name: string; claimedBy: string[] };
+export type CoverageGroup = {
+  section: string;
+  total: number;
+  named: number;
+  rows: CoverageRow[];
+};
+
+const NAME_MAX = 100;
+
+/** The coverage of a document, one group for each section of the parent, in the order of
+ * `coverage`: how many targets an item names, and one short row for each target (its id,
+ * the value of its first field cut at 100 characters, and what names it). The rows that
+ * nothing names come first. */
+export function coverageGroups(
+  coverage: {
+    section: string;
+    target_id: string;
+    target_text: string;
+    claimed_by: string[];
+  }[],
+): CoverageGroup[] {
+  const groups = new Map<string, CoverageRow[]>();
+  for (const c of coverage) {
+    // `target_text` reads `field: value; field: value` (the API's `_item_text`).
+    const first = c.target_text.replace(/^[A-Za-z_]+: /, "").split("; ")[0];
+    const name =
+      first.length > NAME_MAX ? `${first.slice(0, NAME_MAX)}…` : first;
+    const rows = groups.get(c.section) ?? [];
+    rows.push({ id: c.target_id, name, claimedBy: c.claimed_by });
+    groups.set(c.section, rows);
+  }
+  return [...groups].map(([section, rows]) => ({
+    section,
+    total: rows.length,
+    named: rows.filter((r) => r.claimedBy.length > 0).length,
+    rows: [
+      ...rows.filter((r) => r.claimedBy.length === 0),
+      ...rows.filter((r) => r.claimedBy.length > 0),
+    ],
+  }));
+}
+
+/** The parts of an item's text that the executor pass wrote: "[plannable] <question and
+ * reason> Proposed call: <call>", then a line "Home: design" or "Home: plan". An item with
+ * no such part gives its whole text as the question. */
+export function questionParts(text: string): {
+  question: string;
+  call: string | null;
+  home: string | null;
+} {
+  const home = /\n\s*Home: (design|plan)\s*$/.exec(text);
+  const body = (home ? text.slice(0, home.index) : text)
+    .replace(/^\[plannable\]\s*/, "")
+    .trim();
+  const at = body.indexOf(" Proposed call: ");
+  return {
+    question: at === -1 ? body : body.slice(0, at).trim(),
+    call: at === -1 ? null : body.slice(at + " Proposed call: ".length).trim(),
+    home: home ? home[1] : null,
+  };
+}

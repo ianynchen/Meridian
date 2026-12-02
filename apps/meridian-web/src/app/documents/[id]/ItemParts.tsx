@@ -3,7 +3,6 @@
 import { useId, useReducer, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import type { createApi } from "@/lib/generated/client";
-// Relative: the node tests (vitest) do not resolve the `@/` alias.
 import {
   CHOICE_START,
   callChoices,
@@ -11,6 +10,8 @@ import {
   choiceReducer,
   choiceReply,
 } from "../../../lib/items";
+// Relative: the node tests (vitest) do not resolve the `@/` alias.
+import { questionParts } from "../../../lib/whatNeedsYou";
 
 type Item = components["schemas"]["ItemOut"];
 type Explanation = components["schemas"]["ExplanationOut"];
@@ -263,20 +264,68 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
 /** One line of "Waiting on you" as a fold (owner-brief §3.6): open, it shows the item's full
  * note, its explanation and the reply and accept controls. It has no `item-<id>` anchor, so the
  * link to the item still goes to the Items list. */
+/** The text of an item, in its parts (owner, 2026-12-01): the question, then the proposed
+ * call and where the answer is kept, when the executor pass wrote them. The calls of a
+ * plan's list are not repeated here: its check boxes show them. */
+export function ItemText({ item }: { item: Item }) {
+  const { question, call, home } = questionParts(item.text);
+  const shown =
+    item.item_class === "agent-calls" && callChoices(item.text).length > 0
+      ? question
+          .split("\n")
+          .filter((line) => !/^\d+\. /.test(line))
+          .join("\n")
+          .trim()
+      : question;
+  return (
+    <>
+      <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+        {shown}
+      </p>
+      {(call || home) && (
+        <dl className="fields">
+          {call && (
+            <div>
+              <dt>Proposed call</dt>
+              <dd>{call}</dd>
+            </div>
+          )}
+          {home && (
+            <div>
+              <dt>The answer is kept in</dt>
+              <dd>{home === "design" ? "the low-level TDD" : "this plan"}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </>
+  );
+}
+
+/** One line of "Waiting on you" as a fold (owner-brief §3.6): open, it shows the item's
+ * text in its parts, the reply and accept controls, and then its explanation, folded. A
+ * blocking question is open at the start: the owner must see what to answer. It has no
+ * `item-<id>` anchor, so the link to the item still goes to the Items list. */
 export function WaitingFold({ line, ...actions }: Actions & { line: string }) {
   const { item } = actions;
+  const [open, setOpen] = useState(
+    item.kind === "question" && item.severity === "blocking",
+  );
   return (
-    <details>
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         {item.severity ?? item.kind}: {line}
       </summary>
-      <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-        {item.text}
-      </p>
-      {item.explanation && <ExplanationParts explanation={item.explanation} />}
+      <ItemText item={item} />
       <div>
         <ReplyAccept {...actions} />
       </div>
+      {item.explanation && (
+        <details>
+          <summary>Explanation</summary>
+          <ExplanationParts explanation={item.explanation} />
+        </details>
+      )}
       <p>
         <a href={`#item-${item.id}`}>Show it in the Items list</a>
       </p>
