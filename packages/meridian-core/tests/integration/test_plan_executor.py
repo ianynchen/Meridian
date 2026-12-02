@@ -277,6 +277,8 @@ async def test_the_owner_keeps_only_the_selected_calls(
     # a number that is not in the list refuses the accept, and nothing is written
     with pytest.raises(ValueError, match="the list has no call 3"):
         await service.accept_item(item.id, operator(), calls=[2, 3])
+    with pytest.raises(ValueError, match="select the calls to keep"):
+        await service.accept_item(item.id, operator(), calls=[])
     assert not (await latest(meridian_store, plan_id)).structured.get("clarifications")
     assert [t.id for t in (await service.document_view(plan_id)).open_threads] == [item.id]
 

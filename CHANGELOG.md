@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The plan page reads as a plan (owner review of the page, 2026-12-01). Plan Summary and
+  Work Orders are open; a work order has its title as heading, its fields in the design
+  order with no empty field, and each id as a link. "Decisions to check" shows the plan's
+  own decisions (the clarifications). Each coverage list is a folded line with a count.
+  The first blocking question is open, with its proposed call, where the answer is kept,
+  the reply, and the explanation folded. "Go to" links lead to the parts of the page. On
+  the real trial plan, the page went from 65,120 to 21,439 pixels.
+- The choices of a reply box end with "Other:" and a text box, which is enabled only while
+  "Other:" is selected. A choice that only means "another answer" is not shown, and one
+  proposed call is a choice (`explain.md` version 4).
+- The list "The agent's calls" of a plan shows one check box for each call, none selected,
+  with "Select all" and "Clear". "Keep the selected calls" keeps only the ticked calls
+  (`POST /items/{id}/accept` takes `calls`).
+- The project map shows the plan stage and the plan of each component.
 - The calls of the coding agent in a plan review are one list, and a repeated question is
   not raised again (MERIDIAN-121). The review puts all `agent-call` entries on one item
   "The agent's calls". When the owner accepts it, code writes each call as a clarification
@@ -98,6 +112,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `0028-plan-fix-verb`; `plan-fix` is a verb of `[agents.verbs]`; a run has `fix_loop_pending`.
 
 ### Fixed
+- "Draft details" showed on each work order of a plan. The run drafts the requirements of
+  an FRD feature, so the button and the run are now only for the features of an FRD.
+- The export of a document copied the whole Markdown into the page on each render. It is
+  made at the click now.
 - An item id is never given to a second item (MERIDIAN-116). The number of a new item counted
   on from the highest id of the latest revision only, so the id of a deleted last item was
   given to the next new item. Example: `WO-PRI4-05` is deleted, and the next new work order

@@ -294,10 +294,15 @@ def _explain_problems(given: Sequence[Mapping[str, object]], numbers: Collection
 
 #: A choice that only means "another answer" (the trial of 2026-12-01: "Use another form:
 #: the owner gives the exact values"). The page has "Other:" for it. A net under the prompt
-#: rule: it knows these wordings only.
+#: rule: it knows these shapes only. An answer that only names the owner is real ("B: the
+#: owner chooses the model"), so the net matches the whole shape, not a word.
 _ANOTHER_ANSWER = re.compile(
-    r"^\W*(other|another answer|something else|none of (these|the above))\b"
-    r"|\bthe owner (gives|decides|chooses|names|writes)\b",
+    # the whole choice is the catch-all ("Other", "C: other", "Something else: say what")
+    r"^\W*(?:[a-z0-9][:.)]\s*)?(?:other|another answer|something else|none of (?:these|the above))"
+    r"(?:\W*$|\s*:)"
+    # or it hands the answer back ("Use another form: the owner gives the exact values")
+    r"|^\W*(?:[a-z0-9][:.)]\s*)?use another \w+(?: \w+)?: the owner"
+    r" (?:gives|decides|chooses|names|writes)\b",
     re.IGNORECASE,
 )
 

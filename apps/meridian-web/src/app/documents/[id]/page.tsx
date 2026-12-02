@@ -821,13 +821,25 @@ export default function DocumentPage() {
             .filter((s) => OPEN_FIRST.includes(s.id))
             .map((s) => (
               <span key={s.id}>
-                <a href={`#section-${s.id}`}>
+                <a
+                  href={`#section-${s.id}`}
+                  onClick={(e) => {
+                    // a section that the owner folded opens again
+                    e.preventDefault();
+                    showBlock(s.id, null);
+                  }}
+                >
                   {s.title} ({s.blocks.length})
                 </a>
                 {" · "}
               </span>
             ))}
-          <a href="#items">Items</a> · <a href="#ratify">Ratify</a>
+          {groups.length > 0 && (
+            <>
+              <a href="#items">Items</a> ·{" "}
+            </>
+          )}
+          <a href="#ratify">Ratify</a>
         </p>
       )}
       {detail.revision && (
@@ -890,11 +902,16 @@ export default function DocumentPage() {
           {toCheck.length === 0 ? (
             <>
               <h3>Decisions to check</h3>
-              <p>No decided Design Decisions.</p>
+              <p>
+                {isPlan
+                  ? "No clarification yet: the plan has no decision of its own."
+                  : "No decided Design Decisions."}
+              </p>
             </>
           ) : (
-            // A long table is folded, so the document itself stays near the top.
-            <details open={toCheck.length <= 10}>
+            // On a plan a long table is folded, so the work orders stay near the top. On a
+            // design the table is what the owner checks before Ratify: it stays open.
+            <details open={!isPlan || toCheck.length <= 10}>
               <summary>
                 <h3 style={{ display: "inline" }}>
                   Decisions to check ({toCheck.length})

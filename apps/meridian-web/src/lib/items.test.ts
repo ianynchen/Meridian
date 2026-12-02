@@ -155,3 +155,16 @@ describe("callChoices", () => {
     ).toEqual([]);
   });
 });
+
+// Reviewer finding: the reply of "Other:" was sent two times when the keep failed after it,
+// and Send on a list of calls cleared the ticks. After a saved reply only the text goes.
+describe("choiceReducer after a reply on a list of calls", () => {
+  it("clears the text and Other, and keeps the selected calls", () => {
+    const state = { picked: ["A", "C"], other: true, text: "a note" };
+    expect(choiceReducer(state, { type: "replied" })).toEqual({
+      picked: ["A", "C"],
+      other: false,
+      text: "",
+    });
+  });
+});

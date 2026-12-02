@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { components } from "@/lib/generated/api";
-import { type Api, WaitingFold } from "./ItemParts";
+import { type Api, ItemText, WaitingFold } from "./ItemParts";
 
 type Item = components["schemas"]["ItemOut"];
 
@@ -47,6 +47,28 @@ function fold(item: Item, answerWhy?: string, openAtStart = false): string {
     }),
   );
 }
+
+// Reviewer finding: a list of calls that is closed has no check boxes, so its text must
+// show the calls; and a numbered line that is no call must never go.
+describe("ItemText of a list of calls", () => {
+  const text =
+    "The agent's calls\n\nTick the calls that you keep.\n\n1. WO-LIB3-01: Which page? → Call: The orders page.\n2. A line that code did not write.";
+  const list = { ...ITEM, kind: "question", item_class: "agent-calls", text };
+  const shown = (item: Item) =>
+    renderToStaticMarkup(createElement(ItemText, { item }));
+
+  it("leaves out only the calls that the check boxes show, while the list is open", () => {
+    const html = shown(list);
+    expect(html).not.toContain("Which page?");
+    expect(html).toContain("2. A line that code did not write.");
+  });
+
+  it("shows each call of a list that is closed", () => {
+    expect(shown({ ...list, state: "accepted" })).toContain(
+      "1. WO-LIB3-01: Which page? → Call: The orders page.",
+    );
+  });
+});
 
 describe("WaitingFold", () => {
   it("turns the suggest check box off, with the reason, when the agent cannot start", () => {
@@ -121,7 +143,7 @@ describe("WaitingFold", () => {
       item_class: "agent-calls",
       severity: "advisory",
       explanation: null,
-      text: "The agent's calls\n\nAccept keeps them all.\n\n1. WO-LIB3-01: Which page? → Call: The orders page.\n2. WO-LIB3-01: Which port? → Call: Port 8080.",
+      text: "The agent's calls\n\nTick the calls that you keep.\n\n1. WO-LIB3-01: Which page? → Call: The orders page.\n2. WO-LIB3-01: Which port? → Call: Port 8080.",
     });
     const boxes = html.split("<fieldset")[1].split("</fieldset>")[0];
     expect(boxes.match(/type="checkbox"/g)).toHaveLength(3); // two calls and Other

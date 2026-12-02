@@ -263,8 +263,11 @@ export function coverageGroups(
 ): CoverageGroup[] {
   const groups = new Map<string, CoverageRow[]>();
   for (const c of coverage) {
-    // `target_text` reads `field: value; field: value` (the API's `_item_text`).
-    const first = c.target_text.replace(/^[A-Za-z_]+: /, "").split("; ")[0];
+    // `target_text` reads `field: value; field: value` (the API's `_item_text`), in the
+    // stored order: the name or the title when it has one, else its first field.
+    const named = /(?:^|; )(?:name|title): ([^;]*)/.exec(c.target_text)?.[1];
+    const first =
+      named ?? c.target_text.replace(/^[A-Za-z_]+: /, "").split("; ")[0];
     const name =
       first.length > NAME_MAX ? `${first.slice(0, NAME_MAX)}…` : first;
     const rows = groups.get(c.section) ?? [];

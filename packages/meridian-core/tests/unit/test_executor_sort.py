@@ -52,6 +52,8 @@ def test_the_agent_calls_of_a_plan_are_one_list_item() -> None:
     )  # fmt: skip
     note = str(item["note"])
     assert note.startswith("The agent's calls\n\n")
+    # the page shows check boxes and "Keep the selected calls", not Accept
+    assert "Tick the calls that you keep" in note and "Accept keeps" not in note
     assert note.endswith("\n1. WO-LIB3-01: Q? → Call: Any name.")  # one line for each call
 
 

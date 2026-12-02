@@ -35,6 +35,8 @@ export type ChoiceAction =
   | { type: "clear" }
   // `free`: the item shows no choices (yet), so the text is the owner's own answer
   | { type: "text"; text: string; free: boolean }
+  // the reply of "Other:" is saved, and the selection stays (a list of calls)
+  | { type: "replied" }
   | { type: "sent" };
 
 /** One step of the choices. A radio choice and "Other:" exclude each other; a check box
@@ -70,6 +72,8 @@ export function choiceReducer(
         text: action.text,
         other: state.other || action.free,
       };
+    case "replied":
+      return { ...state, other: false, text: "" };
     case "sent":
       return CHOICE_START;
   }

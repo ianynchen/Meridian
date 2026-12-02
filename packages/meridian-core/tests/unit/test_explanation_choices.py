@@ -49,8 +49,25 @@ def test_a_choice_that_means_another_answer_is_dropped() -> None:
 
 
 def test_a_real_answer_that_starts_like_one_is_kept() -> None:
-    real = ["Use another thread for the join.", "Use the same thread for the join."]
+    # "the owner" is a usual actor in the documents: an answer that names the owner is real
+    real = [
+        "Use another thread for the join.",
+        "B: the owner chooses the model for each verb in the configuration file.",
+        "A: The owner gives the count in `meridian.toml`; the default is 3.",
+        "The agent drafts the note and the owner writes the title.",
+        "B: Ask at run time; the owner decides each time.",
+        "Other formats are refused with error 415.",
+        "Other members keep their holds; only the late member loses it.",
+        "None of the above fields is required.",
+    ]
     assert choices(choices=real) == real
+
+
+def test_each_form_of_another_answer_is_dropped() -> None:
+    kept = "A: 3 days"
+    for other in ("Other", "Other.", "C: other", "D) Something else", "None of these.",
+                  "Another answer", "Other: the owner decides."):  # fmt: skip
+        assert choices(choices=[kept, other]) == [kept], other
 
 
 def test_one_real_answer_is_a_choice_because_the_page_adds_other() -> None:

@@ -1118,9 +1118,14 @@ is one pull request. The design is `docs/components/plan.md`.
   while a question is open.
 - **The calls of the coding agent.** After a review of the plan, one advisory item "The
   agent's calls" lists each small choice that the coding agent would make itself, with the
-  call that the review proposes. Press **Accept** to keep them all: Meridian writes each
-  one into the section Clarifications, and its work order names it. To change one, change
-  its entry in Clarifications after that. The accept starts no new review. Accept the
+  call that the review proposes. Each call is a check box, and none is selected at the
+  start. Tick the calls that you keep (or **Select all**), and press **Keep the selected
+  calls**: Meridian writes each ticked call into the section Clarifications, and its work
+  order names it. A call that is not ticked is not kept, and the next review can raise it
+  again. To change one, change its entry in Clarifications after that. Text in "Other:" is
+  saved as your reply on the list (with **Send**, or with the keep). It does not change
+  what is kept: no agent reads it when the list closes. To give your own call, change the
+  entry in Clarifications. The keep starts no new review. Keep the
   list before you start an answer run on a question of the same work order, or after you
   accepted its suggestion: a suggestion that waits goes out of date when the list changes
   its work order. On a ratified plan, the accept makes the plan a draft; ratify it again.
@@ -1196,9 +1201,24 @@ The design is in `docs/components/what-needs-you.md`. The view is at the top of 
 page, above "Saved revision".
 
 - **Choices.** When an item offers answers (the options of a question, or a proposed call),
-  its reply box shows them as radio buttons. The last one is "Other", which opens a text box. **Send** posts your choice as the
-  reply. An item that the explain session did not read has the plain reply box.
-- **Export as Markdown.** Each document page with a saved revision has the link **Export as
+  its reply box shows them as radio buttons. The last one is "Other:" with a text box. The
+  text box is disabled until you select "Other:". **Send** posts your choice, or the text of
+  "Other:", as the reply. An item that the explain session did not read has the plain
+  reply box.
+- **The plan page.** Under the state, "Go to" has links to the Plan Summary, the Work
+  Orders, the Items and Ratify. Plan Summary and Work Orders are open when the page opens.
+  A work order shows its title as heading, then its fields in the order of the design; a
+  field with no value is not shown, and each id is a link to its item. "Decisions to check"
+  shows the plan's own decisions (the Clarifications), folded when it has more than 10
+  rows. On a design it stays open, and the Clarifications of a low-level TDD are rows of
+  it too. Each coverage list is one folded line with a count, for example "Coverage of
+  Flows: 30 of 30 named"; it is open only when it has a gap. Under "Waiting on you", the
+  first blocking question is open; a question shows its proposed call and where the answer
+  is kept, then the reply, then its explanation (folded).
+- **The project map.** The stage line and the table of components show the plan of each
+  component with its state. "Work orders" stays "not built yet": that is the build of the
+  work orders, which Meridian does not do yet.
+- **Export as Markdown.** Each document page with a saved revision has the button **Export as
   Markdown** under its state. It saves the latest revision as a `.md` file named by the
   type and the title, for example `low-level-tdd-converter-adapter.md`. An item of a
   structured section is one line with its id and its fields.

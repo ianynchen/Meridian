@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useReducer, useRef, useState } from "react";
+import { useId, useReducer, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import type { createApi } from "@/lib/generated/client";
 import {
@@ -83,7 +83,6 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
   // The item shows two times on the page (the Items list and "Waiting on you"): each copy
   // needs its own radio group.
   const group = useId();
-  const otherBox = useRef<HTMLTextAreaElement>(null);
   const reply =
     calls.length > 0
       ? choiceReply([], [], other ? text : null) // the selected calls are kept, not sent
@@ -146,17 +145,14 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
                   type={multiple ? "checkbox" : "radio"}
                   name={group}
                   checked={other}
-                  onChange={(e) => {
-                    choose({ type: "other", on: e.target.checked, multiple });
-                    // the box is enabled after this render: then put the cursor in it
-                    if (e.target.checked)
-                      setTimeout(() => otherBox.current?.focus(), 0);
-                  }}
+                  onChange={(e) =>
+                    // no focus jump: the arrow keys also select a radio button
+                    choose({ type: "other", on: e.target.checked, multiple })
+                  }
                 />{" "}
                 Other:
               </label>
               <textarea
-                ref={otherBox}
                 aria-label="Other"
                 disabled={!other}
                 value={text}
@@ -196,6 +192,8 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
                         body: { body: reply },
                       });
                       if (sent.error) return sent;
+                      // saved: a keep that fails must not send it a second time
+                      choose({ type: "replied" });
                     }
                     const kept = await api.POST("/items/{item_id}/accept", {
                       ...path,
@@ -230,9 +228,11 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
             disabled={busy || nothing}
             title={
               nothing
-                ? choices.length > 0 && !other
-                  ? "Choose an answer first."
-                  : "Write a reply first."
+                ? calls.length > 0
+                  ? 'Write in "Other:" first. To keep calls, use the other button.'
+                  : choices.length > 0 && !other
+                    ? "Choose an answer first."
+                    : "Write a reply first."
                 : undefined
             }
             onClick={() =>
@@ -245,7 +245,8 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
                   });
                   if (sent.error) return sent;
                   // The reply is saved: clear it now, so a failed suggest cannot send it twice.
-                  choose({ type: "sent" });
+                  // On a list of calls the ticks stay: "Keep the selected calls" reads them.
+                  choose({ type: calls.length > 0 ? "replied" : "sent" });
                 }
                 return willSuggest
                   ? api.POST("/items/{item_id}/suggest", path)
@@ -269,11 +270,17 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
  * plan's list are not repeated here: its check boxes show them. */
 export function ItemText({ item }: { item: Item }) {
   const { question, call, home } = questionParts(item.text);
+  // Only while the list is open, and only the lines that became check boxes: a closed
+  // list has no check boxes, so its text is the record of its calls.
+  const boxed =
+    item.item_class === "agent-calls" && item.state === "open"
+      ? new Set(callChoices(item.text).map((c) => c.n))
+      : new Set<number>();
   const shown =
-    item.item_class === "agent-calls" && callChoices(item.text).length > 0
+    boxed.size > 0
       ? question
           .split("\n")
-          .filter((line) => !/^\d+\. /.test(line))
+          .filter((line) => !boxed.has(Number(/^(\d+)\. /.exec(line)?.[1])))
           .join("\n")
           .trim()
       : question;

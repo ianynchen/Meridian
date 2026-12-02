@@ -2608,7 +2608,7 @@ class AuthoringService:
 
         `selected` (the page's check boxes): the numbers of the calls to keep; None keeps
         each call. A call that is not selected is not written. Raises `ValueError` for a
-        number that the list does not have, before any write."""
+        number that the list does not have, and for an empty selection, before any write."""
         doc = await self._document(thread.document_id)
         orders = work_order_section(self._declaration.document_type(doc.doc_type))
         latest = await self._store.latest_revision(doc.id)
@@ -2617,6 +2617,8 @@ class AuthoringService:
             "",
         )
         numbered = [(int(n), rest) for n, *rest in _CALL_LINE.findall(first)]
+        if selected is not None and numbered and not selected:
+            raise ValueError("select the calls to keep first")
         if selected is not None and (unknown := set(selected) - {n for n, _ in numbered}):
             raise ValueError(f"the list has no call {min(unknown)}")
         lines = [rest for n, rest in numbered if selected is None or n in selected]

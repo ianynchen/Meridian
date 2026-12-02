@@ -401,3 +401,28 @@ describe("firstToAnswer", () => {
     expect(firstToAnswer([finding, advisory])).toBeNull();
   });
 });
+
+// Reviewer finding: the first stored field of a target is not always its name (a contract
+// detail starts with a ref). The row must show the name or the title when the target has one.
+describe("coverageGroups names", () => {
+  it("prefers the name or the title of the target to its first field", () => {
+    const [g] = coverageGroups([
+      {
+        section: "Contracts (detail)",
+        target_id: "CD-LIB3-01",
+        target_text: "contract: CON-LIB-02; name: Renew operation; detail: D.",
+        claimed_by: ["WO-LIB3-01"],
+      },
+      {
+        section: "Contracts (detail)",
+        target_id: "CD-LIB3-02",
+        target_text: "contract: CON-LIB-03; title: Return operation",
+        claimed_by: [],
+      },
+    ]);
+    expect(g.rows.map((r) => r.name)).toEqual([
+      "Return operation",
+      "Renew operation",
+    ]);
+  });
+});
