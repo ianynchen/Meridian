@@ -292,6 +292,21 @@ def _explain_problems(given: Sequence[Mapping[str, object]], numbers: Collection
     return problems
 
 
+#: A choice that only means "another answer" (the trial of 2026-12-01: "Use another form:
+#: the owner gives the exact values"). The page has "Other:" for it. A net under the prompt
+#: rule: it knows these shapes only. An answer that only names the owner is real ("B: the
+#: owner chooses the model"), so the net matches the whole shape, not a word.
+_ANOTHER_ANSWER = re.compile(
+    # the whole choice is the catch-all ("Other", "C: other", "Something else: say what")
+    r"^\W*(?:[a-z0-9][:.)]\s*)?(?:other|another answer|something else|none of (?:these|the above))"
+    r"(?:\W*$|\s*:)"
+    # or it hands the answer back ("Use another form: the owner gives the exact values")
+    r"|^\W*(?:[a-z0-9][:.)]\s*)?use another \w+(?: \w+)?: the owner"
+    r" (?:gives|decides|chooses|names|writes)\b",
+    re.IGNORECASE,
+)
+
+
 def _explanation(
     entry: Mapping[str, object],
     texts: Sequence[str],
@@ -328,8 +343,14 @@ def _explanation(
         "absent": absent,
         "effect": entry.get("effect"),
     }
-    choices = list(dict.fromkeys(choices))  # the page keys a button by its text
-    if len(choices) > 1:  # one answer is no choice; the page shows them with "Other"
+    # The page keys a button by its text, and it adds "Other:" with a text box itself.
+    choices = [
+        c
+        for c in dict.fromkeys(choices)
+        # an exact value (a number, or code text) makes it a real answer
+        if not _ANOTHER_ANSWER.search(c) or re.search(r"[0-9`]", c.split(":", 1)[-1])
+    ]
+    if choices:  # one answer is a choice too: the owner takes it, or writes another one
         explanation["choices"] = choices
     return explanation, dropped
 

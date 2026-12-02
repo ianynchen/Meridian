@@ -91,7 +91,36 @@ export function stages(project: Project, total: number | null): Stage[] {
     one("FRD", "frd"),
     one("TDD", "tdd"),
     lowLevel,
-    { label: "Plans", state: "nb", text: "not built" },
+    plansStage(of("plan"), low, total),
+    // A plan holds its work orders; the build of a work order is not in Meridian yet.
     { label: "Work orders", state: "nb", text: "not built" },
   ];
+}
+
+/** The stage of the plans: one plan for each low-level TDD. Done only when each component
+ * of the TDD has a low-level TDD with a ratified plan. */
+function plansStage(
+  plans: Summary[],
+  low: Summary[],
+  total: number | null,
+): Stage {
+  if (plans.length === 0)
+    return { label: "Plans", state: "none", text: "not started" };
+  const ratified = plans.filter((d) => d.state === "ratified").length;
+  const all = total === low.length && ratified === low.length;
+  return {
+    label: "Plans",
+    state: all ? "ok" : "work",
+    text: `${plans.length} of ${low.length}, ${ratified} ratified`,
+  };
+}
+
+/** The plan that was started from the low-level TDD `lowLevelId`, if any. */
+export function planOf(
+  project: Project,
+  lowLevelId: string,
+): Summary | undefined {
+  return project.documents.find(
+    (d) => d.doc_type === "plan" && d.parent_id === lowLevelId,
+  );
 }

@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from meridian.adapters.api.schemas import (
     Accepted,
     AcceptIn,
+    AcceptItemIn,
     BlockEditIn,
     BlockOut,
     ChildOut,
@@ -72,7 +73,7 @@ from meridian.application.authoring import (
     ChecksFailed,
     RatificationRefused,
     can_defer,
-    parent_covers,
+    detail_sections,
     render_markdown,
 )
 from meridian.application.docmodel import choice_section, load_declaration
@@ -214,7 +215,7 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
     stored = StoredContent.model_validate(content)
     out = []
     doc_type = declaration.document_type(stored.document_type)
-    featured = {s.id for s, _ in parent_covers(doc_type) if s.item and s.item.id_pattern}
+    featured = detail_sections(doc_type)
     for section in doc_type.sections:
         if section.part == "narrative":
             blocks = [
@@ -868,8 +869,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
     @router.post(
         "/items/{item_id}/accept", status_code=204, responses=_ERRORS, summary="Accept an item"
     )
-    async def accept_item(item_id: UUID) -> Response:
-        await service.accept_item(item_id, deps.operator)
+    async def accept_item(item_id: UUID, body: AcceptItemIn | None = None) -> Response:
+        await service.accept_item(item_id, deps.operator, None if body is None else body.calls)
         return Response(status_code=204)
 
     @router.post(

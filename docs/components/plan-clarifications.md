@@ -222,7 +222,10 @@ then 35, 52, 68 open items. No call reached the coding agent. Now:
 
 - The review puts all `agent-call` entries of one executor pass on one advisory question
   item, "The agent's calls", one line for each: the work order, the question and the call.
-- When the owner accepts the list, code (no model) writes each line as an item of
+- The page shows each call as a check box, none selected at the start. The owner keeps the
+  selected calls (the accept takes their numbers); a call that is not selected is not
+  written. With no numbers, the accept keeps each call.
+- When the owner accepts the list, code (no model) writes each kept line as an item of
   Clarifications with the source `call` and the home `plan`, and adds it to `keeps` of its
   work order. So the coding agent gets each kept call. The save opens no review request.
   To change a call, the owner changes its entry in Clarifications. A line whose work

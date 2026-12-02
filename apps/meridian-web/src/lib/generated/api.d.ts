@@ -587,6 +587,15 @@ export interface components {
              */
             suggestion_id: string;
         };
+        /**
+         * AcceptItemIn
+         * @description The accept of the list "The agent's calls" of a plan: the numbers of the calls that
+         *     the owner keeps (the page's check boxes). None keeps each call.
+         */
+        AcceptItemIn: {
+            /** Calls */
+            calls?: number[] | null;
+        };
         /** Accepted */
         Accepted: {
             /** Revision Seq */
@@ -2691,7 +2700,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AcceptItemIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

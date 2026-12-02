@@ -31,6 +31,8 @@ export type Decision = {
 export type OriginKind = "never-asked" | "agent-call" | "answer";
 
 export type DecisionWithOrigin = Decision & {
+  // The section of the block, when it is not Design Decisions (a clarification).
+  sectionId?: string;
   origin: OriginKind;
   // "answered by human:owner", "agent's call, kept by human:owner", or never asked.
   originText: string;
@@ -136,6 +138,40 @@ export function citedParentDecisions(
     .filter((d): d is Decision => d !== null && cited.has(d.id));
 }
 
+const CLARIFICATION_ORIGIN: Record<string, [OriginKind, string]> = {
+  owner: ["answer", "answered by the owner"],
+  call: ["agent-call", "agent's call, kept by the owner"],
+  fact: ["never-asked", "a fact from a source; never asked"],
+};
+
+/** The clarifications of a document as decisions to check (plan-clarifications §3): the
+ * decisions of a plan are the owner's answers and the calls that the owner kept. The origin
+ * comes from the entry's `source`. [] for a document with no such section. */
+export function clarificationDecisions(
+  sections: SectionLike[],
+): DecisionWithOrigin[] {
+  return sections
+    .filter((s) => s.id === "clarifications")
+    .flatMap((s) => s.blocks)
+    .map((b): DecisionWithOrigin => {
+      const [origin, originText] =
+        CLARIFICATION_ORIGIN[String(b.fields?.source)] ??
+        CLARIFICATION_ORIGIN.fact;
+      return {
+        id: b.label,
+        blockId: b.block_id,
+        sectionId: "clarifications",
+        question: String(b.fields?.question ?? ""),
+        choice: String(b.fields?.answer ?? ""),
+        rationale: "",
+        fromParent: false,
+        origin,
+        originText,
+        answer: null,
+      };
+    });
+}
+
 /** Decisions sorted never-asked first, then the agent's calls, then answers (§3.2); stable
  * within each origin. */
 export function sortByOrigin<T extends { origin: OriginKind }>(rows: T[]): T[] {
@@ -200,5 +236,80 @@ export function decisionOrigins(
         answer: null,
       };
     }),
+  );
+}
+
+export type CoverageRow = { id: string; name: string; claimedBy: string[] };
+export type CoverageGroup = {
+  section: string;
+  total: number;
+  named: number;
+  rows: CoverageRow[];
+};
+
+const NAME_MAX = 100;
+
+/** The coverage of a document, one group for each section of the parent, in the order of
+ * `coverage`: how many targets an item names, and one short row for each target (its id,
+ * the value of its first field cut at 100 characters, and what names it). The rows that
+ * nothing names come first. */
+export function coverageGroups(
+  coverage: {
+    section: string;
+    target_id: string;
+    target_text: string;
+    claimed_by: string[];
+  }[],
+): CoverageGroup[] {
+  const groups = new Map<string, CoverageRow[]>();
+  for (const c of coverage) {
+    // `target_text` reads `field: value; field: value` (the API's `_item_text`), in the
+    // stored order: the name or the title when it has one, else its first field.
+    const named = /(?:^|; )(?:name|title): ([^;]*)/.exec(c.target_text)?.[1];
+    const first =
+      named ?? c.target_text.replace(/^[A-Za-z_]+: /, "").split("; ")[0];
+    const name =
+      first.length > NAME_MAX ? `${first.slice(0, NAME_MAX)}…` : first;
+    const rows = groups.get(c.section) ?? [];
+    rows.push({ id: c.target_id, name, claimedBy: c.claimed_by });
+    groups.set(c.section, rows);
+  }
+  return [...groups].map(([section, rows]) => ({
+    section,
+    total: rows.length,
+    named: rows.filter((r) => r.claimedBy.length > 0).length,
+    rows: [
+      ...rows.filter((r) => r.claimedBy.length === 0),
+      ...rows.filter((r) => r.claimedBy.length > 0),
+    ],
+  }));
+}
+
+/** The parts of an item's text that the executor pass wrote: "[plannable] <question and
+ * reason> Proposed call: <call>", then a line "Home: design" or "Home: plan". An item with
+ * no such part gives its whole text as the question. */
+export function questionParts(text: string): {
+  question: string;
+  call: string | null;
+  home: string | null;
+} {
+  const home = /\n\s*Home: (design|plan)\s*$/.exec(text);
+  const body = (home ? text.slice(0, home.index) : text)
+    .replace(/^\[plannable\]\s*/, "")
+    .trim();
+  const at = body.indexOf(" Proposed call: ");
+  return {
+    question: at === -1 ? body : body.slice(0, at).trim(),
+    call: at === -1 ? null : body.slice(at + " Proposed call: ".length).trim(),
+    home: home ? home[1] : null,
+  };
+}
+
+/** The id of the first blocking question of `items` (the lines of "Waiting on you", in
+ * their order), or null: the page opens that one line when it opens. */
+export function firstToAnswer(items: ViewItem[]): string | null {
+  return (
+    items.find((i) => i.kind === "question" && i.severity === "blocking")?.id ??
+    null
   );
 }

@@ -15,6 +15,27 @@
         "title": "AcceptIn",
         "type": "object"
       },
+      "AcceptItemIn": {
+        "description": "The accept of the list \"The agent's calls\" of a plan: the numbers of the calls that\nthe owner keeps (the page's check boxes). None keeps each call.",
+        "properties": {
+          "calls": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calls"
+          }
+        },
+        "title": "AcceptItemIn",
+        "type": "object"
+      },
       "Accepted": {
         "properties": {
           "revision_seq": {
@@ -3637,6 +3658,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AcceptItemIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Successful Response"

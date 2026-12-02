@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { BlockOut, PassageOut, SectionOut } from "./blockText";
-import { blockParts, blockText } from "./blockText";
+import {
+  blockName,
+  blockParts,
+  blockText,
+  idTargets,
+  shownParts,
+} from "./blockText";
 
 function section(over: Partial<SectionOut> = {}): SectionOut {
   return {
@@ -105,5 +111,82 @@ describe("blockParts", () => {
     expect(
       blockParts(block({ markdown: "A goal." }), section(), []),
     ).toBeNull();
+  });
+});
+
+// Intent (owner, 2026-12-01, the plan page): a work order must read as the design orders
+// it: its title is its heading, its fields come in the declared order, and a field with no
+// value is not shown.
+describe("an item as the page shows it", () => {
+  const sec = section({
+    id: "work-orders",
+    item_fields: ["title", "goal", "builds", "follows", "keeps", "no_proof"],
+    list_fields: ["builds", "follows", "keeps"],
+  });
+  // the stored order of the keys is not the declared order
+  const b = block({
+    label: "WO-LIB3-01",
+    fields: {
+      goal: "A reader can renew a loan.",
+      keeps: ["PC-LIB3-01"],
+      title: "Renew a loan",
+      builds: ["LF-LIB3-01", "CD-LIB3-01"],
+      follows: [],
+      no_proof: null,
+    },
+  });
+
+  it("gives the title as the name of the item", () => {
+    expect(blockName(b)).toBe("Renew a loan");
+    expect(blockName(block({ fields: { name: "serve" } }))).toBe("serve");
+    expect(blockName(block({ fields: { goal: "G." } }))).toBe("");
+    expect(blockName(block({ markdown: "Text." }))).toBe("");
+  });
+
+  it("shows the fields in the declared order, without the name and the empty ones", () => {
+    expect(shownParts(b, sec, [])).toEqual([
+      ["goal", "A reader can renew a loan."],
+      ["builds", "LF-LIB3-01, CD-LIB3-01"],
+      ["keeps", "PC-LIB3-01"],
+    ]);
+  });
+
+  it("keeps a field that the declaration does not name, after the declared ones", () => {
+    const extra = block({ fields: { note: "N.", goal: "G." } });
+    expect(shownParts(extra, sec, [])).toEqual([
+      ["goal", "G."],
+      ["note", "N."],
+    ]);
+  });
+});
+
+// Intent (owner, 2026-12-01): an id in a work order is a link to the item that it names:
+// an item of this document, or an item of the parent document.
+describe("idTargets", () => {
+  it("finds the block of each id of the document and of its parent", () => {
+    const sections = [
+      section({
+        id: "clarifications",
+        blocks: [block({ block_id: "b-pc", label: "PC-LIB3-01", fields: {} })],
+      }),
+    ];
+    const passages: PassageOut[] = [
+      {
+        block_id: "b-lf",
+        section: "Flows",
+        text: "LF-LIB3-01 — name: Renew a loan",
+      },
+      { block_id: "b-n", section: "Risks", text: "A narrative passage." },
+    ];
+    const targets = idTargets(sections, passages);
+    expect(targets.get("PC-LIB3-01")).toEqual({
+      blockId: "b-pc",
+      section: "clarifications",
+    });
+    expect(targets.get("LF-LIB3-01")).toEqual({
+      blockId: "b-lf",
+      section: null,
+    });
+    expect(targets.size).toBe(2);
   });
 });

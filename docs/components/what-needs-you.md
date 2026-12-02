@@ -54,7 +54,10 @@ ratings of the latest revision's declaration, as the gate itself does: every rat
 ### 3.2 Decisions to check
 
 Every decided Design Decision, in one table: its id, its question, the first sentence of its
-choice, and its origin. Sorted by origin, in this order:
+choice, and its origin. The Clarifications of a document are rows of this table too (plan
+clarifications §3): the origin is "answered by the owner", "agent's call, kept by the
+owner" or "a fact from a source". On a plan, the table has only these rows (the decisions
+of the design are checked at the design), and it is folded when it has more than 10 rows. Sorted by origin, in this order:
 
 The origin rule, in this order (the first that matches wins):
 

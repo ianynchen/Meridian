@@ -197,7 +197,7 @@ CALLS_CLASS: Final = "agent-calls"
 #: Between the question and the call in one line of a plan's calls list, which code writes
 #: (`assistants.review`) and code reads again when the owner keeps the list (`_keep_calls`).
 CALL_MARK: Final = " → Call: "
-_CALL_LINE: Final = re.compile(rf"^\d+\. (\S+): (.+?){re.escape(CALL_MARK)}(.+)$", re.MULTILINE)
+_CALL_LINE: Final = re.compile(rf"^(\d+)\. (\S+): (.+?){re.escape(CALL_MARK)}(.+)$", re.MULTILINE)
 #: The section that records the owner's answers, and the field that only a plan's has
 #: (plan-clarifications §3): the gate counts its entries against the accepted questions.
 _CLARIFICATIONS: Final = "clarifications"
@@ -2566,7 +2566,9 @@ class AuthoringService:
             run_id,
         )
 
-    async def accept_item(self, thread_id: UUID, actor: Actor) -> None:
+    async def accept_item(
+        self, thread_id: UUID, actor: Actor, calls: Collection[int] | None = None
+    ) -> None:
         """Accept an open review item. A comment is closed, so it raises `ValueError`. A
         question is accepted once the owner has replied to it: the owner closes an answered
         question with Accept when the answer is final (owner ruling B, 2026-11-26); one with
@@ -2587,19 +2589,26 @@ class AuthoringService:
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment, not accepted")
         if thread.class_ == CALLS_CLASS:
-            await self._keep_calls(thread, actor)  # before the close: a refused save keeps it open
+            # before the close: a refused save keeps it open
+            await self._keep_calls(thread, actor, calls)
         await self._store.set_thread_state(
             thread_id, "accepted", f"accepted by {actor.as_str()}", None
         )
 
-    async def _keep_calls(self, thread: ThreadRow, actor: Actor) -> None:
+    async def _keep_calls(
+        self, thread: ThreadRow, actor: Actor, selected: Collection[int] | None = None
+    ) -> None:
         """The owner keeps the calls list `thread` of a plan (plan-clarifications §8): each
         line that code wrote (`CALL_MARK`) becomes an item of Clarifications with the source
         `call` and the home `plan`, and its work order names it in `keeps`. A call that the
         section has already is not written again. A line whose work order is gone, or whose
         text names an id of no item, is not kept; the note of the revision gives the count. Nothing for a list with no
         such line (a design round's list), or a type whose Clarifications have no home. The
-        revision opens no review request: the review read each call, and the owner kept it."""
+        revision opens no review request: the review read each call, and the owner kept it.
+
+        `selected` (the page's check boxes): the numbers of the calls to keep; None keeps
+        each call. A call that is not selected is not written. Raises `ValueError` for a
+        number that the list does not have, and for an empty selection, before any write."""
         doc = await self._document(thread.document_id)
         orders = work_order_section(self._declaration.document_type(doc.doc_type))
         latest = await self._store.latest_revision(doc.id)
@@ -2607,7 +2616,12 @@ class AuthoringService:
             (m.body for m in await self._store.thread_messages(doc.id) if m.thread_id == thread.id),
             "",
         )
-        lines = _CALL_LINE.findall(first)
+        numbered = [(int(n), rest) for n, *rest in _CALL_LINE.findall(first)]
+        if selected is not None and numbered and not selected:
+            raise ValueError("select the calls to keep first")
+        if selected is not None and (unknown := set(selected) - {n for n, _ in numbered}):
+            raise ValueError(f"the list has no call {min(unknown)}")
+        lines = [rest for n, rest in numbered if selected is None or n in selected]
         if orders is None or orders.item is None or latest is None or not lines:
             return
         stored = StoredContent.model_validate(latest.content)
@@ -2648,6 +2662,8 @@ class AuthoringService:
         if not kept:
             return
         note = f"Kept calls: {kept} clarification{'s' if kept > 1 else ''} added"
+        if left := len(numbered) - len(lines):
+            note += f"; {left} not selected"
         if skipped:
             note += (
                 f"; {skipped} not kept (the work order is gone, or the text names an id of no item)"
@@ -2994,6 +3010,28 @@ def parent_covers(doc_type: DocumentType) -> list[tuple[Section, Field]]:
         for field in section.item.fields
         if field.type == "ref" and field.covers and all("." in t for t in field.targets)
     ]
+
+
+def detail_sections(doc_type: DocumentType) -> set[str]:
+    """The ids of the sections whose items get the run "Draft details" (journey §6): a
+    section that covers an ancestor (`parent_covers`), whose items have ids, and that
+    another section of the type covers in its turn (an FRD's features, which its
+    requirements name). A plan's work orders cover the design, but nothing is drafted
+    under a work order, so they are not one."""
+    covered_here = {
+        target
+        for section in doc_type.sections
+        if section.item is not None
+        for field in section.item.fields
+        if field.type == "ref" and field.covers
+        for target in field.targets
+        if "." not in target
+    }
+    return {
+        s.id
+        for s, _ in parent_covers(doc_type)
+        if s.item and s.item.id_pattern and s.id in covered_here
+    }
 
 
 def _item_ref(child: DocumentType) -> Field | None:

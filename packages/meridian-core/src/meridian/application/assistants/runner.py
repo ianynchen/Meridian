@@ -104,7 +104,7 @@ from meridian.application.assistants.verbs import (
 from meridian.application.authoring import (
     FIX_VERB,
     AuthoringService,
-    parent_covers,
+    detail_sections,
     render_markdown,
 )
 from meridian.application.docmodel import (
@@ -369,8 +369,8 @@ class DraftRunner:
         )
         if not any(
             item.get("id") == feature_id
-            for section, _ in parent_covers(doc_type)
-            for item in stored.get(section.id, ())
+            for section_id in detail_sections(doc_type)
+            for item in stored.get(section_id, ())
         ):
             raise ValueError(f"{feature_id} is not a feature of this document")
         return await self._start_revise(document_id, details_note(feature_id), "detail")

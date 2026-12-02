@@ -283,6 +283,13 @@ class Started(BaseModel):
     run: RunOut
 
 
+class AcceptItemIn(BaseModel):
+    """The accept of the list "The agent's calls" of a plan: the numbers of the calls that
+    the owner keeps (the page's check boxes). None keeps each call."""
+
+    calls: list[int] | None = None
+
+
 class AcceptIn(BaseModel):
     suggestion_id: UUID
 

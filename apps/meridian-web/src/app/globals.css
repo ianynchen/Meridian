@@ -315,6 +315,45 @@ label:has(> input[type="checkbox"], > input[type="radio"]) {
   font-weight: 400;
 }
 
+/* The choices of a reply box: one answer in each row, "Other:" with its text box last. No
+   frame: the rows are the group, and the legend is its label. */
+fieldset.choices {
+  max-width: var(--measure);
+  margin: 0.75rem 0 0.5rem;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.choices > legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+fieldset.choices > label {
+  display: flex;
+  margin: 0.4rem 0;
+  font-size: var(--step-0);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+fieldset.choices > textarea {
+  width: 100%;
+  margin: 0.25rem 0 0 1.5rem;
+  max-width: calc(var(--measure) - 1.5rem);
+  box-sizing: border-box;
+}
+
+/* "Other:" is not selected: the box takes no text. */
+textarea:disabled {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 input,
 select,
 textarea {
@@ -411,6 +450,12 @@ details[id] {
   margin: 0 0 0.35rem;
   color: var(--muted);
   font: 600 0.8125rem / 1.4 var(--mono);
+}
+
+/* The name of an item comes first, in the sans face; its id follows, small and muted. */
+.block-label > .block-name {
+  color: var(--ink);
+  font: 600 var(--step-0) / 1.4 var(--sans);
 }
 
 /* A block's fields: the name in a narrow column, the text at reading width. */

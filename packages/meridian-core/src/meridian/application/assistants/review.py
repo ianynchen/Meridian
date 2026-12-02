@@ -246,8 +246,9 @@ def _builder_sort(
                 "section": gate,
                 "item": None,
                 "note": f"{CALLS_TITLE}\n\nThe coding agent would decide these points itself."
-                " Accept keeps them all: Meridian writes each one into Clarifications, and"
-                " the work order names it. To change one, change its entry there after."
+                " Tick the calls that you keep. Meridian writes each kept call into"
+                " Clarifications, and its work order names it. To change one, change its"
+                " entry there after."
                 "\n\n" + "\n".join(f"{k}. {line}" for k, line in enumerate(calls, 1)),
             }
         )

@@ -13,6 +13,7 @@ from meridian.application.authoring.service import (
     RatificationRefused,
     SuggestionView,
     can_defer,
+    detail_sections,
     parent_covers,
 )
 from meridian.application.ports import ProposalPending
@@ -29,6 +30,7 @@ __all__ = [
     "RatificationRefused",
     "SuggestionView",
     "can_defer",
+    "detail_sections",
     "parent_covers",
     "render_markdown",
 ]

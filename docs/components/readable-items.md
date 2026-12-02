@@ -108,11 +108,16 @@ another kind gets one repair turn. At most 2 turns.
 - **Choices (owner request, 2026-12-01).** The explain session also gives `choices` (the
   answers that the item offers: each option of a question, or a proposed call and its
   opposite). Code keeps them in the
-  explanation (only when there are two or more), and drops an empty one.
+  explanation, and drops an empty one, a repeated one, and one that only means "another
+  answer" (for example "Use another form: the owner gives the values"): the page has
+  "Other:" for that. One answer is a choice too: the owner takes it, or writes another one.
   The reply box of the item shows them as radio buttons. Code decides the form, not a model:
-  check boxes are only for the list "The agent's calls", where the owner can name more
-  than one (that list gets no explanation today, so no check boxes show yet; MERIDIAN-121). The last one is always "Other", which opens a text box. Send posts the chosen
-  texts as the owner's reply, one line each. An item with no choices has the reply box as
+  check boxes are only for the list "The agent's calls" of a plan, whose choices are its
+  calls (read from the text that code wrote, not from the explain session), with "Select
+  all" and "Clear"; none is selected at the start. The last choice is always "Other:" with
+  a text box, which is enabled only while "Other:" is selected (owner, 2026-12-01). Send
+  posts the chosen texts as the owner's reply, one line each; on the list of calls, "Keep
+  the selected calls" keeps the ticked calls (plan-clarifications §8). An item with no choices has the reply box as
   before. The choices are the model's reading of the item, and no code checks them
   against the note: the owner reads the note, and "Other" is always there.
 
