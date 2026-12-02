@@ -292,6 +292,16 @@ def _explain_problems(given: Sequence[Mapping[str, object]], numbers: Collection
     return problems
 
 
+#: A choice that only means "another answer" (the trial of 2026-12-01: "Use another form:
+#: the owner gives the exact values"). The page has "Other:" for it. A net under the prompt
+#: rule: it knows these wordings only.
+_ANOTHER_ANSWER = re.compile(
+    r"^\W*(other|another answer|something else|none of (these|the above))\b"
+    r"|\bthe owner (gives|decides|chooses|names|writes)\b",
+    re.IGNORECASE,
+)
+
+
 def _explanation(
     entry: Mapping[str, object],
     texts: Sequence[str],
@@ -328,8 +338,9 @@ def _explanation(
         "absent": absent,
         "effect": entry.get("effect"),
     }
-    choices = list(dict.fromkeys(choices))  # the page keys a button by its text
-    if len(choices) > 1:  # one answer is no choice; the page shows them with "Other"
+    # The page keys a button by its text, and it adds "Other:" with a text box itself.
+    choices = [c for c in dict.fromkeys(choices) if not _ANOTHER_ANSWER.search(c)]
+    if choices:  # one answer is a choice too: the owner takes it, or writes another one
         explanation["choices"] = choices
     return explanation, dropped
 

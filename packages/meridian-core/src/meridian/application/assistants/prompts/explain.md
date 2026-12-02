@@ -1,8 +1,8 @@
 ---
 description: The first prompt of an explain session. It gives the whole document and the items of a review, a revise run or a design round, each with the block that it is on.
-version: 3
+version: 4
 updated: 2026-12-01
-hash: cfd5ded3e0e6
+hash: a48d6c3c6024
 ---
 # The document
 
@@ -28,7 +28,9 @@ opposite. The page shows them as buttons. Write each choice as a full answer tha
 can send with no other word, in the order of the item, with its letter or number when the
 item gives one. Example: for "Q2. How long a hold waits: A (3 days) or B (7 days)", the
 `choices` are "A: a hold waits 3 days" and "B: a hold waits 7 days". When the item offers no
-answer, or only one, give an empty list. Do not invent an option that the item does not
+answer, give an empty list. When it offers one (a proposed call), give that one. Put the
+answer that the item recommends first. Do not give a choice that means "another answer"
+or "the owner decides": the page adds "Other:" with a text box itself. Do not invent an option that the item does not
 give.
 
 An item with the `kind` `question` asks the owner to choose. For it, `plain` says what the

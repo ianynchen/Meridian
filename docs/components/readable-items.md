@@ -108,7 +108,9 @@ another kind gets one repair turn. At most 2 turns.
 - **Choices (owner request, 2026-12-01).** The explain session also gives `choices` (the
   answers that the item offers: each option of a question, or a proposed call and its
   opposite). Code keeps them in the
-  explanation (only when there are two or more), and drops an empty one.
+  explanation, and drops an empty one, a repeated one, and one that only means "another
+  answer" (for example "Use another form: the owner gives the values"): the page has
+  "Other:" for that. One answer is a choice too: the owner takes it, or writes another one.
   The reply box of the item shows them as radio buttons. Code decides the form, not a model:
   check boxes are only for the list "The agent's calls", where the owner can name more
   than one (that list gets no explanation today, so no check boxes show yet; MERIDIAN-121). The last one is always "Other", which opens a text box. Send posts the chosen
