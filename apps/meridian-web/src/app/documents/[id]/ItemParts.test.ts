@@ -72,7 +72,10 @@ describe("WaitingFold", () => {
     expect(html).toContain(">Send</button>");
   });
 
-  it("shows the choices of an item as radio buttons, with Other last", () => {
+  // Intent (owner, 2026-12-01): the last choice is "Other:" with a text box that is in
+  // view and disabled until "Other:" is selected; with check boxes nothing is selected at
+  // the start, and "Select all" is there.
+  it("shows the choices as radio buttons, with Other and its disabled text box last", () => {
     const explanation = {
       ...(ITEM.explanation as NonNullable<Item["explanation"]>),
       choices: ["A: 3 days", "B: 7 days"],
@@ -80,14 +83,16 @@ describe("WaitingFold", () => {
     const html = fold({ ...ITEM, explanation });
     expect(html).toContain("<legend>Choose one</legend>");
     expect(html.match(/type="radio"/g)).toHaveLength(3);
-    expect(html).toMatch(
-      /A: 3 days<\/label>.*B: 7 days<\/label>.*Other<\/label>/,
-    );
-    // the text box shows only after Other is chosen
-    expect(html).not.toContain("<textarea");
+    expect(html).not.toMatch(/type="radio"[^>]*checked/);
+    expect(html).toMatch(/A: 3 days<\/label>.*B: 7 days<\/label>.*Other:/);
+    // the order of the two attributes in the tag does not matter
+    const box = /<textarea[^>]*>/.exec(html)?.[0] ?? "";
+    expect(box).toContain('aria-label="Other"');
+    expect(box).toContain('disabled=""');
+    expect(html).not.toContain(">Select all</button>");
   });
 
-  it("shows check boxes for the list of the agent's calls", () => {
+  it("shows check boxes with nothing selected, Select all and Clear, for the agent's calls", () => {
     const explanation = {
       ...(ITEM.explanation as NonNullable<Item["explanation"]>),
       choices: ["Keep call 1", "Keep call 2"],
@@ -100,6 +105,19 @@ describe("WaitingFold", () => {
     });
     expect(html).toContain("<legend>Choose one or more</legend>");
     expect(html).not.toContain('type="radio"');
+    const boxes = html.split("<fieldset")[1].split("</fieldset>")[0];
+    expect(boxes.match(/type="checkbox"/g)).toHaveLength(3); // two choices and Other
+    expect(boxes).not.toContain('checked=""');
+    expect(boxes).toContain(">Select all</button>");
+    expect(boxes).toContain(">Clear</button>");
+    expect(boxes).toMatch(/<textarea[^>]*disabled=""/);
+  });
+
+  it("keeps the plain reply box, enabled, for an item with no choices", () => {
+    const html = fold(ITEM);
+    expect(html).not.toContain("<fieldset");
+    expect(html).toContain("Reply<textarea");
+    expect(html).not.toMatch(/<textarea[^>]*disabled/);
   });
 
   it("has no item anchor, so the link still goes to the Items list", () => {

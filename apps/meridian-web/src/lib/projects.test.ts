@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   componentsOf,
-  projectOf,
   planOf,
+  projectOf,
   projects,
   type Summary,
   stages,

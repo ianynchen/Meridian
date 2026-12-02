@@ -10,6 +10,58 @@ export function choiceReply(
   return lines.join("\n");
 }
 
+/** The state of the choices of one reply box: the selected choices, whether "Other:" is
+ * selected, and the text of its box. The text box is enabled only while `other` is true. */
+export type ChoiceState = { picked: string[]; other: boolean; text: string };
+export const CHOICE_START: ChoiceState = { picked: [], other: false, text: "" };
+
+export type ChoiceAction =
+  | { type: "pick"; choice: string; multiple: boolean }
+  | { type: "other"; on: boolean; multiple: boolean }
+  | { type: "all"; choices: string[] }
+  | { type: "clear" }
+  // `free`: the item shows no choices (yet), so the text is the owner's own answer
+  | { type: "text"; text: string; free: boolean }
+  | { type: "sent" };
+
+/** One step of the choices. A radio choice and "Other:" exclude each other; a check box
+ * does not change the others. Text that is typed stays when "Other:" goes off: it is only
+ * not sent then. */
+export function choiceReducer(
+  state: ChoiceState,
+  action: ChoiceAction,
+): ChoiceState {
+  switch (action.type) {
+    case "pick":
+      if (!action.multiple)
+        return { ...state, picked: [action.choice], other: false };
+      return {
+        ...state,
+        picked: state.picked.includes(action.choice)
+          ? state.picked.filter((c) => c !== action.choice)
+          : [...state.picked, action.choice],
+      };
+    case "other":
+      return {
+        ...state,
+        other: action.on,
+        picked: action.multiple || !action.on ? state.picked : [],
+      };
+    case "all":
+      return { ...state, picked: action.choices };
+    case "clear":
+      return { ...state, picked: [], other: false };
+    case "text":
+      return {
+        ...state,
+        text: action.text,
+        other: state.other || action.free,
+      };
+    case "sent":
+      return CHOICE_START;
+  }
+}
+
 /** Whether Accept shows on an open item. A comment is closed another way; a question is
  * accepted once the owner has replied (the server says whether the owner replied) or when it is
  * reopened or the list "The agent's calls". The server checks the same rule. */

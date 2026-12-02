@@ -1,10 +1,15 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useReducer, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import type { createApi } from "@/lib/generated/client";
 // Relative: the node tests (vitest) do not resolve the `@/` alias.
-import { canAccept, choiceReply } from "../../../lib/items";
+import {
+  CHOICE_START,
+  canAccept,
+  choiceReducer,
+  choiceReply,
+} from "../../../lib/items";
 
 type Item = components["schemas"]["ItemOut"];
 type Explanation = components["schemas"]["ExplanationOut"];
@@ -57,32 +62,25 @@ export function ExplanationParts({
  * One Send button: it saves the reply and, with the check box on (the default), starts the
  * agent's run that suggests the edit from it. */
 export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
-  const [text, setText] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
+  const [{ picked, other, text }, choose] = useReducer(
+    choiceReducer,
+    CHOICE_START,
+  );
   const [suggest, setSuggest] = useState(true);
   // The answers that the item offers (the explain session lists them), as radio buttons.
   // Code decides the form: check boxes only for the list "The agent's calls", where the
-  // owner can name more than one. "Other" opens the text box.
+  // owner can name more than one. The last choice is "Other:" with a text box, which is
+  // enabled only while "Other:" is selected (owner, 2026-12-01).
   const choices = item.explanation?.choices ?? [];
   const multiple = item.item_class === "agent-calls";
-  const [otherPicked, setOther] = useState(false);
-  // Text that the owner typed before the choices came (the explanation arrives after the
-  // item) keeps "Other" on, so it stays in view.
-  const other = otherPicked || (text !== "" && picked.length === 0);
   // The item shows two times on the page (the Items list and "Waiting on you"): each copy
   // needs its own radio group.
   const group = useId();
+  const otherBox = useRef<HTMLTextAreaElement>(null);
   const reply =
     choices.length > 0
       ? choiceReply(choices, picked, other ? text : null)
       : text;
-  const setReply = (value: string) => {
-    setText(value);
-    if (value === "") {
-      setPicked([]);
-      setOther(false);
-    }
-  };
   const path = { params: { path: { item_id: item.id } } };
   const isComment = item.kind === "comment"; // never accepted
   const willSuggest = suggest && answerWhy === undefined;
@@ -104,54 +102,69 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
       )}
       {!item.reopened && (
         <>
-          {choices.length > 0 && (
-            <fieldset>
+          {choices.length > 0 ? (
+            <fieldset className="choices">
               <legend>{multiple ? "Choose one or more" : "Choose one"}</legend>
+              {multiple && (
+                <p>
+                  <button
+                    type="button"
+                    onClick={() => choose({ type: "all", choices })}
+                  >
+                    Select all
+                  </button>{" "}
+                  <button
+                    type="button"
+                    onClick={() => choose({ type: "clear" })}
+                  >
+                    Clear
+                  </button>
+                </p>
+              )}
               {choices.map((choice) => (
-                <label
-                  key={choice}
-                  style={{ display: "block", overflowWrap: "anywhere" }}
-                >
+                <label key={choice}>
                   <input
                     type={multiple ? "checkbox" : "radio"}
                     name={group}
                     checked={picked.includes(choice)}
-                    onChange={(e) => {
-                      if (!multiple) {
-                        setPicked([choice]);
-                        setOther(false);
-                        setText("");
-                      } else if (e.target.checked) {
-                        setPicked([...picked, choice]);
-                      } else {
-                        setPicked(picked.filter((c) => c !== choice));
-                      }
-                    }}
+                    onChange={() => choose({ type: "pick", choice, multiple })}
                   />{" "}
                   {choice}
                 </label>
               ))}
-              <label style={{ display: "block" }}>
+              <label>
                 <input
                   type={multiple ? "checkbox" : "radio"}
                   name={group}
                   checked={other}
                   onChange={(e) => {
-                    setOther(e.target.checked);
-                    if (!e.target.checked) setText("");
-                    if (!multiple) setPicked([]);
+                    choose({ type: "other", on: e.target.checked, multiple });
+                    // the box is enabled after this render: then put the cursor in it
+                    if (e.target.checked)
+                      setTimeout(() => otherBox.current?.focus(), 0);
                   }}
                 />{" "}
-                Other
+                Other:
               </label>
+              <textarea
+                ref={otherBox}
+                aria-label="Other"
+                disabled={!other}
+                value={text}
+                onChange={(e) =>
+                  choose({ type: "text", text: e.target.value, free: false })
+                }
+                rows={3}
+              />
             </fieldset>
-          )}
-          {(choices.length === 0 || other) && (
+          ) : (
             <label>
-              {choices.length > 0 ? "Your answer" : "Reply"}
+              Reply
               <textarea
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) =>
+                  choose({ type: "text", text: e.target.value, free: true })
+                }
                 rows={3}
               />
             </label>
@@ -187,7 +200,7 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
                   });
                   if (sent.error) return sent;
                   // The reply is saved: clear it now, so a failed suggest cannot send it twice.
-                  setReply("");
+                  choose({ type: "sent" });
                 }
                 return willSuggest
                   ? api.POST("/items/{item_id}/suggest", path)
