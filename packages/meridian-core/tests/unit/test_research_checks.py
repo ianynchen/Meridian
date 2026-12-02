@@ -187,3 +187,32 @@ def test_the_join_leaves_out_an_empty_field_and_a_subject_that_was_not_asked() -
          "evidence": ["a"], "use": "Add no retry."}
     ]  # fmt: skip
     assert join({"other": [_cited()]}, ["libraries"]) == []
+
+
+def test_a_decision_is_judged_by_the_claims_that_its_field_points_to() -> None:
+    # a low-level TDD decision rests on its TDD's claim (`to: tdd.research`); the PRD holds a
+    # claim with the same id that must not decide it
+    from meridian.application.authoring.service import _rests_on_no_fact
+    from meridian.application.docmodel import load_declaration
+    from meridian.domain.authoring import StoredContent
+
+    def content(doc_type: str, **structured: list[dict[str, object]]) -> StoredContent:
+        return StoredContent(
+            document_type=doc_type, prefix="ACME", document_header="h", section_headers={},
+            narrative={}, structured=structured,
+        )  # fmt: skip
+
+    def claim(status: str) -> dict[str, object]:
+        return {"id": "RS-ACME-01", "subject": "pitfalls", "claim": "c", "status": status,
+                "block_id": "b", "authored_by": "x"}  # fmt: skip
+
+    decision = {"id": "DD-ACME3-01", "question": "q", "state": "decided", "alternatives": "a",
+                "research": ["RS-ACME-01"], "block_id": "d", "authored_by": "x"}  # fmt: skip
+    low = content("low-level-tdd", **{"design-decisions": [decision]})
+    decl = load_declaration()
+    fact = {"tdd": content("tdd", research=[claim("cited")]),
+            "prd": content("prd", research=[claim("skipped")])}  # fmt: skip
+    assert _rests_on_no_fact(decl, low, fact) == []
+    no_fact = {"tdd": content("tdd", research=[claim("nothing-found")])}
+    [reason] = _rests_on_no_fact(decl, low, no_fact)
+    assert reason.endswith("DD-ACME3-01 rests on RS-ACME-01, which states no fact (nothing-found)")

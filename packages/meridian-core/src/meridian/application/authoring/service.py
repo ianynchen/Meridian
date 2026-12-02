@@ -128,6 +128,26 @@ FIX_VERB = "plan-fix"
 #: (docs/components/research.md §4.1): only that run's checked claims are stored in it.
 RESEARCH_VERB = "research"
 RESEARCH_SECTION = "research"
+#: The types that research takes now. A PRD has the section, but PRD runs keep no tools
+#: until the decision record of research.md §4.7 (slice 4) supersedes DEC-0023 ruling 1,
+#: and its subjects `features` and `domain` have no prompt yet.
+_RESEARCH_TYPES = frozenset({"tdd"})
+
+
+def research_refusal(doc_type: DocumentType, state: str) -> str | None:
+    """Why a `doc_type` document in `state` takes no research (a run or a skip), or None.
+    A ratified document takes none: a new revision would take its ratification off."""
+    if all(s.id != RESEARCH_SECTION for s in doc_type.sections):
+        return "Only a document with a Research section can be researched"
+    if doc_type.id not in _RESEARCH_TYPES:
+        return (
+            "Only a TDD can be researched for now: the research of a PRD comes with its own"
+            " decision record (docs/components/research.md §4.7)"
+        )
+    if state != "draft":
+        return "A ratified document is not researched: its research is part of the ratification"
+    return None
+
 
 # The gap report every extraction raises on the features section (FR-1.14d).
 _GAP_REPORT = (
@@ -1784,6 +1804,7 @@ class AuthoringService:
                         f"{'s have' if n > 1 else ' has'} no entry with the source `owner`;"
                         " start the answer run on the question, or write the entry"
                     )
+            reasons += _rests_on_no_fact(decl, stored, ancestors)
             content = stored.as_document_content()
             # Every finding against the parent gates: a save may keep a known failure (journey §7).
             reasons += [
@@ -2195,6 +2216,66 @@ class AuthoringService:
             uuid4(), doc.id, doc.doc_type, latest.seq, content, engine(), attach_note=note
         )
         return await self._store.attach_revision(revision, run_id)
+
+    async def skip_research(self, document_id: UUID, reason: str, actor: Actor) -> RevisionRow:
+        """The owner skips the research (docs/components/research.md §4.5, the `ask` mode):
+        each subject of the type that has no claim gets one claim with the status `skipped`
+        and the owner's `reason`, so the gate before the options run passes. A subject with
+        claims keeps them. One revision by `actor`, with no review request: a skip states no
+        fact. Raises `ValueError` (not a human, a blank reason, a type with no Research
+        section, no revision, each subject has research or a skip), `RunInProgress`,
+        `StaleBase`, `DocumentNotFound`."""
+        _require_human(actor, "skip the research")
+        if not reason.strip():
+            raise ValueError("a skip needs a reason")
+        _require_plain(reason, "the reason")
+        doc = await self._document(document_id)
+        doc_type = self._declaration.document_type(doc.doc_type)
+        if refusal := research_refusal(doc_type, doc.state):
+            raise ValueError(refusal)
+        section = doc_type.section(RESEARCH_SECTION)
+        assert section.item is not None  # the declaration's research section holds claims
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no revision")
+        content = StoredContent.model_validate(latest.content)
+        done = {c.get("subject") for c in content.structured.get(RESEARCH_SECTION, ())}
+        subjects = next(f.values for f in section.item.fields if f.name == "subject")
+        left = [s for s in subjects if s not in done]
+        if not left:
+            raise ValueError("Each subject has research or a skip; nothing is left to skip")
+        claim = f"Skipped by the owner: {' '.join(reason.split())}"
+        changes = [
+            {"section": RESEARCH_SECTION, "action": "insert", "block_id": None, "after": None,
+             "item": {"subject": s, "claim": claim, "status": "skipped"}}
+            for s in left
+        ]  # fmt: skip
+        try:
+            ops = to_change_ops(
+                self._declaration,
+                doc.doc_type,
+                changes,
+                content,
+                _item_ids(await self._ancestors(doc)),
+                await self._store.used_item_ids(doc.id),
+            )
+        except LabelsInvalid:
+            raise ValueError(
+                "the reason names an id of no item; write the reason without that id"
+            ) from None
+        content = apply_changes(
+            content, ops, actor.as_str(), declaration=self._declaration, by_code=True
+        )
+        revision = self._new_revision(
+            uuid4(),
+            doc.id,
+            doc.doc_type,
+            latest.seq,
+            content,
+            actor,
+            attach_note=f"Research skipped: {', '.join(left)}",
+        )
+        return await self._store.attach_revision(revision)
 
     async def answer_fixes_since(
         self, document_id: UUID, started_at: datetime
@@ -3560,6 +3641,44 @@ def _strings(value: object) -> Iterator[str]:
     elif isinstance(value, list | tuple):
         for entry in value:
             yield from _strings(entry)
+
+
+#: The statuses of a research claim that state no fact (research.md §4.5).
+_NO_FACT = frozenset({"nothing-found", "skipped"})
+
+
+def _rests_on_no_fact(
+    decl: Declaration, stored: StoredContent, ancestors: Mapping[str, StoredContent]
+) -> list[str]:
+    """The gate reasons of `stored` for each item whose field `research` names a claim (of
+    the document or of an ancestor) that states no fact: a decision cannot rest on it
+    (research.md §4.5, rule 10)."""
+
+    def claims(target: str) -> dict[str, str]:
+        """The status of each claim of `target`: `research` (the document's own) or
+        `<type>.research` (an ancestor's, as the field's `to` names it)."""
+        owner, _, _ = target.rpartition(".")
+        content = stored if not owner else ancestors.get(owner)
+        held = () if content is None else content.structured.get(RESEARCH_SECTION, ())
+        return {str(c["id"]): str(c.get("status")) for c in held if isinstance(c.get("id"), str)}
+
+    reasons = []
+    for section in decl.document_type(stored.document_type).sections:
+        field = next(
+            (f for f in (section.item.fields if section.item else ()) if f.name == "research"),
+            None,
+        )
+        if field is None:
+            continue
+        status = {k: v for target in field.targets for k, v in claims(target).items()}
+        for item in stored.structured.get(section.id, ()):
+            for claim in listed(item.get("research")):
+                if (found := status.get(str(claim))) in _NO_FACT:
+                    reasons.append(
+                        f"{section.title}: {item.get('id', 'an item')} rests on {claim},"
+                        f" which states no fact ({found})"
+                    )
+    return reasons
 
 
 def _require_human(actor: Actor, act: str) -> None:

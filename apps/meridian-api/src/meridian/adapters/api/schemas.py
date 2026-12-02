@@ -240,7 +240,9 @@ class DocumentDetail(BaseModel):
     sources: list[str]  # names only, never paths
     describable: bool  # the type has the Current Architecture section
     can_describe: bool
-    can_research: bool  # the type has the Research section, a revision, no run working
+    can_research: bool  # a draft TDD with a revision and no run working
+    can_skip_research: bool  # as can_research, and a subject has no claim yet
+    research_wait: str | None  # why the options run waits for the research; None: it does not
     can_options: bool  # a choice section with no chosen item, a revision, no run working
     can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle

@@ -17,6 +17,7 @@ from meridian.application.authoring.service import (
     can_defer,
     detail_sections,
     parent_covers,
+    research_refusal,
 )
 from meridian.application.ports import ProposalPending
 
@@ -37,4 +38,5 @@ __all__ = [
     "detail_sections",
     "parent_covers",
     "render_markdown",
+    "research_refusal",
 ]

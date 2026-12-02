@@ -2,6 +2,7 @@
 
 import contextvars
 import hashlib
+from collections.abc import Callable
 from datetime import date
 from importlib.resources import files
 
@@ -439,5 +440,22 @@ def test_each_read_records_the_file_and_its_hash_cached_or_not() -> None:
 
     first, second = contextvars.copy_context().run(read_twice)
     expected = {name: prompts._parse(name, files(prompts).joinpath(name).read_text())[1]
-                for name in ("design.md", "ste.md")}  # fmt: skip
+                for name in ("design.md", "research-use.md", "ste.md")}  # fmt: skip
     assert first == second == expected
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        prompts.options_note,
+        prompts.design_note,
+        prompts.design_details_note,
+        prompts.low_level_design_note,
+    ],
+)
+def test_each_deciding_run_follows_the_research(note: Callable[[], str]) -> None:
+    # research.md §4.5 and rule 10: the claims land in the decisions, not an appendix
+    text = " ".join(note().split())
+    assert "follow its `use`" in text
+    assert "name the claims that it rests on in its field `research`" in text
+    assert "`nothing-found` or `skipped` claim states no fact" in text

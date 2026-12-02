@@ -357,12 +357,12 @@ def describe_note(sources: str, prd_current_state: str, today: str) -> str:
 def options_note() -> str:
     """The note of an options run: the rules of the options verb. The PRD comes with the
     parent in the run's prompt."""
-    return _text("options.md")
+    return _text("options.md") + "\n\n" + _text("research-use.md")
 
 
 def design_note() -> str:
     """The note of a design run: the rules of the design verb."""
-    return _text("design.md")
+    return _text("design.md") + "\n\n" + _text("research-use.md")
 
 
 def review_web_note() -> str:
@@ -386,12 +386,12 @@ def parent_items_part(items: str) -> str:
 
 def design_details_note() -> str:
     """The note of a design-details run: the rules of the design-details verb."""
-    return _text("design-details.md")
+    return _text("design-details.md") + "\n\n" + _text("research-use.md")
 
 
 def low_level_design_note() -> str:
     """The note of a low-level-design run: the rules of the low-level-design verb."""
-    return _text("low-level-design.md")
+    return _text("low-level-design.md") + "\n\n" + _text("research-use.md")
 
 
 def plan_parent_items_part(items: str) -> str:

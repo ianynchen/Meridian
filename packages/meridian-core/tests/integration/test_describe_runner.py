@@ -423,6 +423,7 @@ async def test_an_options_run_with_a_bad_marker_gets_a_repair_turn(
     good = options(f"The gateway is shared [evidence: {cite(sources, 'app.py')}#L1].")
     fake = FakeEngine([reading("app.py", bad), good])
     runs = runner(service, fake, sources)
+    await service.skip_research(doc_id, "Not what this test checks.", operator())
 
     run = await runs.start_options(doc_id)
     await runs.wait_idle()

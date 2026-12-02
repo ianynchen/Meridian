@@ -450,6 +450,10 @@
             "title": "Can Research",
             "type": "boolean"
           },
+          "can_skip_research": {
+            "title": "Can Skip Research",
+            "type": "boolean"
+          },
           "can_start_child": {
             "title": "Can Start Child",
             "type": "boolean"
@@ -583,6 +587,17 @@
             ],
             "title": "Parent Type"
           },
+          "research_wait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Wait"
+          },
           "revision": {
             "anyOf": [
               {
@@ -669,6 +684,8 @@
           "describable",
           "can_describe",
           "can_research",
+          "can_skip_research",
+          "research_wait",
           "can_options",
           "can_design",
           "can_design_details",
@@ -3328,6 +3345,79 @@
           }
         },
         "summary": "Start a research run: one session for each subject; code stores the claims"
+      }
+    },
+    "/documents/{document_id}/research/skip": {
+      "post": {
+        "operationId": "skip_research_documents__document_id__research_skip_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skip the research of each subject that has none, with the owner's reason"
       }
     },
     "/documents/{document_id}/review": {

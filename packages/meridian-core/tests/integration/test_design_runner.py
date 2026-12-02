@@ -236,7 +236,7 @@ async def test_two_design_runs_on_one_runner_each_record_the_prompt_files(
     for run in done:
         assert (await service.get_run(run.id)).state == "succeeded"
         assert await prompts_used(service, run.id) == {
-            "ste.md", "revise-system.md", "revise.md", "design.md",
+            "ste.md", "revise-system.md", "revise.md", "design.md", "research-use.md",
             "no-sources.md", "no-sources-evidence.md",
         }  # fmt: skip
 

@@ -2,8 +2,11 @@
 
 Ticket: MERIDIAN-117. Study: `docs/research/research-step.md`.
 
-**Status:** slice 1 (the section and the checks) and slice 2 (the research run for a TDD)
-are built. §11 says what slice 2 decided while building. Slices 3 to 6 are not built.
+**Status:** slice 1 (the section and the checks), slice 2 (the research run for a TDD) and
+the first part of slice 3 (the gate, the skip in the `ask` mode, the use by the deciding
+runs, the review criterion) are built. §11 and §12 say what was decided while building.
+Not built: the `rule` skip mode, the `owner` claim from an answered question, the
+readable Research page (slice 3, second part); slices 4 to 6.
 
 ## 1. Why
 
@@ -550,3 +553,33 @@ Known issues from this slice, recorded and not designed for:
   23). The trial records the length of the quotes.
 - A read of an unknown source can count as a look for the check of item 10. Low
   probability.
+
+## 12. What the first part of slice 3 decided while building (2026-12-02)
+
+1. **Slice 3 has two PRs.** The first one has what a full TDD trial needs: the gate before
+   the options run, the skip in the `ask` mode, the rule of use in the options, design,
+   design-details and low-level design notes (`research-use.md`), the ratification reason,
+   the review criterion (v23), and the two portal actions. The second one has the `rule`
+   skip mode (`research-skip.md`), the `owner` claim from an answered question, and the
+   readable Research page.
+2. **The two portal actions come with the gate**, not with the pages: without them, the gate
+   would stop "Propose options" in the portal with no way on.
+3. **A skip covers each subject that has no claim**, with one `skipped` claim each. A
+   subject with claims keeps them. A second skip with no subject left is refused. The
+   revision is the owner's (`saved_by` the owner), with no review request.
+4. **The gate counts the open blocking questions anchored on the Research section** (the
+   section's header block), as `plan_waits` counts the open questions of a plan.
+5. **The review criterion is on the TDD only** for now (v23). The PRD gets it with its
+   research run (slice 4): a PRD has no claim before then.
+6. **A session does not see the claims of the subjects that run again.** Trial of
+   2026-12-02: the rerun `decisions` session saw the old claims of its own subject (9 of
+   them from records of the baseline design) and asked the owner about them, though the run
+   replaced them.
+7. **A ratified document takes no research.** A research run or a skip writes a revision,
+   and a new revision takes the ratification off. So `start_research` and
+   `skip_research` refuse a ratified document, and the portal offers neither on it. The
+   options wait (`research_wait`) shows only while the options are open. Research on a
+   ratified document, as an amendment, is a new decision for the owner if it is needed.
+8. **Not built yet:** the rule of §4.6 in the low-level design prompt (outside research
+   only for a library or API that no TDD claim covers, or a component of high risk). The
+   low-level design runs get the TDD's claims through `research-use.md`.

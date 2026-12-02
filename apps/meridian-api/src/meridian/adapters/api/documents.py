@@ -67,9 +67,11 @@ from meridian.application.assistants.runner import (
     can_plan,
     can_research,
     plan_waits,
+    research_waits,
 )
 from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import (
+    RESEARCH_SECTION,
     AuthoringService,
     BlockEdit,
     ChecksFailed,
@@ -519,6 +521,30 @@ def documents_router(deps: AppDeps) -> APIRouter:
             )
         )
         doc_type = deps.declaration.document_type(doc.doc_type)
+        # the options wait for the research, or the owner's skip (research.md §4.5); only a
+        # document whose options are open waits
+        research_wait = (
+            research_waits(
+                doc_type,
+                None if rev is None else StoredContent.model_validate(rev.content),
+                await service.threads(document_id),
+            )
+            if can_options
+            else None
+        )
+        can_options = can_options and research_wait is None
+        researchable = rev is not None and idle and can_research(doc_type, doc.state)
+        subjects = next(
+            (
+                f.values
+                for s in doc_type.sections
+                if s.id == RESEARCH_SECTION and s.item is not None
+                for f in s.item.fields
+                if f.name == "subject"
+            ),
+            (),
+        )
+        has_claims = {c.get("subject") for c in structured.get(RESEARCH_SECTION, ())}
         parent_type = (
             None
             if doc.parent_id is None
@@ -592,7 +618,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             sources=sources,
             describable=describable,
             can_describe=bool(sources) and idle,
-            can_research=rev is not None and idle and can_research(doc_type),
+            can_research=researchable,
+            can_skip_research=researchable and any(s not in has_claims for s in subjects),
+            research_wait=research_wait,
             can_options=can_options,
             can_design=rev is not None and idle and can_design(doc_type, structured),
             can_design_details=rev is not None
@@ -718,6 +746,16 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def research(document_id: UUID, body: ResearchIn) -> Started:
         run = await deps.runner.start_research(document_id, body.sources, body.subjects)
         return Started(run=_run_out(run))
+
+    @router.post(
+        "/documents/{document_id}/research/skip",
+        status_code=204,
+        responses=_ERRORS,
+        summary="Skip the research of each subject that has none, with the owner's reason",
+    )
+    async def skip_research(document_id: UUID, body: ReasonIn) -> Response:
+        await service.skip_research(document_id, body.reason, deps.operator)
+        return Response(status_code=204)
 
     @router.post(
         "/documents/{document_id}/options",

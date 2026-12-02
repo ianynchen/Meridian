@@ -28,7 +28,19 @@ def chosen() -> dict[str, object]:
 
 async def new_tdd(client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps) -> str:
     frd_id = await ratified_frd(client, engine, deps)
-    return str((await client.post(f"/documents/{frd_id}/child")).json()["id"])
+    tdd_id = str((await client.post(f"/documents/{frd_id}/child")).json()["id"])
+    # the options wait for the research or the owner's skip (research.md §4.5)
+    tdd = await detail(client, tdd_id)
+    assert tdd["can_options"] is False
+    assert tdd["research_wait"].startswith("Run the research or skip it first")
+    refused = await client.post(f"/documents/{tdd_id}/options")
+    assert refused.status_code == 400 and "Run the research" in refused.json()["detail"]
+    skipped = await client.post(
+        f"/documents/{tdd_id}/research/skip", json={"reason": "Not what this test checks."}
+    )
+    assert skipped.status_code == 204, skipped.text
+    assert (await detail(client, tdd_id))["research_wait"] is None
+    return tdd_id
 
 
 async def test_can_options_true_on_a_new_tdd_false_after_a_choice(
@@ -94,3 +106,26 @@ async def test_the_design_summary_offers_no_draft_details_and_the_frd_features_d
     assert {s["id"]: s["has_details"] for s in tdd["sections"]}["design-summary"] is False
     frd = await detail(client, tdd["parent_id"])
     assert {s["id"]: s["has_details"] for s in frd["sections"]}["features"] is True
+
+
+async def test_the_skip_refuses_a_blank_reason_and_a_second_skip(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await new_tdd(client, engine, deps)  # it skipped each subject
+    assert (await detail(client, tdd_id))["can_skip_research"] is False
+    again = await client.post(f"/documents/{tdd_id}/research/skip", json={"reason": "Again."})
+    assert again.status_code == 400 and "nothing is left to skip" in again.json()["detail"]
+    blank = await client.post(f"/documents/{tdd_id}/research/skip", json={"reason": " "})
+    assert blank.status_code == 400
+
+
+async def test_an_frd_has_no_research_wait(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    frd_id = await ratified_frd(client, engine, deps)
+    frd = await detail(client, frd_id)
+    assert (frd["research_wait"], frd["can_research"], frd["can_skip_research"]) == (
+        None,
+        False,
+        False,
+    )

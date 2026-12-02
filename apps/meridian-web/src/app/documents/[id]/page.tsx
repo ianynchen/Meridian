@@ -1146,6 +1146,61 @@ export default function DocumentPage() {
           {noSources && <span> {NO_SOURCES}</span>}
         </form>
       )}
+      {detail.can_research && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const chosen = new FormData(e.currentTarget).getAll("source");
+            void act(() =>
+              api.POST("/documents/{document_id}/research", {
+                params: { path: { document_id: id } },
+                body: { sources: chosen.map(String) },
+              }),
+            );
+          }}
+        >
+          {detail.sources.length > 0 && (
+            <fieldset disabled={blocked}>
+              <legend>Research: the sources to read</legend>
+              {detail.sources.map((name) => (
+                <label key={name}>
+                  <input type="checkbox" name="source" value={name} /> {
+                    name
+                  }{" "}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <button type="submit" disabled={blocked} title={blockedWhy}>
+            Run the research
+          </button>
+        </form>
+      )}
+      {detail.can_skip_research && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const reason = String(
+              new FormData(e.currentTarget).get("reason") ?? "",
+            );
+            void act(() =>
+              api.POST("/documents/{document_id}/research/skip", {
+                params: { path: { document_id: id } },
+                body: { reason },
+              }),
+            );
+          }}
+        >
+          <label>
+            Why skip the research?{" "}
+            <input name="reason" required disabled={blocked} />
+          </label>{" "}
+          <button type="submit" disabled={blocked} title={blockedWhy}>
+            Skip the research
+          </button>
+        </form>
+      )}
+      {detail.research_wait && <p>{detail.research_wait}</p>}
       {status && <p data-testid="run-status">{status}</p>}
       {running && <p>Actions are off while the agent is working.</p>}
       {error && (

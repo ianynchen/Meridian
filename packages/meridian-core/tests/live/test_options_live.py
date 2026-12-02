@@ -32,6 +32,7 @@ async def test_a_real_options_run_suggests_candidate_options(
         gate = {s.id for s in declaration.document_type("tdd").sections if s.role == "gate"}
 
         assert required
+        await service.skip_research(tdd.id, "Not what this test checks.", operator())
         run = await runner.start_options(tdd.id)
         await runner.wait_idle()
 
