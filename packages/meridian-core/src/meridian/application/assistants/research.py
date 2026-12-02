@@ -146,57 +146,25 @@ def check_join(
     questions: Sequence[Mapping[str, object]],
 ) -> list[str]:
     """The problems of the join session's `verdict` over the numbered `claims` and
-    `questions` (from 1), each a sentence for its repair turn: a number that does not exist
-    or is in two groups of one list, a group of fewer than two, a `nothing-found` claim in a
-    group (it states no fact, so the fact could go), a group that leaves a subject with no
-    claim, and a conflict whose `decision` is not a claim of the subject `decisions`, or
-    whose `claim` is one."""
+    `questions` (from 1), each a sentence for its repair turn: a question number that does
+    not exist or is in two groups, a group of fewer than two, and a conflict whose
+    `decision` is not a claim of the subject `decisions`, or whose `claim` is one."""
     problems: list[str] = []
-    for key, items, word in (
-        ("same_claims", claims, "claim"),
-        ("same_questions", questions, "question"),
-    ):
-        seen: set[int] = set()
-        for g, group in enumerate(verdict.get(key, ()), 1):
-            numbers = list(group) if isinstance(group, Sequence) else []
-            problems += [
-                f"{key} {g}: {word} {n} does not exist"
-                for n in numbers
-                if not (isinstance(n, int) and 1 <= n <= len(items))
-            ]
-            if len(set(numbers)) < 2:
-                problems.append(f"{key} {g}: a group needs two {word}s or more")
-            problems += [
-                f"{key} {g}: {word} {n} is in two groups" for n in sorted(set(numbers) & seen)
-            ]
-            seen |= {n for n in numbers if isinstance(n, int)}
-            if key == "same_claims":
-                problems += [
-                    f"{key} {g}: claim {n} is {NOTHING_FOUND}: it states no fact, so it is in no"
-                    " group"
-                    for n in numbers
-                    if isinstance(n, int)
-                    and 1 <= n <= len(items)
-                    and items[n - 1].get("status") == NOTHING_FOUND
-                ]
-
-    # each subject keeps a claim (§4.5): the first of each group stays. It runs with the other
-    # checks, so that the one repair turn hears each problem; only valid numbers count.
-    def valid(group: object) -> list[int]:
-        numbers = group if isinstance(group, Sequence) else ()
-        return sorted({n for n in numbers if isinstance(n, int) and 1 <= n <= len(claims)})
-
-    gone = {n for group in verdict.get("same_claims", ()) for n in valid(group)[1:]}
-    left = {c.get("subject") for n, c in enumerate(claims, 1) if n not in gone}
-    for g, group in enumerate(verdict.get("same_claims", ()), 1):
-        for n in valid(group)[1:]:
-            subject = claims[n - 1].get("subject")
-            if subject not in left:
-                problems.append(
-                    f"same_claims {g}: it leaves the subject {subject} with no claim; keep its"
-                    " claim apart"
-                )
-                left.add(subject)  # one sentence for each subject
+    seen: set[int] = set()
+    for g, group in enumerate(verdict.get("same_questions", ()), 1):
+        numbers = list(group) if isinstance(group, Sequence) else []
+        problems += [
+            f"same_questions {g}: question {n} does not exist"
+            for n in numbers
+            if not (isinstance(n, int) and 1 <= n <= len(questions))
+        ]
+        if len(set(numbers)) < 2:
+            problems.append(f"same_questions {g}: a group needs two questions or more")
+        problems += [
+            f"same_questions {g}: question {n} is in two groups"
+            for n in sorted(set(numbers) & seen)
+        ]
+        seen |= {n for n in numbers if isinstance(n, int)}
     for i, conflict in enumerate(verdict.get("conflicts", ()), 1):
         assert isinstance(conflict, Mapping)  # the schema's shape
         claim, decision = conflict.get("claim"), conflict.get("decision")
@@ -224,56 +192,37 @@ def apply_join(
     claims: Sequence[Mapping[str, object]],
     questions: Sequence[Mapping[str, object]],
 ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, object]]:
-    """The claims and the questions after a checked join `verdict`, and its record: of each
-    group of claims (or questions) that say the same thing, the first in the run's order
-    stays and the others go; a merged question keeps the highest rating; a claim whose `use`
-    goes against a recorded decision keeps its fact and loses its `use`. Code changes no
-    text: it drops whole items and fields."""
-
-    def dropped(groups: Sequence[object]) -> set[int]:
-        out: set[int] = set()
-        for group in groups:
-            numbers = sorted({n for n in group if isinstance(n, int)})  # type: ignore[attr-defined]
-            out |= set(numbers[1:])
-        return out
-
-    gone = dropped(verdict.get("same_claims", ()))
-    asked_gone = dropped(verdict.get("same_questions", ()))
-    kept_questions = [dict(q) for q in questions]
+    """The claims and the questions after a checked join `verdict`, and its record. The
+    questions of each group become one question, at the place of the first, whose text holds
+    each of them, numbered, with the highest rating: the owner answers once, and no question
+    is lost. A claim whose `use` goes against a recorded decision keeps its fact and loses
+    its `use`. No claim is merged: a merge that keeps one claim of a group lost facts (live
+    check of 2026-12-02), and a repeated fact costs only prompt length. Code writes no text
+    of its own."""
+    out_questions: list[dict[str, object] | None] = [dict(q) for q in questions]
+    joined: list[dict[str, object]] = []
     for group in verdict.get("same_questions", ()):
         numbers = sorted({n for n in group if isinstance(n, int)})  # type: ignore[attr-defined]
-        top = max(
+        texts = [str(questions[n - 1].get("question")) for n in numbers]
+        rating = max(
             (str(questions[n - 1].get("rating")) for n in numbers), key=lambda r: _RANK.get(r, 0)
         )
-        kept_questions[numbers[0] - 1]["rating"] = top
+        out_questions[numbers[0] - 1] = {
+            **dict(questions[numbers[0] - 1]),
+            "question": "\n".join(f"{k}. {t}" for k, t in enumerate(texts, 1)),
+            "rating": rating,
+        }
+        for n in numbers[1:]:
+            out_questions[n - 1] = None
+        joined.append({"into": numbers[0], "questions": texts})
     out_claims = [dict(c) for c in claims]
     uses: list[dict[str, object]] = []
     for conflict in verdict.get("conflicts", ()):
         assert isinstance(conflict, Mapping)
         claim, decision = int(conflict["claim"]), int(conflict["decision"])
-        if claim in gone or "use" not in out_claims[claim - 1]:
+        if "use" not in out_claims[claim - 1]:
             continue
         uses.append({"claim": claims[claim - 1].get("claim"), "use": out_claims[claim - 1].pop("use"),
                      "decision": claims[decision - 1].get("claim"), "why": conflict.get("why")})  # fmt: skip
-    merged = [
-        {
-            "kept": items[numbers[0] - 1].get(field),
-            "dropped": [items[n - 1].get(field) for n in numbers[1:]],
-        }
-        for key, items, field in (
-            ("same_claims", claims, "claim"),
-            ("same_questions", questions, "question"),
-        )
-        for numbers in (sorted({n for n in g if isinstance(n, int)}) for g in verdict.get(key, ()))  # type: ignore[attr-defined]
-    ]
-    record: dict[str, object] = {
-        "claims_merged": len(gone),
-        "questions_merged": len(asked_gone),
-        "merged": merged,
-        "uses_dropped": uses,
-    }
-    return (
-        [c for n, c in enumerate(out_claims, 1) if n not in gone],
-        [q for n, q in enumerate(kept_questions, 1) if n not in asked_gone],
-        record,
-    )
+    record: dict[str, object] = {"questions_joined": joined, "uses_dropped": uses}
+    return out_claims, [q for q in out_questions if q is not None], record

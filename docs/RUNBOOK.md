@@ -732,10 +732,11 @@ out `-n`.
 - A fact that the session could not find a source for is a question item on the Research
   section, for the owner.
 - After the subject sessions, one join session reads all claims and questions of the run.
-  It does no research. Code keeps the first of each group of claims (or questions) that say
-  the same thing, and drops the `use` of a claim that goes against a recorded decision (a
-  claim of the subject `decisions`). The run record (`usage["research"]["join"]`) and the
-  result line say what was merged. A join that fails changes nothing.
+  It does no research. Code makes one question item of each group of questions on one
+  point (each question's text, numbered, at the highest rating), and drops the `use` of a
+  claim that goes against a recorded decision (a claim of the subject `decisions`). No claim
+  is merged. The run record (`usage["research"]["join"]`) and the result line say what was
+  joined. A join that fails changes nothing.
 - A session that fails (its time cap, an engine error, no claim that passes) gives its
   subject one `nothing-found` claim with the reason. When the subject has claims from an
   earlier run, those claims stay. One failed subject does not fail the run.

@@ -235,78 +235,35 @@ ASK = [{"question": "Which budget?", "rating": "blocking"},
 
 def test_the_join_check_refuses_numbers_that_do_not_exist_and_wrong_conflicts() -> None:
     claims = [LIB, PIT, TOOLS, DEC]
-    good = {"same_claims": [[1, 2]], "same_questions": [[1, 2]],
+    good = {"same_questions": [[1, 2]],
             "conflicts": [{"claim": 3, "decision": 4, "why": "DEC-0018 says tool-less."}]}  # fmt: skip
     assert check_join(good, claims, ASK) == []
-    bad = {"same_claims": [[1, 9], [2]], "same_questions": [[0, 3]],
-           "conflicts": [{"claim": 4, "decision": 1, "why": "x"}]}  # fmt: skip
+    bad = {"same_questions": [[0, 3], [3, 3], [1, 3]],
+           "conflicts": [{"claim": 4, "decision": 1, "why": "x"}, {"claim": 9, "decision": 4, "why": "x"}]}  # fmt: skip
     assert check_join(bad, claims, ASK) == [
-        "same_claims 1: claim 9 does not exist",
-        "same_claims 2: a group needs two claims or more",
         "same_questions 1: question 0 does not exist",
+        "same_questions 2: a group needs two questions or more",
+        "same_questions 2: question 3 is in two groups",
+        "same_questions 3: question 3 is in two groups",
         "conflicts 1: claim 1 is not a claim of the subject decisions",
         "conflicts 1: claim 4 is a recorded decision; only another claim can conflict with it",
+        "conflicts 2: claim 9 does not exist",
     ]
 
 
-def test_the_join_keeps_the_first_of_each_group_and_drops_a_use_against_a_decision() -> None:
-    verdict = {"same_claims": [[2, 1]], "same_questions": [[2, 1]],
+def test_the_join_makes_one_question_of_each_group_and_drops_a_use_against_a_decision() -> None:
+    # live check of 2026-12-02: a merge that keeps one item and drops the rest lost facts, so
+    # the join merges no claim; it joins the questions of one point into one item
+    verdict = {"same_questions": [[3, 1]],
                "conflicts": [{"claim": 3, "decision": 4, "why": "DEC-0018 says tool-less."}]}  # fmt: skip
-    claims, questions, record = apply_join(verdict, [LIB, PIT, TOOLS, DEC], ASK)
-    # the first in the order of the run stays: the libraries claim, the blocking question
-    assert claims == [LIB, {k: v for k, v in TOOLS.items() if k != "use"}, DEC]
-    assert questions == [ASK[0], ASK[2]]
+    claims, questions, record = apply_join(verdict, [LIB, PIT, TOOLS, DEC], ASK[:2] + [ASK[1]])
+    assert claims == [LIB, PIT, {k: v for k, v in TOOLS.items() if k != "use"}, DEC]
+    assert questions == [
+        {"question": "1. Which budget?\n2. Which budget, in other words?", "rating": "blocking"},
+        ASK[1],
+    ]
     assert record == {
-        "claims_merged": 1,
-        "questions_merged": 1,
-        # the owner sees what went, and into which item: code changes no text
-        "merged": [
-            {"kept": LIB["claim"], "dropped": [PIT["claim"]]},
-            {"kept": ASK[0]["question"], "dropped": [ASK[1]["question"]]},
-        ],
+        "questions_joined": [{"into": 1, "questions": ["Which budget?", "Which budget, in other words?"]}],
         "uses_dropped": [{"claim": TOOLS["claim"], "use": TOOLS["use"],
                           "decision": DEC["claim"], "why": "DEC-0018 says tool-less."}],
     }  # fmt: skip
-
-
-def test_a_merged_question_keeps_the_highest_rating() -> None:
-    _, questions, _ = apply_join(
-        {"same_claims": [], "same_questions": [[2, 1]], "conflicts": []}, [], ASK[1::-1]
-    )
-    assert questions == [{"question": "Which budget, in other words?", "rating": "blocking"}]
-
-
-def test_the_join_check_keeps_each_fact_each_subject_and_one_group_for_each_number() -> None:
-    # review of 2026-12-02: a group could keep a nothing-found claim and drop the fact, leave
-    # a subject with no claim, or hold one number in two groups and lose a blocking rating
-    looked = {
-        "subject": "libraries",
-        "claim": "Looked for a time limit.",
-        "status": "nothing-found",
-    }
-    claims = [LIB, looked, PIT, {**PIT, "claim": "Another pitfalls fact."}]
-    assert check_join(
-        {"same_claims": [[2, 3]], "same_questions": [], "conflicts": []}, claims, ASK
-    ) == ["same_claims 1: claim 2 is nothing-found: it states no fact, so it is in no group"]
-    only = [LIB, {**PIT, "subject": "architecture"}, PIT]
-    assert check_join(
-        {"same_claims": [[1, 2]], "same_questions": [], "conflicts": []}, only, ASK
-    ) == ["same_claims 1: it leaves the subject architecture with no claim; keep its claim apart"]
-    twice = {"same_claims": [], "same_questions": [[2, 3], [1, 2]], "conflicts": []}
-    assert check_join(twice, claims, ASK) == ["same_questions 2: question 2 is in two groups"]
-
-
-def test_a_repeated_number_and_two_problems_at_once_are_judged_right() -> None:
-    claims = [LIB, PIT, {**PIT, "claim": "Another pitfalls fact."}]
-    # [1, 1, 2] merges claims 1 and 2 only: libraries keeps claim 1
-    assert (
-        check_join({"same_claims": [[1, 1, 2]], "same_questions": [], "conflicts": []}, claims, ASK)
-        == []
-    )
-    # one turn hears each problem: a bad number and a subject left with no claim
-    only = [LIB, {**PIT, "subject": "architecture"}]
-    verdict = {"same_claims": [[1, 2]], "same_questions": [[0, 1]], "conflicts": []}
-    assert check_join(verdict, only, ASK) == [
-        "same_questions 1: question 0 does not exist",
-        "same_claims 1: it leaves the subject architecture with no claim; keep its claim apart",
-    ]

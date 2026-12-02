@@ -133,9 +133,8 @@ _GROUPS: dict[str, object] = {
 JOIN_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["same_claims", "same_questions", "conflicts"],
+    "required": ["same_questions", "conflicts"],
     "properties": {
-        "same_claims": _GROUPS,
         "same_questions": _GROUPS,
         "conflicts": _list(
             ("claim", "decision", "why"),
@@ -357,14 +356,16 @@ class _ResearchRuns:
         tokens: dict[str, object],
     ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, object]]:
         """The join session (research.md §4.3, rule 17, §14): it reads every claim and
-        question of the run, numbered, and gives the groups that say the same thing and the
+        question of the run, numbered, and gives the groups of questions on one point and the
         uses that go against a recorded decision; code checks the answer (`check_join`),
         gives one repair turn, and applies it (`apply_join`). It does no research and writes
-        no text. Returns the claims, the questions and the record. With fewer than two
-        claims and fewer than two questions, or on a failure, the claims and questions stay
-        as they came. It never raises; the session is closed."""
-        if len(claims) < 2 and len(questions) < 2:  # a group needs two items of one kind
-            return claims, questions, {"skipped": "fewer than two claims and two questions"}
+        no text of its own. Returns the claims, the questions and the record. With no two
+        questions and no recorded decision to check, or on a failure, the claims and
+        questions stay as they came. It never raises; the session is closed."""
+        decisions = any(c.get("subject") == "decisions" for c in claims)
+        if len(questions) < 2 and not (decisions and len(claims) >= 2):
+            # nothing to join: no two questions, and no recorded decision and another claim
+            return claims, questions, {"skipped": "no two questions and no decision to check"}
         limits = limits_for(self._limits, RESEARCH_VERB)
         first = research_join_prompt(
             _json([{"number": n, **c} for n, c in enumerate(claims, 1)]),
@@ -616,13 +617,10 @@ def _result(
     questions = sum(len(f.open_questions) for f in found) if asked is None else asked
     if questions:
         parts.append(f"{count(questions, 'question')} for you.")
-    merged = [
-        count(n, word)
-        for key, word in (("claims_merged", "claim"), ("questions_merged", "question"))
-        if isinstance(n := (joined or {}).get(key), int) and n
-    ]
-    if merged:
-        parts.append(f"Merged: {' and '.join(merged)}.")
+    if joined_questions := len((joined or {}).get("questions_joined") or ()):  # type: ignore[arg-type]
+        parts.append(
+            f"Joined: {count(joined_questions, 'group')} of questions on one point, one item each."
+        )
     if uses := len((joined or {}).get("uses_dropped") or ()):  # type: ignore[arg-type]
         went = "it goes" if uses == 1 else "they go"
         parts.append(f"{count(uses, 'use')} left out: {went} against a recorded decision.")

@@ -375,7 +375,7 @@ place, the runner.
 | The skip decision | the document's inputs, the subjects, the mode | `research` or `skip` for each subject | what runs next |
 | A subject session | one subject, its questions, the tools | claims and questions | the other subjects |
 | The join | the claims of each subject | the Research section | sessions |
-| The join session (§14) | the numbered claims and questions of the run | groups that say the same thing, uses against a decision | the sessions, the store |
+| The join session (§14) | the numbered claims and questions of the run | groups of questions on one point, uses against a decision | the sessions, the store |
 | Describe | the sources | Current Architecture | the research run (it stays a run of its own; the research sequence only starts it) |
 | The gate | the document | wait, or go | which step asks |
 
@@ -611,36 +611,39 @@ findings and their fixes:
 
 The TDD trial on a copy showed two things that a code join cannot see (§13 item 2): two
 subjects asked one question in other words, and the design then wrote two decisions; and
-the `use` of a `pitfalls` claim (RS-PRI-42, from OWASP: "give the import agent only tools
-that write to its draft") went against a recorded decision that the `decisions` session
-found (DEC-0018: agent turns have no tools). The sessions run at the same time, so none
-saw the other's work.
+the `use` of a `pitfalls` claim (RS-PRI-42, from OWASP: "give the agent only tools that
+write to its draft") went against a recorded decision that the `decisions` session found
+(DEC-0018: agent turns have no tools). The sessions run at the same time, so none saw the
+other's work.
 
 So after the subject sessions, one join session reads every claim and every question of
 the run, numbered (rule 17: it does no new research). It answers with numbers only:
 
-- `same_claims`: the groups of claims that state the same fact;
-- `same_questions`: the groups of questions that ask the same thing;
+- `same_questions`: the groups of questions on one point, also when one asks a little more;
 - `conflicts`: a claim whose `use` goes against a claim of the subject `decisions`, with the
   number of that decision's claim and one sentence of why.
 
-Code checks the numbers (`research.check_join`: each number exists, a group has two or more,
-a conflict's decision is a claim of `decisions` and its claim is not), gives one repair
-turn, and applies the answer (`research.apply_join`): of each group the first item in the
-run's order stays and the others go; a merged question keeps the highest rating; a claim in
-a conflict keeps its fact and loses its `use` (rule 7: research does not reopen a recorded
-decision). Code changes no text, so ruling 8 holds: each stored claim is one that code
-checked. The run record has `join` (the counts, each merged group with the kept text and the dropped
-texts, and each dropped `use`, so the owner can check each merge), and the result line
-says what was merged. A join that fails, or a run with fewer than two claims and questions,
-changes nothing and fails nothing. A run with fewer than two claims and fewer than two
-questions opens no join session: a group needs two items of one kind.
+Code checks the numbers (`research.check_join`: each number exists and is in one group, a
+group has two or more, a conflict's decision is a claim of `decisions` and its claim is not),
+gives one repair turn, and applies the answer (`research.apply_join`):
 
-The check also refuses a group with a `nothing-found` claim (it states no fact, so the fact
-of the group could go), a number in two groups of one list (a merged question could lose
-its blocking rating), and a group that would leave a subject with no claim (§4.5: each
-subject has one claim or more). For a TDD the subject `decisions` comes first, so a group
-of a decision and another claim keeps the decision.
+- **The questions of a group become one question item**, at the place of the first, whose
+  text holds each question, numbered, at the highest rating. Nothing is lost, and the owner
+  answers once.
+- **A claim in a conflict keeps its fact and loses its `use`** (rule 7: research does not
+  reopen a recorded decision).
+- **No claim is merged.** The first build kept the first claim of each group of claims that
+  "state the same fact". The live check of 2026-12-02 showed that the model merged a claim
+  that said more into one that said less, so a fact with a checked cite was lost (example:
+  "without a model client, the text in images is skipped with no warning"). A stricter
+  prompt then merged too little. A repeated fact costs only prompt length; a lost fact
+  breaks ruling 8's aim. So the join merges no claim.
+
+Code writes no text of its own: a joined question is the questions' own texts, numbered.
+The run record has `join` (each joined group with its questions, and each dropped `use`),
+and the result line says what was joined. A join that fails changes nothing and fails
+nothing. A run with no two questions and no recorded decision to check opens no join
+session.
 
 The join session is a session of the verb `research`: it has its profile and limits, no
 tools and no web. It is a component as §4.8 asks: its input is the claims and questions,
