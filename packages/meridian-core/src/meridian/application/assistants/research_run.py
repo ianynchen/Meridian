@@ -32,6 +32,9 @@ from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
     prompt_record,
     repair_prompt,
+    research_join_prompt,
+    research_join_repair_prompt,
+    research_join_system,
     research_prompt,
     research_repair_prompt,
     research_retry_prompt,
@@ -41,11 +44,19 @@ from meridian.application.assistants.prompts import (
     research_web_part,
     ste_system,
 )
-from meridian.application.assistants.research import NOTHING_FOUND, RUN_STATUSES, check_claims, join
+from meridian.application.assistants.research import (
+    NOTHING_FOUND,
+    RUN_STATUSES,
+    apply_join,
+    check_claims,
+    check_join,
+    join,
+)
 from meridian.application.assistants.sessions import (
     _TEXT,
     _add_usage,
     _built,
+    _json,
     _Sessions,
     _source_lines,
     _Sources,
@@ -114,6 +125,25 @@ RESEARCH_SCHEMA: dict[str, object] = {
     },
 }
 
+#: The answer of the join session: groups of numbers, and the uses against a decision.
+_GROUPS: dict[str, object] = {
+    "type": "array",
+    "items": {"type": "array", "items": {"type": "integer"}},
+}
+JOIN_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["same_claims", "same_questions", "conflicts"],
+    "properties": {
+        "same_claims": _GROUPS,
+        "same_questions": _GROUPS,
+        "conflicts": _list(
+            ("claim", "decision", "why"),
+            {"claim": {"type": "integer"}, "decision": {"type": "integer"}, "why": _TEXT},
+        ),
+    },
+}
+
 _CLAIM_NUMBER = re.compile(r"claim (\d+): ")
 #: A session that can look (the web, or a source) and gave only `nothing-found` with no
 #: search and no read: "found nothing" is a result only after it looked.
@@ -176,6 +206,14 @@ class _ResearchRuns:
         self._sweep = sweep
         self._limits = limits
         self._read_chars = read_chars
+        self._join_verb = _built(
+            lambda: _Verb(
+                research_join_system(),
+                JOIN_SCHEMA,
+                research_retry_prompt,
+                repair_prompt,  # never sent: a failed check is sent as `research_join_repair_prompt`
+            )
+        )
         self._verb = _built(
             lambda: _Verb(
                 research_system(),
@@ -202,6 +240,7 @@ class _ResearchRuns:
         subject gets one `nothing-found` claim with the reason. Does not raise."""
         record = prompt_record()
         record.update(self._verb.prompts)
+        record.update(self._join_verb.prompts)
         usage: dict[str, object] = {"prompts": record}
         try:
             view = await self._service.document_view(run.document_id)
@@ -281,32 +320,94 @@ class _ResearchRuns:
                 "left_out": dict(left_out),
             }
             claims = join({f.subject: f.claims for f in found}, replaced)
+            asked = [{**q, "subject": f.subject} for f in found for q in f.open_questions]
+            claims, asked, joined = await self._join(claims, asked, tokens)
+            usage |= tokens
+            usage["research"]["join"] = joined  # type: ignore[index]
             await self._service.store_research(run.document_id, run.id, claims, replaced)
-            usage["result"] = _result(found, left_out, kept)  # only for a stored result
+            usage["result"] = _result(found, left_out, kept, len(asked), joined)  # when stored
             refused = 0
-            for f in found:
-                for question in f.open_questions:
-                    item = ReviewItem(
-                        kind="question",
-                        rating=str(question["rating"]),
-                        section=RESEARCH_SECTION,
-                        item=None,
-                        note=str(question["question"]),
-                        **{"class": None},
+            for question in asked:
+                item = ReviewItem(
+                    kind="question",
+                    rating=str(question["rating"]),
+                    section=RESEARCH_SECTION,
+                    item=None,
+                    note=str(question["question"]),
+                    **{"class": None},
+                )
+                try:  # one at a time: a text that the door refuses loses only its question
+                    await self._service.raise_items(
+                        run.document_id, [item], engine_actor(), run_id=run.id
                     )
-                    try:  # one at a time: a text that the door refuses loses only its question
-                        await self._service.raise_items(
-                            run.document_id, [item], engine_actor(), run_id=run.id
-                        )
-                    except ChecksFailed:
-                        logger.warning("research run %s: a question was refused", run.id)
-                        refused += 1
+                except ChecksFailed:
+                    logger.warning("research run %s: a question was refused", run.id)
+                    refused += 1
             if refused:
                 usage["research"]["questions_refused"] = refused  # type: ignore[index]
             await self._service.succeed_run(run.id, run.document_id, 1, usage)
         except Exception as exc:  # noqa: BLE001 - any error fails the run; `fail` logs it
             return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 1, usage, exc)
         return await self._service.get_run(run.id)
+
+    async def _join(
+        self,
+        claims: list[dict[str, object]],
+        questions: list[dict[str, object]],
+        tokens: dict[str, object],
+    ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, object]]:
+        """The join session (research.md §4.3, rule 17, §14): it reads every claim and
+        question of the run, numbered, and gives the groups that say the same thing and the
+        uses that go against a recorded decision; code checks the answer (`check_join`),
+        gives one repair turn, and applies it (`apply_join`). It does no research and writes
+        no text. Returns the claims, the questions and the record. With fewer than two
+        claims and fewer than two questions, or on a failure, the claims and questions stay
+        as they came. It never raises; the session is closed."""
+        if len(claims) < 2 and len(questions) < 2:  # a group needs two items of one kind
+            return claims, questions, {"skipped": "fewer than two claims and two questions"}
+        limits = limits_for(self._limits, RESEARCH_VERB)
+        first = research_join_prompt(
+            _json([{"number": n, **c} for n, c in enumerate(claims, 1)]),
+            _json([{"number": n, **q} for n, q in enumerate(questions, 1)]),
+        )
+        session: AgentSession | None = None
+        reason = "no turn"
+        cap = asyncio.timeout(limits.time_cap_seconds)
+        try:
+            async with cap:
+                session = await self._engine.open_session(
+                    session_id=str(uuid4()),
+                    system_prompt=ste_system() + "\n\n" + self._join_verb.system,
+                    output_schema=self._join_verb.schema,
+                    verb=RESEARCH_VERB,
+                )
+                prompt = first
+                for _ in range(2):  # the first turn and one repair
+                    turn = await session.turn(prompt)
+                    _add_usage(tokens, turn.usage)
+                    if not turn.ok or turn.structured_output is None:
+                        reason = turn.reason or "no structured output"
+                        prompt = research_retry_prompt(reason) + "\n\n" + first
+                        continue
+                    verdict = turn.structured_output
+                    if problems := check_join(verdict, claims, questions):  # type: ignore[arg-type]
+                        reason = "; ".join(problems[:3])
+                        prompt = research_join_repair_prompt(problems)
+                        continue
+                    return apply_join(verdict, claims, questions)  # type: ignore[arg-type]
+        except Exception as exc:  # the join is a check of the run: its failure fails nothing
+            if isinstance(exc, TimeoutError) and cap.expired():
+                reason = f"the join stopped at its time cap of {limits.time_cap_seconds:g} seconds"
+            else:
+                logger.exception("the research join failed")
+                reason = f"{type(exc).__name__}: {exc}"
+        finally:
+            if session is not None:
+                try:
+                    await session.close()
+                except Exception:
+                    logger.exception("the research join did not close")
+        return claims, questions, {"failed": reason}
 
     async def _decision_lines(self) -> str:
         """The recorded decisions for the subject `decisions`, one for each line."""
@@ -488,7 +589,11 @@ def _failed(
 
 
 def _result(
-    found: Sequence[_Found], left_out: Mapping[str, str], kept: Collection[str] = ()
+    found: Sequence[_Found],
+    left_out: Mapping[str, str],
+    kept: Collection[str] = (),
+    asked: int | None = None,
+    joined: Mapping[str, object] | None = None,
 ) -> str:
     """The result line of a research run for the owner (§4.4): the facts, the subjects with
     nothing, the failed subjects, the questions, the subjects not researched, and web access
@@ -508,8 +613,19 @@ def _result(
         if f.failed is not None
     ]:
         parts.append(f"Failed: {', '.join(failed)}.")
-    if questions := sum(len(f.open_questions) for f in found):
+    questions = sum(len(f.open_questions) for f in found) if asked is None else asked
+    if questions:
         parts.append(f"{count(questions, 'question')} for you.")
+    merged = [
+        count(n, word)
+        for key, word in (("claims_merged", "claim"), ("questions_merged", "question"))
+        if isinstance(n := (joined or {}).get(key), int) and n
+    ]
+    if merged:
+        parts.append(f"Merged: {' and '.join(merged)}.")
+    if uses := len((joined or {}).get("uses_dropped") or ()):  # type: ignore[arg-type]
+        went = "it goes" if uses == 1 else "they go"
+        parts.append(f"{count(uses, 'use')} left out: {went} against a recorded decision.")
     if left_out:
         parts.append(
             "Not researched: " + ", ".join(f"{s} ({why})" for s, why in left_out.items()) + "."

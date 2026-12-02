@@ -527,3 +527,20 @@ def research_repair_prompt(problems: Sequence[str]) -> str:
     return Template(_text("research-repair.md")).substitute(
         problems="\n".join(f"- {p}" for p in problems)
     )
+
+
+def research_join_system() -> str:
+    """The system prompt of the join session of a research run (research.md §4.3, rule 17)."""
+    return _text("research-join-system.md")
+
+
+def research_join_prompt(claims: str, questions: str) -> str:
+    """The join session's first prompt: the numbered claims and questions, as JSON."""
+    return Template(_text("research-join.md")).substitute(claims=claims, questions=questions)
+
+
+def research_join_repair_prompt(problems: Sequence[str]) -> str:
+    """The join session's one repair turn: the parts of its answer that code refused."""
+    return Template(_text("research-join-repair.md")).substitute(
+        problems="\n".join(f"- {p}" for p in problems)
+    )

@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The join session of a research run (research.md §14): after the subject sessions, one
+  session finds the claims and the questions that say the same thing, and the uses that go
+  against a recorded decision. Code keeps the first of each group and drops such a use; it
+  changes no text. Found in the research trial of 2026-12-02.
 - The options run of a TDD waits for its research (MERIDIAN-117, slice 3, first part): it is
   refused while the Research section is empty or a blocking research question is open.
   `POST /documents/{id}/research/skip` (the owner's reason) skips the subjects with no

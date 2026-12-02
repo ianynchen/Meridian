@@ -148,12 +148,14 @@ With five sessions that use the web, one failed session is a usual case. The run
 makes one submit.
 
 Each session has its own read budget. The cost of a research run is so up to the
-`researcher` limits one time for each subject (five times for a TDD).
+`researcher` limits one time for each subject (five times for a TDD), and one time more
+for the join session (§14).
 
 No synthesizer agent at first. The output is structured claims, so the join is code:
 put the claims in subject order, give the ids, drop an exact duplicate. This is a trial
 choice: if the trial shows that the next agent misses what two subjects mean together,
-add one join session that does no new research (rule 17).
+add one join session that does no new research (rule 17). **The trial of 2026-12-02 showed
+it, and the join session is built (§14).**
 
 **Each session gets:**
 
@@ -373,6 +375,7 @@ place, the runner.
 | The skip decision | the document's inputs, the subjects, the mode | `research` or `skip` for each subject | what runs next |
 | A subject session | one subject, its questions, the tools | claims and questions | the other subjects |
 | The join | the claims of each subject | the Research section | sessions |
+| The join session (§14) | the numbered claims and questions of the run | groups that say the same thing, uses against a decision | the sessions, the store |
 | Describe | the sources | Current Architecture | the research run (it stays a run of its own; the research sequence only starts it) |
 | The gate | the document | wait, or go | which step asks |
 
@@ -603,3 +606,45 @@ findings and their fixes:
    pair. **A `use` contradicted a recorded decision** that another subject found (RS-PRI-42
    against DEC-0018), because the sessions run at the same time. Fix: the join session of
    §4.3 (rule 17), in the next PR.
+
+## 14. The join session (2026-12-02)
+
+The TDD trial on a copy showed two things that a code join cannot see (§13 item 2): two
+subjects asked one question in other words, and the design then wrote two decisions; and
+the `use` of a `pitfalls` claim (RS-PRI-42, from OWASP: "give the import agent only tools
+that write to its draft") went against a recorded decision that the `decisions` session
+found (DEC-0018: agent turns have no tools). The sessions run at the same time, so none
+saw the other's work.
+
+So after the subject sessions, one join session reads every claim and every question of
+the run, numbered (rule 17: it does no new research). It answers with numbers only:
+
+- `same_claims`: the groups of claims that state the same fact;
+- `same_questions`: the groups of questions that ask the same thing;
+- `conflicts`: a claim whose `use` goes against a claim of the subject `decisions`, with the
+  number of that decision's claim and one sentence of why.
+
+Code checks the numbers (`research.check_join`: each number exists, a group has two or more,
+a conflict's decision is a claim of `decisions` and its claim is not), gives one repair
+turn, and applies the answer (`research.apply_join`): of each group the first item in the
+run's order stays and the others go; a merged question keeps the highest rating; a claim in
+a conflict keeps its fact and loses its `use` (rule 7: research does not reopen a recorded
+decision). Code changes no text, so ruling 8 holds: each stored claim is one that code
+checked. The run record has `join` (the counts and each dropped `use`), and the result line
+says what was merged. A join that fails, or a run with fewer than two claims and questions,
+changes nothing and fails nothing. A run with fewer than two claims and fewer than two
+questions opens no join session: a group needs two items of one kind.
+
+The check also refuses a group with a `nothing-found` claim (it states no fact, so the fact
+of the group could go), a number in two groups of one list (a merged question could lose
+its blocking rating), and a group that would leave a subject with no claim (§4.5: each
+subject has one claim or more). For a TDD the subject `decisions` comes first, so a group
+of a decision and another claim keeps the decision.
+
+The join session is a session of the verb `research`: it has its profile and limits, no
+tools and no web. It is a component as §4.8 asks: its input is the claims and questions,
+its output the groups, and it knows nothing of the sessions.
+
+Recorded, not designed for: the join sees only the claims of the subjects of this run. A
+rerun of one subject is not checked against the stored claims of the other subjects (for
+example a new `use` against a decision that an earlier run recorded).
