@@ -39,10 +39,14 @@ Tradewind connects to:
    every query and URL the run used.
 4. When the search does not settle it, the owner can give a URL; a lookup reads that
    page only.
-5. With web lookups off (the default), nothing changes from today (Codex keeps its own
+5. With web lookups off (the default until DEC-0024; now `true` is the default), nothing changes from today (Codex keeps its own
    search, recorded; see the known issues).
 
 ## Owner decisions (2026-11-22)
+
+DEC-0024 (2026-12-01) replaces decisions 1 and 7: `web_lookups` is `true` by default, and
+a research run, a design round and a TDD review search with no approval of each query.
+Decision 13 stays for the "Check on the web" action.
 
 1. Web access is configurable, and off by default. The agent requests it when it needs
    it, and a human approves each request.
@@ -154,7 +158,7 @@ lookup = "sonnet"
 
 ```toml
 [agents]
-web_lookups = false   # the default
+web_lookups = false   # the default until DEC-0024 (2026-12-01): now `true`
 ```
 
 `MeridianConfig` (`apps/meridian-cli/src/meridian/adapters/cli/config.py`) reads it,
@@ -249,7 +253,7 @@ contradiction is `major`, so the owner settles it before ratification.
 - Text from the web is untrusted data. The prompt says so, the output has no action
   field, and the run has no other tool than its web tool.
 - Meridian stores only the URL and the quote, never a whole page.
-- Off by default (owner decision 7).
+- Off by default (owner decision 7); on by default since DEC-0024 (2026-12-01).
 
 ## Interface changes
 

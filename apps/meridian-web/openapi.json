@@ -446,6 +446,10 @@
             "title": "Can Record Decisions",
             "type": "boolean"
           },
+          "can_research": {
+            "title": "Can Research",
+            "type": "boolean"
+          },
           "can_start_child": {
             "title": "Can Start Child",
             "type": "boolean"
@@ -664,6 +668,7 @@
           "sources",
           "describable",
           "can_describe",
+          "can_research",
           "can_options",
           "can_design",
           "can_design_details",
@@ -1444,6 +1449,36 @@
           "body"
         ],
         "title": "ReplyIn",
+        "type": "object"
+      },
+      "ResearchIn": {
+        "properties": {
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "subjects": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subjects"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "ResearchIn",
         "type": "object"
       },
       "ReviewIn": {
@@ -3213,6 +3248,86 @@
           }
         },
         "summary": "Ratify the latest revision"
+      }
+    },
+    "/documents/{document_id}/research": {
+      "post": {
+        "operationId": "research_documents__document_id__research_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a research run: one session for each subject; code stores the claims"
       }
     },
     "/documents/{document_id}/review": {

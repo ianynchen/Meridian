@@ -2,6 +2,9 @@
 
 Ticket: MERIDIAN-117. Study: `docs/research/research-step.md`.
 
+**Status:** slice 1 (the section and the checks) and slice 2 (the research run for a TDD)
+are built. §11 says what slice 2 decided while building. Slices 3 to 6 are not built.
+
 ## 1. Why
 
 Meridian has no research step. A PRD run reads only the owner's brief. A TDD has the
@@ -215,10 +218,11 @@ query or a URL. Each query and URL is recorded with the run and shown to the own
 on the decide rounds (`tdd-decide-first.md` §2.2).
 
 The switch `[agents] web_lookups` changes its default from `false` to `true`. This
-replaces `web-lookups.md` decisions 1, 7 and 13 (off by default; a human approves each
-request and its exact query). The owner can still set it to `false`, or remove
-`web_search` and `fetch_url` from the allowed tools of the type `researcher`. A new
-decision record states the change. The "Check on the web" action on a suggestion keeps
+replaces `web-lookups.md` decisions 1 and 7 (off by default; a human approves each
+request) for the research run, the design rounds and the TDD review. Decision 13 (the owner
+approves the exact query) stays for the "Check on the web" action until question 1 of §8
+is answered. The owner can still set it to `false`, or remove `web_search` and `fetch_url`
+from the allowed tools of the type `researcher`. DEC-0024 states the change. The "Check on the web" action on a suggestion keeps
 its form in this design (question 1 in §8).
 
 The research run needs `fetch_url` and not only the search, because a `cited` claim
@@ -465,3 +469,84 @@ These need the owner's consent (question 2 in §8).
   the Current Architecture section (start: only Current Architecture, and one claim
   that points to it).
 - The text of the result line.
+
+## 11. What slice 2 decided while building (2026-12-02)
+
+These are the builder's choices of §10, and four changes to §4. Each one is a trial
+choice: the trial of slice 6 can change it.
+
+1. **Describe runs after the research run, not at the same time.** §4.3 said "at the same
+   time". A document has one run lock, and Describe stays a run of its own (§4.8), so the
+   sequence in the runner starts Describe when the research run has ended. The four other
+   subjects of a TDD run at the same time.
+2. **The subject `existing` of a TDD has no claim in the Research section.** Current
+   Architecture is its answer. A claim "that points to it" (§10) has no status that code
+   can check.
+3. **After the repair turn, a session keeps each claim that passes** and leaves out each
+   other one, with its reason in the run record. §4.3 said that a session that fails after
+   its repair turn gives one `nothing-found` claim. That stays for a session with no claim
+   that passes, or with no output. Ruling 8 asks that no claim is stored without a checked
+   cite; it does not ask that the good claims of the same session are lost.
+4. **The subject `decisions` gets the recorded decisions in its prompt** (the newest 50
+   promoted and 50 provisional ones, as the review of a deciding document gets them), and
+   it can read the decision files of the sources. Binnacle has no search for a session.
+   With no source and no Binnacle, the subject is left out.
+5. **The local subjects (`existing`, `decisions`) are two names in the code**
+   (`research_run.LOCAL_SUBJECTS`), not in the declaration.
+6. **The page text of a `cited` claim comes from Tradewind's fetch tool** (the tool result
+   in the session history). A page that Codex opens inside its own search has no text
+   there, so its `cited` claim is refused (§9, first issue: confirmed in the code, not yet
+   seen in a real run).
+7. **With search but no page access, no `cited` claim is possible.** The prompt says so,
+   and the result line says "The web search could open no page".
+8. **A research run does not wait for a suggestion.** Code attaches the revision while a
+   suggestion waits; a suggestion is applied to the latest revision when the owner accepts.
+9. **The result line**, for example: "Research: 2 facts on 3 subjects. Nothing found:
+   architecture. Not researched: existing (no source was chosen). Web access was off."
+10. **A session that did not look cannot say "found nothing".** When a session has web
+    access or a source, and it gives only a `nothing-found` claim with no web call and no
+    read, code sends it one more turn; if it still did not look, the subject fails with
+    that reason (study §2 item 5: "researched and found nothing" is not "not checked").
+    This is a code check that the §4.5 table does not list.
+11. **A failed subject keeps the claims of an earlier run.** A failure states no fact, so it
+    does not replace checked claims. The run record (`earlier_claims_kept`) and the result
+    line say so. With no earlier claims, the subject gets its one `nothing-found` claim.
+12. **The local subjects get no web access.** `decisions` is local research as `existing`
+    is (rule 8: local research always). §4.3 gave the web tools to each session; the code
+    gives them only to `libraries`, `architecture` and `pitfalls`.
+13. **The start takes `subjects`** as well as `sources` (§5 named only `sources`). It is
+    the way to run one subject again (§4.5); an empty list is refused.
+14. **Only a TDD can be researched until slice 4.** A PRD has the section (v22), but a
+    PRD run gets no tools until the decision record of §4.7, and its subjects `features`
+    and `domain` have no prompt yet.
+15. **The questions come in the same answer as the claims.** Rule 21 says the questions
+    are written before the research. The schema puts `questions` first, and the prompt
+    says "write your questions first", but code cannot see the order. A two-turn flow is
+    not built; the trial shows if the questions follow the findings.
+16. **A claim holds no `[evidence: ...]` marker**, in any field: a marker is a cite that
+    code attached, and an entry of `evidence` is one bare cite.
+
+Known issues from this slice, recorded and not designed for:
+
+- A second run of one subject replaces its claims, and each new claim gets a new id. A
+  decision that names an old claim id (the field `research`, slice 3) then names no item.
+  Slice 3 decides: keep the id of an unchanged claim, or refuse the run while a decision
+  rests on a claim of the subject.
+- The claims and the questions are stored in two steps. If the second step fails, the run
+  fails and the claims stay.
+- A claim whose text holds a token in the form of an item id that names no item is not
+  stored; the note of the revision gives the count.
+- A second run of one subject leaves the questions of the first run open: a question has
+  no subject. The same questions can build up. The owner closes them.
+- When Describe cannot start after the research run (for example a Describe suggestion
+  still waits), the runner logs it and the owner starts Describe by hand. The result line
+  of the research run does not say so.
+- The order "research, then Describe" is in `start_research` (the runner), not in a
+  sequence table of its own. To change the order, edit `start_research` and
+  `_then_describe` only; no component changes. A second research step on the same
+  subject replaces the claims (first issue above).
+- A one-word quote passes the quote check (for example "Redis" on a page that has it).
+  Code checks that the page holds the quote, not that it supports the claim (§6, rule
+  23). The trial records the length of the quotes.
+- A read of an unknown source can count as a look for the check of item 10. Low
+  probability.

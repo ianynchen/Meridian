@@ -693,8 +693,12 @@ out `-n`.
 
 ### Web lookups
 
-- `[agents] web_lookups = false` is the default. With `true`, a lookup can run. The portal
-  actions come in slice 4, so today nothing in the portal starts a lookup.
+- `[agents] web_lookups = true` is the default (DEC-0024). A `meridian.toml` copied from
+  an older example can still have `web_lookups = false` in it: then no run goes to the web. With `true`, a research run, a
+  design round and the review of a TDD search the web and open pages by themselves; each
+  query and each URL is recorded with the run. Set it to `false` and no run goes to the web.
+  A lookup of one fact can run too; the portal actions for it are not built, so today
+  nothing in the portal starts a lookup.
 - What a lookup sends depends on its mode:
   - Gated search (Claude): only the query the owner approved.
   - Observed search (Codex): Codex picks its own queries and opens its own pages. Each
@@ -706,6 +710,38 @@ out `-n`.
 - A URL lookup of a fact that has a lookup item replies on that item and raises no new
   item. `contradicted` also raises a new conflict finding.
 - The evals measure the other verbs. No eval measures a lookup yet.
+
+### The research run
+
+- `POST /documents/{id}/research` starts a research run on a TDD (a PRD has the section,
+  but its research comes in a later part). The body gives `sources` (the names of the
+  source repositories that the sessions read; an empty list is no source) and, optionally,
+  `subjects` (none: each subject). The portal has no button for it yet.
+- The run opens one session for each subject, all at the same time. Each session has the
+  limits of the verb `research` (agent type `researcher`): its own time cap, tool calls and
+  read budget. So a TDD run can use up to four times those limits.
+- A session writes claims. Code refuses a claim with no checked cite: a `verified` claim
+  cites a file that the session read or a record that Binnacle holds; a `cited` claim has a
+  URL that the session opened and a quote that the page holds. A session gets one more turn
+  to correct refused claims; a claim that is still refused is left out. The run record
+  (`usage["research"]`) lists each refused claim with its reason.
+- Code stores the claims in the Research section as a revision by `engine:meridian`. There
+  is no suggestion to accept. Nobody can change a claim by hand. To correct a claim, run
+  the research of its subject again (`subjects`): the new claims replace the old ones of
+  that subject.
+- A fact that the session could not find a source for is a question item on the Research
+  section, for the owner.
+- A session that fails (its time cap, an engine error, no claim that passes) gives its
+  subject one `nothing-found` claim with the reason. When the subject has claims from an
+  earlier run, those claims stay. One failed subject does not fail the run.
+- For a TDD, the subject `existing` is the Describe run. It starts by itself when the
+  research run has ended, with the same sources, and its result is a suggestion as before.
+  With no source, `existing` is left out; `decisions` is left out too when Binnacle is not
+  connected. The result line of the run says so.
+- On a backend that opens pages inside its own search (Codex), Meridian has no page text.
+  A `cited` claim from such a page is refused, and the fact becomes a question.
+- Nothing stops the options run when the research is missing. That gate, and the skip, come
+  in the next part.
 
 ### Working a PRD in the portal
 

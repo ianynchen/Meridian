@@ -109,6 +109,25 @@ describe("runStatusText", () => {
   });
 });
 
+describe("research verb", () => {
+  it("names the research run and shows its result line", () => {
+    expect(runStatusText(run("running", { verb: "research" }))).toBe(
+      "The agent is researching…",
+    );
+    expect(
+      runStatusText(run("failed", { verb: "research", reason: "x" })),
+    ).toBe("The research failed: x");
+    expect(
+      runStatusText(
+        run("succeeded", {
+          verb: "research",
+          result: "Research: 2 facts on 3 subjects.",
+        }),
+      ),
+    ).toBe("Research: 2 facts on 3 subjects.");
+  });
+});
+
 describe("plan verb", () => {
   it("names the plan run, and shows why a plan was not written", () => {
     expect(runStatusText(run("running", { verb: "plan" }))).toBe(

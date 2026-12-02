@@ -535,3 +535,33 @@ def test_the_installed_tradewind_sends_the_thinking_depth_to_claude() -> None:
     from tradewind.adapters import claude_backend
 
     assert "effort=ctx.model_spec.effort" in inspect.getsource(claude_backend)
+
+
+async def test_pages_are_the_text_of_each_page_that_the_session_opened(tmp_path: Path) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", None))
+
+    def use(tool_id: str, name: str, **given: str) -> Any:
+        return SimpleNamespace(
+            kind="tool_use", content={"id": tool_id, "name": name, "input": given}
+        )
+
+    def result(tool_id: str, text: str, is_error: bool = False) -> Any:
+        return SimpleNamespace(
+            kind="tool_result",
+            content={"tool_use_id": tool_id, "content": text, "is_error": is_error},
+        )
+
+    fake.stored = [
+        use("1", "mcp__tradewind__tradewind_fetch_url", url="https://e.com/a"),
+        result("1", "Page A."),
+        use("2", "read_file", path="a.py"),
+        result("2", "not a page"),
+        use("3", "tradewind_fetch_url", url="https://e.com/b"),
+        result("3", "HTTP 404", is_error=True),
+        _recorded("web_search", "q1", "allow"),
+        use("4", "tradewind_fetch_url", url="https://e.com/a"),
+        result("4", "Page A, read again."),
+    ]
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    # a page that was read two times has both texts; a failed read is no page
+    assert await session.pages() == {"https://e.com/a": "Page A.\nPage A, read again."}

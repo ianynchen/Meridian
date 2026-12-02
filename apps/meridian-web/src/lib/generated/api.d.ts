@@ -312,6 +312,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a research run: one session for each subject; code stores the claims */
+        post: operations["research_documents__document_id__research_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/review": {
         parameters: {
             query?: never;
@@ -758,6 +775,8 @@ export interface components {
             can_plan: boolean;
             /** Can Record Decisions */
             can_record_decisions: boolean;
+            /** Can Research */
+            can_research: boolean;
             /** Can Start Child */
             can_start_child: boolean;
             /** Can Start Items */
@@ -1091,6 +1110,13 @@ export interface components {
         ReplyIn: {
             /** Body */
             body: string;
+        };
+        /** ResearchIn */
+        ResearchIn: {
+            /** Sources */
+            sources: string[];
+            /** Subjects */
+            subjects?: string[] | null;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -2322,6 +2348,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ratified"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    research_documents__document_id__research_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
                 };
             };
             /** @description Bad Request */

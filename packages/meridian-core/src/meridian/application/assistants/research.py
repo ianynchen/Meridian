@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 #: The statuses a research session can write; Meridian alone sets the others.
 RUN_STATUSES = ("verified", "cited", "nothing-found")
 NOTHING_FOUND = "nothing-found"
+#: The start of a cite that code attached to a text (`sources.evidence_in`): a claim holds none.
+_MARKER = "[evidence:"
 #: The typographic quotes of a web page, as a model types them.
 _QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
 
@@ -32,6 +34,11 @@ def _claim_problem(claim: Mapping[str, object], pages: Mapping[str, str]) -> str
     status = claim.get("status")
     url, quote = str(claim.get("url") or "").strip(), str(claim.get("quote") or "").strip()
     evidence = _evidence(claim)
+    if any(_MARKER in str(value) for value in claim.values()):
+        return (
+            "holds an [evidence: ...] marker; give each cite in `evidence`, one bare cite for"
+            " each entry"
+        )
     if status not in RUN_STATUSES:
         return (
             f"has the status '{status}'; a research run writes only "
@@ -96,3 +103,32 @@ def check_claims(
                 f" one {NOTHING_FOUND} claim, and only when the subject has no fact"
             )
     return problems
+
+
+#: The fields of a claim that a session writes, in the order of the declaration.
+_FIELDS = ("claim", "status", "evidence", "url", "quote", "inference", "use")
+
+
+def join(
+    by_subject: Mapping[str, Sequence[Mapping[str, object]]], subjects: Sequence[str]
+) -> list[dict[str, object]]:
+    """The checked claims of each session as the items of the Research section: in the order
+    of `subjects`, each with its subject, with no empty field, an exact duplicate of a claim
+    of the same subject dropped (so each subject keeps its claims).
+    It does no research: two claims that say one fact in other words both stay."""
+    joined: list[dict[str, object]] = []
+    for subject in subjects:
+        seen: list[dict[str, object]] = []  # a copy is dropped inside one subject only
+        for claim in by_subject.get(subject, ()):
+            fields: dict[str, object] = {}
+            for name in _FIELDS:
+                value: object = _evidence(claim) if name == "evidence" else claim.get(name)
+                if isinstance(value, str):
+                    value = value.strip()
+                if value:
+                    fields[name] = value
+            if fields in seen:
+                continue
+            seen.append(fields)
+            joined.append({"subject": subject, **fields})
+    return joined

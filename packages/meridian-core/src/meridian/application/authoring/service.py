@@ -124,6 +124,10 @@ _STREAMS = {
 #: The verb of the run that fixes the blocking findings of a plan review (plan §5.5). The
 #: engine applies its suggestion (`AuthoringService.apply_fix`).
 FIX_VERB = "plan-fix"
+#: The verb of the run that fills the Research section, and that section
+#: (docs/components/research.md §4.1): only that run's checked claims are stored in it.
+RESEARCH_VERB = "research"
+RESEARCH_SECTION = "research"
 
 # The gap report every extraction raises on the features section (FR-1.14d).
 _GAP_REPORT = (
@@ -2127,6 +2131,70 @@ class AuthoringService:
             uuid4(), doc.id, doc.doc_type, latest.seq, content, engine(), attach_note=note
         )
         return await self._store.attach_revision(revision)
+
+    async def store_research(
+        self,
+        document_id: UUID,
+        run_id: UUID,
+        claims: Sequence[Mapping[str, object]],
+        subjects: Sequence[str],
+    ) -> RevisionRow | None:
+        """Meridian stores the checked `claims` of research run `run_id`
+        (docs/components/research.md §4.5): the claims that the Research section has for
+        `subjects` are replaced, each new claim gets its id (an id is never used again), and
+        the result is one revision by `engine:meridian` with no review request, because code
+        checked each cite. A claim whose text names an id of no item is not stored; the note
+        of the revision gives the count. None when nothing changes. Raises `ValueError` (the
+        type has no Research section, the document has no revision, `run_id` is not a
+        running research run of the document), `StaleBase`, `DocumentNotFound`."""
+        doc = await self._document(document_id)
+        if all(
+            s.id != RESEARCH_SECTION for s in self._declaration.document_type(doc.doc_type).sections
+        ):
+            raise ValueError("Only a document with a Research section has research")
+        run = await self._store.get_run(run_id)
+        if (run.document_id, run.verb, run.state) != (document_id, RESEARCH_VERB, "running"):
+            raise ValueError(f"run {run_id} is not a running research run of the document")
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            raise ValueError("the document has no revision")
+        content = StoredContent.model_validate(latest.content)
+        known = _item_ids(await self._ancestors(doc))
+        used = await self._store.used_item_ids(doc.id)
+        changes: list[dict[str, object]] = [
+            {"section": RESEARCH_SECTION, "action": "delete", "block_id": str(old["block_id"])}
+            for old in content.structured.get(RESEARCH_SECTION, ())
+            if old.get("subject") in subjects
+        ]
+        kept, skipped = 0, 0
+        for claim in claims:
+            insert = {"section": RESEARCH_SECTION, "action": "insert", "block_id": None,
+                      "after": None, "item": dict(claim)}  # fmt: skip
+            try:  # one claim at a time: a text that names an id of no item skips only its claim
+                ops = to_change_ops(
+                    self._declaration, doc.doc_type, [*changes, insert], content, known, used
+                )
+            except LabelsInvalid:
+                skipped += 1
+                continue
+            content = apply_changes(
+                content, ops, engine().as_str(), declaration=self._declaration, by_code=True
+            )
+            changes, kept = [], kept + 1
+        if changes:  # no claim was stored: the old claims of the subjects still go
+            ops = to_change_ops(self._declaration, doc.doc_type, changes, content, known, used)
+            content = apply_changes(
+                content, ops, engine().as_str(), declaration=self._declaration, by_code=True
+            )
+        elif not kept:
+            return None
+        note = f"Research: {kept} claim{'s' if kept != 1 else ''} ({', '.join(subjects)})"
+        if skipped:
+            note += f"; {skipped} not stored (the text names an id of no item)"
+        revision = self._new_revision(
+            uuid4(), doc.id, doc.doc_type, latest.seq, content, engine(), attach_note=note
+        )
+        return await self._store.attach_revision(revision, run_id)
 
     async def answer_fixes_since(
         self, document_id: UUID, started_at: datetime

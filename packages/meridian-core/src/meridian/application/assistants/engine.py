@@ -53,6 +53,11 @@ class AgentSession(Protocol):
 
     async def web_calls(self) -> list[str]: ...
 
+    async def pages(self) -> dict[str, str]:
+        """The text of each page that the session opened, by its URL: what a quote of a
+        research claim is compared with. A backend that keeps no page text gives none."""
+        ...
+
     async def close(self) -> None: ...
 
 
