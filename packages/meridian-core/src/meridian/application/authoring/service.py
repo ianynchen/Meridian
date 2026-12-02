@@ -723,6 +723,8 @@ class AuthoringService:
         (a proposal is live, a run works) makes the save a normal one: the document is draft
         with a review request; one transaction when the store gains it."""
         rules = self._declaration.normalization
+        # as stored: `_new_revision` gives a header to a section that `content` did not have
+        content = StoredContent.model_validate(revision.content)
         previous = (await self._store.ratifications(doc.id))[-1]  # `doc` is ratified
         outbox = {
             "payload_version": 1,

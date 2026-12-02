@@ -135,3 +135,9 @@ def test_two_nothing_found_claims_of_one_subject_are_refused() -> None:
 def test_an_output_entry_that_is_not_a_claim_is_a_problem_not_a_crash() -> None:
     (problem, _) = check_claims(["push_all is deprecated"], ("libraries",), PAGES)  # type: ignore[list-item]
     assert "claim 1" in problem and "not a claim" in problem
+
+
+def test_a_quote_of_page_text_that_has_three_dots_passes() -> None:
+    """The page says `Call f(...) to start`; an exact quote of it is not a cut quote."""
+    pages = {PAGE: "Call f(...) to start the queue."}
+    assert check_claims([_cited(quote="Call f(...) to start")], ("libraries",), pages) == []

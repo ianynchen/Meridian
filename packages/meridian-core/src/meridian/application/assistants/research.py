@@ -55,9 +55,9 @@ def _claim_problem(claim: Mapping[str, object], pages: Mapping[str, str]) -> str
     text = {_page(u): t for u, t in pages.items()}.get(_page(url))
     if text is None:
         return f"did not open {url} in this run; open the page, a search result is not a source"
-    if "..." in quote or "…" in quote:
-        return "the quote has an ellipsis; quote one unbroken passage of the page, no ellipsis"
     if _words(quote) not in _words(text):
+        if "..." in quote or "…" in quote:
+            return "the quote has an ellipsis; quote one unbroken passage of the page, no ellipsis"
         return f"the page {url} does not hold the quote; quote the words of the page"
     return None
 
