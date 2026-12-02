@@ -385,6 +385,16 @@ default = "sonnet"                        # every verb with no entry and no type
 review = "codex"                          # one example verb on the Codex profile
 ```
 
+**Each possible setting** is in `docs/meridian.example.toml`, with a comment for each key.
+A test loads that file with the real reader, so it is correct for this version.
+
+**The thinking depth.** A profile can have `effort`: `"low"`, `"medium"`, `"high"`, `"xhigh"`
+or `"max"`. With no value, the model uses its own default. Tradewind passes it to Claude
+and to Codex (for Codex, `"max"` is sent as `"xhigh"`). A `langchain` profile with `effort`
+stops the start, because the setting has no effect there. A model that does not have a
+level uses a lower one (Claude gives `"high"` for `"xhigh"` on most models) or refuses the
+run. This needs Tradewind v0.17.0 or later, which the repository installs.
+
 **A review by a different model.** A document is written by the profile of its writing
 verb (`design`, `low-level-design`, `plan`, `revise`) and reviewed by the profile of
 `review`. When the two are different models, as in the example, the review is a second
@@ -491,6 +501,10 @@ start.
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
 - `[agents.types]` names an unknown agent type, profile or key;
+- a profile has an `effort` that is not one of the five values, or a `langchain` profile
+  has an `effort`;
+- `[agents]` or a profile has a key that Meridian does not know (a wrong spelling, for
+  example `efort` or `explain_pas`);
 - `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]` or
   `[agents.verbs.owner_brief]` is a table: `rate`, `explain`, `complete` and `owner_brief` take a
   profile name only;

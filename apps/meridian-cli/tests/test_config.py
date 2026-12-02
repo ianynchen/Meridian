@@ -1,10 +1,13 @@
 """`meridian.toml` loading (journey slice 1, Task 7)."""
 
+import re
 from pathlib import Path
 
 import pytest
 
 from meridian.adapters.cli.config import (
+    BACKENDS,
+    EFFORTS,
     RUN_VERBS,
     SESSION_VERBS,
     VERB_TYPES,
@@ -12,6 +15,7 @@ from meridian.adapters.cli.config import (
     MeridianConfig,
     load_config,
 )
+from meridian.adapters.cli.config import LIMIT_KEYS as CONFIG_LIMIT_KEYS
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
@@ -494,3 +498,115 @@ def test_a_profile_on_each_type_does_not_replace_the_default(tmp_path: Path) -> 
     )
     with pytest.raises(ConfigError, match="default is required"):
         load(tmp_path, TWO + types)
+
+
+# Intent (owner, 2026-12-01): the owner sets the thinking depth of a model in the
+# configuration. Tradewind passes it to Claude and to Codex; it has no effect on a
+# LangChain model, so a setting there must refuse the start and not look active.
+PROFILE = '[agents.profiles.only]\nbackend = "{backend}"\nmodel = "m"\n'
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_a_profile_takes_the_thinking_depth(tmp_path: Path, effort: str) -> None:
+    cfg = load(tmp_path, PROFILE.format(backend="claude") + f'effort = "{effort}"\n')
+    assert cfg.profiles["only"] == AgentProfile("claude", "m", effort=effort)
+
+
+def test_a_profile_with_no_effort_leaves_the_default_of_the_model(tmp_path: Path) -> None:
+    assert load(tmp_path, PROFILE.format(backend="codex")).profiles["only"].effort is None
+
+
+@pytest.mark.parametrize(
+    ("backend", "tail", "match"),
+    [
+        ("claude", 'effort = "deep"\n', "effort must be one of"),
+        ("claude", "effort = 3\n", "effort must be one of"),
+        (
+            "langchain",
+            'effort = "high"\napi_key_file = "{key}"\n',
+            "effort has no effect on a langchain profile",
+        ),
+    ],
+)
+def test_a_bad_effort_refuses_the_start(
+    tmp_path: Path, backend: str, tail: str, match: str
+) -> None:
+    key = tmp_path / "key"
+    key.write_text("k", encoding="utf-8")
+    with pytest.raises(ConfigError, match=match):
+        load(tmp_path, PROFILE.format(backend=backend) + tail.replace("{key}", str(key)))
+
+
+# Intent (owner, 2026-12-01): one example file shows each possible setting, and it cannot
+# go out of date: it loads with the real reader, and it names each verb, each agent type,
+# each limit, each backend and each thinking depth that the code knows.
+EXAMPLE = Path(__file__).parents[3] / "docs" / "meridian.example.toml"
+
+
+def example_text(tmp_path: Path) -> str:
+    """The example with its paths on this machine: a scratch folder, a key file and a
+    source repository that exist."""
+    key = tmp_path / "key"
+    key.write_text("k", encoding="utf-8")
+    source = tmp_path / "source"
+    (source / ".git").mkdir(parents=True)
+    text = EXAMPLE.read_text(encoding="utf-8")
+    for shown, real in (
+        ("~/meridian-scratch", str(tmp_path / "s")),
+        ("~/.config/meridian/anthropic.key", str(key)),
+        ("~/code/my-service", str(source)),
+    ):
+        assert shown in text, shown
+        text = text.replace(shown, real)
+    return text
+
+
+def test_the_example_file_loads(tmp_path: Path) -> None:
+    cfg = load_config(write(tmp_path, example_text(tmp_path)))
+    assert {p.backend for p in cfg.profiles.values()} == BACKENDS
+    assert cfg.verbs["default"] in cfg.profiles
+    # the switches and the two sizes in the example are the defaults: a copy changes nothing
+    plain = load(tmp_path, ONE)
+    for key in ("web_lookups", "delete_transcripts", "consistency_pass", "rating_pass",
+                "explain_pass", "completeness_pass", "owner_brief_pass", "prompt_chars",
+                "read_chars", "portal_origin"):  # fmt: skip
+        assert getattr(cfg, key) == getattr(plain, key), key
+    # the type tables are in use: the example does not override them verb by verb
+    assert cfg.verbs["review"] == cfg.verbs["rate"] != cfg.verbs["draft"]
+
+
+def test_the_example_file_names_each_setting_that_the_code_knows(tmp_path: Path) -> None:
+    text = EXAMPLE.read_text(encoding="utf-8")
+    for verb in sorted(RUN_VERBS | SESSION_VERBS):
+        # an active entry, a commented entry, or a verb table
+        entry = rf"^#? ?{re.escape(verb)} = |^\[agents\.verbs\.{re.escape(verb)}\]"
+        assert re.search(entry, text, re.MULTILINE), f"the example does not show the verb {verb}"
+    for kind in sorted(set(VERB_TYPES.values())):
+        assert f"[agents.types.{kind}]" in text, f"the example does not show the type {kind}"
+    for key in (*CONFIG_LIMIT_KEYS, "prompt_chars", "read_chars", "web_lookups",
+                "delete_transcripts", "consistency_pass", "rating_pass", "explain_pass",
+                "completeness_pass", "owner_brief_pass", "portal_origin", "api_key_file",
+                "ref"):  # fmt: skip
+        assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not set {key}"
+    assert "[[sources]]" in text
+    for backend in sorted(BACKENDS):
+        assert f'backend = "{backend}"' in text, f"the example has no {backend} profile"
+    for effort in EFFORTS:
+        assert f'"{effort}"' in text, f"the example does not show the effort {effort}"
+
+
+# Intent: the documents say that an unknown key stops the start. A wrong spelling of the new
+# key `effort`, or of a switch, must not load in silence.
+@pytest.mark.parametrize(
+    ("tail", "match"),
+    [
+        ('[agents.profiles.only]\nbackend = "claude"\nmodel = "m"\nefort = "high"\n',
+         r"\[agents.profiles.only\]: unknown key 'efort'"),
+        (ONE + "[agents]\nexplain_pas = true\n", r"\[agents\]: unknown key 'explain_pas'"),
+    ],
+)  # fmt: skip
+def test_an_unknown_key_of_a_profile_or_of_agents_refuses_the_start(
+    tmp_path: Path, tail: str, match: str
+) -> None:
+    with pytest.raises(ConfigError, match=match):
+        load(tmp_path, tail)

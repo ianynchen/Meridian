@@ -1,0 +1,145 @@
+# An example of `~/.config/meridian/meridian.toml` with each possible setting.
+# A test loads this file with the real reader and checks that it names each verb, each
+# agent type, each limit, each backend and each thinking depth
+# (apps/meridian-cli/tests/test_config.py). So this file cannot go out of date.
+#
+# Start small: only `dsn`, `operator`, `scratch_dir` and one profile are necessary. Each
+# other key has a default. An unknown verb, agent type or profile, and an unknown key in
+# `[agents]`, in a profile, in a type table or in a verb table, stops the start with a
+# message that names it.
+
+# --- Necessary -------------------------------------------------------------------------
+
+dsn = "postgresql://localhost/meridian"   # the `meridian` database, never a `_test` one
+operator = "human:you"                    # who acts in the portal; it must start with `human:`
+scratch_dir = "~/meridian-scratch"        # work folders of the agents; outside each Git repository
+
+# --- Optional, at the top level --------------------------------------------------------
+
+portal_origin = "http://localhost:3000"   # the origin of the web app (CORS)
+
+# The source repositories that a design run can read. `ref` is the branch that it reads.
+[[sources]]
+name = "my-service"                       # lower case letters, digits and hyphens
+path = "~/code/my-service"                # the top of a Git repository
+ref = "main"                              # optional; the default is "main"
+
+# --- Profiles: one model each ----------------------------------------------------------
+# backend: "claude" (the Claude subscription), "codex" (the Codex subscription) or
+#          "langchain" (an Anthropic model that bills by API key; it needs `api_key_file`).
+# model:   the model id of that backend. The ids below are examples: use ids that your
+#          account has.
+# effort:  the thinking depth: "low", "medium", "high", "xhigh" or "max". Optional: with
+#          no value, the model uses its own default. For "claude" and "codex" only; a
+#          "langchain" profile with `effort` stops the start. For Codex, "max" is sent as
+#          "xhigh". A model that does not have a level uses a lower one (Claude gives
+#          "high" for "xhigh" on most models) or refuses the run.
+
+[agents.profiles.sonnet]
+backend = "claude"
+model = "claude-sonnet-5-5"
+effort = "medium"
+
+[agents.profiles.opus]
+backend = "claude"
+model = "claude-opus-5-5"
+effort = "high"
+
+[agents.profiles.codex]
+backend = "codex"
+model = "gpt-5-codex"
+effort = "low"                            # the other values: "xhigh", "max"
+
+[agents.profiles.claude-api]              # Claude by API key, not by the subscription
+backend = "langchain"
+model = "claude-sonnet-5-5"
+api_key_file = "~/.config/meridian/anthropic.key"   # a file that holds only the key
+
+# --- Switches and limits for all agents ------------------------------------------------
+# A limit is a positive integer or "none" (no limit).
+
+[agents]
+web_lookups = false          # true: a design round can search the web
+delete_transcripts = false   # true: the transcript of a session is deleted when it ends
+consistency_pass = true      # the check of related blocks after a review
+rating_pass = false          # a second opinion on the rating of each finding
+explain_pass = false         # the explanation and the choices of each item
+completeness_pass = false    # the search for what a document does not say
+owner_brief_pass = true      # the brief for the owner after a review
+
+# A limit here is for all verbs. It also replaces the shipped limit of a verb: with
+# `tool_calls = 60` here, `describe`, `design` and `low-level-design` lose their shipped
+# 150. The type and verb tables below give it back.
+time_cap_seconds = 1800      # the time cap of one run
+tool_calls = 60              # tool calls in one session
+max_attempts = 3             # turns in one run, the first included
+prompt_chars = 300000        # the size of a prompt; over it, parts are reduced ([agents] only)
+read_chars = 300000          # the size of all tool results of one run ([agents] only)
+
+# --- Agent types: one table for all verbs of a type ------------------------------------
+# A type table takes `profile`, `time_cap_seconds`, `tool_calls` and `max_attempts`.
+# Order for a value: the verb, then its type, then [agents], then the shipped default.
+
+[agents.types.drafter]       # draft, extract, detail
+profile = "sonnet"
+
+[agents.types.designer]      # options, design, design-details, low-level-design, plan
+profile = "sonnet"
+tool_calls = 150
+
+[agents.types.editor]        # revise, plan-fix
+profile = "sonnet"
+
+[agents.types.reviewer]      # review, builder, executor, consistency, rate, complete
+profile = "opus"             # another model than the writer: a real second opinion
+time_cap_seconds = 900
+max_attempts = 2
+
+[agents.types.recorder]      # decisions, explain, owner_brief
+profile = "sonnet"
+
+[agents.types.researcher]    # describe, lookup
+profile = "sonnet"
+tool_calls = "none"
+
+# --- Verbs: one verb that differs from its type ----------------------------------------
+# A verb is a profile name (`review = "opus"`), or a table with `profile` and limits.
+# The run verbs:     draft, revise, review, extract, detail, describe, options, design,
+#                    design-details, low-level-design, decisions, lookup, builder,
+#                    consistency, plan, plan-fix
+# The session verbs: rate, explain, complete, owner_brief, executor (a profile name only)
+
+[agents.verbs]
+default = "sonnet"           # each verb with no entry and no type profile
+executor = "sonnet"          # the coding agent of the executor pass: the model of the writer
+# Each other verb takes the profile of its type. Remove the `#` to set one:
+# draft = "sonnet"
+# revise = "sonnet"
+# review = "opus"
+# extract = "sonnet"
+# detail = "sonnet"
+# options = "sonnet"
+# design = "sonnet"
+# design-details = "sonnet"
+# decisions = "sonnet"
+# builder = "opus"
+# consistency = "opus"
+# plan = "sonnet"
+# plan-fix = "sonnet"
+# rate = "opus"
+# explain = "sonnet"
+# complete = "opus"
+# owner_brief = "sonnet"
+
+[agents.verbs.describe]      # a verb table: a profile and limits for this verb only
+profile = "claude-api"
+tool_calls = 150
+time_cap_seconds = 3600
+
+[agents.verbs.lookup]
+profile = "codex"
+max_attempts = 2
+
+[agents.verbs.low-level-design]
+tool_calls = 200
+time_cap_seconds = "none"

@@ -17,6 +17,8 @@ from meridian.application.identity import operator as parse_operator
 DEFAULT_CONFIG_PATH = Path("~/.config/meridian/meridian.toml")
 DEFAULT_PORTAL_ORIGIN = "http://localhost:3000"
 BACKENDS = frozenset({"claude", "codex", "langchain"})
+#: The thinking depth of a profile (`effort`), as Tradewind names it.
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 RUN_VERBS = frozenset(
     {
         "draft",
@@ -68,6 +70,16 @@ VERB_TYPES = {
     "lookup": "researcher",
 }
 AGENT_TYPES = frozenset(VERB_TYPES.values())
+
+#: Each key of `[agents]`: its tables, its switches and its limits. Another key is a wrong
+#: spelling, and it stops the start.
+AGENTS_KEYS = frozenset(
+    {
+        "profiles", "verbs", "types", "web_lookups", "delete_transcripts", "consistency_pass",
+        "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass",
+        "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
+    }
+)  # fmt: skip
 
 #: The limit keys of `[agents]`, of `[agents.types.<type>]` and of `[agents.verbs.<verb>]`;
 #: each is an integer or "none".
@@ -141,6 +153,8 @@ def _profiles(raw: object) -> dict[str, AgentProfile]:
     profiles: dict[str, AgentProfile] = {}
     for name, entry in raw.items():
         where = f"[agents.profiles.{name}]"
+        for key in entry.keys() - {"backend", "model", "effort", "api_key_file"}:
+            raise ConfigError(f"{where}: unknown key {key!r}")
         try:
             backend = _text(entry, "backend")
             model = _text(entry, "model")
@@ -153,7 +167,12 @@ def _profiles(raw: object) -> dict[str, AgentProfile]:
             )
         if backend not in BACKENDS:
             raise ConfigError(f"{where}: backend {backend!r} must be one of {sorted(BACKENDS)}")
-        profiles[name] = AgentProfile(backend, model, _api_key(name, entry))
+        effort = entry.get("effort")
+        if effort is not None and effort not in EFFORTS:
+            raise ConfigError(f"{where}: effort must be one of {', '.join(EFFORTS)}")
+        if effort is not None and backend == "langchain":
+            raise ConfigError(f"{where}: effort has no effect on a langchain profile; remove it")
+        profiles[name] = AgentProfile(backend, model, _api_key(name, entry), effort)
     return profiles
 
 
@@ -313,6 +332,9 @@ def load_config(path: Path) -> MeridianConfig:
         )
     profiles, verbs, verb_limits = _agents(data)
     agents = data.get("agents")
+    if isinstance(agents, dict):
+        for key in agents.keys() - AGENTS_KEYS:
+            raise ConfigError(f"[agents]: unknown key {key!r}")
     web_lookups = agents.get("web_lookups", False) if isinstance(agents, dict) else False
     if not isinstance(web_lookups, bool):
         raise ConfigError("[agents] web_lookups: true or false is required")

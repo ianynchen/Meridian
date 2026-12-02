@@ -78,6 +78,9 @@ class AgentProfile:
     backend: str
     model: str
     api_key: str | None = field(default=None, repr=False)
+    #: The thinking depth: "low", "medium", "high", "xhigh" or "max"; None is the default of
+    #: the model. Tradewind passes it to Claude and Codex; LangChain has no such setting.
+    effort: str | None = None
 
 
 @dataclass(frozen=True)
