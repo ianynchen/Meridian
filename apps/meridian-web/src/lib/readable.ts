@@ -6,6 +6,16 @@ export function readable(markdown: string): string {
   return markdown.replace(/<!-- mdid:[^>]*-->\n?/g, "");
 }
 
+// The file name of a document's Markdown export: its type and title, in lower case with
+// hyphens; a letter of any script stays ("Converter adapter", "low-level-tdd" -> "low-level-tdd-converter-adapter.md").
+export function exportFileName(title: string, docType: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${docType}${slug ? `-${slug}` : ""}.md`;
+}
+
 // A cited parent passage as `<section>: <start of its text>`, on one line; its id when
 // the parent has no such passage.
 export function cited(

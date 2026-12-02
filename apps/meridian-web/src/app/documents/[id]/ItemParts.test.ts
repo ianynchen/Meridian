@@ -27,6 +27,7 @@ const ITEM: Item = {
     says: [],
     absent: null,
     effect: "A member keeps the book.",
+    choices: [],
   },
   gates: true,
   reply_authors: ["agent:review"],
@@ -69,6 +70,36 @@ describe("WaitingFold", () => {
       /<input type="checkbox" checked=""\/>Suggest edit from this answer/,
     );
     expect(html).toContain(">Send</button>");
+  });
+
+  it("shows the choices of an item as radio buttons, with Other last", () => {
+    const explanation = {
+      ...(ITEM.explanation as NonNullable<Item["explanation"]>),
+      choices: ["A: 3 days", "B: 7 days"],
+    };
+    const html = fold({ ...ITEM, explanation });
+    expect(html).toContain("<legend>Choose one</legend>");
+    expect(html.match(/type="radio"/g)).toHaveLength(3);
+    expect(html).toMatch(
+      /A: 3 days<\/label>.*B: 7 days<\/label>.*Other<\/label>/,
+    );
+    // the text box shows only after Other is chosen
+    expect(html).not.toContain("<textarea");
+  });
+
+  it("shows check boxes for the list of the agent's calls", () => {
+    const explanation = {
+      ...(ITEM.explanation as NonNullable<Item["explanation"]>),
+      choices: ["Keep call 1", "Keep call 2"],
+    };
+    const html = fold({
+      ...ITEM,
+      kind: "question",
+      item_class: "agent-calls",
+      explanation,
+    });
+    expect(html).toContain("<legend>Choose one or more</legend>");
+    expect(html).not.toContain('type="radio"');
   });
 
   it("has no item anchor, so the link still goes to the Items list", () => {

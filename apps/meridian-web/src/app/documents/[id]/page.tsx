@@ -25,6 +25,7 @@ import { openItemGroups } from "@/lib/itemGroups";
 import { ownerBriefNotes } from "@/lib/ownerBrief";
 import {
   cited,
+  exportFileName,
   fieldLabel,
   readable,
   recordsTable,
@@ -751,6 +752,21 @@ export default function DocumentPage() {
       <ProjectCrumb documentId={id} type={typeName(detail.document.doc_type)} />
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
+      {detail.revision && (
+        <p>
+          <a
+            href={`data:text/markdown;charset=utf-8,${encodeURIComponent(
+              readable(detail.revision.markdown),
+            )}`}
+            download={exportFileName(
+              detail.document.title,
+              detail.document.doc_type,
+            )}
+          >
+            Export as Markdown
+          </a>
+        </p>
+      )}
       {detail.revision && (briefNotes.length > 0 || detail.owner_brief) && (
         <OwnerBrief
           brief={detail.owner_brief ?? null}

@@ -1,8 +1,8 @@
 ---
 description: The first prompt of an explain session. It gives the whole document and the items of a review, a revise run or a design round, each with the block that it is on.
-version: 2
-updated: 2026-11-29
-hash: be4f8d6dc4b8
+version: 3
+updated: 2026-12-01
+hash: cfd5ded3e0e6
 ---
 # The document
 
@@ -21,6 +21,15 @@ $items
 # What to do
 
 Write the four parts for each item. Give one entry for each `n`, and no other entry.
+
+Give also `choices` for each item. `choices` are the answers that the item
+offers the owner: each option of a question, or the proposed call of an item and its
+opposite. The page shows them as buttons. Write each choice as a full answer that the owner
+can send with no other word, in the order of the item, with its letter or number when the
+item gives one. Example: for "Q2. How long a hold waits: A (3 days) or B (7 days)", the
+`choices` are "A: a hold waits 3 days" and "B: a hold waits 7 days". When the item offers no
+answer, or only one, give an empty list. Do not invent an option that the item does not
+give.
 
 An item with the `kind` `question` asks the owner to choose. For it, `plain` says what the
 owner must choose and why the documents do not settle it. `effect` says what changes between

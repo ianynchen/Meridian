@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import type { createApi } from "@/lib/generated/client";
 // Relative: the node tests (vitest) do not resolve the `@/` alias.
-import { canAccept } from "../../../lib/items";
+import { canAccept, choiceReply } from "../../../lib/items";
 
 type Item = components["schemas"]["ItemOut"];
 type Explanation = components["schemas"]["ExplanationOut"];
@@ -57,8 +57,32 @@ export function ExplanationParts({
  * One Send button: it saves the reply and, with the check box on (the default), starts the
  * agent's run that suggests the edit from it. */
 export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
-  const [reply, setReply] = useState("");
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
   const [suggest, setSuggest] = useState(true);
+  // The answers that the item offers (the explain session lists them), as radio buttons.
+  // Code decides the form: check boxes only for the list "The agent's calls", where the
+  // owner can name more than one. "Other" opens the text box.
+  const choices = item.explanation?.choices ?? [];
+  const multiple = item.item_class === "agent-calls";
+  const [otherPicked, setOther] = useState(false);
+  // Text that the owner typed before the choices came (the explanation arrives after the
+  // item) keeps "Other" on, so it stays in view.
+  const other = otherPicked || (text !== "" && picked.length === 0);
+  // The item shows two times on the page (the Items list and "Waiting on you"): each copy
+  // needs its own radio group.
+  const group = useId();
+  const reply =
+    choices.length > 0
+      ? choiceReply(choices, picked, other ? text : null)
+      : text;
+  const setReply = (value: string) => {
+    setText(value);
+    if (value === "") {
+      setPicked([]);
+      setOther(false);
+    }
+  };
   const path = { params: { path: { item_id: item.id } } };
   const isComment = item.kind === "comment"; // never accepted
   const willSuggest = suggest && answerWhy === undefined;
@@ -80,14 +104,58 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
       )}
       {!item.reopened && (
         <>
-          <label>
-            Reply
-            <textarea
-              value={reply}
-              onChange={(e) => setReply(e.target.value)}
-              rows={3}
-            />
-          </label>
+          {choices.length > 0 && (
+            <fieldset>
+              <legend>{multiple ? "Choose one or more" : "Choose one"}</legend>
+              {choices.map((choice) => (
+                <label
+                  key={choice}
+                  style={{ display: "block", overflowWrap: "anywhere" }}
+                >
+                  <input
+                    type={multiple ? "checkbox" : "radio"}
+                    name={group}
+                    checked={picked.includes(choice)}
+                    onChange={(e) => {
+                      if (!multiple) {
+                        setPicked([choice]);
+                        setOther(false);
+                        setText("");
+                      } else if (e.target.checked) {
+                        setPicked([...picked, choice]);
+                      } else {
+                        setPicked(picked.filter((c) => c !== choice));
+                      }
+                    }}
+                  />{" "}
+                  {choice}
+                </label>
+              ))}
+              <label style={{ display: "block" }}>
+                <input
+                  type={multiple ? "checkbox" : "radio"}
+                  name={group}
+                  checked={other}
+                  onChange={(e) => {
+                    setOther(e.target.checked);
+                    if (!e.target.checked) setText("");
+                    if (!multiple) setPicked([]);
+                  }}
+                />{" "}
+                Other
+              </label>
+            </fieldset>
+          )}
+          {(choices.length === 0 || other) && (
+            <label>
+              {choices.length > 0 ? "Your answer" : "Reply"}
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                rows={3}
+              />
+            </label>
+          )}
           <label>
             <input
               type="checkbox"
@@ -102,7 +170,13 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
           <button
             type="button"
             disabled={busy || nothing}
-            title={nothing ? "Write a reply first." : undefined}
+            title={
+              nothing
+                ? choices.length > 0 && !other
+                  ? "Choose an answer first."
+                  : "Write a reply first."
+                : undefined
+            }
             onClick={() =>
               void act(async () => {
                 let sent: { error?: unknown } = {};

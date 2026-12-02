@@ -72,7 +72,7 @@ items have no `quote`; the input gives `quote: null`.
 ### 3.4 Its output, and the rules
 
 `{"items": [{"n": int, "background": str, "plain": str, "says": [{"id": str | null, "quote":
-str}], "absent": str | null, "effect": str}]}`
+str}], "absent": str | null, "effect": str, "choices": [str]}]}`
 
 - `background`: at most 3 sentences. Explain each name that the note uses and that a reader
   outside this document does not know, and what the part is for. Each explanation stands
@@ -84,12 +84,14 @@ str}], "absent": str | null, "effect": str}]}`
 - `effect`: what goes wrong if the item stays as it is: for whom (the user, the operator, a
   test, the next component), and one example with values. The builder is a coding agent that
   follows the text.
+- `choices`: the answers that the item offers the owner, each a full answer; an empty list
+  for none (§3.5).
 - All four in ASD-STE100 (the shared `ste.md` rules).
 - Facts only: no rating, and no word that judges how much the item matters (a prompt rule,
   checked by the measure, not by code: "blocking" and "critical" are also technical words, as in
   "a blocking call").
 
-Code checks: one entry for each `n`; no control character; each `says` quote is in the text of
+Code checks: one entry for each `n`; no control character (also in a choice); each `says` quote is in the text of
 the document or of an ancestor (`quoted` over the review's `sort_texts`). A quote is shown with
 its `id` only when it is in that id's item; else it is shown with no id. A quote that is in no
 text is dropped, and the entry gets "(a quote was dropped: not in the text)". A failed check of
@@ -103,6 +105,16 @@ another kind gets one repair turn. At most 2 turns.
 - `ItemOut` gets `explanation` (the API and its generated types). The page shows it under the
   item's text, in four labelled parts; the `says` quotes as quotes with their ids.
 - `usage["explain"]`: the number explained, the dropped quotes, the tokens and the state.
+- **Choices (owner request, 2026-12-01).** The explain session also gives `choices` (the
+  answers that the item offers: each option of a question, or a proposed call and its
+  opposite). Code keeps them in the
+  explanation (only when there are two or more), and drops an empty one.
+  The reply box of the item shows them as radio buttons. Code decides the form, not a model:
+  check boxes are only for the list "The agent's calls", where the owner can name more
+  than one (that list gets no explanation today, so no check boxes show yet; MERIDIAN-121). The last one is always "Other", which opens a text box. Send posts the chosen
+  texts as the owner's reply, one line each. An item with no choices has the reply box as
+  before. The choices are the model's reading of the item, and no code checks them
+  against the note: the owner reads the note, and "Other" is always there.
 
 ### 3.6 Failure and time
 

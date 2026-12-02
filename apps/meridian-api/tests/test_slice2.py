@@ -362,7 +362,12 @@ async def test_an_item_carries_its_explanation(
                    "absent": None, "effect": "E."}  # fmt: skip
     await deps.service.set_explanations([(UUID(item["id"]), explanation)])
     (item,) = (await detail(client, doc_id))["items"]
-    assert item["explanation"] == explanation
+    # an explanation made before the choices has none
+    assert item["explanation"] == explanation | {"choices": []}
+    chosen = explanation | {"choices": ["A: 3 days", "B: 7 days"]}
+    await deps.service.set_explanations([(UUID(item["id"]), chosen)])
+    (item,) = (await detail(client, doc_id))["items"]
+    assert item["explanation"]["choices"] == ["A: 3 days", "B: 7 days"]
 
 
 async def test_the_view_carries_the_newest_owner_brief_with_its_revision(

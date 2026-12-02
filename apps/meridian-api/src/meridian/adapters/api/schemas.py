@@ -73,6 +73,8 @@ class ExplanationOut(BaseModel):
     says: list[SaysOut]
     absent: str | None
     effect: str
+    # The answers that the item offers; [] for none, and for an explanation made before them.
+    choices: list[str] = []
 
 
 class CiteOut(BaseModel):

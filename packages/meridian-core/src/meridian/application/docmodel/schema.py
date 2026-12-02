@@ -221,8 +221,9 @@ def rate_schema(declaration: Declaration) -> dict[str, object]:
 
 def explain_schema() -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for an explain session's output (readable-items
-    §3.4): one `{n, background, plain, says, absent, effect}` for each item, each `says` entry
-    a quote with the id of its item (null for a narrative block)."""
+    §3.4): one `{n, background, plain, says, absent, effect, choices}` for each item, each
+    `says` entry a quote with the id of its item (null for a narrative block). `choices` are
+    the answers that the item offers the owner ([] for none)."""
     quote = _object({"id": dict(_OPTIONAL_STRING), "quote": dict(_STRING)})
     entry = _object(
         {
@@ -232,6 +233,8 @@ def explain_schema() -> dict[str, object]:
             "says": {"type": "array", "items": quote},
             "absent": dict(_OPTIONAL_STRING),
             "effect": dict(_STRING),
+            # the answers that the item offers the owner, for the page's buttons
+            "choices": {"type": "array", "items": dict(_STRING)},
         }
     )
     return _object({"items": {"type": "array", "items": entry}})
