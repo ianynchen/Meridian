@@ -344,7 +344,12 @@ def _explanation(
         "effect": entry.get("effect"),
     }
     # The page keys a button by its text, and it adds "Other:" with a text box itself.
-    choices = [c for c in dict.fromkeys(choices) if not _ANOTHER_ANSWER.search(c)]
+    choices = [
+        c
+        for c in dict.fromkeys(choices)
+        # an exact value (a number, or code text) makes it a real answer
+        if not _ANOTHER_ANSWER.search(c) or re.search(r"[0-9`]", c.split(":", 1)[-1])
+    ]
     if choices:  # one answer is a choice too: the owner takes it, or writes another one
         explanation["choices"] = choices
     return explanation, dropped

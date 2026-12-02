@@ -59,6 +59,10 @@ def test_a_real_answer_that_starts_like_one_is_kept() -> None:
         "Other formats are refused with error 415.",
         "Other members keep their holds; only the late member loses it.",
         "None of the above fields is required.",
+        # an exact value (a number, or code text) makes it a real answer
+        "Use another port: the owner gives 8081 in the configuration, and the web reads it.",
+        "B: Use another table: the owner names it `loans_archive` in the design.",
+        "Something else: return 410, not 404.",
     ]
     assert choices(choices=real) == real
 
