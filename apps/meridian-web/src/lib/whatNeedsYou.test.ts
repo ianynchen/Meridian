@@ -7,6 +7,7 @@ import {
   decidedDecisions,
   decisionOrigins,
   firstSentence,
+  firstToAnswer,
   questionParts,
   type ViewItem,
   waitingLine,
@@ -385,5 +386,18 @@ describe("questionParts", () => {
       call: null,
       home: null,
     });
+  });
+});
+
+// Intent: the first blocking question is open when the page opens, so the owner sees what
+// to answer and where; the other lines stay closed, so the document stays near the top.
+describe("firstToAnswer", () => {
+  it("gives the id of the first blocking question, else null", () => {
+    const finding = item({ id: "f", severity: "blocking" });
+    const asked = item({ id: "q1", kind: "question", severity: "blocking" });
+    const later = item({ id: "q2", kind: "question", severity: "blocking" });
+    const advisory = item({ id: "a", kind: "question", severity: "advisory" });
+    expect(firstToAnswer([finding, advisory, asked, later])).toBe("q1");
+    expect(firstToAnswer([finding, advisory])).toBeNull();
   });
 });

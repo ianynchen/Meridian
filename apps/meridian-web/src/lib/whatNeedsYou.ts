@@ -301,3 +301,12 @@ export function questionParts(text: string): {
     home: home ? home[1] : null,
   };
 }
+
+/** The id of the first blocking question of `items` (the lines of "Waiting on you", in
+ * their order), or null: the page opens that one line when it opens. */
+export function firstToAnswer(items: ViewItem[]): string | null {
+  return (
+    items.find((i) => i.kind === "question" && i.severity === "blocking")?.id ??
+    null
+  );
+}

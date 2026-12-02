@@ -39,6 +39,7 @@ import {
   decidedDecisions,
   decisionOrigins,
   firstSentence,
+  firstToAnswer,
   sortByOrigin,
   waitingLine,
   waitingOnYou,
@@ -815,6 +816,22 @@ export default function DocumentPage() {
       <p>State: {detail.state}</p>
       {detail.revision && (
         <p>
+          Go to:{" "}
+          {detail.sections
+            .filter((s) => OPEN_FIRST.includes(s.id))
+            .map((s) => (
+              <span key={s.id}>
+                <a href={`#section-${s.id}`}>
+                  {s.title} ({s.blocks.length})
+                </a>
+                {" · "}
+              </span>
+            ))}
+          <a href="#items">Items</a> · <a href="#ratify">Ratify</a>
+        </p>
+      )}
+      {detail.revision && (
+        <p>
           <a
             href="#export"
             onClick={(e) => {
@@ -862,6 +879,7 @@ export default function DocumentPage() {
                     act={act}
                     busy={running || busy}
                     answerWhy={answerWhy}
+                    openAtStart={i.id === firstToAnswer(waiting)}
                   />
                 </li>
               ))}
@@ -1552,7 +1570,7 @@ export default function DocumentPage() {
 
       {groups.length > 0 && (
         <section>
-          <h2>Items</h2>
+          <h2 id="items">Items</h2>
           {groups.map(([section, items]) => (
             <div key={section}>
               <h3>{section}</h3>
@@ -1646,7 +1664,7 @@ export default function DocumentPage() {
 
       {detail.revision && (
         <section>
-          <h2>Ratify</h2>
+          <h2 id="ratify">Ratify</h2>
           {!detail.gate.can_ratify && (
             <ul>
               {detail.gate.reasons.map((r) => (

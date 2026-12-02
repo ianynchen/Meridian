@@ -303,14 +303,17 @@ export function ItemText({ item }: { item: Item }) {
 }
 
 /** One line of "Waiting on you" as a fold (owner-brief §3.6): open, it shows the item's
- * text in its parts, the reply and accept controls, and then its explanation, folded. A
- * blocking question is open at the start: the owner must see what to answer. It has no
+ * text in its parts, the reply and accept controls, and then its explanation, folded. The
+ * page opens the first blocking question (`openAtStart`): the owner must see what to answer,
+ * and the document must stay near the top. It has no
  * `item-<id>` anchor, so the link to the item still goes to the Items list. */
-export function WaitingFold({ line, ...actions }: Actions & { line: string }) {
+export function WaitingFold({
+  line,
+  openAtStart = false,
+  ...actions
+}: Actions & { line: string; openAtStart?: boolean }) {
   const { item } = actions;
-  const [open, setOpen] = useState(
-    item.kind === "question" && item.severity === "blocking",
-  );
+  const [open, setOpen] = useState(openAtStart);
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>

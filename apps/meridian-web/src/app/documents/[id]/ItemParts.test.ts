@@ -34,7 +34,7 @@ const ITEM: Item = {
   created_at: "2026-11-30T00:00:00Z",
 };
 
-function fold(item: Item, answerWhy?: string): string {
+function fold(item: Item, answerWhy?: string, openAtStart = false): string {
   return renderToStaticMarkup(
     createElement(WaitingFold, {
       item,
@@ -43,6 +43,7 @@ function fold(item: Item, answerWhy?: string): string {
       act: async () => {},
       busy: false,
       answerWhy,
+      openAtStart,
     }),
   );
 }
@@ -144,11 +145,11 @@ describe("WaitingFold", () => {
   // Intent (owner, 2026-12-01): the owner did not see the reply section, because each line
   // was closed. A blocking question is open at the start. Its text shows the question, the
   // proposed call and the home apart, and the reply comes before the long explanation.
-  it("opens a blocking question at the start, and keeps other lines closed", () => {
-    const question = { ...ITEM, kind: "question", item_class: null };
-    expect(fold(question)).toMatch(/^<details open="">/);
-    expect(fold(ITEM)).toMatch(/^<details>/); // a finding
-    expect(fold({ ...question, severity: "advisory" })).toMatch(/^<details>/);
+  // Measured on the real plan page: four open questions put the work orders 4,000 pixels
+  // down. So the page opens only the first blocking question (`openAtStart`).
+  it("is open at the start only when the page says so", () => {
+    expect(fold(ITEM)).toMatch(/^<details>/);
+    expect(fold(ITEM, undefined, true)).toMatch(/^<details open="">/);
   });
 
   it("shows the parts of a question of the executor pass apart, with no tag", () => {
