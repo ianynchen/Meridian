@@ -178,7 +178,7 @@ every transition that matters.
   FR-1.11a names — terminology among them for the PRD only). Convention
   conformance MUST be checked by deterministic lint, separate from and prior
   to model review.
-- **FR-1.10 PRD template.** Eleven sections. The **Role** column is normative:
+- **FR-1.10 PRD template.** Twelve sections. The **Role** column is normative:
   *material* is what feature extraction decomposes, *input* is consumed by a
   named mechanism, *context* is for human judgement and model grounding, and
   *gate* blocks a transition.
@@ -196,6 +196,7 @@ every transition that matters.
   | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others — each entry names a subject goal, the relation (ships-with / requires), and the related goals, so direction is never ambiguous | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
   | Terminology | one name per concept, plus the near-synonyms that are deliberately *not* the same thing | **material** | extraction: synonyms are the main cause of overlapping proposed features |
   | Open Questions | each tagged **ARCH-DETERMINING** or **DEFERRABLE** | gate | an open ARCH-DETERMINING question blocks confident decomposition; extraction MUST flag rather than guess |
+  | Research | what a research run found before the requirements, one claim for each fact, each with a cite (`docs/components/research.md`) | context | the PRD draft; the FRD runs, which get it with the PRD |
 
   A PRD may be thin: Current State is largely generated, non-goals and open
   questions are one-liners, Terminology is a table. The effortful sections are

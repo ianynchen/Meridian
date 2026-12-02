@@ -40,6 +40,13 @@ Rulings on this design (2026-12-01):
    Same as code or decision etc". So the status `assumed` of GSD does not exist here:
    this changes rules 1 and 4 of the study. A fact with no source is not a claim; it
    is a research question (§4.5).
+9. **The skip is configurable:** Meridian asks the owner, or an agent judges by a rule.
+   "I like the compound engineering skip, but I want to implement a configurable skip,
+   that either asks the user or uses a rule to judge." The rule is a Markdown prompt
+   and starts from the rule of Compound Engineering. This replaces the last sentence of
+   decision 2 for the mode `rule`.
+10. **Each step is a component.** "Keep in mind to build every step as a component so
+    we have option to reshuffle the steps in the future." See §4.8.
 
 ## 3. Terms
 
@@ -67,13 +74,13 @@ One item is one claim:
 | Field | Type | Meaning |
 |---|---|---|
 | id | `RS-{prefix}-NN` | So that a decision and a check can name the claim. |
-| `subject` | tag | One of the subjects of the document type (§4.2). Empty only for `skipped`. |
+| `subject` | tag | One of the subjects of the document type (§4.2). |
 | `claim` | text | One fact, in one or two sentences. |
 | `status` | tag | `verified`, `cited`, `owner`, `nothing-found` or `skipped`. |
 | `evidence` | text | The cite of a `verified` claim, in the existing cite form. The existing evidence check reads a field of this name (`sources.py`, `evidence_in`). |
 | `url`, `quote` | text | The page and the words of a `cited` claim. |
 | `inference` | text, optional | What the agent concludes from the fact. Kept apart from the fact (rule 15). |
-| `use` | text | What the document must do with it: "Use X because Y", never a list of options (rule 6). |
+| `use` | text, optional | What the document must do with it: "Use X because Y", never a list of options (rule 6). |
 
 The statuses:
 
@@ -83,7 +90,7 @@ The statuses:
 | `cited` | The run read it on the web. | `url` and `quote` | The run opened that URL (the recorded fetch calls), and the quote is in the page text that the run got. A search result alone is not a source: the run must open the page. |
 | `owner` | The owner gave the fact, as the answer to a research question. | The id of the answered item | Only code sets it (§4.5). |
 | `nothing-found` | The run looked and found nothing for this subject, or the session of the subject failed. It states no fact. | None; `claim` says what it looked for, or why it failed | One for each subject at most. |
-| `skipped` | The owner skipped the research. | None; `claim` is the owner's reason | Only code sets it; it is the only claim of the section. |
+| `skipped` | The owner or the skip rule skipped this subject (§4.5). | None; `claim` is the reason | Only code sets it. One for each subject at most. |
 
 Example of a claim:
 
@@ -92,7 +99,7 @@ Example of a claim:
   subject: libraries
   claim: "The Tradewind client retries a failed turn two times by itself."
   status: verified
-  evidence: "github.com/example/tradewind@4c1e9aa:src/tradewind/client.py#L210-L238"
+  evidence: ["github.com/example/tradewind@4c1e9aa:src/tradewind/client.py#L210-L238"]
   inference: "A retry loop in the draft runner gives up to six tries."
   use: "Do not add a retry in the draft runner; set max_attempts in the profile."
 ```
@@ -178,8 +185,8 @@ add one join session that does no new research (rule 17).
 
 **Describe.** For a TDD, the `existing` session is the Describe run of today: the same
 prompt, the same Current Architecture section, the same cite checks. The research run
-starts it with the other subjects, and its submit holds two suggestions: Current
-Architecture and Research. "Describe again" stays as its own action.
+starts it with the other subjects. Its output for Current Architecture stays a
+suggestion, as today; the claims are stored by code (§4.5). "Describe again" stays as its own action.
 
 The start of a research run takes the owner's choice of `sources`, as Describe does
 (DEC-0023 ruling 2). With no source (a new project), the subject `existing` is left out
@@ -235,12 +242,18 @@ turn, as for the other runs):
 | A `verified` claim cites a file that the run read, or a record that Binnacle holds | "RS-…: the run did not read `<path>`" |
 | A `cited` claim has a URL from the recorded web calls and a quote | "RS-…: the run did not open `<url>`" |
 | Each subject has one claim or more | "subject `pitfalls` has no claim; write a `nothing-found` claim" |
-| A `verified` claim has `evidence`; a `cited` claim has `url` and `quote`; the other statuses have none | |
+| A `verified` claim has `evidence` and no `url` or `quote`; a `cited` claim has `url` and `quote` and no `evidence`; `nothing-found` has none of them | "claim 2: is cited, so it has no evidence" |
+| The URL is compared with no anchor and no last slash; the quote with no difference of case, white space or typographic quotes; a quote with an ellipsis is refused | "claim 2: the quote has an ellipsis" |
 | The run writes only `verified`, `cited` and `nothing-found` | "RS-…: only Meridian sets `owner`" |
 | A `cited` claim's quote is in the page text that the run got | "RS-…: the page does not hold the quote" |
 
-The claims go in as a suggestion on the Research section, as each run's output does.
-The owner accepts it or asks for a change.
+**Only code fills the Research section** (built in slice 1). The section has
+`populated_by: code` in the declaration: no writing run has it in its output, a first
+draft with a claim is refused, and the owner cannot add an item by hand. This is what
+ruling 8 needs: a claim is in the document only when code checked its cite. So the
+checked claims are not a suggestion: code stores them with an attached revision (actor
+`engine`). To correct a claim, the owner runs the research of that subject again, or
+answers a question.
 
 **A document with no revision (a PRD before its draft).** A suggestion and a question
 item need a revision, and a PRD has none before its draft. So for a document with no
@@ -278,9 +291,41 @@ gate gives the reason "DEC-… rests on RS-…, which states no fact."
 follow each claim's `use`? Does a statement of fact in the document that is specific or
 can change have a claim, or the mark of an unchecked fact?"
 
-**Skip.** "Skip the research" needs a reason of the owner. Code stores it as the one
-claim of the section, with the status `skipped` and the owner's text, so the document
-and the export show it. A later research run replaces it.
+**Skip** (ruling 9). One setting chooses who decides:
+
+```toml
+[agents]
+research_skip = "ask"    # "ask": the owner decides; "rule": an agent judges by the rule
+```
+
+- **`ask`** (the default, as decision 2): the gate names the two actions, "Run the
+  research" and "Skip the research". A skip needs the owner's reason.
+- **`rule`**: the research run starts by itself where the gate would stop. Its first
+  session, the verb `research-skip`, reads the brief or the parent documents, can
+  search the sources, and gives for each subject `research` or `skip` with one
+  sentence of reason. Code then opens a session only for the subjects with `research`.
+  The run's result line states each verdict (Compound: "Announce the decision and the
+  intent briefly before continuing"), and the owner can run a skipped subject later.
+
+Code, not the rule, keeps two things: the subjects `existing` and `decisions` always
+run (rule 8: local research always), and a subject that the owner asked for by name
+always runs.
+
+The rule is the prompt `research-skip.md`, with a version and a hash as each prompt.
+Its first text follows Compound's rule (`skills/ce-plan/references/research.md`):
+
+- Research the subject when the brief or a parent document asks for it. Only the
+  owner's words "no research" stand against this.
+- Research the subject when the sources show fewer than 3 examples of the pattern that
+  the document needs, or when the subject touches security, payments, privacy, an
+  outside API, a migration or compliance.
+- Skip the subject when the sources already show a strong pattern for it and the
+  document adds nothing new of that kind.
+- When you are not sure, research.
+
+A skipped subject is stored as one claim with the status `skipped` and the reason (the
+owner's, or the rule's), so the document and the export show it. It states no fact, so
+no decision can rest on it. A later research run of the subject replaces it.
 
 ### 4.6 The low-level TDD
 
@@ -309,12 +354,35 @@ PRD research is then web research only. With web access off, the run gives only
 `nothing-found` claims, and the result line says "no research was possible: web access is off
 and the project has no sources". The gate then needs the owner's skip.
 
+### 4.8 Components (ruling 10)
+
+Each step is a unit with a stated input and output. A step does not start the next
+step and does not know which step ran before it. The order and the gates are in one
+place, the runner.
+
+| Component | Input | Output | Knows nothing of |
+|---|---|---|---|
+| The claim checks (`assistants/research.py`, slice 1) | claims, the subjects asked, the pages opened | problems | runs, sessions, the document |
+| The skip decision | the document's inputs, the subjects, the mode | `research` or `skip` for each subject | what runs next |
+| A subject session | one subject, its questions, the tools | claims and questions | the other subjects |
+| The join | the claims of each subject | the Research section | sessions |
+| Describe | the sources | Current Architecture | the research run (it stays a run of its own; the research sequence only starts it) |
+| The gate | the document | wait, or go | which step asks |
+
+Example of a reshuffle that this allows: research after the first owner brief of a PRD
+and before its draft today; later, a second research step between the options and the
+decide rounds. That is a change of the sequence in the runner and of one gate, with no
+change to a component.
+
 ## 5. Interface changes
 
-- **Declaration v22:** the section `research` (`prd` and `tdd`; `low-level-tdd` later), the field `research` on
-  the items of §4.5, the subjects of each type, one review criterion for each type.
+- **Declaration v22 (slice 1):** the section `research` (`prd` and `tdd`), filled by
+  code only (`populated_by: code`, a new value); the field `research` on the items of
+  §4.5; the subjects of each type. The review criterion comes with slice 3 (v23), when
+  a run can fill the section.
 - **Migration:** `research` in the `agent_run.verb` CHECK (GUIDELINES §7: for approval).
-- **Config:** the default of `web_lookups` becomes `true` (the example file, the README
+- **Config:** `[agents] research_skip` (`ask` or `rule`; default `ask`); the session
+  verb `research-skip`. The default of `web_lookups` becomes `true` (the example file, the README
   and the RUNBOOK change with it). `research` is a run verb (it has a run row and its own limits and
   allowed tools), in `VERB_TYPES` with the type `researcher`. No new key.
 - **Service:** a save by code that sets the status of the kept claims and attaches a
@@ -326,7 +394,7 @@ and the project has no sources". The gate then needs the owner's skip.
 - **Web:** the two actions on the document page; the Research section in the readable
   page (claims grouped by subject, the status as a label, the source as a link); the
   queries and URLs of the run.
-- **Prompts:** `research-system.md`, `research.md`, one part for each subject; the
+- **Prompts:** `research-skip.md` (the skip rule), `research-system.md`, `research.md`, one part for each subject; the
   options, design and low-level design prompts get the Research section and the rule
   "follow each `use`; name the claims that a decision rests on".
 
@@ -349,7 +417,8 @@ These need the owner's consent (question 2 in §8).
 2. **The research run for a TDD.** The verb, the prompts, a session for each subject,
    Describe inside it, the check and repair of each session, the join, the submit; web
    scope.
-3. **The gate and the use.** The gate on `start_options`; skip with a reason; the
+3. **The gate and the use.** The gate on `start_options`; the skip in the two modes
+   (`ask` and `rule`, with the rule prompt); the
    `owner` claim from an answered question; the field `research` and the ratification reason; the review
    criterion; the prompts of options, design and low-level design; the pages.
 4. **The PRD.** The subjects of the PRD; the gate on `start_prd_draft`; the decision
@@ -376,6 +445,15 @@ These need the owner's consent (question 2 in §8).
   be compared with the page text.
 - Two subject sessions can write the same fact in other words; the join drops exact
   duplicates only.
+- A writing run sees the optional field `research` on an option or a decision while
+  the Research section is empty (before slice 2, and after a skip). A run that invents
+  an id gets the existing refusal for an unknown ref and one repair turn. Low
+  probability; not designed for.
+- The PRD's Research section has the role `context`: a review does not question a
+  claim, because code checked it. A review rates the document against the claims.
+- An older document has no header block for a section that a newer declaration adds.
+  Since slice 1, each stored revision gets a header for each declared section (before,
+  the ratification of such a document failed when the new section stayed empty).
 - How a research session finds "the recorded decisions that apply" depends on what
   Binnacle can search. To check in slice 2; if Binnacle has no search, the session gets
   the titles of all records and reads the ones it picks.

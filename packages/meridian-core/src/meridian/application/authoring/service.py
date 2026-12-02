@@ -1538,6 +1538,16 @@ class AuthoringService:
         with its content hash, its item hashes and its cites. An attach revision (with its
         `attach_note`) opens no review request."""
         rules = self._declaration.normalization
+        # a document drafted under an older declaration has no header for a section that this
+        # one adds; without it, the payload of a ratification cannot name the section
+        missing = [
+            s.id
+            for s in self._declaration.document_type(doc_type).sections
+            if s.id not in content.section_headers
+        ]
+        if missing:
+            headers = {**content.section_headers, **{s: mint_block_id() for s in missing}}
+            content = content.model_copy(update={"section_headers": headers})
         return NewRevision(
             id=revision_id,
             document_id=document_id,

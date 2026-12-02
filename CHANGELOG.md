@@ -4,6 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- The Research section of a PRD and a TDD (declaration v22; MERIDIAN-117, first part). One
+  item is one claim: a subject, the fact, a status and its cite. Only Meridian's code fills
+  the section, so a claim is in a document only when code checked its cite. No run fills
+  it yet: the research run comes in the next part.
+- The field `research` on a constraint or an assumption of a PRD, an option and a design
+  decision of a TDD, and a design decision of a low-level TDD: the claims that the item
+  rests on.
+- The checks on the claims of a research session (`assistants/research.py`): a cited claim
+  needs a page that the run opened and a quote that the page holds; a claim with no cite
+  is refused; each subject needs a claim or one `nothing-found`.
+
+### Fixed
+- A document that was drafted under an older declaration can be ratified when the newer
+  declaration adds a section that stays empty. Before, the ratification failed with "section
+  … has no header block id". Each stored revision now has a header for each section.
+
 ## [0.3.0] - 2026-12-01
 
 Versions of this release: `meridian-core` 0.3.0, `meridian-cli` 0.3.0, `meridian-web` 0.3.0,

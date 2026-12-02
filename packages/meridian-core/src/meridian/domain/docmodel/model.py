@@ -25,7 +25,9 @@ RECORD_KEY: Final = re.compile(r"[a-z][a-z0-9_]*")
 Part = Literal["narrative", "structured"]
 Role = Literal["context", "material", "input", "gate"]
 Holds = Literal["list", "table", "record"]
-PopulatedBy = Literal["agent", "system"]
+#: "system": Meridian fills it when the document starts (the link to the parent). "code":
+#: only Meridian's code fills it, from a run whose output it checked (the Research section).
+PopulatedBy = Literal["agent", "system", "code"]
 CreatedFrom = Literal["brief", "feature-node", "extraction", "parent"]
 #: A rating's effect on ratification. "acknowledge" is retained only so v1 (frozen) still
 #: parses; the acknowledgement was removed by owner ruling (2026-11-15) and the gate

@@ -3,7 +3,7 @@ clarification of a plan says its home."""
 
 from meridian.application.docmodel import load_declaration
 
-D = load_declaration()
+D = load_declaration(21)
 
 
 def _without_home(declaration: object) -> dict:  # type: ignore[type-arg]
@@ -15,10 +15,6 @@ def _without_home(declaration: object) -> dict:  # type: ignore[type-arg]
     section["item"]["fields"] = [f for f in section["item"]["fields"] if f["name"] != "home"]
     next(c for c in plan["review_criteria"] if c["id"] == "no-design")["question"] = ""
     return d
-
-
-def test_v21_is_the_default() -> None:
-    assert D.version == 21
 
 
 def test_v21_differs_from_v20_only_by_the_home_of_a_plan_clarification_and_its_review() -> None:

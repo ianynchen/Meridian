@@ -66,7 +66,7 @@ def _does_not_cover(declaration: Declaration, doc_type: DocumentType) -> str:
 def _sections(declaration: Declaration, doc_type: DocumentType) -> str:
     lines = []
     for section in doc_type.sections:
-        if section.populated_by == "system":
+        if section.populated_by != "agent":
             lines.append(f"- {section.title} (filled in by Meridian; do not write it)")
             continue
         need = "required" if section.required else "optional"
