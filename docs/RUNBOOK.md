@@ -436,7 +436,8 @@ reason names the tool, for example "review needs the tool read_file". A lookup n
 one web tool (`web_search` for a search, `fetch_url` for a page) and refuses with no run
 when that tool is not allowed. The web is an extra of a design round: a round whose verb
 does not allow `web_search` runs with no web, and one that allows `web_search` but not
-`fetch_url` searches and reads no page. In a side session (the rater, the executor pass)
+`fetch_url` searches and reads no page (on Codex, pages come with the search itself, and
+Meridian cannot stop them). In a side session (the rater, the executor pass)
 a tool that is not allowed skips that session, and the run goes on. `allowed_tools = "none"`
 in a verb table takes away the list of its type: each tool is allowed again.
 
