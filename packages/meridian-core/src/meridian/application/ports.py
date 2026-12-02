@@ -531,11 +531,13 @@ class DocumentStore(Protocol):
         settled since the closes were computed keeps its settlement (it is skipped)."""
         ...
 
-    async def attach_revision(self, revision: NewRevision) -> RevisionRow:
+    async def attach_revision(
+        self, revision: NewRevision, run_id: UUID | None = None
+    ) -> RevisionRow:
         """Writes `revision` (Meridian's attach revision: no review request, no thread
         change; design-review-loop §6) under the document lock. Raises `StaleBase` unless
-        `revision.base_seq` is the latest seq, `RunInProgress` while a run works on the
-        document."""
+        `revision.base_seq` is the latest seq, `RunInProgress` while a run other than
+        `run_id` (the run that makes the write) works on the document."""
         ...
 
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None: ...

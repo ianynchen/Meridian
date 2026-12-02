@@ -59,7 +59,7 @@ api_key_file = "~/.config/meridian/anthropic.key"   # a file that holds only the
 # A limit is a positive integer or "none" (no limit).
 
 [agents]
-web_lookups = false          # true: a design round can search the web
+web_lookups = true           # false: no run goes to the web (the default is true)
 delete_transcripts = false   # true: the transcript of a session is deleted when it ends
 consistency_pass = true      # the check of related blocks after a review
 rating_pass = false          # a second opinion on the rating of each finding
@@ -88,7 +88,7 @@ allowed_tools = [
     "list_files",    # list the files of a source repository
     "read_file",     # read one file of a source repository
     "search",        # search in a source repository
-    "web_search",    # search the web (a design round, with `web_lookups`)
+    "web_search",    # search the web (a research run, a design round; with `web_lookups`)
     "fetch_url",     # read one page of the web
 ]
 
@@ -128,7 +128,7 @@ result_chars = 30000
 [agents.types.recorder]      # decisions, explain, owner_brief
 profile = "sonnet"
 
-[agents.types.researcher]    # describe, lookup
+[agents.types.researcher]    # describe, lookup, research
 profile = "sonnet"
 tool_calls = "none"
 read_chars = 600000          # a researcher reads more source code than the other types
@@ -144,7 +144,7 @@ result_chars = 20000
 # A verb is a profile name (`review = "opus"`), or a table with `profile` and limits.
 # The run verbs:     draft, revise, review, extract, detail, describe, options, design,
 #                    design-details, low-level-design, decisions, lookup, builder,
-#                    consistency, plan, plan-fix
+#                    consistency, plan, plan-fix, research
 # The session verbs: rate, explain, complete, owner_brief, executor (a profile name only)
 
 [agents.verbs]
@@ -164,6 +164,7 @@ executor = "sonnet"          # the coding agent of the executor pass: the model 
 # consistency = "opus"
 # plan = "sonnet"
 # plan-fix = "sonnet"
+# research = "sonnet"
 # rate = "opus"
 # explain = "sonnet"
 # complete = "opus"

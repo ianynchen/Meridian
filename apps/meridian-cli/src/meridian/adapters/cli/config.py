@@ -38,6 +38,7 @@ RUN_VERBS = frozenset(
         "consistency",
         "plan",
         "plan-fix",
+        "research",
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
@@ -68,6 +69,7 @@ VERB_TYPES = {
     "explain": "recorder",
     "owner_brief": "recorder",
     "describe": "researcher",
+    "research": "researcher",  # each subject session of a research run
     "lookup": "researcher",
 }
 AGENT_TYPES = frozenset(VERB_TYPES.values())
@@ -112,7 +114,7 @@ class MeridianConfig:
     verbs: dict[str, str]
     portal_origin: str = DEFAULT_PORTAL_ORIGIN
     sources: dict[str, Path] = field(default_factory=dict)
-    web_lookups: bool = False
+    web_lookups: bool = True
     delete_transcripts: bool = False
     source_refs: dict[str, str] = field(default_factory=dict)  # name -> branch read
     prompt_chars: int | None = DEFAULT_PROMPT_CHARS  # None: no limit
@@ -401,7 +403,8 @@ def load_config(path: Path) -> MeridianConfig:
     if isinstance(agents, dict):
         for key in agents.keys() - AGENTS_KEYS:
             raise ConfigError(f"[agents]: unknown key {key!r}")
-    web_lookups = agents.get("web_lookups", False) if isinstance(agents, dict) else False
+    # on by default (owner ruling 2026-12-01, docs/components/research.md §2, ruling 7)
+    web_lookups = agents.get("web_lookups", True) if isinstance(agents, dict) else True
     if not isinstance(web_lookups, bool):
         raise ConfigError("[agents] web_lookups: true or false is required")
     delete_transcripts = (

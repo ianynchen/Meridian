@@ -131,3 +131,35 @@ async def test_tdd_without_sources_cannot_describe(
     assert tdd["sources"] == []
     assert tdd["can_describe"] is False
     assert (await detail(client, frd_id))["describable"] is False
+
+
+async def test_research_starts_a_run_and_the_page_shows_its_claims(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """The start of a research run (docs/components/research.md §5): a document with a
+    Research section offers it; code stores the claims of the run."""
+    frd_id = await ratified_frd(client, engine, deps)
+    tdd_id = (await client.post(f"/documents/{frd_id}/child")).json()["id"]
+    assert (await detail(client, tdd_id))["can_research"] is True
+    assert (await detail(client, frd_id))["can_research"] is False  # an FRD has no section
+
+    bad = await client.post(
+        f"/documents/{tdd_id}/research", json={"sources": [], "subjects": ["weather"]}
+    )
+    assert bad.status_code == 400 and "weather" in bad.json()["detail"]
+    on_frd = await client.post(f"/documents/{frd_id}/research", json={"sources": []})
+    assert on_frd.status_code == 400
+
+    looked = {"claim": "Looked for queue libraries.", "status": "nothing-found", "evidence": [],
+              "url": "", "quote": "", "inference": "", "use": ""}  # fmt: skip
+    engine.script = [turn({"questions": [], "claims": [looked], "open_questions": []})]
+    started = await client.post(
+        f"/documents/{tdd_id}/research", json={"sources": [], "subjects": ["libraries"]}
+    )
+    assert started.status_code == 202 and started.json()["run"]["verb"] == "research"
+    await deps.runner.wait_idle()
+
+    tdd = await detail(client, tdd_id)
+    assert (tdd["run"]["verb"], tdd["run"]["state"]) == ("research", "succeeded")
+    sections = {s["id"]: s for s in tdd["sections"]}
+    assert "Looked for queue libraries." in str(sections["research"])

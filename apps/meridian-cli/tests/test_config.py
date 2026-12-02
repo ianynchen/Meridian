@@ -252,9 +252,11 @@ def test_missing_and_empty_key_file(tmp_path: Path) -> None:
         load(tmp_path, lc(tmp_path / "e"))
 
 
-def test_web_lookups_is_off_unless_true(tmp_path: Path) -> None:
+def test_web_lookups_is_on_unless_false(tmp_path: Path) -> None:
+    # owner ruling 2026-12-01 (docs/components/research.md §2, ruling 7): the default is on
     one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
-    assert load(tmp_path, one).web_lookups is False
+    assert load(tmp_path, one).web_lookups is True
+    assert load(tmp_path, "[agents]\nweb_lookups = false\n" + one).web_lookups is False
     assert load(tmp_path, "[agents]\nweb_lookups = true\n" + one).web_lookups is True
     with pytest.raises(ConfigError, match=r"web_lookups: true or false"):
         load(tmp_path, '[agents]\nweb_lookups = "yes"\n' + one)
@@ -737,3 +739,15 @@ def test_none_for_allowed_tools_means_each_tool(tmp_path: Path) -> None:
     cfg = load(tmp_path, text)
     assert cfg.limits["review"].allowed_tools == frozenset({"read_items"})
     assert cfg.limits["builder"].allowed_tools is None
+
+
+def test_research_is_a_run_verb_of_the_researcher(tmp_path: Path) -> None:
+    # a research run has a run row and its own limits (docs/components/research.md §5)
+    config = load(
+        tmp_path,
+        '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+        "[agents.types.researcher]\ntool_calls = 7\n"
+        "[agents.verbs.research]\ntime_cap_seconds = 60\n",
+    )
+    assert config.limits["research"].tool_calls == 7
+    assert config.limits["research"].time_cap_seconds == 60

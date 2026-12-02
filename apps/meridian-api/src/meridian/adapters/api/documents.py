@@ -48,6 +48,7 @@ from meridian.adapters.api.schemas import (
     RejectIn,
     RejectItemIn,
     ReplyIn,
+    ResearchIn,
     ReviewIn,
     ReviseIn,
     RevisionOut,
@@ -64,6 +65,7 @@ from meridian.application.assistants.runner import (
     can_design_details,
     can_low_level_design,
     can_plan,
+    can_research,
     plan_waits,
 )
 from meridian.application.assistants.sessions import DESCRIBE_SECTION
@@ -590,6 +592,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             sources=sources,
             describable=describable,
             can_describe=bool(sources) and idle,
+            can_research=rev is not None and idle and can_research(doc_type),
             can_options=can_options,
             can_design=rev is not None and idle and can_design(doc_type, structured),
             can_design_details=rev is not None
@@ -705,6 +708,16 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def describe(document_id: UUID, body: DescribeIn) -> Started:
         return Started(run=_run_out(await deps.runner.start_describe(document_id, body.sources)))
+
+    @router.post(
+        "/documents/{document_id}/research",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start a research run: one session for each subject; code stores the claims",
+    )
+    async def research(document_id: UUID, body: ResearchIn) -> Started:
+        run = await deps.runner.start_research(document_id, body.sources, body.subjects)
+        return Started(run=_run_out(run))
 
     @router.post(
         "/documents/{document_id}/options",

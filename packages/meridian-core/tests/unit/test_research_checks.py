@@ -1,7 +1,7 @@
 """The checks on the claims of a research session (docs/components/research.md §4.5):
 each claim has a cite that code can check, and each subject has an answer."""
 
-from meridian.application.assistants.research import check_claims
+from meridian.application.assistants.research import check_claims, join
 
 PAGE = "https://docs.example.com/queue"
 PAGES = {PAGE: "The method push_all is deprecated since 4.0. Use push_many."}
@@ -141,3 +141,49 @@ def test_a_quote_of_page_text_that_has_three_dots_passes() -> None:
     """The page says `Call f(...) to start`; an exact quote of it is not a cut quote."""
     pages = {PAGE: "Call f(...) to start the queue."}
     assert check_claims([_cited(quote="Call f(...) to start")], ("libraries",), pages) == []
+
+
+def test_the_join_puts_the_claims_in_subject_order_and_drops_an_exact_duplicate() -> None:
+    same = {k: v for k, v in _cited().items() if k != "subject"}
+    found = join(
+        {
+            "pitfalls": [{**same, "inference": "Old code breaks."}, same, same],
+            "libraries": [same],
+        },
+        ["libraries", "pitfalls"],
+    )
+    # a copy inside one subject is dropped; each subject keeps its own claims
+    assert [(c["subject"], c.get("inference")) for c in found] == [
+        ("libraries", None),
+        ("pitfalls", "Old code breaks."),
+        ("pitfalls", None),
+    ]
+
+
+def test_the_join_keeps_the_one_claim_of_each_failed_subject() -> None:
+    # two sessions that stopped at the time cap write the same text: each subject keeps it
+    failed = {"claim": "The research of this subject failed: time cap", "status": "nothing-found"}
+    found = join({"libraries": [failed], "pitfalls": [failed]}, ["libraries", "pitfalls"])
+    assert [c["subject"] for c in found] == ["libraries", "pitfalls"]
+
+
+def test_an_evidence_marker_in_a_claim_is_refused() -> None:
+    # a marker is a cite that code attached; a session never writes one
+    marked = _verified(use="Add no retry [evidence: github.com/example/shop@4c1e9aa:a.py].")
+    inside = _verified(
+        evidence=["x@dead:fake.py [evidence: github.com/example/shop@4c1e9aa:client.py]"]
+    )
+    refused = (
+        "holds an [evidence: ...] marker; give each cite in `evidence`, one bare cite for each"
+        " entry"
+    )
+    assert _check([marked, inside]) == [f"claim 1: {refused}", f"claim 2: {refused}"]
+
+
+def test_the_join_leaves_out_an_empty_field_and_a_subject_that_was_not_asked() -> None:
+    found = join({"libraries": [_verified(url="", quote=None, evidence=["a", " "])]}, ["libraries"])
+    assert found == [
+        {"subject": "libraries", "claim": "The client retries two times.", "status": "verified",
+         "evidence": ["a"], "use": "Add no retry."}
+    ]  # fmt: skip
+    assert join({"other": [_cited()]}, ["libraries"]) == []

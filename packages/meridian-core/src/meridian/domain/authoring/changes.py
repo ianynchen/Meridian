@@ -114,6 +114,7 @@ class _Draft:
         author: str,
         declaration: Declaration,
         mint: Callable[[], str],
+        by_code: bool = False,
     ):
         self.base = base
         self.author = author
@@ -129,7 +130,7 @@ class _Draft:
         self.system_sections = {
             section.id
             for section in declaration.document_type(base.document_type).sections
-            if section.populated_by != "agent"
+            if section.populated_by != "agent" and not (by_code and section.populated_by == "code")
         }
         self.narrative = {s: list(blocks) for s, blocks in base.narrative.items()}
         self.structured = {s: [dict(i) for i in items] for s, items in base.structured.items()}
@@ -257,14 +258,16 @@ def apply_changes(
     *,
     declaration: Declaration,
     mint: Callable[[], str] = mint_block_id,
+    by_code: bool = False,
 ) -> StoredContent:
     """Apply `changes` in order against the evolving content; `base` is untouched.
 
     `declaration` is the one the content is checked under: its normalization rules
     normalize the text of every block the ops write, and its section table says which
-    sections the system populates -- an op writing one is an `IllegalOp`.
+    sections the system populates -- an op writing one is an `IllegalOp`. With `by_code`
+    (Meridian's own code, after its checks) an op can write a `populated_by: code` section.
     """
-    draft = _Draft(base, author, declaration, mint)
+    draft = _Draft(base, author, declaration, mint, by_code)
     for index, op in enumerate(changes, 1):
         if isinstance(op, ReplaceBlock):
             _replace(draft, index, op)

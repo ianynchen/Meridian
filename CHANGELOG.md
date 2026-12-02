@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The research run for a TDD (MERIDIAN-117, second part): `POST /documents/{id}/research`
+  starts one run with one session for each subject (recorded decisions, libraries,
+  architecture, pitfalls), all at the same time. Only a TDD for now. Each session has its own checks and one
+  repair turn; code joins the claims that pass and stores them in the Research section as
+  a revision by Meridian. A fact with no source becomes a question item. Describe starts
+  after the run for the subject `existing`. New run verb `research` (agent type
+  `researcher`), migration `0029-research-verb`, and the summary field `can_research`.
+- DEC-0024: `[agents] web_lookups` is `true` by default. A research run, a design round and
+  a TDD review search the web and open pages with no approval of each query; each query and
+  URL is recorded with the run. A `meridian.toml` that sets `web_lookups = false` keeps the
+  web off.
 - The Research section of a PRD and a TDD (declaration v22; MERIDIAN-117, first part). One
   item is one claim: a subject, the fact, a status and its cite. Only Meridian's code fills
   the section, so a claim is in a document only when code checked its cite. No run fills

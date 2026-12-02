@@ -5,6 +5,8 @@ from meridian.application.authoring.render import render_markdown
 from meridian.application.authoring.service import (
     CALLS_CLASS,
     FIX_VERB,
+    RESEARCH_SECTION,
+    RESEARCH_VERB,
     AuthoringService,
     BlockEdit,
     ChecksFailed,
@@ -21,6 +23,8 @@ from meridian.application.ports import ProposalPending
 __all__ = [
     "CALLS_CLASS",
     "FIX_VERB",
+    "RESEARCH_SECTION",
+    "RESEARCH_VERB",
     "AuthoringService",
     "BlockEdit",
     "ChecksFailed",

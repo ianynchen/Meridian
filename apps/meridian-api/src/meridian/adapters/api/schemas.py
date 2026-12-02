@@ -240,6 +240,7 @@ class DocumentDetail(BaseModel):
     sources: list[str]  # names only, never paths
     describable: bool  # the type has the Current Architecture section
     can_describe: bool
+    can_research: bool  # the type has the Research section, a revision, no run working
     can_options: bool  # a choice section with no chosen item, a revision, no run working
     can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
@@ -277,6 +278,11 @@ class Created(BaseModel):
 
 class DescribeIn(BaseModel):
     sources: list[str]
+
+
+class ResearchIn(BaseModel):
+    sources: list[str]  # the names of the sources that the sessions read; none: no source
+    subjects: list[str] | None = None  # None: each subject of the document type
 
 
 class Started(BaseModel):

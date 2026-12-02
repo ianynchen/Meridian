@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from tradewind import Tradewind, TradewindConfig
+from tradewind.application.web_fetch import FETCH_TOOL_NAME
 from tradewind.domain.errors import TurnExecutionFailed
 from tradewind.domain.models import (
     ApiKeyAuth,
@@ -198,6 +199,22 @@ class _TradewindSession:
             elif c.get("outcome") == "deny":
                 calls.append(f"refused: {c['summary']}")
         return calls
+
+    async def pages(self) -> dict[str, str]:
+        """The text that Tradewind's fetch tool gave for each URL, in history order (a URL
+        read more than once has each text); a failed fetch is no page. A page that a
+        backend opens inside its own search (Codex) has no text here."""
+        asked: dict[str, str] = {}  # tool use id -> URL
+        pages: dict[str, str] = {}
+        for m in await self._tw.history(self._session_id):
+            c = m.content
+            if m.kind == "tool_use" and str(c.get("name", "")).endswith(FETCH_TOOL_NAME):
+                asked[str(c.get("id"))] = str((c.get("input") or {}).get("url", ""))
+            elif m.kind == "tool_result" and not c.get("is_error"):
+                url = asked.get(str(c.get("tool_use_id")))
+                if url:
+                    pages[url] = "\n".join(filter(None, [pages.get(url), str(c.get("content"))]))
+        return pages
 
     async def close(self) -> None:
         shutil.rmtree(self._folder, ignore_errors=True)

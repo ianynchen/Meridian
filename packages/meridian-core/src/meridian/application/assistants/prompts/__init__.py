@@ -2,6 +2,7 @@
 owner can read and edit it without reading Python; this module only loads and fills it
 (`$name` placeholders, `string.Template`)."""
 
+from collections.abc import Sequence
 from contextvars import ContextVar
 from functools import cache
 from importlib.resources import files
@@ -470,3 +471,59 @@ def review_decisions_part(promoted: str, provisional: str, not_checked: str) -> 
 def review_no_binnacle_part(not_checked: str) -> str:
     """The same part when no Binnacle is configured: no lists, the lines `not_checked` names."""
     return Template(_text("review-no-binnacle.md")).substitute(not_checked=not_checked)
+
+
+def research_system() -> str:
+    """The system prompt of a research session (docs/components/research.md §4.3): the rule
+    of the cite, how to research, and the rules of each claim."""
+    return _text("research-system.md")
+
+
+def research_subject_part(subject: str, decisions: str = "") -> str:
+    """The subject part of a research session's first prompt: what `subject` is and its
+    questions, from `research-<subject>.md`; `decisions` fills the list of recorded
+    decisions (the subject `decisions`). Raises `FileNotFoundError` for a subject with no
+    file."""
+    return Template(_text(f"research-{subject}.md")).safe_substitute(decisions=decisions)
+
+
+def research_web_part(mode: str) -> str:
+    """The web access of a research session, the section `mode` of `research-web.md`:
+    "open" (search and pages), "search" (no page) or "off"."""
+    sections = ("\n" + _text("research-web.md")).split("\n## ")[1:]
+    return next(s for s in sections if s.startswith(mode + "\n")).split("\n", 1)[1].strip()
+
+
+def research_sources_part(sources: str) -> str:
+    """The sources part of a research session's first prompt: `sources`, one `name@commit`
+    for each line; "": no source was chosen."""
+    if not sources:
+        return _text("research-no-sources.md")
+    return Template(_text("research-sources.md")).substitute(sources=sources)
+
+
+def research_prompt(
+    subject: str, subject_part: str, web: str, sources: str, document: str, parents: str | None
+) -> str:
+    """A research session's first prompt: its one subject with its questions, the web
+    access, the sources part, the document and its parents (`None`: `no-parent.md`)."""
+    return Template(_text("research.md")).substitute(
+        subject=subject,
+        subject_part=subject_part,
+        web=web,
+        sources=sources,
+        document=document,
+        parents=_parent(parents),
+    )
+
+
+def research_retry_prompt(reason: str) -> str:
+    """A research session's second turn after a turn with no usable output."""
+    return Template(_text("research-retry.md")).substitute(reason=reason)
+
+
+def research_repair_prompt(problems: Sequence[str]) -> str:
+    """A research session's one repair turn: the claims that code refused, one for each line."""
+    return Template(_text("research-repair.md")).substitute(
+        problems="\n".join(f"- {p}" for p in problems)
+    )

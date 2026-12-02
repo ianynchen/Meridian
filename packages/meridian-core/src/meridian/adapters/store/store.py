@@ -422,10 +422,12 @@ class MeridianStore:
                     raise ProposalNotLive(str(saved_proposal_id))
             return row
 
-    async def attach_revision(self, revision: NewRevision) -> RevisionRow:
+    async def attach_revision(
+        self, revision: NewRevision, run_id: UUID | None = None
+    ) -> RevisionRow:
         async with self._tx() as conn:
             await self._lock(conn, revision.document_id)
-            await self._refuse_foreign_run(conn, revision.document_id, None)
+            await self._refuse_foreign_run(conn, revision.document_id, run_id)
             latest = await self._latest_seq_is_base(conn, revision)
             return await self._write_revision(conn, revision, latest, (), ())
 

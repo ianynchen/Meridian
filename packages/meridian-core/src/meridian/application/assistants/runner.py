@@ -75,6 +75,7 @@ from meridian.application.assistants.prompts import (
     prompt_record,
     repair_prompt,
 )
+from meridian.application.assistants.research_run import _ResearchRuns
 from meridian.application.assistants.review import (
     EXECUTOR_TYPES,
     _latest_full,
@@ -106,6 +107,8 @@ from meridian.application.assistants.verbs import (
 )
 from meridian.application.authoring import (
     FIX_VERB,
+    RESEARCH_SECTION,
+    RESEARCH_VERB,
     AuthoringService,
     detail_sections,
     render_markdown,
@@ -207,6 +210,21 @@ def can_plan(doc_type: DocumentType) -> bool:
     """Whether a `doc_type` document allows a plan run: the type has work orders. The
     revision, the empty Work Orders section and the run lock are the caller's."""
     return work_order_section(doc_type) is not None
+
+
+#: The types that a research run takes now. A PRD has the section, but PRD runs keep no
+#: tools until the decision record of research.md §4.7 (slice 4) supersedes DEC-0023
+#: ruling 1, and its subjects `features` and `domain` have no prompt yet.
+_RESEARCH_TYPES = frozenset({"tdd"})
+
+
+def can_research(doc_type: DocumentType) -> bool:
+    """Whether a `doc_type` document allows a research run (research.md §4.3): the type has
+    a Research section and is a type that research takes now. The revision and the run lock
+    are the caller's."""
+    return doc_type.id in _RESEARCH_TYPES and any(
+        s.id == RESEARCH_SECTION for s in doc_type.sections
+    )
 
 
 def plan_waits(threads: Sequence[ThreadRow]) -> bool:
@@ -318,6 +336,9 @@ class DraftRunner:
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
         self._fix_loop = FixLoop(service, fix=self._run_fix, review=self._run_next_review)
         self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep)
+        self._research_runs = _ResearchRuns(
+            service, declaration, engine, self._sessions, sweep, self._limits, read_chars
+        )
         # The work of each verb, under the names that the API, the tests and the evals call.
         self.run_review = self._review_runs.run_review
         self.run_revise = self._revise_runs.run_revise
@@ -326,6 +347,7 @@ class DraftRunner:
         self.run_extract = self._short_runs.run_extract
         self.run_decisions = self._short_runs.run_decisions
         self.run_lookup = self._short_runs.run_lookup
+        self.run_research = self._research_runs.run_research
         self._tasks: set[asyncio.Task[RunRow]] = set()
 
     @property
@@ -413,6 +435,92 @@ class DraftRunner:
             _today(),
         )
         return await self._start_revise(document_id, note, "describe", chosen)
+
+    async def start_research(
+        self,
+        document_id: UUID,
+        sources: Sequence[str],
+        subjects: Sequence[str] | None = None,
+    ) -> RunRow:
+        """Start a research run in the background and return its `running` row
+        (docs/components/research.md §4.3): one session for each subject, and code stores the
+        checked claims in the Research section. `sources` are the names of the sources that
+        the sessions read (none: no source tools); `subjects` are the subjects to research
+        (None: each subject of the type). This sequence joins the steps: the subject
+        `existing` of a type with a Current Architecture section is the Describe run, which
+        starts when the research run has ended; the subject `decisions` needs a source or
+        Binnacle. Raises `ValueError` (a type with no Research section, no revision, an
+        unknown source or subject, a subject asked by name that cannot run), `RunInProgress`
+        and `DocumentNotFound`. Nothing is started when it raises."""
+        open_prompt_record()
+        for name in sources:
+            if name not in self._sources:
+                raise ValueError(f"unknown source {name!r}")
+        if subjects is not None and not subjects:
+            raise ValueError("Choose at least one subject")
+        view = await self._service.document_view(document_id)
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        section = next((s for s in doc_type.sections if s.id == RESEARCH_SECTION), None)
+        if section is None or section.item is None:
+            raise ValueError("Only a document with a Research section can be researched")
+        if not can_research(doc_type):
+            raise ValueError(
+                "Only a TDD can be researched for now: the research of a PRD comes with its own"
+                " decision record (docs/components/research.md §4.7)"
+            )
+        known = next(f.values for f in section.item.fields if f.name == "subject")
+        for subject in subjects or ():
+            if subject not in known:
+                raise ValueError(
+                    f"unknown subject {subject!r}; the subjects are {', '.join(known)}"
+                )
+        if view.latest_revision is None:
+            raise ValueError("the document has no revision; draft it first")
+        left_out: dict[str, str] = {}
+        if not sources:
+            left_out["existing"] = "no source was chosen"
+            if self._sweep is None:
+                left_out["decisions"] = "no source was chosen, and Binnacle is not connected"
+        elif not _has_describe_section(doc_type):
+            left_out["existing"] = "the type has no Current Architecture section"
+        for subject in subjects or ():  # a subject that the owner named must run
+            if subject in left_out:
+                raise ValueError(
+                    f"The subject {subject} needs a source"
+                    + (" or Binnacle" if subject == "decisions" else "")
+                )
+        asked = [s for s in known if (subjects is None or s in subjects) and s not in left_out]
+        # the record of the run names a subject left out only when each subject was asked
+        left_out = {s: why for s, why in left_out.items() if s in known and subjects is None}
+        describe = "existing" in asked  # Describe is the session of `existing` (§4.3)
+        research = [s for s in asked if s != "existing"]
+        if not research:
+            return await self.start_describe(document_id, sources)
+        reads = None
+        if sources:
+            reads = await self._read_sources(sorted(set(sources)), RESEARCH_VERB)
+            if len(reads.sources) < len(set(sources)):
+                missing = min(set(sources) - set(reads.sources))
+                ref = self._source_refs.get(missing, "main")
+                raise ValueError(f"source {missing!r} has no origin remote or no origin/{ref}")
+        run = await self._service.start_run(document_id, RESEARCH_VERB, view.latest_revision.id)
+        work = self.run_research(run, research, reads, left_out)
+        self._schedule(self._then_describe(work, sources) if describe else work)
+        return run
+
+    async def _then_describe(
+        self, research: Coroutine[object, object, RunRow], sources: Sequence[str]
+    ) -> RunRow:
+        """The research run `research` to its end (failed too), then the Describe run of the
+        same sources. Returns the Describe run; the research run when Describe cannot start
+        (a run started in the gap: the owner starts Describe by hand)."""
+        done = await research
+        try:
+            started = await self.start_describe(done.document_id, sources)
+        except Exception:
+            logger.exception("run %s: Describe after the research did not start", done.id)
+            return done
+        return started
 
     async def start_options(self, document_id: UUID) -> RunRow:
         """Start a revise run of verb `options` that suggests the candidates of the
