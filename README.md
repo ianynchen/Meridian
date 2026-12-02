@@ -118,13 +118,51 @@ architecture tests enforce them (`docs/ARCHITECTURE.md` §3).
 
 Other commands: `scripts/service.sh status`, `stop`, `restart api`, `logs api`.
 
-`docs/RUNBOOK.md` ("Running Meridian locally") has each configuration key, the agent
-limits, and how to work a document in the portal. `docs/LIVE-TESTING.md` has the steps
+"Configuration" below says what you can set, and `docs/meridian.example.toml` shows each
+setting. `docs/RUNBOOK.md` ("Running Meridian locally") has each configuration key, the
+agent limits, and how to work a document in the portal. `docs/LIVE-TESTING.md` has the steps
 of a first use and what you must see at each step.
 
 The decision lint and the decision ingestion (`meridian decisions lint`, `meridian
 decisions ingest`) need more set-up: the sibling repositories, and the `embeddings`
 extra for the ingestion. `meridian serve` needs neither. See `docs/RUNBOOK.md`.
+
+## Configuration
+
+Meridian reads one file, `~/.config/meridian/meridian.toml`. `meridian serve --config
+<path>` reads another one.
+
+- **The smallest file** is in "Quick start": the database, the operator, the scratch
+  folder and one profile.
+- **Each possible setting** is in [`docs/meridian.example.toml`](docs/meridian.example.toml),
+  with a comment for each key. Copy the parts that you need. A test loads that file with
+  the real reader, so it is always correct for this version.
+
+What you can set:
+
+| What | Where | Example |
+| --- | --- | --- |
+| A model | `[agents.profiles.<name>]`: `backend` (`claude`, `codex`, or `langchain` for Claude by API key), `model` | `model = "claude-opus-5-5"` |
+| The thinking depth of a model | `effort` in the profile: `low`, `medium`, `high`, `xhigh`, `max` (Claude and Codex) | `effort = "high"` |
+| The model for a kind of agent | `[agents.types.<type>]`: `drafter`, `designer`, `editor`, `reviewer`, `recorder`, `researcher` | `[agents.types.reviewer]` `profile = "opus"` |
+| The model for one verb | `[agents.verbs]`, a profile name or a table | `review = "codex"` |
+| The limits | `time_cap_seconds`, `tool_calls`, `max_attempts` in `[agents]`, a type table or a verb table; `prompt_chars`, `read_chars` in `[agents]` | `time_cap_seconds = 900` |
+| The passes of a review | `[agents]`: `consistency_pass`, `rating_pass`, `explain_pass`, `completeness_pass`, `owner_brief_pass` | `explain_pass = true` |
+| The source repositories | `[[sources]]`: `name`, `path`, `ref` | `path = "~/code/my-service"` |
+
+Rules:
+
+- A limit is a positive integer or `"none"` (no limit).
+- A value is taken in this order: the verb, then its agent type, then `[agents]`, then the
+  shipped default.
+- To get a second opinion from another model, give the type `reviewer` another profile
+  than the types that write (`drafter`, `designer`, `editor`).
+- An unknown verb, agent type or profile stops the start, and so does an unknown key in
+  `[agents]`, in a profile, in a type table or in a verb table. The message names it.
+- A model that does not have a thinking depth uses a lower one, or refuses the run.
+- After a change, start the API again: `scripts/service.sh restart api`.
+
+`docs/RUNBOOK.md` ("Running Meridian locally") has the full description of each key.
 
 ## Development
 

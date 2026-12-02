@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The thinking depth of a model in the configuration (MERIDIAN-25): a profile takes
+  `effort` (`low`, `medium`, `high`, `xhigh`, `max`), which goes to Claude and Codex. A
+  `langchain` profile with `effort` stops the start. Tradewind is now v0.17.0: v0.16.2
+  passed the value to Codex only and refused `max`.
+- `docs/meridian.example.toml`: an example of the configuration file with each possible
+  setting. A test loads it with the real reader and checks that it names each verb, each
+  agent type, each limit, each backend and each thinking depth.
+- README: the section "Configuration".
 - The plan page reads as a plan (owner review of the page, 2026-12-01). Plan Summary and
   Work Orders are open; a work order has its title as heading, its fields in the design
   order with no empty field, and each id as a link. "Decisions to check" shows the plan's
@@ -74,6 +82,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   plan has no limit.
 
 ### Changed
+- An unknown key in `[agents]` or in a profile stops the start (for example `efort` or
+  `explain_pas`). Before, such a key loaded with no message and had no effect. A
+  configuration file with a stray key there must remove it.
 - A component design can say that an acceptance criterion is proven elsewhere (v18; second
   plan trial run, MERIDIAN-115). Several components realize one FR together, so the rule "each
   criterion of a realized FR has a scenario in this design" refused a design whose system

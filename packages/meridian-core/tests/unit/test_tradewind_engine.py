@@ -494,3 +494,35 @@ async def test_open_scope_allows_search_and_records(tmp_path: Path) -> None:
     options = await _web_options(engine, WebScope("open", ""))
     assert options.web == WebAccess(search=True, fetch=False, observed=True)
     assert options.policy_rules == [Rule("open-search", "web_search", {}, "allow", record=True)]
+
+
+def test_the_thinking_depth_of_a_profile_reaches_the_model() -> None:
+    # Intent: the `effort` of the configuration is what Tradewind sends to the backend.
+    settings = EngineSettings(
+        scratch_dir=Path("s"),
+        profiles={"default": AgentProfile("claude", "m", effort="xhigh")},
+    )
+    [spec] = build_config(settings).profiles["default"].models.values()
+    assert (spec.model, spec.effort) == ("m", "xhigh")
+    [plain] = _profile_config("claude").models.values()
+    assert plain.effort is None  # no setting: the default of the model
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_each_thinking_depth_of_the_configuration_is_one_that_tradewind_takes(effort: str) -> None:
+    # The reader accepts these five values, so the installed Tradewind must take each one:
+    # v0.16.2 refused "max" with a validation error at the start of the server.
+    settings = EngineSettings(
+        scratch_dir=Path("s"), profiles={"default": AgentProfile("codex", "m", effort=effort)}
+    )
+    [spec] = build_config(settings).profiles["default"].models.values()
+    assert spec.effort == effort
+
+
+def test_the_installed_tradewind_sends_the_thinking_depth_to_claude() -> None:
+    # v0.16.2 read `effort` for Codex only. The Claude backend must name it in its options.
+    import inspect
+
+    from tradewind.adapters import claude_backend
+
+    assert "effort=ctx.model_spec.effort" in inspect.getsource(claude_backend)

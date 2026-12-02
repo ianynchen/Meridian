@@ -75,7 +75,7 @@ def _profile(p: AgentProfile) -> Profile:
     return Profile(
         backend=p.backend,
         auth=auth,
-        models={TIER: ModelSpec(model=p.model)},
+        models={TIER: ModelSpec(model=p.model, effort=p.effort)},
         backend_options=dict(_BACKEND_OPTIONS.get(p.backend, {})),
     )
 
