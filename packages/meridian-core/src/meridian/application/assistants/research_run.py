@@ -101,11 +101,11 @@ def _list(required: Sequence[str], properties: dict[str, object]) -> dict[str, o
 
 
 #: The output of a subject session: its questions first (each with the decision that the
-#: answer can change), the claims, and the questions for the owner.
+#: answer can change), the claims, the questions for the owner, and the gaps of its reading.
 RESEARCH_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["questions", "claims", "open_questions"],
+    "required": ["questions", "claims", "open_questions", "gaps"],
     "properties": {
         "questions": _list(("question", "decision"), {"question": _TEXT, "decision": _TEXT}),
         "claims": _list(
@@ -124,6 +124,7 @@ RESEARCH_SCHEMA: dict[str, object] = {
             ("question", "rating"),
             {"question": _TEXT, "rating": {"enum": ["blocking", "advisory"]}},
         ),
+        "gaps": {"type": "array", "items": _TEXT},
     },
 }
 
@@ -170,6 +171,9 @@ class _Found:
     tool_limit: bool = False
     #: Why the session stopped after a turn that gave an answer (that answer is used).
     stopped: str | None = None
+    #: The gaps of the session's own reading (a page that gave an error, so it read another
+    #: copy): for the record, not questions for the owner.
+    gaps: Sequence[str] = ()
 
     def record(self) -> dict[str, object]:
         """The record of the session in the run's `usage["research"]`."""
@@ -179,6 +183,7 @@ class _Found:
             "dropped": list(self.dropped),
             "failed": self.failed,
             "web": _WEB_WORDS[self.web],
+            "gaps": list(self.gaps),
         }
         if self.stopped is not None:
             record["stopped"] = self.stopped
@@ -477,6 +482,7 @@ class _ResearchRuns:
         asked: Sequence[object] = ()
         open_questions: Sequence[Mapping[str, object]] = ()
         calls: list[str] = []
+        gaps: list[str] = []
         stopped: str | None = None
         cap = asyncio.timeout(limits.time_cap_seconds)
         try:
@@ -501,6 +507,8 @@ class _ResearchRuns:
                     output = turn.structured_output
                     given = output["claims"]
                     asked, open_questions = output["questions"], output["open_questions"]  # type: ignore[assignment]
+                    given_gaps = output.get("gaps")
+                    gaps = [str(g) for g in given_gaps] if isinstance(given_gaps, list) else []
                     assert isinstance(given, list)  # the schema's shape
                     claims = [{**c, "subject": subject} for c in given if isinstance(c, Mapping)]
                     pages = await session.pages() if web is not None else {}
@@ -549,7 +557,14 @@ class _ResearchRuns:
             except Exception as exc:
                 logger.exception("the claims of the %s session were not checked", subject)
                 return _failed(
-                    subject, f"{type(exc).__name__}: {exc}", mode, calls, asked, (), open_questions
+                    subject,
+                    f"{type(exc).__name__}: {exc}",
+                    mode,
+                    calls,
+                    asked,
+                    (),
+                    open_questions,
+                    gaps,
                 )
             dropped = [p for p in problems if _CLAIM_NUMBER.match(p)]
             kept = [c for number, c in enumerate(claims, 1) if number not in bad]
@@ -562,7 +577,7 @@ class _ResearchRuns:
         if failed is not None:
             # a question of a session that did not look rests on nothing; the others stand
             questions = () if failed == _NOT_LOOKED else open_questions
-            return _failed(subject, failed, mode, calls, asked, dropped, questions)
+            return _failed(subject, failed, mode, calls, asked, dropped, questions, gaps)
         return _Found(
             subject,
             kept,
@@ -574,6 +589,7 @@ class _ResearchRuns:
             calls,
             (session is not None and session.tool_limit_reached) or sources.budget_reached,
             stopped,
+            gaps,
         )
 
 
@@ -585,12 +601,14 @@ def _failed(
     asked: Sequence[object] = (),
     dropped: Sequence[str] = (),
     open_questions: Sequence[Mapping[str, object]] = (),
+    gaps: Sequence[str] = (),
 ) -> _Found:
     """A subject whose session gave no claim that code could check: one `nothing-found`
-    claim that says why, and the session's questions for the owner."""
+    claim that says why, and the session's questions for the owner and its gaps (they often
+    say why: a page that gave an error)."""
     claim = {"subject": subject, "claim": f"The research of this subject failed: {reason}",
              "status": NOTHING_FOUND}  # fmt: skip
-    return _Found(subject, [claim], web, asked, open_questions, dropped, reason, calls)
+    return _Found(subject, [claim], web, asked, open_questions, dropped, reason, calls, gaps=gaps)
 
 
 def _result(

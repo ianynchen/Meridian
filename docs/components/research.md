@@ -656,3 +656,24 @@ probability: a newline is allowed, and the run record counts each refused questi
 Recorded, not designed for: the join sees only the claims of the subjects of this run. A
 rerun of one subject is not checked against the stored claims of the other subjects (for
 example a new `use` against a decision that an earlier run recorded).
+
+## 15. Gaps are not questions (2026-12-02)
+
+The research-only check of 2026-12-02 raised 15 questions for the owner, and some only
+reported a limit of the session's own reading: "the FastAPI page gave HTTP 403, so I read
+its source on GitHub; do you accept that?", "I did not confirm the version on PyPI". Some
+were rated blocking, so they could hold the options run, and the owner cannot answer them
+better than the session.
+
+So a session's answer has a list `gaps`: a page that gave an error, so it read another copy
+of the same page; a version that it read in the documentation but did not also find on the
+package index. The run record keeps each subject's gaps
+(`usage["research"]["subjects"][<subject>]["gaps"]`); they raise no item. A question for the
+owner asks for a decision, for a fact that only the owner has, or for a fact that the
+document needs and that has no source, and is blocking only when
+the document cannot be right without the answer. When a gap leaves a fact that the document
+needs with no source, the session asks about the fact itself: a gap never replaces a
+question (ruling 8), and a failed subject keeps its gaps in the record. Review of the change:
+the first prompt gave "a version that you did not confirm" as a gap, and the live run then
+wrote the unread version of a library that the document must pin as a gap. This is a
+prompt rule: code cannot tell a gap from a question.

@@ -730,7 +730,9 @@ out `-n`.
   the research of its subject again (`subjects`): the new claims replace the old ones of
   that subject.
 - A fact that the session could not find a source for is a question item on the Research
-  section, for the owner.
+  section, for the owner. A gap in a session's own reading (a page that gave an error, so
+  it read another copy) is not a question: the run record keeps it under the subject's
+  `gaps`. A fact that the document needs and that has no source is still a question.
 - After the subject sessions, one join session reads all claims and questions of the run.
   It does no research. Code makes one question item of each group of questions on one
   point (each question's text, numbered, at the highest rating), and drops the `use` of a
