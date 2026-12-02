@@ -105,7 +105,7 @@ def _list(required: Sequence[str], properties: dict[str, object]) -> dict[str, o
 RESEARCH_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["questions", "claims", "open_questions"],
+    "required": ["questions", "claims", "open_questions", "gaps"],
     "properties": {
         "questions": _list(("question", "decision"), {"question": _TEXT, "decision": _TEXT}),
         "claims": _list(
@@ -124,6 +124,7 @@ RESEARCH_SCHEMA: dict[str, object] = {
             ("question", "rating"),
             {"question": _TEXT, "rating": {"enum": ["blocking", "advisory"]}},
         ),
+        "gaps": {"type": "array", "items": _TEXT},
     },
 }
 
@@ -170,6 +171,9 @@ class _Found:
     tool_limit: bool = False
     #: Why the session stopped after a turn that gave an answer (that answer is used).
     stopped: str | None = None
+    #: The gaps of the session's own reading (a page that did not open, a version it did not
+    #: confirm): for the record, not questions for the owner.
+    gaps: Sequence[str] = ()
 
     def record(self) -> dict[str, object]:
         """The record of the session in the run's `usage["research"]`."""
@@ -179,6 +183,7 @@ class _Found:
             "dropped": list(self.dropped),
             "failed": self.failed,
             "web": _WEB_WORDS[self.web],
+            "gaps": list(self.gaps),
         }
         if self.stopped is not None:
             record["stopped"] = self.stopped
@@ -477,6 +482,7 @@ class _ResearchRuns:
         asked: Sequence[object] = ()
         open_questions: Sequence[Mapping[str, object]] = ()
         calls: list[str] = []
+        gaps: list[str] = []
         stopped: str | None = None
         cap = asyncio.timeout(limits.time_cap_seconds)
         try:
@@ -501,6 +507,8 @@ class _ResearchRuns:
                     output = turn.structured_output
                     given = output["claims"]
                     asked, open_questions = output["questions"], output["open_questions"]  # type: ignore[assignment]
+                    given_gaps = output.get("gaps")
+                    gaps = [str(g) for g in given_gaps] if isinstance(given_gaps, list) else []
                     assert isinstance(given, list)  # the schema's shape
                     claims = [{**c, "subject": subject} for c in given if isinstance(c, Mapping)]
                     pages = await session.pages() if web is not None else {}
@@ -574,6 +582,7 @@ class _ResearchRuns:
             calls,
             (session is not None and session.tool_limit_reached) or sources.budget_reached,
             stopped,
+            gaps,
         )
 
 

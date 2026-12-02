@@ -469,3 +469,13 @@ def test_an_advisory_research_question_is_not_the_frontier(note: Callable[[], st
         "An open advisory question on the Research section waits for the owner: it does not"
         " count in this step or in the phase lines above." in text
     )
+
+
+def test_a_research_session_asks_the_owner_only_what_the_owner_knows() -> None:
+    # research-only check of 2026-12-02: gaps of the session's own reading came as questions
+    text = " ".join(prompts.research_system().split())
+    assert (
+        "A question for the owner asks for a decision, or for a fact that only the owner has."
+        in text
+    )
+    assert "A gap in your own reading is not a question: write it in `gaps`." in text

@@ -53,12 +53,15 @@ def nothing(looked_for: str = "Looked for known faults of queues.") -> dict[str,
     return claim(looked_for, status="nothing-found", url="", quote="", use="")
 
 
-def found(*claims: dict[str, Any], ask: Sequence[dict[str, str]] = ()) -> EngineTurn:
+def found(
+    *claims: dict[str, Any], ask: Sequence[dict[str, str]] = (), gaps: Sequence[str] = ()
+) -> EngineTurn:
     return turn(
         {
             "questions": [{"question": "Which queue calls are current?", "decision": "The queue"}],
             "claims": list(claims),
             "open_questions": list(ask),
+            "gaps": list(gaps),
         }
     )
 
@@ -234,6 +237,7 @@ async def test_one_session_for_each_subject_and_code_stores_the_checked_claims(
         "dropped": [],
         "failed": None,
         "web": "search and pages",
+        "gaps": [],
     }
     assert usage["result"] == (
         "Research: 2 facts on 3 subjects. Nothing found: architecture. Not researched: existing"
@@ -722,3 +726,21 @@ async def test_a_decisions_subject_that_found_nothing_opens_no_join(
     assert sorted(s.subject for s in fake.sessions) == ["decisions", "libraries"]  # no join
     record = ((await service.get_run(run.id)).usage or {})["research"]["join"]  # type: ignore[index]
     assert record == {"skipped": "no two questions and no decision to check"}
+
+
+async def test_a_gap_in_the_sessions_own_reading_is_recorded_and_asks_the_owner_nothing(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """Research-only check of 2026-12-02: questions such as "the page gave HTTP 403, do you
+    accept the source on GitHub?" asked the owner about the session's own reading."""
+    doc_id = await tdd(service, meridian_store)
+    gap = "The page docs.example.com gave HTTP 403; I read its source repository instead."
+    fake = SubjectEngine({"libraries": [found(claim(), gaps=[gap])]})
+    runs = runner(service, fake)
+
+    run = await runs.start_research(doc_id, [], ["libraries"])
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert (done.usage or {})["research"]["subjects"]["libraries"]["gaps"] == [gap]  # type: ignore[index]
+    assert not (await service.document_view(doc_id)).open_threads
