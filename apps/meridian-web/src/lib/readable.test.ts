@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cited,
+  exportFileName,
   fieldLabel,
   readable,
   recordsTable,
@@ -11,6 +12,13 @@ describe("readable", () => {
   it("drops the block-id markers and keeps the text", () => {
     const md = "<!-- mdid:h1 -->\n# Title\n\n<!-- mdid:b2 -->\nSome text.\n";
     expect(readable(md)).toBe("# Title\n\nSome text.\n");
+  });
+  it("names the export file by the type and the title", () => {
+    expect(exportFileName("Converter adapter", "low-level-tdd")).toBe(
+      "low-level-tdd-converter-adapter.md",
+    );
+    expect(exportFileName("  ¿?  ", "prd")).toBe("prd.md");
+    expect(exportFileName("设计 文档", "tdd")).toBe("tdd-设计-文档.md");
   });
   const passages = [
     {

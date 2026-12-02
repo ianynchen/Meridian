@@ -279,6 +279,7 @@ def _explain_problems(given: Sequence[Mapping[str, object]], numbers: Collection
     for e in given:
         says = e.get("says")
         texts = [e.get(k) for k in ("background", "plain", "absent", "effect")]
+        texts += offered if isinstance(offered := e.get("choices"), list) else []
         texts += (
             [v for q in says if isinstance(q, Mapping) for v in q.values()]
             if isinstance(says, list)
@@ -315,7 +316,22 @@ def _explanation(
     if dropped:
         absent = f"{absent} {_QUOTE_DROPPED}" if absent else _QUOTE_DROPPED
     parts = {k: entry.get(k) for k in ("background", "plain")}
-    return {**parts, "says": says, "absent": absent, "effect": entry.get("effect")}, dropped
+    offered = entry.get("choices")
+    choices = (
+        [c.strip() for c in offered if isinstance(c, str) and c.strip()]
+        if isinstance(offered, list)
+        else []
+    )
+    explanation: dict[str, object] = {
+        **parts,
+        "says": says,
+        "absent": absent,
+        "effect": entry.get("effect"),
+    }
+    choices = list(dict.fromkeys(choices))  # the page keys a button by its text
+    if len(choices) > 1:  # one answer is no choice; the page shows them with "Other"
+        explanation["choices"] = choices
+    return explanation, dropped
 
 
 #: The parts of an owner brief, each with the least and the most statements (owner-brief §3.3).

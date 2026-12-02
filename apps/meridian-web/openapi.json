@@ -893,6 +893,14 @@
             "title": "Background",
             "type": "string"
           },
+          "choices": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
           "effect": {
             "title": "Effect",
             "type": "string"

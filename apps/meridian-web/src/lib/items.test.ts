@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAccept } from "./items";
+import { canAccept, choiceReply } from "./items";
 
 const q = { kind: "question", reopened: false, owner_replied: false };
 
@@ -19,5 +19,20 @@ describe("canAccept", () => {
     expect(canAccept({ ...q, kind: "comment", owner_replied: true })).toBe(
       false,
     );
+  });
+});
+
+describe("choiceReply", () => {
+  const choices = ["A: 3 days", "B: 7 days"];
+  it("sends the one picked choice", () => {
+    expect(choiceReply(choices, ["B: 7 days"], null)).toBe("B: 7 days");
+  });
+  it("sends the picked choices in the order of the item, then Other", () => {
+    expect(choiceReply(choices, ["B: 7 days", "A: 3 days"], " 5 days ")).toBe(
+      "A: 3 days\nB: 7 days\n5 days",
+    );
+  });
+  it("sends nothing while nothing is picked and Other is empty", () => {
+    expect(choiceReply(choices, [], "  ")).toBe("");
   });
 });

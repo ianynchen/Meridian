@@ -886,6 +886,11 @@ export interface components {
             absent: string | null;
             /** Background */
             background: string;
+            /**
+             * Choices
+             * @default []
+             */
+            choices: string[];
             /** Effect */
             effect: string;
             /** Plain */

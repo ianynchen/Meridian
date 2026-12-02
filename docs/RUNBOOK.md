@@ -1149,6 +1149,14 @@ restart `meridian serve`. The start applies migrations 0018 to 0021.
 The design is in `docs/components/what-needs-you.md`. The view is at the top of the document
 page, above "Saved revision".
 
+- **Choices.** When an item offers answers (the options of a question, or a proposed call),
+  its reply box shows them as radio buttons. The last one is "Other", which opens a text box. **Send** posts your choice as the
+  reply. An item that the explain session did not read has the plain reply box.
+- **Export as Markdown.** Each document page with a saved revision has the link **Export as
+  Markdown** under its state. It saves the latest revision as a `.md` file named by the
+  type and the title, for example `low-level-tdd-converter-adapter.md`. An item of a
+  structured section is one line with its id and its fields.
+
 - **Waiting on you.** One line for each open item whose rating gates Ratify (`ItemOut.gates`),
   then the other open questions. Each line is the rating and the first sentence of the note.
   It links to the item in the Items list.

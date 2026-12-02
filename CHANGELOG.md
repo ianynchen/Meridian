@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The reply box of an item shows the answers that the item offers as radio buttons, with "Other" and a text box last
+  (`docs/components/readable-items.md` §3.5). The explain session lists the choices
+  (`explain.md` version 3; `ExplanationOut.choices`).
+- Each document page has the link "Export as Markdown": the latest revision as a `.md` file.
 - The executor pass of a plan asks the owner about a gap
   (`docs/components/plan-clarifications.md` §8). In the review of a plan, the pile `owner`
   raises a blocking question item on the work order, with the proposed call and the home
