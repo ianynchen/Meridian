@@ -712,7 +712,11 @@ prompt rule: code cannot tell a gap from a question.
    the sources and the skip before it makes the PRD, and refuses sources with a skip.
    Known issue (low probability): a skip reason with a control character or an id of no
    item is refused only after the PRD exists; the portal then offers the skip again.
-9. **Not built yet:** the portal has no
+9. **The first draft gets the owner's answers to the research questions**
+   (`prd-draft-answers.md`): each question on the Research section with the owner's replies.
+   Before the draft there is no content that an answer run could change, so an answer would
+   be lost. Found in the PRD trial of 2026-12-02.
+10. **Not built yet:** the portal has no
    sources or skip field in the new-PRD form (the API has both); the web stops polling if
    a poll falls in the few milliseconds between the end of the research and the start of
    the draft (low probability; reload the page).

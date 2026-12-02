@@ -188,6 +188,18 @@ async def test_the_prd_sequence_drafts_after_the_research_unless_a_blocking_ques
     with pytest.raises(ValueError, match="^The research has 1 open blocking question"):
         await runs.start_prd_draft(held)
 
+    # the owner answers and closes the question; the draft gets the question and the answer,
+    # as there is no content yet that an answer run could change
+    [item] = (await service.document_view(held)).open_threads
+    await service.reply(item.id, "Only the home market for now.", operator())
+    await service.accept_item(item.id, operator())
+    draft = await runs.start_prd_draft(held)
+    await runs.wait_idle()
+    assert (await service.get_run(draft.id)).state == "succeeded"
+    [session] = [s for s in fake.sessions if s.subject == ""]
+    assert "Which markets does the tracker serve?" in session.prompts[0]
+    assert "Only the home market for now." in session.prompts[0]
+
 
 async def test_the_existing_subject_of_a_prd_is_local_research_with_the_sources(
     service: AuthoringService,

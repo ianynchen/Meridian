@@ -561,6 +561,12 @@ def research_brief_part(problem: str, proposal: str) -> str:
     return Template(_text("research-brief.md")).substitute(problem=problem, proposal=proposal)
 
 
+def prd_draft_answers_part(answers: str) -> str:
+    """The owner's answers to the research questions that a PRD draft gets (research.md §16):
+    with no draft yet, no answer run can put them in the document."""
+    return Template(_text("prd-draft-answers.md")).substitute(answers=answers)
+
+
 def prd_draft_research_part(claims: str) -> str:
     """The research that a PRD draft gets (research.md §4.7): the claims, as JSON, and the
     rule to follow each claim's `use` and to name the claims that an item rests on."""

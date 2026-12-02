@@ -35,6 +35,7 @@ from meridian.application.assistants.prompts import (
     decisions_system,
     extract_prompt,
     extract_system,
+    prd_draft_answers_part,
     prd_draft_prompt,
     prd_draft_research_part,
     prd_draft_system,
@@ -327,6 +328,10 @@ class _ShortRuns:
                     shown = [{k: v for k, v in c.items() if k not in ("block_id", "authored_by")}
                              for c in claims]  # fmt: skip
                     prompt += "\n\n" + prd_draft_research_part(_json(shown))
+                if answers := await self._research_answers(
+                    run.document_id, stored.section_headers.get(RESEARCH_SECTION)
+                ):
+                    prompt += "\n\n" + prd_draft_answers_part(_json(answers))
             return prompt, self._draft
 
         async def submit(
@@ -346,6 +351,26 @@ class _ShortRuns:
             )
 
         return await self._sessions.attempts(run, first_prompt, submit)
+
+    async def _research_answers(
+        self, document_id: UUID, header: str | None
+    ) -> list[dict[str, object]]:
+        """Each question on the Research section (`header`) that the owner answered, with the
+        owner's replies, oldest first."""
+        if header is None:
+            return []
+        messages: dict[UUID, list[ThreadMessageRow]] = {}
+        for message in await self._service.thread_messages(document_id):
+            messages.setdefault(message.thread_id, []).append(message)
+        answers: list[dict[str, object]] = []
+        for t in await self._service.threads(document_id):
+            if t.kind != "question" or t.block_id != header or t.id not in messages:
+                continue
+            first, *rest = messages[t.id]  # the first message is the question
+            owner = [m.body for m in rest if m.author.startswith("human:")]
+            if owner:
+                answers.append({"question": first.body, "answer": owner})
+        return answers
 
     async def run_extract(self, run: RunRow, operator: Actor) -> RunRow:
         """Do the work of extract run `run` on a PRD, as `run_prd_draft` does. Attempt 1
