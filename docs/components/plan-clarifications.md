@@ -126,7 +126,7 @@ The executor pass keeps its three piles, with one change:
 | Pile | Today | After |
 |---|---|---|
 | `answered` | No item | No item |
-| `agent-call` | An advisory item on the work order | A call on the list, with its home (as built, §8: no change, an advisory item) |
+| `agent-call` | An advisory item on the work order | A call on the list, with its home (as built, §8: one list for each review; each kept call has the home `plan`) |
 | `parent` | A blocking finding on the low-level TDD | A question item on the plan for the owner, with the proposed call. The answer becomes a clarification (as built, §8: the pile `owner`; `parent` stays for a fault) |
 
 A fault of the design stays a finding on the low-level TDD: two items that do not agree, or
@@ -213,10 +213,29 @@ ratification.
 Trial of 2026-12-01 (the plan of "Draft runner", Sonnet writes, Opus reviews): four
 reviews gave 5, 1, 1 and 0 questions. Each answer run took about 20 seconds. The plan was
 ratified with 7 clarifications, 4 of them copied into the low-level TDD, which stayed
-ratified. Open points from the trial: the advisory calls of the coding agent are raised
-again in other words at each review (13, then 35, 52, 68 open), and an open question can
-be raised again in other words in the same way. A question on a work order that a fix run
-deletes is withdrawn with it.
+ratified. Open point from the trial: a question on a work order that a fix run deletes is
+withdrawn with it.
+
+**The calls of the coding agent are one list (MERIDIAN-121).** In the first trial, the
+calls were single advisory items, and each review raised them again in other words: 13,
+then 35, 52, 68 open items. No call reached the coding agent. Now:
+
+- The review puts all `agent-call` entries of one executor pass on one advisory question
+  item, "The agent's calls", one line for each: the work order, the question and the call.
+- When the owner accepts the list, code (no model) writes each line as an item of
+  Clarifications with the source `call` and the home `plan`, and adds it to `keeps` of its
+  work order. So the coding agent gets each kept call. The save opens no review request.
+  To change a call, the owner changes its entry in Clarifications. A line whose work
+  order is gone (a fix run removed it), or whose text names an id of no item, is not
+  kept; the note of the revision gives the count.
+- The sort has the pile `asked`: the question is one that an item of the plan asks
+  already. The entry names the item, code checks that it is an open question or finding of
+  the plan, and nothing is raised. For a closed item the entry is `answered`, with a quote
+  of the clarification.
+
+Trial of 2026-12-01 (the plan of "Authoring service"): review 1 gave one list of 25 calls
+and 4 questions; one accept wrote 25 clarifications on 11 work orders. Review 2 gave 2
+questions and one list of 12 new calls. The other advisory items stayed at 7 to 9.
 
 The fix run of the review-fix loop can change a clarification (its `home`, the words of
 its `answer`). It cannot delete one.

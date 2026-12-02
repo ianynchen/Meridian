@@ -10,6 +10,7 @@ import logging
 import re
 from collections.abc import (
     Callable,
+    Collection,
     Iterable,
     Mapping,
     Sequence,
@@ -73,6 +74,7 @@ from meridian.application.authoring import (
 )
 from meridian.application.authoring.render import quotable_places, quotable_texts
 from meridian.application.authoring.service import (
+    CALL_MARK,
     NOT_CHECKED,
     AuthoringService,
     _anchor,
@@ -102,7 +104,10 @@ from meridian.domain.docmodel import (
 
 logger = logging.getLogger(__name__)
 
-_PILES = ("answered", "agent-call", "owner", "parent")
+_PILES = ("answered", "asked", "agent-call", "owner", "parent")
+#: The first words of the one item that lists the coding agent's calls of a plan review
+#: (plan-clarifications §8): the store marks it as the calls list (`CALLS_CLASS`).
+CALLS_TITLE = "The agent's calls"
 #: The types whose owner-started review has the executor pass first (plan §5.3): a coding
 #: agent reads each work order and lists what it would have to guess.
 EXECUTOR_TYPES = frozenset({"plan"})
@@ -131,6 +136,7 @@ def _builder_sort(
     rules: Normalization,
     stored: StoredContent,
     doc_type: DocumentType,
+    known: Collection[str] = (),
 ) -> tuple[list[DocFinding], list[dict[str, object]]]:
     """The check of a review's `builder_sort` (§5) and the items it raises. A pile that is
     not for the document's type is `builder-unsorted`: `parent` is for a type of
@@ -143,7 +149,13 @@ def _builder_sort(
     blocking one (with its call when it gives one), on the question's block or item id (one
     not in `stored`: the gate section). A `parent` entry (a plan's review, plan §5.3) raises
     a blocking finding with its `parent_item`, which Meridian puts on that item of the
-    parent; with no `parent_item` it is `builder-unsorted`."""
+    parent; with no `parent_item` it is `builder-unsorted`.
+
+    An `asked` entry names in `item` an open item that the document has already (its id is
+    in `known`, else `builder-unsorted`): no item is raised (MERIDIAN-121: a new session asks an
+    old question in other words). The `agent-call` entries of a type of `EXECUTOR_TYPES` give
+    one advisory question item, the list `CALLS_TITLE`, on the gate section: the owner keeps
+    the list with one accept."""
     problems: list[tuple[str, str]] = []
     count = {n: sum(e.get("n") == n for e in sort) for n in range(1, len(asked) + 1)}
     problems += [
@@ -165,6 +177,7 @@ def _builder_sort(
     anchors.update({a: (s, a) for s, a, _, _ in _blocks(stored).values() if a and a[0] != "#"})
     gate = next(s.id for s in doc_type.sections if s.role == "gate")
     raised: list[dict[str, object]] = []
+    calls: list[str] = []  # of a plan: one list item for them all
     for e in sort:
         n, pile, call, quote = e.get("n"), e.get("pile"), e.get("call"), e.get("quote")
         if not isinstance(n, int) or count.get(n) != 1:
@@ -175,6 +188,14 @@ def _builder_sort(
             problems.append(
                 ("builder-unsorted", f"question {n}: the pile {pile} is not for this document")
             )
+            continue
+        if pile == "asked":
+            if str(e.get("item")) not in known:
+                message = (
+                    f"question {n}: an asked entry needs the id of an open question or finding"
+                    " of this document; for a closed one, give answered with a quote"
+                )
+                problems.append(("builder-unsorted", message))
             continue
         if pile == "answered":
             if not isinstance(quote, str) or not quoted(quote, texts, rules):
@@ -190,6 +211,10 @@ def _builder_sort(
             problems.append(
                 ("builder-unsorted", f"question {n}: a parent entry needs its parent_item")
             )
+            continue
+        if pile == "agent-call" and executor:
+            asked_, kept = " ".join(str(q.get("question")).split()), " ".join(str(call).split())
+            calls.append(f"{q.get('work_order')}: {asked_}{CALL_MARK}{kept}")
             continue
         asks = pile == "owner" and executor  # a gap: the owner's answer is a clarification
         if asks and e.get("home") not in ("design", "plan"):
@@ -211,6 +236,19 @@ def _builder_sort(
                 "item": item,
                 "note": note + (f"\n\nHome: {e['home']}" if asks else ""),
                 **({"parent_item": parent_item} if pile == "parent" else {}),
+            }
+        )
+    if calls:
+        raised.append(
+            {
+                "kind": "question",
+                "rating": "advisory",
+                "section": gate,
+                "item": None,
+                "note": f"{CALLS_TITLE}\n\nThe coding agent would decide these points itself."
+                " Accept keeps them all: Meridian writes each one into Clarifications, and"
+                " the work order names it. To change one, change its entry there after."
+                "\n\n" + "\n".join(f"{k}. {line}" for k, line in enumerate(calls, 1)),
             }
         )
     findings = [
@@ -435,6 +473,8 @@ class _Turn:
     explain_at: list[int] = field(default_factory=list)
     #: The offsets of the items that code made as questions for the owner (a plan's gap).
     ask_at: list[int] = field(default_factory=list)
+    #: The offset of the list `CALLS_TITLE` that code made, or None.
+    calls_at: int | None = None
     #: The number of items when the checks passed: the evidence rows link to these.
     linked: int = 0
     #: The ids of the stored items, in the order of `items`; set by the store.
@@ -459,8 +499,11 @@ class _Turn:
         start = len(self.items)
         self.rate_at += [start + k for k in rate]
         self.ask_at += [start + k for k, i in enumerate(items) if i.get("kind") == "question"]
-        if explain:
-            self.explain_at += range(start, start + len(items))
+        for k, i in enumerate(items):
+            if i.get("kind") == "question" and str(i.get("note", "")).startswith(CALLS_TITLE):
+                self.calls_at = start + k
+        if explain:  # not the calls list: it is a list of items, and Accept is its answer
+            self.explain_at += [k for k in range(start, start + len(items)) if k != self.calls_at]
         self.output = {**self.output, "new_items": [*self.items, *items]}
 
 
@@ -580,6 +623,7 @@ class _BuilderSortTask(_ReviewTask):
             self.runner._declaration.normalization,
             review.content,
             review.reviewed_type,
+            await self._known(),
         )
         turn.found += problems
         turn.output = {k: v for k, v in turn.output.items() if k != "builder_sort"}
@@ -594,6 +638,19 @@ class _BuilderSortTask(_ReviewTask):
             rate=[k for k, i in enumerate(raised) if i["rating"] == "advisory" and not executor],
             explain=True,
         )
+
+    async def _known(self) -> set[str]:
+        """The ids of the items that an `asked` entry can name: each open question or finding
+        of the document, and each open one that it raised on its parent. A closed item is
+        not one: its answer is in the document, so the entry is `answered` with a quote."""
+        service, document_id = self.runner._service, self.review.run.document_id
+        threads = [
+            *await service.threads(document_id),
+            *await service.raised_on_parent(document_id),
+        ]
+        return {
+            str(t.id) for t in threads if t.state == "open" and t.kind in ("question", "finding")
+        }
 
     async def _not_open(self, raised: list[dict[str, object]]) -> list[dict[str, object]]:
         """`raised` without each item whose note is the first message of an item that is
@@ -1374,6 +1431,7 @@ class _ReviewRuns:
                 usage=usage,
                 started_at=run.started_at,
                 questions=turn.ask_at,
+                calls=turn.calls_at,
             )
             for task in tasks:
                 await task.stored()

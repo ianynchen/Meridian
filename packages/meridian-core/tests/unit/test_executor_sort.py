@@ -44,9 +44,28 @@ def test_a_parent_entry_needs_its_parent_item() -> None:
         assert problems == ["question 1: a parent entry needs its parent_item"] and raised == []
 
 
-def test_an_agent_call_stays_on_the_work_order() -> None:
-    problems, [item] = sort({"pile": "agent-call", "call": "Any name."})
-    assert problems == [] and item["rating"] == "advisory" and "parent_item" not in item
+def test_the_agent_calls_of_a_plan_are_one_list_item() -> None:
+    problems, [item] = sort({"pile": "agent-call", "call": "Any\nname."})
+    assert problems == []
+    assert (item["kind"], item["rating"], item["section"], item["item"]) == (
+        "question", "advisory", "plan-summary", None,
+    )  # fmt: skip
+    note = str(item["note"])
+    assert note.startswith("The agent's calls\n\n")
+    assert note.endswith("\n1. WO-LIB3-01: Q? → Call: Any name.")  # one line for each call
+
+
+def test_an_asked_entry_raises_nothing_and_needs_a_known_item() -> None:
+    # A new session asks an old question in other words (MERIDIAN-121).
+    found, raised = _builder_sort(
+        ASKED, [{"n": 1, "pile": "asked", "item": "t1"}], [], D.normalization, PLAN,
+        D.document_type("plan"), {"t1"},
+    )  # fmt: skip
+    assert (found, raised) == ([], [])
+    for item in ("t2", None):
+        problems, raised = sort({"pile": "asked", "item": item})
+        assert problems[0].startswith("question 1: an asked entry needs the id of an open")
+        assert raised == []
 
 
 def test_an_owner_entry_raises_a_blocking_question_with_its_home() -> None:

@@ -284,6 +284,7 @@ async def test_builder_counts_by_pile_in_usage(
         "agent-call": 1,
         "owner": 1,
         "parent": 0,  # the pile of a plan's review
+        "asked": 0,  # an item of the document asks it already
     }
     assert len(await service.threads(doc_id)) == 2  # an answered question raises no item
 

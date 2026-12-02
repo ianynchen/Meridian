@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The calls of the coding agent in a plan review are one list, and a repeated question is
+  not raised again (MERIDIAN-121). The review puts all `agent-call` entries on one item
+  "The agent's calls". When the owner accepts it, code writes each call as a clarification
+  of the plan (source `call`) and names it in `keeps` of its work order. The new pile
+  `asked` is for a question that an item of the plan asks already. `review-executor.md` is
+  version 3.
 - Agent types in the configuration (MERIDIAN-25, first part). Each verb belongs to one of
   six types (`drafter`, `designer`, `editor`, `reviewer`, `recorder`, `researcher`).
   `[agents.types.<type>]` sets the profile (the model) and the limits `time_cap_seconds`,

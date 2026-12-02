@@ -1081,9 +1081,10 @@ is one pull request. The design is `docs/components/plan.md`.
    request, and Ratify is refused with "Review needed" until a review has read the
    revision. Before the review, the **executor pass** runs (a `builder` run): one session
    for each work order reads it as the coding agent and lists each question that it would
-   have to guess. The review sorts each question: the documents answer it (no item), the
-   coding agent can decide it (an advisory item on the work order), or the design has a gap
-   (a blocking finding on the low-level TDD, which holds the plan). The review reads the plan with the criteria `slice`, `full`, `whole`,
+   have to guess. The review sorts each question: the documents answer it, or an item of
+   the plan asks it already (no item); the coding agent can decide it (a line of the list
+   "The agent's calls"); the owner must decide it (a blocking question on the work order);
+   or the design has a fault (a blocking finding on the low-level TDD, which holds the plan). The review reads the plan with the criteria `slice`, `full`, `whole`,
    `no-design` and `order`.
 4. When the review raised a blocking finding, a **fix run** starts by itself. Meridian
    applies its change with no Accept, and a review reads the plan again. This goes on
@@ -1115,6 +1116,15 @@ is one pull request. The design is `docs/components/plan.md`.
   list of calls, or reply to it first. Then press the plan button again: the run writes
   the plan and records each answer in the section Clarifications. The button is not there
   while a question is open.
+- **The calls of the coding agent.** After a review of the plan, one advisory item "The
+  agent's calls" lists each small choice that the coding agent would make itself, with the
+  call that the review proposes. Press **Accept** to keep them all: Meridian writes each
+  one into the section Clarifications, and its work order names it. To change one, change
+  its entry in Clarifications after that. The accept starts no new review. Accept the
+  list before you start an answer run on a question of the same work order, or after you
+  accepted its suggestion: a suggestion that waits goes out of date when the list changes
+  its work order. On a ratified plan, the accept makes the plan a draft; ratify it again.
+  A list that you reject can come back at the next review.
 - **A question from the executor pass.** In a review of the plan, the coding agent's
   question that no document answers, and that can make the build wrong, shows as a
   blocking question on its work order, with a proposed call and its home. Reply (for

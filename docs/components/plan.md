@@ -260,8 +260,13 @@ have to guess."
 - The review that follows sorts each question (prompt `review-executor.md`), and code checks
   the sort, as for a builder pass:
   - `answered`, with a quote that code finds in the documents: no item.
+  - `asked`: an item of the plan asks the same thing already. The entry names the item,
+    code checks that the plan has it, and no item is raised (MERIDIAN-121).
   - `agent-call`: any reasonable call gives a correct build, and nothing outside the work
-    order depends on it. Code raises an advisory item on the work order, with the call.
+    order depends on it. Code puts all calls of one review on one advisory item, the list
+    "The agent's calls". When the owner accepts the list, code writes each call as a
+    clarification and names it in `keeps` of its work order
+    ([plan-clarifications.md](plan-clarifications.md) §8).
   - `owner`: no document answers it, and a wrong call can make the build wrong. It is a
     gap. Code raises a blocking question item on the work order, with the proposed call and
     the home of the answer. The owner's answer becomes a clarification
