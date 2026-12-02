@@ -8,6 +8,7 @@ question."""
 from typing import Any
 from uuid import UUID
 
+import pytest
 from test_draft_runner import prompts_used
 from test_frd import change, latest
 from test_low_level_state import C3, Design, design, service  # noqa: F401 (fixtures)
@@ -256,3 +257,36 @@ async def test_each_work_order_gets_its_own_session_and_what_it_depends_on(
     depends = second_prompt.split("# The work orders that this one depends on")[1]
     assert '"id": "WO-ACME3-01"' in depends.split("# The design")[0]
     assert sum('"title": "Serve a page"' in p.split("# The plan summary")[0] for p in prompts) == 1
+
+
+async def test_the_owner_keeps_only_the_selected_calls(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+) -> None:
+    """Intent (owner, 2026-12-01): the list shows one check box for each call, and the owner
+    keeps the calls that are selected, not all of them. A call that is not selected is not
+    written, and no work order names it."""
+    plan_id = await written(service, design)
+    asks = turn({"questions": [ASKED, {**ASKED, "question": "Which port does the web use?"}]})
+    sort = [{"n": n, "pile": "agent-call", "call": call, "quote": None, "parent_item": None}
+            for n, call in enumerate(["The orders page.", "Port 8080."], 1)]  # fmt: skip
+    _, runs = runner(service, asks, turn(review(builder_sort=sort)))
+    await runs.start_review(plan_id)
+    await runs.wait_idle()
+    [item] = (await service.document_view(plan_id)).open_threads
+
+    # a number that is not in the list refuses the accept, and nothing is written
+    with pytest.raises(ValueError, match="the list has no call 3"):
+        await service.accept_item(item.id, operator(), calls=[2, 3])
+    assert not (await latest(meridian_store, plan_id)).structured.get("clarifications")
+    assert [t.id for t in (await service.document_view(plan_id)).open_threads] == [item.id]
+
+    await service.accept_item(item.id, operator(), calls=[2])
+
+    content = await latest(meridian_store, plan_id)
+    [entry] = content.structured["clarifications"]
+    assert (entry["question"], entry["answer"]) == ("Which port does the web use?", "Port 8080.")
+    assert content.structured["work-orders"][0]["keeps"] == [entry["id"]]
+    revision = await meridian_store.latest_revision(plan_id)
+    assert revision is not None
+    assert revision.note == "Kept calls: 1 clarification added; 1 not selected"
+    assert not (await service.document_view(plan_id)).open_threads  # the list is closed

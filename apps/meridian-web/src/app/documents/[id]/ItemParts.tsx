@@ -6,6 +6,7 @@ import type { createApi } from "@/lib/generated/client";
 // Relative: the node tests (vitest) do not resolve the `@/` alias.
 import {
   CHOICE_START,
+  callChoices,
   canAccept,
   choiceReducer,
   choiceReply,
@@ -71,16 +72,23 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
   // Code decides the form: check boxes only for the list "The agent's calls", where the
   // owner can name more than one. The last choice is "Other:" with a text box, which is
   // enabled only while "Other:" is selected (owner, 2026-12-01).
-  const choices = item.explanation?.choices ?? [];
   const multiple = item.item_class === "agent-calls";
+  // The calls of a plan's list: one check box each; the owner keeps the selected ones.
+  const calls = multiple ? callChoices(item.text) : [];
+  const choices =
+    calls.length > 0
+      ? calls.map((c) => c.label)
+      : (item.explanation?.choices ?? []);
   // The item shows two times on the page (the Items list and "Waiting on you"): each copy
   // needs its own radio group.
   const group = useId();
   const otherBox = useRef<HTMLTextAreaElement>(null);
   const reply =
-    choices.length > 0
-      ? choiceReply(choices, picked, other ? text : null)
-      : text;
+    calls.length > 0
+      ? choiceReply([], [], other ? text : null) // the selected calls are kept, not sent
+      : choices.length > 0
+        ? choiceReply(choices, picked, other ? text : null)
+        : text;
   const path = { params: { path: { item_id: item.id } } };
   const isComment = item.kind === "comment"; // never accepted
   const willSuggest = suggest && answerWhy === undefined;
@@ -89,7 +97,7 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
   const nothing = empty && !(isComment && willSuggest);
   return (
     <>
-      {canAccept(item) && (
+      {canAccept(item) && calls.length === 0 && (
         <button
           type="button"
           disabled={busy}
@@ -168,6 +176,42 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
                 rows={3}
               />
             </label>
+          )}
+          {calls.length > 0 && (
+            <p>
+              <button
+                type="button"
+                disabled={busy || picked.length === 0}
+                title={
+                  picked.length === 0
+                    ? "Select the calls to keep first."
+                    : undefined
+                }
+                onClick={() =>
+                  void act(async () => {
+                    if (!empty) {
+                      const sent = await api.POST("/items/{item_id}/reply", {
+                        ...path,
+                        body: { body: reply },
+                      });
+                      if (sent.error) return sent;
+                    }
+                    const kept = await api.POST("/items/{item_id}/accept", {
+                      ...path,
+                      body: {
+                        calls: calls
+                          .filter((c) => picked.includes(c.label))
+                          .map((c) => c.n),
+                      },
+                    });
+                    if (!kept.error) choose({ type: "sent" });
+                    return kept;
+                  })
+                }
+              >
+                Keep the selected calls
+              </button>
+            </p>
           )}
           <label>
             <input

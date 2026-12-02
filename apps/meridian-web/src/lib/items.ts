@@ -10,6 +10,19 @@ export function choiceReply(
   return lines.join("\n");
 }
 
+// One line of a plan's list "The agent's calls", as the server writes it (`CALL_MARK`).
+const CALL_LINE = /^(\d+)\. (\S+): (.+?) → Call: (.+)$/gm;
+
+/** The calls of a plan's list "The agent's calls", from its text: the number of each call
+ * (the server keeps the calls by number) and what its check box shows. [] for a list that
+ * code did not write, for example the list of a design round. */
+export function callChoices(text: string): { n: number; label: string }[] {
+  return [...text.matchAll(CALL_LINE)].map((m) => ({
+    n: Number(m[1]),
+    label: `${m[2]}: ${m[3]} Call: ${m[4]}`,
+  }));
+}
+
 /** The state of the choices of one reply box: the selected choices, whether "Other:" is
  * selected, and the text of its box. The text box is enabled only while `other` is true. */
 export type ChoiceState = { picked: string[]; other: boolean; text: string };

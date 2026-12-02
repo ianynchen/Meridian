@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CHOICE_START, canAccept, choiceReducer, choiceReply } from "./items";
+import {
+  CHOICE_START,
+  callChoices,
+  canAccept,
+  choiceReducer,
+  choiceReply,
+} from "./items";
 
 const q = { kind: "question", reopened: false, owner_replied: false };
 
@@ -108,5 +114,44 @@ describe("choiceReducer", () => {
 
   it("goes back to the start after the reply is sent", () => {
     expect(choiceReducer(typed, { type: "sent" })).toEqual(CHOICE_START);
+  });
+});
+
+// Intent (owner, 2026-12-01): the list "The agent's calls" of a plan shows one check box for
+// each call, so the owner keeps the calls that are selected. The page reads the calls from
+// the text of the list, which code writes: "<n>. <work order>: <question> → Call: <call>".
+describe("callChoices", () => {
+  const text = [
+    "The agent's calls",
+    "",
+    "The coding agent would decide these points itself. Accept keeps them all.",
+    "",
+    "1. WO-LIB3-01: Which page is first? → Call: The orders page.",
+    "2. WO-LIB3-02: Which port does the web use? → Call: Port 8080.",
+    "12. WO-LIB3-02: How long is a hold? → Call: 3 days: see 4. below → Call: none.",
+  ].join("\n");
+
+  it("gives one choice for each call, with its number and its work order", () => {
+    expect(callChoices(text)).toEqual([
+      {
+        n: 1,
+        label: "WO-LIB3-01: Which page is first? Call: The orders page.",
+      },
+      {
+        n: 2,
+        label: "WO-LIB3-02: Which port does the web use? Call: Port 8080.",
+      },
+      {
+        n: 12,
+        label:
+          "WO-LIB3-02: How long is a hold? Call: 3 days: see 4. below → Call: none.",
+      },
+    ]);
+  });
+
+  it("gives none for a list that code did not write (a design round's list)", () => {
+    expect(
+      callChoices("The agent's calls\n\n1. Use one file for the port."),
+    ).toEqual([]);
   });
 });

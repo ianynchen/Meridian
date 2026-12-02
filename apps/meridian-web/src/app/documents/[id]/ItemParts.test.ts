@@ -113,6 +113,27 @@ describe("WaitingFold", () => {
     expect(boxes).toMatch(/<textarea[^>]*disabled=""/);
   });
 
+  it("shows the calls of a plan's list as check boxes, with a button for the selected ones", () => {
+    const html = fold({
+      ...ITEM,
+      kind: "question",
+      item_class: "agent-calls",
+      severity: "advisory",
+      explanation: null,
+      text: "The agent's calls\n\nAccept keeps them all.\n\n1. WO-LIB3-01: Which page? → Call: The orders page.\n2. WO-LIB3-01: Which port? → Call: Port 8080.",
+    });
+    const boxes = html.split("<fieldset")[1].split("</fieldset>")[0];
+    expect(boxes.match(/type="checkbox"/g)).toHaveLength(3); // two calls and Other
+    expect(boxes).not.toContain('checked=""'); // none selected at the start
+    expect(boxes).toContain("WO-LIB3-01: Which port? Call: Port 8080.");
+    expect(boxes).toContain(">Select all</button>");
+    // the selected calls are kept with one button, which waits for a selection
+    expect(html).toMatch(
+      /<button[^>]*disabled=""[^>]*>Keep the selected calls<\/button>/,
+    );
+    expect(html).not.toContain(">Accept</button>");
+  });
+
   it("keeps the plain reply box, enabled, for an item with no choices", () => {
     const html = fold(ITEM);
     expect(html).not.toContain("<fieldset");

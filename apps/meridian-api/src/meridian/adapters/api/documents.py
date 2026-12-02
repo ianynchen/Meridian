@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from meridian.adapters.api.schemas import (
     Accepted,
     AcceptIn,
+    AcceptItemIn,
     BlockEditIn,
     BlockOut,
     ChildOut,
@@ -868,8 +869,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
     @router.post(
         "/items/{item_id}/accept", status_code=204, responses=_ERRORS, summary="Accept an item"
     )
-    async def accept_item(item_id: UUID) -> Response:
-        await service.accept_item(item_id, deps.operator)
+    async def accept_item(item_id: UUID, body: AcceptItemIn | None = None) -> Response:
+        await service.accept_item(item_id, deps.operator, None if body is None else body.calls)
         return Response(status_code=204)
 
     @router.post(
