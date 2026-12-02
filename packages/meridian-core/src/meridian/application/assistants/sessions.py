@@ -26,7 +26,9 @@ from uuid import UUID, uuid4
 from meridian.application.assistants.budget import (
     Limits,
     fit,
+    governed,
     limits_for,
+    over_token_cap,
     size_for,
 )
 from meridian.application.assistants.engine import (
@@ -490,6 +492,9 @@ class _Sessions:
         attempt = 0
         reason = ""
         try:
+            # the tool rules of the verb: a tool that is not allowed refuses the run here,
+            # before a session opens
+            tools = tuple(governed(tools, limits, run.verb))
             prompt, verb = await first_prompt()
             first = prompt
             record.update(verb.prompts)
@@ -527,6 +532,9 @@ class _Sessions:
                                 lost = True
                                 if web is not None:
                                     earlier_calls += await session.web_calls()
+                            if (over := over_token_cap(usage, limits)) is not None:
+                                reason = f"The {run.verb} stopped at its token cap: {over}"
+                                break
                             # The model may have lost its task: send the whole input again.
                             prompt = verb.retry(reason) + "\n\n" + first
                             continue
@@ -542,6 +550,9 @@ class _Sessions:
                                 run, attempt, "checks-failed", ", ".join(f.code for f in findings)
                             )
                             _record_attempt(usage, attempt, "checks-failed", findings=findings)
+                            if (over := over_token_cap(usage, limits)) is not None:
+                                reason = f"The {run.verb} stopped at its token cap: {over}"
+                                break
                             prompt = verb.repair(findings)
                             continue
                         done = await self._service.get_run(run.id)

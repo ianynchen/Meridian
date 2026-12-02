@@ -23,6 +23,8 @@ from meridian.application.assistants.budget import (
     Limits,
     ReadBudget,
     fit,
+    governed,
+    limits_for,
     size_for,
 )
 from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
@@ -716,7 +718,7 @@ class _Passes:
                     session_id=str(uuid4()),
                     system_prompt=ste_system() + "\n\n" + spec.system,
                     output_schema=spec.schema,
-                    tools=tools,
+                    tools=tuple(governed(tools, limits_for(self._limits, verb), verb)),
                     verb=verb,
                 )
                 prompt = first_prompt

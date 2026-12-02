@@ -20,6 +20,7 @@ from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
     Limits,
+    ToolLimits,
 )
 from meridian.application.assistants.engine import AgentProfile
 
@@ -637,3 +638,59 @@ def test_a_session_verb_takes_the_limits_of_its_type(tmp_path: Path) -> None:
     cfg = load(tmp_path, ONE + "[agents.types.reviewer]\nread_chars = 200\n")
     assert cfg.limits["rate"].read_chars == 200
     assert cfg.limits["explain"].read_chars == DEFAULT_READ_CHARS  # a recorder
+
+
+# Intent (MERIDIAN-25): the owner sets, for all agents, for an agent type or for one verb:
+# the soft token caps, the tools that are allowed, and the limits of each tool. With no such
+# key nothing is limited: no cap, each tool allowed, no limit of a tool.
+def test_with_no_key_there_is_no_token_cap_and_no_tool_rule(tmp_path: Path) -> None:
+    limits = load(tmp_path, ONE).limits["review"]
+    assert (limits.input_tokens, limits.output_tokens) == (None, None)
+    assert limits.allowed_tools is None and limits.tool_limits == {}
+
+
+def test_the_token_caps_and_the_tool_rules_of_a_type_and_a_verb(tmp_path: Path) -> None:
+    text = (
+        ONE
+        + "[agents]\noutput_tokens = 9000\n"
+        + "[agents.types.reviewer]\ninput_tokens = 200000\n"
+        + 'allowed_tools = ["read_items", "read_file"]\n'
+        + "[agents.types.reviewer.tools.read_file]\nmax_calls = 30\nresult_chars = 20000\n"
+        + 'timeout_seconds = "none"\n'
+        + '[agents.verbs.builder]\nallowed_tools = ["read_items"]\n'
+        + "[agents.verbs.builder.tools.read_items]\ntimeout_seconds = 5\n"
+    )
+    cfg = load(tmp_path, text)
+    review, builder, draft = cfg.limits["review"], cfg.limits["builder"], cfg.limits["draft"]
+    assert (review.input_tokens, review.output_tokens) == (200000, 9000)
+    assert review.allowed_tools == frozenset({"read_items", "read_file"})
+    assert review.tool_limits == {"read_file": ToolLimits(30, 20000, None)}
+    # the verb wins over its type, key by key and tool by tool
+    assert builder.allowed_tools == frozenset({"read_items"})
+    assert builder.tool_limits == {
+        "read_file": ToolLimits(30, 20000, None),
+        "read_items": ToolLimits(timeout_seconds=5),
+    }
+    assert builder.input_tokens == 200000
+    # another type: only the value of [agents]
+    assert (draft.input_tokens, draft.output_tokens, draft.allowed_tools) == (None, 9000, None)
+
+
+@pytest.mark.parametrize(
+    ("tail", "match"),
+    [
+        ('[agents.types.reviewer]\nallowed_tools = ["write_file"]\n', "unknown tool 'write_file'"),
+        ('[agents.types.reviewer]\nallowed_tools = "read_file"\n', "a list of tool names"),
+        ("[agents.types.reviewer.tools.write_file]\nmax_calls = 1\n", "unknown tool 'write_file'"),
+        ("[agents.types.reviewer.tools.read_file]\nretries = 1\n", "unknown key 'retries'"),
+        ("[agents.types.reviewer.tools.read_file]\nmax_calls = -1\n", "a positive integer"),
+        ("[agents.types.reviewer.tools.web_search]\nmax_calls = 1\n",
+         "the web tools have no limits of their own"),
+        ("[agents]\ninput_tokens = 0\n", "a positive integer"),
+    ],
+)  # fmt: skip
+def test_a_bad_tool_rule_or_token_cap_refuses_the_start(
+    tmp_path: Path, tail: str, match: str
+) -> None:
+    with pytest.raises(ConfigError, match=match):
+        load(tmp_path, ONE + tail)
