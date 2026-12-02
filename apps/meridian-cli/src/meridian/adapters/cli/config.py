@@ -9,6 +9,7 @@ from meridian.application.assistants.budget import (
     DEFAULT_READ_CHARS,
     SHIPPED_LIMITS,
     Limits,
+    ToolLimits,
 )
 from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile
 from meridian.application.assistants.sources import SOURCE_NAME
@@ -78,12 +79,24 @@ AGENTS_KEYS = frozenset(
         "profiles", "verbs", "types", "web_lookups", "delete_transcripts", "consistency_pass",
         "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass",
         "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
+        "input_tokens", "output_tokens", "allowed_tools", "tools",
     }
 )  # fmt: skip
 
 #: The limit keys of `[agents]`, of `[agents.types.<type>]` and of `[agents.verbs.<verb>]`;
 #: each is an integer or "none".
-LIMIT_KEYS = ("time_cap_seconds", "tool_calls", "max_attempts")
+LIMIT_KEYS = (
+    "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
+    "input_tokens", "output_tokens",
+)  # fmt: skip
+#: The tools of a session, by name. `allowed_tools` names them, and `[….tools.<name>]` gives
+#: one of them its own limits (`TOOL_LIMIT_KEYS`). The two web tools run in the backend, so
+#: Meridian cannot give them limits of their own.
+WEB_TOOLS = ("web_search", "fetch_url")
+TOOLS = ("read_items", "list_files", "read_file", "search", *WEB_TOOLS)
+TOOL_LIMIT_KEYS = ("max_calls", "result_chars", "timeout_seconds")
+#: The keys of a type table and of a verb table, with `profile`.
+RULE_KEYS = (*LIMIT_KEYS, "allowed_tools", "tools")
 
 
 class ConfigError(ValueError):
@@ -119,6 +132,63 @@ def _limit(value: object, key: str, where: str) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ConfigError(f'{where} {key}: a positive integer or "none" is required')
     return value
+
+
+def _rules(table: dict[str, object], where: str) -> dict[str, object]:
+    """The limits and the tool rules that one table sets (`[agents]`, a type table or a verb
+    table), as `Limits` fields: each `LIMIT_KEYS` value, `allowed_tools` as a set of names of
+    `TOOLS`, and `tool_limits` from the `tools` tables."""
+    rules: dict[str, object] = {k: _limit(table[k], k, where) for k in LIMIT_KEYS if k in table}
+    if table.get("allowed_tools") == "none":  # each tool: it takes away the list of a type
+        rules["allowed_tools"] = None
+    elif "allowed_tools" in table:
+        names = table["allowed_tools"]
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ConfigError(
+                f'{where} allowed_tools: a list of tool names, or "none", is required'
+            )
+        for name in names:
+            if name not in TOOLS:
+                raise ConfigError(
+                    f"{where} allowed_tools: unknown tool {name!r}; use {list(TOOLS)}"
+                )
+        rules["allowed_tools"] = frozenset(names)
+    if "tools" in table:
+        tools = table["tools"]
+        if not isinstance(tools, dict) or not all(isinstance(v, dict) for v in tools.values()):
+            raise ConfigError(f"{where}.tools: a table for each tool is required")
+        limits = {}
+        for name, entry in tools.items():
+            at = f"{where[:-1]}.tools.{name}]"
+            if name not in TOOLS:
+                raise ConfigError(f"{at}: unknown tool {name!r}; use {list(TOOLS)}")
+            if name in WEB_TOOLS:
+                raise ConfigError(
+                    f"{at}: the web tools have no limits of their own; allow them or not"
+                    " with allowed_tools"
+                )
+            for key in entry.keys() - set(TOOL_LIMIT_KEYS):
+                raise ConfigError(f"{at}: unknown key {key!r}")
+            limits[name] = ToolLimits(
+                **{k: _limit(entry[k], k, at) for k in TOOL_LIMIT_KEYS if k in entry}
+            )
+        rules["tool_limits"] = limits
+    return rules
+
+
+def _merged(*layers: dict[str, object]) -> dict[str, object]:
+    """The rules of `layers`, a later one over an earlier one; the limits of tools are joined
+    tool by tool."""
+    out: dict[str, object] = {}
+    tools: dict[str, ToolLimits] = {}
+    for layer in layers:
+        for key, value in layer.items():
+            if key == "tool_limits":
+                assert isinstance(value, dict)
+                tools |= value
+            else:
+                out[key] = value
+    return out | ({"tool_limits": tools} if tools else {})
 
 
 def _text(data: dict[str, object], key: str) -> str:
@@ -178,7 +248,7 @@ def _profiles(raw: object) -> dict[str, AgentProfile]:
 
 def _verbs(
     raw: object | None, profiles: dict[str, AgentProfile]
-) -> tuple[dict[str, str], dict[str, dict[str, int | None]]]:
+) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
     """The verb to profile name map, and the limits each verb table sets. A verb is a profile
     name, or a table with an optional `profile` and the `LIMIT_KEYS`."""
     if raw is None:
@@ -195,12 +265,9 @@ def _verbs(
         where = f"[agents.verbs.{verb}]"
         if verb == "default" or verb in SESSION_VERBS:
             raise ConfigError(f"{where}: {verb} is a profile name, not a table")
-        for key in table.keys() - {"profile", *LIMIT_KEYS}:
+        for key in table.keys() - {"profile", *RULE_KEYS}:
             raise ConfigError(f"{where}: unknown key {key!r}")
-    verb_limits = {
-        verb: {k: _limit(t[k], k, f"[agents.verbs.{verb}]") for k in LIMIT_KEYS if k in t}
-        for verb, t in tables.items()
-    }
+    verb_limits = {verb: _rules(t, f"[agents.verbs.{verb}]") for verb, t in tables.items()}
     raw = {v: (t.get("profile") if isinstance(t, dict) else t) for v, t in raw.items()}
     raw = {v: name for v, name in raw.items() if name is not None}
     for verb, name in raw.items():
@@ -215,7 +282,7 @@ def _verbs(
 
 def _agents(
     data: dict[str, object],
-) -> tuple[dict[str, AgentProfile], dict[str, str], dict[str, dict[str, int | None]]]:
+) -> tuple[dict[str, AgentProfile], dict[str, str], dict[str, dict[str, object]]]:
     agents = data.get("agents")
     if isinstance(agents, dict) and "verbs" in agents and "profiles" not in agents:
         raise ConfigError("[agents.verbs] needs [agents.profiles]")
@@ -242,7 +309,7 @@ def _agents(
 
 def _types(
     raw: object | None, profiles: dict[str, AgentProfile]
-) -> tuple[dict[str, str], dict[str, dict[str, int | None]]]:
+) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
     """`[agents.types]`: the profile name that each type names, and the limits that each
     type sets. A type table has an optional `profile` and the `LIMIT_KEYS`."""
     if raw is None:
@@ -250,39 +317,38 @@ def _types(
     if not isinstance(raw, dict) or not all(isinstance(v, dict) for v in raw.values()):
         raise ConfigError("[agents.types]: a table of agent type tables is required")
     names: dict[str, str] = {}
-    limits: dict[str, dict[str, int | None]] = {}
+    limits: dict[str, dict[str, object]] = {}
     for kind, table in raw.items():
         where = f"[agents.types.{kind}]"
         if kind not in AGENT_TYPES:
             raise ConfigError(f"{where}: unknown agent type; use one of {sorted(AGENT_TYPES)}")
-        for key in table.keys() - {"profile", *LIMIT_KEYS}:
+        for key in table.keys() - {"profile", *RULE_KEYS}:
             raise ConfigError(f"{where}: unknown key {key!r}")
         if "profile" in table:
             if not isinstance(table["profile"], str) or table["profile"] not in profiles:
                 raise ConfigError(f"{where}: names unknown profile {table['profile']!r}")
             names[kind] = table["profile"]
-        limits[kind] = {k: _limit(table[k], k, where) for k in LIMIT_KEYS if k in table}
+        limits[kind] = _rules(table, where)
     return names, limits
 
 
 def _limits(
     agents: dict[str, object],
-    verb_limits: dict[str, dict[str, int | None]],
-    type_limits: dict[str, dict[str, int | None]],
+    verb_limits: dict[str, dict[str, object]],
+    type_limits: dict[str, dict[str, object]],
 ) -> dict[str, Limits]:
     """Per verb: its own table, else the table of its type, else `[agents]`, else the
     shipped limits."""
-    shared = {k: _limit(agents[k], k, "[agents]") for k in LIMIT_KEYS if k in agents}
+    shared = _rules(agents, "[agents]")
     return {
         verb: replace(
             SHIPPED_LIMITS.get(verb, Limits()),
-            **{
-                **shared,
-                **type_limits.get(VERB_TYPES.get(verb, ""), {}),
-                **verb_limits.get(verb, {}),
-            },
+            **_merged(  # type: ignore[arg-type]
+                shared, type_limits.get(VERB_TYPES.get(verb, ""), {}), verb_limits.get(verb, {})
+            ),
         )
-        for verb in ("default", *RUN_VERBS)
+        # a session verb has no table of its own, but it takes the limits of its type
+        for verb in ("default", *RUN_VERBS, *SESSION_VERBS)
     }
 
 

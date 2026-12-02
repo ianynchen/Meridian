@@ -25,6 +25,7 @@ from tradewind.domain.policy import Matcher, Rule
 
 from meridian.application.assistants.budget import DEFAULT_TOOL_CALLS, limits_for
 from meridian.application.assistants.engine import (
+    SEARCH_ONLY,
     AgentProfile,
     AgentSession,
     EngineCapabilities,
@@ -99,12 +100,14 @@ def _web_options(web: WebScope, caps: EngineCapabilities) -> dict[str, Any]:
             raise ValueError("this profile cannot search the web")
         # No deny-all rule: the run's source tools still go to its broker.
         rules = [Rule("open-search", "web_search", {}, "allow", record=True)]
-        if caps.fetch_url is not None:
+        # ("open", "search"): the owner did not allow `fetch_url` for the verb
+        pages = caps.fetch_url is not None and web.value != SEARCH_ONLY
+        if pages:
             rules.append(Rule("open-pages", "fetch_url", {}, "allow", record=True))
         return {
             "web": WebAccess(
                 search=True,
-                fetch=caps.fetch_url is not None,
+                fetch=pages,
                 observed=caps.web_search == "observed",
             ),
             "policy_rules": rules,

@@ -41,6 +41,10 @@ class WebScope:
     value: str
 
 
+#: The value of an `open` scope that can search and can read no page.
+SEARCH_ONLY = "search"
+
+
 class AgentSession(Protocol):
     @property
     def tool_limit_reached(self) -> bool: ...

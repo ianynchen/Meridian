@@ -20,8 +20,13 @@ from collections.abc import (
 from uuid import UUID, uuid4
 
 from meridian.application.assistants.budget import (
+    Limits,
     ReadBudget,
+    ToolNotAllowed,
     fit,
+    governed,
+    limits_for,
+    size_for,
 )
 from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
 from meridian.application.assistants.item_reads import ItemReads
@@ -518,12 +523,15 @@ class _Passes:
         engine: AgentEngine,
         prompt_chars: int | None,
         read_chars: int | None,
+        limits: Mapping[str, Limits] | None = None,
     ) -> None:
+        self._limits = limits or {}
         self._service = service
         self._declaration = declaration
         self._engine = engine
         self._prompt_chars = prompt_chars
         self._read_chars = read_chars
+
         self._rate = _built(
             lambda: _Verb(
                 rate_system("\n".join(f"- {r.id}: {r.meaning}" for r in declaration.ratings)),
@@ -564,6 +572,14 @@ class _Passes:
                 repair_prompt,  # never sent: a failed check is sent as `complete_repair_prompt`
             )
         )
+
+    def _prompt(self, verb: str) -> int | None:
+        """The prompt budget of a pass: the size of its verb, or of its agent type."""
+        return size_for(self._limits, verb, "prompt_chars", self._prompt_chars)
+
+    def _read(self, verb: str) -> int | None:
+        """The read budget of a pass: the size of its verb, or of its agent type."""
+        return size_for(self._limits, verb, "read_chars", self._read_chars)
 
     async def executor_pass_on(
         self,
@@ -627,7 +643,7 @@ class _Passes:
                 if str(d) in by_id
             ]
             reads = ItemReads(
-                self._declaration, design_title, plan, ancestors, ReadBudget(self._read_chars)
+                self._declaration, design_title, plan, ancestors, ReadBudget(self._read("executor"))
             )
             return await self._side_session(
                 "executor",
@@ -703,7 +719,7 @@ class _Passes:
                     session_id=str(uuid4()),
                     system_prompt=ste_system() + "\n\n" + spec.system,
                     output_schema=spec.schema,
-                    tools=tools,
+                    tools=tuple(governed(tools, limits_for(self._limits, verb), verb)),
                     verb=verb,
                 )
                 prompt = first_prompt
@@ -724,6 +740,9 @@ class _Passes:
         except Exception as exc:  # any engine error too: the review is not failed (§3.6)
             if isinstance(exc, TimeoutError) and cap.expired():
                 reason = f"the {who} stopped at its time cap of {seconds:g} seconds"
+            elif isinstance(exc, ToolNotAllowed):  # a configuration fact, not a fault
+                logger.warning("the %s session did not start: %s", verb, exc)
+                reason = str(exc)
             else:  # the engine's own timeout (an SDK or socket one) is an engine error
                 logger.exception("the %s session failed", verb)
                 reason = f"{type(exc).__name__}: {exc}"
@@ -764,7 +783,7 @@ class _Passes:
             "rate",
             "rater",
             self._rate,
-            lambda: rate_prompt(_rate_items(items, wanted, stored, parent, self._prompt_chars)),
+            lambda: rate_prompt(_rate_items(items, wanted, stored, parent, self._prompt("rate"))),
             "ratings",
             lambda given: _rating_problems(given, [i + 1 for i in wanted], ratings),
             deadline,
@@ -853,7 +872,7 @@ class _Passes:
                 {"n": n, **{k: i.get(k) for k in ("section", "item", "note")}}
                 for n, i in enumerate(items, 1)
             ]
-            reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read_chars))
+            reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read("complete")))
             given = await self._side_session(
                 "complete",
                 "completeness session",
@@ -917,11 +936,11 @@ class _Passes:
                 document = render_markdown(self._declaration, title, stored)
                 budget = (
                     None
-                    if self._prompt_chars is None
-                    else max(0, self._prompt_chars - len(document))
+                    if (budget := self._prompt("explain")) is None
+                    else max(0, budget - len(document))
                 )
                 reads = ItemReads(
-                    self._declaration, title, stored, ancestors, ReadBudget(self._read_chars)
+                    self._declaration, title, stored, ancestors, ReadBudget(self._read("explain"))
                 )
                 given = await self._side_session(
                     "explain",
@@ -1013,7 +1032,7 @@ class _Passes:
                 ]
             )
             graph = item_graph(decl, stored, ancestors)
-            reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read_chars))
+            reads = ItemReads(decl, title, stored, ancestors, ReadBudget(self._read("owner_brief")))
             given = await self._side_session(
                 "owner_brief",
                 "owner brief session",

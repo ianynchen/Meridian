@@ -631,6 +631,45 @@ async def test_a_design_round_records_its_web_calls(
     assert done.usage is not None and done.usage["web_calls"] == calls
 
 
+async def test_a_design_round_gets_no_web_when_the_web_search_is_not_allowed(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    # Intent (MERIDIAN-25): `allowed_tools` is also the switch of the web for one verb. The
+    # web is an extra of a design round, so the round runs without it; it is not refused.
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
+    limits = {"design": Limits(allowed_tools=frozenset({"read_items", "read_file"}))}
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=limits)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert fake.webs == [None]
+    assert (await service.get_run(run.id)).state == "succeeded"
+
+
+async def test_a_design_round_reads_no_page_when_fetch_url_is_not_allowed(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
+    limits = {"design": Limits(allowed_tools=frozenset({"web_search", "read_items"}))}
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=limits)
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert fake.webs == [WebScope("open", "search")]  # the search, and no page
+
+
+async def test_the_allowed_tools_of_another_verb_do_not_take_the_web_from_a_design_round(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
+    other = {"review": Limits(allowed_tools=frozenset({"read_items"}))}
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=other)
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert fake.webs == [WebScope("open", "")]
+
+
 async def test_a_profile_without_search_gets_no_web(
     service: AuthoringService, meridian_store: MeridianStore
 ):

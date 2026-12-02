@@ -4,7 +4,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+Versions of this release: `meridian-core` 0.3.0, `meridian-cli` 0.3.0, `meridian-web` 0.3.0,
+`meridian-api` 0.2.0; `meridian-ui` stays 0.1.0. This is the first version heading of this
+file: each entry below it was made before this release.
+
 ### Added
+- The rest of the agent limits (MERIDIAN-25, third part), each for all agents (`[agents]`),
+  for an agent type or for one verb. As shipped, none of them limits a run.
+  - `prompt_chars` and `read_chars` for a type and a verb. Before, they were one value for
+    all runs. A session verb (`rate`, `explain`, `complete`, `owner_brief`, `executor`) now
+    takes the limits of its agent type.
+  - `allowed_tools`: the tools that a session can have. A run that needs a tool that is not
+    allowed stops before a session opens, with a reason that names the tool. A design round
+    whose verb does not allow `web_search` runs with no web.
+  - `[….tools.<tool>]`: `max_calls`, `result_chars` and `timeout_seconds` of one tool. The
+    two web tools take no such table.
+  - `input_tokens` and `output_tokens`: soft caps on the tokens of one run, checked after
+    each turn. A good turn that passes a cap is kept; no more turn is sent after it.
+  - `docs/meridian.example.toml` shows each of them, with each tool by name.
+
+### Changed
+- A session verb (`rate`, `explain`, `complete`, `owner_brief`, `executor`) now takes the
+  limits of `[agents]` and of its agent type. Before, its sessions always had 60 tool calls.
+  Example: `[agents.types.reviewer] tool_calls = 20` now also holds each `executor` and
+  `complete` session to 20.
 - The thinking depth of a model in the configuration (MERIDIAN-25): a profile takes
   `effort` (`low`, `medium`, `high`, `xhigh`, `max`), which goes to Claude and Codex. A
   `langchain` profile with `effort` stops the start. Tradewind is now v0.17.0: v0.16.2

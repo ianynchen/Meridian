@@ -10,7 +10,10 @@ from meridian.adapters.cli.config import (
     EFFORTS,
     RUN_VERBS,
     SESSION_VERBS,
+    TOOL_LIMIT_KEYS,
+    TOOLS,
     VERB_TYPES,
+    WEB_TOOLS,
     ConfigError,
     MeridianConfig,
     load_config,
@@ -20,6 +23,7 @@ from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
     Limits,
+    ToolLimits,
 )
 from meridian.application.assistants.engine import AgentProfile
 
@@ -52,7 +56,7 @@ def test_happy_path(tmp_path: Path) -> None:
             verb: Limits(
                 1800.0, 150 if verb in ("describe", "design", "low-level-design") else 60, 3
             )
-            for verb in RUN_VERBS | {"default"}
+            for verb in RUN_VERBS | SESSION_VERBS | {"default"}
         },
     )
 
@@ -370,10 +374,11 @@ def test_rating_pass_defaults_to_false_and_reads_true(tmp_path: Path) -> None:
 
 
 def test_rate_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
-    """`rate` is a session verb of the review run (rating-pass §3.1): a profile, no limits."""
+    """`rate` is a session verb of the review run (rating-pass §3.1): a profile, and no table of its own."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nrate = "codex"\n')
     assert cfg.verbs["rate"] == "codex"
-    assert "rate" not in cfg.limits
+    # no table of its own: it has the limits of its agent type (here the defaults)
+    assert cfg.limits["rate"] == Limits()
     with pytest.raises(ConfigError, match=r"\[agents\.verbs\.rate\]: rate is a profile name"):
         load(
             tmp_path,
@@ -393,7 +398,8 @@ def test_explain_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     """`explain` is a session verb of the review run (readable-items §3.1): a profile only."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nexplain = "codex"\n')
     assert cfg.verbs["explain"] == "codex"
-    assert "explain" not in cfg.limits
+    # no table of its own: it has the limits of its agent type (here the defaults)
+    assert cfg.limits["explain"] == Limits()
     with pytest.raises(ConfigError, match=r"\[agents\.verbs\.explain\]: explain is a profile"):
         load(
             tmp_path,
@@ -414,7 +420,8 @@ def test_complete_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     """`complete` is a session verb of the review run (completeness-pass §3.1): a profile only."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\ncomplete = "codex"\n')
     assert cfg.verbs["complete"] == "codex"
-    assert "complete" not in cfg.limits
+    # no table of its own: it has the limits of its agent type (here the defaults)
+    assert cfg.limits["complete"] == Limits()
     with pytest.raises(ConfigError, match=r"\[agents\.verbs\.complete\]: complete is a profile"):
         load(
             tmp_path,
@@ -436,7 +443,8 @@ def test_owner_brief_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     """`owner_brief` is a session verb of the review run (owner-brief §3.1): a profile only."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nowner_brief = "codex"\n')
     assert cfg.verbs["owner_brief"] == "codex"
-    assert "owner_brief" not in cfg.limits
+    # no table of its own: it has the limits of its agent type (here the defaults)
+    assert cfg.limits["owner_brief"] == Limits()
 
 
 def test_each_verb_has_an_agent_type() -> None:
@@ -610,3 +618,122 @@ def test_an_unknown_key_of_a_profile_or_of_agents_refuses_the_start(
 ) -> None:
     with pytest.raises(ConfigError, match=match):
         load(tmp_path, tail)
+
+
+# Intent (MERIDIAN-25): the two sizes are limits as the other limits are: the owner sets them
+# for all agents, for an agent type, or for one verb, and the verb wins over its type.
+def test_the_two_sizes_are_set_for_a_type_and_for_a_verb(tmp_path: Path) -> None:
+    text = (
+        ONE
+        + "[agents]\nread_chars = 1000\n"
+        + '[agents.types.reviewer]\nread_chars = 200\nprompt_chars = "none"\n'
+        + "[agents.verbs.builder]\nread_chars = 50\n"
+    )
+    cfg = load(tmp_path, text)
+    assert (cfg.limits["review"].read_chars, cfg.limits["review"].prompt_chars) == (200, None)
+    assert cfg.limits["builder"].read_chars == 50  # the verb wins over its type
+    assert cfg.limits["draft"].read_chars == 1000  # another type: the value of [agents]
+    assert cfg.limits["draft"].prompt_chars == DEFAULT_PROMPT_CHARS
+
+
+def test_a_session_verb_takes_the_limits_of_its_type(tmp_path: Path) -> None:
+    # `rate` and `explain` have no table of their own, but their type sets their sizes
+    cfg = load(tmp_path, ONE + "[agents.types.reviewer]\nread_chars = 200\n")
+    assert cfg.limits["rate"].read_chars == 200
+    assert cfg.limits["explain"].read_chars == DEFAULT_READ_CHARS  # a recorder
+
+
+# Intent (MERIDIAN-25): the owner sets, for all agents, for an agent type or for one verb:
+# the soft token caps, the tools that are allowed, and the limits of each tool. With no such
+# key nothing is limited: no cap, each tool allowed, no limit of a tool.
+def test_with_no_key_there_is_no_token_cap_and_no_tool_rule(tmp_path: Path) -> None:
+    limits = load(tmp_path, ONE).limits["review"]
+    assert (limits.input_tokens, limits.output_tokens) == (None, None)
+    assert limits.allowed_tools is None and limits.tool_limits == {}
+
+
+def test_the_token_caps_and_the_tool_rules_of_a_type_and_a_verb(tmp_path: Path) -> None:
+    text = (
+        ONE
+        + "[agents]\noutput_tokens = 9000\n"
+        + "[agents.types.reviewer]\ninput_tokens = 200000\n"
+        + 'allowed_tools = ["read_items", "read_file"]\n'
+        + "[agents.types.reviewer.tools.read_file]\nmax_calls = 30\nresult_chars = 20000\n"
+        + 'timeout_seconds = "none"\n'
+        + '[agents.verbs.builder]\nallowed_tools = ["read_items"]\n'
+        + "[agents.verbs.builder.tools.read_items]\ntimeout_seconds = 5\n"
+    )
+    cfg = load(tmp_path, text)
+    review, builder, draft = cfg.limits["review"], cfg.limits["builder"], cfg.limits["draft"]
+    assert (review.input_tokens, review.output_tokens) == (200000, 9000)
+    assert review.allowed_tools == frozenset({"read_items", "read_file"})
+    assert review.tool_limits == {"read_file": ToolLimits(30, 20000, None)}
+    # the verb wins over its type, key by key and tool by tool
+    assert builder.allowed_tools == frozenset({"read_items"})
+    assert builder.tool_limits == {
+        "read_file": ToolLimits(30, 20000, None),
+        "read_items": ToolLimits(timeout_seconds=5),
+    }
+    assert builder.input_tokens == 200000
+    # another type: only the value of [agents]
+    assert (draft.input_tokens, draft.output_tokens, draft.allowed_tools) == (None, 9000, None)
+
+
+@pytest.mark.parametrize(
+    ("tail", "match"),
+    [
+        ('[agents.types.reviewer]\nallowed_tools = ["write_file"]\n', "unknown tool 'write_file'"),
+        ('[agents.types.reviewer]\nallowed_tools = "read_file"\n', "a list of tool names"),
+        ("[agents.types.reviewer.tools.write_file]\nmax_calls = 1\n", "unknown tool 'write_file'"),
+        ("[agents.types.reviewer.tools.read_file]\nretries = 1\n", "unknown key 'retries'"),
+        ("[agents.types.reviewer.tools.read_file]\nmax_calls = -1\n", "a positive integer"),
+        ("[agents.types.reviewer.tools.web_search]\nmax_calls = 1\n",
+         "the web tools have no limits of their own"),
+        ("[agents]\ninput_tokens = 0\n", "a positive integer"),
+    ],
+)  # fmt: skip
+def test_a_bad_tool_rule_or_token_cap_refuses_the_start(
+    tmp_path: Path, tail: str, match: str
+) -> None:
+    with pytest.raises(ConfigError, match=match):
+        load(tmp_path, ONE + tail)
+
+
+# Intent (owner, 2026-12-01): the example shows "all allowed tools" and each new limit, in
+# the same change that adds them. So the example must set each tool rule that the code knows.
+def test_the_example_file_shows_each_tool_and_each_tool_limit() -> None:
+    text = EXAMPLE.read_text(encoding="utf-8")
+    listed = re.search(r"^allowed_tools = \[([^\]]*)\]", text, re.MULTILINE)
+    assert listed, "the example does not set allowed_tools"
+    for tool in TOOLS:
+        assert f'"{tool}"' in text, f"the example does not name the tool {tool}"
+    for tool in sorted(set(TOOLS) - set(WEB_TOOLS)):
+        table = rf"^\[agents\.(types|verbs)\.[a-z_-]+\.tools\.{re.escape(tool)}\]|^\[agents\.tools\.{re.escape(tool)}\]"
+        assert re.search(table, text, re.MULTILINE), f"the example has no limits table for {tool}"
+    for key in TOOL_LIMIT_KEYS:
+        assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not set {key}"
+
+
+def test_the_token_caps_and_the_tool_rules_are_keys_of_agents(tmp_path: Path) -> None:
+    text = (
+        ONE
+        + '[agents]\ninput_tokens = 5\noutput_tokens = "none"\nallowed_tools = ["read_items"]\n'
+        + "[agents.tools.read_items]\nmax_calls = 3\n"
+    )
+    limits = load(tmp_path, text).limits["draft"]
+    assert (limits.input_tokens, limits.output_tokens) == (5, None)
+    assert limits.allowed_tools == frozenset({"read_items"})
+    assert limits.tool_limits == {"read_items": ToolLimits(max_calls=3)}
+
+
+# The ticket: "none" means no limit. A verb must be able to take away the list of its type
+# without naming each tool.
+def test_none_for_allowed_tools_means_each_tool(tmp_path: Path) -> None:
+    text = (
+        ONE
+        + '[agents.types.reviewer]\nallowed_tools = ["read_items"]\n'
+        + '[agents.verbs.builder]\nallowed_tools = "none"\n'
+    )
+    cfg = load(tmp_path, text)
+    assert cfg.limits["review"].allowed_tools == frozenset({"read_items"})
+    assert cfg.limits["builder"].allowed_tools is None

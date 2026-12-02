@@ -496,6 +496,15 @@ async def test_open_scope_allows_search_and_records(tmp_path: Path) -> None:
     assert options.policy_rules == [Rule("open-search", "web_search", {}, "allow", record=True)]
 
 
+async def test_open_scope_for_search_only_allows_no_page(tmp_path: Path) -> None:
+    # Reviewer finding: with `web_search` allowed and `fetch_url` not, a design round still
+    # read pages. The scope ("open", "search") is a search with no page read.
+    engine = _web_engine(tmp_path, "claude", "gated", "gated")
+    options = await _web_options(engine, WebScope("open", "search"))
+    assert options.web == WebAccess(search=True, fetch=False)
+    assert options.policy_rules == [Rule("open-search", "web_search", {}, "allow", record=True)]
+
+
 def test_the_thinking_depth_of_a_profile_reaches_the_model() -> None:
     # Intent: the `effort` of the configuration is what Tradewind sends to the backend.
     settings = EngineSettings(

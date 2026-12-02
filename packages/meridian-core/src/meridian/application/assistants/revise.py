@@ -21,6 +21,7 @@ from meridian.application.assistants.budget import (
     Limits,
     fit,
     limits_for,
+    size_for,
 )
 from meridian.application.assistants.engine import (
     AgentSession,
@@ -1128,6 +1129,7 @@ class _ReviseRuns:
                     stored,
                     [document, _json(waiting), note, *fixed],
                     f"run {run.id}",
+                    verb=run.verb,
                 )
                 prompt = revise_prompt(document, shown_items, _json(waiting), note, parent)
             prompt += "".join(tail)
@@ -1446,7 +1448,10 @@ class _ReviseRuns:
             (note, None),
             *((text, None) for text in fixed),
         ]
-        texts, fits = fit(parts, self._prompt_chars)
+        # an answer run is a `revise` run
+        texts, fits = fit(
+            parts, size_for(self._limits, "revise", "prompt_chars", self._prompt_chars)
+        )
         if not fits:  # known issue: the slice alone is over the budget; the run goes on
             logger.warning("answer run on item %s: the first prompt is over the budget", item_id)
         items, *rest, document, waiting, note = texts[: len(texts) - len(fixed)]

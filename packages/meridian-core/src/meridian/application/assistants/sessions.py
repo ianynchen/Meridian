@@ -26,9 +26,13 @@ from uuid import UUID, uuid4
 from meridian.application.assistants.budget import (
     Limits,
     fit,
+    governed,
     limits_for,
+    over_token_cap,
+    size_for,
 )
 from meridian.application.assistants.engine import (
+    SEARCH_ONLY,
     AgentEngine,
     AgentSession,
     EngineTool,
@@ -382,9 +386,14 @@ class _Sessions:
 
     def open_web(self, verb: str) -> WebScope | None:
         """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
-        when web lookups are on and the verb's profile can search; else None."""
+        when web lookups are on, the verb's profile can search, and the allowed tools of the
+        verb have `web_search` (or the verb has no such list); else None."""
+        allowed = limits_for(self._limits, verb).allowed_tools
+        if allowed is not None and "web_search" not in allowed:
+            return None  # the owner did not allow the web for this verb (MERIDIAN-25)
         if self._web_lookups and self._engine.capabilities(verb).web_search is not None:
-            return WebScope("open", "")
+            pages = allowed is None or "fetch_url" in allowed
+            return WebScope("open", "" if pages else SEARCH_ONLY)
         return None
 
     async def fit_first(
@@ -395,6 +404,7 @@ class _Sessions:
         label: str,
         full: Collection[str] | None = None,
         *,
+        verb: str | None = None,
         with_items: bool = True,
     ) -> tuple[str, str | None]:
         """The items part and the parent part of the first prompt of a full revise or review
@@ -426,7 +436,7 @@ class _Sessions:
             *zip(wide[:1], narrow[:1], strict=True),
             *((text, None) for text in rest),
         ]
-        texts, fits = fit(parts, self._prompt_chars)
+        texts, fits = fit(parts, size_for(self._limits, verb, "prompt_chars", self._prompt_chars))
         if not fits:  # known issue: the document alone is over the budget; the run goes on
             logger.warning("%s: the first prompt is over the budget", label)
         items, *ancestors = texts[: len(wide) + 1]
@@ -488,6 +498,9 @@ class _Sessions:
         attempt = 0
         reason = ""
         try:
+            # the tool rules of the verb: a tool that is not allowed refuses the run here,
+            # before a session opens
+            tools = tuple(governed(tools, limits, run.verb))
             prompt, verb = await first_prompt()
             first = prompt
             record.update(verb.prompts)
@@ -525,6 +538,9 @@ class _Sessions:
                                 lost = True
                                 if web is not None:
                                     earlier_calls += await session.web_calls()
+                            if (over := over_token_cap(usage, limits)) is not None:
+                                reason = f"The {run.verb} stopped at its token cap: {over}"
+                                break
                             # The model may have lost its task: send the whole input again.
                             prompt = verb.retry(reason) + "\n\n" + first
                             continue
@@ -540,6 +556,9 @@ class _Sessions:
                                 run, attempt, "checks-failed", ", ".join(f.code for f in findings)
                             )
                             _record_attempt(usage, attempt, "checks-failed", findings=findings)
+                            if (over := over_token_cap(usage, limits)) is not None:
+                                reason = f"The {run.verb} stopped at its token cap: {over}"
+                                break
                             prompt = verb.repair(findings)
                             continue
                         done = await self._service.get_run(run.id)

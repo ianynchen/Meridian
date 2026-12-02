@@ -37,6 +37,9 @@ from meridian.application.assistants.budget import (
     DEFAULT_READ_CHARS,
     Limits,
     ReadBudget,
+    ToolNotAllowed,
+    limits_for,
+    size_for,
 )
 from meridian.application.assistants.consistency import (
     Stale,
@@ -286,7 +289,7 @@ class DraftRunner:
                 repair_prompt,  # never sent: a builder output has no check
             )
         )
-        self._passes = _Passes(service, declaration, engine, prompt_chars, read_chars)
+        self._passes = _Passes(service, declaration, engine, prompt_chars, read_chars, self._limits)
         self._sessions = _Sessions(
             service, declaration, engine, self._limits, prompt_chars, web_lookups
         )
@@ -391,7 +394,7 @@ class DraftRunner:
         doc_type = self._declaration.document_type(doc.doc_type)
         if all(section.id != DESCRIBE_SECTION for section in doc_type.sections):
             raise ValueError("Only a document with a Current Architecture section can be described")
-        reads = await self._read_sources(sorted(set(sources)))
+        reads = await self._read_sources(sorted(set(sources)), "describe")
         if len(reads.sources) < len(set(sources)):
             missing = min(set(sources) - set(reads.sources))
             ref = self._source_refs.get(missing, "main")
@@ -537,10 +540,13 @@ class DraftRunner:
         if latest is None:
             raise ValueError("the document has no revision; draft it first")
         if sources is None:
-            sources = await self._sources_for(document_id)
+            sources = await self._sources_for(document_id, verb)
         items = None
         if item_id is not None and sources is None:
-            items = await self._item_reads(document_id, ReadBudget(self._read_chars))
+            items = await self._item_reads(
+                document_id,
+                ReadBudget(size_for(self._limits, verb, "read_chars", self._read_chars)),
+            )
         run = await self._service.start_run(document_id, verb, latest.id, item_id)
         self._schedule(self.run_revise(run, note, sources, items, fix=fix, pass_run=pass_run))
         return run
@@ -587,12 +593,12 @@ class DraftRunner:
         if found is None:
             return None
         ratification, items = found
-        sources = await self._sources_for(document_id)
+        sources = await self._sources_for(document_id, "decisions")
         run = await self._service.start_run(document_id, "decisions", ratification.revision_id)
         self._schedule(self.run_decisions(run, items, sources))
         return run
 
-    async def _read_sources(self, names: Sequence[str]) -> SourceReads:
+    async def _read_sources(self, names: Sequence[str], verb: str) -> SourceReads:
         """The sources `names` at `origin/<ref>` (default `main`), recorded now; a source with
         no `origin` or no `origin/<ref>` is left out."""
         commits, remotes, stale = {}, {}, []
@@ -607,16 +613,21 @@ class DraftRunner:
             commits[name], remotes[name] = (path, commit), remote
             if not fetched:
                 stale.append(name)
-        return SourceReads(commits, remotes, stale, read_chars=self._read_chars)
+        return SourceReads(
+            commits,
+            remotes,
+            stale,
+            read_chars=size_for(self._limits, verb, "read_chars", self._read_chars),
+        )
 
-    async def _sources_for(self, document_id: UUID) -> _Sources | None:
+    async def _sources_for(self, document_id: UUID, verb: str) -> _Sources | None:
         """Every configured source at its commit, recorded now, for a document of the
         `design` stream (a source with no origin commit is skipped and named in the prompt);
         None for any other document (a PRD or an FRD reads no source)."""
         doc = (await self._service.document_view(document_id)).document
         if doc.stream != "design":
             return None
-        reads = await self._read_sources(sorted(self._sources))
+        reads = await self._read_sources(sorted(self._sources), verb)
         return _Sources(
             reads if reads.sources else None,
             tuple(name for name in sorted(self._sources) if name not in reads.sources),
@@ -696,7 +707,7 @@ class DraftRunner:
         view = await self._service.document_view(document_id)
         latest = view.latest_revision
         assert latest is not None  # a review request names a revision
-        sources = await self._sources_for(document_id)
+        sources = await self._sources_for(document_id, "review")
         built: RunRow | None = None
         runs = await self._service.runs_for(document_id)  # newest first
         # R6: the builder pass, low-level only: the first review of a low-level TDD
@@ -777,7 +788,7 @@ class DraftRunner:
             logger.exception("run %s: the review after the executor pass did not start", run.id)
             return built
         try:
-            sources = await self._sources_for(run.document_id)
+            sources = await self._sources_for(run.document_id, "review")
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         reviewed = await self.run_review(review, sources, built, follows=PENDING)
@@ -813,7 +824,7 @@ class DraftRunner:
             logger.exception("document %s: the fix run did not start", document_id)
             return None
         try:
-            sources = await self._sources_for(document_id)  # a fresh read budget
+            sources = await self._sources_for(document_id, FIX_VERB)  # a fresh read budget
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_revise(run, note, sources)
@@ -830,7 +841,7 @@ class DraftRunner:
             logger.exception("document %s: the review after the fix did not start", document_id)
             return None
         try:
-            sources = await self._sources_for(document_id)
+            sources = await self._sources_for(document_id, "review")
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_review(review, sources, follows=PENDING)
@@ -849,7 +860,7 @@ class DraftRunner:
             logger.exception("run %s: the review after the builder pass did not start", run.id)
             return built
         try:
-            sources = await self._sources_for(run.document_id)  # a fresh read budget
+            sources = await self._sources_for(run.document_id, "review")  # a fresh read budget
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_review(review, sources, built)
@@ -876,7 +887,7 @@ class DraftRunner:
             logger.exception("run %s: the review after the consistency pass did not start", run.id)
             return await self._service.get_run(run.id)
         try:
-            sources = await self._sources_for(run.document_id)  # a fresh read budget
+            sources = await self._sources_for(run.document_id, "review")  # a fresh read budget
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_review(review, sources)
@@ -957,6 +968,14 @@ class DraftRunner:
         if query is not None and url is not None:
             raise ValueError("give either a query or a url, not both")
         caps = self._engine.capabilities("lookup")
+        allowed = limits_for(self._limits, "lookup").allowed_tools
+        needed = "fetch_url" if url is not None else "web_search"
+        if allowed is not None and needed not in allowed:
+            # a lookup is its one web action: with no such tool it refuses to start
+            raise ToolNotAllowed(
+                f"lookup needs the tool {needed}, and the configuration does not allow it"
+                " (allowed_tools of lookup)"
+            )
         scope: WebScope
         mode: Literal["gated", "observed", "url"]
         if url is not None:
@@ -998,6 +1017,7 @@ class DraftRunner:
                 stored,
                 [document, builder_prompt("", None), tail],
                 f"run {run.id}",
+                verb="builder",
                 with_items=False,
             )
             return builder_prompt(document, parent) + tail, self._builder

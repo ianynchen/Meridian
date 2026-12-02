@@ -6,6 +6,10 @@ All notable changes to `meridian-web` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+The changes of this version are in the CHANGELOG at the top of the repository.
+
 ### Fixed
 
 - The document-level suggestion's Accept and Reject disable while a block edit is open,
