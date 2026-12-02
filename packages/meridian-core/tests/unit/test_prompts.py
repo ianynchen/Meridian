@@ -467,5 +467,5 @@ def test_an_advisory_research_question_is_not_the_frontier(note: Callable[[], st
     text = " ".join(note().split())
     assert (
         "An open advisory question on the Research section waits for the owner: it does not"
-        " count here." in text
+        " count in this step or in the phase lines above." in text
     )
