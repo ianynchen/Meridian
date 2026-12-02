@@ -236,7 +236,7 @@ _SOURCE = re.compile(
     r"((?:[A-Z]+-[A-Z0-9]+-[\d.]+(?:[\s,;&]+(?:(?:and|or)\s+)?)?)+)",
     re.MULTILINE,
 )
-_COMP_ID = re.compile(r"\bCOMP-[A-Z][A-Z0-9]{1,7}-\d{2}\b")
+_COMP_ID = re.compile(r"\bCOMP-[A-Z][A-Z0-9]{1,7}-\d{2,}\b")  # the width or more (MERIDIAN-124)
 #: The section a design-details run's finding is on; its item ends the details.
 _DELTA_SECTION = "architecture-delta"
 #: The section whose item ends phase details 1.
