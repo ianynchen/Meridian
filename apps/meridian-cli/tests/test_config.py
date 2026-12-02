@@ -4,7 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from meridian.adapters.cli.config import RUN_VERBS, ConfigError, MeridianConfig, load_config
+from meridian.adapters.cli.config import (
+    RUN_VERBS,
+    SESSION_VERBS,
+    VERB_TYPES,
+    ConfigError,
+    MeridianConfig,
+    load_config,
+)
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
@@ -426,3 +433,64 @@ def test_owner_brief_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nowner_brief = "codex"\n')
     assert cfg.verbs["owner_brief"] == "codex"
     assert "owner_brief" not in cfg.limits
+
+
+def test_each_verb_has_an_agent_type() -> None:
+    assert VERB_TYPES.keys() == RUN_VERBS | SESSION_VERBS
+
+
+def test_a_type_table_sets_the_profile_and_the_limits_of_its_verbs(tmp_path: Path) -> None:
+    text = (
+        "[agents]\nmax_attempts = 4\n"
+        + TWO
+        + '[agents.verbs]\ndefault = "sonnet"\nbuilder = "sonnet"\n'
+        + '[agents.types.reviewer]\nprofile = "codex"\ntime_cap_seconds = 600\ntool_calls = 20\n'
+        + "[agents.verbs.consistency]\ntime_cap_seconds = 60\n"
+    )
+    cfg = load(tmp_path, text)
+    # each verb of the type, a session verb too; a verb entry of its own wins
+    assert {v: p for v, p in cfg.verbs.items() if p == "codex"} == {
+        "review": "codex", "consistency": "codex", "rate": "codex", "complete": "codex",
+        "executor": "codex",
+    }  # fmt: skip
+    assert cfg.verbs["builder"] == "sonnet" and "design" not in cfg.verbs
+    assert cfg.limits["review"] == Limits(600, 20, 4)  # the type, then [agents]
+    assert cfg.limits["consistency"] == Limits(60, 20, 4)  # the verb table wins
+    assert cfg.limits["design"] == Limits(1800.0, 150, 4)  # another type: not changed
+
+
+@pytest.mark.parametrize(
+    ("tail", "match"),
+    [
+        ("[agents.types.writer]\ntool_calls = 5\n", "unknown agent type"),
+        ("[agents.types.reviewer]\ncost = 5\n", "unknown key 'cost'"),
+        ('[agents.types.reviewer]\nprofile = "nobody"\n', "unknown profile 'nobody'"),
+        ("[agents.types.reviewer]\nmax_attempts = 0\n", "a positive integer"),
+        ('[agents.types.reviewer]\nprofile = ["only"]\n', "unknown profile"),
+        ('[agents]\ntypes = "reviewer"\n', "a table of agent type tables"),
+    ],
+)
+def test_a_bad_type_table_refuses_the_start(tmp_path: Path, tail: str, match: str) -> None:
+    with pytest.raises(ConfigError, match=match):
+        load(tmp_path, ONE + tail)
+
+
+def test_a_verb_entry_and_a_none_limit_win_over_the_type(tmp_path: Path) -> None:
+    text = (
+        TWO
+        + '[agents.verbs]\ndefault = "sonnet"\nrate = "sonnet"\n'
+        + '[agents.types.reviewer]\nprofile = "codex"\n'
+        + '[agents.types.researcher]\ntool_calls = "none"\n'
+    )
+    cfg = load(tmp_path, text)
+    assert (cfg.verbs["rate"], cfg.verbs["complete"]) == ("sonnet", "codex")
+    # one limit for the type: the shipped 150 of `describe` and the 60 of `lookup` both go
+    assert cfg.limits["describe"].tool_calls is None and cfg.limits["lookup"].tool_calls is None
+
+
+def test_a_profile_on_each_type_does_not_replace_the_default(tmp_path: Path) -> None:
+    types = "".join(
+        f'[agents.types.{kind}]\nprofile = "codex"\n' for kind in sorted(set(VERB_TYPES.values()))
+    )
+    with pytest.raises(ConfigError, match="default is required"):
+        load(tmp_path, TWO + types)
