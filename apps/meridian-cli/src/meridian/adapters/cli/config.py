@@ -38,10 +38,39 @@ RUN_VERBS = frozenset(
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
-SESSION_VERBS = frozenset({"rate", "explain", "complete", "owner_brief"})
+SESSION_VERBS = frozenset({"rate", "explain", "complete", "owner_brief", "executor"})
 
 
-#: The limit keys of `[agents]` and of `[agents.verbs.<verb>]`; each is an integer or "none".
+#: The agent type of each verb (MERIDIAN-25, owner design 2026-11-26): the job that the
+#: agent of the verb does. `[agents.types.<type>]` sets the profile and the limits of all
+#: its verbs at one place; a verb entry still wins.
+VERB_TYPES = {
+    "draft": "drafter",
+    "extract": "drafter",
+    "detail": "drafter",
+    "options": "designer",
+    "design": "designer",
+    "design-details": "designer",
+    "low-level-design": "designer",
+    "plan": "designer",
+    "revise": "editor",
+    "plan-fix": "editor",
+    "review": "reviewer",
+    "builder": "reviewer",
+    "executor": "reviewer",  # the sessions of the builder run on a plan
+    "consistency": "reviewer",
+    "rate": "reviewer",
+    "complete": "reviewer",
+    "decisions": "recorder",
+    "explain": "recorder",
+    "owner_brief": "recorder",
+    "describe": "researcher",
+    "lookup": "researcher",
+}
+AGENT_TYPES = frozenset(VERB_TYPES.values())
+
+#: The limit keys of `[agents]`, of `[agents.types.<type>]` and of `[agents.verbs.<verb>]`;
+#: each is an integer or "none".
 LIMIT_KEYS = ("time_cap_seconds", "tool_calls", "max_attempts")
 
 
@@ -192,13 +221,48 @@ def _agents(
     return profiles, *_verbs(agents.get("verbs"), profiles)
 
 
+def _types(
+    raw: object | None, profiles: dict[str, AgentProfile]
+) -> tuple[dict[str, str], dict[str, dict[str, int | None]]]:
+    """`[agents.types]`: the profile name that each type names, and the limits that each
+    type sets. A type table has an optional `profile` and the `LIMIT_KEYS`."""
+    if raw is None:
+        return {}, {}
+    if not isinstance(raw, dict) or not all(isinstance(v, dict) for v in raw.values()):
+        raise ConfigError("[agents.types]: a table of agent type tables is required")
+    names: dict[str, str] = {}
+    limits: dict[str, dict[str, int | None]] = {}
+    for kind, table in raw.items():
+        where = f"[agents.types.{kind}]"
+        if kind not in AGENT_TYPES:
+            raise ConfigError(f"{where}: unknown agent type; use one of {sorted(AGENT_TYPES)}")
+        for key in table.keys() - {"profile", *LIMIT_KEYS}:
+            raise ConfigError(f"{where}: unknown key {key!r}")
+        if "profile" in table:
+            if not isinstance(table["profile"], str) or table["profile"] not in profiles:
+                raise ConfigError(f"{where}: names unknown profile {table['profile']!r}")
+            names[kind] = table["profile"]
+        limits[kind] = {k: _limit(table[k], k, where) for k in LIMIT_KEYS if k in table}
+    return names, limits
+
+
 def _limits(
-    agents: dict[str, object], verb_limits: dict[str, dict[str, int | None]]
+    agents: dict[str, object],
+    verb_limits: dict[str, dict[str, int | None]],
+    type_limits: dict[str, dict[str, int | None]],
 ) -> dict[str, Limits]:
-    """Per verb: its own table, else `[agents]`, else the shipped limits."""
+    """Per verb: its own table, else the table of its type, else `[agents]`, else the
+    shipped limits."""
     shared = {k: _limit(agents[k], k, "[agents]") for k in LIMIT_KEYS if k in agents}
     return {
-        verb: replace(SHIPPED_LIMITS.get(verb, Limits()), **{**shared, **verb_limits.get(verb, {})})
+        verb: replace(
+            SHIPPED_LIMITS.get(verb, Limits()),
+            **{
+                **shared,
+                **type_limits.get(VERB_TYPES.get(verb, ""), {}),
+                **verb_limits.get(verb, {}),
+            },
+        )
         for verb in ("default", *RUN_VERBS)
     }
 
@@ -277,7 +341,13 @@ def load_config(path: Path) -> MeridianConfig:
         table.get("prompt_chars", DEFAULT_PROMPT_CHARS), "prompt_chars", "[agents]"
     )
     read_chars = _limit(table.get("read_chars", DEFAULT_READ_CHARS), "read_chars", "[agents]")
-    limits = _limits(table, verb_limits)
+    type_profiles, type_limits = _types(table.get("types"), profiles)
+    # a verb with no entry of its own takes the profile of its type
+    verbs = {
+        **{v: type_profiles[t] for v, t in VERB_TYPES.items() if t in type_profiles},
+        **verbs,
+    }
+    limits = _limits(table, verb_limits, type_limits)
     portal_origin = data.get("portal_origin", DEFAULT_PORTAL_ORIGIN)
     if not isinstance(portal_origin, str) or not portal_origin:
         raise ConfigError("portal_origin: a non-empty string is required")

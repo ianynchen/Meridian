@@ -381,7 +381,7 @@ backend = "codex"
 model = "<a Codex model id>"
 
 [agents.verbs]
-default = "sonnet"                        # every verb not listed
+default = "sonnet"                        # every verb with no entry and no type profile
 review = "codex"                          # one example verb on the Codex profile
 ```
 
@@ -414,7 +414,8 @@ The two Details phases and the design phases use the verb of their run, not the 
 phase. Example: details 1 and details 2 both read `[agents.verbs.design-details]` (there is
 no `design-details-1` table); design 1 and design 2 of a low-level TDD read
 `[agents.verbs.low-level-design]`. Limits are used in
-this order: the verb table, `[agents]`, the shipped default of the verb, the global default.
+this order: the verb table, the table of the verb's agent type (see "Agent types"), `[agents]`,
+the shipped default of the verb, the global default.
 Example: `tool_calls = 40` in `[agents]` also lowers `design` from 150 to 40; add
 `tool_calls = 150` in `[agents.verbs.design]` to keep 150 for it. A verb table can also
 name the profile:
@@ -432,6 +433,40 @@ time_cap_seconds = 3600
 
 `"none"` means: no timeout; no tool-call cap; no attempt limit (a run ends only on success
 or the time cap); the prompt is never reduced; no read is refused.
+
+**Agent types (MERIDIAN-25).** Each verb belongs to one agent type: the job that its agent
+does. One table for a type sets the profile and the limits of all its verbs:
+
+| Type | Verbs |
+| --- | --- |
+| `drafter` | `draft`, `extract`, `detail` |
+| `designer` | `options`, `design`, `design-details`, `low-level-design`, `plan` |
+| `editor` | `revise`, `plan-fix` |
+| `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete` |
+| `recorder` | `decisions`, `explain`, `owner_brief` |
+| `researcher` | `describe`, `lookup` |
+
+```toml
+[agents.types.designer]
+profile = "sonnet"
+
+[agents.types.reviewer]
+profile = "opus"             # each review is a second opinion from another model
+time_cap_seconds = 900
+max_attempts = 2
+```
+
+A type table takes `profile`, `time_cap_seconds`, `tool_calls` and `max_attempts`. A verb
+entry wins over its type: the profile of a verb is its entry in `[agents.verbs]`, else the
+profile of its type, else `default`. A limit is used in this order: the verb table, the type
+table, `[agents]`, the shipped default. Example: with the tables above,
+`[agents.verbs]` `builder = "sonnet"` keeps the builder pass on Sonnet, and its time cap is
+still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, and `executor`: the
+sessions of the builder run on a plan) take only the profile of their type; they have no
+limits of their own. One limit in a type table gives all verbs of the type the same value.
+Example: `tool_calls = 100` in `[agents.types.designer]` lowers `design` from its shipped 150
+and raises `plan` from 60. The older `[models]` form can have type tables for limits only. An unknown type or key stops the
+start.
 
 Risk: with `max_attempts = "none"`, a run whose output never passes repeats until its time
 cap. With `time_cap_seconds = "none"` too, it repeats until the API stops. The product has no
@@ -455,6 +490,7 @@ start.
 - a `langchain` profile has no `api_key_file`, or an `api_key_file` is missing or empty;
 - a profile uses the `cursor` backend;
 - `[agents.verbs]` names an unknown verb or profile;
+- `[agents.types]` names an unknown agent type, profile or key;
 - `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]` or
   `[agents.verbs.owner_brief]` is a table: `rate`, `explain`, `complete` and `owner_brief` take a
   profile name only;
@@ -530,7 +566,7 @@ out `-n`.
   passes the checks. The rater rates the review's findings again, and Meridian stores the
   rater's rating (`docs/components/rating-pass.md`).
 - Set `[agents.verbs] rate = "<an Opus profile>"` when you turn it on. Without it the rater
-  uses the default profile. A Sonnet rater rates too many findings blocking (rating-pass §1).
+  uses the profile of its agent type (`reviewer`), else the default profile. A Sonnet rater rates too many findings blocking (rating-pass §1).
 - A changed rating ends the note with "(Rating pass: <why>)". The run's `usage["rating"]`
   gives the number rated, each change, the rater's tokens and the state. When the state is
   `failed`, the review kept its own ratings.
@@ -543,7 +579,7 @@ out `-n`.
   parts for each finding: background, the item in plain words, what the documents say (exact
   quotes with their ids), and what goes wrong if it stays. The page shows them under the note.
 - `[agents.verbs] explain = "<profile>"` names its profile. Without it the session uses the
-  default profile.
+  profile of its agent type (`recorder`), else the default profile.
 - Code checks only the quotes. A quote that is in no text is dropped, and the part "The
   documents say" ends with "(a quote was dropped: not in the text)". A quote with a wrong id
   shows with no id.
@@ -560,7 +596,7 @@ out `-n`.
   what this is, how it works, the decisions that matter, the risks, and what is not built. The
   page shows it at the top, and each statement links to the blocks it comes from.
 - `[agents.verbs] owner_brief = "<profile>"` names its profile. Without it the session uses the
-  default profile.
+  profile of its agent type (`recorder`), else the default profile.
 - Code checks the citations (a block id that is no block is dropped; a statement with no
   citation left is dropped) and each decision id (a Design Decision of the document or of its
   `follows`; else the decision is dropped). When "what" or "how" is empty after the drops, no
@@ -579,7 +615,7 @@ out `-n`.
   becomes a `missing` finding of the same review: it is rated, stored and explained like the
   review's own, and the owner can reject it.
 - `[agents.verbs] complete = "<an Opus profile>"` names its profile. Without it the session
-  uses the default profile. The test found fewer false gaps with Opus (completeness-pass §3.5).
+  uses the profile of its agent type (`reviewer`), else the default profile. The test found fewer false gaps with Opus (completeness-pass §3.5).
 - A gap's note starts with "[complete: endings]", "[complete: names]", "[complete: inputs]" or
   "[complete: errors]". A gap whose quote is in no text is advisory, and its note starts with
   "(quote not found)". A gap that fails an item check (for example, an item that does not

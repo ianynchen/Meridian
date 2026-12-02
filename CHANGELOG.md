@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Agent types in the configuration (MERIDIAN-25, first part). Each verb belongs to one of
+  six types (`drafter`, `designer`, `editor`, `reviewer`, `recorder`, `researcher`).
+  `[agents.types.<type>]` sets the profile (the model) and the limits `time_cap_seconds`,
+  `tool_calls` and `max_attempts` of all verbs of the type. A verb entry wins over its
+  type. Not built yet: token caps, limits for each tool, the list of allowed tools, and
+  `prompt_chars` and `read_chars` for each type.
 - The reply box of an item shows the answers that the item offers as radio buttons, with "Other" and a text box last
   (`docs/components/readable-items.md` §3.5). The explain session lists the choices
   (`explain.md` version 3; `ExplanationOut.choices`).
