@@ -187,7 +187,9 @@ def review_schema(
             {
                 "n": {"type": "integer"},
                 # `parent`: a plan's review, for a fault of the design (plan §5.3)
-                "pile": {"enum": ["answered", "agent-call", "owner", "parent"]},
+                # `asked`: an item of the document asks it already (`item`: its id)
+                "pile": {"enum": ["answered", "asked", "agent-call", "owner", "parent"]},
+                "item": dict(_OPTIONAL_STRING),
                 "quote": dict(_OPTIONAL_STRING),
                 "call": dict(_OPTIONAL_STRING),
                 "parent_item": dict(_OPTIONAL_STRING),

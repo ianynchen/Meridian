@@ -1,8 +1,8 @@
 ---
 description: The part of a plan review prompt that lists the coding agent's questions of the executor pass, and how to sort each one in builder_sort.
-version: 2
+version: 3
 updated: 2026-12-01
-hash: 7b614552c76e
+hash: 067e1d76a960
 ---
 # The coding agent's questions
 
@@ -19,10 +19,19 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
 - `answered`: the plan or the design answers the question. Give in `quote` the exact words
   of the plan, of the low-level TDD or of a document above it that answer it. Meridian
   checks the quote and raises no item.
+- `asked`: an item of this plan asks the same thing already, in these or in other words:
+  an open question, an open finding, or a line of an open list "The agent's calls". The
+  coding agent of this pass is new at each review, so it often asks an old question again.
+  Give in `item` the id of that item, from the list "The items on the document". It must be
+  an open question or finding. Meridian raises no item. Check this pile before the three piles below. When the item is closed
+  and its answer is in the Clarifications of the plan, give `answered` with a quote of the
+  entry, not `asked`.
 - `agent-call`: the documents do not answer it, and any reasonable call gives a correct
   build: the choice stays inside this work order, and no other work order, component,
-  contract or scenario depends on it. Give in `call` the call that you propose. Meridian
-  raises an advisory finding on the work order, with your call.
+  contract or scenario depends on it. Give in `call` the call that you propose, as one
+  rule that a coder can follow. Meridian puts all calls of this review on one list "The
+  agent's calls". When the owner keeps the list, each call becomes an entry of
+  Clarifications, and the coding agent gets it with its work order.
 - `owner`: the documents do not answer it, and a wrong call can make the build wrong or a
   scenario fail. This is a gap: the owner decides it. Give in `call` the call that you
   propose, or null, so that the owner can accept it in one reply. Give in `home` where the
@@ -39,7 +48,8 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
 Give null for a field that the pile does not use. Do not raise an item in `new_items` for a
 question of this list: Meridian raises it from your entry. Meridian refuses an output that
 does not sort each question once, an `answered` entry whose quote is not in the text, a
-`parent` entry with no `parent_item`, and an `owner` entry with no `home`.
+`parent` entry with no `parent_item`, an `owner` entry with no `home`, and an `asked` entry
+whose `item` is not an open question or finding of this plan.
 
 Example: the question "What does renew return when the catalog does not answer?". The
 design says "when the catalog does not answer, the loan is refused with `CatalogDown`".

@@ -28,6 +28,7 @@ from meridian.application.docmodel import (
     check_document,
     cite_ids,
     load_declaration,
+    work_order_section,
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
 from meridian.application.identity import agent, engine
@@ -193,6 +194,10 @@ _BLOCK_PREFIX, _FIELD_PREFIX = (
 #: The class the code sets on the question item "The agent's calls" of a low-level-design
 #: round (design-evidence §3). Only the owner closes that item, with Accept.
 CALLS_CLASS: Final = "agent-calls"
+#: Between the question and the call in one line of a plan's calls list, which code writes
+#: (`assistants.review`) and code reads again when the owner keeps the list (`_keep_calls`).
+CALL_MARK: Final = " → Call: "
+_CALL_LINE: Final = re.compile(rf"^\d+\. (\S+): (.+?){re.escape(CALL_MARK)}(.+)$", re.MULTILINE)
 #: The section that records the owner's answers, and the field that only a plan's has
 #: (plan-clarifications §3): the gate counts its entries against the accepted questions.
 _CLARIFICATIONS: Final = "clarifications"
@@ -1375,9 +1380,11 @@ class AuthoringService:
         usage: dict[str, object] | None,
         started_at: datetime,
         questions: Collection[int] = (),
+        calls: int | None = None,
     ) -> list[UUID]:
         """`questions`: the offsets in `new_items` of the question items that code made (a gap
-        that the executor pass found; plan-clarifications §5). They keep their kind.
+        that the executor pass found; plan-clarifications §5). They keep their kind. `calls`:
+        the offset of the one that is the list "The agent's calls" (`CALLS_CLASS`).
 
         A review run's result (journey §3, §4; DEC-0019), `output` in `review_schema`'s
         shape, stored in one transaction: the new items (checked at the item level, of the
@@ -1470,6 +1477,8 @@ class AuthoringService:
             there = iter(routed)
             # in the order of `new_items`: the runner links its evidence rows by it
             pairs = [next(there if i.parent_item is not None else here) for i in items]
+            if calls is not None:
+                pairs[calls] = (replace(pairs[calls][0], class_=CALLS_CLASS), pairs[calls][1])
         except ChecksFailed as exc:
             findings = exc.findings + findings
         if findings:
@@ -2577,8 +2586,76 @@ class AuthoringService:
             raise ValueError("a question with no owner reply is answered, rejected or deferred")
         if thread.kind == "comment":
             raise ValueError("a comment is closed with close_comment, not accepted")
+        if thread.class_ == CALLS_CLASS:
+            await self._keep_calls(thread, actor)  # before the close: a refused save keeps it open
         await self._store.set_thread_state(
             thread_id, "accepted", f"accepted by {actor.as_str()}", None
+        )
+
+    async def _keep_calls(self, thread: ThreadRow, actor: Actor) -> None:
+        """The owner keeps the calls list `thread` of a plan (plan-clarifications §8): each
+        line that code wrote (`CALL_MARK`) becomes an item of Clarifications with the source
+        `call` and the home `plan`, and its work order names it in `keeps`. A call that the
+        section has already is not written again. A line whose work order is gone, or whose
+        text names an id of no item, is not kept; the note of the revision gives the count. Nothing for a list with no
+        such line (a design round's list), or a type whose Clarifications have no home. The
+        revision opens no review request: the review read each call, and the owner kept it."""
+        doc = await self._document(thread.document_id)
+        orders = work_order_section(self._declaration.document_type(doc.doc_type))
+        latest = await self._store.latest_revision(doc.id)
+        first = next(
+            (m.body for m in await self._store.thread_messages(doc.id) if m.thread_id == thread.id),
+            "",
+        )
+        lines = _CALL_LINE.findall(first)
+        if orders is None or orders.item is None or latest is None or not lines:
+            return
+        stored = StoredContent.model_validate(latest.content)
+        if _HOME_FIELD not in _field_names(self._declaration, stored):
+            return
+        with _nesting_as_finding():
+            before = self._current(stored, latest)
+        known = _item_ids(await self._ancestors(doc))
+        used = await self._store.used_item_ids(doc.id)
+        content, kept, skipped = before, 0, 0
+        for order_id, question, call in lines:
+            entries = content.structured.get(_CLARIFICATIONS, ())
+            if any((e.get("about"), e.get("question")) == (order_id, question) for e in entries):
+                continue  # kept before: a second Accept after a failed close
+            order = next(
+                (o for o in content.structured.get(orders.id, ()) if o.get("id") == order_id), None
+            )
+            if order is None:  # a fix run removed the work order: no `keeps` can name the call
+                skipped += 1
+                continue
+            entry = {"label": "NEW-1", "about": order_id, "question": question, "answer": call,
+                     "source": "call", "home": "plan"}  # fmt: skip
+            item = {f.name: order[f.name] for f in orders.item.fields if f.name in order}
+            item["keeps"] = [*listed(order.get("keeps")), "NEW-1"]
+            changes: list[dict[str, object]] = [
+                {"section": _CLARIFICATIONS, "action": "insert", "block_id": None, "after": None,
+                 "item": entry},
+                {"section": orders.id, "action": "replace", "block_id": str(order["block_id"]),
+                 "after": None, "item": item},
+            ]  # fmt: skip
+            try:  # one call at a time: a text that names an id of no item skips only its line
+                ops = to_change_ops(self._declaration, doc.doc_type, changes, content, known, used)
+            except LabelsInvalid:
+                skipped += 1
+                continue
+            content = apply_changes(content, ops, actor.as_str(), declaration=self._declaration)
+            kept += 1
+        if not kept:
+            return
+        note = f"Kept calls: {kept} clarification{'s' if kept > 1 else ''} added"
+        if skipped:
+            note += (
+                f"; {skipped} not kept (the work order is gone, or the text names an id of no item)"
+            )
+        await self._store.attach_revision(
+            self._new_revision(
+                uuid4(), doc.id, doc.doc_type, latest.seq, content, actor, attach_note=note
+            )
         )
 
     async def reject_item(
