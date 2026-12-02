@@ -83,7 +83,7 @@ AGENTS_KEYS = frozenset(
 
 #: The limit keys of `[agents]`, of `[agents.types.<type>]` and of `[agents.verbs.<verb>]`;
 #: each is an integer or "none".
-LIMIT_KEYS = ("time_cap_seconds", "tool_calls", "max_attempts")
+LIMIT_KEYS = ("time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars")
 
 
 class ConfigError(ValueError):
@@ -282,7 +282,8 @@ def _limits(
                 **verb_limits.get(verb, {}),
             },
         )
-        for verb in ("default", *RUN_VERBS)
+        # a session verb has no table of its own, but it takes the limits of its type
+        for verb in ("default", *RUN_VERBS, *SESSION_VERBS)
     }
 
 

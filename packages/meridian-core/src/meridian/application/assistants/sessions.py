@@ -27,6 +27,7 @@ from meridian.application.assistants.budget import (
     Limits,
     fit,
     limits_for,
+    size_for,
 )
 from meridian.application.assistants.engine import (
     AgentEngine,
@@ -395,6 +396,7 @@ class _Sessions:
         label: str,
         full: Collection[str] | None = None,
         *,
+        verb: str | None = None,
         with_items: bool = True,
     ) -> tuple[str, str | None]:
         """The items part and the parent part of the first prompt of a full revise or review
@@ -426,7 +428,7 @@ class _Sessions:
             *zip(wide[:1], narrow[:1], strict=True),
             *((text, None) for text in rest),
         ]
-        texts, fits = fit(parts, self._prompt_chars)
+        texts, fits = fit(parts, size_for(self._limits, verb, "prompt_chars", self._prompt_chars))
         if not fits:  # known issue: the document alone is over the budget; the run goes on
             logger.warning("%s: the first prompt is over the budget", label)
         items, *ancestors = texts[: len(wide) + 1]

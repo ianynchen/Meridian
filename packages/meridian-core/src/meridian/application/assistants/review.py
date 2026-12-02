@@ -1371,6 +1371,7 @@ class _ReviewRuns:
                 ],
                 f"run {run.id}",
                 full,
+                verb="review",
             )
             prompt = review_prompt(
                 document, shown_items, _json(requests), parent, parent_diff, changed_part

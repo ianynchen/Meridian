@@ -52,7 +52,7 @@ def test_happy_path(tmp_path: Path) -> None:
             verb: Limits(
                 1800.0, 150 if verb in ("describe", "design", "low-level-design") else 60, 3
             )
-            for verb in RUN_VERBS | {"default"}
+            for verb in RUN_VERBS | SESSION_VERBS | {"default"}
         },
     )
 
@@ -370,10 +370,11 @@ def test_rating_pass_defaults_to_false_and_reads_true(tmp_path: Path) -> None:
 
 
 def test_rate_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
-    """`rate` is a session verb of the review run (rating-pass §3.1): a profile, no limits."""
+    """`rate` is a session verb of the review run (rating-pass §3.1): a profile, and no table of its own."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nrate = "codex"\n')
     assert cfg.verbs["rate"] == "codex"
-    assert "rate" not in cfg.limits
+    # no table of its own: it has the limits of its agent type (here the defaults)
+    assert cfg.limits["rate"] == Limits()
     with pytest.raises(ConfigError, match=r"\[agents\.verbs\.rate\]: rate is a profile name"):
         load(
             tmp_path,
@@ -393,7 +394,8 @@ def test_explain_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     """`explain` is a session verb of the review run (readable-items §3.1): a profile only."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nexplain = "codex"\n')
     assert cfg.verbs["explain"] == "codex"
-    assert "explain" not in cfg.limits
+    # no table of its own: it has the limits of its agent type (here the defaults)
+    assert cfg.limits["explain"] == Limits()
     with pytest.raises(ConfigError, match=r"\[agents\.verbs\.explain\]: explain is a profile"):
         load(
             tmp_path,
@@ -414,7 +416,8 @@ def test_complete_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     """`complete` is a session verb of the review run (completeness-pass §3.1): a profile only."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\ncomplete = "codex"\n')
     assert cfg.verbs["complete"] == "codex"
-    assert "complete" not in cfg.limits
+    # no table of its own: it has the limits of its agent type (here the defaults)
+    assert cfg.limits["complete"] == Limits()
     with pytest.raises(ConfigError, match=r"\[agents\.verbs\.complete\]: complete is a profile"):
         load(
             tmp_path,
@@ -436,7 +439,8 @@ def test_owner_brief_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     """`owner_brief` is a session verb of the review run (owner-brief §3.1): a profile only."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nowner_brief = "codex"\n')
     assert cfg.verbs["owner_brief"] == "codex"
-    assert "owner_brief" not in cfg.limits
+    # no table of its own: it has the limits of its agent type (here the defaults)
+    assert cfg.limits["owner_brief"] == Limits()
 
 
 def test_each_verb_has_an_agent_type() -> None:
@@ -610,3 +614,26 @@ def test_an_unknown_key_of_a_profile_or_of_agents_refuses_the_start(
 ) -> None:
     with pytest.raises(ConfigError, match=match):
         load(tmp_path, tail)
+
+
+# Intent (MERIDIAN-25): the two sizes are limits as the other limits are: the owner sets them
+# for all agents, for an agent type, or for one verb, and the verb wins over its type.
+def test_the_two_sizes_are_set_for_a_type_and_for_a_verb(tmp_path: Path) -> None:
+    text = (
+        ONE
+        + "[agents]\nread_chars = 1000\n"
+        + '[agents.types.reviewer]\nread_chars = 200\nprompt_chars = "none"\n'
+        + "[agents.verbs.builder]\nread_chars = 50\n"
+    )
+    cfg = load(tmp_path, text)
+    assert (cfg.limits["review"].read_chars, cfg.limits["review"].prompt_chars) == (200, None)
+    assert cfg.limits["builder"].read_chars == 50  # the verb wins over its type
+    assert cfg.limits["draft"].read_chars == 1000  # another type: the value of [agents]
+    assert cfg.limits["draft"].prompt_chars == DEFAULT_PROMPT_CHARS
+
+
+def test_a_session_verb_takes_the_limits_of_its_type(tmp_path: Path) -> None:
+    # `rate` and `explain` have no table of their own, but their type sets their sizes
+    cfg = load(tmp_path, ONE + "[agents.types.reviewer]\nread_chars = 200\n")
+    assert cfg.limits["rate"].read_chars == 200
+    assert cfg.limits["explain"].read_chars == DEFAULT_READ_CHARS  # a recorder

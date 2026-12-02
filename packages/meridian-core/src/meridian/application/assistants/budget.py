@@ -17,6 +17,9 @@ class Limits:
     time_cap_seconds: float | None = 1800.0
     tool_calls: int | None = DEFAULT_TOOL_CALLS
     max_attempts: int | None = 3
+    #: The size of a prompt (over it, parts are reduced) and of all tool results of one run.
+    prompt_chars: int | None = DEFAULT_PROMPT_CHARS
+    read_chars: int | None = DEFAULT_READ_CHARS
 
 
 #: The shipped limits of the verbs that read much; every other verb has `Limits()`.
@@ -29,6 +32,16 @@ def limits_for(table: Mapping[str, Limits], verb: str | None) -> Limits:
     """The limits of `verb` in `table`, else the shipped ones."""
     verb = verb or "default"
     return table.get(verb) or SHIPPED_LIMITS.get(verb, Limits())
+
+
+def size_for(
+    table: Mapping[str, Limits], verb: str | None, key: str, default: int | None
+) -> int | None:
+    """The size limit `key` ("prompt_chars" or "read_chars") of `verb`: the value of its
+    limits in `table` (MERIDIAN-25: a size is set for a verb or for its agent type), else
+    `default`, the one value for all runs."""
+    limits = table.get(verb or "default")
+    return default if limits is None else getattr(limits, key)
 
 
 BUDGET_USED = "the read budget is used; write your answer now"
