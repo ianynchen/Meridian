@@ -253,7 +253,7 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
                 }
                 if section.item
                 else {},
-                system_filled=section.populated_by == "system",
+                system_filled=section.populated_by != "agent",
                 has_details=section.id in featured,
                 choice=ChoiceOut(**section.choice.model_dump()) if section.choice else None,
             )

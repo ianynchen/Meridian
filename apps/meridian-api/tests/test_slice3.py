@@ -164,3 +164,22 @@ async def test_the_frd_lists_its_prd_passages_and_its_type_title(
     prd = await detail(client, prd_id)
     assert prd["parent_passages"] == []
     assert prd["document"]["type_title"] == "Product Requirements Document"
+
+
+async def test_the_research_section_takes_no_item_by_hand(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """Only code fills the Research section (research.md §4.5): the page offers no Add,
+    and a claim that a hand sends is refused."""
+    prd_id = await ratified_prd(client, engine, deps)
+    prd = await detail(client, prd_id)
+    sections = {s["id"]: s for s in prd["sections"]}
+    assert sections["research"]["system_filled"] is True
+    assert sections["goals"]["system_filled"] is False
+    claim = {"subject": "pitfalls", "claim": "Exports time out.", "status": "nothing-found"}
+    response = await client.post(
+        f"/documents/{prd_id}/sections/research/items",
+        json={"fields": claim, "base_seq": prd["revision"]["seq"]},
+    )
+    assert 400 <= response.status_code < 500
+    assert "filled by Meridian" in response.text

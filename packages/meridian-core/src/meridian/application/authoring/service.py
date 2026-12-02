@@ -723,6 +723,8 @@ class AuthoringService:
         (a proposal is live, a run works) makes the save a normal one: the document is draft
         with a review request; one transaction when the store gains it."""
         rules = self._declaration.normalization
+        # as stored: `_new_revision` gives a header to a section that `content` did not have
+        content = StoredContent.model_validate(revision.content)
         previous = (await self._store.ratifications(doc.id))[-1]  # `doc` is ratified
         outbox = {
             "payload_version": 1,
@@ -1538,6 +1540,16 @@ class AuthoringService:
         with its content hash, its item hashes and its cites. An attach revision (with its
         `attach_note`) opens no review request."""
         rules = self._declaration.normalization
+        # a document drafted under an older declaration has no header for a section that this
+        # one adds; without it, the payload of a ratification cannot name the section
+        missing = [
+            s.id
+            for s in self._declaration.document_type(doc_type).sections
+            if s.id not in content.section_headers
+        ]
+        if missing:
+            headers = {**content.section_headers, **{s: mint_block_id() for s in missing}}
+            content = content.model_copy(update={"section_headers": headers})
         return NewRevision(
             id=revision_id,
             document_id=document_id,
