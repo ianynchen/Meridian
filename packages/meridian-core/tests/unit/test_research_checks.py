@@ -259,6 +259,11 @@ def test_the_join_keeps_the_first_of_each_group_and_drops_a_use_against_a_decisi
     assert record == {
         "claims_merged": 1,
         "questions_merged": 1,
+        # the owner sees what went, and into which item: code changes no text
+        "merged": [
+            {"kept": LIB["claim"], "dropped": [PIT["claim"]]},
+            {"kept": ASK[0]["question"], "dropped": [ASK[1]["question"]]},
+        ],
         "uses_dropped": [{"claim": TOOLS["claim"], "use": TOOLS["use"],
                           "decision": DEC["claim"], "why": "DEC-0018 says tool-less."}],
     }  # fmt: skip

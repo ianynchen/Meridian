@@ -630,7 +630,8 @@ turn, and applies the answer (`research.apply_join`): of each group the first it
 run's order stays and the others go; a merged question keeps the highest rating; a claim in
 a conflict keeps its fact and loses its `use` (rule 7: research does not reopen a recorded
 decision). Code changes no text, so ruling 8 holds: each stored claim is one that code
-checked. The run record has `join` (the counts and each dropped `use`), and the result line
+checked. The run record has `join` (the counts, each merged group with the kept text and the dropped
+texts, and each dropped `use`, so the owner can check each merge), and the result line
 says what was merged. A join that fails, or a run with fewer than two claims and questions,
 changes nothing and fails nothing. A run with fewer than two claims and fewer than two
 questions opens no join session: a group needs two items of one kind.

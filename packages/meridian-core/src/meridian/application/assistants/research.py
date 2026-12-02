@@ -255,9 +255,21 @@ def apply_join(
             continue
         uses.append({"claim": claims[claim - 1].get("claim"), "use": out_claims[claim - 1].pop("use"),
                      "decision": claims[decision - 1].get("claim"), "why": conflict.get("why")})  # fmt: skip
+    merged = [
+        {
+            "kept": items[numbers[0] - 1].get(field),
+            "dropped": [items[n - 1].get(field) for n in numbers[1:]],
+        }
+        for key, items, field in (
+            ("same_claims", claims, "claim"),
+            ("same_questions", questions, "question"),
+        )
+        for numbers in (sorted({n for n in g if isinstance(n, int)}) for g in verdict.get(key, ()))  # type: ignore[attr-defined]
+    ]
     record: dict[str, object] = {
         "claims_merged": len(gone),
         "questions_merged": len(asked_gone),
+        "merged": merged,
         "uses_dropped": uses,
     }
     return (
