@@ -40,8 +40,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Fixed
 - A research session no longer asks the owner about gaps in its own reading (a page that
-  gave an error, a version that it did not confirm): it writes them in `gaps`, which the run
-  record keeps (research-only check of 2026-12-02).
+  gave an error, so it read another copy): it writes them in `gaps`, which the run record
+  keeps. A fact that the document needs and that has no source is still a question
+  (research-only check of 2026-12-02).
 - An open advisory question on the Research section's header no longer holds the design
   rounds of a TDD, and a round does not list it: it waits for the owner as each advisory
   does (research trial of 2026-12-02).

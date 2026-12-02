@@ -732,15 +732,29 @@ async def test_a_gap_in_the_sessions_own_reading_is_recorded_and_asks_the_owner_
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
     """Research-only check of 2026-12-02: questions such as "the page gave HTTP 403, do you
-    accept the source on GitHub?" asked the owner about the session's own reading."""
+    accept the source on GitHub?" asked the owner about the session's own reading. A gap
+    goes in the record; a question still goes to the owner; a failed subject keeps its
+    gaps."""
     doc_id = await tdd(service, meridian_store)
     gap = "The page docs.example.com gave HTTP 403; I read its source repository instead."
-    fake = SubjectEngine({"libraries": [found(claim(), gaps=[gap])]})
+    ask = {"question": "Which version must the document pin?", "rating": "advisory"}
+    refused = claim(quote="words that the page does not hold")
+    fake = SubjectEngine(
+        {
+            "libraries": [found(claim(), ask=[ask], gaps=[gap])],
+            # each claim is refused two times: the subject fails, its gaps stay
+            "pitfalls": [found(refused, gaps=[gap]), found(refused, gaps=[gap])],
+        }
+    )
     runs = runner(service, fake)
 
-    run = await runs.start_research(doc_id, [], ["libraries"])
+    run = await runs.start_research(doc_id, [], ["libraries", "pitfalls"])
     await runs.wait_idle()
 
-    done = await service.get_run(run.id)
-    assert (done.usage or {})["research"]["subjects"]["libraries"]["gaps"] == [gap]  # type: ignore[index]
-    assert not (await service.document_view(doc_id)).open_threads
+    subjects = ((await service.get_run(run.id)).usage or {})["research"]["subjects"]  # type: ignore[index]
+    assert subjects["libraries"]["gaps"] == [gap]
+    assert subjects["pitfalls"]["failed"] and subjects["pitfalls"]["gaps"] == [gap]
+    # the question is the one item: the gap raised none
+    [item] = (await service.document_view(doc_id)).open_threads
+    messages = await service.thread_messages(doc_id)
+    assert [m.body for m in messages if m.thread_id == item.id] == [ask["question"]]

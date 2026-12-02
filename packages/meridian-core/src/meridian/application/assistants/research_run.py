@@ -101,7 +101,7 @@ def _list(required: Sequence[str], properties: dict[str, object]) -> dict[str, o
 
 
 #: The output of a subject session: its questions first (each with the decision that the
-#: answer can change), the claims, and the questions for the owner.
+#: answer can change), the claims, the questions for the owner, and the gaps of its reading.
 RESEARCH_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
@@ -557,7 +557,14 @@ class _ResearchRuns:
             except Exception as exc:
                 logger.exception("the claims of the %s session were not checked", subject)
                 return _failed(
-                    subject, f"{type(exc).__name__}: {exc}", mode, calls, asked, (), open_questions
+                    subject,
+                    f"{type(exc).__name__}: {exc}",
+                    mode,
+                    calls,
+                    asked,
+                    (),
+                    open_questions,
+                    gaps,
                 )
             dropped = [p for p in problems if _CLAIM_NUMBER.match(p)]
             kept = [c for number, c in enumerate(claims, 1) if number not in bad]
@@ -570,7 +577,7 @@ class _ResearchRuns:
         if failed is not None:
             # a question of a session that did not look rests on nothing; the others stand
             questions = () if failed == _NOT_LOOKED else open_questions
-            return _failed(subject, failed, mode, calls, asked, dropped, questions)
+            return _failed(subject, failed, mode, calls, asked, dropped, questions, gaps)
         return _Found(
             subject,
             kept,
@@ -594,12 +601,14 @@ def _failed(
     asked: Sequence[object] = (),
     dropped: Sequence[str] = (),
     open_questions: Sequence[Mapping[str, object]] = (),
+    gaps: Sequence[str] = (),
 ) -> _Found:
     """A subject whose session gave no claim that code could check: one `nothing-found`
-    claim that says why, and the session's questions for the owner."""
+    claim that says why, and the session's questions for the owner and its gaps (they often
+    say why: a page that gave an error)."""
     claim = {"subject": subject, "claim": f"The research of this subject failed: {reason}",
              "status": NOTHING_FOUND}  # fmt: skip
-    return _Found(subject, [claim], web, asked, open_questions, dropped, reason, calls)
+    return _Found(subject, [claim], web, asked, open_questions, dropped, reason, calls, gaps=gaps)
 
 
 def _result(

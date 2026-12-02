@@ -475,7 +475,8 @@ def test_a_research_session_asks_the_owner_only_what_the_owner_knows() -> None:
     # research-only check of 2026-12-02: gaps of the session's own reading came as questions
     text = " ".join(prompts.research_system().split())
     assert (
-        "A question for the owner asks for a decision, or for a fact that only the owner has."
-        in text
+        "A question for the owner asks for a decision, for a fact that only the owner has, or"
+        " for a fact that the document needs and that you found no source for." in text
     )
     assert "A gap in your own reading is not a question: write it in `gaps`." in text
+    assert "A gap never replaces a question" in text
