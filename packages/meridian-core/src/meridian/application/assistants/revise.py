@@ -151,12 +151,10 @@ _ALWAYS_FULL = ("non-goals", "constraints-assumptions", "nfrs", "feature-nfrs")
 _OPTION = re.compile(r"^[\s>]*(?:[-*]\s*)?(?:\*\*)?([A-E])\.(?:\*\*)?\s")
 
 
-def options_without_conflicts(text: str) -> list[str]:
-    """The letters of the options of a design question that name no conflicts (research.md
-    §17): each option of a question with two or more options says 'Conflicts:'. An option
-    runs from its line to the next option or to the recommendation.
-    shortcut: one note with two questions merges their options by letter; split the note
-    when a trial shows it."""
+def option_texts(text: str) -> dict[str, str]:
+    """Letter -> the option's text, markup kept: from its line to the next option or to the
+    recommendation. shortcut: one note with two questions merges their options by letter;
+    split the note when a trial shows it."""
     options: dict[str, list[str]] = {}
     current: list[str] | None = None
     for line in text.splitlines():
@@ -166,9 +164,50 @@ def options_without_conflicts(text: str) -> list[str]:
             current = None
         if current is not None:
             current.append(line)
+    return {letter: "\n".join(lines) for letter, lines in options.items()}
+
+
+def options_without_conflicts(text: str) -> list[str]:
+    """The letters of the options of a design question that name no conflicts (research.md
+    §17): each option of a question with two or more options says 'Conflicts:'."""
+    options = option_texts(text)
     if len(options) < 2:
         return []
-    return [letter for letter, lines in options.items() if "Conflicts:" not in "\n".join(lines)]
+    return [letter for letter, body in options.items() if "Conflicts:" not in body]
+
+
+_LEADING_LETTER = re.compile(r"^[A-E]\.\s*")
+
+
+def _plain(text: str) -> str:
+    """An option's or a reply line's words: no `*`, no leading `>`/`-`, no leading letter,
+    one space between words, lower case."""
+    flat = " ".join(text.replace("*", "").split()).lstrip("> -")
+    return _LEADING_LETTER.sub("", flat).casefold()
+
+
+def chosen_options(question: str, reply: str) -> list[str]:
+    """The letters the reply names, in the order of the options: a line that starts with the
+    letter (then `.`, `:`, `)` or the line end), or a line that is an option's text (the
+    portal's radio buttons send it). `[]` when the question has fewer than two options."""
+    options = option_texts(question)
+    if len(options) < 2:
+        return []
+    plain = {letter: _plain(body) for letter, body in options.items()}
+    chosen: set[str] = set()
+    for line in (raw.strip() for raw in reply.splitlines()):
+        for letter in options:
+            if re.match(rf"{letter}(?:[.:)]|$)", line, re.IGNORECASE) or (
+                line and _plain(line) == plain[letter]
+            ):
+                chosen.add(letter)
+    return [letter for letter in options if letter in chosen]
+
+
+def conflicts_text(option: str) -> str | None:
+    """The text after `Conflicts:` in an option, stripped; None when it has none."""
+    _, found, rest = option.partition("Conflicts:")
+    return " ".join(rest.split()) if found else None
 
 
 def _bare_options(items: Sequence[ReviewItem], calls: ReviewItem | None) -> list[DocFinding]:
