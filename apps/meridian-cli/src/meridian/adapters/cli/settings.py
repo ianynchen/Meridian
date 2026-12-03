@@ -79,6 +79,10 @@ class SettingsFile:
             data = self._bytes()
             if version_of(data) != edits.version:
                 raise SettingsConflict()
+            names = [p.name for p in edits.profiles]
+            for name in names:
+                if names.count(name) > 1:  # one table per name: the second would overwrite
+                    raise SettingsRefused(f"two profiles are named {name}")
             text, cfg = self._parse(data)
             doc = tomlkit.parse(text)
             _write(doc, edits, _settings(doc.unwrap(), cfg, edits.version))
@@ -89,6 +93,11 @@ class SettingsFile:
                 new_cfg = parse_config(new_text, str(self._path))
             except ConfigError as error:
                 raise SettingsRefused(str(error)) from error
+            try:  # the reader does not check it; the new runner's build would fail after the write
+                new_cfg.scratch_dir.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                path = str(new_cfg.scratch_dir)
+                raise SettingsRefused(f"scratch_dir {path!r} cannot be made: {error}") from error
             _replace(self._path.resolve(), new_text.encode("utf-8"))
             self._apply(new_cfg)  # an error here leaves the new file (a known issue)
             return await self.read()
@@ -165,11 +174,15 @@ def _write(doc: Container, edits: SettingsIn, old: SettingsOut) -> None:
         before = old.types.get(kind, LayerBody())
         if layer == before:
             continue
-        table = _child(_child(agents, "types", super_table=True), kind)
+        types = _child(agents, "types", super_table=True)
+        made = kind not in types
+        table = _child(types, kind)
         _put(table, "profile", layer.profile, before.profile)
         _put_limits(table, layer.limits, before.limits)
         if not table:
             del agents["types"][kind]
+        elif made:
+            table.add(tomlkit.nl())  # a blank line before the next table
     for verb, layer in edits.verbs.items():
         if layer != old.verbs.get(verb, LayerBody()):
             _write_verb(_child(agents, "verbs"), verb, layer)
@@ -186,10 +199,13 @@ def _write_profiles(agents: Any, new: list[ProfileBody], old: list[ProfileBody])
     for name, profile in after.items():
         if profile == before.get(name):
             continue
+        made = name not in table
         entry = _child(table, name)
         own = entry.unwrap()
         for key, value in profile.model_dump(exclude={"name"}).items():
             _put(entry, key, value, own.get(key))
+        if made:
+            entry.add(tomlkit.nl())  # a blank line before the next table
 
 
 def _write_verb(verbs: Any, verb: str, layer: LayerBody) -> None:
@@ -211,6 +227,7 @@ def _write_verb(verbs: Any, verb: str, layer: LayerBody) -> None:
         for key in LIMIT_KEYS:
             if limits[key] is not None:
                 table[key] = limits[key]
+        table.add(tomlkit.nl())  # a blank line before the next table
         verbs.pop(verb, None)  # a new key, so tomlkit puts the table after the plain keys
         verbs[verb] = table
     else:

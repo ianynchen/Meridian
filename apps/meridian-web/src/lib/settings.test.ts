@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import {
   inEffectNote,
+  LIMIT_LABELS,
+  limitLabel,
   limitText,
   parseLimit,
+  profileOptions,
   READ_ONLY_NOTE,
   SAVED,
   toRequest,
@@ -75,4 +78,28 @@ it("the texts", () => {
   expect(READ_ONLY_NOTE).toBe(
     "Change these in meridian.toml, then restart meridian serve.",
   );
+});
+
+it("limitLabel gives a readable label for each limit key", () => {
+  expect(limitLabel("time_cap_seconds")).toBe("Time cap (s)");
+  expect(limitLabel("tool_calls")).toBe("Tool calls");
+  expect(limitLabel("max_attempts")).toBe("Attempts");
+  expect(Object.keys(LIMIT_LABELS)).toHaveLength(7);
+  expect(limitLabel("other_key")).toBe("other_key");
+});
+
+describe("profileOptions", () => {
+  it("lists the profiles", () => {
+    expect(profileOptions(["a", "b"], "a")).toEqual([
+      { value: "a", label: "a" },
+      { value: "b", label: "b" },
+    ]);
+    expect(profileOptions(["a"], null)).toEqual([{ value: "a", label: "a" }]);
+  });
+  it("keeps a value that names no profile, marked", () => {
+    expect(profileOptions(["a"], "gone")).toEqual([
+      { value: "a", label: "a" },
+      { value: "gone", label: "gone (not in the list)" },
+    ]);
+  });
 });

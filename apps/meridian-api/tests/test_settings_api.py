@@ -1,5 +1,7 @@
 """GET and PUT /settings over a settings port (a fake here)."""
 
+from typing import Any
+
 import httpx
 import pytest
 from conftest import PORTAL
@@ -61,7 +63,7 @@ def client(port: FakePort | None) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test")
 
 
-def edits() -> dict:
+def edits() -> dict[str, Any]:
     return OUT.model_dump(exclude=READ_ONLY)
 
 

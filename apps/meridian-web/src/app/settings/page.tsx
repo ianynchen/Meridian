@@ -4,9 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import {
   inEffectNote,
+  LIMIT_LABELS,
   type Limit,
+  type Limits,
+  limitLabel,
   limitText,
   parseLimit,
+  profileOptions,
   READ_ONLY_NOTE,
   SAVED,
   type SettingsOut,
@@ -14,20 +18,11 @@ import {
 } from "@/lib/settings";
 
 type Layer = SettingsOut["types"][string];
-type Limits = NonNullable<Layer["limits"]>;
 type Switches = SettingsOut["agents"];
 type Profile = SettingsOut["profiles"][number];
 type Source = SettingsOut["sources"][number];
 
-const LIMIT_KEYS: [keyof Limits, string][] = [
-  ["time_cap_seconds", "Time cap (seconds)"],
-  ["max_attempts", "Max attempts"],
-  ["prompt_chars", "Prompt characters"],
-  ["tool_calls", "Tool calls"],
-  ["read_chars", "Read characters"],
-  ["input_tokens", "Input tokens"],
-  ["output_tokens", "Output tokens"],
-];
+const LIMIT_KEYS = Object.entries(LIMIT_LABELS) as [keyof Limits, string][];
 
 const PASSES: [keyof Switches, string][] = [
   ["consistency_pass", "Consistency pass"],
@@ -83,8 +78,10 @@ function ProfileSelect(props: {
         onChange={(e) => props.onChange(e.target.value || null)}
       >
         <option value="">not set</option>
-        {props.names.map((n) => (
-          <option key={n}>{n}</option>
+        {profileOptions(props.names, props.value).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
         ))}
       </select>
     </label>
@@ -238,7 +235,7 @@ export default function SettingsPage() {
         {e &&
           Object.entries(e.limits).map(([k, note]) => (
             <p key={k}>
-              {k}: {inEffectNote(note)}
+              {limitLabel(k)}: {inEffectNote(note)}
             </p>
           ))}
       </div>

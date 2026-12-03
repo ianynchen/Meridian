@@ -246,6 +246,15 @@ def _source_with_no_git(e: SettingsIn, tmp_path: Path) -> None:
     e.sources[0].path = str(tmp_path / "plain")
 
 
+def _two_profiles_named_opus(e: SettingsIn, _: Path) -> None:
+    e.profiles.append(ProfileBody(name="opus", backend="claude", model="m"))
+
+
+def _scratch_under_a_file(e: SettingsIn, tmp_path: Path) -> None:
+    (tmp_path / "a-file").write_text("x", encoding="utf-8")
+    e.scratch_dir = str(tmp_path / "a-file" / "scratch")
+
+
 @pytest.mark.parametrize(
     ("edit", "message"),
     [
@@ -254,6 +263,8 @@ def _source_with_no_git(e: SettingsIn, tmp_path: Path) -> None:
         (_verb_names_nope, "unknown profile"),
         (_remove_opus, "unknown profile"),
         (_source_with_no_git, "not the top of a Git repository"),
+        (_two_profiles_named_opus, "two profiles are named opus"),
+        (_scratch_under_a_file, "scratch_dir .* cannot be made"),
     ],
 )
 async def test_an_invalid_value_is_refused_and_the_file_stays(
@@ -328,3 +339,41 @@ async def test_the_returned_settings_have_the_new_version(path: Path) -> None:
     e.agents.web_lookups = True
     out = await SettingsFile(path, lambda _: None).save(e)
     assert out.version == version_of(path.read_bytes())
+
+
+async def test_a_type_table_is_made_and_loads(path: Path) -> None:
+    e = await edits(path)
+    e.types["drafter"].profile = "opus"
+    await SettingsFile(path, lambda _: None).save(e)
+    text = path.read_text(encoding="utf-8")
+    assert "[agents.types.drafter]" in text
+    assert parse_config(text, str(path)).verbs["draft"] == "opus"
+
+
+async def test_a_verb_table_emptied_is_removed(path: Path) -> None:
+    e = await edits(path)
+    assert e.verbs["describe"].limits is not None
+    e.verbs["describe"].limits.tool_calls = None
+    await SettingsFile(path, lambda _: None).save(e)
+    text = path.read_text(encoding="utf-8")
+    assert "[agents.verbs.describe]" not in text
+    assert parse_config(text, str(path)).limits["describe"].tool_calls == 100
+
+
+async def test_a_profile_field_set_to_none_is_removed(path: Path) -> None:
+    e = await edits(path)
+    e.profiles = [p.model_copy(update={"effort": None}) for p in e.profiles]
+    await SettingsFile(path, lambda _: None).save(e)
+    text = path.read_text(encoding="utf-8")
+    assert "effort" not in text
+    assert parse_config(text, str(path)).profiles["opus"].effort is None
+
+
+async def test_a_new_table_ends_with_a_blank_line(path: Path) -> None:
+    e = await edits(path)
+    e.profiles.append(ProfileBody(name="haiku", backend="claude", model="m"))
+    e.types["drafter"].profile = "opus"
+    await SettingsFile(path, lambda _: None).save(e)
+    text = path.read_text(encoding="utf-8")
+    assert 'model = "m"\n\n[agents]\n' in text
+    assert '[agents.types.drafter]\nprofile = "opus"\n\n[agents.verbs]\n' in text
