@@ -1253,8 +1253,14 @@ a.button:hover {
   font-size: var(--step-0);
 }
 
-/* The save bar stays at the bottom of the window: a hairline and the panel tone, no
-   shadow. */
+/* A control that takes the focus scrolls clear of the save bar. */
+:root:has(main.settings) {
+  scroll-padding-bottom: 5rem;
+}
+
+/* The save bar stays at the bottom of the window: a hairline and the ground tone, no
+   shadow. The -6rem bottom margin takes back main's 6rem bottom padding, so the bar
+   rests on the window's edge at the end of the page. */
 .settings .savebar {
   position: sticky;
   bottom: 0;

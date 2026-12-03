@@ -447,8 +447,8 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <h3>Agent types</h3>
-        <table className="edit limits">
+        <h3 id="agent-types">Agent types</h3>
+        <table className="edit limits" aria-labelledby="agent-types">
           {limitHead("Agent type")}
           <tbody>
             <tr>
@@ -473,8 +473,8 @@ export default function SettingsPage() {
           </tbody>
         </table>
 
-        <h3>Verbs</h3>
-        <table className="edit limits">
+        <h3 id="verbs">Verbs</h3>
+        <table className="edit limits" aria-labelledby="verbs">
           {limitHead("Verb")}
           <tbody>
             {runVerbs.map((v) => (
@@ -622,7 +622,7 @@ export default function SettingsPage() {
       </section>
 
       <div className="savebar">
-        <div aria-live="polite">
+        <div>
           {error && <p role="alert">{error}</p>}
           {saved && <p role="status">{SAVED}</p>}
           {!error && !saved && bad.size > 0 && (
