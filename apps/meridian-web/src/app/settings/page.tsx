@@ -72,7 +72,11 @@ function LimitInput(props: {
         className="num"
         inputMode="decimal"
         aria-label={props.label}
-        title={props.effect ? inEffectNote(props.effect) : undefined}
+        title={
+          effect && props.effect
+            ? inEffectNote({ value: effect.value, source: props.effect.source })
+            : undefined
+        }
         value={text}
         placeholder={effect ? effect.value : "—"}
         aria-invalid={bad}
@@ -126,7 +130,12 @@ function RowName(props: { name: string; id?: string; help: string }) {
   return (
     <>
       <span className="nm">{props.name}</span>
-      {props.id && <span className="id">{props.id}</span>}
+      {props.id && (
+        <>
+          {" "}
+          <span className="id">{props.id}</span>
+        </>
+      )}
       {props.help && <span className="help">{props.help}</span>}
     </>
   );

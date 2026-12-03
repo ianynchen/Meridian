@@ -119,6 +119,10 @@ describe("minutes", () => {
   it("shows seconds as minutes", () => {
     expect(minutesText(1800)).toBe("30");
     expect(minutesText(90)).toBe("1.5");
+    // a value that is not a whole number of minutes shows at most 2 decimals, and goes back
+    // to the same seconds
+    expect(minutesText(100)).toBe("1.67");
+    expect(parseMinutes(minutesText(100))).toBe(100);
     expect(minutesText("none")).toBe("none");
     expect(minutesText(null)).toBe("");
     expect(minutesText(undefined)).toBe("");
@@ -136,6 +140,7 @@ describe("minutes", () => {
   });
   it("shows a value in effect in minutes", () => {
     expect(effectMinutes("1800")).toBe("30");
+    expect(effectMinutes("100")).toBe("1.67");
     expect(effectMinutes("no limit")).toBe("no limit");
   });
 });

@@ -69,7 +69,12 @@ export function toRequest(s: SettingsOut): SettingsIn {
 /** The time cap in minutes (the file keeps seconds): 1800 is "30", 90 is "1.5". */
 export function minutesText(value: Limit | undefined): string {
   if (value === null || value === undefined) return "";
-  return value === "none" ? "none" : String(value / 60);
+  return value === "none" ? "none" : minutes(value);
+}
+
+/** Seconds as minutes, with at most 2 decimals (100 s is "1.67"; it goes back to 100 s). */
+function minutes(seconds: number): string {
+  return String(Math.round((seconds / 60) * 100) / 100);
 }
 
 /** What the owner typed in a minutes field, as the seconds the file keeps. */
@@ -82,7 +87,7 @@ export function parseMinutes(text: string): Limit | "invalid" {
 
 /** A time cap in effect ("1800", or "no limit") shown in minutes. */
 export function effectMinutes(value: string): string {
-  return /^\d+$/.test(value) ? String(Number(value) / 60) : value;
+  return /^\d+$/.test(value) ? minutes(Number(value)) : value;
 }
 
 export type Info = { name: string; help: string };
@@ -145,15 +150,15 @@ const VERB_INFO: Record<string, Info> = {
   review: { name: "Review", help: "Reviews a revision and raises items." },
   builder: {
     name: "Builder",
-    help: "Reads a low-level TDD as a builder; lists open questions.",
+    help: "Reads a low-level TDD or a plan as a builder; lists open questions.",
   },
   executor: {
     name: "Executor",
-    help: "The coding agent of the builder run on a plan.",
+    help: "Reads each work order of a plan as the coding agent; lists what it would have to guess.",
   },
   consistency: {
     name: "Consistency",
-    help: "Finds contradictions before a low-level review.",
+    help: "Finds text that a fix left out of date, before a review of a TDD or a low-level TDD.",
   },
   rate: { name: "Rate", help: "Rates the findings of a review again." },
   complete: { name: "Complete", help: "Finds gaps in a low-level TDD." },
@@ -164,11 +169,11 @@ const VERB_INFO: Record<string, Info> = {
   explain: { name: "Explain", help: "Explains each finding in plain words." },
   owner_brief: {
     name: "Owner brief",
-    help: "Writes the short brief of a TDD for you.",
+    help: "Writes the short brief of a TDD or a low-level TDD for you.",
   },
   research: {
     name: "Research",
-    help: "Researches the subjects before a draft.",
+    help: "Researches the subjects of a PRD or a TDD before its first draft.",
   },
   "research-skip": {
     name: "Research skip",

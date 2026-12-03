@@ -1210,8 +1210,8 @@ a.button:hover {
   font-weight: 600;
 }
 
-.settings .nm + .id {
-  margin-left: 0.4rem;
+.settings .id {
+  margin-left: 0.15rem;
   font-weight: 400;
 }
 

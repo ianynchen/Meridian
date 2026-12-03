@@ -503,7 +503,7 @@ does. One table for a type sets the profile and the limits of all its verbs:
 | `editor` | `revise`, `plan-fix` |
 | `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete` |
 | `recorder` | `decisions`, `explain`, `owner_brief` |
-| `researcher` | `describe`, `lookup` |
+| `researcher` | `describe`, `lookup`, `research`, `research-skip` |
 
 ```toml
 [agents.types.designer]
@@ -618,8 +618,8 @@ out `-n`.
 
 ### Consistency pass
 
-- `[agents] consistency_pass = true` is the default. With `false`, a low-level review starts
-  with no consistency pass first.
+- `[agents] consistency_pass = true` is the default. With `false`, a review of a TDD or a
+  low-level TDD starts with no consistency pass first.
 
 ### Rating pass
 
