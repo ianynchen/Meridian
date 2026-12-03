@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import {
-  componentsOf,
+  componentCount,
   type Project,
   projects,
   type Stage,
@@ -49,9 +49,10 @@ export default function ProjectsPage() {
     const t = tally(project.documents, details, failed);
     // The count when each document is read or failed; null while one is in progress.
     const waiting = t.reading ? null : t.waiting;
-    const tdd = project.documents.find((d) => d.doc_type === "tdd");
-    const total =
-      tdd && details[tdd.id] ? componentsOf(details[tdd.id]).length : null;
+    const total = componentCount(
+      project.documents.filter((d) => d.doc_type === "tdd"),
+      details,
+    );
     return { project, waiting, total, notRead: t.notRead };
   });
   // The projects that wait on the owner first; the list order within each group.

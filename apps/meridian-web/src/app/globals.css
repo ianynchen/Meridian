@@ -984,6 +984,11 @@ a.button:hover {
   box-shadow: 0 0 0 3px var(--bg);
 }
 
+/* Seven steps share the column: a long tag wraps in its step. */
+.chain li .tag {
+  white-space: normal;
+}
+
 .strip span:first-child {
   font-weight: 600;
 }

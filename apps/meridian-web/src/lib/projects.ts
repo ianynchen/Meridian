@@ -105,10 +105,22 @@ export function laterStages(
 ): (Stage & { docs: Summary[] })[] {
   const of = (type: string) =>
     project.documents.filter((d) => d.doc_type === type);
-  const docs = [of("low-level-tdd"), of("plan"), []];
+  const counted: Record<string, Summary[]> = {
+    "Low-level TDDs": of("low-level-tdd"),
+    Plans: of("plan"),
+  };
   return stages(project, total)
     .slice(4)
-    .map((s, i) => ({ ...s, docs: docs[i] }));
+    .map((s) => ({ ...s, docs: counted[s.label] ?? [] }));
+}
+
+/** The number of components of the TDDs, or null until each TDD is read. */
+export function componentCount(
+  tdds: Summary[],
+  details: Record<string, Detail>,
+): number | null {
+  if (tdds.length === 0 || tdds.some((t) => !details[t.id])) return null;
+  return tdds.reduce((n, t) => n + componentsOf(details[t.id]).length, 0);
 }
 
 /** The stage of the plans: one plan for each low-level TDD. Done only when each component

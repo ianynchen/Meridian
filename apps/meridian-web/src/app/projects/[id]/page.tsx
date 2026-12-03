@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import {
+  componentCount,
   componentsOf,
   laterStages,
   type Project,
@@ -157,8 +158,6 @@ export default function ProjectPage() {
       ? componentsOf(details[t.id]).map((c) => ({ ...c, tdd: t }))
       : [],
   );
-  // the number of components is known once every TDD is read
-  const known = tdds.length > 0 && tdds.every((t) => details[t.id]);
   const lowLevel = of("low-level-tdd");
   const ratified = lowLevel.filter((d) => d.state === "ratified").length;
   const { waiting, first, reading, notRead } = tally(
@@ -202,8 +201,11 @@ export default function ProjectPage() {
           details={details}
         />
         <Node label="TDD" docs={tdds} before={of("frd")} details={details} />
-        {laterStages(project, known ? components.length : null).map((st) => {
-          const waits = st.docs.some((d) => waitingIn(details, d.id));
+        {laterStages(project, componentCount(tdds, details)).map((st) => {
+          const waits = st.docs.reduce(
+            (n, d) => n + (waitingIn(details, d.id) ?? 0),
+            0,
+          );
           return (
             <li
               key={st.label}
@@ -214,13 +216,23 @@ export default function ProjectPage() {
                 <Tag kind={st.state}>
                   {st.state === "nb" ? "not built yet" : st.text}
                 </Tag>
-                {st.state !== "nb" && components.length > 0 && (
+                {waits ? (
                   <>
                     {" "}
-                    <a href="#components">See the table</a>
+                    <Tag kind="you">{waitsText(waits)}</Tag>
                   </>
-                )}
+                ) : null}
               </p>
+              {st.state !== "nb" && components.length > 0 && (
+                <p>
+                  <a
+                    href="#components"
+                    aria-label={`${st.label}: see the table of components`}
+                  >
+                    See the table
+                  </a>
+                </p>
+              )}
             </li>
           );
         })}

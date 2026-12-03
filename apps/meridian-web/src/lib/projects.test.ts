@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  componentCount,
   componentsOf,
   laterStages,
   planOf,
@@ -89,7 +90,33 @@ describe("stages", () => {
       "low-level-tdd",
       "low-level-tdd",
     ]);
+    expect(later[1].docs).toEqual(
+      first.documents.filter((d) => d.doc_type === "plan"),
+    );
     expect(later[2].docs).toEqual([]);
+    // while the TDD is not read, the low-level count has no total
+    expect(laterStages(first, null)[0].text).toBe("2 started, 1 ratified");
+  });
+
+  it("counts the components of every TDD, or null until each one is read", () => {
+    const tdd = (n: number) =>
+      ({
+        child_item_section: "c",
+        children: [],
+        sections: [
+          {
+            id: "c",
+            blocks: Array.from({ length: n }, (_, i) => ({
+              label: `C-${i}`,
+              fields: null,
+            })),
+          },
+        ],
+      }) as unknown as Parameters<typeof componentsOf>[0];
+    const tdds = [doc("t1", "tdd", "f"), doc("t2", "tdd", "f")];
+    expect(componentCount(tdds, { t1: tdd(2), t2: tdd(3) })).toBe(5);
+    expect(componentCount(tdds, { t1: tdd(2) })).toBeNull();
+    expect(componentCount([], {})).toBeNull();
   });
 
   it("says the low-level stage is done only when each component has a ratified one", () => {
