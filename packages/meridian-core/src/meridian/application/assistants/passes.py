@@ -172,7 +172,9 @@ def _rated(item: Mapping[str, object]) -> bool:
     return not note.startswith(_QUOTE_NOT_FOUND) and not note.startswith("[goals-fit]")
 
 
-def _entry_text(content: StoredContent | None, section: str | None, ref: str) -> object:
+def _entry_text(
+    content: StoredContent | None, section: str | None, ref: str
+) -> dict[str, object] | None:
     """The fields of the item `ref` names (its id, `#n`, or `<id>.<operation>`) in `section`
     of `content` (None: any section), with its section; None when there is no such item."""
     if content is None:
@@ -186,7 +188,7 @@ def _entry_text(content: StoredContent | None, section: str | None, ref: str) ->
     return None
 
 
-def _parent_entry(ancestors: Sequence[StoredContent], ref: str) -> object:
+def _ancestor_entry(ancestors: Sequence[StoredContent], ref: str) -> dict[str, object] | None:
     """The item `ref` names on the nearest of `ancestors` (the parent first) that holds it."""
     return next((e for c in ancestors if (e := _entry_text(c, None, ref)) is not None), None)
 
@@ -201,7 +203,8 @@ def _rate_items(
     """The rater's input (rating-pass §3.3), JSON: for each index in `wanted`, the item's `n`
     (index + 1), class, note and quotes, and `on`, the block it is on (the item's fields; for an
     item on a whole section, its narrative text and the first line of each of its items), or
-    `parent`, the item on the nearest ancestor that holds it (`ancestors`: the parent first). Over `budget` (the size rule), the sections' item lines go."""
+    `parent`, the item on the nearest ancestor that holds it (`ancestors`: the parent first).
+    Over `budget` (the size rule), the sections' item lines go."""
     parts: list[tuple[str, str | None]] = []
     for i in wanted:
         item = items[i]
@@ -211,7 +214,7 @@ def _rate_items(
         }
         section = str(item.get("section"))
         if (ref := item.get("parent_item")) is not None:
-            parts.append((_json({**entry, "parent": _parent_entry(ancestors, str(ref))}), None))
+            parts.append((_json({**entry, "parent": _ancestor_entry(ancestors, str(ref))}), None))
         elif (ref := item.get("item")) is not None:
             parts.append((_json({**entry, "on": _entry_text(stored, section, str(ref))}), None))
         else:
@@ -918,7 +921,7 @@ class _Passes:
         candidates: Sequence[int],
         threads: Sequence[UUID],
         stored: StoredContent,
-        parents: Sequence[StoredContent],
+        ancestor_contents: Sequence[StoredContent],
         texts: Sequence[str],
         deadline: float | None,
     ) -> None:
@@ -954,7 +957,7 @@ class _Passes:
                     "explain session",
                     self._explain,
                     lambda: explain_prompt(
-                        document, _explain_items(items, wanted, stored, parents, budget)
+                        document, _explain_items(items, wanted, stored, ancestor_contents, budget)
                     ),
                     "items",
                     lambda given: _explain_problems(given, [i + 1 for i in wanted]),
