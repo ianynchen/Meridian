@@ -1,9 +1,10 @@
 # The plan stage, first slice
 
-Status: the owner agreed to the design (2026-12-01). In work: the declaration and the code
-checks are built, the plan run with its prompt, its API route and its button (§6), and
-the review-fix loop (§5.5) and the executor pass (§5.3); the web part of the project page
-is not. An independent review checked each
+Status: the owner agreed to the design (2026-12-01). Built: the declaration and the code
+checks, the plan run with its prompt, its API route and its button (§6), the review-fix
+loop (§5.5), the executor pass (§5.3), and the web part: the plan page, the Plan column of
+the project page, and the Plans step of the project's step line (2026-12-03). An independent
+review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
