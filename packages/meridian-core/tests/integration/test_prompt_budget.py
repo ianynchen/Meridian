@@ -16,6 +16,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import passes as passes_module
 from meridian.application.assistants import revise as revise_module
 from meridian.application.assistants import sessions as sessions_module
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -81,11 +82,12 @@ async def first_prompt(
 ) -> Prompt:
     fake = FakeEngine([nothing()] * 6)  # a first low-level review: a builder run first (§5)
     runs = DraftRunner(service, load_declaration(), fake, prompt_chars=prompt_chars)
+    chains = RunCoordinator(runs)
     if verb == "review":
-        await runs.start_review(low_id)
+        await chains.start_review(low_id)
     else:
         await runs.start_revise(low_id, "Change it.")
-    await runs.wait_idle()
+    await chains.wait_idle()
     prompt = Prompt(fake.sessions[-1][3].prompts[0])
     prompt.parts = spy[-1]
     return prompt

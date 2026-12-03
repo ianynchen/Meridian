@@ -14,6 +14,7 @@ from test_revise_runner import turn
 from test_tdd_ratify import add, chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
@@ -56,7 +57,9 @@ def runner(
     sources: dict[str, Path] | None = None,
 ) -> tuple[FakeEngine, DraftRunner]:
     fake = FakeEngine(list(script))
-    return fake, DraftRunner(service, load_declaration(), fake, sources, sweep=sweep)
+    runs = DraftRunner(service, load_declaration(), fake, sources, sweep=sweep)
+    RunCoordinator(runs)  # it wires the service's decisions check to the runner
+    return fake, runs
 
 
 async def ratified_tdd(service: AuthoringService, store: MeridianStore) -> UUID:
@@ -251,6 +254,20 @@ async def test_a_failed_decisions_run_leaves_ratify_unfinished(
     await runs.wait_idle()
     assert await service.decisions_pending(tdd_id)
     assert await runs.can_record_decisions(tdd_id)  # the owner retries
+
+
+async def test_the_decisions_callback_uses_the_current_runner(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    """The coordinator wires the service's decisions check to its current runner: a swap
+    reaches it (run-coordinator spec)."""
+    tdd_id = await ratified_tdd(service, meridian_store)
+    with_sweep = DraftRunner(service, load_declaration(), FakeEngine([]), sweep=sweep)
+    chains = RunCoordinator(DraftRunner(service, load_declaration(), FakeEngine([])))
+    assert not await service.decisions_pending(tdd_id)  # the current runner has no sweep
+    chains.swap(with_sweep)
+    assert await service.decisions_pending(tdd_id)
+    await chains.wait_idle()
 
 
 async def test_child_start_is_refused_while_decisions_are_pending(

@@ -15,6 +15,7 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import plan_note
 from meridian.application.assistants.runner import DraftRunner, can_plan
@@ -182,13 +183,15 @@ async def test_a_review_of_a_plan_lists_what_the_plan_raised_on_the_low_level_td
     finding = {"kind": "finding", "rating": "advisory", "section": "work-orders",
                "class": "missing", "note": "The flow names no module.", "parent_item": FLOW}  # fmt: skip
     _, runs = runner(service, plan([SUMMARY, change("work-orders", ORDER)], items=[finding]))
+    chains = RunCoordinator(runs)
     await runs.start_plan(plan_id)
-    await runs.wait_idle()
+    await chains.wait_idle()
     await service.request_review(plan_id, operator())
     # the plan's suggestion waits, so the plan has no work order and no executor session
     fake, runs = runner(service, turn(review()))
-    await runs.start_review(plan_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
     prompt = fake.sessions[0][3].prompts[0]
     assert "# Findings on the low-level TDD" in prompt
     assert "The flow names no module." in prompt

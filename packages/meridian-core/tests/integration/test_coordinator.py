@@ -1,7 +1,9 @@
 """The RunCoordinator holds the current runner; a swap closes the old engine only after its
-runs end (run-coordinator spec). Fake runners: the coordinator needs only `wait_idle`."""
+runs end (run-coordinator spec). Fake runners: the coordinator needs only `wait_idle` and a
+service to wire its checks to."""
 
 import asyncio
+from types import SimpleNamespace
 
 from meridian.application.assistants.coordinator import RunCoordinator
 
@@ -11,6 +13,7 @@ class FakeRunner:
 
     def __init__(self) -> None:
         self.tasks: set[asyncio.Task[None]] = set()
+        self.service = SimpleNamespace(on_decisions_pending=lambda check: None)
 
     def hold(self, gate: asyncio.Event) -> None:
         task = asyncio.create_task(gate.wait())  # type: ignore[arg-type]

@@ -11,6 +11,7 @@ from test_revise_runner import saved_prd, turn
 from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.service import NOT_CHECKED
@@ -36,9 +37,10 @@ async def review_prompt(
 ) -> str:
     fake = FakeEngine([turn(review())])
     runs = DraftRunner(service, load_declaration(), fake, sweep=sweep)
+    chains = RunCoordinator(runs)
     await service.request_review(doc_id, operator())
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     return fake.sessions[0][3].prompts[0]
 
 

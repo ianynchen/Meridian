@@ -17,6 +17,7 @@ from test_tdd_ratify import NFR_IDS, add, chain
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import (
     design_details_note,
@@ -520,13 +521,14 @@ async def test_a_review_run_whose_document_read_fails_is_failed(
     await service.request_review(tdd_id, operator())
     fake = FakeEngine([turn(review())])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
     async def broken(document_id: UUID) -> object:
         raise RuntimeError("store down")
 
-    run = await runs.start_review(tdd_id)  # its own read runs; the scheduled run's read fails
+    run = await chains.start_review(tdd_id)  # its own read runs; the scheduled run's read fails
     monkeypatch.setattr(service, "document_view", broken)
-    await runs.wait_idle()
+    await chains.wait_idle()
     done = await service.get_run(run.id)
     assert (done.state, done.reason) == ("failed", "RuntimeError: store down")
     assert fake.sessions == []
@@ -719,11 +721,12 @@ async def test_only_a_tdd_review_gets_web_and_records_its_calls(
     _, frd_id, tdd_id = await chain(service, meridian_store)
     fake = FakeEngine([turn(review()), turn(review())], caps=GATED, web_calls=["q"])
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    chains = RunCoordinator(runs)
     runs_done = []
     for doc_id in (tdd_id, frd_id):
         await service.request_review(doc_id, operator())
-        runs_done.append(await runs.start_review(doc_id))
-        await runs.wait_idle()
+        runs_done.append(await chains.start_review(doc_id))
+        await chains.wait_idle()
     assert fake.webs == [WebScope("open", ""), None]
     # No source is configured, yet the web line is in the TDD review's prompt only.
     tdd_prompt, frd_prompt = [session.prompts[0] for *_, session in fake.sessions]

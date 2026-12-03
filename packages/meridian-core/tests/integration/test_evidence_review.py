@@ -17,6 +17,7 @@ from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import AuthoringService, BlockEdit
@@ -92,8 +93,9 @@ async def reviewed(
     await service.request_review(doc_id, operator())
     fake = FakeEngine(list(turns))
     runs = runner(service, fake, sources)
-    run = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
     assert (await service.get_run(run.id)).state == "succeeded"
     ((_, _, _, session),) = fake.sessions
     return run.id, session.prompts
@@ -228,9 +230,10 @@ async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
     await service.request_review(doc_id, operator())
     lib = {"lib": sources["lib"]}  # no `app`
     runs = runner(service, FakeEngine([turn(review()), turn(review())]), lib)
+    chains = RunCoordinator(runs)
 
-    run = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
     rows = await service.latest_evidence_checks(doc_id)
@@ -243,8 +246,8 @@ async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
 
     # the code's findings are open: a second review links them and raises no new item
     await service.request_review(doc_id, operator())
-    run = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
     assert (await service.get_run(run.id)).state == "succeeded"
     assert {t.id for t in await service.threads(doc_id)} == threads
     assert {r.thread_id for r in await service.latest_evidence_checks(doc_id)} == threads

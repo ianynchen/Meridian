@@ -340,7 +340,7 @@ async def test_the_read_gives_the_latest_review_runs_evidence_summary(
         await service.request_review(document_id, operator())
         output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
         engine.script = [EngineTurn(ok=True, structured_output=output, reason=None, usage={})]
-        run = await deps.coordinator.runner.start_review(document_id)
+        run = await deps.coordinator.start_review(document_id)
         await settle(deps)
         return run.id
 

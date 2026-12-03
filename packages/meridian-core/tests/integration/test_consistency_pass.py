@@ -18,6 +18,7 @@ from test_revise_runner import turn
 from test_tdd_ratify import add, ratify
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -41,8 +42,9 @@ async def second_review(
     await service.request_review(doc_id, operator())
     fake = FakeEngine(list(script))
     runs = DraftRunner(service, load_declaration(), fake, **runner)
-    started = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    started = await chains.start_review(doc_id)
+    await chains.wait_idle()
     return doc_id, fake, started
 
 
@@ -86,9 +88,10 @@ async def test_no_change_since_the_review_runs_no_pass(
     await service.request_review(doc_id, operator(), full=True)
     fake = FakeEngine([reviewed()])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    started = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    started = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert started.verb == "review" and fake.verbs == ["review"]
 
@@ -112,15 +115,17 @@ async def test_a_tdd_runs_the_pass_first_too(
     first = DraftRunner(
         service, load_declaration(), FakeEngine([turn(review(coherence=answers()))])
     )
-    await first.start_review(tdd_id)
-    await first.wait_idle()
+    first_chains = RunCoordinator(first)
+    await first_chains.start_review(tdd_id)
+    await first_chains.wait_idle()
     await add(service, meridian_store, tdd_id, "risks", RISK)
     await service.request_review(tdd_id, operator())
     fake = FakeEngine([turn({"records": "NONE"}), turn(review(coherence=answers()))])
     runs = DraftRunner(service, load_declaration(), fake)
+    runs_chains = RunCoordinator(runs)
 
-    started = await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    started = await runs_chains.start_review(tdd_id)
+    await runs_chains.wait_idle()
 
     assert started.verb == "consistency" and fake.verbs == ["consistency", "review"]
     done = await runs_by_verb(service, tdd_id)
@@ -190,16 +195,18 @@ async def stale_round(
     await add(service, store, doc_id, "risks", OLD)
     await service.request_review(doc_id, operator())
     first = DraftRunner(service, load_declaration(), FakeEngine([built(), reviewed()]))
-    await first.start_review(doc_id)
-    await first.wait_idle()
+    first_chains = RunCoordinator(first)
+    await first_chains.start_review(doc_id)
+    await first_chains.wait_idle()
     content = (await store.latest_revision(doc_id)).content  # type: ignore[union-attr]
     block = str(content["structured"]["risks"][0]["block_id"])
     await add(service, store, doc_id, "risks", RISK)
     await service.request_review(doc_id, operator())
     fake = FakeEngine(script(block))
     runs = DraftRunner(service, load_declaration(), fake)
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    runs_chains = RunCoordinator(runs)
+    await runs_chains.start_review(doc_id)
+    await runs_chains.wait_idle()
     return doc_id, fake, runs, block
 
 
@@ -288,15 +295,36 @@ async def test_accepting_the_fix_starts_the_review(
     doc_id, fake, runs, _ = await stale_round(
         service, meridian_store, lambda b: [STALE, fixed(replacing(b)), turn(review())]
     )  # a narrow review: the open requests are of saves
+    chains = RunCoordinator(runs)
     suggestion = await waiting(service, doc_id)
     await service.accept_suggestion(suggestion, operator())
 
-    run = await runs.review_after_fix(suggestion)
-    await runs.wait_idle()
+    run = await chains.review_after_fix(suggestion)
+    await chains.wait_idle()
 
     assert run is not None and run.verb == "review"
     assert (await service.get_run(run.id)).state == "succeeded"
     assert fake.verbs == ["consistency", "revise", "review"]
+
+
+async def test_review_after_fix_starts_on_the_current_runner(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The review after the owner's Accept starts on the runner current at the Accept."""
+    doc_id, old, runs, _ = await stale_round(
+        service, meridian_store, lambda b: [STALE, fixed(replacing(b))]
+    )
+    suggestion = await waiting(service, doc_id)
+    await service.accept_suggestion(suggestion, operator())
+    chains = RunCoordinator(runs)
+    new = FakeEngine([turn(review())])
+    chains.swap(DraftRunner(service, load_declaration(), new))
+
+    run = await chains.review_after_fix(suggestion)
+    await chains.wait_idle()
+
+    assert run is not None and (await service.get_run(run.id)).state == "succeeded"
+    assert old.verbs == ["consistency", "revise"] and new.verbs == ["review"]
 
 
 async def test_a_tdd_pass_that_names_a_block_starts_a_fix_and_its_accept_the_review(
@@ -309,8 +337,9 @@ async def test_a_tdd_pass_that_names_a_block_starts_a_fix_and_its_accept_the_rev
     first = DraftRunner(
         service, load_declaration(), FakeEngine([turn(review(coherence=answers()))])
     )
-    await first.start_review(tdd_id)
-    await first.wait_idle()
+    first_chains = RunCoordinator(first)
+    await first_chains.start_review(tdd_id)
+    await first_chains.wait_idle()
     content = (await meridian_store.latest_revision(tdd_id)).content  # type: ignore[union-attr]
     block = str(
         next(e for e in content["structured"]["risks"] if e["risk"] == "Disk full.")["block_id"]
@@ -319,8 +348,9 @@ async def test_a_tdd_pass_that_names_a_block_starts_a_fix_and_its_accept_the_rev
     await service.request_review(tdd_id, operator())
     fake = FakeEngine([STALE, fixed(replacing(block)), turn(review())])  # a narrow review
     runs = DraftRunner(service, load_declaration(), fake)
-    await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    runs_chains = RunCoordinator(runs)
+    await runs_chains.start_review(tdd_id)
+    await runs_chains.wait_idle()
 
     done = await runs_by_verb(service, tdd_id)
     fix = done["revise"]
@@ -328,8 +358,8 @@ async def test_a_tdd_pass_that_names_a_block_starts_a_fix_and_its_accept_the_rev
     assert fix.usage["consistency_fix"]["blocks"] == [block]
     suggestion = await waiting(service, tdd_id)
     await service.accept_suggestion(suggestion, operator())
-    run = await runs.review_after_fix(suggestion)
-    await runs.wait_idle()
+    run = await runs_chains.review_after_fix(suggestion)
+    await runs_chains.wait_idle()
     assert run is not None
     after = await service.get_run(run.id)
     assert after.state == "succeeded", (after.reason, fake.verbs)
@@ -342,15 +372,16 @@ async def test_review_while_the_fix_waits_runs_the_review(
     doc_id, fake, runs, _ = await stale_round(
         service, meridian_store, lambda b: [STALE, fixed(replacing(b)), turn(review())]
     )
+    chains = RunCoordinator(runs)
 
-    started = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    started = await chains.start_review(doc_id)
+    await chains.wait_idle()
     suggestion = await waiting(service, doc_id)
     await service.accept_suggestion(suggestion, operator())
 
     assert started.verb == "review"
     assert (await service.get_run(started.id)).state == "succeeded"
-    assert await runs.review_after_fix(suggestion) is None
+    assert await chains.review_after_fix(suggestion) is None
     assert fake.verbs == ["consistency", "revise", "review"]
 
 
@@ -360,12 +391,13 @@ async def test_accepting_an_answer_suggestion_starts_no_review(
     doc_id, item_id, blocks = await answered(service, meridian_store, "Use the short brief.")
     fake = FakeEngine([replace(blocks[min(blocks)])])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
     await runs.start_answer(item_id)
-    await runs.wait_idle()
+    await chains.wait_idle()
     suggestion = await waiting(service, doc_id)
     await service.accept_suggestion(suggestion, operator())
 
-    assert await runs.review_after_fix(suggestion) is None
+    assert await chains.review_after_fix(suggestion) is None
     assert fake.verbs == ["revise"]
 
 
@@ -394,8 +426,9 @@ async def test_a_parent_change_alone_runs_the_pass_with_the_parent_s_changes(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([turn({"records": "NONE"}), reviewed()])
     runs = DraftRunner(service, load_declaration(), fake)
-    started = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    started = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert started.verb == "consistency" and fake.verbs == ["consistency", "review"]
     prompt = fake.sessions[0][3].prompts[0]
@@ -421,13 +454,15 @@ async def test_the_same_parent_change_is_not_sent_twice(
     runs = DraftRunner(
         service, load_declaration(), FakeEngine([turn({"records": "NONE"}), reviewed()])
     )
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    runs_chains = RunCoordinator(runs)
+    await runs_chains.start_review(doc_id)
+    await runs_chains.wait_idle()
     await service.request_review(doc_id, operator(), full=True)
     fake = FakeEngine([reviewed()])
     second = DraftRunner(service, load_declaration(), fake)
-    again = await second.start_review(doc_id)
-    await second.wait_idle()
+    second_chains = RunCoordinator(second)
+    again = await second_chains.start_review(doc_id)
+    await second_chains.wait_idle()
     assert again.verb == "review" and fake.verbs == ["review"]
 
 
@@ -441,8 +476,9 @@ async def test_a_draft_parent_gives_no_parent_part(
     await service.request_review(doc_id, operator(), full=True)
     fake = FakeEngine([reviewed()])
     runs = DraftRunner(service, load_declaration(), fake)
-    started = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    started = await chains.start_review(doc_id)
+    await chains.wait_idle()
     assert started.verb == "review" and fake.verbs == ["review"]
 
 
@@ -455,8 +491,9 @@ async def test_a_parent_label_in_a_record_is_refused(
     parent_record = "BLOCK: parent: risks: Parent queue lag.\nTEXT: lag\nWHY: it changed"
     fake = FakeEngine([turn({"records": parent_record}), turn({"records": "NONE"}), reviewed()])
     runs = DraftRunner(service, load_declaration(), fake)
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     done = (await runs_by_verb(service, doc_id))["consistency"]
     assert (done.state, done.attempts) == ("succeeded", 2)
     assert "consistency-format" in fake.sessions[0][3].prompts[1]

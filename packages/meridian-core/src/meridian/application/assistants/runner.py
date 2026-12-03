@@ -53,7 +53,7 @@ from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
 )
-from meridian.application.assistants.fix_loop import PENDING, FixLoop
+from meridian.application.assistants.fix_loop import PENDING
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.lookups import (
     unchecked_facts,
@@ -159,6 +159,19 @@ class PreparedResearch:
     work: Coroutine[object, object, RunRow] | None
     describe: bool
     sources: list[str]
+
+
+@dataclass(frozen=True)
+class PreparedReview:
+    """A started run of the owner's Review, not yet scheduled (`DraftRunner.prepare_review`):
+    `kind` names what its work is (the builder pass, the consistency pass or the executor pass
+    before the review, a plan's review before the review-fix loop, or a review alone), with the
+    `sources` that it reads and, for a review alone, the builder run `built` that it sorts."""
+
+    run: RunRow
+    kind: Literal["builder", "consistency", "executor", "review-fix", "review"]
+    sources: _Sources | None
+    built: RunRow | None = None
 
 
 @dataclass(frozen=True)
@@ -386,8 +399,6 @@ class DraftRunner:
         self._consistency_pass = consistency_pass
         self._sweep = sweep
         self._service = service
-        if sweep is not None:
-            service.on_decisions_pending(self._decisions_left)
         self._sources = dict(sources or {})
         self._engine = engine
         self._declaration = declaration
@@ -426,7 +437,6 @@ class DraftRunner:
             explain_pass,
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
-        self._fix_loop = FixLoop(service, fix=self._run_fix, review=self._run_next_review)
         self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep)
         self._research_runs = _ResearchRuns(
             service, declaration, engine, self._sessions, sweep, self._limits, read_chars
@@ -445,6 +455,11 @@ class DraftRunner:
         self.run_research = self._research_runs.run_research
         self.run_research_check = self._research_checks.run_research_check
         self._tasks: set[asyncio.Task[RunRow]] = set()
+
+    @property
+    def service(self) -> AuthoringService:
+        """The authoring service that the runs use."""
+        return self._service
 
     @property
     def source_names(self) -> list[str]:
@@ -918,7 +933,7 @@ class DraftRunner:
         """`start_revise`, recording the run with `verb`; a describe or fix run gives its
         `sources`, any other run reads `_sources_for` the document. An answer run names its item
         `item_id`; on a document outside the `design` stream it gets its own `read_items`. A
-        fix run (`_start_fix`) gives its blocks `fix` and its consistency run `pass_run`."""
+        fix run (`start_fix`) gives its blocks `fix` and its consistency run `pass_run`."""
         run, work = await self._prepare_revise(
             document_id, note, verb, sources, item_id, fix=fix, pass_run=pass_run
         )
@@ -970,7 +985,9 @@ class DraftRunner:
         items = await self._sweep.pending(document_id, sweep_items(doc_type, stored.structured))
         return (ratification, items) if items else None
 
-    async def _decisions_left(self, document_id: UUID) -> bool:
+    async def decisions_left(self, document_id: UUID) -> bool:
+        """Whether the decision sweep has items of the document left to record (False with no
+        sweep): the service's decisions check, which the coordinator wires."""
         return await self._to_record(document_id) is not None
 
     async def can_record_decisions(self, document_id: UUID) -> bool:
@@ -1096,11 +1113,12 @@ class DraftRunner:
             thread.document_id, answer_note(str(item_id)), "revise", item_id=thread.id
         )
 
-    async def start_review(self, document_id: UUID) -> RunRow:
-        """Start a run of the latest revision in the background and return its `running` row
-        (a review, builder or consistency run; journey §3: the operator's Review writes a request
-        first). Raises `ValueError` when no review request is open, `RunInProgress` and
-        `DocumentNotFound`. Nothing is started when it raises."""
+    async def prepare_review(self, document_id: UUID) -> PreparedReview:
+        """Start a run of the latest revision and return it with what its work needs, not yet
+        scheduled (a review, builder or consistency run; journey §3: the operator's Review
+        writes a request first); the coordinator's `start_review` schedules it. Raises
+        `ValueError` when no review request is open, `RunInProgress` and `DocumentNotFound`.
+        Nothing is started when it raises."""
         open_prompt_record()
         if all(
             r.completed_at is not None for r in await self._service.review_requests(document_id)
@@ -1127,8 +1145,8 @@ class DraftRunner:
             )
             if built is None:
                 run = await self._service.start_run(document_id, "builder", latest.id)
-                self._schedule(self._build_then_review(run, sources))
-                return run  # the first review of a low-level TDD: the builder pass (§5)
+                # the first review of a low-level TDD: the builder pass (§5)
+                return PreparedReview(run, "builder", sources)
         if view.document.doc_type in _CONSISTENCY_TYPES:
             since = _latest_review(runs)
             if (
@@ -1142,18 +1160,15 @@ class DraftRunner:
                 )
             ):
                 run = await self._service.start_run(document_id, "consistency", latest.id)
-                self._schedule(self._consistency_then(run, sources))
-                return run  # a later review: the consistency pass first (consistency-pass §4.1)
+                # a later review: the consistency pass first (consistency-pass §4.1)
+                return PreparedReview(run, "consistency", sources)
         if view.document.doc_type in EXECUTOR_TYPES:
             run = await self._service.start_run(document_id, "builder", latest.id)
-            self._schedule(self._execute_then_review(run))
-            return run  # the executor pass first (plan §5.3)
+            return PreparedReview(run, "executor", sources)  # the executor pass first (plan §5.3)
         run = await self._service.start_run(document_id, "review", latest.id)
         if view.document.doc_type in _FIX_LOOP_TYPES:
-            self._schedule(self._review_then_fix(run, sources))
-        else:
-            self._schedule(self.run_review(run, sources, built))
-        return run
+            return PreparedReview(run, "review-fix", sources)
+        return PreparedReview(run, "review", sources, built)
 
     async def run_executor(self, run: RunRow) -> RunRow:
         """Do the work of builder run `run` on a plan: the executor pass (plan §5.3), one
@@ -1176,32 +1191,7 @@ class DraftRunner:
             return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self._service.get_run(run.id)
 
-    async def _execute_then_review(self, run: RunRow) -> RunRow:
-        """The executor pass `run`, then, when it has ended (failed too), the review that
-        sorts its questions, then the review-fix loop, as `_build_then_review` and
-        `_review_then_fix`. Returns the last run."""
-        built = await self.run_executor(run)
-        open_prompt_record()  # the review's own record of prompt files
-        try:  # the lock first: no other run starts in the gap
-            latest = (await self._service.document_view(run.document_id)).latest_revision
-            assert latest is not None
-            review = await self._service.start_run(run.document_id, "review", latest.id)
-        except Exception:
-            logger.exception("run %s: the review after the executor pass did not start", run.id)
-            return built
-        try:
-            sources = await self._sources_for(run.document_id, "review")
-        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
-            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        reviewed = await self.run_review(review, sources, built, follows=PENDING)
-        return await self._fix_loop.run(reviewed)
-
-    async def _review_then_fix(self, run: RunRow, sources: _Sources | None) -> RunRow:
-        """Review run `run`, then the review-fix loop on its blocking findings (plan §5.5).
-        Returns the last run of the loop."""
-        return await self._fix_loop.run(await self.run_review(run, sources, follows=PENDING))
-
-    async def _run_fix(self, document_id: UUID, findings: Sequence[ThreadRow]) -> RunRow | None:
+    async def run_fix_step(self, document_id: UUID, findings: Sequence[ThreadRow]) -> RunRow | None:
         """The fix step of the loop: a `FIX_VERB` run on the latest revision, to its end. Its
         note names `findings` by their ids and first lines. None when it cannot start (a run
         started in the gap)."""
@@ -1231,70 +1221,29 @@ class DraftRunner:
             return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_revise(run, note, sources)
 
-    async def _run_next_review(self, document_id: UUID) -> RunRow | None:
-        """The review step of the loop: a review of the latest revision, to its end (the
-        applied fix opened its request). None when it cannot start, as `_run_fix`."""
+    async def run_next_review(
+        self, document_id: UUID, built: RunRow | None = None, *, follows: str | None = PENDING
+    ) -> RunRow | None:
+        """A review of the latest revision, to its end, with its own record of prompt files and
+        a fresh read budget: the review step of the loop (the applied fix opened its request,
+        `follows` is the loop's mark), and the review after a builder, consistency or executor
+        pass (`built`: the builder run that it sorts). The lock first: no other run starts in
+        the gap. None when it cannot start, as `run_fix_step`."""
         open_prompt_record()  # the review's own record of prompt files
         try:
             latest = (await self._service.document_view(document_id)).latest_revision
             assert latest is not None
             review = await self._service.start_run(document_id, "review", latest.id)
         except Exception:
-            logger.exception("document %s: the review after the fix did not start", document_id)
+            logger.exception("document %s: the review did not start", document_id)
             return None
         try:
             sources = await self._sources_for(document_id, "review")
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        return await self.run_review(review, sources, follows=PENDING)
+        return await self.run_review(review, sources, built, follows=follows)
 
-    async def _build_then_review(self, run: RunRow, sources: _Sources | None) -> RunRow:
-        """The builder run `run`, then, when it has ended (failed too), the review run that
-        sorts its questions (design-review-loop §5). Returns the review run; the builder run
-        when the review cannot start (a run started in the gap: the request stays open)."""
-        built = await self.run_builder(run, sources)
-        open_prompt_record()  # the review's own record of prompt files
-        try:  # the lock first: no other run starts in the gap
-            latest = (await self._service.document_view(run.document_id)).latest_revision
-            assert latest is not None
-            review = await self._service.start_run(run.document_id, "review", latest.id)
-        except Exception:
-            logger.exception("run %s: the review after the builder pass did not start", run.id)
-            return built
-        try:
-            sources = await self._sources_for(run.document_id, "review")  # a fresh read budget
-        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
-            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        return await self.run_review(review, sources, built)
-
-    async def _consistency_then(self, run: RunRow, sources: _Sources | None) -> RunRow:
-        """The consistency run `run`, then, when it has ended (failed too: §4.4), the review
-        run, as `_build_then_review`. Returns the review run; the consistency run when the
-        review cannot start (a run started in the gap: the request stays open). With stale
-        blocks it starts the fix run instead (`_start_fix`, with `sources`) and returns it; the
-        review then waits for the owner's Accept (`review_after_fix`). The review reads its
-        own sources."""
-        if stale := await self.run_consistency(run):
-            try:
-                return await self._start_fix(run.document_id, stale, run, sources)
-            except Exception:
-                logger.exception("run %s: the fix of the stale blocks did not start", run.id)
-                return await self._service.get_run(run.id)
-        open_prompt_record()  # the review's own record of prompt files
-        try:  # the lock first: no other run starts in the gap
-            latest = (await self._service.document_view(run.document_id)).latest_revision
-            assert latest is not None
-            review = await self._service.start_run(run.document_id, "review", latest.id)
-        except Exception:
-            logger.exception("run %s: the review after the consistency pass did not start", run.id)
-            return await self._service.get_run(run.id)
-        try:
-            sources = await self._sources_for(run.document_id, "review")  # a fresh read budget
-        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
-            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        return await self.run_review(review, sources)
-
-    async def _start_fix(
+    async def start_fix(
         self,
         document_id: UUID,
         stale: Sequence[Stale],
@@ -1303,8 +1252,8 @@ class DraftRunner:
     ) -> RunRow:
         """Start the revise run (no item) that makes the `stale` blocks of consistency run
         `pass_run` agree (consistency-pass §4.3): its note lists each block by its label and
-        mdid, with its TEXT and WHY, and it may only replace those blocks. Raises as
-        `_start_revise`."""
+        mdid, with its TEXT and WHY, and it may only replace those blocks. `sources`: the
+        pass's reads. Raises as `_start_revise`."""
         records = "\n\n".join(
             f"BLOCK: {s.label} (mdid:{s.block_id})\nTEXT: {s.text}\nWHY: {s.why}" for s in stale
         )
@@ -1316,25 +1265,6 @@ class DraftRunner:
             fix=frozenset(s.block_id for s in stale),
             pass_run=pass_run.id,
         )
-
-    async def review_after_fix(self, suggestion_id: UUID) -> RunRow | None:
-        """After the owner accepts suggestion `suggestion_id` (consistency-pass §4.4): start
-        the review when its run is a consistency fix, a review request is open and no review
-        run started after that fix run started (the real guard: an accept opens a save request,
-        so a request is always open); else None. Raises `LookupError` for an
-        unknown suggestion, and as `start_review` does."""
-        suggestion = await self._service.get_suggestion(suggestion_id)
-        fix = await self._service.get_run(suggestion.run_id)
-        if "consistency_fix" not in (fix.usage or {}):
-            return None
-        document_id = suggestion.document_id
-        requests = await self._service.review_requests(document_id)
-        runs = await self._service.runs_for(document_id)
-        if all(r.completed_at is not None for r in requests) or any(
-            r.verb == "review" and r.started_at > fix.started_at for r in runs
-        ):
-            return None
-        return await self.start_review(document_id)
 
     async def start_lookup(
         self,

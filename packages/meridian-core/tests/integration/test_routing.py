@@ -23,6 +23,7 @@ from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.authoring import AuthoringService, ChecksFailed, RatificationRefused
 from meridian.application.authoring.service import can_defer
 from meridian.application.docmodel import load_declaration
@@ -125,9 +126,10 @@ async def test_a_low_level_review_routes_a_finding_and_gets_the_open_ones(
     ]
     built = turn({"questions": []})  # the builder pass of a first low-level review (§5)
     fake, runs = runner(service, built, turn(review(new_items=[new], coherence=groups)))
+    chains = RunCoordinator(runs)
     await service.request_review(low_id, operator())
-    await runs.start_review(low_id)
-    await runs.wait_idle()
+    await chains.start_review(low_id)
+    await chains.wait_idle()
     [run] = [r for r in await service.runs_for(low_id) if r.verb == "review"]
     assert run.state == "succeeded"
     (_, (_, _, _, session)) = fake.sessions

@@ -14,6 +14,7 @@ from test_revise_runner import saved_prd, turn
 from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, BlockEdit
 from meridian.application.docmodel import load_declaration
@@ -76,9 +77,10 @@ async def test_a_review_raises_replies_closes_and_completes_every_request(
     )
     fake = FakeEngine([turn(output, {"input_tokens": 7})])
     reviews = runner(service, fake)
+    chains = RunCoordinator(reviews)
 
-    run = await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("review", "succeeded", 1)
@@ -130,9 +132,10 @@ async def test_a_quote_not_in_the_text_goes_back_and_the_second_attempt_succeeds
     right = review(answered=[{"item": str(question.id), "quote": "0  per\nweek"}])
     fake = FakeEngine([turn(wrong), turn(right)])
     reviews = runner(service, fake)
+    chains = RunCoordinator(reviews)
 
-    run = await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert ((await service.get_run(run.id)).state, (await service.get_run(run.id)).attempts) == (
         "succeeded", 2
@@ -150,9 +153,10 @@ async def test_reopen_reopens_a_rejected_blocking_item_with_the_evidence(
     evidence = "FR-1.10 needs a measurable condition; 'not important' gives none."
     output = review(judgements=[{"item": rejected, "verdict": "reopen", "evidence": evidence}])
     reviews = runner(service, FakeEngine([turn(output)]))
+    chains = RunCoordinator(reviews)
 
-    await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     threads = {str(t.id): t for t in await service.threads(doc_id)}
     assert threads[rejected].state == "open"
@@ -181,9 +185,10 @@ async def test_a_second_judgement_and_an_unrequested_judgement_are_findings(
     once = review(judgements=twice["judgements"][:1])
     fake = FakeEngine([turn(twice), turn(once)])
     reviews = runner(service, fake)
+    chains = RunCoordinator(reviews)
 
-    run = await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).attempts == 2
     repair = fake.sessions[0][3].prompts[1]
@@ -211,9 +216,10 @@ async def test_answered_on_a_closed_item_or_a_comment_is_a_finding_and_nothing_i
     )
     fake = FakeEngine([turn(wrong), turn(review())])
     reviews = runner(service, fake)
+    chains = RunCoordinator(reviews)
 
-    run = await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).attempts == 2
     repair = fake.sessions[0][3].prompts[1]
@@ -284,9 +290,10 @@ async def test_block_changed_says_whether_a_settled_items_block_changed_since(
     )  # fmt: skip
     fake = FakeEngine([turn(review())])
     reviews = runner(service, fake)
+    chains = RunCoordinator(reviews)
 
-    await reviews.start_review(doc_id)  # the save requested a review
-    await reviews.wait_idle()
+    await chains.start_review(doc_id)  # the save requested a review
+    await chains.wait_idle()
 
     items_json = fake.sessions[0][3].prompts[0].split("the others are replies.\n\n")[1]
     items = {i["id"]: i for i in json.loads(items_json.split("\n\n# ")[0])}
@@ -328,7 +335,7 @@ async def test_a_request_written_after_the_run_started_stays_open(
 async def test_review_needs_an_open_request(service: AuthoringService):
     doc_id = await saved_prd(service)
     with pytest.raises(ValueError, match="no review request is open"):
-        await runner(service, FakeEngine([])).start_review(doc_id)
+        await RunCoordinator(runner(service, FakeEngine([]))).start_review(doc_id)
     assert await service.runs_for(doc_id) == []
 
 
@@ -341,8 +348,9 @@ async def test_an_frd_review_reads_the_prd_diff_on_parent_changed(
     fake = FakeEngine([turn(review())])
 
     reviews = runner(service, fake)
-    await reviews.start_review(frd_id)
-    await reviews.wait_idle()
+    chains = RunCoordinator(reviews)
+    await chains.start_review(frd_id)
+    await chains.wait_idle()
 
     assert "Review criteria:" in fake.sessions[0][1] and "- testable:" in fake.sessions[0][1]
     prompt = fake.sessions[0][3].prompts[0]
@@ -369,8 +377,9 @@ async def test_a_tdd_review_reads_the_frd_diff_on_parent_changed(
     fake = FakeEngine([turn(review())])
 
     reviews = runner(service, fake)
-    run = await reviews.start_review(tdd.id)
-    await reviews.wait_idle()
+    chains = RunCoordinator(reviews)
+    run = await chains.start_review(tdd.id)
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
     prompt = fake.sessions[0][3].prompts[0]
@@ -384,8 +393,9 @@ async def test_a_prd_review_says_no_parent_changed(service: AuthoringService):
     await service.request_review(doc_id, operator())
     fake = FakeEngine([turn(review())])
     reviews = runner(service, fake)
-    await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    chains = RunCoordinator(reviews)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     assert "No review request asks about a change in the parent." in fake.sessions[0][3].prompts[0]
 
 
@@ -397,10 +407,11 @@ async def test_a_review_reply_on_a_comment_thread_is_stored(service: AuthoringSe
     comment = await service.comment(doc_id, block, "Why this?", operator())
     fake = FakeEngine([turn(review(replies=[{"item": str(comment.id), "body": "Because."}]), {})])
     reviews = runner(service, fake)
+    chains = RunCoordinator(reviews)
     await service.request_review(doc_id, operator())
 
-    run = await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
     stored = [m for m in await service.thread_messages(doc_id) if m.thread_id == comment.id]

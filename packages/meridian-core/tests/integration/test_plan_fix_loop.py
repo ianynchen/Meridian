@@ -16,6 +16,7 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.authoring import AuthoringService
 from meridian.application.identity import operator
@@ -70,8 +71,9 @@ async def looped(
     """The owner's Review with `script`; the runs of the document since, oldest first."""
     before = len(await service.runs_for(plan_id)) + 1  # the executor pass comes first
     fake, runs = runner(service, NO_QUESTION, *script)
-    await runs.start_review(plan_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
     after = list(reversed(await service.runs_for(plan_id)))[before:]
     return fake, [(r.verb, r.state) for r in after]
 
@@ -108,6 +110,31 @@ async def test_a_blocking_finding_is_fixed_applied_and_reviewed_again(
         " Answer each question that is open. Read the document, then ratify it."
     )
     assert (await service.gate(plan_id)).reasons == ()  # the owner's turn: read and ratify
+
+
+async def test_a_swap_during_a_review_fix_loop_runs_the_next_round_on_the_new_runner(
+    service: AuthoringService, design: Design
+) -> None:
+    """The review works on the runner it started on; the fix round after it, and the review
+    after the fix, run on the runner current when the review ends (run-coordinator spec)."""
+    plan_id = await written(service, design)
+    new, runs = runner(service, fix(service, plan_id), answers(service, plan_id))
+
+    async def swapped(_: FakeSession) -> EngineTurn:  # the owner saves new settings
+        chains.swap(runs)
+        return turn(review(new_items=[LAYER]))
+
+    old, first = runner(service, NO_QUESTION, swapped)
+    chains = RunCoordinator(first)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
+
+    assert old.verbs == ["executor", "review"]
+    assert new.verbs == ["plan-fix", "review"]
+    assert await last_result(service, plan_id) == (
+        "The fix loop is done after 1 fix round: no blocking finding is open."
+        " Answer each question that is open. Read the document, then ratify it."
+    )
 
 
 async def test_a_clean_review_starts_no_fix(service: AuthoringService, design: Design) -> None:

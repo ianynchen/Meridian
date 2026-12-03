@@ -19,6 +19,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTool, EngineTurn
 from meridian.application.assistants.prompts import open_prompt_record, ste_system
 from meridian.application.assistants.runner import DraftRunner
@@ -308,9 +309,10 @@ async def test_a_tdd_review_run_reads_the_sources_and_reports_the_tool_limit(
     output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
     fake = FakeEngine([reading("app.py", turn(output), limit=True)])
     reviews = runner(service, fake, sources)
+    chains = RunCoordinator(reviews)
 
-    run = await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
     ((_, _, _, session),) = fake.sessions
@@ -329,9 +331,10 @@ async def test_a_review_whose_read_budget_is_reached_reports_the_tool_limit(
     fake = FakeEngine([reading("app.py", turn(output))])  # the session's own limit stays off
     paths = {name: path for name, (path, _) in sources.items()}
     reviews = DraftRunner(service, load_declaration(), fake, paths, read_chars=5)
+    chains = RunCoordinator(reviews)
 
-    run = await reviews.start_review(doc_id)
-    await reviews.wait_idle()
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
     [message] = await service.thread_messages(doc_id)
@@ -369,14 +372,15 @@ async def test_prd_and_frd_runs_get_no_tools(
     output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
     fake = FakeEngine([empty, empty, turn(output)])
     runs = runner(service, fake, sources)
+    chains = RunCoordinator(runs)
 
     for start in (
         runs.start_revise(prd_id, "Tidy it."),
         runs.start_revise(frd_id, "Tidy it."),
-        runs.start_review(frd_id),
+        chains.start_review(frd_id),
     ):
         await start
-        await runs.wait_idle()
+        await chains.wait_idle()
 
     assert [s.tools for _, _, _, s in fake.sessions] == [(), (), ()]
     assert all("# The source repositories" not in s.prompts[0] for *_, s in fake.sessions)

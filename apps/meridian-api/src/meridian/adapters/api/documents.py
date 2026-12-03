@@ -938,7 +938,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def accept_suggestion(suggestion_id: UUID) -> Accepted:
         revision = await service.accept_suggestion(suggestion_id, deps.operator)
         try:
-            await deps.coordinator.runner.review_after_fix(suggestion_id)  # consistency-pass §4.4
+            await deps.coordinator.review_after_fix(suggestion_id)  # consistency-pass §4.4
         except RunInProgress:  # the owner presses Review later
             pass
         except Exception:  # noqa: BLE001 -- the accept is saved; a failed follow-up is only logged
@@ -977,7 +977,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         await service.request_review(
             document_id, deps.operator, full=body is not None and body.full
         )
-        return Started(run=_run_out(await deps.coordinator.runner.start_review(document_id)))
+        return Started(run=_run_out(await deps.coordinator.start_review(document_id)))
 
     @router.post(
         "/items/{item_id}/accept", status_code=204, responses=_ERRORS, summary="Accept an item"

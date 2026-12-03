@@ -9,8 +9,10 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
+from meridian.application.assistants.consistency import Stale
+from meridian.application.assistants.fix_loop import PENDING, FixLoop
 from meridian.application.assistants.runner import DraftRunner, ResearchPlan
-from meridian.application.assistants.sessions import _log_escaped
+from meridian.application.assistants.sessions import _log_escaped, _Sources
 from meridian.application.ports import RunRow
 
 logger = logging.getLogger(__name__)
@@ -27,6 +29,15 @@ class RunCoordinator:
         #: The closes of the engines not yet closed (the current one and each retiring one).
         self._unclosed: list[Close] = [] if close is None else [close]
         self._close = close
+        # The loop's two steps, and the service's decisions check, call the current runner.
+        self._fix_loop = FixLoop(
+            runner.service,
+            fix=lambda document_id, findings: self.runner.run_fix_step(document_id, findings),
+            review=lambda document_id: self.runner.run_next_review(document_id),
+        )
+        runner.service.on_decisions_pending(
+            lambda document_id: self.runner.decisions_left(document_id)
+        )
 
     @property
     def runner(self) -> DraftRunner:
@@ -195,6 +206,93 @@ class RunCoordinator:
             logger.exception("run %s: Describe after the research did not start", done.id)
             return done
         return started
+
+    async def start_review(self, document_id: UUID) -> RunRow:
+        """The owner's Review (journey §3): its first run (`DraftRunner.prepare_review`), on the
+        runner current now, then the chain of its kind: the builder pass then the review
+        (`_build_then_review`), the consistency pass then the review or the fix of its stale
+        blocks (`_consistency_then`), the executor pass then the review and the review-fix loop
+        (`_execute_then_review`), a plan's review then the loop (`_review_then_fix`), or a
+        review alone. Returns the first run. Raises as `prepare_review`; nothing is started
+        then."""
+        runner = self.runner
+        prepared = await runner.prepare_review(document_id)
+        run, sources = prepared.run, prepared.sources
+        if prepared.kind == "builder":
+            self.schedule(self._build_then_review(runner.run_builder(run, sources)))
+        elif prepared.kind == "consistency":
+            self.schedule(self._consistency_then(run, runner.run_consistency(run), sources))
+        elif prepared.kind == "executor":
+            self.schedule(self._execute_then_review(runner.run_executor(run)))
+        elif prepared.kind == "review-fix":
+            self.schedule(self._review_then_fix(runner.run_review(run, sources, follows=PENDING)))
+        else:
+            self.schedule(runner.run_review(run, sources, prepared.built))
+        return run
+
+    async def review_after_fix(self, suggestion_id: UUID) -> RunRow | None:
+        """After the owner accepts suggestion `suggestion_id` (consistency-pass §4.4): start
+        the review when its run is a consistency fix, a review request is open and no review
+        run started after that fix run started (the real guard: an accept opens a save request,
+        so a request is always open); else None. Raises `LookupError` for an
+        unknown suggestion, and as `start_review` does."""
+        service = self.runner.service
+        suggestion = await service.get_suggestion(suggestion_id)
+        fix = await service.get_run(suggestion.run_id)
+        if "consistency_fix" not in (fix.usage or {}):
+            return None
+        document_id = suggestion.document_id
+        requests = await service.review_requests(document_id)
+        runs = await service.runs_for(document_id)
+        if all(r.completed_at is not None for r in requests) or any(
+            r.verb == "review" and r.started_at > fix.started_at for r in runs
+        ):
+            return None
+        return await self.start_review(document_id)
+
+    async def _build_then_review(self, builder: Coroutine[object, object, RunRow]) -> RunRow:
+        """The builder run `builder` to its end (failed too), then, on the current runner, the
+        review run that sorts its questions (design-review-loop §5). Returns the review run;
+        the builder run when the review cannot start (a run started in the gap: the request
+        stays open)."""
+        built = await builder
+        reviewed = await self.runner.run_next_review(built.document_id, built, follows=None)
+        return built if reviewed is None else reviewed
+
+    async def _consistency_then(
+        self,
+        run: RunRow,
+        consistency: Coroutine[object, object, list[Stale] | None],
+        sources: _Sources | None,
+    ) -> RunRow:
+        """The work `consistency` of consistency run `run` to its end (failed too: §4.4), then,
+        on the current runner, the review run, as `_build_then_review`. Returns the review run;
+        the consistency run when the review cannot start (a run started in the gap: the request
+        stays open). With stale blocks it starts the fix run instead (`start_fix`, with
+        `sources`) and returns it; the review then waits for the owner's Accept
+        (`review_after_fix`). The review reads its own sources."""
+        if stale := await consistency:
+            try:
+                return await self.runner.start_fix(run.document_id, stale, run, sources)
+            except Exception:
+                logger.exception("run %s: the fix of the stale blocks did not start", run.id)
+                return await self.runner.service.get_run(run.id)
+        reviewed = await self.runner.run_next_review(run.document_id, follows=None)
+        return await self.runner.service.get_run(run.id) if reviewed is None else reviewed
+
+    async def _execute_then_review(self, executor: Coroutine[object, object, RunRow]) -> RunRow:
+        """The executor pass `executor` to its end (failed too), then, on the current runner,
+        the review that sorts its questions, then the review-fix loop, as `_build_then_review`
+        and `_review_then_fix`. Returns the last run."""
+        built = await executor
+        reviewed = await self.runner.run_next_review(built.document_id, built, follows=PENDING)
+        return built if reviewed is None else await self._fix_loop.run(reviewed)
+
+    async def _review_then_fix(self, review: Coroutine[object, object, RunRow]) -> RunRow:
+        """Review `review` to its end, then the review-fix loop on its blocking findings (plan
+        §5.5), each of its steps on the runner current at that step. Returns the last run of
+        the loop."""
+        return await self._fix_loop.run(await review)
 
     async def _retire(
         self, old: DraftRunner, close: Close | None, chains: set["asyncio.Task[object]"]

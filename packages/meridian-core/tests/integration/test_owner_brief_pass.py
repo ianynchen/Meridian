@@ -20,6 +20,7 @@ from test_revise_runner import turn
 from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.sessions import DESCRIBE_SECTION
@@ -102,8 +103,9 @@ async def review(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(), reviewed(new_items=[]), *script])
     runs = DraftRunner(service, load_declaration(), fake, owner_brief_pass=on)
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     return fake, next(r for r in await service.runs_for(doc_id) if r.verb == "review")
 
 
@@ -272,8 +274,9 @@ async def test_a_tdd_review_runs_the_owner_brief_and_the_explain_session_togethe
         owner_brief_pass=True,
         consistency_pass=False,
     )
-    run = await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(tdd_id)
+    await chains.wait_idle()
     run = await service.get_run(run.id)
 
     assert run.state == "succeeded"
@@ -331,8 +334,9 @@ async def test_a_review_that_attaches_evidence_puts_the_brief_on_the_attach_revi
         consistency_pass=False,
         owner_brief_pass=True,
     )
-    run = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
     run = await service.get_run(run.id)
 
     assert run.state == "succeeded" and run.usage["owner_brief"]["state"] == "ok"
