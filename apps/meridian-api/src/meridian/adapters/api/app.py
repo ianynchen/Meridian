@@ -12,6 +12,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from meridian.adapters.api.documents import AppDeps, documents_router, install_error_handlers
+from meridian.adapters.api.settings import (
+    SettingsConflict,
+    SettingsRefused,
+    settings_router,
+)
 
 
 class Health(BaseModel):
@@ -77,7 +82,19 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
             allow_headers=["content-type"],
         )
         install_error_handlers(app)
+
+        @app.exception_handler(SettingsConflict)
+        async def _settings_conflict(_: Request, exc: SettingsConflict) -> Response:
+            return JSONResponse(
+                {"detail": "meridian.toml changed since you opened the page"}, status_code=409
+            )
+
+        @app.exception_handler(SettingsRefused)
+        async def _settings_refused(_: Request, exc: SettingsRefused) -> Response:
+            return JSONResponse({"detail": str(exc)}, status_code=400)
+
         app.include_router(documents_router(deps))
+        app.include_router(settings_router(deps.settings))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     return app

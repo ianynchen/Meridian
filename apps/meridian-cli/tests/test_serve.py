@@ -5,15 +5,18 @@ import os
 import signal
 from contextlib import AsyncExitStack
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 
+from meridian.adapters.api import make_app
 from meridian.adapters.cli import build_parser
-from meridian.adapters.cli.config import MeridianConfig
+from meridian.adapters.cli.config import MeridianConfig, load_config
 from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import AgentProfile
+from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.sweep import Draft, SweepItem
@@ -141,3 +144,92 @@ def test_a_loopback_bind_answers_only_the_loopback_names() -> None:
     for host in ("127.0.0.1", "localhost", "::1", "[::1]"):
         assert allowed_hosts(host) == ["127.0.0.1", "localhost", "[::1]"], host
     assert allowed_hosts("0.0.0.0") == ["*"]
+
+
+class RecordingEngine:
+    """Stands in for `TradewindEngine`: the runner's constructor and `aclose` touch only this."""
+
+    def __init__(self, settings: EngineSettings, made: "list[RecordingEngine]") -> None:
+        self.settings = settings
+        self.closed = 0
+        made.append(self)
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+def _config_text(dsn: str, tmp_path: Path) -> str:
+    return f"""dsn = "{dsn}"
+operator = "human:tester"
+scratch_dir = "{tmp_path / "scratch"}"
+
+[agents.profiles.sonnet]
+backend = "claude"
+model = "claude-sonnet-5-5"
+
+[agents.profiles.opus]
+backend = "claude"
+model = "claude-opus-5-5"
+
+[agents]
+research_skip = "ask"
+
+[agents.verbs]
+default = "sonnet"
+"""
+
+
+async def _save_through_the_api(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, stack: AsyncExitStack
+) -> tuple[Any, "list[RecordingEngine]"]:
+    path = tmp_path / "meridian.toml"
+    path.write_text(_config_text(test_dsn, tmp_path), encoding="utf-8")
+    made: list[RecordingEngine] = []
+    deps = await prepare(
+        load_config(path),
+        stack,
+        schema_name=scratch_schema,
+        binnacle_schema=binnacle_schema,
+        config_path=path,
+        make_engine=lambda settings: RecordingEngine(settings, made),  # type: ignore[arg-type,return-value]
+    )
+    transport = httpx.ASGITransport(app=make_app(deps))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+        body = (await client.get("/settings")).json()
+        for key in (
+            "operator",
+            "portal_origin",
+            "in_effect",
+            "verb_types",
+        ):  # read-only: not sent back
+            del body[key]
+        body["agents"]["research_skip"] = "rule"
+        body["verbs"]["draft"]["profile"] = "opus"
+        reply = await client.put("/settings", json=body)
+    assert reply.status_code == 200, reply.text
+    return deps, made
+
+
+async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    async with AsyncExitStack() as stack:
+        deps, made = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+        )
+        async with deps.coordinator.use() as runner:
+            assert runner.research_skip == "rule"
+        assert len(made) == 2
+        assert made[1].settings.verbs["draft"] == "opus"
+        assert made[0].settings.verbs.get("draft") is None
+        assert [e.closed for e in made] == [1, 0]  # nothing used the old runner
+
+
+async def test_shutdown_after_a_swap_closes_both_engines(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    async with AsyncExitStack() as stack:
+        _, made = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+        )
+    assert [e.closed for e in made] == [1, 1]

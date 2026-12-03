@@ -568,3 +568,37 @@ async def test_a_swap_to_rule_during_an_assisted_check_starts_the_research_on_th
     assert await verbs(service, doc_id) == ["describe", "research", "research-skip"]
     assert len(old.sessions) == 1  # the check alone
     assert {"libraries", "architecture", "decisions"} <= {s.subject for s in new.sessions}
+
+
+async def test_a_swap_to_web_off_during_the_check_gives_the_next_step_no_web(
+    service: AuthoringService, sources: dict[str, Any]
+) -> None:
+    """The check works on a web runner; a swap to web off happens during it; the research
+    step after it runs on the new runner and opens no web."""
+    doc_id = await new_prd(service)
+    gate = asyncio.Event()
+
+    async def held(session: Any) -> Any:
+        await gate.wait()
+        return verdicts(verdict("features"), verdict("domain"), verdict("pitfalls"))
+
+    old = SubjectEngine({"": [held]})
+    new = SubjectEngine(
+        {
+            "": [good()],
+            "existing": [found(nothing("Looked for the current order code."))],
+            "features": [found(nothing())],
+            "domain": [found(nothing())],
+            "pitfalls": [found(nothing())],
+        }
+    )
+    chains = RunCoordinator(runner(service, old, sources, research_skip="rule"))
+    await chains.start_prd(doc_id, ["app"])
+    chains.swap(runner(service, new, sources, web=False, research_skip="rule"), FakeClose())
+    gate.set()
+    await chains.wait_idle()
+
+    assert len(old.sessions) == 1  # the check alone, on the old runner
+    assert {"existing", "features", "domain", "pitfalls"} <= {s.subject for s in new.sessions}
+    researching = [w for s, w in zip(new.sessions, new.webs, strict=True) if s.subject]
+    assert len(researching) == 4 and all(w is None for w in researching)

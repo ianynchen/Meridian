@@ -181,6 +181,11 @@ time_cap_seconds = 3600
 profile = "codex"
 max_attempts = 2
 
+[agents.verbs.research-skip]  # the check only judges need: it reads little and ends soon
+time_cap_seconds = 300
+tool_calls = 40
+read_chars = 200000
+
 [agents.verbs.low-level-design]
 tool_calls = 200
 time_cap_seconds = "none"

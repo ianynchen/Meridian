@@ -266,6 +266,28 @@ async def test_a_swap_during_research_starts_the_draft_on_the_new_runner(
     assert states == ["succeeded"]
 
 
+async def test_a_swap_to_web_off_gives_later_research_no_web(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+) -> None:
+    old = prd_research(existing=[found(nothing("Looked for the current order code."))])
+    chains = RunCoordinator(runner(service, old, sources, web=True), FakeClose())
+    await chains.start_prd(await new_prd(service), ["app"])
+    later = prd_research(
+        existing=[found(nothing("Looked for the current order code."))], **{"": [good(), good()]}
+    )
+    chains.swap(runner(service, later, sources, web=False), FakeClose())  # the run is working
+    await chains.wait_idle()
+    # the run that started before the swap keeps its web subjects
+    assert len([w for w in old.webs if w is not None]) == 3
+    assert [s.subject for s in later.sessions] == [""]  # only the draft step is on the new runner
+
+    await chains.start_prd(await new_prd(service), ["app"])
+    await chains.wait_idle()
+    # the sessions open (local and web-off subjects), and none has web
+    researching = [w for s, w in zip(later.sessions, later.webs, strict=True) if s.subject]
+    assert len(researching) == 4 and all(w is None for w in researching)
+
+
 async def test_the_existing_subject_of_a_prd_is_local_research_with_the_sources(
     service: AuthoringService,
     meridian_store: MeridianStore,

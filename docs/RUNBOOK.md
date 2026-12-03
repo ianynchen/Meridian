@@ -503,7 +503,7 @@ does. One table for a type sets the profile and the limits of all its verbs:
 | `editor` | `revise`, `plan-fix` |
 | `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete` |
 | `recorder` | `decisions`, `explain`, `owner_brief` |
-| `researcher` | `describe`, `lookup` |
+| `researcher` | `describe`, `lookup`, `research`, `research-skip` |
 
 ```toml
 [agents.types.designer]
@@ -618,8 +618,8 @@ out `-n`.
 
 ### Consistency pass
 
-- `[agents] consistency_pass = true` is the default. With `false`, a low-level review starts
-  with no consistency pass first.
+- `[agents] consistency_pass = true` is the default. With `false`, a review of a TDD or a
+  low-level TDD starts with no consistency pass first.
 
 ### Rating pass
 
@@ -1381,6 +1381,33 @@ page, above "Saved revision".
   view shows "kept by human:trial-driver" and "answered by human:trial-driver", and the owner
   sees which decisions nobody real checked. One config gives one operator for each API
   process: your own actions on that instance also show as the driver.
+
+## The Settings page
+
+The portal's Settings page (`/settings`, the last item of the main menu) edits
+`meridian.toml`. It shows the file's own values at each layer: the switches under
+`[agents]`, the profiles, and one table of layers. The table starts with "All agents"
+(`[agents]`); then each agent type, with its verbs under it. Each row has a name, its key in
+the file and a line on what it does. An empty box of a verb shows the value in effect in
+grey, and under it the layer that set it (for example "from Reviewer"). Then the sources and
+the scratch folder. A limit field takes a whole number, `none` (no limit) or nothing (not
+set; the key leaves the file). The time cap is in minutes on the page and takes a decimal
+too (30 is `time_cap_seconds = 1800` in the file; 1.5 is 90). A wrong entry marks the field and turns Save off.
+The model of a profile offers the known models of its backend, and takes any other model id.
+A profile shows the path of its `api_key_file`, never a key. Paths show as written in the
+file (for example `~/meridian-scratch`).
+
+- **Save** calls `PUT /settings`. The file changes only where a value changed, and the
+  running service uses the new settings at once. The page says "Saved. New runs use these
+  settings; runs in progress keep the settings they started with."
+- **Read-only fields:** `operator` and `portal_origin`. Change these in `meridian.toml`, then
+  restart `meridian serve`. The database settings are not on the page.
+- **409** (`meridian.toml changed since you opened the page`): you or a tool edited the file
+  after the page loaded. The edit in the file stays. The page shows a Reload button; it
+  fetches the file again and drops your unsaved changes.
+- **400:** the reader refused the new values (for example a negative limit, or a removed
+  profile that a verb still names). The message is the reader's, and the file does not change.
+- A comment inside a `[[sources]]` entry is lost when the sources list changes.
 
 ## Document storage
 

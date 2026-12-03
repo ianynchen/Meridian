@@ -34,6 +34,10 @@ does not keep the old engine open.
 Shutdown: a caller waits first with `wait_idle`, as `serve.py` does (a timeout cancels
 the chains and the runs together); `aclose` then closes each engine once.
 
+The caller of `swap` is the settings save in `serve.py`
+(`apps/meridian-cli/src/meridian/adapters/cli/serve.py`): it builds the new runner from the
+saved file and swaps it in.
+
 Example: the owner changes the model while a review runs. That review ends on the old
 runner. The fix run that follows starts on the new runner.
 
