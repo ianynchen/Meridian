@@ -436,8 +436,8 @@ class _Review:
     complete: tuple[list[dict[str, object]], dict[str, object]] | None = None
     # The first prompt sets the fields below.
     stored: StoredContent | None = None
-    #: The parent's content: a routed item's (rating); None for a document with no parent.
-    parent: StoredContent | None = None
+    #: The ancestors' content, the parent first: a routed item's (rating); empty with no parent.
+    ancestors: list[StoredContent] = field(default_factory=list)
     groups: list[Group] = field(default_factory=list)
     quotes: Callable[[Group, ReviewItem], bool] | None = None
     #: The code's fix-landed findings of a narrow re-check.
@@ -770,7 +770,7 @@ class _RatingTask(_ReviewTask):
     async def before_store(self) -> None:
         turn, review = self.turn, self.review
         rated, turn.usage["rating"] = await self.runner._passes.rating_pass_on(
-            turn.items, turn.rate_at, review.content, review.parent, review.deadline
+            turn.items, turn.rate_at, review.content, review.ancestors, review.deadline
         )
         turn.output = {**turn.output, "new_items": rated}
 
@@ -792,7 +792,7 @@ class _ExplainTask(_ReviewTask):
             turn.explain_at,
             turn.threads,
             review.content,
-            review.parent,
+            review.ancestors,
             review.sort_texts,
             review.deadline,
         )
@@ -1249,7 +1249,7 @@ class _ReviewRuns:
             groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
             review.quotes = _group_quotes(self._declaration, stored, ancestors)
             review.stored = stored
-            review.parent = next(iter(ancestors.values()), None)
+            review.ancestors = list(ancestors.values())
             review.sort_texts = [  # the document and every ancestor (the FRD's ACs too)
                 t
                 for c in (stored, *ancestors.values())

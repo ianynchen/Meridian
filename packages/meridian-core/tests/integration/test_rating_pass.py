@@ -373,7 +373,7 @@ async def test_a_routed_item_gets_the_parent_items_text(
     section, entries = next((s, e) for s, e in parent.structured.items() if e and "id" in e[0])
     item = {**finding("q"), "parent_item": entries[0]["id"]}
 
-    [entry] = json.loads(_rate_items([item], [0], stored_now, parent, None))
+    [entry] = json.loads(_rate_items([item], [0], stored_now, [parent], None))
 
     assert entry["parent"]["section"] == section
     assert entry["parent"]["id"] == entries[0]["id"]
@@ -387,10 +387,10 @@ async def test_a_section_finding_gets_the_item_lines_and_the_size_rule_cuts_them
     section = next(s for s, e in stored_now.structured.items() if e)
     item = {**finding("q"), "section": section}
 
-    full = _rate_items([item], [0], stored_now, parent, None)
+    full = _rate_items([item], [0], stored_now, [parent], None)
     [entry] = json.loads(full)
     assert entry["on"]["section"] == section
     assert len(entry["on"]["items"]) == len(stored_now.structured[section])
 
-    [cut] = json.loads(_rate_items([item], [0], stored_now, parent, 1))
+    [cut] = json.loads(_rate_items([item], [0], stored_now, [parent], 1))
     assert "items" not in cut["on"] and cut["note"] == item["note"]

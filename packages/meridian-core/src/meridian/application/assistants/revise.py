@@ -1609,7 +1609,7 @@ class _ReviseRuns:
             range(len(found)),
             [t for _, t in found],
             stored,
-            next(iter(ancestors.values()), None),
+            list(ancestors.values()),
             texts,
             deadline,
         )

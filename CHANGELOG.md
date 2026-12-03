@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The rating and explain passes read a finding's `parent_item` on any ancestor (the parent, or
+  a higher document), not on the parent only.
 - A chosen option that breaks a requirement raises an item where it lives (research.md
   §18): when an answer chooses an option whose "Conflicts:" names ids, the answer run adds
   one blocking `conflict` finding on each id, in this document or the ancestor that holds
