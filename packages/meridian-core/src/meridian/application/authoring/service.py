@@ -31,6 +31,7 @@ from meridian.application.docmodel import (
     work_order_section,
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
+from meridian.application.docmodel.dependencies import DEPENDENCY_CODES
 from meridian.application.identity import agent, engine, operator
 from meridian.application.ports import (
     ChildExists,
@@ -1889,7 +1890,7 @@ class AuthoringService:
                     *(
                         f
                         for f in check_document(decl, content)
-                        if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES
+                        if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES | DEPENDENCY_CODES
                     ),
                     *check_against_parent(decl, content, ancestors),
                 ]

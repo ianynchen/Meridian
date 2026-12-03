@@ -205,6 +205,21 @@ _OUTSIDE_FLOWS, _WRITES, _PARTIES = "outside_flows", "writes", "parties"
 _PROVIDER = "provider"
 
 
+def _overlap_siblings(section: Section, field: Field) -> list[Field]:
+    """The single refs to the target of the list `field` that it never holds (`ref-overlap`),
+    but a contract's provider, which is one of its parties (`provider-not-party`)."""
+    assert section.item is not None
+    return [
+        sibling
+        for sibling in section.item.fields
+        if sibling is not field
+        and sibling.type == "ref"
+        and not sibling.many
+        and sibling.to == field.to
+        and (field.name, sibling.name) != (_PARTIES, _PROVIDER)
+    ]
+
+
 def check_contracts(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
     """The operation references of this document (design-review-loop §2a), for each ref field
     whose target is a records field of the same type (a flow's `uses`):
@@ -1401,15 +1416,7 @@ class _Checker:
                         "a reference list repeats no id",
                     )
                 )
-            for sibling in section.item.fields:
-                if (
-                    sibling is field
-                    or sibling.type != "ref"
-                    or sibling.many
-                    or sibling.to != field.to
-                    or (field.name, sibling.name) == (_PARTIES, _PROVIDER)
-                ):
-                    continue
+            for sibling in _overlap_siblings(section, field):
                 sibling_value = item.get(sibling.name)
                 if isinstance(sibling_value, str) and sibling_value in values:
                     self.findings.append(
@@ -1808,15 +1815,7 @@ def _field_lines(
             if dotted and own and not field.many and (field.stem or not marked):
                 lines.append(f"{section.id}: {field.name} shares the stem of the item's own id")
         if field.many:
-            siblings = [
-                sibling.name
-                for sibling in section.item.fields
-                if own
-                and sibling is not field
-                and sibling.type == "ref"
-                and not sibling.many
-                and sibling.to == field.to
-            ]
+            siblings = [s.name for s in _overlap_siblings(section, field)] if own else []
             if siblings:
                 lines.append(
                     f"{section.id}: {field.name} repeats no id and never names {', '.join(siblings)}"

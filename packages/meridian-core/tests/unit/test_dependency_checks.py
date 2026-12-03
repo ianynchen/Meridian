@@ -2,7 +2,7 @@
 (docs/superpowers/specs/2026-12-03-component-dependencies-design.md, "Declaration v25",
 "The graphs"): a contract names its provider, and no component needs itself."""
 
-from meridian.application.docmodel import check_document, load_declaration
+from meridian.application.docmodel import check_document, describe_checks, load_declaration
 from meridian.application.docmodel.dependencies import check_components, find_cycles
 from meridian.domain.docmodel import DocFinding, DocumentContent
 
@@ -86,3 +86,9 @@ def test_a_tdd_without_provider_fields_gets_no_finding() -> None:
 
 def test_find_cycles_rotates_and_dedups() -> None:
     assert find_cycles({("b", "a"), ("a", "b"), ("c", "c")}) == [("a", "b"), ("c",)]
+
+
+def test_the_checks_say_the_provider_is_one_of_the_parties() -> None:
+    lines = describe_checks(D, "tdd")
+    assert "contracts: the provider of an item is one of its parties" in lines
+    assert not [line for line in lines if "parties" in line and "never names provider" in line]

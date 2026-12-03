@@ -23,6 +23,11 @@ from meridian.domain.docmodel import Declaration, DocFinding, DocumentContent, D
 _PARTIES, _PROVIDER = "parties", "provider"
 
 Edge = tuple[str, str]
+#: The codes of this module. They refuse Ratify too: a save keeps a known failure (a TDD that
+#: moves to v25 at an unrelated save), and the gate reads only the codes it is given.
+DEPENDENCY_CODES: frozenset[str] = frozenset(
+    {"provider-missing", "provider-not-party", "component-cycle"}
+)
 
 
 @dataclass(frozen=True)
