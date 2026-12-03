@@ -39,13 +39,17 @@ from meridian.application.assistants.sessions import (
     _Sources,
 )
 from meridian.application.assistants.sources import SourceReads
-from meridian.application.authoring import AuthoringService, only_research, render_markdown
+from meridian.application.authoring import (
+    RESEARCH_SKIP_VERB,
+    AuthoringService,
+    only_research,
+    render_markdown,
+)
 from meridian.application.ports import RunRow
 from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
 
-RESEARCH_SKIP_VERB = "research-skip"
 VERDICTS = ("research", "skip")
 
 #: The output of the check: one verdict for each subject to judge.
@@ -125,11 +129,13 @@ class _ResearchChecks:
         subjects: Sequence[str],
         reads: SourceReads | None,
         sources: Sequence[str],
+        always: Sequence[str] = (),
     ) -> RunRow:
         """Do the work of check run `run`: one session judges each of `subjects`, with the read
         tools over `reads` (the chosen `sources` at their commits; None: no source) and no
         web. On success `usage["research_skip"]` holds the verdicts (in the order of
-        `subjects`) and `sources`, and `usage["result"]` the line for the owner. A turn with
+        `subjects`), `sources` and `always` (the subjects that code always runs with them), and
+        `usage["result"]` the line for the owner. A turn with
         no output or with verdicts that code refuses gets one more turn; after it the run
         fails with the reason. Does not raise."""
         usage: dict[str, object] = {"prompts": prompt_record()}
@@ -171,7 +177,11 @@ class _ResearchChecks:
             )
             if verdicts is None:
                 return await self._sessions.fail(run, reason, attempts, usage)
-            usage["research_skip"] = {"verdicts": verdicts, "sources": list(sources)}
+            usage["research_skip"] = {
+                "verdicts": verdicts,
+                "sources": list(sources),
+                "always": list(always),
+            }
             usage["result"] = _result(verdicts)
             await self._service.succeed_run(run.id, run.document_id, attempts, usage)
         except Exception as exc:  # noqa: BLE001 - any error fails the run; `fail` logs it

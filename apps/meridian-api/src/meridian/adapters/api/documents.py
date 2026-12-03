@@ -753,7 +753,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         doc = await service.start_child(
             document_id, deps.operator, None if body is None else body.item
         )
-        return _summary(doc, None)
+        # the `rule` and `assisted` modes: a new TDD's research step starts with the check
+        return _summary(doc, await deps.runner.start_research_step(doc.id))
 
     @router.post(
         "/documents/{document_id}/describe",

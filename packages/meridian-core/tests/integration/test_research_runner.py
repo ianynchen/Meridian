@@ -166,6 +166,7 @@ def runner(
     web: bool = True,
     limits: dict[str, Limits] | None = None,
     sweep: DecisionSweep | None = None,
+    research_skip: str = "ask",
 ) -> DraftRunner:
     return DraftRunner(
         service,
@@ -176,6 +177,7 @@ def runner(
         consistency_pass=False,
         limits=limits,
         sweep=sweep,
+        research_skip=research_skip,
     )
 
 

@@ -63,6 +63,7 @@ async def test_the_check_stores_a_verdict_for_each_subject_that_can_run(
     assert usage["research_skip"] == {
         "verdicts": [given[0], given[2], given[1]],  # the order of the declaration
         "sources": ["app"],
+        "always": ["existing", "decisions"],
     }
     assert usage["result"] == (
         "Research suggested: libraries, architecture."
