@@ -742,5 +742,41 @@ showed one phase later, in design-details, and needed a second question.
    When the answer cannot be written without a conflict, it writes nothing for that part
    and raises one blocking `conflict` finding that quotes both texts, so that the owner
    chooses again or changes the other text. The owner still decides; the check stops a
-   silent conflict.
+   silent conflict. This check is a rule of the prompt only, and it did not catch a
+   conflict that the user chose knowingly. In the live check of 2026-12-02 on the
+   low-level TDD "Import store", the answer "B: only the lists leave out the hidden PRD"
+   was written as a decision with only a Risks entry, though the "Conflicts:" line of B
+   named REQ-PRI-003 and REQ-PRI-005. §18 closes that case in code.
 
+## 18. A chosen option that breaks a requirement raises an item where it lives (2026-12-02)
+
+The person who answers saw the conflict when they chose, so a new question to them is
+noise. A silent conflict is the defect. So code raises the conflict in the document that
+holds the broken text.
+
+1. **When.** An answer run on a question whose first message has two or more options. The
+   latest reply by a person (author `human:<id>`) chooses an option: a line that starts with
+   its letter ("B: …", "B.", "B)"), or a line that equals the option's text (the portal's
+   radio). A reply that names no option gets nothing from this rule; the prompt rule of
+   §17 point 2 still applies.
+2. **What.** For each chosen option whose "Conflicts:" is not "none found": one blocking
+   `conflict` finding on each id that the text names and that this document or an
+   ancestor holds. An id of an ancestor (the parent, the grandparent and up) gives an item
+   on that ancestor, anchored on the id, with this document as its origin. With no known
+   id (for example a code rule), one local item on the question's block.
+3. **The note.** It names the person by their user name, not "owner". Example:
+   `ianynchen chose option B of "Q1. Import store." (design-decisions), which names this
+   conflict: REQ-PRI-003 (the failed import keeps no PRD). Change REQ-PRI-003 so that it
+   agrees with the choice, or ask ianynchen to choose again.` With no id: "Change the
+   design or the code rule, or ask ianynchen to choose again."
+4. **Never a refusal.** The answer is still written. The rule adds items only; a failure
+   inside it is logged and adds nothing. The answer prompt (revise-answer.md) agrees: for a
+   conflict that the chosen option's "Conflicts:" names, the model writes the answer and
+   raises no item of its own (its coherence answer is `ok`); the rule of §17 point 2 stays
+   for a conflict that no "Conflicts:" line names.
+5. **No duplicate.** An item whose note is the first message of an open item where it
+   lands is not raised again, so a second answer run on the same question adds nothing.
+6. **Lifecycle.** The items stay open after a suggestion reject, as the model's own items
+   do: the store keeps no link from an item to its suggestion. Known issue, low
+   probability: the user chooses an option, then rejects the suggestion that writes it;
+   they close the item by hand.

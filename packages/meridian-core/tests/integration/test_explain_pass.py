@@ -346,10 +346,10 @@ async def test_the_size_rule_drops_the_items_blocks_first(
     section = next(s for s, e in stored_now.structured.items() if e)
     items = [{**finding("q"), "section": section}, {**finding("q"), "section": section}]
 
-    full = json.loads(_explain_items(items, [0, 1], stored_now, parent, None))
+    full = json.loads(_explain_items(items, [0, 1], stored_now, [parent], None))
     assert all("on" in e for e in full)
 
-    cut = json.loads(_explain_items(items, [0, 1], stored_now, parent, 1))
+    cut = json.loads(_explain_items(items, [0, 1], stored_now, [parent], 1))
     assert [sorted(e) for e in cut] == [["class", "kind", "n", "note", "quote", "quote_other"]] * 2
 
 

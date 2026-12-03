@@ -284,7 +284,7 @@ async def test_an_unknown_parent_item_is_refused(
     _, low_id = await low_level(service, meridian_store)
     with pytest.raises(ChecksFailed) as refused:
         await raise_on_parent(service, low_id, **routed("CON-ACME-99"))
-    assert "has no item CON-ACME-99" in refused.value.findings[0].message
+    assert "no ancestor's latest revision has item CON-ACME-99" in refused.value.findings[0].message
 
 
 async def test_an_frd_finding_on_its_parent_lands_on_the_prd(
@@ -441,3 +441,60 @@ async def test_fix_in_child_lands_on_the_child_item_or_its_section(
         t for t in await service.threads(low_id) if t.class_ == "conflict" and t.id != moved.id
     ]
     assert [t.block_id for t in moved_again] == [content.section_headers[section]]
+
+
+async def frd_requirement(
+    store: MeridianStore, tdd_id: UUID, section: str = "functional-requirements", n: int = 0
+) -> tuple[UUID, str, str]:
+    """(frd_id, section, id) of the n-th item of an FRD section: the grandparent of a
+    low-level TDD's parent."""
+    frd_id = (await store.get_document(tdd_id)).parent_id  # type: ignore[union-attr]
+    assert frd_id is not None
+    content = await latest(store, frd_id)
+    return frd_id, section, str(content.structured[section][n]["id"])
+
+
+async def test_a_low_level_tdd_raises_an_item_on_an_frd_requirement(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, low_id = await cited(service, meridian_store)
+    frd_id, _, req = await frd_requirement(meridian_store, tdd_id)
+    await raise_on_parent(service, low_id, **routed(req, "blocking"))
+    [thread] = [t for t in await service.threads(frd_id) if t.origin_document_id == low_id]
+    _, block = await block_of(meridian_store, frd_id, req)
+    assert (thread.document_id, thread.block_id, thread.severity) == (frd_id, block, "blocking")
+    assert [t.id for t in await service.raised_on_parent(low_id)] == [thread.id]
+    assert "The FRD has 1 open item from this document" in (await service.gate(low_id)).reasons
+
+
+async def test_an_id_only_in_a_ratified_ancestor_revision_is_not_a_home(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, low_id = await cited(service, meridian_store)
+    # A criterion that nothing cites, so that dropping it passes the FRD's checks.
+    frd_id, section, req = await frd_requirement(meridian_store, tdd_id, "acceptance-criteria", 1)
+    assert (await service.ancestor_item_homes(low_id))[req] == frd_id
+    assert (await service.ancestor_item_homes(low_id))["CON-ACME-01"] == tdd_id
+    _, block = await block_of(meridian_store, frd_id, req)
+    base = await meridian_store.latest_revision(frd_id)
+    assert base is not None
+    run = await service.start_run(frd_id, "revise", base.id)
+    drop = {"section": section, "action": "delete", "block_id": block, "after": None, "item": None}
+    await service.submit_suggestions(
+        frd_id, [("Drop it.", [drop])], [], agent(), run_id=run.id, attempts=1, usage=None
+    )
+    await accept_all(service, frd_id)
+    assert req not in await service.ancestor_item_homes(low_id)
+
+
+async def test_the_gate_names_each_ancestor_that_holds_an_open_item(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, low_id = await cited(service, meridian_store)
+    _, _, req = await frd_requirement(meridian_store, tdd_id)
+    await raise_on_parent(service, low_id, **routed(req, "blocking"))
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01", "blocking"))
+    reasons = (await service.gate(low_id)).reasons
+    assert "The TDD has 1 open item from this document" in reasons
+    assert "The FRD has 1 open item from this document" in reasons
+    assert (await service.raised_on_parent(low_id))[0].document_id == tdd_id  # parent first

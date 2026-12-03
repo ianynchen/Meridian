@@ -148,6 +148,17 @@ def test_the_answer_note_names_the_item_and_allows_several_changes() -> None:
         " constraints and NFRs) and against the rest of this document." in flat
     )
     assert "raise one finding of class `conflict`, rated `blocking`, that quotes both texts" in flat
+    # a chosen option's named conflicts: the answer is written, Meridian raises them (§18)
+    assert (
+        'When the answer chooses an option of a question, and the line "Conflicts:" of that'
+        " option names a conflict, the owner chose it with that conflict known: write the"
+        " answer, and raise no item for a conflict that the line names. Meridian raises those"
+        " items." in flat
+    )
+    assert 'without a conflict that no line "Conflicts:" names, make no change' in flat
+    assert (
+        'For a conflict that the line "Conflicts:" of the chosen option names, answer `ok`' in flat
+    )
     # the check reaches the code that the answer changes (research.md §17)
     assert "also check it against the current code that it changes" in flat
     # Trial 7: a reply that only accepts the item's proposal changed nothing (MERIDIAN-99).

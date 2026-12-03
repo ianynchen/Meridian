@@ -172,7 +172,9 @@ def _rated(item: Mapping[str, object]) -> bool:
     return not note.startswith(_QUOTE_NOT_FOUND) and not note.startswith("[goals-fit]")
 
 
-def _entry_text(content: StoredContent | None, section: str | None, ref: str) -> object:
+def _entry_text(
+    content: StoredContent | None, section: str | None, ref: str
+) -> dict[str, object] | None:
     """The fields of the item `ref` names (its id, `#n`, or `<id>.<operation>`) in `section`
     of `content` (None: any section), with its section; None when there is no such item."""
     if content is None:
@@ -186,17 +188,23 @@ def _entry_text(content: StoredContent | None, section: str | None, ref: str) ->
     return None
 
 
+def _ancestor_entry(ancestors: Sequence[StoredContent], ref: str) -> dict[str, object] | None:
+    """The item `ref` names on the nearest of `ancestors` (the parent first) that holds it."""
+    return next((e for c in ancestors if (e := _entry_text(c, None, ref)) is not None), None)
+
+
 def _rate_items(
     items: Sequence[Mapping[str, object]],
     wanted: Sequence[int],
     stored: StoredContent,
-    parent: StoredContent | None,
+    ancestors: Sequence[StoredContent],
     budget: int | None,
 ) -> str:
     """The rater's input (rating-pass §3.3), JSON: for each index in `wanted`, the item's `n`
     (index + 1), class, note and quotes, and `on`, the block it is on (the item's fields; for an
     item on a whole section, its narrative text and the first line of each of its items), or
-    `parent`, the parent's item. Over `budget` (the size rule), the sections' item lines go."""
+    `parent`, the item on the nearest ancestor that holds it (`ancestors`: the parent first).
+    Over `budget` (the size rule), the sections' item lines go."""
     parts: list[tuple[str, str | None]] = []
     for i in wanted:
         item = items[i]
@@ -206,7 +214,7 @@ def _rate_items(
         }
         section = str(item.get("section"))
         if (ref := item.get("parent_item")) is not None:
-            parts.append((_json({**entry, "parent": _entry_text(parent, None, str(ref))}), None))
+            parts.append((_json({**entry, "parent": _ancestor_entry(ancestors, str(ref))}), None))
         elif (ref := item.get("item")) is not None:
             parts.append((_json({**entry, "on": _entry_text(stored, section, str(ref))}), None))
         else:
@@ -258,7 +266,7 @@ def _explain_items(
     items: Sequence[Mapping[str, object]],
     wanted: Sequence[int],
     stored: StoredContent,
-    parent: StoredContent | None,
+    ancestors: Sequence[StoredContent],
     budget: int | None,
 ) -> str:
     """The explain session's items (readable-items §3.3), JSON: each entry of `_rate_items`
@@ -266,7 +274,7 @@ def _explain_items(
     items' blocks (`on`, `parent`) go, item by item; the item's own fields stay."""
     parts: list[tuple[str, str | None]] = []
     for i in wanted:
-        [entry] = json.loads(_rate_items(items, [i], stored, parent, None))
+        [entry] = json.loads(_rate_items(items, [i], stored, ancestors, None))
         entry = {"n": entry.pop("n"), "kind": items[i].get("kind"), **entry}  # a question too
         bare = {k: v for k, v in entry.items() if k not in ("on", "parent")}
         parts.append((_json(entry), _json(bare)))
@@ -759,7 +767,7 @@ class _Passes:
         items: Sequence[Mapping[str, object]],
         candidates: Sequence[int],
         stored: StoredContent,
-        parent: StoredContent | None,
+        ancestors: Sequence[StoredContent],
         deadline: float | None,
     ) -> tuple[list[dict[str, object]], dict[str, object]]:
         """The rating pass of a review (rating-pass §3): one `rate` session rates each item of
@@ -783,7 +791,9 @@ class _Passes:
             "rate",
             "rater",
             self._rate,
-            lambda: rate_prompt(_rate_items(items, wanted, stored, parent, self._prompt("rate"))),
+            lambda: rate_prompt(
+                _rate_items(items, wanted, stored, ancestors, self._prompt("rate"))
+            ),
             "ratings",
             lambda given: _rating_problems(given, [i + 1 for i in wanted], ratings),
             deadline,
@@ -911,7 +921,7 @@ class _Passes:
         candidates: Sequence[int],
         threads: Sequence[UUID],
         stored: StoredContent,
-        parent: StoredContent | None,
+        ancestor_contents: Sequence[StoredContent],
         texts: Sequence[str],
         deadline: float | None,
     ) -> None:
@@ -947,7 +957,7 @@ class _Passes:
                     "explain session",
                     self._explain,
                     lambda: explain_prompt(
-                        document, _explain_items(items, wanted, stored, parent, budget)
+                        document, _explain_items(items, wanted, stored, ancestor_contents, budget)
                     ),
                     "items",
                     lambda given: _explain_problems(given, [i + 1 for i in wanted]),

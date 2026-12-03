@@ -379,7 +379,7 @@ def review_evidence_part(evidence: str) -> str:
 
 def parent_items_part(items: str) -> str:
     """The part a low-level round or review adds to its first prompt: how to raise a finding
-    on the parent (`parent_item`) and the open items that the document raised there
+    on an ancestor (`parent_item`) and the open items that the document raised there
     (`items`, JSON; design-evidence §2)."""
     return Template(_text("parent-items.md")).substitute(items=items)
 

@@ -1693,16 +1693,38 @@ class AuthoringService:
         return status
 
     async def raised_on_parent(self, document_id: UUID) -> list[ThreadRow]:
-        """The open items that the document raised on its parent (design-evidence §2):
+        """The open items that the document raised on any ancestor (design-evidence §2):
         a blocking one holds its Ratify (`_gate`). Raises `DocumentNotFound`."""
-        doc = await self._document(document_id)
-        if doc.parent_id is None:
-            return []
+        homes = await self._ancestor_latest(await self._document(document_id))
         return [
             t
-            for t in await self._store.open_threads(doc.parent_id)
+            for home in homes
+            for t in await self._store.open_threads(home)
             if t.origin_document_id == document_id
         ]
+
+    async def _ancestor_latest(self, doc: DocumentRow) -> dict[UUID, RevisionRow]:
+        """The latest revision of each ancestor of `doc`, parent first."""
+        found: dict[UUID, RevisionRow] = {}
+        while doc.parent_id is not None:
+            doc = await self._document(doc.parent_id)
+            latest = await self._store.latest_revision(doc.id)
+            assert latest is not None  # a child is made from its parent's ratified revision
+            found[doc.id] = latest
+        return found
+
+    async def ancestor_item_homes(self, document_id: UUID) -> dict[str, UUID]:
+        """Each item id of each ancestor's latest revision, mapped to that ancestor's
+        document id; parent first, so an id that two ancestors hold maps to the nearer one.
+        Raises `DocumentNotFound`."""
+        homes: dict[str, UUID] = {}
+        for home, revision in (
+            await self._ancestor_latest(await self._document(document_id))
+        ).items():
+            for entries in StoredContent.model_validate(revision.content).structured.values():
+                for entry in entries:
+                    homes.setdefault(str(entry.get("id")), home)
+        return homes
 
     async def _child_running(self, children: Sequence[DocumentRow]) -> str | None:
         """The gate reason while a run works on a child (journey §7; the first such child),
@@ -1807,12 +1829,11 @@ class AuthoringService:
         # (owner ruling 2026-11-27; advisory never refuses Ratify, design-evidence §2a).
         gating = {r.id for r in (decl or self._declaration).ratings if r.ratification != "none"}
         routed = [t for t in await self.raised_on_parent(document_id) if t.severity in gating]
-        if routed:
-            parent = await self._document(routed[0].document_id)
-            n = len(routed)
+        for home in dict.fromkeys(t.document_id for t in routed):  # nearest ancestor first
+            n = sum(t.document_id == home for t in routed)
             reasons.append(
-                f"The {parent.doc_type.upper()} has {n} open item{'s' if n > 1 else ''}"
-                " from this document"
+                f"The {(await self._document(home)).doc_type.upper()} has {n} open "
+                f"item{'s' if n > 1 else ''} from this document"
             )
         if latest is not None and decl is not None:
             # `decl` is the rules the revision was written under (piece 2 §3). Which ratings gate is the declaration's fact. "acknowledge" gates like "refuse":
@@ -1869,7 +1890,7 @@ class AuthoringService:
 
         The gate, in order: no live proposal and no waiting suggestion; `revision_seq` is the latest revision; no
         incomplete review request (a review is in progress); no open item that the document
-        raised on its parent (`raised_on_parent`) with a rating that gates; no open item whose rating's
+        raised on an ancestor (`raised_on_parent`) with a rating that gates; no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
         blocking items, which leave the gate only by being closed (deferred included);
         advisory items have no effect (FR-1.6); no required section empty, no target
@@ -2742,11 +2763,11 @@ class AuthoringService:
     async def _routed(
         self, doc: DocumentRow, review_items: Sequence[ReviewItem], author: Actor
     ) -> tuple[list[ReviewItem], list[tuple[NewThread, NewThreadMessage]]]:
-        """The items with no `parent_item`, and the others as threads on the parent
-        (design-evidence §2): each anchored on its item in the parent's latest revision,
-        checked at the item level there, with `doc` as its origin. It keeps the review's
-        rating (§2.1, owner ruling 2026-11-29). Raises `ChecksFailed` (`doc` has no parent, an item the parent's
-        latest revision does not have, a failed item check)."""
+        """The items with no `parent_item`, and the others as threads on the
+        ancestor that holds the item (design-evidence §2): each anchored on its item in that
+        ancestor's latest revision, checked at the item level there, with `doc` as its origin. It keeps the review's
+        rating (§2.1, owner ruling 2026-11-29). Raises `ChecksFailed` (`doc` has no parent, or an item no ancestor's
+        latest revision has, a failed item check)."""
         review_items = [_op_anchor(i) for i in review_items]
         local = [i for i in review_items if i.parent_item is None]
         routed = [i for i in review_items if i.parent_item is not None]
@@ -2763,40 +2784,47 @@ class AuthoringService:
                     for i in routed
                 ]
             )
-        latest = await self._store.latest_revision(doc.parent_id)
-        assert latest is not None  # a child is made from its parent's ratified revision
-        parent = StoredContent.model_validate(latest.content)
-        home = {
-            str(entry.get("id")): section
-            for section, entries in parent.structured.items()
-            for entry in entries
-        }
-        missing = [i for i in routed if i.parent_item not in home]
+        latest_of = await self._ancestor_latest(doc)
+        homes = await self.ancestor_item_homes(doc.id)
+        missing = [i for i in routed if i.parent_item not in homes]
         if missing:
             raise ChecksFailed(
                 [
                     _finding(
                         "review-anchor-unresolved",
                         "parent_item",
-                        f"the parent's latest revision has no item {i.parent_item}",
+                        f"no ancestor's latest revision has item {i.parent_item}",
                     )
                     for i in missing
                 ]
             )
-        anchored = [
-            i.model_copy(
-                update={
-                    "section": home[i.parent_item],
-                    "item": i.parent_item,
-                    "parent_item": None,
-                }
-            )
-            for i in routed
-            if i.parent_item is not None  # for mypy: `routed` has only such items
-        ]
-        pairs = self._item_threads(doc.parent_id, parent, anchored, author, revision=latest)
+        by_home: dict[UUID, list[tuple[int, ReviewItem]]] = {}
+        for n, i in enumerate(routed):
+            assert i.parent_item is not None  # `routed` has only such items
+            by_home.setdefault(homes[i.parent_item], []).append((n, i))
+        built: dict[int, tuple[NewThread, NewThreadMessage]] = {}
+        for home, group in by_home.items():
+            content = StoredContent.model_validate(latest_of[home].content)
+            section_of = {
+                str(entry.get("id")): section
+                for section, entries in content.structured.items()
+                for entry in entries
+            }
+            anchored = [
+                i.model_copy(
+                    update={
+                        "section": section_of[str(i.parent_item)],
+                        "item": i.parent_item,
+                        "parent_item": None,
+                    }
+                )
+                for _, i in group
+            ]
+            pairs = self._item_threads(home, content, anchored, author, revision=latest_of[home])
+            built.update({n: p for (n, _), p in zip(group, pairs, strict=True)})
+        pairs = [built[n] for n in range(len(routed))]
         # The child's own place of each finding, so that a rejection with `fix_in_child`
-        # can raise it there (the parent is right, the child changes).
+        # can raise it there (the ancestor is right, the child changes).
         places = [{"child_section": i.section, "child_item": i.item} for i in routed]
         return local, [
             (replace(t, origin_document_id=doc.id, anchor_meta=place), m)
@@ -2942,8 +2970,8 @@ class AuthoringService:
         rejection before the first save, whose review then carries the response. A
         reopened item cannot be rejected again (`ValueError`; DEC-0019).
 
-        With `fix_in_child`, on an item that a child raised on this document: the parent
-        is right, so the child changes. The same finding is raised on the child, as a
+        With `fix_in_child`, on an item that a child raised on this document: this
+        document is right, so the child changes. The same finding is raised on the child, as a
         blocking conflict at the child's recorded place (its section when the item is
         gone), so that it does not disappear with the rejection. `ValueError` for a local
         item, or a routed one with no recorded place."""
@@ -2954,7 +2982,7 @@ class AuthoringService:
         thread = await self._thread(thread_id)
         if thread.origin_document_id is None:
             raise ValueError(
-                "fix_in_child applies only to an item that a child raised on its parent"
+                "fix_in_child applies only to an item that a child raised on an ancestor"
             )
         place = thread.anchor_meta if isinstance(thread.anchor_meta, dict) else {}
         if not place.get("child_section"):
@@ -3005,7 +3033,7 @@ class AuthoringService:
         recorded lowering that takes it out of the ratification gate (`ValueError` when the
         reason is blank). A blocking deferral requests a review like a rejection (reason
         'deferral'; DEC-0019), and a reopened item cannot be deferred again. A blocking item
-        of a low-level TDD, or one a child raised on its parent, is not deferred
+        of a low-level TDD, or one a child raised on an ancestor, is not deferred
         (`can_defer`): it is answered or rejected."""
         await self._settle(thread_id, "deferred", reason, actor)
 
@@ -3233,7 +3261,7 @@ def _severity(rating: str) -> str:
 
 def can_defer(doc_type: str, severity: str | None, *, routed: bool = False) -> bool:
     """False for a blocking item of a low-level TDD (its plan needs the answer) and for a
-    blocking item that a child raised on its parent (`routed`; design-evidence §2.1)."""
+    blocking item that a child raised on an ancestor (`routed`; design-evidence §2.1)."""
     return not (severity == "blocking" and (routed or doc_type == "low-level-tdd"))
 
 

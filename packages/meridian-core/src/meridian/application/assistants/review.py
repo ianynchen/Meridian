@@ -436,8 +436,8 @@ class _Review:
     complete: tuple[list[dict[str, object]], dict[str, object]] | None = None
     # The first prompt sets the fields below.
     stored: StoredContent | None = None
-    #: The parent's content: a routed item's (rating); None for a document with no parent.
-    parent: StoredContent | None = None
+    #: The ancestors' content, the parent first: a routed item's (rating); empty with no parent.
+    ancestors: list[StoredContent] = field(default_factory=list)
     groups: list[Group] = field(default_factory=list)
     quotes: Callable[[Group, ReviewItem], bool] | None = None
     #: The code's fix-landed findings of a narrow re-check.
@@ -642,7 +642,7 @@ class _BuilderSortTask(_ReviewTask):
 
     async def _known(self) -> set[str]:
         """The ids of the items that an `asked` entry can name: each open question or finding
-        of the document, and each open one that it raised on its parent. A closed item is
+        of the document, and each open one that it raised on an ancestor. A closed item is
         not one: its answer is in the document, so the entry is `answered` with a quote."""
         service, document_id = self.runner._service, self.review.run.document_id
         threads = [
@@ -655,14 +655,14 @@ class _BuilderSortTask(_ReviewTask):
 
     async def _not_open(self, raised: list[dict[str, object]]) -> list[dict[str, object]]:
         """`raised` without each item whose note is the first message of an item that is
-        open already, on the document or raised by it on its parent."""
+        open already, on the document or raised by it on an ancestor."""
         service, document_id = self.runner._service, self.review.run.document_id
         routed = await service.raised_on_parent(document_id)
         open_ = {t.id for t in await service.threads(document_id) if t.state == "open"}
         open_ |= {t.id for t in routed if t.state == "open"}
         messages = list(await service.thread_messages(document_id))
-        if routed:
-            messages += await service.thread_messages(routed[0].document_id)
+        for home in dict.fromkeys(t.document_id for t in routed):
+            messages += await service.thread_messages(home)
         first: dict[object, str] = {}
         for message in messages:
             first.setdefault(message.thread_id, message.body)
@@ -770,7 +770,7 @@ class _RatingTask(_ReviewTask):
     async def before_store(self) -> None:
         turn, review = self.turn, self.review
         rated, turn.usage["rating"] = await self.runner._passes.rating_pass_on(
-            turn.items, turn.rate_at, review.content, review.parent, review.deadline
+            turn.items, turn.rate_at, review.content, review.ancestors, review.deadline
         )
         turn.output = {**turn.output, "new_items": rated}
 
@@ -792,7 +792,7 @@ class _ExplainTask(_ReviewTask):
             turn.explain_at,
             turn.threads,
             review.content,
-            review.parent,
+            review.ancestors,
             review.sort_texts,
             review.deadline,
         )
@@ -1249,7 +1249,7 @@ class _ReviewRuns:
             groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
             review.quotes = _group_quotes(self._declaration, stored, ancestors)
             review.stored = stored
-            review.parent = next(iter(ancestors.values()), None)
+            review.ancestors = list(ancestors.values())
             review.sort_texts = [  # the document and every ancestor (the FRD's ACs too)
                 t
                 for c in (stored, *ancestors.values())

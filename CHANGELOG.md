@@ -5,12 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The rating and explain passes read a finding's `parent_item` on any ancestor (the parent, or
+  a higher document), not on the parent only.
+- A chosen option that breaks a requirement raises an item where it lives (research.md
+  §18): when an answer chooses an option whose "Conflicts:" names ids, the answer run adds
+  one blocking `conflict` finding on each id, in this document or the ancestor that holds
+  it (any ancestor, not only the parent); with no known id, one item on the question. The
+  note names the user who chose. The answer is never refused for it, and a second answer
+  run adds no duplicate. The answer prompt (v8) writes such a choice and raises no item of
+  its own for a conflict that the option names. A portal item that a grandchild raised
+  shows its origin. Found in the live check of 2026-12-02: the prompt rule alone wrote
+  a conflicting choice as a decision.
 - Each option of a design or low-level design question names what it breaks (research.md
   §17): a line "Conflicts:" with each requirement, decision or code rule, or "none found";
-  code refuses an option with no such line. The answer run also checks the owner's answer
-  against the current code it changes, and raises a blocking conflict instead of writing
-  it; an answer run's conflict finding is now blocking on every document type. Found in the
-  PRD trial of 2026-12-02.
+  code refuses an option with no such line. A prompt rule asks the answer run to check the
+  owner's answer against the current code it changes, and to raise a blocking conflict
+  instead of writing it; the live check of 2026-12-02 showed that the rule alone does not
+  catch a chosen option's conflict, and §18 closes that case in code. An answer run's
+  conflict finding is now blocking on every document type. Found in the PRD trial of
+  2026-12-02.
 - Research before a PRD's first draft (MERIDIAN-117, slice 4): `POST /documents` starts a
   research run (subjects `features`, `domain`, `pitfalls`, `existing`); the draft follows
   unless a blocking research question waits, and gets the claims in its prompt. The body

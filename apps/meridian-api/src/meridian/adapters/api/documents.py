@@ -504,6 +504,13 @@ def documents_router(deps: AppDeps) -> APIRouter:
         gating = frozenset(r.id for r in rules.ratings if r.ratification != "none")
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
         children = await service.children_of(document_id)
+        threads = await service.threads(document_id)
+        # A routed item comes from a descendant: a child, or deeper (research.md §18).
+        origins = {c.id: c.title for c in children}
+        for t in threads:
+            if t.origin_document_id is not None and t.origin_document_id not in origins:
+                view_of = await service.document_view(t.origin_document_id)
+                origins[t.origin_document_id] = view_of.document.title
         try:
             # Refuses a type without a child type, and a latest revision not ratified.
             await service.extract_base(document_id)
@@ -545,7 +552,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         # the options, or a PRD's first draft, wait for the research or the owner's skip
         # (research.md §4.5, §16); only a document whose next step is open waits
         research_wait = (
-            research_waits(doc_type, stored, await service.threads(document_id))
+            research_waits(doc_type, stored, threads)
             if can_options or (first and not skipped)
             else None
         )
@@ -599,8 +606,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     where.get(t.block_id, (0, None))[1],
                     replies.get(t.id, []),
                     doc.doc_type,
-                    # A routed item comes from a child of this document.
-                    next((c.title for c in children if c.id == t.origin_document_id), None),
+                    None if t.origin_document_id is None else origins[t.origin_document_id],
                     t.id in by_owner,
                     authors.get(t.id, []),
                     gating,
@@ -608,7 +614,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 # Open items first; then by section, in the declaration's order (a block
                 # that is gone last); then by rating, in the declaration's order.
                 for t in sorted(
-                    await service.threads(document_id),
+                    threads,
                     key=lambda t: (
                         t.state != "open",
                         where.get(t.block_id, (math.inf, None))[0],
@@ -655,7 +661,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and idle
             and can_plan(doc_type)
             and not structured.get("work-orders")
-            and not plan_waits(await service.threads(document_id)),
+            and not plan_waits(threads),
             can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
             decisions_notice=await service.decisions_notice(document_id),
             coverage=[

@@ -151,12 +151,10 @@ _ALWAYS_FULL = ("non-goals", "constraints-assumptions", "nfrs", "feature-nfrs")
 _OPTION = re.compile(r"^[\s>]*(?:[-*]\s*)?(?:\*\*)?([A-E])\.(?:\*\*)?\s")
 
 
-def options_without_conflicts(text: str) -> list[str]:
-    """The letters of the options of a design question that name no conflicts (research.md
-    §17): each option of a question with two or more options says 'Conflicts:'. An option
-    runs from its line to the next option or to the recommendation.
-    shortcut: one note with two questions merges their options by letter; split the note
-    when a trial shows it."""
+def option_texts(text: str) -> dict[str, str]:
+    """Letter -> the option's text, markup kept: from its line to the next option or to the
+    recommendation. shortcut: one note with two questions merges their options by letter;
+    split the note when a trial shows it."""
     options: dict[str, list[str]] = {}
     current: list[str] | None = None
     for line in text.splitlines():
@@ -166,9 +164,70 @@ def options_without_conflicts(text: str) -> list[str]:
             current = None
         if current is not None:
             current.append(line)
+    return {letter: "\n".join(lines) for letter, lines in options.items()}
+
+
+def options_without_conflicts(text: str) -> list[str]:
+    """The letters of the options of a design question that name no conflicts (research.md
+    §17): each option of a question with two or more options says 'Conflicts:'."""
+    options = option_texts(text)
     if len(options) < 2:
         return []
-    return [letter for letter, lines in options.items() if "Conflicts:" not in "\n".join(lines)]
+    return [letter for letter, body in options.items() if "Conflicts:" not in body]
+
+
+_LEADING_LETTER = re.compile(r"^[A-E]\.\s*")
+
+
+def _plain(text: str) -> str:
+    """An option's or a reply line's words: no `*`, no leading `>`/`-`, no leading letter,
+    one space between words, lower case."""
+    flat = " ".join(text.replace("*", "").split()).lstrip("> -")
+    return _LEADING_LETTER.sub("", flat).casefold()
+
+
+def chosen_options(question: str, reply: str) -> list[str]:
+    """The letters the reply names, in the order of the options. The portal sends one
+    "<letter>: <answer>" line per picked choice (explain.md), so a line that starts with the
+    letter (then `.`, `:`, `)` or the line end) is the main path. Fallback: a line that equals
+    an option's first line or its whole text. `[]` when the question has fewer than two options."""
+    options = option_texts(question)
+    if len(options) < 2:
+        return []
+    plain = {
+        letter: {_plain(body), _plain(body.splitlines()[0])} for letter, body in options.items()
+    }
+    chosen: set[str] = set()
+    for line in (raw.strip() for raw in reply.splitlines()):
+        for letter in options:
+            if re.match(rf"{letter}(?:[.:)]|$)", line, re.IGNORECASE) or (
+                line and _plain(line) in plain[letter]
+            ):
+                chosen.add(letter)
+    return [letter for letter in options if letter in chosen]
+
+
+def conflicts_text(option: str) -> str | None:
+    """The text after `Conflicts:` in an option, stripped; None when it has none."""
+    _, found, rest = option.partition("Conflicts:")
+    return " ".join(rest.split()) if found else None
+
+
+#: An item id in a "Conflicts:" text, for example REQ-PRI-003 or CON-ACME-01.
+_ITEM_ID = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b")
+
+
+def _block_place(stored: StoredContent, block_id: str) -> tuple[str, str | None]:
+    """(section, item) of block `block_id`: the item id (`#<index>` with no id) of a
+    structured item, None for a narrative block or a section header."""
+    for section, entries in stored.structured.items():
+        for position, entry in enumerate(entries, 1):
+            if entry.get("block_id") == block_id:
+                return section, str(entry.get("id") or f"#{position}")
+    for section, blocks in stored.narrative.items():
+        if any(block.block_id == block_id for block in blocks):
+            return section, None
+    return next(s for s, header in stored.section_headers.items() if header == block_id), None
 
 
 def _bare_options(items: Sequence[ReviewItem], calls: ReviewItem | None) -> list[DocFinding]:
@@ -1325,6 +1384,12 @@ class _ReviseRuns:
                         run.document_id, suggestions, agent()
                     )
                 raise ChecksFailed(found)
+            if run.item_id is not None:  # what the chosen option breaks (research.md §18)
+                latest = (await self._service.document_view(run.document_id)).latest_revision
+                assert latest is not None  # the run lock keeps the revision
+                items += await self._chosen_conflicts(
+                    run, StoredContent.model_validate(latest.content)
+                )
             # `reads` alone: the `read_items` of a PRD or FRD answer run
             used = (sources is not None and sources.budget_reached) or (
                 reads is not None and reads.budget.reached
@@ -1418,6 +1483,88 @@ class _ReviseRuns:
         extra = () if items is None else (items.tool(),)  # `sources` adds its own
         return await self._sessions.attempts(run, first_prompt, submit, sources, web, extra)
 
+    async def _chosen_conflicts(self, run: RunRow, stored: StoredContent) -> list[ReviewItem]:
+        """The blocking conflict items of answer run `run` (research.md §18), on `stored`, the
+        latest revision. For each option of the question that the latest human reply chooses
+        (`chosen_options`) and whose "Conflicts:" is not "none found": one item on each id it
+        names that this document holds (local) or an ancestor holds (`parent_item`); with no
+        such id, one local item on the question's block. An item whose note is the first
+        message of an open thread where it lands is left out. It never raises: the answer is
+        never refused for it, so a failure is logged and gives none."""
+        try:
+            if run.item_id is None:
+                return []
+            thread = await self._service.thread(run.item_id)
+            messages = [
+                m
+                for m in await self._service.thread_messages(run.document_id)
+                if m.thread_id == thread.id
+            ]
+            replies = [m for m in messages if m.author.startswith("human:")]
+            if thread.kind != "question" or not messages or not replies:
+                return []
+            question, reply = messages[0].body, replies[-1]
+            user = reply.author.partition(":")[2]
+            options = option_texts(question)
+            first = next((line for line in question.splitlines() if line.strip()), "")
+            bold = re.search(r"\*\*(.+?)\*\*", first)
+            title = bold.group(1).strip() if bold else first.strip(" >*")
+            section, item = _block_place(stored, thread.block_id)
+            own = {
+                str(entry.get("id")): s
+                for s, entries in stored.structured.items()
+                for entry in entries
+            }
+            homes = await self._service.ancestor_item_homes(run.document_id)
+            opened: dict[UUID, set[str]] = {}  # where an item lands -> its open first messages
+            for doc_id in {run.document_id, *homes.values()}:
+                firsts: dict[UUID, str] = {}
+                for m in await self._service.thread_messages(doc_id):
+                    firsts.setdefault(m.thread_id, m.body)
+                opened[doc_id] = {
+                    firsts.get(t.id, "")
+                    for t in await self._service.threads(doc_id)
+                    if t.state == "open"
+                }
+            raised: list[ReviewItem] = []
+            for letter in chosen_options(question, reply.body):
+                text = conflicts_text(options[letter])
+                if text is None or re.match(r"none\b", text, re.IGNORECASE):
+                    continue
+                said = (
+                    f'{user} chose option {letter} of "{title}" ({item or section}), which names'
+                    f" this conflict: {text.rstrip('.')}."
+                )
+                ids = [i for i in dict.fromkeys(_ITEM_ID.findall(text)) if i in own or i in homes]
+                for target in ids or [None]:
+                    change = (
+                        f"Change {target} so that it agrees with the choice"
+                        if target
+                        else "Change the design or the code rule"
+                    )
+                    note = f"{said} {change}, or ask {user} to choose again."
+                    local = target is None or target in own
+                    if note in opened[run.document_id if local else homes[str(target)]]:
+                        continue
+                    raised.append(
+                        ReviewItem.model_validate(
+                            {
+                                "kind": self._declaration.classed_kind,
+                                "rating": "blocking",
+                                "class": "conflict",
+                                # a routed item keeps the question's place as its child place
+                                "section": own[target] if local and target else section,
+                                "item": target if local and target else item,
+                                "parent_item": None if local else target,
+                                "note": note,
+                            }
+                        )
+                    )
+            return raised
+        except Exception:
+            logger.exception("run %s: the chosen option's conflicts were not raised", run.id)
+            return []
+
     async def _explain_asks(
         self,
         run: RunRow,
@@ -1462,7 +1609,7 @@ class _ReviseRuns:
             range(len(found)),
             [t for _, t in found],
             stored,
-            next(iter(ancestors.values()), None),
+            list(ancestors.values()),
             texts,
             deadline,
         )

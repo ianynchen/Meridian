@@ -36,8 +36,8 @@ class ReviewItem(BaseModel):
     items carry one, `#<index from 1>` otherwise, or `None` for the section as
     a whole. Block-id anchoring replaces this with storage (piece 3).
 
-    `parent_item` names an item of the parent's latest revision: the item is raised on
-    the parent, anchored on that item (design-evidence §2), and `section` and `item`
+    `parent_item` names an item of an ancestor's latest revision: the item is raised on
+    that ancestor, anchored on that item (design-evidence §2), and `section` and `item`
     are not used.
 
     `quote` and `quote_other` are exact words of the document (a review's finding;
