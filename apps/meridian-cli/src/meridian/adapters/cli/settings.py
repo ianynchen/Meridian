@@ -1,17 +1,25 @@
 """`meridian.toml` as the settings of the portal's Settings page: the port `SettingsPort`."""
 
+import asyncio
 import hashlib
+import os
+import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import tomlkit
+from tomlkit.container import Container
+from tomlkit.items import InlineTable, Table
 
 from meridian.adapters.api.settings import (
     InEffect,
     LayerBody,
     LimitsBody,
     ProfileBody,
+    SettingsConflict,
+    SettingsIn,
     SettingsOut,
     SettingsRefused,
     SourceBody,
@@ -29,7 +37,7 @@ from meridian.adapters.cli.config import (
     parse_config,
 )
 
-#: What a save calls with the new configuration (Task 3).
+#: What a save calls with the new configuration.
 Apply = Callable[[MeridianConfig], None]
 
 
@@ -57,15 +65,173 @@ class SettingsFile:
     def __init__(self, path: Path, apply: Apply) -> None:
         self._path = path.expanduser()
         self._apply = apply
+        self._lock = asyncio.Lock()
 
     async def read(self) -> SettingsOut:
-        try:
-            data = self._path.read_bytes()
-            text = data.decode("utf-8")
-            cfg = parse_config(text, str(self._path))
-        except (OSError, UnicodeDecodeError, ConfigError) as error:
-            raise SettingsRefused(str(error)) from error
+        data = self._bytes()
+        text, cfg = self._parse(data)
         return _settings(tomlkit.parse(text).unwrap(), cfg, version_of(data))
+
+    async def save(self, edits: SettingsIn) -> SettingsOut:
+        """Write the values of `edits` that differ from the file's, after the reader accepts
+        them; then give the new configuration to `apply`."""
+        async with self._lock:
+            data = self._bytes()
+            if version_of(data) != edits.version:
+                raise SettingsConflict()
+            text, cfg = self._parse(data)
+            doc = tomlkit.parse(text)
+            _write(doc, edits, _settings(doc.unwrap(), cfg, edits.version))
+            new_text = doc.as_string()
+            if new_text == text:
+                return await self.read()
+            try:
+                new_cfg = parse_config(new_text, str(self._path))
+            except ConfigError as error:
+                raise SettingsRefused(str(error)) from error
+            _replace(self._path.resolve(), new_text.encode("utf-8"))
+            self._apply(new_cfg)  # an error here leaves the new file (a known issue)
+            return await self.read()
+
+    def _bytes(self) -> bytes:
+        try:
+            return self._path.read_bytes()
+        except OSError as error:
+            raise SettingsRefused(str(error)) from error
+
+    def _parse(self, data: bytes) -> tuple[str, MeridianConfig]:
+        try:
+            text = data.decode("utf-8")
+            return text, parse_config(text, str(self._path))
+        except (UnicodeDecodeError, ConfigError) as error:
+            raise SettingsRefused(str(error)) from error
+
+
+def _replace(real: Path, data: bytes) -> None:
+    """Write `data` to `real` at once: a temp file beside it, with its mode, then a rename."""
+    fd, tmp = tempfile.mkstemp(dir=real.parent, prefix=f".{real.name}.")
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        shutil.copymode(real, tmp)  # the file holds the DSN: a 0600 file stays 0600
+        os.replace(tmp, real)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _child(parent: Any, key: str, super_table: bool = False) -> Any:
+    """The table `key` of `parent`; made when it is not there."""
+    if key not in parent:
+        parent[key] = tomlkit.table(is_super_table=super_table)
+    return parent[key]
+
+
+def _put(table: Any, key: str, new: object, old: object) -> None:
+    """Set `key` to `new` only when it differs from `old`; `None` removes the key."""
+    if new == old:
+        return
+    if new is None:
+        table.pop(key, None)
+    else:
+        table[key] = new
+
+
+def _put_limits(table: Any, new: LimitsBody | None, old: LimitsBody | None) -> None:
+    new_values = (new or LimitsBody()).model_dump()
+    old_values = (old or LimitsBody()).model_dump()
+    for key in LIMIT_KEYS:
+        _put(table, key, new_values[key], old_values[key])
+
+
+#: The parts of the settings that live in `[agents]`.
+_AGENTS_FIELDS = ("agents", "shared_limits", "profiles", "types", "verbs")
+
+
+def _write(doc: Container, edits: SettingsIn, old: SettingsOut) -> None:
+    """Change `doc` where `edits` differ from `old`, the settings that `doc` holds now."""
+    _put(doc, "scratch_dir", edits.scratch_dir, old.scratch_dir)
+    _write_sources(doc, edits, old)
+    if all(getattr(edits, f) == getattr(old, f) for f in _AGENTS_FIELDS):
+        return  # so an older `[models]` file with no edit here gets no `[agents]` table
+    agents = _child(doc, "agents")
+    for key, value in edits.agents.model_dump().items():
+        _put(agents, key, value, getattr(old.agents, key))
+    _put_limits(agents, edits.shared_limits, old.shared_limits)
+    _write_profiles(agents, edits.profiles, old.profiles)
+    for kind, layer in edits.types.items():
+        before = old.types.get(kind, LayerBody())
+        if layer == before:
+            continue
+        table = _child(_child(agents, "types", super_table=True), kind)
+        _put(table, "profile", layer.profile, before.profile)
+        _put_limits(table, layer.limits, before.limits)
+        if not table:
+            del agents["types"][kind]
+    for verb, layer in edits.verbs.items():
+        if layer != old.verbs.get(verb, LayerBody()):
+            _write_verb(_child(agents, "verbs"), verb, layer)
+
+
+def _write_profiles(agents: Any, new: list[ProfileBody], old: list[ProfileBody]) -> None:
+    before = {p.name: p for p in old}
+    after = {p.name: p for p in new}
+    if before == after:
+        return
+    table = _child(agents, "profiles", super_table=True)
+    for name in before.keys() - after.keys():
+        table.pop(name, None)
+    for name, profile in after.items():
+        if profile == before.get(name):
+            continue
+        entry = _child(table, name)
+        own = entry.unwrap()
+        for key, value in profile.model_dump(exclude={"name"}).items():
+            _put(entry, key, value, own.get(key))
+
+
+def _write_verb(verbs: Any, verb: str, layer: LayerBody) -> None:
+    """A verb with a profile only stays (or becomes) `verb = "name"`; a verb with a limit,
+    or a verb that is a table in the file, is a table."""
+    entry = verbs.get(verb)
+    limits = (layer.limits or LimitsBody()).model_dump()
+    if isinstance(entry, Table | InlineTable):
+        own = entry.unwrap()
+        _put(entry, "profile", layer.profile, own.get("profile"))
+        for key in LIMIT_KEYS:
+            _put(entry, key, limits[key], own.get(key))
+        if not entry:
+            del verbs[verb]
+    elif any(value is not None for value in limits.values()):
+        table = tomlkit.table()
+        if layer.profile is not None:
+            table["profile"] = layer.profile
+        for key in LIMIT_KEYS:
+            if limits[key] is not None:
+                table[key] = limits[key]
+        verbs.pop(verb, None)  # a new key, so tomlkit puts the table after the plain keys
+        verbs[verb] = table
+    else:
+        _put(verbs, verb, layer.profile, entry)
+
+
+def _write_sources(doc: Container, edits: SettingsIn, old: SettingsOut) -> None:
+    if edits.sources == old.sources:
+        return
+    if not edits.sources:
+        doc.pop("sources", None)
+        return
+    array = tomlkit.aot()
+    for source in edits.sources:
+        table = tomlkit.table()
+        table["name"] = source.name
+        table["path"] = source.path
+        if source.ref != "main":
+            table["ref"] = source.ref
+        array.append(table)
+    doc["sources"] = array  # in place of the old array, when there is one
 
 
 def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> SettingsOut:

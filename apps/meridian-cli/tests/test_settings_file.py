@@ -1,14 +1,32 @@
-"""`SettingsFile.read`: `meridian.toml` as the settings page shows it (settings page, Task 2)."""
+"""`SettingsFile`: `meridian.toml` as the settings page shows it and saves it (settings page,
+Tasks 2 and 3)."""
 
 import hashlib
 import json
+import stat
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from meridian.adapters.api.settings import InEffect, SettingsOut
-from meridian.adapters.cli.config import AGENT_TYPES, RUN_VERBS, SESSION_VERBS
-from meridian.adapters.cli.settings import SettingsFile
+from meridian.adapters.api.settings import (
+    InEffect,
+    ProfileBody,
+    SettingsConflict,
+    SettingsIn,
+    SettingsOut,
+    SettingsRefused,
+    SourceBody,
+)
+from meridian.adapters.cli.config import (
+    AGENT_TYPES,
+    RUN_VERBS,
+    SESSION_VERBS,
+    MeridianConfig,
+    parse_config,
+)
+from meridian.adapters.cli.settings import SettingsFile, version_of
+from meridian.application.assistants.engine import AgentProfile
 
 # Paths with "/./" in them: the reader's Path() drops it, so a match proves the file's string.
 TEXT = """# the owner's comment
@@ -127,8 +145,6 @@ async def test_the_version_is_the_hash_of_the_bytes(path: Path) -> None:
 
 
 async def test_a_bad_file_is_refused_with_the_readers_message(path: Path) -> None:
-    from meridian.adapters.api.settings import SettingsRefused
-
     path.write_text(path.read_text(encoding="utf-8").replace("tool_calls = 100", "tool_calls = 0"))
     with pytest.raises(SettingsRefused, match=r"\[agents\] tool_calls"):
         await read(path)
@@ -145,3 +161,170 @@ async def test_an_older_models_file_reads(tmp_path: Path) -> None:
     assert [(p.name, p.model) for p in out.profiles] == [("default", "claude-sonnet-5-5")]
     assert out.verbs["default"].profile is None
     assert out.in_effect["draft"].profile == InEffect(value="default", source="default")
+
+
+# --- SettingsFile.save (settings page, Task 3) ---
+
+
+def edits_of(out: SettingsOut) -> SettingsIn:
+    return SettingsIn(**out.model_dump(exclude={"operator", "portal_origin", "in_effect"}))
+
+
+async def edits(path: Path) -> SettingsIn:
+    return edits_of(await read(path))
+
+
+async def test_a_save_with_no_edit_leaves_the_bytes_and_applies_nothing(path: Path) -> None:
+    before = path.read_bytes()
+    applied: list[MeridianConfig] = []
+    await SettingsFile(path, applied.append).save(await edits(path))
+    assert path.read_bytes() == before
+    assert applied == []
+
+
+async def test_a_save_keeps_every_comment_and_the_layout(path: Path) -> None:
+    before = path.read_text(encoding="utf-8")
+    applied: list[MeridianConfig] = []
+    e = await edits(path)
+    e.agents.web_lookups = True
+    await SettingsFile(path, applied.append).save(e)
+
+    def without(text: str) -> list[str]:
+        return [line for line in text.splitlines() if "web_lookups" not in line]
+
+    after = path.read_text(encoding="utf-8")
+    assert "web_lookups = true" in after
+    assert without(after) == without(before)
+    assert [c.web_lookups for c in applied] == [True]
+
+
+async def test_a_limit_takes_three_states(path: Path) -> None:
+    async def save_tool_calls(value: int | str | None) -> str:
+        e = await edits(path)
+        e.shared_limits.tool_calls = value  # type: ignore[assignment]
+        await SettingsFile(path, lambda _: None).save(e)
+        return path.read_text(encoding="utf-8")
+
+    assert 'tool_calls = "none"' in await save_tool_calls("none")
+    text = await save_tool_calls(None)
+    assert "# all verbs" not in text
+    assert (await read(path)).shared_limits.tool_calls is None
+    assert "tool_calls = 7" in await save_tool_calls(7)
+    assert (await read(path)).shared_limits.tool_calls == 7
+
+
+async def test_a_string_verb_with_a_limit_becomes_a_table(path: Path) -> None:
+    e = await edits(path)
+    assert e.verbs["research"].limits is not None
+    e.verbs["research"].limits.tool_calls = 40
+    await SettingsFile(path, lambda _: None).save(e)
+    text = path.read_text(encoding="utf-8")
+    cfg = parse_config(text, str(path))
+    assert cfg.verbs["research"] == "sonnet"
+    assert cfg.limits["research"].tool_calls == 40
+    assert "[agents.verbs.research]" in text
+
+
+def _skip_assist(e: SettingsIn, _: Path) -> None:
+    e.agents = e.agents.model_copy(update={"research_skip": "assist"})  # bypasses the model
+
+
+def _negative_limit(e: SettingsIn, _: Path) -> None:
+    e.shared_limits.tool_calls = -1
+
+
+def _verb_names_nope(e: SettingsIn, _: Path) -> None:
+    e.verbs["draft"].profile = "nope"
+
+
+def _remove_opus(e: SettingsIn, _: Path) -> None:
+    e.profiles = [p for p in e.profiles if p.name != "opus"]
+
+
+def _source_with_no_git(e: SettingsIn, tmp_path: Path) -> None:
+    (tmp_path / "plain").mkdir()
+    e.sources[0].path = str(tmp_path / "plain")
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (_skip_assist, "research_skip"),
+        (_negative_limit, "positive integer"),
+        (_verb_names_nope, "unknown profile"),
+        (_remove_opus, "unknown profile"),
+        (_source_with_no_git, "not the top of a Git repository"),
+    ],
+)
+async def test_an_invalid_value_is_refused_and_the_file_stays(
+    path: Path, tmp_path: Path, edit: Callable[[SettingsIn, Path], None], message: str
+) -> None:
+    before = path.read_bytes()
+    applied: list[MeridianConfig] = []
+    e = await edits(path)
+    edit(e, tmp_path)
+    with pytest.raises(SettingsRefused, match=message):
+        await SettingsFile(path, applied.append).save(e)
+    assert path.read_bytes() == before
+    assert applied == []
+
+
+async def test_a_hand_edit_since_the_read_is_a_conflict(path: Path) -> None:
+    e = await edits(path)
+    with path.open("a", encoding="utf-8") as file:
+        file.write("# hand edit\n")
+    e.agents.web_lookups = True
+    with pytest.raises(SettingsConflict):
+        await SettingsFile(path, lambda _: None).save(e)
+    assert path.read_text(encoding="utf-8").endswith("# hand edit\n")
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o644])
+async def test_a_save_keeps_the_file_mode(path: Path, mode: int) -> None:
+    path.chmod(mode)
+    e = await edits(path)
+    e.agents.web_lookups = True
+    await SettingsFile(path, lambda _: None).save(e)
+    assert "web_lookups = true" in path.read_text(encoding="utf-8")
+    assert stat.S_IMODE(path.stat().st_mode) == mode
+
+
+async def test_a_save_through_a_symlink_keeps_the_link(path: Path, tmp_path: Path) -> None:
+    real = path.rename(tmp_path / "real.toml")
+    link = tmp_path / "link.toml"
+    link.symlink_to(real)
+    e = await edits(link)
+    e.agents.web_lookups = True
+    await SettingsFile(link, lambda _: None).save(e)
+    assert link.is_symlink()
+    assert "web_lookups = true" in real.read_text(encoding="utf-8")
+
+
+async def test_profiles_and_sources_are_added_and_removed(path: Path) -> None:
+    applied: list[MeridianConfig] = []
+    e = await edits(path)
+    e.profiles.append(ProfileBody(name="haiku", backend="claude", model="m", effort="low"))
+    e.sources = []
+    await SettingsFile(path, applied.append).save(e)
+    cfg = parse_config(path.read_text(encoding="utf-8"), str(path))
+    assert cfg.profiles["haiku"] == AgentProfile("claude", "m", None, "low")
+    assert cfg.sources == {}
+    assert [c.sources for c in applied] == [{}]
+
+
+async def test_a_source_ref_is_written_only_when_not_main(path: Path, tmp_path: Path) -> None:
+    (tmp_path / "two" / ".git").mkdir(parents=True)
+    e = await edits(path)
+    e.sources.append(SourceBody(name="two", path=str(tmp_path / "two"), ref="dev"))
+    await SettingsFile(path, lambda _: None).save(e)
+    text = path.read_text(encoding="utf-8")
+    assert text.count("ref = ") == 1
+    assert 'ref = "dev"' in text
+    assert parse_config(text, str(path)).source_refs == {"svc": "main", "two": "dev"}
+
+
+async def test_the_returned_settings_have_the_new_version(path: Path) -> None:
+    e = await edits(path)
+    e.agents.web_lookups = True
+    out = await SettingsFile(path, lambda _: None).save(e)
+    assert out.version == version_of(path.read_bytes())
