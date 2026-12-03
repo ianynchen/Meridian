@@ -485,3 +485,16 @@ async def test_an_id_only_in_a_ratified_ancestor_revision_is_not_a_home(
     )
     await accept_all(service, frd_id)
     assert req not in await service.ancestor_item_homes(low_id)
+
+
+async def test_the_gate_names_each_ancestor_that_holds_an_open_item(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id, low_id = await cited(service, meridian_store)
+    _, _, req = await frd_requirement(meridian_store, tdd_id)
+    await raise_on_parent(service, low_id, **routed(req, "blocking"))
+    await raise_on_parent(service, low_id, **routed("CON-ACME-01", "blocking"))
+    reasons = (await service.gate(low_id)).reasons
+    assert "The TDD has 1 open item from this document" in reasons
+    assert "The FRD has 1 open item from this document" in reasons
+    assert (await service.raised_on_parent(low_id))[0].document_id == tdd_id  # parent first

@@ -661,8 +661,8 @@ class _BuilderSortTask(_ReviewTask):
         open_ = {t.id for t in await service.threads(document_id) if t.state == "open"}
         open_ |= {t.id for t in routed if t.state == "open"}
         messages = list(await service.thread_messages(document_id))
-        if routed:
-            messages += await service.thread_messages(routed[0].document_id)
+        for home in dict.fromkeys(t.document_id for t in routed):
+            messages += await service.thread_messages(home)
         first: dict[object, str] = {}
         for message in messages:
             first.setdefault(message.thread_id, message.body)

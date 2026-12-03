@@ -1695,7 +1695,7 @@ class AuthoringService:
     async def raised_on_parent(self, document_id: UUID) -> list[ThreadRow]:
         """The open items that the document raised on any ancestor (design-evidence §2):
         a blocking one holds its Ratify (`_gate`). Raises `DocumentNotFound`."""
-        homes = set((await self._ancestor_latest(await self._document(document_id))).keys())
+        homes = await self._ancestor_latest(await self._document(document_id))
         return [
             t
             for home in homes
@@ -1829,12 +1829,11 @@ class AuthoringService:
         # (owner ruling 2026-11-27; advisory never refuses Ratify, design-evidence §2a).
         gating = {r.id for r in (decl or self._declaration).ratings if r.ratification != "none"}
         routed = [t for t in await self.raised_on_parent(document_id) if t.severity in gating]
-        if routed:
-            parent = await self._document(routed[0].document_id)
-            n = len(routed)
+        for home in dict.fromkeys(t.document_id for t in routed):  # nearest ancestor first
+            n = sum(t.document_id == home for t in routed)
             reasons.append(
-                f"The {parent.doc_type.upper()} has {n} open item{'s' if n > 1 else ''}"
-                " from this document"
+                f"The {(await self._document(home)).doc_type.upper()} has {n} open "
+                f"item{'s' if n > 1 else ''} from this document"
             )
         if latest is not None and decl is not None:
             # `decl` is the rules the revision was written under (piece 2 §3). Which ratings gate is the declaration's fact. "acknowledge" gates like "refuse":
