@@ -604,6 +604,13 @@ def test_the_example_file_loads(tmp_path: Path) -> None:
     assert cfg.verbs["review"] == cfg.verbs["rate"] != cfg.verbs["draft"]
 
 
+# Intent (owner, 2026-12-03): the research-skip check only judges need, so it gets its own small
+# limits, not the researcher's: 300 s, 40 tool calls, 200,000 read characters.
+def test_the_example_gives_the_research_skip_check_its_own_limits(tmp_path: Path) -> None:
+    limits = load_config(write(tmp_path, example_text(tmp_path))).limits["research-skip"]
+    assert (limits.time_cap_seconds, limits.tool_calls, limits.read_chars) == (300, 40, 200_000)
+
+
 def test_the_example_file_names_each_setting_that_the_code_knows(tmp_path: Path) -> None:
     text = EXAMPLE.read_text(encoding="utf-8")
     for verb in sorted(RUN_VERBS | SESSION_VERBS):
