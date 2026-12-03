@@ -35,7 +35,7 @@ export function researchChoice(form: FormData): Choice {
   };
 }
 
-/** The `assisted` research mode (research.md §18): the agent's verdicts, ticked as it
+/** The `assisted` research mode (research.md §19): the agent's verdicts, ticked as it
  * suggests; the owner changes them and confirms. `sources` are the source boxes; the check's
  * sources are ticked. */
 export function ResearchDialog({

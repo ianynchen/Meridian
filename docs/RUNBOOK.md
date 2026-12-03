@@ -766,7 +766,7 @@ out `-n`.
   (declaration v23).
 - The portal has "Run the research" (with the sources to read) and "Skip the research" on a
   TDD. The readable Research page comes later.
-- **Skip modes** (research.md §18). `[agents] research_skip` in `meridian.toml` is `ask`
+- **Skip modes** (research.md §19). `[agents] research_skip` in `meridian.toml` is `ask`
   (the default: the owner runs or skips the research), `rule` or `assisted`. In `rule` and
   `assisted`, a new PRD and a new TDD start a check run (verb `research-skip`) in place of
   the research. The check gives `research` or `skip` for each subject. In `rule` the

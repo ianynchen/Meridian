@@ -305,13 +305,13 @@ can change have a claim, or the mark of an unchecked fact?"
 ```toml
 [agents]
 research_skip = "ask"    # "ask": the owner decides; "rule": an agent judges by the rule;
-                         # "assisted": the agent judges, the owner chooses (§18)
+                         # "assisted": the agent judges, the owner chooses (§19)
 ```
 
 - **`ask`** (the default, as decision 2): the gate names the two actions, "Run the
   research" and "Skip the research". A skip needs the owner's reason.
 - **`rule`**: the check starts by itself where the gate would stop. The check is its
-  own run, the verb `research-skip`, before the research run (§18). It reads the brief or
+  own run, the verb `research-skip`, before the research run (§19). It reads the brief or
   the parent documents, can search the sources, and gives for each subject `research` or
   `skip` with one sentence of reason. Code then starts the research run with a session
   only for the subjects with `research`.
@@ -395,7 +395,7 @@ change to a component.
   §4.5; the subjects of each type. The review criterion comes with slice 3 (v23), when
   a run can fill the section.
 - **Migration:** `research` in the `agent_run.verb` CHECK (GUIDELINES §7: for approval).
-- **Config:** `[agents] research_skip` (`ask`, `rule` or `assisted`, §18; default `ask`);
+- **Config:** `[agents] research_skip` (`ask`, `rule` or `assisted`, §19; default `ask`);
   the run verb `research-skip`. The default of `web_lookups` becomes `true` (the example file, the README
   and the RUNBOOK change with it). `research` is a run verb (it has a run row and its own limits and
   allowed tools), in `VERB_TYPES` with the type `researcher`. No new key.

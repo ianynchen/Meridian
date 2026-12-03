@@ -315,7 +315,7 @@ label:has(> input[type="checkbox"], > input[type="radio"]) {
   font-weight: 400;
 }
 
-/* The research check's dialog (research.md §18): in the page flow, not over the actions. */
+/* The research check's dialog (research.md §19): in the page flow, not over the actions. */
 dialog.research-check {
   position: static;
   max-width: var(--measure);
