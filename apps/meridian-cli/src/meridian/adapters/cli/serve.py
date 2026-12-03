@@ -10,7 +10,9 @@ import asyncio
 import contextlib
 import logging
 import signal
+from collections.abc import Callable
 from contextlib import AsyncExitStack
+from pathlib import Path
 from typing import Protocol
 
 import uvicorn
@@ -18,11 +20,12 @@ from fastapi import FastAPI
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.cli.config import MeridianConfig
+from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.coordinator import RunCoordinator
-from meridian.application.assistants.engine import EngineSettings
+from meridian.application.assistants.coordinator import Close, RunCoordinator
+from meridian.application.assistants.engine import AgentEngine, EngineSettings
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.service import AuthoringService
@@ -30,6 +33,7 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.sweep import DecisionSweep
+from meridian.domain.docmodel.model import Declaration
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +47,62 @@ def _embedder() -> SentenceTransformerEmbedder:
     return SentenceTransformerEmbedder(load_model)
 
 
+class ClosableEngine(AgentEngine, Protocol):
+    async def aclose(self) -> None: ...
+
+
+#: Builds the engine from its settings; `TradewindEngine` by default (a test passes a fake).
+MakeEngine = Callable[[EngineSettings], ClosableEngine]
+
+
+def build_runner(
+    config: MeridianConfig,
+    service: AuthoringService,
+    declaration: Declaration,
+    sweep: DecisionSweep,
+    make_engine: MakeEngine = TradewindEngine,
+) -> tuple[DraftRunner, Close]:
+    """The engine and the runner for `config`, and the engine's close. The start and each
+    settings save use this one code, so a saved value takes effect as a start would."""
+    config.scratch_dir.mkdir(parents=True, exist_ok=True)
+    engine = make_engine(
+        EngineSettings(
+            scratch_dir=config.scratch_dir,
+            profiles=config.profiles,
+            verbs=config.verbs,
+            delete_transcripts=config.delete_transcripts,
+            limits=config.limits,
+        )
+    )
+    runner = DraftRunner(
+        service,
+        declaration,
+        engine,
+        config.sources,
+        sweep=sweep,
+        web_lookups=config.web_lookups,
+        consistency_pass=config.consistency_pass,
+        rating_pass=config.rating_pass,
+        explain_pass=config.explain_pass,
+        completeness_pass=config.completeness_pass,
+        owner_brief_pass=config.owner_brief_pass,
+        research_skip=config.research_skip,
+        source_refs=config.source_refs,
+        prompt_chars=config.prompt_chars,
+        read_chars=config.read_chars,
+        limits=config.limits,
+    )
+    return runner, engine.aclose
+
+
 async def prepare(
     config: MeridianConfig,
     stack: AsyncExitStack,
     *,
     schema_name: str = "meridian",
     binnacle_schema: str = "binnacle",
+    config_path: Path | None = None,
+    make_engine: MakeEngine = TradewindEngine,
 ) -> AppDeps:
     """Everything before the server: migrate, fail runs a restart interrupted, build deps.
 
@@ -76,35 +130,9 @@ async def prepare(
     service = AuthoringService(store, declaration)
     failed = await service.fail_running_runs(RESTART_REASON)
     logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
-    engine = TradewindEngine(
-        EngineSettings(
-            scratch_dir=config.scratch_dir,
-            profiles=config.profiles,
-            verbs=config.verbs,
-            delete_transcripts=config.delete_transcripts,
-            limits=config.limits,
-        )
-    )
     sweep = DecisionSweep(binnacle)
-    runner = DraftRunner(
-        service,
-        declaration,
-        engine,
-        config.sources,
-        sweep=sweep,
-        web_lookups=config.web_lookups,
-        consistency_pass=config.consistency_pass,
-        rating_pass=config.rating_pass,
-        explain_pass=config.explain_pass,
-        completeness_pass=config.completeness_pass,
-        owner_brief_pass=config.owner_brief_pass,
-        research_skip=config.research_skip,
-        source_refs=config.source_refs,
-        prompt_chars=config.prompt_chars,
-        read_chars=config.read_chars,
-        limits=config.limits,
-    )
-    coordinator = RunCoordinator(runner, engine.aclose)
+    runner, close = build_runner(config, service, declaration, sweep, make_engine)
+    coordinator = RunCoordinator(runner, close)
     # LIFO: runs finish first, then the engines close, then the store.
     stack.push_async_callback(coordinator.aclose)
 
@@ -118,6 +146,10 @@ async def prepare(
             )
 
     stack.push_async_callback(wait_for_runs)
+
+    def apply(new: MeridianConfig) -> None:
+        coordinator.swap(*build_runner(new, service, declaration, sweep, make_engine))
+
     return AppDeps(
         service=service,
         coordinator=coordinator,
@@ -125,6 +157,7 @@ async def prepare(
         operator=operator(config.operator),
         portal_origin=config.portal_origin,
         sweep=sweep,
+        settings=SettingsFile(config_path, apply) if config_path else None,
     )
 
 
@@ -158,6 +191,7 @@ async def _serve(
     schema_name: str = "meridian",
     binnacle_schema: str = "binnacle",
     server: _Stoppable | None = None,
+    config_path: Path | None = None,
 ) -> None:
     """Prepare, serve until SIGINT or SIGTERM, then run the whole unwind.
 
@@ -165,7 +199,11 @@ async def _serve(
     """
     async with AsyncExitStack() as stack:
         deps = await prepare(
-            config, stack, schema_name=schema_name, binnacle_schema=binnacle_schema
+            config,
+            stack,
+            schema_name=schema_name,
+            binnacle_schema=binnacle_schema,
+            config_path=config_path,
         )
         if server is None:
             server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
@@ -184,6 +222,6 @@ async def _serve(
                 loop.remove_signal_handler(sig)
 
 
-def serve(config: MeridianConfig, host: str, port: int) -> None:
+def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None = None) -> None:
     logging.basicConfig(level=logging.INFO)
-    asyncio.run(_serve(config, host, port))
+    asyncio.run(_serve(config, host, port, config_path=config_path))

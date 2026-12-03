@@ -266,6 +266,25 @@ async def test_a_swap_during_research_starts_the_draft_on_the_new_runner(
     assert states == ["succeeded"]
 
 
+async def test_a_swap_to_web_off_gives_later_research_no_web(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    fake = prd_research()
+    chains = RunCoordinator(runner(service, fake, web=True), FakeClose())
+    await chains.start_prd(await new_prd(service), [])
+    await chains.wait_idle()
+    assert [w for w in fake.webs if w is not None]  # the web subjects kept their web scope
+
+    later = prd_research()
+    chains.swap(runner(service, later, web=False), FakeClose())
+    second = await chains.start_prd(await new_prd(service), [])
+    await chains.wait_idle()
+    assert later.webs == []  # no web session opens: the new runner has web off
+    assert (await service.get_run(second.id)).reason == (
+        "No research was possible: web access is off and no source was chosen"
+    )
+
+
 async def test_the_existing_subject_of_a_prd_is_local_research_with_the_sources(
     service: AuthoringService,
     meridian_store: MeridianStore,

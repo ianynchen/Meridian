@@ -484,12 +484,13 @@ def _serve(args: argparse.Namespace) -> int:
     from meridian.adapters.cli.config import DEFAULT_CONFIG_PATH, ConfigError, load_config
     from meridian.adapters.cli.serve import serve
 
+    config_path = args.config or DEFAULT_CONFIG_PATH
     try:
-        config = load_config(args.config or DEFAULT_CONFIG_PATH)
+        config = load_config(config_path)
     except ConfigError as error:
         return _could_not_run(str(error))
     try:
-        serve(config, args.host, args.port)
+        serve(config, args.host, args.port, config_path)
     except (psycopg.Error, OSError) as error:
         return _could_not_run(f"cannot serve ({type(error).__name__}): {error}")
     return EXIT_CLEAN
