@@ -1181,7 +1181,56 @@ a.button:hover {
 
 /* The limits: one column for each limit, the numbers at the right. */
 .settings table.limits th:first-child {
-  width: 9.5rem;
+  width: 17rem;
+}
+
+/* Under its least width the table scrolls sideways; the names stay in view. */
+.settings .scroll {
+  overflow-x: auto;
+}
+
+.settings table.limits {
+  min-width: 68rem;
+}
+
+.settings table.limits tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+
+/* A row's name: the name, its key in meridian.toml (small, muted, monospace), and under them
+   one line on what it does. */
+.settings table.limits tbody th {
+  white-space: normal;
+}
+
+.settings .nm {
+  font-weight: 600;
+}
+
+.settings .nm + .id {
+  margin-left: 0.4rem;
+  font-weight: 400;
+}
+
+.settings .help {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+/* A type row opens its group: the surface tone, and its verbs set in under it. */
+.settings table.limits tr.type > * {
+  background: var(--surface);
+}
+
+.settings table.limits tbody + tbody tr.type > * {
+  border-top: 1px solid var(--line-strong);
 }
 
 .settings table.limits th:nth-child(2) {
@@ -1309,6 +1358,15 @@ a.button:hover {
   color: var(--muted);
 }
 
+/* After the padding rules above: the names are set in from the table's edge. */
+.settings table.limits th:first-child {
+  padding-left: 0.6rem;
+}
+
+.settings table.limits tr.verb > th {
+  padding-left: 1.6rem;
+}
+
 @media (max-width: 47.99rem) {
   .settings .rows > div {
     grid-template-columns: minmax(0, 1fr);
@@ -1325,11 +1383,8 @@ a.button:hover {
     min-width: 7rem;
   }
 
-  /* The name of a row stays in view while the limits scroll sideways. */
-  .settings table.limits tbody th {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    background: var(--bg);
+  .settings table.limits th:first-child {
+    width: 11rem;
+    min-width: 11rem;
   }
 }

@@ -81,6 +81,8 @@ class SettingsOut(SettingsBody):
     operator: str
     portal_origin: str
     in_effect: dict[str, VerbInEffect]
+    #: The agent type of each run and session verb (read-only), so the page can group them.
+    verb_types: dict[str, str]
 
 
 class SettingsPort(Protocol):

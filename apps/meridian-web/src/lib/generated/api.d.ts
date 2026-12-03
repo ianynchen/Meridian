@@ -1409,6 +1409,10 @@ export interface components {
             types: {
                 [key: string]: components["schemas"]["LayerBody"];
             };
+            /** Verb Types */
+            verb_types: {
+                [key: string]: string;
+            };
             /** Verbs */
             verbs: {
                 [key: string]: components["schemas"]["LayerBody"];

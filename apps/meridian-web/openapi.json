@@ -2204,6 +2204,13 @@
             "title": "Types",
             "type": "object"
           },
+          "verb_types": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Verb Types",
+            "type": "object"
+          },
           "verbs": {
             "additionalProperties": {
               "$ref": "#/components/schemas/LayerBody"
@@ -2227,7 +2234,8 @@
           "scratch_dir",
           "operator",
           "portal_origin",
-          "in_effect"
+          "in_effect",
+          "verb_types"
         ],
         "title": "SettingsOut",
         "type": "object"

@@ -196,7 +196,12 @@ async def _save_through_the_api(
     transport = httpx.ASGITransport(app=make_app(deps))
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
         body = (await client.get("/settings")).json()
-        for key in ("operator", "portal_origin", "in_effect"):  # read-only: not sent back
+        for key in (
+            "operator",
+            "portal_origin",
+            "in_effect",
+            "verb_types",
+        ):  # read-only: not sent back
             del body[key]
         body["agents"]["research_skip"] = "rule"
         body["verbs"]["draft"]["profile"] = "opus"

@@ -328,4 +328,5 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
         operator=cfg.operator,
         portal_origin=cfg.portal_origin,
         in_effect={verb: in_effect(verb) for verb in sorted(RUN_VERBS | SESSION_VERBS)},
+        verb_types=dict(VERB_TYPES),
     )

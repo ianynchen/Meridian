@@ -33,6 +33,7 @@ OUT = SettingsOut(
     shared_limits=LimitsBody(tool_calls=40, time_cap_seconds="none"),
     profiles=[],
     types={"writer": LayerBody(profile="opus", limits=LimitsBody())},
+    verb_types={"draft": "drafter"},
     verbs={"default": LayerBody()},
     sources=[],
     scratch_dir="~/meridian-scratch",
@@ -40,7 +41,7 @@ OUT = SettingsOut(
     portal_origin=PORTAL,
     in_effect={},
 )
-READ_ONLY = {"operator", "portal_origin", "in_effect"}
+READ_ONLY = {"operator", "portal_origin", "in_effect", "verb_types"}
 
 
 class FakePort:

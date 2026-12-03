@@ -23,7 +23,7 @@ export function parseLimit(text: string): Limit | "invalid" {
 
 /** The label of each limit key, in the order the page shows them. */
 export const LIMIT_LABELS: Record<keyof Limits, string> = {
-  time_cap_seconds: "Time cap (s)",
+  time_cap_seconds: "Time cap (min)",
   max_attempts: "Attempts",
   prompt_chars: "Prompt characters",
   tool_calls: "Tool calls",
@@ -62,5 +62,168 @@ export function toRequest(s: SettingsOut): SettingsIn {
   delete body.operator;
   delete body.portal_origin;
   delete body.in_effect;
+  delete body.verb_types;
   return body as SettingsIn;
+}
+
+/** The time cap in minutes (the file keeps seconds): 1800 is "30", 90 is "1.5". */
+export function minutesText(value: Limit | undefined): string {
+  if (value === null || value === undefined) return "";
+  return value === "none" ? "none" : String(value / 60);
+}
+
+/** What the owner typed in a minutes field, as the seconds the file keeps. */
+export function parseMinutes(text: string): Limit | "invalid" {
+  const t = text.trim();
+  if (t === "") return null;
+  if (t === "none") return "none";
+  return /^-?\d+(\.\d+)?$/.test(t) ? Math.round(Number(t) * 60) : "invalid";
+}
+
+/** A time cap in effect ("1800", or "no limit") shown in minutes. */
+export function effectMinutes(value: string): string {
+  return /^\d+$/.test(value) ? String(Number(value) / 60) : value;
+}
+
+export type Info = { name: string; help: string };
+
+/** The agent types in the order the page shows them. */
+export const AGENT_TYPE_ORDER = [
+  "drafter",
+  "designer",
+  "editor",
+  "reviewer",
+  "recorder",
+  "researcher",
+];
+
+const TYPE_INFO: Record<string, Info> = {
+  drafter: {
+    name: "Drafter",
+    help: "Writes first text: the PRD draft, the FRD and each feature.",
+  },
+  designer: {
+    name: "Designer",
+    help: "Writes designs: options, TDDs, low-level TDDs and plans.",
+  },
+  editor: {
+    name: "Editor",
+    help: "Changes a document: revisions from your note, plan fixes.",
+  },
+  reviewer: {
+    name: "Reviewer",
+    help: "Checks a document and raises items for you.",
+  },
+  recorder: {
+    name: "Recorder",
+    help: "Writes records: decisions, explanations, the owner brief.",
+  },
+  researcher: {
+    name: "Researcher",
+    help: "Finds facts on the web and in the source code.",
+  },
+};
+
+/** Each verb, in the order the page shows it under its type. */
+const VERB_INFO: Record<string, Info> = {
+  draft: { name: "Draft", help: "Writes the first draft of a PRD." },
+  extract: { name: "Extract", help: "Makes the FRD from the ratified PRD." },
+  detail: { name: "Detail", help: "Writes the requirements of one feature." },
+  options: { name: "Options", help: "Proposes design options for a TDD." },
+  design: { name: "Design", help: "Writes the design of a TDD." },
+  "design-details": {
+    name: "Design details",
+    help: "Writes the details of a TDD design.",
+  },
+  "low-level-design": {
+    name: "Low-level design",
+    help: "Writes a low-level TDD.",
+  },
+  plan: { name: "Plan", help: "Writes the plan of a low-level TDD." },
+  revise: { name: "Revise", help: "Changes a document as your note asks." },
+  "plan-fix": { name: "Plan fix", help: "Fixes a plan after a review." },
+  review: { name: "Review", help: "Reviews a revision and raises items." },
+  builder: {
+    name: "Builder",
+    help: "Reads a low-level TDD as a builder; lists open questions.",
+  },
+  executor: {
+    name: "Executor",
+    help: "The coding agent of the builder run on a plan.",
+  },
+  consistency: {
+    name: "Consistency",
+    help: "Finds contradictions before a low-level review.",
+  },
+  rate: { name: "Rate", help: "Rates the findings of a review again." },
+  complete: { name: "Complete", help: "Finds gaps in a low-level TDD." },
+  decisions: {
+    name: "Decisions",
+    help: "Records the design decisions of a document.",
+  },
+  explain: { name: "Explain", help: "Explains each finding in plain words." },
+  owner_brief: {
+    name: "Owner brief",
+    help: "Writes the short brief of a TDD for you.",
+  },
+  research: {
+    name: "Research",
+    help: "Researches the subjects before a draft.",
+  },
+  "research-skip": {
+    name: "Research skip",
+    help: "Checks which research subjects are needed.",
+  },
+  describe: {
+    name: "Describe",
+    help: "Describes the existing code of a source.",
+  },
+  lookup: { name: "Lookup", help: "Looks up one fact." },
+};
+
+function plainName(key: string): string {
+  const words = key.replace(/[-_]/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export function typeInfo(key: string): Info {
+  return TYPE_INFO[key] ?? { name: plainName(key), help: "" };
+}
+
+export function verbInfo(key: string): Info {
+  return VERB_INFO[key] ?? { name: plainName(key), help: "" };
+}
+
+/** The verbs in the page's order: the known ones first, then any other. */
+export function verbOrder(keys: string[]): string[] {
+  const known = Object.keys(VERB_INFO);
+  return [
+    ...known.filter((k) => keys.includes(k)),
+    ...keys.filter((k) => !known.includes(k)).sort(),
+  ];
+}
+
+/** Where a value in effect comes from, in words; empty for the plain cases. */
+export function sourceLabel(source: string): string {
+  if (source.startsWith("type "))
+    return `from ${typeInfo(source.slice(5)).name}`;
+  if (source === "[agents]") return "from All agents";
+  if (source === "default") return "default";
+  return "";
+}
+
+const KNOWN_MODELS: Record<string, string[]> = {
+  claude: [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+    "claude-fable-5-2",
+  ],
+  codex: ["gpt-5-codex"],
+};
+
+/** The models to choose from for a backend: the known ones and those in use. A list of
+ * suggestions: a new model id can still be typed. */
+export function modelOptions(backend: string, inUse: string[]): string[] {
+  return [...new Set([...(KNOWN_MODELS[backend] ?? []), ...inUse])];
 }

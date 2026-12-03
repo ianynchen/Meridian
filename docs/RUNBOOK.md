@@ -1386,10 +1386,14 @@ page, above "Saved revision".
 
 The portal's Settings page (`/settings`, the last item of the main menu) edits
 `meridian.toml`. It shows the file's own values at each layer: the switches under
-`[agents]`, the shared limits, the profiles, the profile and limits of each type and each
-verb (with a note under each verb for the value in effect and where it comes from), the
-sources and the scratch folder. A limit field takes a whole number, `none` (no limit) or
-nothing (not set; the key leaves the file). A wrong entry marks the field and turns Save off.
+`[agents]`, the profiles, and one table of layers. The table starts with "All agents"
+(`[agents]`); then each agent type, with its verbs under it. Each row has a name, its key in
+the file and a line on what it does. An empty box of a verb shows the value in effect in
+grey, and under it the layer that set it (for example "from Reviewer"). Then the sources and
+the scratch folder. A limit field takes a whole number, `none` (no limit) or nothing (not
+set; the key leaves the file). The time cap is in minutes on the page (30 is
+`time_cap_seconds = 1800` in the file). A wrong entry marks the field and turns Save off.
+The model of a profile offers the known models of its backend, and takes any other model id.
 A profile shows the path of its `api_key_file`, never a key. Paths show as written in the
 file (for example `~/meridian-scratch`).
 

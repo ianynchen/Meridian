@@ -3,18 +3,27 @@
 import { useCallback, useEffect, useState } from "react";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import {
+  AGENT_TYPE_ORDER,
+  effectMinutes,
   type InEffect,
   inEffectNote,
   LIMIT_LABELS,
   type Limit,
   type Limits,
   limitText,
+  minutesText,
+  modelOptions,
   parseLimit,
+  parseMinutes,
   profileOptions,
   READ_ONLY_NOTE,
   SAVED,
   type SettingsOut,
+  sourceLabel,
   toRequest,
+  typeInfo,
+  verbInfo,
+  verbOrder,
 } from "@/lib/settings";
 
 type Layer = SettingsOut["types"][string];
@@ -37,38 +46,47 @@ const BACKENDS = ["claude", "codex", "langchain"];
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 /** One limit cell: it keeps the typed text, so a wrong entry stays on screen (marked).
- * An empty cell shows the value in effect, and under it where that value comes from. */
+ * An empty cell shows the value in effect in grey, and under it the layer that set it.
+ * The time cap is in minutes; the file keeps seconds. */
 function LimitInput(props: {
   label: string;
   value: Limit | undefined;
+  minutes: boolean;
   effect?: InEffect;
   onChange: (v: Limit) => void;
   onValid: (ok: boolean) => void;
 }) {
-  const [text, setText] = useState(limitText(props.value));
-  const bad = parseLimit(text) === "invalid";
-  // "shipped" is the plain case; a source shows only when a layer of the file set the value
-  const showSource =
-    props.effect && props.effect.source !== "shipped" && text.trim() === "";
+  const show = props.minutes ? minutesText : limitText;
+  const parse = props.minutes ? parseMinutes : parseLimit;
+  const [text, setText] = useState(show(props.value));
+  const bad = parse(text) === "invalid";
+  const effect = props.effect && {
+    value: props.minutes
+      ? effectMinutes(props.effect.value)
+      : props.effect.value,
+    from: sourceLabel(props.effect.source),
+  };
   return (
     <>
       <input
         className="num"
-        inputMode="numeric"
+        inputMode="decimal"
         aria-label={props.label}
         title={props.effect ? inEffectNote(props.effect) : undefined}
         value={text}
-        placeholder={props.effect ? props.effect.value : "—"}
+        placeholder={effect ? effect.value : "—"}
         aria-invalid={bad}
         onChange={(e) => {
           const t = e.target.value;
-          const v = parseLimit(t);
+          const v = parse(t);
           setText(t);
           props.onValid(v !== "invalid");
           if (v !== "invalid") props.onChange(v);
         }}
       />
-      {showSource && <span className="from">{props.effect?.source}</span>}
+      {effect?.from && text.trim() === "" && (
+        <span className="from">{effect.from}</span>
+      )}
     </>
   );
 }
@@ -81,17 +99,17 @@ function ProfileSelect(props: {
   effect?: InEffect;
   onChange: (v: string | null) => void;
 }) {
+  const from = props.effect && sourceLabel(props.effect.source);
   return (
     <select
       id={props.id}
       aria-label={props.label}
-      title={props.effect ? inEffectNote(props.effect) : undefined}
       value={props.value ?? ""}
       onChange={(e) => props.onChange(e.target.value || null)}
     >
       <option value="">
         {props.effect
-          ? `${props.effect.value} (${props.effect.source})`
+          ? `${props.effect.value}${from ? ` (${from})` : ""}`
           : "not set"}
       </option>
       {profileOptions(props.names, props.value).map((o) => (
@@ -100,6 +118,17 @@ function ProfileSelect(props: {
         </option>
       ))}
     </select>
+  );
+}
+
+/** The name of a row: the name, its key as in meridian.toml, and what it does. */
+function RowName(props: { name: string; id?: string; help: string }) {
+  return (
+    <>
+      <span className="nm">{props.name}</span>
+      {props.id && <span className="id">{props.id}</span>}
+      {props.help && <span className="help">{props.help}</span>}
+    </>
   );
 }
 
@@ -194,6 +223,7 @@ export default function SettingsPage() {
           key={`${gen}-${group}-${name}-${key}`}
           label={`${label}, ${rowLabel}`}
           value={limits[key]}
+          minutes={key === "time_cap_seconds"}
           effect={
             group === "verbs" ? s.in_effect[name]?.limits[key] : undefined
           }
@@ -202,20 +232,6 @@ export default function SettingsPage() {
         />
       </td>
     ));
-
-  const limitHead = (first: string) => (
-    <thead>
-      <tr>
-        <th scope="col">{first}</th>
-        <th scope="col">Profile</th>
-        {LIMIT_KEYS.map(([key, label]) => (
-          <th key={key} scope="col" className="num">
-            {label}
-          </th>
-        ))}
-      </tr>
-    </thead>
-  );
 
   async function save() {
     if (!s) return;
@@ -244,12 +260,54 @@ export default function SettingsPage() {
     }
   }
 
-  const runVerbs = Object.keys(s.verbs).filter(
-    (v) => v !== "default" && s.verbs[v].limits,
-  );
-  const sessionVerbs = Object.keys(s.verbs).filter(
-    (v) => v !== "default" && !s.verbs[v].limits,
-  );
+  // The types in the page's order, then any type the API names that the page does not know.
+  const types = [
+    ...AGENT_TYPE_ORDER.filter((t) => t in s.types),
+    ...Object.keys(s.types).filter((t) => !AGENT_TYPE_ORDER.includes(t)),
+  ];
+  const verbsOf = (t: string) =>
+    verbOrder(Object.keys(s.verb_types).filter((v) => s.verb_types[v] === t));
+  const verbRow = (v: string) => {
+    const info = verbInfo(v);
+    const own = s.verbs[v];
+    return (
+      <tr key={v} className="verb">
+        <th scope="row">
+          <RowName name={info.name} id={v} help={info.help} />
+        </th>
+        <td>
+          <ProfileSelect
+            label={`Profile, ${info.name}`}
+            value={own?.profile}
+            names={names}
+            effect={s.in_effect[v]?.profile}
+            onChange={(p) => setLayer("verbs", v, { profile: p })}
+          />
+        </td>
+        {own?.limits
+          ? limitCells("verbs", v, own.limits, info.name)
+          : LIMIT_KEYS.map(([key]) => {
+              // a session verb has no table: it takes the limits of its type
+              const e = s.in_effect[v]?.limits[key];
+              const from = e && sourceLabel(e.source);
+              return (
+                <td
+                  key={key}
+                  className="num fixed"
+                  title="This verb runs inside another run; it takes the limits of its agent type."
+                >
+                  {e
+                    ? key === "time_cap_seconds"
+                      ? effectMinutes(e.value)
+                      : e.value
+                    : "—"}
+                  {from && <span className="from">{from}</span>}
+                </td>
+              );
+            })}
+      </tr>
+    );
+  };
   const checkbox = (key: keyof Switches, label: string) => (
     <label key={key}>
       <input
@@ -366,9 +424,21 @@ export default function SettingsPage() {
                 <td>
                   <input
                     aria-label="Model"
+                    list={`models-${i}`}
                     value={p.model}
                     onChange={(e) => setProfile(i, { model: e.target.value })}
                   />
+                  <datalist id={`models-${i}`}>
+                    {modelOptions(
+                      p.backend,
+                      s.profiles
+                        .filter((q) => q.backend === p.backend)
+                        .map((q) => q.model)
+                        .filter(Boolean),
+                    ).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
                 </td>
                 <td>
                   <select
@@ -426,11 +496,11 @@ export default function SettingsPage() {
       </section>
 
       <section aria-labelledby="limits">
-        <h2 id="limits">Layers</h2>
+        <h2 id="limits">Agents by layer</h2>
         <p className="hint">
-          An empty box is not set: the next layer applies (verb, then agent
-          type, then all agents, then the shipped value). A grey number is the
-          value in effect. Type <code>none</code> for no limit.
+          A value is used in this order: the verb, then its agent type, then all
+          agents, then the shipped value. An empty box is not set; its grey
+          number is the value in effect. Type <code>none</code> for no limit.
         </p>
         <div className="rows">
           <div>
@@ -446,83 +516,55 @@ export default function SettingsPage() {
             />
           </div>
         </div>
-
-        <h3 id="agent-types">Agent types</h3>
-        <table className="edit limits" aria-labelledby="agent-types">
-          {limitHead("Agent type")}
-          <tbody>
-            <tr>
-              <th scope="row">All agents</th>
-              <td className="none">—</td>
-              {limitCells("shared", "", s.shared_limits, "all agents")}
-            </tr>
-            {Object.keys(s.types).map((t) => (
-              <tr key={t}>
-                <th scope="row">{t}</th>
-                <td>
-                  <ProfileSelect
-                    label={`Profile, ${t}`}
-                    value={s.types[t].profile}
-                    names={names}
-                    onChange={(p) => setLayer("types", t, { profile: p })}
-                  />
-                </td>
-                {limitCells("types", t, s.types[t].limits ?? {}, t)}
+        <div className="scroll">
+          <table className="edit limits" aria-labelledby="limits">
+            <thead>
+              <tr>
+                <th scope="col">Agent type and verb</th>
+                <th scope="col">Profile</th>
+                {LIMIT_KEYS.map(([key, label]) => (
+                  <th key={key} scope="col" className="num">
+                    {label}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <h3 id="verbs">Verbs</h3>
-        <table className="edit limits" aria-labelledby="verbs">
-          {limitHead("Verb")}
-          <tbody>
-            {runVerbs.map((v) => (
-              <tr key={v}>
-                <th scope="row">{v}</th>
-                <td>
-                  <ProfileSelect
-                    label={`Profile, ${v}`}
-                    value={s.verbs[v].profile}
-                    names={names}
-                    effect={s.in_effect[v]?.profile}
-                    onChange={(p) => setLayer("verbs", v, { profile: p })}
+            </thead>
+            <tbody>
+              <tr className="type">
+                <th scope="row">
+                  <RowName
+                    name="All agents"
+                    help="Each agent, when its type and verb set no value."
                   />
-                </td>
-                {limitCells("verbs", v, s.verbs[v].limits ?? {}, v)}
+                </th>
+                <td className="none">—</td>
+                {limitCells("shared", "", s.shared_limits, "all agents")}
               </tr>
-            ))}
-            {sessionVerbs.map((v) => (
-              <tr key={v}>
-                <th scope="row">{v}</th>
-                <td>
-                  <ProfileSelect
-                    label={`Profile, ${v}`}
-                    value={s.verbs[v].profile}
-                    names={names}
-                    effect={s.in_effect[v]?.profile}
-                    onChange={(p) => setLayer("verbs", v, { profile: p })}
-                  />
-                </td>
-                {LIMIT_KEYS.map(([key]) => {
-                  const e = s.in_effect[v]?.limits[key];
-                  return (
-                    <td
-                      key={key}
-                      className="num fixed"
-                      title="A session verb takes the limits of its agent type."
-                    >
-                      {e?.value ?? "—"}
-                      {e && e.source !== "shipped" && (
-                        <span className="from">{e.source}</span>
-                      )}
+            </tbody>
+            {types.map((t) => {
+              const info = typeInfo(t);
+              return (
+                <tbody key={t}>
+                  <tr className="type">
+                    <th scope="row">
+                      <RowName name={info.name} id={t} help={info.help} />
+                    </th>
+                    <td>
+                      <ProfileSelect
+                        label={`Profile, ${info.name}`}
+                        value={s.types[t].profile}
+                        names={names}
+                        onChange={(p) => setLayer("types", t, { profile: p })}
+                      />
                     </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                    {limitCells("types", t, s.types[t].limits ?? {}, info.name)}
+                  </tr>
+                  {verbsOf(t).map(verbRow)}
+                </tbody>
+              );
+            })}
+          </table>
+        </div>
       </section>
 
       <section aria-labelledby="sources">

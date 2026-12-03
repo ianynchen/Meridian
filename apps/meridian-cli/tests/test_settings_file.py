@@ -22,6 +22,7 @@ from meridian.adapters.cli.config import (
     AGENT_TYPES,
     RUN_VERBS,
     SESSION_VERBS,
+    VERB_TYPES,
     MeridianConfig,
     parse_config,
 )
@@ -88,6 +89,14 @@ async def test_read_shows_operator_and_portal_origin(path: Path) -> None:
     assert (out.operator, out.portal_origin) == ("human:you", "http://x:1")
     path.write_text(path.read_text(encoding="utf-8").replace('portal_origin = "http://x:1"', ""))
     assert (await read(path)).portal_origin == "http://localhost:3000"
+
+
+# Intent (owner, 2026-12-03): the page groups the verbs under their agent type, so it can say
+# which verbs a type covers; the map comes from the reader, not from a copy in the page.
+async def test_read_gives_the_agent_type_of_each_verb(path: Path) -> None:
+    out = await read(path)
+    assert out.verb_types == VERB_TYPES
+    assert out.verb_types["rate"] == "reviewer"
 
 
 async def test_read_gives_each_layer_its_own_values(path: Path) -> None:
@@ -167,7 +176,9 @@ async def test_an_older_models_file_reads(tmp_path: Path) -> None:
 
 
 def edits_of(out: SettingsOut) -> SettingsIn:
-    return SettingsIn(**out.model_dump(exclude={"operator", "portal_origin", "in_effect"}))
+    return SettingsIn(
+        **out.model_dump(exclude={"operator", "portal_origin", "in_effect", "verb_types"})
+    )
 
 
 async def edits(path: Path) -> SettingsIn:
