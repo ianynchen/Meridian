@@ -475,7 +475,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             await service.skip_research(doc.id, body.skip_research, deps.operator)
             run = await deps.coordinator.runner.start_prd_draft(doc.id)
         else:
-            run = await deps.coordinator.runner.start_prd(doc.id, body.sources)
+            run = await deps.coordinator.start_prd(doc.id, body.sources)
         return Created(document_id=doc.id, run=_run_out(run))
 
     @router.get("/documents/{document_id}", responses=_ERRORS, summary="One document in full")
@@ -784,7 +784,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a research run: one session for each subject; code stores the claims",
     )
     async def research(document_id: UUID, body: ResearchIn) -> Started:
-        run = await deps.coordinator.runner.start_research(document_id, body.sources, body.subjects)
+        run = await deps.coordinator.start_research(document_id, body.sources, body.subjects)
         return Started(run=_run_out(run))
 
     @router.post(

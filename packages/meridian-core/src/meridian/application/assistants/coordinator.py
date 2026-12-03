@@ -3,11 +3,15 @@ spec). A swap makes every later step use the new runner; a run that works finish
 runner it started on, and that runner's engine closes only after its runs end."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Coroutine
+import logging
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from uuid import UUID
 
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.sessions import _log_escaped
 from meridian.application.ports import RunRow
+
+logger = logging.getLogger(__name__)
 
 Close = Callable[[], Awaitable[None]]
 
@@ -33,7 +37,8 @@ class RunCoordinator:
         self._runner, self._close = runner, close
         if close is not None:
             self._unclosed.append(close)
-        self._hold(asyncio.create_task(self._retire(old, old_close)))
+        chains = set(self._tasks)  # a chain's step that works may run on the old runner
+        self._hold(asyncio.create_task(self._retire(old, old_close, chains)))
 
     def schedule(self, work: Coroutine[object, object, RunRow]) -> None:
         """Run chain `work` in the background, holding its task until it ends."""
@@ -62,7 +67,72 @@ class RunCoordinator:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _retire(self, old: DraftRunner, close: Close | None) -> None:
+    async def start_prd(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
+        """The start of a new PRD (research.md §4.7): its research run, with the chosen
+        `sources`, then its first draft, which starts by itself when the research has ended
+        and nothing holds it (`research_waits`: a blocking research question waits for the
+        owner, who then starts the draft). This sequence joins the two steps; neither knows
+        the other. In the `rule` and `assisted` modes the research-skip check starts instead
+        (research-skip spec). Raises as `DraftRunner.prepare_research`."""
+        if self.runner.research_skip == "ask":
+            return await self.start_research(document_id, sources, draft_after=True)
+        return await self.runner.start_research_check(document_id, sources)
+
+    async def start_research(
+        self,
+        document_id: UUID,
+        sources: Sequence[str],
+        subjects: Sequence[str] | None = None,
+        *,
+        draft_after: bool = False,
+    ) -> RunRow:
+        """Start a research run (`DraftRunner.prepare_research`) and return its `running` row.
+        This sequence joins the steps: the first draft follows when `draft_after`, else the
+        Describe run of the same sources when the subject `existing` of a type with a Current
+        Architecture section is asked. Raises as `prepare_research`; nothing is started then."""
+        prepared = await self.runner.prepare_research(document_id, sources, subjects)
+        if prepared.work is not None:
+            if draft_after:
+                self.schedule(self._then_draft(prepared.work))
+            elif prepared.describe:
+                self.schedule(self._then_describe(prepared.work, prepared.sources))
+            else:
+                self.schedule(prepared.work)
+        return prepared.run
+
+    async def _then_draft(self, research: Coroutine[object, object, RunRow]) -> RunRow:
+        """The research run `research` to its end (failed too), then the first draft on the
+        current runner, when the gate lets it start. Returns the draft run; the research run
+        when the draft waits (the owner starts it after the answers) or cannot start."""
+        done = await research
+        try:
+            started = await self.runner.start_prd_draft(done.document_id)
+        except ValueError as exc:  # the gate: the owner answers first, or skips
+            logger.info("run %s: the draft waits: %s", done.id, exc)
+            return done
+        except Exception:
+            logger.exception("run %s: the draft after the research did not start", done.id)
+            return done
+        return started
+
+    async def _then_describe(
+        self, research: Coroutine[object, object, RunRow], sources: Sequence[str]
+    ) -> RunRow:
+        """The research run `research` to its end (failed too), then the Describe run of the
+        same sources on the current runner. Returns the Describe run; the research run when
+        Describe cannot start (a run started in the gap: the owner starts Describe by hand)."""
+        done = await research
+        try:
+            started = await self.runner.start_describe(done.document_id, sources)
+        except Exception:
+            logger.exception("run %s: Describe after the research did not start", done.id)
+            return done
+        return started
+
+    async def _retire(
+        self, old: DraftRunner, close: Close | None, chains: set["asyncio.Task[object]"]
+    ) -> None:
+        await asyncio.gather(*chains, return_exceptions=True)
         await old.wait_idle()
         if close is not None and close in self._unclosed:  # not closed by `aclose`
             self._unclosed.remove(close)

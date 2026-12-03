@@ -13,6 +13,7 @@ from test_draft_runner import good, new_prd, payload, prompts_used
 from test_research_runner import SubjectEngine, claim, found, nothing, runner
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -207,10 +208,10 @@ async def test_the_prd_sequence_drafts_after_the_research_unless_a_blocking_ques
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
     doc_id = await new_prd(service)
-    runs = runner(service, prd_research())
+    chains = RunCoordinator(runner(service, prd_research()))
 
-    await runs.start_prd(doc_id, [])
-    await runs.wait_idle()
+    await chains.start_prd(doc_id, [])
+    await chains.wait_idle()
 
     assert [r.verb for r in await service.runs_for(doc_id)] == ["draft", "research"]
 
@@ -218,8 +219,9 @@ async def test_the_prd_sequence_drafts_after_the_research_unless_a_blocking_ques
     ask = {"question": "Which markets does the tracker serve?", "rating": "blocking"}
     fake = prd_research(domain=[found(nothing(), ask=[ask])])
     runs = runner(service, fake)
-    await runs.start_prd(held, [])
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_prd(held, [])
+    await chains.wait_idle()
 
     # the draft waits for the owner's answer
     assert [r.verb for r in await service.runs_for(held)] == ["research"]
@@ -237,6 +239,30 @@ async def test_the_prd_sequence_drafts_after_the_research_unless_a_blocking_ques
     [session] = [s for s in fake.sessions if s.subject == ""]
     assert "Which markets does the tracker serve?" in session.prompts[0]
     assert "Only the home market for now." in session.prompts[0]
+
+
+async def test_a_swap_during_research_starts_the_draft_on_the_new_runner(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """The research works on the runner it started on; the draft after it starts on the
+    runner current when the research ends; the old engine closes only after its run ends."""
+    doc_id = await new_prd(service)
+    old = prd_research(**{"": []})  # no draft session on the old engine
+    new = SubjectEngine({"": [good()]})
+    states: list[str] = []
+
+    async def close_old() -> None:  # records the research run's state when the engine closes
+        states.append((await service.get_run(research.id)).state)
+
+    chains = RunCoordinator(runner(service, old), close_old)
+    research = await chains.start_prd(doc_id, [])
+    chains.swap(runner(service, new))
+    await chains.wait_idle()
+
+    assert [r.verb for r in await service.runs_for(doc_id)] == ["draft", "research"]
+    assert sorted(s.subject for s in old.sessions) == ["domain", "features", "pitfalls"]
+    assert [s.subject for s in new.sessions] == [""]
+    assert states == ["succeeded"]
 
 
 async def test_the_existing_subject_of_a_prd_is_local_research_with_the_sources(
@@ -264,9 +290,10 @@ async def test_with_web_access_off_and_no_source_no_research_is_possible(
     doc_id = await new_prd(service)
     fake = prd_research()
     runs = runner(service, fake, web=False)
+    chains = RunCoordinator(runs)
 
-    research = await runs.start_prd(doc_id, [])
-    await runs.wait_idle()
+    research = await chains.start_prd(doc_id, [])
+    await chains.wait_idle()
 
     # no session starts, no claim is stored, and the draft waits for the owner's skip
     assert fake.sessions == []

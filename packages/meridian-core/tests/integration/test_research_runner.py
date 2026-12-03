@@ -21,6 +21,7 @@ from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import (
     SEARCH_ONLY,
     EngineCapabilities,
@@ -364,10 +365,10 @@ async def test_a_verified_claim_cites_a_file_that_its_session_read_and_describe_
             "": [describes],  # the Describe run: its prompt names no subject
         }
     )
-    runs = runner(service, fake, sources)
+    chains = RunCoordinator(runner(service, fake, sources))
 
-    run = await runs.start_research(doc_id, ["app"])
-    await runs.wait_idle()
+    run = await chains.start_research(doc_id, ["app"])
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
     decisions = fake.of("decisions")

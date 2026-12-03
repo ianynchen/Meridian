@@ -16,6 +16,7 @@ from test_research_check import verdict, verdicts
 from test_research_runner import SubjectEngine, claim, found, nothing, research, runner
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -67,7 +68,7 @@ async def test_rule_on_a_new_prd_checks_researches_and_drafts(
     )
     runs = runner(service, fake, research_skip="rule")
 
-    run = await runs.start_prd(doc_id, [])
+    run = await RunCoordinator(runs).start_prd(doc_id, [])
     await runs.wait_idle()
 
     assert run.verb == "research-skip"
@@ -102,7 +103,7 @@ async def test_rule_skips_all_and_the_prd_drafts(service: AuthoringService) -> N
     fake = SubjectEngine({"": [check, good()]})
     runs = runner(service, fake, research_skip="rule")
 
-    await runs.start_prd(doc_id, [])
+    await RunCoordinator(runs).start_prd(doc_id, [])
     await runs.wait_idle()
 
     # no source: `existing` cannot run, so no subject runs; the rule's skip is a research run
@@ -126,7 +127,7 @@ async def test_rule_with_web_off_and_no_source_skips_and_the_prd_drafts(
     fake = SubjectEngine({"": [check, good()]})
     runs = runner(service, fake, web=False, research_skip="rule")
 
-    await runs.start_prd(doc_id, [])
+    await RunCoordinator(runs).start_prd(doc_id, [])
     await runs.wait_idle()
 
     assert await verbs(service, doc_id) == ["draft", "research", "research-skip"]
@@ -149,7 +150,7 @@ async def test_rule_always_runs_the_local_subjects(
     )
     runs = runner(service, fake, sources, research_skip="rule")
 
-    await runs.start_prd(doc_id, ["app", "app"])
+    await RunCoordinator(runs).start_prd(doc_id, ["app", "app"])
     await runs.wait_idle()
 
     assert await verbs(service, doc_id) == ["draft", "research", "research-skip"]
@@ -258,7 +259,7 @@ async def test_a_choice_on_a_new_prd_drafts_after_the_skip(service: AuthoringSer
         verdict("features"), verdict("domain"), verdict("pitfalls", "skip", NO_SERVICE)
     )
     runs = runner(service, SubjectEngine({"": [check, good()]}), research_skip="assisted")
-    await runs.start_prd(doc_id, [])
+    await RunCoordinator(runs).start_prd(doc_id, [])
     await runs.wait_idle()
     assert await verbs(service, doc_id) == ["research-skip"]
 
@@ -286,7 +287,7 @@ async def test_the_owner_who_keeps_the_agents_skip_of_every_subject_needs_no_rea
     }
     check = verdicts(*(verdict(s, "skip", why) for s, why in reasons.items()))
     runs = runner(service, SubjectEngine({"": [check, good()]}), research_skip="assisted")
-    await runs.start_prd(doc_id, [])
+    await RunCoordinator(runs).start_prd(doc_id, [])
     await runs.wait_idle()
 
     # Confirm with no change and no reason
@@ -386,7 +387,7 @@ async def test_ask_mode_starts_no_check(
 
     prd = await new_prd(service)
     runs = runner(service, SubjectEngine({}), web=False)
-    assert (await runs.start_prd(prd, [])).verb == "research"  # as today
+    assert (await RunCoordinator(runs).start_prd(prd, [])).verb == "research"  # as today
     await runs.wait_idle()
     assert await verbs(service, prd) == ["research"]
     assert await service.research_check(prd) is None
