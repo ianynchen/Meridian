@@ -386,11 +386,18 @@ def _sources(raw: object) -> tuple[dict[str, Path], dict[str, str]]:
 def load_config(path: Path) -> MeridianConfig:
     path = path.expanduser()
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise ConfigError(f"cannot read {str(path)!r}: {error}") from error
+    return parse_config(text, str(path))
+
+
+def parse_config(text: str, where: str) -> MeridianConfig:
+    """The configuration in `text`; `where` is the path that an error names."""
+    try:
+        data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
-        raise ConfigError(f"{str(path)!r} is not valid TOML: {error}") from error
+        raise ConfigError(f"{where!r} is not valid TOML: {error}") from error
 
     dsn = _text(data, "dsn")
     operator = _text(data, "operator")

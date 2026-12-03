@@ -13,6 +13,7 @@ dependencies = [
   "meridian-api",
   "uvicorn>=0.32",
   "psycopg[binary,pool]==3.3.5",
+  "tomlkit>=0.13",
 ]
 
 [project.scripts]

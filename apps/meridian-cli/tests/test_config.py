@@ -17,6 +17,7 @@ from meridian.adapters.cli.config import (
     ConfigError,
     MeridianConfig,
     load_config,
+    parse_config,
 )
 from meridian.adapters.cli.config import LIMIT_KEYS as CONFIG_LIMIT_KEYS
 from meridian.application.assistants.budget import (
@@ -602,6 +603,11 @@ def test_the_example_file_loads(tmp_path: Path) -> None:
         assert getattr(cfg, key) == getattr(plain, key), key
     # the type tables are in use: the example does not override them verb by verb
     assert cfg.verbs["review"] == cfg.verbs["rate"] != cfg.verbs["draft"]
+
+
+def test_parse_config_reads_text_as_load_config_reads_the_file(tmp_path: Path) -> None:
+    text = example_text(tmp_path)
+    assert parse_config(text, "x") == load_config(write(tmp_path, text))
 
 
 # Intent (owner, 2026-12-03): the research-skip check only judges need, so it gets its own small
