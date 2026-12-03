@@ -830,7 +830,8 @@ the `rule` mode of §4.5 and adds a third mode, `assisted`.
      by the owner: <reason>". With no reason the answer is 400.
    - When no subject runs, the skip is recorded (204; on a new PRD, 202 with the draft).
    - When the research step is done (for example, the owner pressed "Run the research"),
-     the choice gets 400. While a run works, it gets 409.
+     the choice gets 400. While the check itself runs, the choice gets 400 too ("No research
+     check waits"); while another run works, it gets 409.
    Close hides the dialog. The `ask` actions stay on the page, so the owner can still run
    all or skip all.
 6. **A failed check.** A failed check (its time cap, no valid output after the repair turn)

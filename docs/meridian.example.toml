@@ -66,7 +66,7 @@ rating_pass = false          # a second opinion on the rating of each finding
 explain_pass = false         # the explanation and the choices of each item
 completeness_pass = false    # the search for what a document does not say
 owner_brief_pass = true      # the brief for the owner after a review
-research_skip = "ask"        # when a PRD needs no research: "ask" the owner, "rule", or "assisted"
+research_skip = "ask"        # when a PRD or TDD needs research: "ask" the owner, "rule", or "assisted"
 
 # A limit here is for all verbs. It also replaces the shipped limit of a verb: with
 # `tool_calls = 60` here, `describe`, `design` and `low-level-design` lose their shipped

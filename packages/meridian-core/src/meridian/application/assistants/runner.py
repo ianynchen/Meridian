@@ -638,10 +638,14 @@ class DraftRunner:
         start (logged): the `ask` actions stay, as after a failed check."""
         if self._research_skip == "ask":
             return None
+        view = await self._service.document_view(document_id)
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        if research_refusal(doc_type, view.document.state):  # the normal case of a low-level TDD
+            return None
         try:
             return await self.start_research_check(document_id, self.source_names)
-        except ValueError as exc:
-            logger.info("document %s: no research check: %s", document_id, exc)
+        except ValueError as exc:  # a config error, as a source with no origin remote
+            logger.warning("document %s: no research check: %s", document_id, exc)
             return None
 
     async def choose_research(
@@ -658,8 +662,8 @@ class DraftRunner:
         agent said skip, else with the owner's `reason` (needed). With no subject to run, or
         none that can find a fact (`NO_RESEARCH`), a skip: the owner's (`skip_research` with
         `reason`) when the owner skips a subject the agent said to research, else the rule's
-        (`skip_by_rule`: the agent's reasons, and why the other subjects cannot run). A new PRD drafts after it (`draft_after`, or `start_prd_draft` after the
-        skip). Returns the research run, the draft run, or None (a skip). Raises `ValueError`
+        (`skip_by_rule`: the agent's reasons, and why the other subjects cannot run). A new PRD
+        drafts after it (`draft_after`, or `start_prd_draft` after the skip). Returns the research run, the draft run, or None (a skip). Raises `ValueError`
         (no check waits: the research step is done, or the check has no verdicts; an unknown
         source or subject; a subject that cannot run; a reason needed), else as
         `start_research`."""

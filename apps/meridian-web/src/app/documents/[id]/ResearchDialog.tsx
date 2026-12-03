@@ -69,12 +69,15 @@ export function ResearchDialog({
                 <input
                   type="checkbox"
                   name="subject"
+                  aria-describedby={`${heading}-${v.subject}`}
                   value={v.subject}
                   defaultChecked={v.verdict === "research"}
                 />{" "}
                 {v.subject}
               </label>{" "}
-              — {v.verdict === "skip" ? `skip: ${v.reason}` : v.reason}
+              <span id={`${heading}-${v.subject}`}>
+                — {v.verdict === "skip" ? `skip: ${v.reason}` : v.reason}
+              </span>
             </div>
           ))}
           {check.always.map((subject) => (

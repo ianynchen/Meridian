@@ -5,11 +5,12 @@ verdicts, `assisted` waits for the owner's choice; a failed check leaves the `as
 # ruff: noqa: F811 (a test names the fixture that it imports)
 
 import asyncio
+import logging
 from typing import Any
 from uuid import UUID
 
 import pytest
-from test_describe_runner import sources, tdd  # noqa: F401 (fixtures)
+from test_describe_runner import answer, cite, entry, sources, tdd  # noqa: F401 (fixtures)
 from test_draft_runner import good, new_prd
 from test_research_check import verdict, verdicts
 from test_research_runner import SubjectEngine, claim, found, nothing, research, runner
@@ -409,3 +410,85 @@ async def test_the_reasons_of_a_runs_skipped_subjects_are_checked_before_it_star
     await runs.start_research(doc_id, [], ["libraries"], skipped={"pitfalls": " No  service. "})
     await runs.wait_idle()
     assert (await research(service, doc_id))[1]["claim"] == "Skipped by the rule: No service."
+
+
+async def test_rule_on_a_tdd_with_sources(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+) -> None:
+    doc_id = await tdd(service, meridian_store)
+
+    async def describes(session: Any) -> Any:
+        tools = {t.name: t for t in session.tools}
+        await tools["read_file"].handler(source="app", path="app.py")
+        return answer(entry([cite(sources, "app.py")]))
+
+    fake = SubjectEngine(
+        {
+            "": [tdd_check(), describes],
+            "libraries": [found(nothing())],
+            "architecture": [found(nothing())],
+            "decisions": [found(nothing())],
+        }
+    )
+    runs = runner(service, fake, sources, research_skip="rule")
+
+    await runs.start_research_step(doc_id)
+    await runs.wait_idle()
+
+    assert await verbs(service, doc_id) == ["describe", "research", "research-skip"]
+    claims = {c["subject"]: (c["status"], c["claim"]) for c in await research(service, doc_id)}
+    assert {"libraries", "architecture", "decisions"} <= set(claims)
+    assert claims["pitfalls"][0] == "skipped"
+    assert claims["pitfalls"][1] == f"Skipped by the rule: {NO_SERVICE}"
+
+
+async def test_a_check_that_cannot_start_is_logged_as_a_warning(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    doc_id = await tdd(service, meridian_store)
+    runs = runner(service, SubjectEngine({}), sources, research_skip="assisted")
+
+    async def refuse(*_: Any) -> None:
+        raise ValueError("source 'app' has no origin remote")
+
+    monkeypatch.setattr(runs, "start_research_check", refuse)
+    with caplog.at_level(logging.INFO, logger="meridian.application.assistants.runner"):
+        assert await runs.start_research_step(doc_id) is None
+    assert [r.levelno for r in caplog.records] == [logging.WARNING]
+
+
+async def test_a_skip_reason_with_an_invented_id_is_repaired_and_the_rule_runs(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+) -> None:
+    doc_id = await tdd(service, meridian_store)
+    bad = verdicts(
+        verdict("libraries", "research"),
+        verdict("architecture", "research"),
+        verdict("pitfalls", "skip", "Nothing to check, as RS-ACME-99 says."),
+    )
+
+    async def describes(session: Any) -> Any:
+        tools = {t.name: t for t in session.tools}
+        await tools["read_file"].handler(source="app", path="app.py")
+        return answer(entry([cite(sources, "app.py")]))
+
+    fake = SubjectEngine(
+        {
+            "": [bad, tdd_check(), describes],
+            "libraries": [found(nothing())],
+            "architecture": [found(nothing())],
+            "decisions": [found(nothing())],
+        }
+    )
+    runs = runner(service, fake, sources, research_skip="rule")
+
+    await runs.start_research_step(doc_id)
+    await runs.wait_idle()
+
+    check = fake.sessions[0]
+    assert len(check.prompts) == 2 and "names an id of no item" in check.prompts[1]
+    assert await verbs(service, doc_id) == ["describe", "research", "research-skip"]

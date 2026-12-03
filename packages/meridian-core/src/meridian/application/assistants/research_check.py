@@ -11,7 +11,7 @@ As each verb module, this one uses `sessions` and no other verb module.
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from meridian.application.assistants.budget import (
     Limits,
@@ -173,7 +173,7 @@ class _ResearchChecks:
                 parents,
             )
             verdicts, attempts, reason = await self._session(
-                first, subjects, _Sources(own, items=items), usage
+                run.document_id, first, subjects, _Sources(own, items=items), items, usage
             )
             if verdicts is None:
                 return await self._sessions.fail(run, reason, attempts, usage)
@@ -192,9 +192,11 @@ class _ResearchChecks:
 
     async def _session(
         self,
+        document_id: UUID,
         first: str,
         subjects: Sequence[str],
         sources: _Sources,
+        items: ItemReads,
         usage: dict[str, object],
     ) -> tuple[list[dict[str, str]] | None, int, str]:
         """The check's session: the first prompt `first`, then at most one more turn. Returns
@@ -207,7 +209,7 @@ class _ResearchChecks:
         attempts = 0
         cap = asyncio.timeout(limits.time_cap_seconds)
         try:
-            tools = governed((*sources.tools(), sources.items.tool()), limits, RESEARCH_SKIP_VERB)  # type: ignore[union-attr]
+            tools = governed((*sources.tools(), items.tool()), limits, RESEARCH_SKIP_VERB)
             async with cap:
                 session = await self._engine.open_session(
                     session_id=str(uuid4()),
@@ -232,6 +234,14 @@ class _ResearchChecks:
                         continue
                     given = output["verdicts"]
                     assert isinstance(given, list)  # `check_verdicts` passed
+                    skips = {v["subject"]: v["reason"] for v in given if v["verdict"] == "skip"}
+                    try:  # the rule stores these reasons: a bad one fails here, in the repair turn
+                        await self._service.skip_reasons(document_id, skips)
+                    except ValueError as exc:
+                        problems = [f"a skip reason is refused: {exc}"]
+                        reason = "; ".join(problems)
+                        prompt = research_skip_repair_prompt(problems)
+                        continue
                     by = {v["subject"]: v for v in given}
                     return (
                         [

@@ -1160,7 +1160,7 @@ export default function DocumentPage() {
             check={check}
             // the configured sources, and the check's (a new PRD's from its creation)
             sources={[...new Set([...detail.sources, ...check.sources])].sort()}
-            busy={busy}
+            busy={blocked}
             onConfirm={(body) =>
               void act(
                 () =>

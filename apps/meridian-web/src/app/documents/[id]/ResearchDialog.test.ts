@@ -33,7 +33,9 @@ const CHECK: Check = {
 
 function box(html: string, name: string, value: string): string {
   const found = html.match(
-    new RegExp(`<input type="checkbox" name="${name}"[^>]* value="${value}"/>`),
+    new RegExp(
+      `<input type="checkbox"[^>]* name="${name}"[^>]* value="${value}"/>`,
+    ),
   );
   expect(found, `${name} ${value}`).not.toBeNull();
   return found?.[0] ?? "";
@@ -58,6 +60,16 @@ describe("ResearchDialog", () => {
     expect(box(html, "subject", "domain")).toContain("checked");
     expect(box(html, "subject", "pitfalls")).not.toContain("checked");
     expect(html).toContain("skip: The brief names no outside service.");
+    // the reason is the description of its checkbox, for a screen reader
+    const described = box(html, "subject", "pitfalls").match(
+      /aria-describedby="([^"]+)"/,
+    )?.[1];
+    expect(described).toBeTruthy();
+    expect(html).toMatch(
+      new RegExp(
+        `id="${described}"[^>]*>[^<]*skip: The brief names no outside service.`,
+      ),
+    );
     expect(html).toContain("existing — always runs");
     expect(box(html, "source", "app")).toContain("checked");
     expect(box(html, "source", "lib")).not.toContain("checked");
