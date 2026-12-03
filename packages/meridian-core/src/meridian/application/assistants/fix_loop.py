@@ -74,7 +74,7 @@ class FixLoop:
 
     async def blocking(self, document_id: UUID) -> list[ThreadRow]:
         """The open blocking items on the document itself, oldest first. An item that the
-        document raised on its parent is on the parent, so it is not here. A question waits
+        document raised on an ancestor is on that ancestor, so it is not here. A question waits
         for the owner, so it is not here: no fix run can answer it (plan-clarifications §5)."""
         return [
             t
@@ -157,7 +157,7 @@ def _line(reason: str, fixes: int, open_: int) -> str:
         "cap": f"The fix loop stopped at its limit of {rounds}: {left}. Answer them, or"
         " change the document.",
         "no-change": f"The fix run changed nothing, and {left}. It found no change to make,"
-        " or it raised what is missing as a finding on the parent document: look there, then"
+        " or it raised what is missing as a finding on an ancestor document: look there, then"
         " answer the findings or reject them with a reason.",
         "no-start": f"The fix loop stopped after {rounds}: another run has the document,"
         f" and {left}. Select Review to start it again.",

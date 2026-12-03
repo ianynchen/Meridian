@@ -1890,7 +1890,7 @@ class AuthoringService:
 
         The gate, in order: no live proposal and no waiting suggestion; `revision_seq` is the latest revision; no
         incomplete review request (a review is in progress); no open item that the document
-        raised on its parent (`raised_on_parent`) with a rating that gates; no open item whose rating's
+        raised on an ancestor (`raised_on_parent`) with a rating that gates; no open item whose rating's
         `ratification` effect, in the revision's declaration, is other than "none" --
         blocking items, which leave the gate only by being closed (deferred included);
         advisory items have no effect (FR-1.6); no required section empty, no target
@@ -2766,7 +2766,7 @@ class AuthoringService:
         """The items with no `parent_item`, and the others as threads on the
         ancestor that holds the item (design-evidence §2): each anchored on its item in that
         ancestor's latest revision, checked at the item level there, with `doc` as its origin. It keeps the review's
-        rating (§2.1, owner ruling 2026-11-29). Raises `ChecksFailed` (`doc` has no parent, an item no ancestor's
+        rating (§2.1, owner ruling 2026-11-29). Raises `ChecksFailed` (`doc` has no parent, or an item no ancestor's
         latest revision has, a failed item check)."""
         review_items = [_op_anchor(i) for i in review_items]
         local = [i for i in review_items if i.parent_item is None]
@@ -2824,7 +2824,7 @@ class AuthoringService:
             built.update({n: p for (n, _), p in zip(group, pairs, strict=True)})
         pairs = [built[n] for n in range(len(routed))]
         # The child's own place of each finding, so that a rejection with `fix_in_child`
-        # can raise it there (the parent is right, the child changes).
+        # can raise it there (the ancestor is right, the child changes).
         places = [{"child_section": i.section, "child_item": i.item} for i in routed]
         return local, [
             (replace(t, origin_document_id=doc.id, anchor_meta=place), m)
@@ -2970,8 +2970,8 @@ class AuthoringService:
         rejection before the first save, whose review then carries the response. A
         reopened item cannot be rejected again (`ValueError`; DEC-0019).
 
-        With `fix_in_child`, on an item that a child raised on this document: the parent
-        is right, so the child changes. The same finding is raised on the child, as a
+        With `fix_in_child`, on an item that a child raised on this document: this
+        document is right, so the child changes. The same finding is raised on the child, as a
         blocking conflict at the child's recorded place (its section when the item is
         gone), so that it does not disappear with the rejection. `ValueError` for a local
         item, or a routed one with no recorded place."""
@@ -2982,7 +2982,7 @@ class AuthoringService:
         thread = await self._thread(thread_id)
         if thread.origin_document_id is None:
             raise ValueError(
-                "fix_in_child applies only to an item that a child raised on its parent"
+                "fix_in_child applies only to an item that a child raised on an ancestor"
             )
         place = thread.anchor_meta if isinstance(thread.anchor_meta, dict) else {}
         if not place.get("child_section"):
@@ -3033,7 +3033,7 @@ class AuthoringService:
         recorded lowering that takes it out of the ratification gate (`ValueError` when the
         reason is blank). A blocking deferral requests a review like a rejection (reason
         'deferral'; DEC-0019), and a reopened item cannot be deferred again. A blocking item
-        of a low-level TDD, or one a child raised on its parent, is not deferred
+        of a low-level TDD, or one a child raised on an ancestor, is not deferred
         (`can_defer`): it is answered or rejected."""
         await self._settle(thread_id, "deferred", reason, actor)
 
@@ -3261,7 +3261,7 @@ def _severity(rating: str) -> str:
 
 def can_defer(doc_type: str, severity: str | None, *, routed: bool = False) -> bool:
     """False for a blocking item of a low-level TDD (its plan needs the answer) and for a
-    blocking item that a child raised on its parent (`routed`; design-evidence §2.1)."""
+    blocking item that a child raised on an ancestor (`routed`; design-evidence §2.1)."""
     return not (severity == "blocking" and (routed or doc_type == "low-level-tdd"))
 
 

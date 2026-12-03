@@ -655,7 +655,7 @@ class _BuilderSortTask(_ReviewTask):
 
     async def _not_open(self, raised: list[dict[str, object]]) -> list[dict[str, object]]:
         """`raised` without each item whose note is the first message of an item that is
-        open already, on the document or raised by it on its parent."""
+        open already, on the document or raised by it on an ancestor."""
         service, document_id = self.runner._service, self.review.run.document_id
         routed = await service.raised_on_parent(document_id)
         open_ = {t.id for t in await service.threads(document_id) if t.state == "open"}
