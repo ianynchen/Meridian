@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- A chosen option that breaks a requirement raises an item where it lives (research.md
+  §18): when an answer chooses an option whose "Conflicts:" names ids, the answer run adds
+  one blocking `conflict` finding on each id, in this document or the ancestor that holds
+  it (any ancestor, not only the parent); with no known id, one item on the question. The
+  note names the user who chose. The answer is never refused for it, and a second answer
+  run adds no duplicate. Found in the live check of 2026-12-02: the prompt rule alone wrote
+  a conflicting choice as a decision.
 - Each option of a design or low-level design question names what it breaks (research.md
   §17): a line "Conflicts:" with each requirement, decision or code rule, or "none found";
   code refuses an option with no such line. The answer run also checks the owner's answer

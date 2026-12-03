@@ -86,10 +86,13 @@ graph knows) is one target. "none found" gives nothing.
   NOT NULL with a foreign key (migration 0003)"): one local item anchored on the question's
   block, with the same note and "Change the design or the code rule".
 
-**Lifecycle.** The items are part of the answer run's output, as the model's items are: they go
-with its suggestion. Rejecting the suggestion withdraws them, as today. A second answer run on
-the same item does not raise an item whose (question, target) already has an open item from
-this rule.
+**Lifecycle.** The items are part of the answer run's output, as the model's items are. A
+suggestion reject does not withdraw them, as it does not withdraw the model's items today: the
+store keeps no link from an item to the suggestion that raised it (correction of 2026-12-02,
+found while building). Known issue, low probability: the user chooses an option, then rejects
+the suggestion that writes it; the conflict item stays open, and the user closes it by hand. A
+second answer run on the same item does not raise an item whose note equals the first message
+of an open item on the document where it lands.
 
 **What changes.**
 - revise.py: at the submit of an answer run, the parse of the chosen option and the items above
@@ -108,7 +111,6 @@ this rule.
 - The portal form of the reply (the option's text): the same items.
 - "Conflicts: none found": no item. A free-text reply: no item from this rule.
 - A code-rule conflict with no id: one local item on the question's block.
-- Rejecting the suggestion withdraws the items.
 - A second answer run on the same item: no duplicate item.
 
 ## Left to the builder
