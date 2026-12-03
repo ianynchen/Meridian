@@ -1,6 +1,6 @@
 # Dependencies across components
 
-Status: draft for the owner's approval, 2026-12-03.
+Status: approved by the owner, 2026-12-03.
 
 ## Why
 
