@@ -253,3 +253,33 @@ def test_needed_by() -> None:
     ]
     assert needed_by(D, content, parts, "COMP-C") == ("COMP-R", "COMP-W")
     assert needed_by(D, content, parts, "COMP-R") == ()
+
+
+def test_an_existing_system_provider_is_not_a_need() -> None:
+    # One component party: an existing system in `others` provides it, `provider` stays empty.
+    content = tdd(contract("CON-08", ["COMP-R"], ops=("fetch",)))
+    parts = [
+        ComponentDocs(
+            "COMP-R", low_level(flow("LF-R1", calls=("CON-08.fetch",))), plan(("WO-R1", ["LF-R1"]))
+        )
+    ]
+    assert work_order_needs(D, content, parts, "COMP-R")["WO-R1"] == ()
+
+
+def test_a_need_says_no_work_order_builds_the_flow() -> None:
+    content = tdd(contract("CON-04", ["COMP-R", "COMP-C"], "COMP-C", ops=("convert",)))
+    parts = [
+        ComponentDocs(
+            "COMP-R",
+            low_level(flow("LF-R1", calls=("CON-04.convert",))),
+            plan(("WO-R1", ["LF-R1"])),
+        ),
+        ComponentDocs(
+            "COMP-C",
+            low_level(flow("LF-C1", implements=("CON-04.convert",))),
+            plan(("WO-C1", [])),
+        ),
+    ]
+    assert work_order_needs(D, content, parts, "COMP-R")["WO-R1"] == (
+        Need("COMP-C", (), ("CON-04.convert",), "no work order builds LF-C1"),
+    )

@@ -186,7 +186,7 @@ def flow_edges(
 class Need:
     """What a work order needs from one other component: the work orders of its plan that build
     the flows needed, through which operations; or `gap`, why no work order can be named (one
-    of the gap words, or `no flow builds <operation>`). `component` is "" when the provider of
+    of the gap words, `no flow builds <operation>` or `no work order builds <flow id>`). `component` is "" when the provider of
     the operations is not known."""
 
     component: str
@@ -205,6 +205,7 @@ def work_order_needs(
     if part is None or part.plan is None:
         return {}
     events, given = _events(declaration, tdd), providers(declaration, tdd, parts)
+    contracts = _items(declaration, tdd, _contracts_section)
     own_flows = _items(declaration, part.low_level, _flows_section)
     found: dict[str, tuple[Need, ...]] = {}
     for order_id, order in _items(declaration, part.plan, work_order_section).items():
@@ -214,6 +215,9 @@ def work_order_needs(
             provider = given.get(_contract(op))
             if provider == component:
                 continue  # `depends_on` covers the needs inside one plan
+            others = set(refs(contracts.get(_contract(op), {}), _PARTIES)) - {component}
+            if provider is None and not others:
+                continue  # an existing system in `others` provides it
             orders, gap = (
                 (set(), NO_PROVIDER)
                 if provider is None
@@ -250,9 +254,8 @@ def _work_orders_of(
     if provider.plan is None:
         return set(), NO_PLAN
     orders = _items(declaration, provider.plan, work_order_section)
-    return {
-        order_id for order_id, order in orders.items() if flows & set(refs(order, _BUILDS))
-    }, None
+    found = {order_id for order_id, order in orders.items() if flows & set(refs(order, _BUILDS))}
+    return found, None if found else f"no work order builds {', '.join(sorted(flows))}"
 
 
 def needed_by(
