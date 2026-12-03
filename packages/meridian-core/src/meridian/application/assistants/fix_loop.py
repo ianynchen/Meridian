@@ -11,7 +11,7 @@ when the issue count does not go down) and of superpowers' fix loop
 Built from parts, so a later workflow can use them again or in another order (MERIDIAN-114):
 
 - the loop knows no verb and no document type. It gets its two runs as functions (`fix`,
-  `review`), and the runner decides for which documents it runs;
+  `review`), and the RunCoordinator decides for which documents it runs;
 - each step is one method with one job (`blocking`, `stop_reason`, `apply`, `mark`), and
   `run` holds only the order of the steps and the stop rules.
 """
@@ -52,7 +52,7 @@ def stop_reason(round_: int, counts: Sequence[int], rounds: int = ROUNDS) -> str
 
 
 class FixLoop:
-    """One review-fix loop for each call of `run`; an object that the runner holds. It keeps
+    """One review-fix loop for each call of `run`; an object that the RunCoordinator holds. It keeps
     no state between calls: the round and the counts live in `run`, so a restart of the
     server ends a loop, and the owner's next Review starts a new one."""
 

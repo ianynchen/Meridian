@@ -11,6 +11,7 @@ from test_low_level_start import C1, ratified_tdd
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -66,9 +67,10 @@ async def test_a_low_level_review_run_reads_the_sources(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([turn({"questions": []}), REVIEW])  # the builder pass first (§5)
     runs = runner(service, fake, sources)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert {r.verb: r.state for r in await service.runs_for(doc_id)} == {
         "builder": "succeeded",

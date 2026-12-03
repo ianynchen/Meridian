@@ -21,6 +21,7 @@ from meridian.adapters.cli.config import MeridianConfig
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineSettings
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -51,8 +52,8 @@ async def prepare(
 ) -> AppDeps:
     """Everything before the server: migrate, fail runs a restart interrupted, build deps.
 
-    The store, the runner's tasks and the engine are registered on `stack`, so closing the
-    stack waits for running drafts and then closes the engine and the store.
+    The store, the coordinator's runs and its engines are registered on `stack`, so closing
+    the stack waits for running drafts and then closes the engines and the store.
     `schema_name` and `binnacle_schema` are for tests.
     """
     # First, so a bad path fails before any database write.
@@ -84,7 +85,6 @@ async def prepare(
             limits=config.limits,
         )
     )
-    stack.push_async_callback(engine.aclose)
     sweep = DecisionSweep(binnacle)
     runner = DraftRunner(
         service,
@@ -104,11 +104,13 @@ async def prepare(
         read_chars=config.read_chars,
         limits=config.limits,
     )
-    # LIFO: runs finish first, then the engine closes, then the store.
+    coordinator = RunCoordinator(runner, engine.aclose)
+    # LIFO: runs finish first, then the engines close, then the store.
+    stack.push_async_callback(coordinator.aclose)
 
     async def wait_for_runs() -> None:
         try:
-            await asyncio.wait_for(runner.wait_idle(), SHUTDOWN_WAIT_SECONDS)
+            await asyncio.wait_for(coordinator.wait_idle(), SHUTDOWN_WAIT_SECONDS)
         except TimeoutError:
             logger.warning(
                 "Runs still working after %.0f s; they are marked failed at the next start",
@@ -118,7 +120,7 @@ async def prepare(
     stack.push_async_callback(wait_for_runs)
     return AppDeps(
         service=service,
-        runner=runner,
+        coordinator=coordinator,
         declaration=declaration,
         operator=operator(config.operator),
         portal_origin=config.portal_origin,

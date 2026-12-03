@@ -14,6 +14,7 @@ from test_revise_runner import turn
 from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -51,8 +52,9 @@ async def reviewing(service: AuthoringService, store: MeridianStore, *script: En
     tdd_id: UUID = await detailing(service, store)
     await service.request_review(tdd_id, operator())
     fake, runs = runner(service, *script)
-    run = await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(tdd_id)
+    await chains.wait_idle()
     return fake, await service.get_run(run.id)
 
 
@@ -171,8 +173,9 @@ async def test_conflict_quote_other_may_come_from_the_grandparent(
     _, runs = runner(
         service, reviewed(answers("COMP-ACME-01"), conflict("1. The web calls x.", far))
     )
-    run = await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(tdd_id)
+    await chains.wait_idle()
 
     assert ((done := await service.get_run(run.id)).state, done.attempts) == ("succeeded", 1)
 

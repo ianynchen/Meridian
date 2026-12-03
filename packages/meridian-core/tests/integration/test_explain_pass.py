@@ -20,6 +20,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import passes as passes_module
 from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.passes import _explain_items
 from meridian.application.assistants.runner import DraftRunner
@@ -75,8 +76,9 @@ async def review_with(
     runs = DraftRunner(
         service, load_declaration(), fake, rating_pass=rating, explain_pass=on, limits=limits
     )
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     review = next(r for r in await service.runs_for(doc_id) if r.verb == "review")
     return doc_id, fake, review
 
@@ -361,8 +363,9 @@ async def test_a_narrow_review_sends_the_whole_document(
     finding_ = {**ADVISORY, "quote": "the team runs it already"}
     fake = FakeEngine([reviewed_coherence(CHOICE_OK, finding_), explained(part(1))])
     runs = DraftRunner(service, load_declaration(), fake, explain_pass=True, consistency_pass=False)
-    run = await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(tdd_id)
+    await chains.wait_idle()
     run = await service.get_run(run.id)
 
     assert run.state == "succeeded" and run.usage["review_scope"] == "narrow"

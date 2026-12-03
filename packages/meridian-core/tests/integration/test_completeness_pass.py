@@ -21,6 +21,7 @@ from test_revise_runner import turn
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import passes as passes_module
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.review import _Marker, _ReviewRuns
 from meridian.application.assistants.runner import DraftRunner
@@ -73,8 +74,9 @@ async def review_with(
         completeness_pass=on,
         limits=limits,
     )
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     run = next(r for r in await service.runs_for(doc_id) if r.verb == "review")
     return doc_id, fake, run
 
@@ -162,11 +164,12 @@ async def test_a_narrow_review_does_not_run_the_pass(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(), reviewed(), completed(), turn(review())])
     runs = DraftRunner(service, load_declaration(), fake, completeness_pass=True)
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     await service.request_review(doc_id, operator())
-    second = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    second = await chains.start_review(doc_id)
+    await chains.wait_idle()
     second = await service.get_run(second.id)
 
     assert second.state == "succeeded" and second.usage["review_scope"] == "narrow"
@@ -182,8 +185,9 @@ async def test_a_tdd_review_does_not_run_the_pass(
     await service.request_review(tdd_id, operator())
     fake = FakeEngine([turn(review(coherence=answers()))])
     runs = DraftRunner(service, load_declaration(), fake, completeness_pass=True)
-    run = await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(tdd_id)
+    await chains.wait_idle()
     run = await service.get_run(run.id)
 
     assert run.state == "succeeded" and run.usage["review_scope"] == "full"

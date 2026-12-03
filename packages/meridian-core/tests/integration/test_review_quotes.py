@@ -12,6 +12,7 @@ from test_low_level_sources import low
 from test_review_coherence import answers, conflict, reviewed, reviewing
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.service import quoted
@@ -111,9 +112,10 @@ async def test_a_code_finding_needs_no_quote(
     model = {**finding(None), "section": "open-questions"}
     fake = FakeEngine([built(block), builder_reviewed(sort(1, "owner"), new_items=[model])])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     bodies = {m.thread_id: m.body for m in await service.thread_messages(doc_id)}
     got = sorted((t.severity, bodies[t.id][:18]) for t in await service.threads(doc_id))

@@ -25,6 +25,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -52,7 +53,6 @@ from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
 )
-from meridian.application.assistants.fix_loop import PENDING, FixLoop
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.lookups import (
     unchecked_facts,
@@ -145,6 +145,46 @@ logger = logging.getLogger(__name__)
 _PRD_CURRENT_STATE = "current-state"
 #: The section that a design-details run needs an item of: the design phase writes it.
 _FLOWS_SECTION = "key-flows"
+
+
+@dataclass(frozen=True)
+class PreparedResearch:
+    """A started research run and its work, not yet scheduled (`DraftRunner.prepare_research`):
+    the caller schedules `work`, alone or as the first step of a chain. `describe`: the Describe
+    run of `sources` follows the research. `work` is None when the run ended at its start (no
+    research possible, research.md §4.7): nothing follows it."""
+
+    run: RunRow
+    work: Coroutine[object, object, RunRow] | None
+    describe: bool
+    sources: list[str]
+
+
+@dataclass(frozen=True)
+class PreparedReview:
+    """A started run of the owner's Review, not yet scheduled (`DraftRunner.prepare_review`):
+    `kind` names what its work is (the builder pass, the consistency pass or the executor pass
+    before the review, a plan's review before the review-fix loop, or a review alone), with the
+    `sources` that it reads and, for a review alone, the builder run `built` that it sorts."""
+
+    run: RunRow
+    kind: Literal["builder", "consistency", "executor", "review-fix", "review"]
+    sources: _Sources | None
+    built: RunRow | None = None
+
+
+@dataclass(frozen=True)
+class ResearchPlan:
+    """The research step that a check's verdicts (`rule_research`) or the owner's choice
+    (`chosen_research`) gives (research-skip spec): the research run of `subjects` with
+    `sources`, `skipped` and `by_owner` (`prepare_research`); with no subject, the skip is
+    already recorded. `new_prd`: the first draft follows the research or the skip."""
+
+    sources: list[str]
+    subjects: list[str]
+    skipped: dict[str, str]
+    by_owner: list[str]
+    new_prd: bool
 
 
 def _design_refusal(
@@ -358,8 +398,6 @@ class DraftRunner:
         self._consistency_pass = consistency_pass
         self._sweep = sweep
         self._service = service
-        if sweep is not None:
-            service.on_decisions_pending(self._decisions_left)
         self._sources = dict(sources or {})
         self._engine = engine
         self._declaration = declaration
@@ -398,7 +436,6 @@ class DraftRunner:
             explain_pass,
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
-        self._fix_loop = FixLoop(service, fix=self._run_fix, review=self._run_next_review)
         self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep)
         self._research_runs = _ResearchRuns(
             service, declaration, engine, self._sessions, sweep, self._limits, read_chars
@@ -417,6 +454,11 @@ class DraftRunner:
         self.run_research = self._research_runs.run_research
         self.run_research_check = self._research_checks.run_research_check
         self._tasks: set[asyncio.Task[RunRow]] = set()
+
+    @property
+    def service(self) -> AuthoringService:
+        """The authoring service that the runs use."""
+        return self._service
 
     @property
     def source_names(self) -> list[str]:
@@ -497,6 +539,14 @@ class DraftRunner:
         source's commit is recorded first. Raises `ValueError` (no source, an unknown
         source, a source with no origin commit, a type without the section), else as
         `start_revise`."""
+        run, work = await self._prepare_describe(document_id, sources)
+        self._schedule(work)
+        return run
+
+    async def _prepare_describe(
+        self, document_id: UUID, sources: Sequence[str]
+    ) -> tuple[RunRow, Coroutine[object, object, RunRow]]:
+        """`start_describe`, with the run's work not yet scheduled."""
         open_prompt_record()
         if not sources:
             raise ValueError("Choose at least one source")
@@ -525,7 +575,7 @@ class DraftRunner:
             current or "none",
             _today(),
         )
-        return await self._start_revise(document_id, note, "describe", chosen)
+        return await self._prepare_revise(document_id, note, "describe", chosen)
 
     async def start_research(
         self,
@@ -533,11 +583,29 @@ class DraftRunner:
         sources: Sequence[str],
         subjects: Sequence[str] | None = None,
         *,
-        draft_after: bool = False,
         skipped: Mapping[str, str] | None = None,
         by_owner: Collection[str] = (),
     ) -> RunRow:
-        """Start a research run in the background and return its `running` row
+        """Start a research run in the background and return its `running` row, as
+        `prepare_research`; no step follows it (the coordinator's `start_research` chains
+        Describe or the draft). Raises as `prepare_research`."""
+        prepared = await self.prepare_research(
+            document_id, sources, subjects, skipped=skipped, by_owner=by_owner
+        )
+        if prepared.work is not None:
+            self._schedule(prepared.work)
+        return prepared.run
+
+    async def prepare_research(
+        self,
+        document_id: UUID,
+        sources: Sequence[str],
+        subjects: Sequence[str] | None = None,
+        *,
+        skipped: Mapping[str, str] | None = None,
+        by_owner: Collection[str] = (),
+    ) -> PreparedResearch:
+        """Start a research run and return it with its work, not yet scheduled
         (docs/components/research.md §4.3): one session for each subject, and code stores the
         checked claims in the Research section. `sources` are the names of the sources that
         the sessions read (none: no source tools); `subjects` are the subjects to research
@@ -545,10 +613,10 @@ class DraftRunner:
         with its reason, in the same revision as the claims (research-skip spec; a subject
         both asked and skipped, or a skip with no research session, is a `ValueError`; each
         reason is checked before the run, `skip_reasons`): "Skipped by the owner" for the
-        subjects of `by_owner` (the owner's own choice), else "Skipped by the rule". This
-        sequence joins the steps: the subject
+        subjects of `by_owner` (the owner's own choice), else "Skipped by the rule". The subject
         `existing` of a type with a Current Architecture section is the Describe run, which
-        starts when the research run has ended; the subject `decisions` needs a source or
+        follows the research run (`describe`); with no other subject, the result is the Describe
+        run and its work (`describe` False). The subject `decisions` needs a source or
         Binnacle. Raises `ValueError` (a type with no Research section, no revision, an
         unknown source or subject, a subject asked by name that cannot run), `RunInProgress`
         and `DocumentNotFound`. Nothing is started when it raises."""
@@ -577,21 +645,19 @@ class DraftRunner:
         if not research:
             if skipped:
                 raise ValueError("A skip needs a research session; Describe stores no claim")
-            return await self.start_describe(document_id, sources)
+            run, work = await self._prepare_describe(document_id, sources)
+            return PreparedResearch(run, work, False, list(sources))
         base = None if view.latest_revision is None else view.latest_revision.id
         if LOCAL_SUBJECTS.isdisjoint(research) and self._sessions.open_web(RESEARCH_VERB) is None:
             # research.md §4.7: no subject can find a fact, so no session starts; the run says
             # why, and the next step waits for the owner's skip
             run = await self._service.start_run(document_id, RESEARCH_VERB, base)
-            return await self._service.fail_run(run.id, NO_RESEARCH, 1, None)
+            failed = await self._service.fail_run(run.id, NO_RESEARCH, 1, None)
+            return PreparedResearch(failed, None, False, list(sources))
         reads = await self._chosen_reads(sources, RESEARCH_VERB)
         run = await self._service.start_run(document_id, RESEARCH_VERB, base)
         work = self.run_research(run, research, reads, left_out, skipped, by_owner)
-        if draft_after:
-            self._schedule(self._then_draft(work))
-        else:
-            self._schedule(self._then_describe(work, sources) if describe else work)
-        return run
+        return PreparedResearch(run, work, describe, list(sources))
 
     async def _chosen_reads(self, sources: Sequence[str], verb: str) -> SourceReads | None:
         """The chosen `sources` at their commits for a `verb` run (None: no source). Raises
@@ -606,13 +672,21 @@ class DraftRunner:
         return reads
 
     async def start_research_check(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
-        """Start a research-skip check run in the background and return its `running` row
+        """Start a research-skip check run in the background, as `prepare_research_check`, and
+        return its `running` row; no step follows it (the coordinator's `rule` chain does)."""
+        run, work = await self.prepare_research_check(document_id, sources)
+        self._schedule(work)
+        return run
+
+    async def prepare_research_check(
+        self, document_id: UUID, sources: Sequence[str]
+    ) -> tuple[RunRow, Coroutine[object, object, RunRow]]:
+        """Start a research-skip check run and return it with its work, not yet scheduled
         (research.md §4.5, the rule): for each subject that a research run with `sources` runs
         (`can_run_subjects`) and that code does not always run (`LOCAL_SUBJECTS`), the agent
         gives `research` or `skip` with one sentence of reason. It reads what the research
-        reads, can search `sources`, and has no web. In the `rule` mode the research step
-        follows when it succeeds (`_then_rule`); else it starts nothing after it. Raises as
-        `start_research`. Nothing is started when it raises."""
+        reads, can search `sources`, and has no web. Raises as `prepare_research`. Nothing is
+        started when it raises."""
         open_prompt_record()
         for name in sources:
             if name not in self._sources:
@@ -627,15 +701,16 @@ class DraftRunner:
         reads = await self._chosen_reads(sources, RESEARCH_SKIP_VERB)
         base = None if view.latest_revision is None else view.latest_revision.id
         run = await self._service.start_run(document_id, RESEARCH_SKIP_VERB, base)
-        work = self.run_research_check(run, judged, reads, sources, always)
-        self._schedule(self._then_rule(work) if self._research_skip == "rule" else work)
-        return run
+        return run, self.run_research_check(run, judged, reads, sources, always)
 
-    async def start_research_step(self, document_id: UUID) -> RunRow | None:
+    async def prepare_research_step(
+        self, document_id: UUID
+    ) -> tuple[RunRow, Coroutine[object, object, RunRow]] | None:
         """The research step of a new TDD in the `rule` and `assisted` modes (research-skip
-        spec): the check run with every configured source. None in the `ask` mode (the owner
-        starts the research), for a type that takes no research, and when the check cannot
-        start (logged): the `ask` actions stay, as after a failed check."""
+        spec): the check run with every configured source and its work, not yet scheduled
+        (`prepare_research_check`). None in the `ask` mode (the owner starts the research), for
+        a type that takes no research, and when the check cannot start (logged): the `ask`
+        actions stay, as after a failed check."""
         if self._research_skip == "ask":
             return None
         view = await self._service.document_view(document_id)
@@ -643,30 +718,29 @@ class DraftRunner:
         if research_refusal(doc_type, view.document.state):  # the normal case of a low-level TDD
             return None
         try:
-            return await self.start_research_check(document_id, self.source_names)
+            return await self.prepare_research_check(document_id, self.source_names)
         except ValueError as exc:  # a config error, as a source with no origin remote
             logger.warning("document %s: no research check: %s", document_id, exc)
             return None
 
-    async def choose_research(
+    async def chosen_research(
         self,
         document_id: UUID,
         subjects: Sequence[str],
         sources: Sequence[str],
         reason: str | None,
         actor: Actor,
-    ) -> RunRow | None:
-        """The owner's choice after the check in the `assisted` mode (research-skip spec): the
-        research run of `subjects` and the subjects code always runs, with `sources`; each
-        other subject of the check gets a `skipped` claim, with the agent's reason when the
-        agent said skip, else with the owner's `reason` (needed). With no subject to run, or
-        none that can find a fact (`NO_RESEARCH`), a skip: the owner's (`skip_research` with
-        `reason`) when the owner skips a subject the agent said to research, else the rule's
-        (`skip_by_rule`: the agent's reasons, and why the other subjects cannot run). A new PRD
-        drafts after it (`draft_after`, or `start_prd_draft` after the skip). Returns the
-        research run, the draft run, or None (a skip). Raises `ValueError` (no check waits:
-        the research step is done, or the check has no verdicts; an unknown source or
-        subject; a subject that cannot run; a reason needed), else as `start_research`."""
+    ) -> ResearchPlan:
+        """The research step of the owner's choice after the check in the `assisted` mode
+        (research-skip spec): the research of `subjects` and the subjects code always runs,
+        with `sources`; each other subject of the check gets a `skipped` claim, with the agent's
+        reason when the agent said skip, else with the owner's `reason` (needed). With no
+        subject to run, or none that can find a fact (`NO_RESEARCH`), a skip, recorded here:
+        the owner's (`skip_research` with `reason`) when the owner skips a subject the agent
+        said to research, else the rule's (`skip_by_rule`: the agent's reasons, and why the
+        other subjects cannot run). Raises `ValueError` (no check waits: the research step is
+        done, or the check has no verdicts; an unknown source or subject; a subject that cannot
+        run; a reason needed); nothing is recorded then."""
         check = await self._service.research_check(document_id)
         if check is None or not check.verdicts:
             raise ValueError(
@@ -696,47 +770,21 @@ class DraftRunner:
         ):
             if by_owner:  # the owner skips against the agent's advice: the owner's skip
                 await self._service.skip_research(document_id, reason or "", actor)
-            else:  # the owner keeps the agent's skips: the rule's skip, as in `_rule`
+            else:  # the owner keeps the agent's skips: the rule's skip, as in `rule_research`
                 agent = {v["subject"]: v["reason"] for v in left}
                 reasons = dict.fromkeys(run, NO_RESEARCH) | agent | left_out
                 await self._service.skip_by_rule(document_id, reasons)
-            return await self.start_prd_draft(document_id) if new_prd else None
+            return ResearchPlan(list(sources), [], {}, [], new_prd)
         skipped = {
             v["subject"]: (reason or "") if v["subject"] in by_owner else v["reason"] for v in left
         }
-        return await self.start_research(
-            document_id, sources, run, draft_after=new_prd, skipped=skipped, by_owner=by_owner
-        )
+        return ResearchPlan(list(sources), run, skipped, by_owner, new_prd)
 
-    async def start_prd(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
-        """The start of a new PRD (research.md §4.7): its research run, with the chosen
-        `sources`, then its first draft, which starts by itself when the research has ended
-        and nothing holds it (`research_waits`: a blocking research question waits for the
-        owner, who then starts the draft). This sequence joins the two steps; neither knows
-        the other. In the `rule` and `assisted` modes the research-skip check starts instead
-        (research-skip spec). Raises as `start_research`."""
-        if self._research_skip == "ask":
-            return await self.start_research(document_id, sources, draft_after=True)
-        return await self.start_research_check(document_id, sources)
-
-    async def _then_rule(self, check: Coroutine[object, object, RunRow]) -> RunRow:
-        """The check run `check` to its end, then the `rule` mode's research step
-        (research-skip spec): the research run of the `research` verdicts and the subjects
-        code always runs, with the `skip` verdicts as its skipped subjects; when no subject
-        can find a fact, the rule's skip of each subject (`skip_by_rule`). A new PRD drafts
-        after either. A failed check starts nothing: the `ask` actions are the way on.
-        Returns the run that followed, else the check."""
-        done = await check
-        if done.state != "succeeded":
-            return done
-        try:
-            return await self._rule(done) or done
-        except Exception:
-            logger.exception("run %s: the research step after the check did not start", done.id)
-            return done
-
-    async def _rule(self, check: RunRow) -> RunRow | None:
-        """The `rule` mode's step after the succeeded check run `check` (`_then_rule`)."""
+    async def rule_research(self, check: RunRow) -> ResearchPlan:
+        """The `rule` mode's research step after the succeeded check run `check` (research-skip
+        spec): the research of the `research` verdicts and the subjects code always runs, with
+        the `skip` verdicts as its skipped subjects; when no subject can find a fact, the rule's
+        skip of each subject (`skip_by_rule`), recorded here."""
         record = (check.usage or {})["research_skip"]
         assert isinstance(record, dict)  # the check's record (`run_research_check`)
         verdicts: list[dict[str, str]] = record["verdicts"]
@@ -751,42 +799,11 @@ class DraftRunner:
         if research and not (
             LOCAL_SUBJECTS.isdisjoint(research) and self._sessions.open_web(RESEARCH_VERB) is None
         ):
-            return await self.start_research(
-                check.document_id, sources, research, draft_after=new_prd, skipped=skipped
-            )
+            return ResearchPlan(sources, research, skipped, [], new_prd)
         # no subject can find a fact (research.md §4.7): the rule skips each subject
         reasons = dict.fromkeys(research, NO_RESEARCH) | skipped | left_out
         await self._service.skip_by_rule(check.document_id, reasons)
-        return await self.start_prd_draft(check.document_id) if new_prd else None
-
-    async def _then_draft(self, research: Coroutine[object, object, RunRow]) -> RunRow:
-        """The research run `research` to its end (failed too), then the first draft, when
-        the gate lets it start. Returns the draft run; the research run when the draft waits
-        (the owner starts it after the answers) or cannot start."""
-        done = await research
-        try:
-            started = await self.start_prd_draft(done.document_id)
-        except ValueError as exc:  # the gate: the owner answers first, or skips
-            logger.info("run %s: the draft waits: %s", done.id, exc)
-            return done
-        except Exception:
-            logger.exception("run %s: the draft after the research did not start", done.id)
-            return done
-        return started
-
-    async def _then_describe(
-        self, research: Coroutine[object, object, RunRow], sources: Sequence[str]
-    ) -> RunRow:
-        """The research run `research` to its end (failed too), then the Describe run of the
-        same sources. Returns the Describe run; the research run when Describe cannot start
-        (a run started in the gap: the owner starts Describe by hand)."""
-        done = await research
-        try:
-            started = await self.start_describe(done.document_id, sources)
-        except Exception:
-            logger.exception("run %s: Describe after the research did not start", done.id)
-            return done
-        return started
+        return ResearchPlan(sources, [], {}, [], new_prd)
 
     async def start_options(self, document_id: UUID) -> RunRow:
         """Start a revise run of verb `options` that suggests the candidates of the
@@ -915,7 +932,25 @@ class DraftRunner:
         """`start_revise`, recording the run with `verb`; a describe or fix run gives its
         `sources`, any other run reads `_sources_for` the document. An answer run names its item
         `item_id`; on a document outside the `design` stream it gets its own `read_items`. A
-        fix run (`_start_fix`) gives its blocks `fix` and its consistency run `pass_run`."""
+        fix run (`start_fix`) gives its blocks `fix` and its consistency run `pass_run`."""
+        run, work = await self._prepare_revise(
+            document_id, note, verb, sources, item_id, fix=fix, pass_run=pass_run
+        )
+        self._schedule(work)
+        return run
+
+    async def _prepare_revise(
+        self,
+        document_id: UUID,
+        note: str,
+        verb: str,
+        sources: _Sources | None = None,
+        item_id: UUID | None = None,
+        *,
+        fix: frozenset[str] | None = None,
+        pass_run: UUID | None = None,
+    ) -> tuple[RunRow, Coroutine[object, object, RunRow]]:
+        """`_start_revise`, with the run's work not yet scheduled."""
         if not note.strip():
             raise ValueError("a revise needs a note")
         latest = (await self._service.document_view(document_id)).latest_revision
@@ -930,8 +965,7 @@ class DraftRunner:
                 ReadBudget(size_for(self._limits, verb, "read_chars", self._read_chars)),
             )
         run = await self._service.start_run(document_id, verb, latest.id, item_id)
-        self._schedule(self.run_revise(run, note, sources, items, fix=fix, pass_run=pass_run))
-        return run
+        return run, self.run_revise(run, note, sources, items, fix=fix, pass_run=pass_run)
 
     async def _to_record(self, document_id: UUID) -> tuple[RatificationRow, list[SweepItem]] | None:
         """The latest ratification and the items of it that Binnacle does not hold yet;
@@ -950,7 +984,9 @@ class DraftRunner:
         items = await self._sweep.pending(document_id, sweep_items(doc_type, stored.structured))
         return (ratification, items) if items else None
 
-    async def _decisions_left(self, document_id: UUID) -> bool:
+    async def decisions_left(self, document_id: UUID) -> bool:
+        """Whether the decision sweep has items of the document left to record (False with no
+        sweep): the service's decisions check, which the coordinator wires."""
         return await self._to_record(document_id) is not None
 
     async def can_record_decisions(self, document_id: UUID) -> bool:
@@ -1076,11 +1112,12 @@ class DraftRunner:
             thread.document_id, answer_note(str(item_id)), "revise", item_id=thread.id
         )
 
-    async def start_review(self, document_id: UUID) -> RunRow:
-        """Start a run of the latest revision in the background and return its `running` row
-        (a review, builder or consistency run; journey §3: the operator's Review writes a request
-        first). Raises `ValueError` when no review request is open, `RunInProgress` and
-        `DocumentNotFound`. Nothing is started when it raises."""
+    async def prepare_review(self, document_id: UUID) -> PreparedReview:
+        """Start a run of the latest revision and return it with what its work needs, not yet
+        scheduled (a review, builder or consistency run; journey §3: the operator's Review
+        writes a request first); the coordinator's `start_review` schedules it. Raises
+        `ValueError` when no review request is open, `RunInProgress` and `DocumentNotFound`.
+        Nothing is started when it raises."""
         open_prompt_record()
         if all(
             r.completed_at is not None for r in await self._service.review_requests(document_id)
@@ -1107,8 +1144,8 @@ class DraftRunner:
             )
             if built is None:
                 run = await self._service.start_run(document_id, "builder", latest.id)
-                self._schedule(self._build_then_review(run, sources))
-                return run  # the first review of a low-level TDD: the builder pass (§5)
+                # the first review of a low-level TDD: the builder pass (§5)
+                return PreparedReview(run, "builder", sources)
         if view.document.doc_type in _CONSISTENCY_TYPES:
             since = _latest_review(runs)
             if (
@@ -1122,18 +1159,15 @@ class DraftRunner:
                 )
             ):
                 run = await self._service.start_run(document_id, "consistency", latest.id)
-                self._schedule(self._consistency_then(run, sources))
-                return run  # a later review: the consistency pass first (consistency-pass §4.1)
+                # a later review: the consistency pass first (consistency-pass §4.1)
+                return PreparedReview(run, "consistency", sources)
         if view.document.doc_type in EXECUTOR_TYPES:
             run = await self._service.start_run(document_id, "builder", latest.id)
-            self._schedule(self._execute_then_review(run))
-            return run  # the executor pass first (plan §5.3)
+            return PreparedReview(run, "executor", sources)  # the executor pass first (plan §5.3)
         run = await self._service.start_run(document_id, "review", latest.id)
         if view.document.doc_type in _FIX_LOOP_TYPES:
-            self._schedule(self._review_then_fix(run, sources))
-        else:
-            self._schedule(self.run_review(run, sources, built))
-        return run
+            return PreparedReview(run, "review-fix", sources)
+        return PreparedReview(run, "review", sources, built)
 
     async def run_executor(self, run: RunRow) -> RunRow:
         """Do the work of builder run `run` on a plan: the executor pass (plan §5.3), one
@@ -1156,32 +1190,7 @@ class DraftRunner:
             return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self._service.get_run(run.id)
 
-    async def _execute_then_review(self, run: RunRow) -> RunRow:
-        """The executor pass `run`, then, when it has ended (failed too), the review that
-        sorts its questions, then the review-fix loop, as `_build_then_review` and
-        `_review_then_fix`. Returns the last run."""
-        built = await self.run_executor(run)
-        open_prompt_record()  # the review's own record of prompt files
-        try:  # the lock first: no other run starts in the gap
-            latest = (await self._service.document_view(run.document_id)).latest_revision
-            assert latest is not None
-            review = await self._service.start_run(run.document_id, "review", latest.id)
-        except Exception:
-            logger.exception("run %s: the review after the executor pass did not start", run.id)
-            return built
-        try:
-            sources = await self._sources_for(run.document_id, "review")
-        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
-            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        reviewed = await self.run_review(review, sources, built, follows=PENDING)
-        return await self._fix_loop.run(reviewed)
-
-    async def _review_then_fix(self, run: RunRow, sources: _Sources | None) -> RunRow:
-        """Review run `run`, then the review-fix loop on its blocking findings (plan §5.5).
-        Returns the last run of the loop."""
-        return await self._fix_loop.run(await self.run_review(run, sources, follows=PENDING))
-
-    async def _run_fix(self, document_id: UUID, findings: Sequence[ThreadRow]) -> RunRow | None:
+    async def run_fix_step(self, document_id: UUID, findings: Sequence[ThreadRow]) -> RunRow | None:
         """The fix step of the loop: a `FIX_VERB` run on the latest revision, to its end. Its
         note names `findings` by their ids and first lines. None when it cannot start (a run
         started in the gap)."""
@@ -1211,70 +1220,36 @@ class DraftRunner:
             return await self._sessions.fail(run, f"{type(exc).__name__}: {exc}", 0, {}, exc)
         return await self.run_revise(run, note, sources)
 
-    async def _run_next_review(self, document_id: UUID) -> RunRow | None:
-        """The review step of the loop: a review of the latest revision, to its end (the
-        applied fix opened its request). None when it cannot start, as `_run_fix`."""
+    async def run_next_review(
+        self,
+        document_id: UUID,
+        built: RunRow | None = None,
+        *,
+        after: str,
+        follows: str | None,
+    ) -> RunRow | None:
+        """A review of the latest revision, to its end, with its own record of prompt files and
+        a fresh read budget: the review step of the loop (the applied fix opened its request,
+        `follows` is the loop's mark, `PENDING`; None when no loop follows), and the review
+        after a builder, consistency or executor pass (`built`: the builder run that it sorts).
+        `after` names the step before it, for the log ("the builder pass", "the fix"). The
+        lock first: no other run starts in the gap. None when it cannot start, as
+        `run_fix_step`."""
         open_prompt_record()  # the review's own record of prompt files
         try:
             latest = (await self._service.document_view(document_id)).latest_revision
             assert latest is not None
             review = await self._service.start_run(document_id, "review", latest.id)
         except Exception:
-            logger.exception("document %s: the review after the fix did not start", document_id)
+            logger.exception("document %s: the review after %s did not start", document_id, after)
             return None
         try:
             sources = await self._sources_for(document_id, "review")
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
             return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        return await self.run_review(review, sources, follows=PENDING)
+        return await self.run_review(review, sources, built, follows=follows)
 
-    async def _build_then_review(self, run: RunRow, sources: _Sources | None) -> RunRow:
-        """The builder run `run`, then, when it has ended (failed too), the review run that
-        sorts its questions (design-review-loop §5). Returns the review run; the builder run
-        when the review cannot start (a run started in the gap: the request stays open)."""
-        built = await self.run_builder(run, sources)
-        open_prompt_record()  # the review's own record of prompt files
-        try:  # the lock first: no other run starts in the gap
-            latest = (await self._service.document_view(run.document_id)).latest_revision
-            assert latest is not None
-            review = await self._service.start_run(run.document_id, "review", latest.id)
-        except Exception:
-            logger.exception("run %s: the review after the builder pass did not start", run.id)
-            return built
-        try:
-            sources = await self._sources_for(run.document_id, "review")  # a fresh read budget
-        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
-            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        return await self.run_review(review, sources, built)
-
-    async def _consistency_then(self, run: RunRow, sources: _Sources | None) -> RunRow:
-        """The consistency run `run`, then, when it has ended (failed too: §4.4), the review
-        run, as `_build_then_review`. Returns the review run; the consistency run when the
-        review cannot start (a run started in the gap: the request stays open). With stale
-        blocks it starts the fix run instead (`_start_fix`, with `sources`) and returns it; the
-        review then waits for the owner's Accept (`review_after_fix`). The review reads its
-        own sources."""
-        if stale := await self.run_consistency(run):
-            try:
-                return await self._start_fix(run.document_id, stale, run, sources)
-            except Exception:
-                logger.exception("run %s: the fix of the stale blocks did not start", run.id)
-                return await self._service.get_run(run.id)
-        open_prompt_record()  # the review's own record of prompt files
-        try:  # the lock first: no other run starts in the gap
-            latest = (await self._service.document_view(run.document_id)).latest_revision
-            assert latest is not None
-            review = await self._service.start_run(run.document_id, "review", latest.id)
-        except Exception:
-            logger.exception("run %s: the review after the consistency pass did not start", run.id)
-            return await self._service.get_run(run.id)
-        try:
-            sources = await self._sources_for(run.document_id, "review")  # a fresh read budget
-        except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
-            return await self._sessions.fail(review, f"{type(exc).__name__}: {exc}", 0, {}, exc)
-        return await self.run_review(review, sources)
-
-    async def _start_fix(
+    async def start_fix(
         self,
         document_id: UUID,
         stale: Sequence[Stale],
@@ -1283,8 +1258,8 @@ class DraftRunner:
     ) -> RunRow:
         """Start the revise run (no item) that makes the `stale` blocks of consistency run
         `pass_run` agree (consistency-pass §4.3): its note lists each block by its label and
-        mdid, with its TEXT and WHY, and it may only replace those blocks. Raises as
-        `_start_revise`."""
+        mdid, with its TEXT and WHY, and it may only replace those blocks. `sources`: the
+        pass's reads. Raises as `_start_revise`."""
         records = "\n\n".join(
             f"BLOCK: {s.label} (mdid:{s.block_id})\nTEXT: {s.text}\nWHY: {s.why}" for s in stale
         )
@@ -1296,25 +1271,6 @@ class DraftRunner:
             fix=frozenset(s.block_id for s in stale),
             pass_run=pass_run.id,
         )
-
-    async def review_after_fix(self, suggestion_id: UUID) -> RunRow | None:
-        """After the owner accepts suggestion `suggestion_id` (consistency-pass §4.4): start
-        the review when its run is a consistency fix, a review request is open and no review
-        run started after that fix run started (the real guard: an accept opens a save request,
-        so a request is always open); else None. Raises `LookupError` for an
-        unknown suggestion, and as `start_review` does."""
-        suggestion = await self._service.get_suggestion(suggestion_id)
-        fix = await self._service.get_run(suggestion.run_id)
-        if "consistency_fix" not in (fix.usage or {}):
-            return None
-        document_id = suggestion.document_id
-        requests = await self._service.review_requests(document_id)
-        runs = await self._service.runs_for(document_id)
-        if all(r.completed_at is not None for r in requests) or any(
-            r.verb == "review" and r.started_at > fix.started_at for r in runs
-        ):
-            return None
-        return await self.start_review(document_id)
 
     async def start_lookup(
         self,

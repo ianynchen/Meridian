@@ -18,6 +18,7 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.authoring import AuthoringService
 from meridian.application.identity import agent, operator
 
@@ -31,8 +32,9 @@ async def reviewed(
     # a review with no question to sort has no `builder_sort` in its output
     output = review(builder_sort=sort) if questions else review()
     fake, runs = runner(service, turn({"questions": questions}), turn(output))
-    await runs.start_review(plan_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
     return fake
 
 
@@ -148,8 +150,9 @@ async def test_a_line_that_cannot_be_kept_does_not_stop_the_other_calls(
     second = ORDER | {"label": "NEW-2", "title": "Prove it", "depends_on": ["NEW-1"]}
     _, runs = runner(service, plan([SUMMARY, change("work-orders", first),
                                     change("work-orders", second)]))  # fmt: skip
+    chains = RunCoordinator(runs)
     await runs.start_plan(plan_id)
-    await runs.wait_idle()
+    await chains.wait_idle()
     [waiting] = [s for s in await service.suggestions(plan_id) if s.row.state == "waiting"]
     await service.accept_suggestion(waiting.row.id, operator())
 
@@ -159,8 +162,9 @@ async def test_a_line_that_cannot_be_kept_does_not_stop_the_other_calls(
     sort = [{"n": n, "pile": "agent-call", "call": call, "quote": None, "parent_item": None}
             for n, call in enumerate(calls, 1)]  # fmt: skip
     _, runs = runner(service, asks, asks, turn(review(builder_sort=sort)))
-    await runs.start_review(plan_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
     [item] = (await service.document_view(plan_id)).open_threads
     assert item.class_ == "agent-calls"
 
@@ -199,8 +203,9 @@ async def test_a_failed_executor_session_does_not_stop_the_review(
     plan_id = await written(service, design)
     bad = turn(None)  # no structured output, two times: the session gives no list
     _, runs = runner(service, bad, bad, turn(review()))
-    await runs.start_review(plan_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
     newest, executor = (await service.runs_for(plan_id))[:2]
     assert (newest.verb, newest.state, executor.state) == ("review", "succeeded", "succeeded")
     [failed] = (executor.usage or {})["builder"]["failed"]  # type: ignore[index]
@@ -238,8 +243,9 @@ async def test_each_work_order_gets_its_own_session_and_what_it_depends_on(
     second = ORDER | {"label": "NEW-2", "title": "Prove it", "depends_on": ["NEW-1"]}
     changes = [SUMMARY, change("work-orders", first), change("work-orders", second)]
     _, runs = runner(service, plan(changes))
+    chains = RunCoordinator(runs)
     await runs.start_plan(plan_id)
-    await runs.wait_idle()
+    await chains.wait_idle()
     [waiting] = [s for s in await service.suggestions(plan_id) if s.row.state == "waiting"]
     await service.accept_suggestion(waiting.row.id, operator())
 
@@ -247,8 +253,9 @@ async def test_each_work_order_gets_its_own_session_and_what_it_depends_on(
     sort = [{"n": n, "pile": "agent-call", "call": "The orders page.", "quote": None,
              "parent_item": None} for n in (1, 2)]  # fmt: skip
     fake, runs = runner(service, asks, asks, turn(review(builder_sort=sort)))
-    await runs.start_review(plan_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
     executor = (await service.runs_for(plan_id))[1]
     questions = (executor.usage or {})["builder"]["questions"]  # type: ignore[index]
     assert [q["work_order"] for q in questions] == ["WO-ACME3-01", "WO-ACME3-02"]
@@ -270,8 +277,9 @@ async def test_the_owner_keeps_only_the_selected_calls(
     sort = [{"n": n, "pile": "agent-call", "call": call, "quote": None, "parent_item": None}
             for n, call in enumerate(["The orders page.", "Port 8080."], 1)]  # fmt: skip
     _, runs = runner(service, asks, turn(review(builder_sort=sort)))
-    await runs.start_review(plan_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
     [item] = (await service.document_view(plan_id)).open_threads
 
     # a number that is not in the list refuses the accept, and nothing is written

@@ -61,8 +61,8 @@ from meridian.adapters.api.schemas import (
     SuggestionOut,
     SuggestionViewOut,
 )
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import (
-    DraftRunner,
     can_design,
     can_design_details,
     can_low_level_design,
@@ -106,7 +106,7 @@ class AppDeps:
     """What the app is built around (injected, never global)."""
 
     service: AuthoringService
-    runner: DraftRunner
+    coordinator: RunCoordinator
     declaration: Declaration
     operator: Actor
     portal_origin: str
@@ -461,7 +461,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             raise ValueError("A skip needs the owner's reason")
         if body.skip_research is not None and body.sources:
             raise ValueError("Give sources for the research or a skip, not both")
-        if unknown := sorted(set(body.sources) - set(deps.runner.source_names)):
+        if unknown := sorted(set(body.sources) - set(deps.coordinator.runner.source_names)):
             raise ValueError(f"unknown source {unknown[0]!r}")
         doc = await service.create_document(
             doc_type="prd",
@@ -473,9 +473,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
         )
         if body.skip_research is not None:  # the owner's skip: each first draft carries it
             await service.skip_research(doc.id, body.skip_research, deps.operator)
-            run = await deps.runner.start_prd_draft(doc.id)
+            async with deps.coordinator.use() as runner:
+                run = await runner.start_prd_draft(doc.id)
         else:
-            run = await deps.runner.start_prd(doc.id, body.sources)
+            run = await deps.coordinator.start_prd(doc.id, body.sources)
         return Created(document_id=doc.id, run=_run_out(run))
 
     @router.get("/documents/{document_id}", responses=_ERRORS, summary="One document in full")
@@ -532,7 +533,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         describable = any(
             s.id == DESCRIBE_SECTION for s in deps.declaration.document_type(doc.doc_type).sections
         )
-        sources = deps.runner.source_names if describable else []
+        sources = deps.coordinator.runner.source_names if describable else []
         choice = choice_section(deps.declaration.document_type(doc.doc_type))
         structured = {} if rev is None else StoredContent.model_validate(rev.content).structured
         can_options = (
@@ -664,7 +665,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and can_plan(doc_type)
             and not structured.get("work-orders")
             and not plan_waits(threads),
-            can_record_decisions=idle and await deps.runner.can_record_decisions(document_id),
+            can_record_decisions=idle
+            and await deps.coordinator.runner.can_record_decisions(document_id),
             decisions_notice=await service.decisions_notice(document_id),
             coverage=[
                 CoverageOut(
@@ -683,7 +685,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             else OwnerBriefOut.model_validate({**brief[1], "revision_seq": brief[0]}),
             # only the `assisted` mode asks the owner: an older check is no dialog (ask)
             research_check=None
-            if deps.runner.research_skip != "assisted"
+            if deps.coordinator.runner.research_skip != "assisted"
             or (check := await service.research_check(document_id)) is None
             else ResearchCheckOut.model_validate(check, from_attributes=True),
         )
@@ -722,7 +724,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start the first draft again",
     )
     async def draft(document_id: UUID) -> Started:
-        return Started(run=_run_out(await deps.runner.start_prd_draft(document_id)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_prd_draft(document_id)))
 
     @router.put(
         "/documents/{document_id}/blocks/{block_id}",
@@ -747,7 +750,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start the extraction of the PRD's FRD",
     )
     async def extract(document_id: UUID) -> Started:
-        return Started(run=_run_out(await deps.runner.start_extract(document_id, deps.operator)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_extract(document_id, deps.operator)))
 
     @router.post(
         "/documents/{document_id}/child",
@@ -761,7 +765,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             document_id, deps.operator, None if body is None else body.item
         )
         # the `rule` and `assisted` modes: a new TDD's research step starts with the check
-        return _summary(doc, await deps.runner.start_research_step(doc.id))
+        return _summary(doc, await deps.coordinator.start_research_step(doc.id))
 
     @router.post(
         "/documents/{document_id}/describe",
@@ -770,7 +774,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a run that describes the current architecture from the chosen sources",
     )
     async def describe(document_id: UUID, body: DescribeIn) -> Started:
-        return Started(run=_run_out(await deps.runner.start_describe(document_id, body.sources)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_describe(document_id, body.sources)))
 
     @router.post(
         "/documents/{document_id}/research",
@@ -779,7 +784,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a research run: one session for each subject; code stores the claims",
     )
     async def research(document_id: UUID, body: ResearchIn) -> Started:
-        run = await deps.runner.start_research(document_id, body.sources, body.subjects)
+        run = await deps.coordinator.start_research(document_id, body.sources, body.subjects)
         return Started(run=_run_out(run))
 
     @router.post(
@@ -801,7 +806,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         " ticked subjects, skip the others",
     )
     async def choose_research(document_id: UUID, body: ResearchChoiceIn) -> Started | Response:
-        run = await deps.runner.choose_research(
+        run = await deps.coordinator.choose_research(
             document_id, body.subjects, body.sources, body.reason, deps.operator
         )
         return Response(status_code=204) if run is None else Started(run=_run_out(run))
@@ -813,7 +818,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a run that proposes the solution options",
     )
     async def options(document_id: UUID) -> Started:
-        return Started(run=_run_out(await deps.runner.start_options(document_id)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_options(document_id)))
 
     @router.post(
         "/documents/{document_id}/design",
@@ -822,7 +828,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a run that drafts the design",
     )
     async def design(document_id: UUID) -> Started:
-        return Started(run=_run_out(await deps.runner.start_design(document_id)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_design(document_id)))
 
     @router.post(
         "/documents/{document_id}/design-details",
@@ -831,7 +838,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a run that drafts the design details",
     )
     async def design_details(document_id: UUID) -> Started:
-        return Started(run=_run_out(await deps.runner.start_design_details(document_id)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_design_details(document_id)))
 
     @router.post(
         "/documents/{document_id}/low-level-design",
@@ -840,7 +848,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a run that drafts the design of one item of the parent",
     )
     async def low_level_design(document_id: UUID) -> Started:
-        return Started(run=_run_out(await deps.runner.start_low_level_design(document_id)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_low_level_design(document_id)))
 
     @router.post(
         "/documents/{document_id}/plan",
@@ -849,7 +858,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a run that writes the plan: the work orders of the parent's design",
     )
     async def plan(document_id: UUID) -> Started:
-        return Started(run=_run_out(await deps.runner.start_plan(document_id)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_plan(document_id)))
 
     def _sweep() -> DecisionSweep:
         if deps.sweep is None:
@@ -863,7 +873,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a run that drafts the Binnacle records of the ratified decisions",
     )
     async def record_decisions(document_id: UUID) -> Started:
-        run = await deps.runner.start_decisions(document_id)
+        async with deps.coordinator.use() as runner:
+            run = await runner.start_decisions(document_id)
         if run is None:
             raise HTTPException(409, "Nothing left to record")
         return Started(run=_run_out(run))
@@ -904,7 +915,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a run that drafts one feature's details",
     )
     async def draft_details(document_id: UUID, feature_id: str) -> Started:
-        return Started(run=_run_out(await deps.runner.start_details(document_id, feature_id)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_details(document_id, feature_id)))
 
     @router.post(
         "/documents/{document_id}/sections/{section_id}/items",
@@ -927,7 +939,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def accept_suggestion(suggestion_id: UUID) -> Accepted:
         revision = await service.accept_suggestion(suggestion_id, deps.operator)
         try:
-            await deps.runner.review_after_fix(suggestion_id)  # consistency-pass §4.4
+            await deps.coordinator.review_after_fix(suggestion_id)  # consistency-pass §4.4
         except RunInProgress:  # the owner presses Review later
             pass
         except Exception:  # noqa: BLE001 -- the accept is saved; a failed follow-up is only logged
@@ -951,7 +963,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a revise run with the operator's note",
     )
     async def revise(document_id: UUID, body: ReviseIn) -> Started:
-        return Started(run=_run_out(await deps.runner.start_revise(document_id, body.note)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_revise(document_id, body.note)))
 
     @router.post(
         "/documents/{document_id}/review",
@@ -964,7 +977,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         await service.request_review(
             document_id, deps.operator, full=body is not None and body.full
         )
-        return Started(run=_run_out(await deps.runner.start_review(document_id)))
+        return Started(run=_run_out(await deps.coordinator.start_review(document_id)))
 
     @router.post(
         "/items/{item_id}/accept", status_code=204, responses=_ERRORS, summary="Accept an item"
@@ -1012,7 +1025,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Start a revise run that turns the operator's answer on an item into a suggestion",
     )
     async def suggest_from_answer(item_id: UUID) -> Started:
-        return Started(run=_run_out(await deps.runner.start_answer(item_id)))
+        async with deps.coordinator.use() as runner:
+            return Started(run=_run_out(await runner.start_answer(item_id)))
 
     @router.post(
         "/items/{item_id}/reply", status_code=204, responses=_ERRORS, summary="Reply on an item"
@@ -1057,7 +1071,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         row = await service.ratify(document_id, revision_seq=body.revision_seq, actor=deps.operator)
         # The ratification stands whatever the run does; "Record the decisions" retries.
         try:
-            run = await deps.runner.start_decisions(document_id)
+            async with deps.coordinator.use() as runner:
+                run = await runner.start_decisions(document_id)
         except Exception:  # noqa: BLE001 -- the ratification stands whatever the run does
             _log.warning("The decisions run did not start for %s", document_id, exc_info=True)
             run = None

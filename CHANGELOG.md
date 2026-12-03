@@ -69,6 +69,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   needs a page that the run opened and a quote that the page holds; a claim with no cite
   is refused; each subject needs a claim or one `nothing-found`.
 
+### Changed
+- The `RunCoordinator` owns every chain of runs and the swap of the runner. The next step
+  reads the current runner; a run in progress finishes on its own runner. The runner has
+  no chain function, and a test keeps it so (`docs/components/run-coordinator.md`).
+
 ### Fixed
 - A research session no longer asks the owner about gaps in its own reading (a page that
   gave an error, so it read another copy): it writes them in `gaps`, which the run record

@@ -13,6 +13,7 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.service import BlockEdit
 from meridian.application.docmodel import load_declaration
@@ -91,8 +92,9 @@ def changed_part(prompt: str) -> list[str]:
 async def narrow(service: AuthoringService, tdd_id: UUID, *script: Any) -> tuple[Any, Any]:
     """(fake, run): the next review of `tdd_id`, which plays `script`."""
     fake, runs = runner(service, *script)
-    run = await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(tdd_id)
+    await chains.wait_idle()
     return fake, await service.get_run(run.id)
 
 

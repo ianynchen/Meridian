@@ -18,6 +18,7 @@ from test_revise_runner import output, problem_block, saved_prd, turn, unknown_b
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import BUDGET_USED, Limits, ToolLimits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -44,8 +45,9 @@ async def review_messages(
     fake = FakeEngine([reading("app.py", turn(REVIEW))])
     paths = {name: path for name, (path, _) in sources.items()}
     runs = DraftRunner(service, load_declaration(), fake, paths, limits=limits)
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     return [m.body for m in await service.thread_messages(doc_id)]
 
 
@@ -102,8 +104,9 @@ async def test_a_review_refuses_when_a_tool_that_it_needs_is_not_allowed(
     paths = {name: path for name, (path, _) in sources.items()}
     limits = {"review": Limits(allowed_tools=frozenset({"read_items"}))}
     runs = DraftRunner(service, load_declaration(), fake, paths, limits=limits)
-    run = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
     done = await service.get_run(run.id)
     assert done.state == "failed"
     assert "review needs the tool" in (done.reason or "")

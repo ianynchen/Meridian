@@ -16,6 +16,7 @@ from test_revise_runner import turn
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import passes as passes_module
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.passes import _rate_items
 from meridian.application.assistants.runner import DraftRunner
@@ -64,8 +65,9 @@ async def review_with(
     await service.request_review(doc_id, operator())
     fake = engine(script[0](block, quote) + script[1:])
     runs = DraftRunner(service, load_declaration(), fake, rating_pass=on, limits=limits)
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     review = next(r for r in await service.runs_for(doc_id) if r.verb == "review")
     return doc_id, fake, review
 

@@ -17,6 +17,7 @@ from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import low_level_design_note
 from meridian.application.assistants.runner import DraftRunner, can_low_level_design
@@ -307,11 +308,12 @@ async def test_low_level_rounds_and_review_get_open_web(
     built = turn({"questions": []})  # the builder pass of a first low-level review (§5)
     fake = FakeEngine([suggest(DESIGN_1), built, turn(review())], caps=GATED)
     runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    chains = RunCoordinator(runs)
     await runs.start_low_level_design(low_id)
-    await runs.wait_idle()
+    await chains.wait_idle()
     await service.request_review(low_id, operator())
-    await runs.start_review(low_id)
-    await runs.wait_idle()
+    await chains.start_review(low_id)
+    await chains.wait_idle()
     assert fake.webs == [WebScope("open", ""), None, WebScope("open", "")]  # no web: builder
 
 

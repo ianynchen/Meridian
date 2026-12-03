@@ -16,6 +16,7 @@ from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
@@ -70,8 +71,9 @@ async def first_review(
     await service.request_review(doc_id, operator())
     fake = FakeEngine(list(script))
     runs = DraftRunner(service, load_declaration(), fake, limits=limits)
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     return doc_id, fake, runs
 
 
@@ -87,9 +89,10 @@ async def test_first_review_of_a_low_level_tdd_runs_the_builder_first(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(block), reviewed(sort(1, "agent-call", call="Retry 3 times."))])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    started = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    started = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert started.verb == "builder"
     assert fake.verbs == ["builder", "review"]
@@ -138,9 +141,10 @@ async def test_a_second_review_runs_no_builder(
     await service.request_review(doc_id, operator(), full=True)
     fake = FakeEngine([reviewed()])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    started = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    started = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert started.verb == "review" and fake.verbs == ["review"]
     assert (await service.get_run(started.id)).state == "succeeded"
@@ -153,9 +157,10 @@ async def test_a_tdd_review_runs_no_builder(
     await service.request_review(tdd_id, operator())
     fake = FakeEngine([turn(review(coherence=answers()))])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    started = await runs.start_review(tdd_id)
-    await runs.wait_idle()
+    started = await chains.start_review(tdd_id)
+    await chains.wait_idle()
 
     assert started.verb == "review" and fake.verbs == ["review"]
     assert (await service.get_run(started.id)).state == "succeeded"
@@ -176,9 +181,10 @@ async def test_an_unsorted_question_is_a_repair(
         ]
     )
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     done = await runs_by_verb(service, doc_id)
     assert done["review"].state == "succeeded" and done["review"].attempts == 2
@@ -199,9 +205,10 @@ async def test_owner_pile_raises_a_blocking_plannable_item(
         ]
     )
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     threads = {t.severity: t for t in await service.threads(doc_id)}
     assert set(threads) == {"blocking", "advisory"}
@@ -222,9 +229,10 @@ async def test_an_owner_entry_with_a_call_shows_the_proposed_call(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(block), reviewed(sort(1, "owner", call="Use the loop clock."))])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     (thread,) = await service.threads(doc_id)
     assert thread.severity == "blocking"
@@ -246,9 +254,10 @@ async def test_answered_pile_with_a_bad_quote_is_a_repair(
         ]
     )
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     done = await runs_by_verb(service, doc_id)
     assert done["review"].state == "succeeded" and done["review"].attempts == 2
@@ -273,9 +282,10 @@ async def test_builder_counts_by_pile_in_usage(
         ]
     )
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     done = await runs_by_verb(service, doc_id)
     assert done["review"].state == "succeeded"
@@ -297,15 +307,17 @@ async def test_a_failed_review_reuses_the_builder_run_of_the_same_revision(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(block), turn(None)])
     runs = DraftRunner(service, load_declaration(), fake, limits={"review": Limits(max_attempts=1)})
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
     assert (await runs_by_verb(service, doc_id))["review"].state == "failed"
     await service.request_review(doc_id, operator())
     fake = FakeEngine([reviewed(sort(1, "owner"))])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    started = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    started = await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     assert started.verb == "review" and fake.verbs == ["review"]
     assert "Question 1?" in fake.sessions[0][3].prompts[0]
@@ -325,9 +337,10 @@ async def test_an_answered_quote_may_come_from_any_ancestor(
     quote = next(t for a in grand for t in quotable_texts(declaration, a) if t not in near)
     fake = FakeEngine([built(block), reviewed(sort(1, "answered", quote=quote))])
     runs = DraftRunner(service, declaration, fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     done = await runs_by_verb(service, doc_id)
     assert done["review"].state == "succeeded" and done["review"].attempts == 1
@@ -345,9 +358,10 @@ async def test_a_question_on_a_structured_entry_is_on_that_item(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(str(entry[by])), reviewed(sort(1, "owner"))])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     [thread] = await service.threads(doc_id)
     assert thread.block_id == entry["block_id"]
@@ -362,9 +376,10 @@ async def test_a_question_on_a_parent_block_goes_to_open_questions(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(parent_block), reviewed(sort(1, "owner"))])
     runs = DraftRunner(service, load_declaration(), fake)
+    chains = RunCoordinator(runs)
 
-    await runs.start_review(doc_id)
-    await runs.wait_idle()
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
 
     [thread] = await service.threads(doc_id)
     assert thread.block_id == await header(meridian_store, doc_id, "open-questions")

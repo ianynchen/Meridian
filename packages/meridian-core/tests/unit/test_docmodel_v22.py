@@ -2,6 +2,7 @@
 and a TDD hold their research as claims, and a decision names the claims it rests on."""
 
 import json
+from typing import Any
 
 import pytest
 
@@ -24,8 +25,8 @@ RESTS_ON = {
 }
 
 
-def _without_research(declaration: object) -> dict:  # type: ignore[type-arg]
-    d = declaration.model_dump(mode="json")  # type: ignore[attr-defined]
+def _without_research(declaration: object) -> dict[str, Any]:
+    d: dict[str, Any] = declaration.model_dump(mode="json")  # type: ignore[attr-defined]
     d.pop("version")
     for doc_type in d["document_types"]:
         doc_type["sections"] = [s for s in doc_type["sections"] if s["id"] != "research"]

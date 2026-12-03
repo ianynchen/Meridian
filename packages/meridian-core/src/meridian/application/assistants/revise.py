@@ -1369,7 +1369,7 @@ class _ReviseRuns:
             if rounds and phase == "rounds":  # each option says what it breaks first
                 found += _bare_options(items, calls)
             if fix is not None:
-                assert pass_run is not None  # `_start_fix` gives both
+                assert pass_run is not None  # `start_fix` gives both
                 if len(suggestions) > 1:
                     found.append(_FIX_ONE)
                 found += _outside_fix(

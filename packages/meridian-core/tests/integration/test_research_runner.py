@@ -21,6 +21,7 @@ from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import (
     SEARCH_ONLY,
     EngineCapabilities,
@@ -364,10 +365,10 @@ async def test_a_verified_claim_cites_a_file_that_its_session_read_and_describe_
             "": [describes],  # the Describe run: its prompt names no subject
         }
     )
-    runs = runner(service, fake, sources)
+    chains = RunCoordinator(runner(service, fake, sources))
 
-    run = await runs.start_research(doc_id, ["app"])
-    await runs.wait_idle()
+    run = await chains.start_research(doc_id, ["app"])
+    await chains.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
     decisions = fake.of("decisions")
@@ -382,6 +383,34 @@ async def test_a_verified_claim_cites_a_file_that_its_session_read_and_describe_
     assert [(r.verb, r.state) for r in await service.runs_for(doc_id)] == [
         ("describe", "succeeded"),
         ("research", "succeeded"),
+    ]
+    [waiting] = [s for s in await service.suggestions(doc_id) if s.row.state == "waiting"]
+    assert waiting.row.changes[0]["section"] == "current-architecture"
+
+
+async def test_the_subject_existing_alone_is_the_describe_run_alone(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+) -> None:
+    """Through the coordinator: the subject `existing` alone of a TDD, with a source, starts
+    the Describe run and nothing else (no research run, no second Describe after it)."""
+    doc_id = await tdd(service, meridian_store)
+
+    async def describes(session: SubjectSession) -> EngineTurn:
+        tools = {t.name: t for t in session.tools}
+        await tools["read_file"].handler(source="app", path="app.py")
+        return answer(entry([cite(sources, "app.py")]))
+
+    fake = SubjectEngine({"": [describes]})
+    chains = RunCoordinator(runner(service, fake, sources))
+
+    run = await chains.start_research(doc_id, ["app"], ["existing"])
+    await chains.wait_idle()
+
+    assert run.verb == "describe"
+    assert [(r.verb, r.state) for r in await service.runs_for(doc_id)] == [
+        ("describe", "succeeded")
     ]
     [waiting] = [s for s in await service.suggestions(doc_id) if s.row.state == "waiting"]
     assert waiting.row.changes[0]["section"] == "current-architecture"

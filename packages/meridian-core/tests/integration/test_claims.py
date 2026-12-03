@@ -14,6 +14,7 @@ from test_revise_runner import turn
 from test_tdd_ratify import add, chain, complete_tdd
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.review import _text_hash
 from meridian.application.assistants.sessions import DESCRIBE_SECTION
@@ -65,8 +66,9 @@ async def run_review(
     await service.request_review(doc_id, operator())
     fake = FakeEngine(list(script))
     runs = runner(service, fake, sources)
-    run = await runs.start_review(doc_id)
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
     ((_, _, _, session),) = fake.sessions
     return await service.get_run(run.id), session.prompts
 
