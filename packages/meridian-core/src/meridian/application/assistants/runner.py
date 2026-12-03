@@ -651,8 +651,9 @@ class DraftRunner:
         research run of `subjects` and the subjects code always runs, with `sources`; each
         other subject of the check gets a `skipped` claim, with the agent's reason when the
         agent said skip, else with the owner's `reason` (needed). With no subject to run, or
-        none that can find a fact (`NO_RESEARCH`), the owner's skip (`skip_research`) with
-        `reason`. A new PRD drafts after it (`draft_after`, or `start_prd_draft` after the
+        none that can find a fact (`NO_RESEARCH`), a skip: the owner's (`skip_research` with
+        `reason`) when the owner skips a subject the agent said to research, else the rule's
+        (`skip_by_rule`: the agent's reasons, and why the other subjects cannot run). A new PRD drafts after it (`draft_after`, or `start_prd_draft` after the
         skip). Returns the research run, the draft run, or None (a skip). Raises `ValueError`
         (no check waits: the research step is done, or the check has no verdicts; an unknown
         source or subject; a subject that cannot run; a reason needed), else as
@@ -671,7 +672,7 @@ class DraftRunner:
         binnacle = self._sweep is not None
         if subjects:  # an unknown subject; a subject that cannot run with these sources
             can_run_subjects(doc_type, sources, binnacle, subjects)
-        every, _ = can_run_subjects(doc_type, sources, binnacle)
+        every, left_out = can_run_subjects(doc_type, sources, binnacle)
         run = [s for s in every if s in subjects or s in LOCAL_SUBJECTS]
         left = [v for v in check.verdicts if v["subject"] not in subjects]
         by_owner = [v["subject"] for v in left if v["verdict"] != "skip"]
@@ -684,7 +685,12 @@ class DraftRunner:
         if not run or (
             LOCAL_SUBJECTS.isdisjoint(run) and self._sessions.open_web(RESEARCH_VERB) is None
         ):
-            await self._service.skip_research(document_id, reason or "", actor)
+            if by_owner:  # the owner skips against the agent's advice: the owner's skip
+                await self._service.skip_research(document_id, reason or "", actor)
+            else:  # the owner keeps the agent's skips: the rule's skip, as in `_rule`
+                agent = {v["subject"]: v["reason"] for v in left}
+                reasons = dict.fromkeys(run, NO_RESEARCH) | agent | left_out
+                await self._service.skip_by_rule(document_id, reasons)
             return await self.start_prd_draft(document_id) if new_prd else None
         skipped = {
             v["subject"]: (reason or "") if v["subject"] in by_owner else v["reason"] for v in left

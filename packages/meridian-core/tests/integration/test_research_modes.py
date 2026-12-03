@@ -274,6 +274,32 @@ async def test_a_choice_on_a_new_prd_drafts_after_the_skip(service: AuthoringSer
     }
 
 
+async def test_the_owner_who_keeps_the_agents_skip_of_every_subject_needs_no_reason(
+    service: AuthoringService,
+) -> None:
+    doc_id = await new_prd(service)
+    reasons = {
+        "features": "The brief names no comparable product.",
+        "domain": "Orders here carry no personal data.",
+        "pitfalls": NO_SERVICE,
+    }
+    check = verdicts(*(verdict(s, "skip", why) for s, why in reasons.items()))
+    runs = runner(service, SubjectEngine({"": [check, good()]}), research_skip="assisted")
+    await runs.start_prd(doc_id, [])
+    await runs.wait_idle()
+
+    # Confirm with no change and no reason
+    run = await runs.choose_research(doc_id, [], [], None, operator())
+    await runs.wait_idle()
+
+    assert run is not None and run.verb == "draft"
+    assert (await service.get_run(run.id)).state == "succeeded"
+    assert await proposed_research(service, doc_id) == [
+        *((s, "skipped", f"Skipped by the rule: {why}") for s, why in reasons.items()),
+        ("existing", "skipped", "Skipped by the rule: no source was chosen"),
+    ]
+
+
 async def test_a_choice_after_the_research_step_is_done_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
