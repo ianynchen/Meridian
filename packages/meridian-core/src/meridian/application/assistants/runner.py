@@ -663,10 +663,10 @@ class DraftRunner:
         none that can find a fact (`NO_RESEARCH`), a skip: the owner's (`skip_research` with
         `reason`) when the owner skips a subject the agent said to research, else the rule's
         (`skip_by_rule`: the agent's reasons, and why the other subjects cannot run). A new PRD
-        drafts after it (`draft_after`, or `start_prd_draft` after the skip). Returns the research run, the draft run, or None (a skip). Raises `ValueError`
-        (no check waits: the research step is done, or the check has no verdicts; an unknown
-        source or subject; a subject that cannot run; a reason needed), else as
-        `start_research`."""
+        drafts after it (`draft_after`, or `start_prd_draft` after the skip). Returns the
+        research run, the draft run, or None (a skip). Raises `ValueError` (no check waits:
+        the research step is done, or the check has no verdicts; an unknown source or
+        subject; a subject that cannot run; a reason needed), else as `start_research`."""
         check = await self._service.research_check(document_id)
         if check is None or not check.verdicts:
             raise ValueError(
@@ -1282,8 +1282,9 @@ class DraftRunner:
         sources: _Sources | None = None,
     ) -> RunRow:
         """Start the revise run (no item) that makes the `stale` blocks of consistency run
-        `pass_run` agree (consistency-pass §4.3): its note lists each block by its label and mdid, with
-        its TEXT and WHY, and it may only replace those blocks. Raises as `_start_revise`."""
+        `pass_run` agree (consistency-pass §4.3): its note lists each block by its label and
+        mdid, with its TEXT and WHY, and it may only replace those blocks. Raises as
+        `_start_revise`."""
         records = "\n\n".join(
             f"BLOCK: {s.label} (mdid:{s.block_id})\nTEXT: {s.text}\nWHY: {s.why}" for s in stale
         )
