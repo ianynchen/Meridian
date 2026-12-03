@@ -31,7 +31,11 @@ from meridian.application.docmodel import (
     work_order_section,
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
-from meridian.application.docmodel.dependencies import DEPENDENCY_CODES
+from meridian.application.docmodel.dependencies import (
+    DEPENDENCY_CODES,
+    ComponentDocs,
+    check_across_components,
+)
 from meridian.application.identity import agent, engine, operator
 from meridian.application.ports import (
     ChildExists,
@@ -631,7 +635,7 @@ class AuthoringService:
                 else None
             )
         findings = _new_door_findings(final, before, rules) + self._new_failures(
-            final, before, await self._ancestors(doc), owner=True
+            final, before, await self._ancestors(doc), await self._parts_for(doc), owner=True
         )
         if findings:
             raise ChecksFailed(findings)
@@ -730,7 +734,7 @@ class AuthoringService:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
         findings = _new_door_findings(final, before, rules) + self._new_failures(
-            final, before, ancestors
+            final, before, ancestors, await self._parts_for(doc)
         )
         if findings:
             raise ChecksFailed(findings)
@@ -986,6 +990,7 @@ class AuthoringService:
             author,
             await self._ancestors(doc),
             await self._store.used_item_ids(doc.id),
+            await self._parts_for(doc),
         )
         rows = [row for row, _ in checked]
         local, threads = await self._routed(doc, review_items, author)
@@ -1048,6 +1053,7 @@ class AuthoringService:
                 author,
                 await self._ancestors(doc),
                 await self._store.used_item_ids(doc.id),
+                await self._parts_for(doc),
             )
         except ChecksFailed as exc:
             return exc.findings
@@ -1064,11 +1070,13 @@ class AuthoringService:
         author: Actor,
         ancestors: Mapping[str, StoredContent],
         used: frozenset[str] = frozenset(),
+        parts: Sequence[ComponentDocs] = (),
     ) -> list[tuple[NewSuggestion, StoredContent]]:
         """Each suggestion checked alone against `before` (`stored` as the current rules
         read it): its changes as ops, then the save-level failures, the ancestors' included,
         that `before` does not already have. `used` is the item ids that the document ever
-        had (`to_change_ops`); a new document has none. Returns each as a row (with the
+        had (`to_change_ops`); a new document has none; `parts`, the other components
+        (`_parts_for`). Returns each as a row (with the
         hashes of the `stored` blocks it reads) and the content it makes. A problem names its suggestion
         ("suggestion 2: ..."). Raises `ChecksFailed`, `UnknownBlock` and `IllegalOp`."""
         rules = self._declaration.normalization
@@ -1089,7 +1097,7 @@ class AuthoringService:
                         before, ops, author.as_str(), declaration=self._declaration
                     )
                 findings = _new_door_findings(final, before, rules) + self._new_failures(
-                    final, before, ancestors
+                    final, before, ancestors, parts
                 )
                 if findings:
                     raise ChecksFailed(findings)
@@ -1442,7 +1450,7 @@ class AuthoringService:
             final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
         findings = _new_door_findings(
             final, before, self._declaration.normalization
-        ) + self._new_failures(final, before, ancestors, owner=True)
+        ) + self._new_failures(final, before, ancestors, await self._parts_for(doc), owner=True)
         if findings:
             raise ChecksFailed(findings)
         return await self._store.save_revision(
@@ -1585,24 +1593,31 @@ class AuthoringService:
         final: StoredContent,
         base: StoredContent,
         ancestors: Mapping[str, StoredContent],
+        parts: Sequence[ComponentDocs] = (),
         *,
         owner: bool = False,
     ) -> list[DocFinding]:
         """The save-level findings of `final` that `base` does not already have. The owner's
         own edit is not refused for an `OWNER_GATE_CODES` finding: the gate reads it."""
-        had = set(_save_findings(self._checks(base.as_document_content(), ancestors)))
+        had = set(_save_findings(self._checks(base.as_document_content(), ancestors, parts)))
         return [
             f
-            for f in _save_findings(self._checks(final.as_document_content(), ancestors))
+            for f in _save_findings(self._checks(final.as_document_content(), ancestors, parts))
             if f not in had and not (owner and f.code in OWNER_GATE_CODES)
         ]
 
     def _checks(
-        self, content: DocumentContent, ancestors: Mapping[str, StoredContent]
+        self,
+        content: DocumentContent,
+        ancestors: Mapping[str, StoredContent],
+        parts: Sequence[ComponentDocs] = (),
     ) -> list[DocFinding]:
-        """Every finding of `content`: its own checks, then those against `ancestors`."""
-        return check_document(self._declaration, content) + check_against_parent(
-            self._declaration, content, ancestors
+        """Every finding of `content`: its own checks, then those against `ancestors`, then
+        those across the other components `parts`."""
+        return (
+            check_document(self._declaration, content)
+            + check_against_parent(self._declaration, content, ancestors)
+            + check_across_components(self._declaration, content, ancestors, parts)
         )
 
     def _new_revision(
@@ -1692,6 +1707,46 @@ class AuthoringService:
         """The content of the parent's latest ratified revision, or None for a document
         without a parent. Raises `DocumentNotFound`."""
         return await self._parent(await self._document(document_id))
+
+    async def component_documents(self, tdd_id: UUID) -> list[ComponentDocs]:
+        """For each low-level TDD of the TDD, oldest first: its component, its latest
+        revision's structured content and its plan's (None when there is none). A child with
+        no component link is skipped."""
+        found = []
+        for child in await self._store.children_of(tdd_id):
+            if child.component is None:
+                continue
+            plans = await self._store.children_of(child.id)
+            found.append(
+                ComponentDocs(
+                    child.component,
+                    await self._structured(child.id),
+                    await self._structured(plans[0].id) if plans else None,
+                )
+            )
+        return found
+
+    async def _structured(self, document_id: UUID) -> Mapping[str, Sequence[object]] | None:
+        latest = await self._store.latest_revision(document_id)
+        return StoredContent.model_validate(latest.content).structured if latest else None
+
+    async def _parts_for(self, doc: DocumentRow) -> list[ComponentDocs]:
+        """The other components under the TDD of a low-level TDD or a plan
+        (`component_documents` without the document's own); `[]` for another type."""
+        low = doc
+        if doc.doc_type == "plan" and doc.parent_id is not None:
+            low = await self._document(doc.parent_id)
+        if low.doc_type != "low-level-tdd" or low.parent_id is None:
+            return []
+        return [
+            part
+            for part in await self.component_documents(low.parent_id)
+            if part.component != low.component
+        ]
+
+    async def parts_for(self, document_id: UUID) -> list[ComponentDocs]:
+        """`_parts_for` the document. Raises `DocumentNotFound`."""
+        return await self._parts_for(await self._document(document_id))
 
     async def gate(self, document_id: UUID) -> GateStatus:
         """Read-only: why the latest revision cannot be ratified yet, in the order `ratify`
@@ -1893,6 +1948,9 @@ class AuthoringService:
                         if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES | DEPENDENCY_CODES
                     ),
                     *check_against_parent(decl, content, ancestors),
+                    *check_across_components(
+                        decl, content, ancestors, await self.parts_for(document_id)
+                    ),
                 ]
             ]
         status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)

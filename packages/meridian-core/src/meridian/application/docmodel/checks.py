@@ -14,7 +14,11 @@ import re
 from collections.abc import Mapping, Sequence
 
 from meridian.application.assistants.sources import evidence_in
-from meridian.application.docmodel.dependencies import check_components, describe_dependency_checks
+from meridian.application.docmodel.dependencies import (
+    check_components,
+    check_provided_operations,
+    describe_dependency_checks,
+)
 from meridian.application.docmodel.scenarios import check_scenario_needs, describe_scenario_checks
 from meridian.application.docmodel.work_orders import (
     check_work_orders,
@@ -584,6 +588,7 @@ def check_against_parent(
         + _contract_owners(declaration, doc_type, content, ancestors)
         + check_work_orders_against_parent(declaration, content, ancestors)
         + check_scenario_needs(declaration, content, ancestors)
+        + check_provided_operations(declaration, content, ancestors)
     )
 
 

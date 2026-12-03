@@ -2,8 +2,20 @@
 (docs/superpowers/specs/2026-12-03-component-dependencies-design.md, "Declaration v25",
 "The graphs"): a contract names its provider, and no component needs itself."""
 
-from meridian.application.docmodel import check_document, describe_checks, load_declaration
-from meridian.application.docmodel.dependencies import check_components, find_cycles
+from meridian.application.docmodel import (
+    check_against_parent,
+    check_document,
+    describe_checks,
+    load_declaration,
+)
+from meridian.application.docmodel.dependencies import (
+    ComponentDocs,
+    check_across_components,
+    check_components,
+    check_provided_operations,
+    find_cycles,
+)
+from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import DocFinding, DocumentContent
 
 D = load_declaration()
@@ -92,3 +104,129 @@ def test_the_checks_say_the_provider_is_one_of_the_parties() -> None:
     lines = describe_checks(D, "tdd")
     assert "contracts: the provider of an item is one of its parties" in lines
     assert not [line for line in lines if "parties" in line and "never names provider" in line]
+
+
+# The checks across components ("A provided operation needs a flow", "The graphs").
+META = {"block_id": "b", "authored_by": "agent:x"}
+
+
+def stored_tdd(*contracts: dict[str, object]) -> StoredContent:
+    return StoredContent(
+        document_type="tdd", prefix="X", document_header="h", section_headers={}, narrative={},
+        structured={"components": tuple({**META, **c} for c in COMPONENTS),
+                    "contracts": tuple({**META, **c} for c in contracts)},
+    )  # fmt: skip
+
+
+def flow(
+    id: str, implements: tuple[str, ...] = (), calls: tuple[str, ...] = ()
+) -> dict[str, object]:
+    steps = [
+        {"step": f"s{n}", "actor": "A", "action": "acts", "calls": c}
+        for n, c in enumerate(calls, 1)
+    ]
+    return {"id": id, "name": id, "implements": list(implements), "inputs": [], "steps": steps}  # fmt: skip
+
+
+def low_level(component: str, *flows: dict[str, object]) -> DocumentContent:
+    return DocumentContent(
+        document_type="low-level-tdd", prefix="X", narrative={},
+        structured={"parent-tdd-link": ({"tdd": "t", "component": component},), "flows": flows},
+    )  # fmt: skip
+
+
+def plan(*orders: tuple[str, list[str]]) -> DocumentContent:
+    return DocumentContent(
+        document_type="plan", prefix="X", narrative={},
+        structured={"work-orders": tuple(
+            {"id": id, "builds": builds, "depends_on": []} for id, builds in orders
+        )},
+    )  # fmt: skip
+
+
+def stored(content: DocumentContent) -> StoredContent:
+    return StoredContent(
+        document_type=content.document_type, prefix="X", document_header="h",
+        section_headers={}, narrative={},
+        structured={s: tuple({**META, **i} for i in items)  # type: ignore[dict-item]
+                    for s, items in content.structured.items()},
+    )  # fmt: skip
+
+
+def part(component: str, low: DocumentContent, p: DocumentContent | None = None) -> ComponentDocs:
+    return ComponentDocs(component, low.structured, p.structured if p is not None else None)
+
+
+A, B, C = "COMP-A", "COMP-B", "COMP-C"
+#: A provides CON-X-01; B provides CON-X-02 (each `get`).
+PROVIDED = stored_tdd(contract("CON-X-01", [A, B], A), contract("CON-X-02", [A, B], B))
+
+
+def test_operation_not_built_is_a_finding_on_the_provider() -> None:
+    found = check_provided_operations(D, low_level(A, flow("LF-A-01")), {"tdd": PROVIDED})
+    assert [(f.code, f.section, f.message) for f in found] == [
+        ("operation-not-built", "flows",
+         "CON-X-01.get is provided by this component, and no flow builds it"),
+    ]  # fmt: skip
+    # check_against_parent runs it at every save and at the gate
+    assert "operation-not-built" in codes(
+        check_against_parent(D, low_level(A, flow("LF-A-01")), {"tdd": PROVIDED})
+    )
+    built = low_level(A, flow("LF-A-01", implements=("CON-X-01.get",)))
+    assert check_provided_operations(D, built, {"tdd": PROVIDED}) == []
+    # a user of the contract provides nothing
+    assert check_provided_operations(D, low_level(B, flow("LF-B-01", implements=("CON-X-02.get",))), {"tdd": PROVIDED}) == []  # fmt: skip
+
+
+def test_no_finding_without_provider_in_the_tdd() -> None:
+    old = stored_tdd(contract("CON-X-01", [A, B]))
+    assert check_provided_operations(D, low_level(A, flow("LF-A-01")), {"tdd": old}) == []
+    assert check_provided_operations(D, low_level(A, flow("LF-A-01")), {}) == []
+
+
+def test_a_flow_cycle_closed_by_this_save_is_a_finding() -> None:
+    mine = low_level(A, flow("LF-A-01", implements=("CON-X-01.get",), calls=("CON-X-02.get",)))
+    b = low_level(B, flow("LF-B-01", implements=("CON-X-02.get",), calls=("CON-X-01.get",)))
+    found = check_across_components(D, mine, {"tdd": PROVIDED}, [part(B, b)])
+    assert [(f.code, f.section, f.item) for f in found] == [("flow-cycle", "flows", "LF-A-01")]
+    assert "LF-A-01 of COMP-A → LF-B-01 of COMP-B → LF-A-01 of COMP-A" in found[0].message
+    # without the call back, no cycle
+    alone = low_level(B, flow("LF-B-01", implements=("CON-X-02.get",)))
+    assert check_across_components(D, mine, {"tdd": PROVIDED}, [part(B, alone)]) == []
+
+
+def test_a_flow_cycle_without_this_document_is_none() -> None:
+    tdd = stored_tdd(contract("CON-X-01", [B, C], B), contract("CON-X-02", [B, C], C))
+    b = low_level(B, flow("LF-B-01", implements=("CON-X-01.get",), calls=("CON-X-02.get",)))
+    c = low_level(C, flow("LF-C-01", implements=("CON-X-02.get",), calls=("CON-X-01.get",)))
+    mine = low_level(A, flow("LF-A-01", calls=("CON-X-01.get",)))
+    assert check_across_components(D, mine, {"tdd": tdd}, [part(B, b), part(C, c)]) == []
+
+
+def test_a_work_order_cycle_across_plans_is_a_finding_on_the_plan() -> None:
+    # No flow cycle: LF-A-01 needs LF-B-01, and LF-B-02 needs LF-A-02. One work order of each
+    # plan builds both flows of its component, so each work order needs the other.
+    low_a = low_level(A, flow("LF-A-01", calls=("CON-X-02.get",)),
+                      flow("LF-A-02", implements=("CON-X-01.get",)))  # fmt: skip
+    low_b = low_level(B, flow("LF-B-01", implements=("CON-X-02.get",)),
+                      flow("LF-B-02", calls=("CON-X-01.get",)))  # fmt: skip
+    ancestors = {"tdd": PROVIDED, "low-level-tdd": stored(low_a)}
+    mine = plan(("WO-A-01", ["LF-A-01", "LF-A-02"]))
+    found = check_across_components(D, mine, ancestors, [part(B, low_b, plan(("WO-B-01", ["LF-B-01", "LF-B-02"])))])  # fmt: skip
+    assert [(f.code, f.section, f.item) for f in found] == [
+        ("work-order-cycle-across", "work-orders", "WO-A-01")
+    ]
+    assert "WO-A-01 of COMP-A → WO-B-01 of COMP-B → WO-A-01 of COMP-A" in found[0].message
+    # split, the work orders of B need no work order that needs them
+    split = plan(("WO-B-01", ["LF-B-01"]), ("WO-B-02", ["LF-B-02"]))
+    mine2 = plan(("WO-A-01", ["LF-A-01"]), ("WO-A-02", ["LF-A-02"]))
+    assert check_across_components(D, mine2, ancestors, [part(B, low_b, split)]) == []
+
+
+def test_a_need_alone_is_never_a_finding() -> None:
+    low_a = low_level(A, flow("LF-A-01", calls=("CON-X-02.get",)))
+    ancestors = {"tdd": PROVIDED, "low-level-tdd": stored(low_a)}
+    mine = plan(("WO-A-01", ["LF-A-01"]))
+    low_b = low_level(B, flow("LF-B-01", implements=("CON-X-02.get",)))
+    assert check_across_components(D, mine, ancestors, [part(B, low_b)]) == []  # B has no plan
+    assert check_across_components(D, mine, ancestors, []) == []  # B has no low-level TDD

@@ -178,8 +178,11 @@ PARENT = _stored(
 
 
 def _against_parent(content: DocumentContent) -> list[DocFinding]:
+    """The findings but the gaps: these documents have no flows."""
     return [
-        f for f in check_against_parent(D, content, {"tdd": PARENT}) if f.code != "ref-uncovered"
+        f
+        for f in check_against_parent(D, content, {"tdd": PARENT})
+        if f.code not in ("ref-uncovered", "operation-not-built")
     ]
 
 

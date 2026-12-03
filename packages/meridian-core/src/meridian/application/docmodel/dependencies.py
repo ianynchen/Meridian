@@ -12,6 +12,16 @@ written before v25 gets none of them.
 - `component-cycle`: a component needs itself through the contracts of other components, so
   no order of the build exists.
 
+The checks across components read the other low-level TDDs and plans of the same TDD
+(`ComponentDocs`, the latest revision of each):
+
+- `operation-not-built` (a low-level TDD; needs only the TDD): an operation of a contract
+  whose `provider` is this component has no flow that builds it;
+- `flow-cycle` (a low-level TDD): a flow of this document needs itself through a flow of
+  another component;
+- `work-order-cycle-across` (a plan): a work order of this plan needs itself through a work
+  order of another component (`depends_on` and the needs). A need alone never is a finding.
+
 The graphs are pure functions over the TDD and the documents of its components
 (`ComponentDocs`). They share one rule, the direction of a need: for an operation
 (`<contract id>.<operation name>`) of an API or a schema, the flow that `calls` it needs the
@@ -27,10 +37,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from meridian.application.docmodel.work_orders import Item, refs, rows, with_ids, work_order_section
+from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, DocFinding, DocumentContent, DocumentType, Section
 
 _PARTIES, _PROVIDER, _KIND, _OPERATIONS = "parties", "provider", "kind", "operations"
 _IMPLEMENTS, _STEPS, _CALLS, _BUILDS = "implements", "steps", "calls", "builds"
+_COMPONENT, _DEPENDS_ON = "component", "depends_on"
 #: The gap words of a need: the provider has no low-level TDD, or no plan; the provider is not known.
 NO_LOW_LEVEL, NO_PLAN = "no low-level TDD", "no plan"
 NO_PROVIDER = "provider not known: set it in the TDD"
@@ -38,11 +50,20 @@ NO_PROVIDER = "provider not known: set it in the TDD"
 Edge = tuple[str, str]
 #: A flow of a component: (component id, flow id).
 FlowRef = tuple[str, str]
+#: A node of a graph across components: (component id, flow or work order id).
+_Node = tuple[str, str]
 Content = Mapping[str, Sequence[object]]
 #: The codes of this module. They refuse Ratify too: a save keeps a known failure (a TDD that
 #: moves to v25 at an unrelated save), and the gate reads only the codes it is given.
 DEPENDENCY_CODES: frozenset[str] = frozenset(
-    {"provider-missing", "provider-not-party", "component-cycle"}
+    {
+        "provider-missing",
+        "provider-not-party",
+        "component-cycle",
+        "operation-not-built",
+        "flow-cycle",
+        "work-order-cycle-across",
+    }
 )
 
 
@@ -372,8 +393,129 @@ def check_components(declaration: Declaration, content: DocumentContent) -> list
     return findings
 
 
+def _component_of(doc_type: DocumentType, content: Content) -> str | None:
+    """The component of a low-level TDD: the `component` of its system link to the TDD."""
+    for section in doc_type.sections:
+        if section.populated_by == "system" and section.item is not None:
+            for item in content.get(section.id, ()):
+                if isinstance(item, Mapping) and isinstance(found := item.get(_COMPONENT), str):
+                    return found
+    return None
+
+
+def check_provided_operations(
+    declaration: Declaration, content: DocumentContent, ancestors: Mapping[str, StoredContent]
+) -> list[DocFinding]:
+    """`operation-not-built`, on a low-level TDD whose TDD (its parent) names providers."""
+    doc_type = declaration.document_type(content.document_type)
+    section = _flows_section(doc_type)
+    tdd = ancestors.get(doc_type.parent) if doc_type.parent is not None else None
+    component = _component_of(doc_type, content.structured)
+    if section is None or tdd is None or component is None:
+        return []
+    return [
+        DocFinding(
+            code="operation-not-built", section=section.id, item=None, field=None,
+            message=f"{op} is provided by this component, and no flow builds it",
+        )
+        for op in operations_not_built(declaration, tdd.structured, content.structured, component)
+    ]  # fmt: skip
+
+
+def check_across_components(
+    declaration: Declaration,
+    content: DocumentContent,
+    ancestors: Mapping[str, StoredContent],
+    parts: Sequence[ComponentDocs],
+) -> list[DocFinding]:
+    """`flow-cycle` on a low-level TDD, `work-order-cycle-across` on a plan: a cycle through
+    this document and another component. `parts` holds the other components; this
+    document's own component is read from it (a low-level TDD) or its parent (a plan)."""
+    doc_type = declaration.document_type(content.document_type)
+    parent = ancestors.get(doc_type.parent) if doc_type.parent is not None else None
+    if parent is None:
+        return []
+    if (flows := _flows_section(doc_type)) is not None:
+        component = _component_of(doc_type, content.structured)
+        if component is None:
+            return []
+        mine = ComponentDocs(component, content.structured, None)
+        edges = flow_edges(declaration, parent.structured, _with(mine, parts))
+        return [
+            DocFinding(
+                code="flow-cycle", section=flows.id, item=item, field=None,
+                message=f"{path}: each flow needs the next one (it uses an operation that the"
+                " next one builds), so no order of the build exists; change a flow, or a"
+                " contract of the TDD, to break the cycle",
+            )
+            for item, path in _cycles_through(component, edges)
+        ]  # fmt: skip
+    orders = work_order_section(doc_type)
+    if orders is None or doc_type.parent is None:
+        return []
+    low_type = declaration.document_type(doc_type.parent)
+    tdd = ancestors.get(low_type.parent) if low_type.parent is not None else None
+    component = _component_of(low_type, parent.structured)
+    if tdd is None or component is None:
+        return []
+    every = _with(ComponentDocs(component, parent.structured, content.structured), parts)
+    links: set[tuple[_Node, _Node]] = set()
+    for part in every:
+        for order_id, order in _items(declaration, part.plan, work_order_section).items():
+            here = (part.component, order_id)
+            links |= {(here, (part.component, dep)) for dep in refs(order, _DEPENDS_ON)}
+        for order_id, needs in work_order_needs(
+            declaration, tdd.structured, every, part.component
+        ).items():
+            here = (part.component, order_id)
+            links |= {(here, (n.component, o)) for n in needs for o in n.work_orders}
+    return [
+        DocFinding(
+            code="work-order-cycle-across", section=orders.id, item=item, field=None,
+            message=f"{path}: each work order needs the next one ({_DEPENDS_ON}, or a flow"
+            " that it builds needs a flow that the next one builds), so no order of the work"
+            " exists; split a work order or change its flows to break the cycle",
+        )
+        for item, path in _cycles_through(component, links)
+    ]  # fmt: skip
+
+
+def _with(mine: ComponentDocs, parts: Sequence[ComponentDocs]) -> list[ComponentDocs]:
+    return [mine, *(part for part in parts if part.component != mine.component)]
+
+
+def _cycles_through(component: str, edges: Iterable[tuple[_Node, _Node]]) -> list[tuple[str, str]]:
+    """(the first node of `component`, the path) of each cycle through `component` and
+    another component."""
+    return [
+        (
+            next(node for c, node in cycle if c == component),
+            " → ".join(f"{node} of {c}" for c, node in (*cycle, cycle[0])),
+        )
+        for cycle in find_cycles(edges)
+        if component in {c for c, _ in cycle} and len({c for c, _ in cycle}) > 1
+    ]
+
+
 def describe_dependency_checks(doc_type: DocumentType) -> list[str]:
-    """One line for each check of this module, for a type whose contracts have a provider."""
+    """One line for each check of this module that runs on this type."""
+    if (flows := _flows_section(doc_type)) is not None:
+        return [
+            (
+                f"{flows.id}: each operation of a contract that this component provides (the"
+                f" TDD's {_PROVIDER}) has a flow that builds it: a flow that implements it (an"
+                " API, a schema) or calls it (an event)"
+            ),
+            f"{flows.id}: no flow needs itself through a flow of another component",
+        ]
+    if (orders := work_order_section(doc_type)) is not None:
+        return [
+            (
+                f"{orders.id}: no item needs itself through a work order of another component's"
+                f" plan ({_DEPENDS_ON}, or a flow that it builds needs a flow that the other one"
+                " builds)"
+            )
+        ]
     section = _contracts_section(doc_type, _PROVIDER)
     if section is None:
         return []
