@@ -309,11 +309,13 @@ class DraftRunner:
         explain_pass: bool = False,
         completeness_pass: bool = False,
         owner_brief_pass: bool = False,
+        research_skip: str = "ask",
     ) -> None:
         self._limits = limits or {}
         self._read_chars = read_chars
         self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
         self._web_lookups = web_lookups
+        self._research_skip = research_skip
         self._consistency_pass = consistency_pass
         self._sweep = sweep
         self._service = service
