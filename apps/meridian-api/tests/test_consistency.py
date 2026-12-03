@@ -84,7 +84,7 @@ async def test_accept_still_answers_when_the_review_start_fails(
     async def boom(_id: UUID) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(deps.runner, "review_after_fix", boom)
+    monkeypatch.setattr(deps.coordinator.runner, "review_after_fix", boom)
     accepted = await client.post(f"/suggestions/{suggestion.row.id}/accept")
 
     assert accepted.status_code == 200, accepted.text

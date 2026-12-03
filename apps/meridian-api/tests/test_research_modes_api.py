@@ -13,6 +13,7 @@ from test_tdd_slice1 import ratified_frd
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
@@ -26,8 +27,8 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
     service = AuthoringService(meridian_store, declaration)
     return AppDeps(
         service=service,
-        runner=DraftRunner(
-            service, declaration, engine, web_lookups=True, research_skip="assisted"
+        coordinator=RunCoordinator(
+            DraftRunner(service, declaration, engine, web_lookups=True, research_skip="assisted")
         ),
         declaration=declaration,
         operator=operator(),
@@ -160,7 +161,9 @@ async def test_ask_mode_detail_has_no_check(
     check, so the portal shows no dialog."""
     ask = AppDeps(
         service=deps.service,
-        runner=DraftRunner(deps.service, deps.declaration, engine, web_lookups=True),
+        coordinator=RunCoordinator(
+            DraftRunner(deps.service, deps.declaration, engine, web_lookups=True)
+        ),
         declaration=deps.declaration,
         operator=deps.operator,
         portal_origin=PORTAL,

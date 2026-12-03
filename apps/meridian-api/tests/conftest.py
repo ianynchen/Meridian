@@ -21,6 +21,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import (
     EngineCapabilities,
     EngineTool,
@@ -186,7 +187,7 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
         service=service,
         # web lookups on, as by default (DEC-0024); the fake engine has no web until a test
         # sets `caps`
-        runner=DraftRunner(service, declaration, engine, web_lookups=True),
+        coordinator=RunCoordinator(DraftRunner(service, declaration, engine, web_lookups=True)),
         declaration=declaration,
         operator=operator(),
         portal_origin=PORTAL,
@@ -201,4 +202,4 @@ async def client(deps: AppDeps, engine: FakeEngine) -> AsyncIterator[httpx.Async
         # A failed test must not leave a run held at the gate: the wait would never end.
         if engine.gate is not None:
             engine.gate.set()
-        await deps.runner.wait_idle()
+        await deps.coordinator.wait_idle()

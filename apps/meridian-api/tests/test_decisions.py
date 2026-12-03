@@ -20,6 +20,7 @@ from test_slice3 import EMPTY_REVIEW
 
 from meridian.adapters.api import AppDeps
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -67,7 +68,7 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) 
     sweep = DecisionSweep(binnacle)
     return AppDeps(
         service=service,
-        runner=DraftRunner(service, declaration, engine, sweep=sweep),
+        coordinator=RunCoordinator(DraftRunner(service, declaration, engine, sweep=sweep)),
         declaration=declaration,
         operator=operator(),
         portal_origin=PORTAL,
@@ -236,7 +237,7 @@ async def test_a_failing_start_leaves_the_ratification_standing(
     async def boom(_: object) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(deps.runner, "start_decisions", boom)
+    monkeypatch.setattr(deps.coordinator.runner, "start_decisions", boom)
     tdd_id = await new_tdd(client, engine, deps)
     await complete(client, tdd_id)
     engine.script = [turn(TDD_REVIEW)]

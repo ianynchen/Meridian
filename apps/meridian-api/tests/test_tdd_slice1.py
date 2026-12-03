@@ -98,7 +98,7 @@ def make_repo(root: Path) -> Path:
 async def test_describe_with_unknown_source_is_400(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, tmp_path: Path
 ) -> None:
-    deps.runner._sources = {"svc": make_repo(tmp_path / "svc")}
+    deps.coordinator.runner._sources = {"svc": make_repo(tmp_path / "svc")}
     frd_id = await ratified_frd(client, engine, deps)
     tdd_id = (await client.post(f"/documents/{frd_id}/child")).json()["id"]
     nope = await client.post(f"/documents/{tdd_id}/describe", json={"sources": ["nope"]})
@@ -112,7 +112,7 @@ async def test_tdd_detail_lists_source_names_never_paths(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, tmp_path: Path
 ) -> None:
     path = make_repo(tmp_path / "svc")
-    deps.runner._sources = {"svc": path}
+    deps.coordinator.runner._sources = {"svc": path}
     frd_id = await ratified_frd(client, engine, deps)
     tdd_id = (await client.post(f"/documents/{frd_id}/child")).json()["id"]
     tdd = await detail(client, tdd_id)
@@ -160,7 +160,7 @@ async def test_research_starts_a_run_and_the_page_shows_its_claims(
         f"/documents/{tdd_id}/research", json={"sources": [], "subjects": ["libraries"]}
     )
     assert started.status_code == 202 and started.json()["run"]["verb"] == "research"
-    await deps.runner.wait_idle()
+    await deps.coordinator.wait_idle()
 
     tdd = await detail(client, tdd_id)
     assert (tdd["run"]["verb"], tdd["run"]["state"]) == ("research", "succeeded")
