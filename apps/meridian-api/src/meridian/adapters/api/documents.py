@@ -528,9 +528,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
 
     async def waiting(document_id: UUID) -> int:
         """The open items that wait on the owner: the ones that gate, then open questions."""
-        gating = {r.id for r in deps.declaration.ratings if r.ratification != "none"}
-        threads = (await service.document_view(document_id)).open_threads
-        return sum(t.severity in gating or t.kind == "question" for t in threads)
+        view = await service.document_view(document_id)
+        latest = view.latest_revision
+        # the detail view's rule: the declaration of the latest revision decides what gates
+        rules = deps.declaration if latest is None else load_declaration(latest.declaration_version)
+        gating = {r.id for r in rules.ratings if r.ratification != "none"}
+        return sum(t.severity in gating or t.kind == "question" for t in view.open_threads)
 
     def need_out(view: _ComponentView, need: Need) -> NeedOut:
         plan = view.rows.get(need.component, (None, None))[1]
@@ -652,7 +655,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             low = view.rows[part.component][0]
             problems += [
                 ProblemOut(kind="not-built", text=f"no flow builds {op}", document_id=low.id)
-                for op in operations_not_built(decl, view.tdd, part.low_level or {}, part.component)
+                for op in operations_not_built(
+                    decl, view.tdd, part.low_level or {}, part.component, view.parts
+                )
             ]
         problems += [
             ProblemOut(

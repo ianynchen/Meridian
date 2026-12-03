@@ -15,7 +15,8 @@ from test_slice2 import detail
 from meridian.adapters.api import AppDeps
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import engine, operator
+from meridian.application.identity import agent, engine, operator
+from meridian.domain.docmodel import ReviewItem
 
 C1, C2, C3 = "COMP-ACME-01", "COMP-ACME-02", "COMP-ACME-03"
 K1, K2 = "CON-ACME-01", "CON-ACME-02"
@@ -129,32 +130,62 @@ async def test_components_gives_steps_edges_and_problems(
     problems = {(p["kind"], p["document_id"]) for p in shown["problems"]}
     assert ("no-low-level", tdd_id) in problems  # C3
     assert ("no-plan", low2) in problems
+    assert ("plan-not-ratified", plan1) in problems
+    texts = {p["text"] for p in shown["problems"]}
+    assert {"Web: no low-level TDD", "Store: no plan", "Api: the plan is not ratified"} <= texts
+    assert (by_id[C1]["waiting"], by_id[C2]["waiting"]) == (0, 0)
+    await deps.service.raise_items(UUID(low2), [ReviewItem(kind="question", rating="advisory", section="design-summary", item=None, note="Why?")], agent())  # fmt: skip
+    assert [c["waiting"] for c in (await components(client, tdd_id))["components"]] == [0, 1, 0]
     assert not any(p["kind"] in ("cycle", "not-built") for p in shown["problems"])
+
+
+async def a_v24_tdd(
+    client: httpx.AsyncClient, engine_: FakeEngine, deps: AppDeps, contracts: dict[str, str]
+) -> tuple[str, AuthoringService]:
+    """A TDD ratified before v25 (no `provider`): C1 and C2, and a contract with both as
+    parties for each K -> operation of `contracts` (a save refuses a cycle under v25)."""
+    tdd_id = await new_tdd(client, engine_, deps)
+    await complete(client, tdd_id)
+    v24 = AuthoringService(deps.service._store, load_declaration(24))
+    await put(v24, tdd_id, "components", {"label": "C2", "name": "Store", "op": "add", "responsibility": "Does."})  # fmt: skip
+    for label, op in contracts.items():
+        await put(v24, tdd_id, "contracts", {"label": label, "name": f"{label} API", "kind": "api", "op": "add", "parties": [C1, C2], "description": "Reads.", "operations": [READ_STOCK | {"name": o} for o in op.split()]})  # fmt: skip
+        await put(v24, tdd_id, "architecture-delta", {"label": f"X{label[1]}", "op": "add", "kind": "endpoint", "subject": label, "driven_by": ["REQ-ACME-001"], "verification": "review-only", "contract": f"CON-ACME-0{label[1]}"})  # fmt: skip
+    await reviewed(v24, tdd_id)
+    seq = (await deps.service._store.latest_revision(UUID(tdd_id))).seq  # type: ignore[union-attr]
+    await v24.ratify(UUID(tdd_id), revision_seq=seq, actor=operator())
+    return tdd_id, v24
 
 
 async def test_components_of_a_cycle_are_listed_first_in_problems(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
-    """A TDD ratified before v25 (no `provider`): K2 and K3 each have C1 and C2 as parties,
-    and the flows make C1 the provider of K2 and C2 the provider of K3. A save refuses such a
-    cycle under v25, so the TDD is written under v24."""
-    tdd_id = await new_tdd(client, engine, deps)
-    await complete(client, tdd_id)
-    v24 = AuthoringService(deps.service._store, load_declaration(24))
-    await put(v24, tdd_id, "components", {"label": "C2", "name": "Store", "op": "add", "responsibility": "Does."})  # fmt: skip
-    for label, name, op in (("K2", "Stock API", "read_stock"), ("K3", "Back API", "read_back")):
-        await put(v24, tdd_id, "contracts", {"label": label, "name": name, "kind": "api", "op": "add", "parties": [C1, C2], "description": "Reads.", "operations": [READ_STOCK | {"name": op}]})  # fmt: skip
-        await put(v24, tdd_id, "architecture-delta", {"label": f"X{label[1]}", "op": "add", "kind": "endpoint", "subject": name, "driven_by": ["REQ-ACME-001"], "verification": "review-only", "contract": f"CON-ACME-0{label[1]}"})  # fmt: skip
-    await reviewed(v24, tdd_id)
-    seq = (await deps.service._store.latest_revision(UUID(tdd_id))).seq  # type: ignore[union-attr]
-    await v24.ratify(UUID(tdd_id), revision_seq=seq, actor=operator())
-    for component, op in ((C1, K2), (C2, "CON-ACME-03")):
+    """K2 and K3 each have C1 and C2 as parties, and the flows make C1 the provider of K2 and
+    C2 the provider of K3: a cycle by inference."""
+    tdd_id, v24 = await a_v24_tdd(client, engine, deps, {"K2": "read_stock", "K3": "read_back"})
+    for component, flow_op in ((C1, f"{K2}.read_stock"), (C2, "CON-ACME-03.read_back")):
         low_id = await a_low_level(client, deps, tdd_id, component)
-        await put(v24, low_id, "flows", flow(implements=f"{op}.read_{'stock' if op == K2 else 'back'}"))  # fmt: skip
+        await put(v24, low_id, "flows", flow(implements=flow_op))
     shown = await components(client, tdd_id)
     assert shown["cycles"] == [[C1, C2]]
     assert [c["step"] for c in shown["components"]] == [None, None]
     assert shown["problems"][0] == {"kind": "cycle", "text": "Cycle: Api → Store → Api. Fix it in the TDD.", "document_id": tdd_id}  # fmt: skip
+
+
+async def test_a_tdd_with_no_provider_shows_the_inferred_one_in_the_problems(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """K2 has two operations; C1's flow builds one, so C1 is its provider and misses the other.
+    K3 has no flow at all: its provider is not known. The blocking check keeps reading the
+    `provider` field only, so the low-level TDD has no finding."""
+    tdd_id, v24 = await a_v24_tdd(client, engine, deps, {"K2": "read_stock read_more", "K3": "read_back"})  # fmt: skip
+    low1 = await a_low_level(client, deps, tdd_id, C1)
+    await put(v24, low1, "flows", flow(implements=f"{K2}.read_stock"))
+    shown = await components(client, tdd_id)
+    problems = [(p["kind"], p["text"], p["document_id"]) for p in shown["problems"]]
+    assert ("not-built", f"no flow builds {K2}.read_more", low1) in problems
+    assert ("provider-unknown", "CON-ACME-03: provider not known: set it in the TDD", tdd_id) in problems  # fmt: skip
+    assert not [r for r in (await deps.service.gate(UUID(low1))).reasons if "no flow builds" in r]
 
 
 async def test_a_plan_detail_has_its_needs(
@@ -203,3 +234,16 @@ async def test_an_operation_that_no_flow_builds_is_a_problem_of_the_provider(
     low1 = await a_low_level(client, deps, tdd_id, C1)  # C1 provides K2 and has no flow
     shown = await components(client, tdd_id)
     assert {"kind": "not-built", "text": f"no flow builds {K2}.read_stock", "document_id": low1} in shown["problems"]  # fmt: skip
+
+
+async def test_a_plan_needing_a_component_with_no_plan_has_a_gap_row(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await a_tdd(client, engine, deps)
+    await a_low_level(client, deps, tdd_id, C1, ratify=True)  # no plan for C1
+    plan2 = await a_plan(deps, await a_low_level(client, deps, tdd_id, C2, ratify=True))
+    wo2 = (await structured(deps, plan2))["work-orders"][0]["id"]
+    needs = (await detail(client, plan2))["needs"]
+    [gap] = needs["work_orders"][wo2]
+    assert (gap["component"], gap["work_orders"], gap["gap"], gap["plan_id"]) == (C1, [], "no plan", None)  # fmt: skip
+    assert needs["components"] == [gap]

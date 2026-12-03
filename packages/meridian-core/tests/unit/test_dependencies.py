@@ -248,6 +248,15 @@ def test_operations_not_built_reads_only_the_provider_field() -> None:
     assert operations_not_built(D, content, low_level(), "COMP-A") == []
 
 
+def test_operations_not_built_with_parts_reads_the_inferred_provider() -> None:
+    """For a display: a TDD with no `provider` field, the provider known from the flows."""
+    content = tdd(contract("CON-A", ["COMP-A", "COMP-B"], ops=("read", "write")))
+    ll = low_level(flow("LF-A1", implements=("CON-A.read",)))
+    parts = [ComponentDocs("COMP-A", ll, None), ComponentDocs("COMP-B", low_level(), None)]
+    assert operations_not_built(D, content, ll, "COMP-A", parts) == ["CON-A.write"]
+    assert operations_not_built(D, content, low_level(), "COMP-B", parts) == []
+
+
 def test_needed_by() -> None:
     content = tdd(
         contract("CON-04", ["COMP-R", "COMP-C"], "COMP-C", ops=("convert",)),

@@ -331,20 +331,27 @@ def steps(components: Sequence[str], edges: Iterable[Edge]) -> dict[str, int]:
 
 
 def operations_not_built(
-    declaration: Declaration, tdd: Content, low_level: Content, component: str
+    declaration: Declaration,
+    tdd: Content,
+    low_level: Content,
+    component: str,
+    parts: Sequence[ComponentDocs] | None = None,
 ) -> list[str]:
     """`<contract id>.<operation>` of each operation of a contract whose `provider` field is
-    `component` that no flow of `low_level` builds, in the order of the TDD."""
+    `component` that no flow of `low_level` builds, in the order of the TDD. With `parts`
+    (a display, never a check), the provider is the inferred one (`providers`) when the
+    field is empty."""
     events = _events(declaration, tdd)
     built = {
         op
         for flow in _items(declaration, low_level, _flows_section).values()
         for op in _sides(flow, events)[0]
     }
+    given = None if parts is None else providers(declaration, tdd, parts)
     return [
         f"{contract_id}.{op['name']}"
         for contract_id, item in _items(declaration, tdd, _contracts_section).items()
-        if _provider(item) == component
+        if (_provider(item) if given is None else given.get(contract_id)) == component
         for op in rows(item, _OPERATIONS)
         if isinstance(op.get("name"), str) and f"{contract_id}.{op['name']}" not in built
     ]
