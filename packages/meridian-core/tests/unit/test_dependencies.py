@@ -16,6 +16,7 @@ from meridian.application.docmodel.dependencies import (
     operations_not_built,
     providers,
     steps,
+    unknown_providers,
     work_order_needs,
 )
 
@@ -210,6 +211,16 @@ def test_the_other_party_provides_when_it_has_no_low_level_tdd() -> None:
     content = tdd(contract("CON-3", ["COMP-A", "COMP-B"]))
     parts = [ComponentDocs("COMP-A", low_level(flow("LF-A1", calls=("CON-3.op",))), None)]
     assert providers(D, content, parts) == {"CON-3": "COMP-B"}
+
+
+def test_unknown_providers_are_the_contracts_with_two_components_and_no_provider() -> None:
+    content = tdd(
+        contract("CON-1", ["COMP-A", "COMP-B"]),  # no flow, two parties: not known
+        contract("CON-2", ["COMP-A"]),  # an existing system provides it
+        contract("CON-3", ["COMP-A", "COMP-B"], "COMP-A"),
+        contract("CON-4", ["COMP-A", "COMP-B", "COMP-C"]),
+    )
+    assert unknown_providers(D, content) == ["CON-1", "CON-4"]
 
 
 def test_steps() -> None:

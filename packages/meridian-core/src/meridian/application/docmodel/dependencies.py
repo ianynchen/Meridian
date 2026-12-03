@@ -169,6 +169,21 @@ def providers(
     return found
 
 
+def unknown_providers(
+    declaration: Declaration,
+    tdd: Mapping[str, Sequence[object]],
+    parts: Sequence[ComponentDocs] = (),
+) -> list[str]:
+    """The contracts of `tdd` with two or more components in `parties` whose provider is not
+    known (a contract with one component party is provided by an existing system)."""
+    contracts = _items(declaration, tdd, _contracts_section)
+    return [
+        contract_id
+        for contract_id, provider in providers(declaration, tdd, parts).items()
+        if provider is None and len(set(refs(contracts[contract_id], _PARTIES))) >= 2
+    ]
+
+
 def component_edges(
     declaration: Declaration,
     tdd: Mapping[str, Sequence[object]],

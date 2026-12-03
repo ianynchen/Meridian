@@ -5,7 +5,7 @@ which the portal's TypeScript types are generated (ARCHITECTURE §6).
 """
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -235,6 +235,63 @@ class ResearchCheckOut(BaseModel):
     reason: str | None  # why a failed check failed
 
 
+class ComponentRefOut(BaseModel):
+    """A component with its plan: where a link to it goes."""
+
+    id: str
+    name: str
+    plan_id: UUID | None
+    plan_state: str | None
+
+
+class NeedOut(BaseModel):
+    """What work orders need from one other component (`Need`): its work orders that build the
+    flows needed, through which operations; or `gap`, why no work order can be named."""
+
+    component: str  # "" when the provider of the operations is not known
+    component_name: str  # "" with it
+    work_orders: list[str]
+    operations: list[str]
+    gap: str | None
+    plan_id: UUID | None
+    plan_state: str | None
+
+
+class PlanNeedsOut(BaseModel):
+    work_orders: dict[str, list[NeedOut]]  # each work order of the plan
+    components: list[NeedOut]  # the plan as a whole: per needed component (and gap)
+    needed_by: list[ComponentRefOut]  # the components whose work orders need this plan
+
+
+class ComponentOut(BaseModel):
+    id: str
+    name: str
+    step: int | None  # None: in a cycle, or needs a component that is
+    low_level_id: UUID | None
+    low_level_state: str | None
+    plan_id: UUID | None
+    plan_state: str | None
+    work_order_count: int
+    waiting: int  # open items that wait on the owner, in its low-level TDD and plan
+    needs: list[str]  # component ids, in the TDD's order
+    needed_by: list[str]
+
+
+class ProblemOut(BaseModel):
+    kind: Literal[
+        "cycle", "no-low-level", "no-plan", "plan-not-ratified", "not-built", "provider-unknown"
+    ]
+    text: str
+    document_id: UUID | None  # where to fix it
+
+
+class ComponentsOut(BaseModel):
+    components: list[ComponentOut]  # the TDD's order
+    edges: list[list[str]]  # [needer, needed]
+    cycles: list[list[str]]
+    problems: list[ProblemOut]  # cycles first
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
@@ -274,6 +331,7 @@ class DocumentDetail(BaseModel):
     evidence_summary: EvidenceSummaryOut | None  # None: no review checked evidence yet
     owner_brief: OwnerBriefOut | None  # the newest revision's that has one; None: none has
     research_check: ResearchCheckOut | None  # `assisted` mode only, while the research waits
+    needs: PlanNeedsOut | None  # a plan only: what it needs from other components
 
 
 class StartChildIn(BaseModel):
