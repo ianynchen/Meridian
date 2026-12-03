@@ -24,7 +24,7 @@ for them, are in [authoring-pipeline.md](authoring-pipeline.md).
 ## 1. Placement
 
 - **The declaration** is YAML, shipped as package data inside `meridian-core`:
-  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v24.yaml`). One file per
+  `meridian/domain/docmodel/v<N>.yaml` (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v25.yaml`). One file per
   version (§3). It is changed
   by pull request, like a decision record; there is no database copy and no
   browser editing.
@@ -238,7 +238,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v24.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v25.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
@@ -322,6 +322,9 @@ block-diff revision format are piece 3.
 - v24 adds the review criterion `research` to the PRD, with the PRD's research run
   ([research.md](research.md) §16): the same questions, and does a fact about the users, the
   domain, its rules or comparable products rest on a claim?
+- v25 gives a TDD contract its `provider`, the one component that provides it; the
+  checks `provider-missing`, `provider-not-party` and `component-cycle` read it
+  (spec 2026-12-03-component-dependencies-design).
 
 ## 4. What is generated
 
@@ -338,7 +341,8 @@ committed file, so none can drift from it.
    - every id matches its pattern and is unique in the document;
    - every reference inside the document resolves, names no item's own id,
      and a list of references repeats no id and never contains a sibling
-     single reference to the same section (a goal cannot ship with itself);
+     single reference to the same section (a goal cannot ship with itself; the one
+     exception is a contract's `provider`, which is one of its `parties`);
    - a dotted id matches the stem of the item it belongs to: `AC-AB-001.2`
      must reference `REQ-AB-001`, so the agent cannot number a criterion
      under one requirement and point it at another;

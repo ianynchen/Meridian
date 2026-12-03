@@ -3,11 +3,7 @@ the PRD follows its research, as a TDD review does since v23."""
 
 from meridian.application.docmodel import load_declaration, review_criteria_part
 
-D = load_declaration()
-
-
-def test_v24_is_the_default() -> None:
-    assert D.version == 24
+D = load_declaration(24)
 
 
 def test_v24_differs_from_v23_only_by_the_research_criterion_of_the_prd() -> None:

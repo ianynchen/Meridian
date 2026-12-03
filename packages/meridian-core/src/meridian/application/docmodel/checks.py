@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from meridian.application.assistants.sources import evidence_in
+from meridian.application.docmodel.dependencies import check_components, describe_dependency_checks
 from meridian.application.docmodel.scenarios import check_scenario_needs, describe_scenario_checks
 from meridian.application.docmodel.work_orders import (
     check_work_orders,
@@ -79,6 +80,7 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
         + check_contracts(declaration, content)
         + check_flows(declaration, content)
         + check_work_orders(declaration, content)
+        + check_components(declaration, content)
         + _evidence_required(doc_type, content.structured)
     )
 
@@ -199,6 +201,8 @@ def _holds(
 #: The record sub-field that says why no flow uses an operation, the record sub-field and the
 #: item field of the component refs that R3 compares (design-review-loop §2a).
 _OUTSIDE_FLOWS, _WRITES, _PARTIES = "outside_flows", "writes", "parties"
+#: The one single ref that its list sibling holds: a contract's provider is one of its parties.
+_PROVIDER = "provider"
 
 
 def check_contracts(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
@@ -1403,6 +1407,7 @@ class _Checker:
                     or sibling.type != "ref"
                     or sibling.many
                     or sibling.to != field.to
+                    or (field.name, sibling.name) == (_PARTIES, _PROVIDER)
                 ):
                     continue
                 sibling_value = item.get(sibling.name)
@@ -1703,6 +1708,7 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
                     article = "an" if name[0] in "aeiou" else "a"
                     lines.append(f"{target.id}: every item is named by {article} {name}")
     lines.extend(describe_work_order_checks(doc_type))
+    lines.extend(describe_dependency_checks(doc_type))
     lines.extend(describe_scenario_checks(doc_type))
     kinds = ", ".join(kind.id for kind in declaration.item_kinds)
     ratings = ", ".join(rating.id for rating in declaration.ratings)

@@ -64,8 +64,9 @@ async def design(service: AuthoringService, meridian_store: MeridianStore) -> De
         await add(service, meridian_store, tdd_id, "components",
                   {"label": label, "name": name, "op": "add", "responsibility": "Does."})  # fmt: skip
     await add(service, meridian_store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
-    # C2 details K1 too, so it is a party (a detail needs its component in `parties`)
-    await edit(service, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2])
+    # C2 details K1 too, so it is a party (a detail needs its component in `parties`); C1
+    # provides it
+    await edit(service, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2], provider=C1)
     await ratify(service, meridian_store, tdd_id)
     low: dict[str, UUID] = {}
     for component in (C1, C2, C3):
