@@ -10,7 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   one blocking `conflict` finding on each id, in this document or the ancestor that holds
   it (any ancestor, not only the parent); with no known id, one item on the question. The
   note names the user who chose. The answer is never refused for it, and a second answer
-  run adds no duplicate. Found in the live check of 2026-12-02: the prompt rule alone wrote
+  run adds no duplicate. The answer prompt (v8) writes such a choice and raises no item of
+  its own for a conflict that the option names. A portal item that a grandchild raised
+  shows its origin. Found in the live check of 2026-12-02: the prompt rule alone wrote
   a conflicting choice as a decision.
 - Each option of a design or low-level design question names what it breaks (research.md
   §17): a line "Conflicts:" with each requirement, decision or code rule, or "none found";

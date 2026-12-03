@@ -1529,7 +1529,7 @@ class _ReviseRuns:
             raised: list[ReviewItem] = []
             for letter in chosen_options(question, reply.body):
                 text = conflicts_text(options[letter])
-                if text is None or text.casefold().startswith("none found"):
+                if text is None or re.match(r"none\b", text, re.IGNORECASE):
                     continue
                 said = (
                     f'{user} chose option {letter} of "{title}" ({item or section}), which names'
@@ -1549,7 +1549,7 @@ class _ReviseRuns:
                     raised.append(
                         ReviewItem.model_validate(
                             {
-                                "kind": "finding",
+                                "kind": self._declaration.classed_kind,
                                 "rating": "blocking",
                                 "class": "conflict",
                                 # a routed item keeps the question's place as its child place

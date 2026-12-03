@@ -126,6 +126,24 @@ async def test_a_finding_on_the_tdd_shows_its_origin_and_cannot_be_deferred(
     assert all(i["origin"] is None for i in (await detail(client, child["id"]))["items"])
 
 
+async def test_a_finding_on_the_frd_shows_the_grandchild_as_its_origin(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await ratified_tdd(client, engine, deps)
+    frd_id = (await detail(client, tdd_id))["parent_id"]
+    child = (await client.post(f"/documents/{tdd_id}/child", json={"item": COMP})).json()
+    finding = {"kind": "finding", "rating": "blocking", "section": "design-decisions",
+               "class": "conflict", "note": "The FRD is wrong.", "parent_item": "REQ-ACME-001"}  # fmt: skip
+    engine.script = [turn({"suggestions": [], "answered": [], "replies": [],
+                           "review_items": [finding]})]  # fmt: skip
+    assert (await client.post(f"/documents/{child['id']}/low-level-design")).status_code == 202
+    await settle(deps)
+    # the portal shows "From the … of <title>" and the fix-in-child reject only with an origin
+    items = (await detail(client, frd_id))["items"]
+    [item] = [i for i in items if i["text"] == "The FRD is wrong."]
+    assert item["origin"] == child["title"]
+
+
 async def test_the_route_is_400_once_integration_scenarios_has_an_item(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:

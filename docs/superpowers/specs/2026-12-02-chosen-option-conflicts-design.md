@@ -1,6 +1,6 @@
 # A chosen option that breaks a requirement raises an item where the requirement lives
 
-Status: draft for the owner's approval, 2026-12-02. Follows research.md §17.
+Status: approved by the owner, 2026-12-02; corrected while building (Lifecycle). Follows research.md §17.
 
 ## Why
 

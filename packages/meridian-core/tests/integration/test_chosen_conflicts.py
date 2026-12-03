@@ -2,6 +2,7 @@
 item on each id, in the document that holds it (research.md §18): code does it, the answer is
 still written, and the item names the person who chose."""
 
+import logging
 from uuid import UUID
 
 import pytest
@@ -101,6 +102,10 @@ async def conflicts(service: AuthoringService, doc_id: UUID) -> list[tuple[Threa
     ]
 
 
+#: The rule's log line when it fails (`_chosen_conflicts`): a silent crash also raises nothing.
+FAILED = "the chosen option's conflicts were not raised"
+
+
 async def block_of(store: MeridianStore, doc_id: UUID, item_id: str) -> str:
     latest = await store.latest_revision(doc_id)
     assert latest is not None
@@ -166,13 +171,26 @@ async def test_the_portal_reply_of_an_option_raises_the_same_item(
 
 
 async def test_none_found_and_free_text_raise_nothing(
-    service: AuthoringService, meridian_store: MeridianStore
+    service: AuthoringService, meridian_store: MeridianStore, caplog: pytest.LogCaptureFixture
 ):
+    caplog.set_level(logging.ERROR)
     frd_id, tdd_id, low_id, q = await asked(
         service, meridian_store, "CON-ACME-01 (the API keeps the hidden PRD)."
     )
     await answer(service, q, "A: keep it")  # A says "Conflicts: none found"
     await answer(service, q, "Do what keeps the import simple.")  # names no option
+
+    for doc_id in (frd_id, tdd_id, low_id):
+        assert await conflicts(service, doc_id) == []
+    assert FAILED not in caplog.text
+
+
+@pytest.mark.parametrize("none", ["none.", "None", "NONE found."])
+async def test_a_none_line_in_any_case_raises_nothing(
+    service: AuthoringService, meridian_store: MeridianStore, none: str
+):
+    frd_id, tdd_id, low_id, q = await asked(service, meridian_store, none)
+    await answer(service, q, "B: only the lists leave out the hidden PRD")
 
     for doc_id in (frd_id, tdd_id, low_id):
         assert await conflicts(service, doc_id) == []
@@ -211,8 +229,9 @@ async def test_an_id_of_this_document_is_a_local_item(
 
 
 async def test_a_second_answer_run_raises_no_duplicate(
-    service: AuthoringService, meridian_store: MeridianStore
+    service: AuthoringService, meridian_store: MeridianStore, caplog: pytest.LogCaptureFixture
 ):
+    caplog.set_level(logging.ERROR)
     _, tdd_id, _, q = await asked(
         service, meridian_store, "CON-ACME-01 (the API keeps the hidden PRD)."
     )
@@ -220,3 +239,4 @@ async def test_a_second_answer_run_raises_no_duplicate(
     await answer(service, q, "B: only the lists leave out the hidden PRD")
 
     assert len(await conflicts(service, tdd_id)) == 1
+    assert FAILED not in caplog.text

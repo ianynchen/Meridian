@@ -444,7 +444,7 @@ class _Sessions:
         return items, parent
 
     async def parent_items(self, document_id: UUID) -> str:
-        """`parent_items_part` with the open items that the document raised on its parent."""
+        """`parent_items_part` with the open items that the document raised on its ancestors."""
         return parent_items_part(await self.routed_items(document_id))
 
     async def routed_items(self, document_id: UUID) -> str:

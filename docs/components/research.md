@@ -765,12 +765,15 @@ holds the broken text.
    on that ancestor, anchored on the id, with this document as its origin. With no known
    id (for example a code rule), one local item on the question's block.
 3. **The note.** It names the person by their user name, not "owner". Example:
-   `ianynchen chose option B of "Import store" (design-decisions), which names this
+   `ianynchen chose option B of "Q1. Import store." (design-decisions), which names this
    conflict: REQ-PRI-003 (the failed import keeps no PRD). Change REQ-PRI-003 so that it
    agrees with the choice, or ask ianynchen to choose again.` With no id: "Change the
    design or the code rule, or ask ianynchen to choose again."
 4. **Never a refusal.** The answer is still written. The rule adds items only; a failure
-   inside it is logged and adds nothing.
+   inside it is logged and adds nothing. The answer prompt (revise-answer.md) agrees: for a
+   conflict that the chosen option's "Conflicts:" names, the model writes the answer and
+   raises no item of its own (its coherence answer is `ok`); the rule of §17 point 2 stays
+   for a conflict that no "Conflicts:" line names.
 5. **No duplicate.** An item whose note is the first message of an open item where it
    lands is not raised again, so a second answer run on the same question adds nothing.
 6. **Lifecycle.** The items stay open after a suggestion reject, as the model's own items

@@ -642,7 +642,7 @@ class _BuilderSortTask(_ReviewTask):
 
     async def _known(self) -> set[str]:
         """The ids of the items that an `asked` entry can name: each open question or finding
-        of the document, and each open one that it raised on its parent. A closed item is
+        of the document, and each open one that it raised on an ancestor. A closed item is
         not one: its answer is in the document, so the entry is `answered` with a quote."""
         service, document_id = self.runner._service, self.review.run.document_id
         threads = [

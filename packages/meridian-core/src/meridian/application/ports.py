@@ -231,7 +231,7 @@ class NewThread:
     raised_on_proposal: UUID | None = None
     raised_on_revision: UUID | None = None
     anchor_meta: Json = None
-    origin_document_id: UUID | None = None  # the child that raised it on this parent
+    origin_document_id: UUID | None = None  # the descendant that raised it on this ancestor
 
 
 @dataclass(frozen=True)
