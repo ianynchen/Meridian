@@ -212,6 +212,7 @@ async def test_cors_allows_only_the_portal(client: httpx.AsyncClient) -> None:
 def test_the_paths(deps: AppDeps) -> None:
     assert set(make_app(deps).openapi()["paths"]) == {
         "/health",
+        "/settings",
         "/documents",
         "/documents/{document_id}",
         "/documents/{document_id}/suggestion/accept",

@@ -1097,6 +1097,24 @@
         "title": "Health",
         "type": "object"
       },
+      "InEffect": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "InEffect",
+        "type": "object"
+      },
       "ItemOut": {
         "properties": {
           "block_id": {
@@ -1244,6 +1262,144 @@
         "title": "ItemOut",
         "type": "object"
       },
+      "LayerBody": {
+        "properties": {
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimitsBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          }
+        },
+        "title": "LayerBody",
+        "type": "object"
+      },
+      "LimitsBody": {
+        "properties": {
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "max_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Attempts"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "prompt_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Chars"
+          },
+          "read_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Chars"
+          },
+          "time_cap_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Cap Seconds"
+          },
+          "tool_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Calls"
+          }
+        },
+        "title": "LimitsBody",
+        "type": "object"
+      },
       "NewDocumentIn": {
         "properties": {
           "brief_problem": {
@@ -1386,6 +1542,51 @@
           "text"
         ],
         "title": "PassageOut",
+        "type": "object"
+      },
+      "ProfileBody": {
+        "properties": {
+          "api_key_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key File"
+          },
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "backend",
+          "model"
+        ],
+        "title": "ProfileBody",
         "type": "object"
       },
       "Ratified": {
@@ -1896,6 +2097,164 @@
         "title": "SectionOut",
         "type": "object"
       },
+      "SettingsIn": {
+        "additionalProperties": true,
+        "properties": {
+          "agents": {
+            "$ref": "#/components/schemas/SwitchesBody"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileBody"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "scratch_dir": {
+            "title": "Scratch Dir",
+            "type": "string"
+          },
+          "shared_limits": {
+            "$ref": "#/components/schemas/LimitsBody"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceBody"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "types": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LayerBody"
+            },
+            "title": "Types",
+            "type": "object"
+          },
+          "verbs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LayerBody"
+            },
+            "title": "Verbs",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "agents",
+          "shared_limits",
+          "profiles",
+          "types",
+          "verbs",
+          "sources",
+          "scratch_dir"
+        ],
+        "title": "SettingsIn",
+        "type": "object"
+      },
+      "SettingsOut": {
+        "properties": {
+          "agents": {
+            "$ref": "#/components/schemas/SwitchesBody"
+          },
+          "in_effect": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VerbInEffect"
+            },
+            "title": "In Effect",
+            "type": "object"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "portal_origin": {
+            "title": "Portal Origin",
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileBody"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "scratch_dir": {
+            "title": "Scratch Dir",
+            "type": "string"
+          },
+          "shared_limits": {
+            "$ref": "#/components/schemas/LimitsBody"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceBody"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "types": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LayerBody"
+            },
+            "title": "Types",
+            "type": "object"
+          },
+          "verbs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LayerBody"
+            },
+            "title": "Verbs",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "agents",
+          "shared_limits",
+          "profiles",
+          "types",
+          "verbs",
+          "sources",
+          "scratch_dir",
+          "operator",
+          "portal_origin",
+          "in_effect"
+        ],
+        "title": "SettingsOut",
+        "type": "object"
+      },
+      "SourceBody": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "ref": {
+            "default": "main",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "title": "SourceBody",
+        "type": "object"
+      },
       "StartChildIn": {
         "properties": {
           "item": {
@@ -1969,6 +2328,59 @@
         "title": "SuggestionViewOut",
         "type": "object"
       },
+      "SwitchesBody": {
+        "properties": {
+          "completeness_pass": {
+            "title": "Completeness Pass",
+            "type": "boolean"
+          },
+          "consistency_pass": {
+            "title": "Consistency Pass",
+            "type": "boolean"
+          },
+          "delete_transcripts": {
+            "title": "Delete Transcripts",
+            "type": "boolean"
+          },
+          "explain_pass": {
+            "title": "Explain Pass",
+            "type": "boolean"
+          },
+          "owner_brief_pass": {
+            "title": "Owner Brief Pass",
+            "type": "boolean"
+          },
+          "rating_pass": {
+            "title": "Rating Pass",
+            "type": "boolean"
+          },
+          "research_skip": {
+            "enum": [
+              "ask",
+              "rule",
+              "assisted"
+            ],
+            "title": "Research Skip",
+            "type": "string"
+          },
+          "web_lookups": {
+            "title": "Web Lookups",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "web_lookups",
+          "research_skip",
+          "consistency_pass",
+          "rating_pass",
+          "explain_pass",
+          "completeness_pass",
+          "owner_brief_pass",
+          "delete_transcripts"
+        ],
+        "title": "SwitchesBody",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2007,6 +2419,26 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VerbInEffect": {
+        "properties": {
+          "limits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InEffect"
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/InEffect"
+          }
+        },
+        "required": [
+          "profile",
+          "limits"
+        ],
+        "title": "VerbInEffect",
         "type": "object"
       }
     }
@@ -4584,6 +5016,120 @@
           }
         },
         "summary": "Start a revise run that turns the operator's answer on an item into a suggestion"
+      }
+    },
+    "/settings": {
+      "get": {
+        "operationId": "get_settings_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "The settings in meridian.toml"
+      },
+      "put": {
+        "operationId": "put_settings_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save settings to meridian.toml"
       }
     },
     "/suggestions/{suggestion_id}/accept": {

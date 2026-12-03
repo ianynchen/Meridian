@@ -592,6 +592,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The settings in meridian.toml */
+        get: operations["get_settings_settings_get"];
+        /** Save settings to meridian.toml */
+        put: operations["put_settings_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/suggestions/{suggestion_id}/accept": {
         parameters: {
             query?: never;
@@ -1010,6 +1028,13 @@ export interface components {
              */
             status: "ok";
         };
+        /** InEffect */
+        InEffect: {
+            /** Source */
+            source: string;
+            /** Value */
+            value: string;
+        };
         /** ItemOut */
         ItemOut: {
             /** Block Id */
@@ -1053,6 +1078,29 @@ export interface components {
             state: string;
             /** Text */
             text: string;
+        };
+        /** LayerBody */
+        LayerBody: {
+            limits?: components["schemas"]["LimitsBody"] | null;
+            /** Profile */
+            profile?: string | null;
+        };
+        /** LimitsBody */
+        LimitsBody: {
+            /** Input Tokens */
+            input_tokens?: number | "none" | null;
+            /** Max Attempts */
+            max_attempts?: number | "none" | null;
+            /** Output Tokens */
+            output_tokens?: number | "none" | null;
+            /** Prompt Chars */
+            prompt_chars?: number | "none" | null;
+            /** Read Chars */
+            read_chars?: number | "none" | null;
+            /** Time Cap Seconds */
+            time_cap_seconds?: number | "none" | null;
+            /** Tool Calls */
+            tool_calls?: number | "none" | null;
         };
         /** NewDocumentIn */
         NewDocumentIn: {
@@ -1111,6 +1159,19 @@ export interface components {
             section: string;
             /** Text */
             text: string;
+        };
+        /** ProfileBody */
+        ProfileBody: {
+            /** Api Key File */
+            api_key_file?: string | null;
+            /** Backend */
+            backend: string;
+            /** Effort */
+            effort?: string | null;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
         };
         /** Ratified */
         Ratified: {
@@ -1303,6 +1364,70 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SettingsIn */
+        SettingsIn: {
+            agents: components["schemas"]["SwitchesBody"];
+            /** Profiles */
+            profiles: components["schemas"]["ProfileBody"][];
+            /** Scratch Dir */
+            scratch_dir: string;
+            shared_limits: components["schemas"]["LimitsBody"];
+            /** Sources */
+            sources: components["schemas"]["SourceBody"][];
+            /** Types */
+            types: {
+                [key: string]: components["schemas"]["LayerBody"];
+            };
+            /** Verbs */
+            verbs: {
+                [key: string]: components["schemas"]["LayerBody"];
+            };
+            /** Version */
+            version: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsOut */
+        SettingsOut: {
+            agents: components["schemas"]["SwitchesBody"];
+            /** In Effect */
+            in_effect: {
+                [key: string]: components["schemas"]["VerbInEffect"];
+            };
+            /** Operator */
+            operator: string;
+            /** Portal Origin */
+            portal_origin: string;
+            /** Profiles */
+            profiles: components["schemas"]["ProfileBody"][];
+            /** Scratch Dir */
+            scratch_dir: string;
+            shared_limits: components["schemas"]["LimitsBody"];
+            /** Sources */
+            sources: components["schemas"]["SourceBody"][];
+            /** Types */
+            types: {
+                [key: string]: components["schemas"]["LayerBody"];
+            };
+            /** Verbs */
+            verbs: {
+                [key: string]: components["schemas"]["LayerBody"];
+            };
+            /** Version */
+            version: string;
+        };
+        /** SourceBody */
+        SourceBody: {
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /**
+             * Ref
+             * @default main
+             */
+            ref: string;
+        };
         /** StartChildIn */
         StartChildIn: {
             /** Item */
@@ -1336,6 +1461,28 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** SwitchesBody */
+        SwitchesBody: {
+            /** Completeness Pass */
+            completeness_pass: boolean;
+            /** Consistency Pass */
+            consistency_pass: boolean;
+            /** Delete Transcripts */
+            delete_transcripts: boolean;
+            /** Explain Pass */
+            explain_pass: boolean;
+            /** Owner Brief Pass */
+            owner_brief_pass: boolean;
+            /** Rating Pass */
+            rating_pass: boolean;
+            /**
+             * Research Skip
+             * @enum {string}
+             */
+            research_skip: "ask" | "rule" | "assisted";
+            /** Web Lookups */
+            web_lookups: boolean;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1348,6 +1495,14 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VerbInEffect */
+        VerbInEffect: {
+            /** Limits */
+            limits: {
+                [key: string]: components["schemas"]["InEffect"];
+            };
+            profile: components["schemas"]["InEffect"];
         };
     };
     responses: never;
@@ -3372,6 +3527,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    put_settings_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
                 };
             };
             /** @description Bad Request */

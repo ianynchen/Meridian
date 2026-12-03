@@ -61,6 +61,7 @@ from meridian.adapters.api.schemas import (
     SuggestionOut,
     SuggestionViewOut,
 )
+from meridian.adapters.api.settings import SettingsPort
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import (
     can_design,
@@ -111,6 +112,7 @@ class AppDeps:
     operator: Actor
     portal_origin: str
     sweep: DecisionSweep | None = None
+    settings: SettingsPort | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
