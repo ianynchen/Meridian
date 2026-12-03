@@ -187,18 +187,21 @@ def _plain(text: str) -> str:
 
 
 def chosen_options(question: str, reply: str) -> list[str]:
-    """The letters the reply names, in the order of the options: a line that starts with the
-    letter (then `.`, `:`, `)` or the line end), or a line that is an option's text (the
-    portal's radio buttons send it). `[]` when the question has fewer than two options."""
+    """The letters the reply names, in the order of the options. The portal sends one
+    "<letter>: <answer>" line per picked choice (explain.md), so a line that starts with the
+    letter (then `.`, `:`, `)` or the line end) is the main path. Fallback: a line that equals
+    an option's first line or its whole text. `[]` when the question has fewer than two options."""
     options = option_texts(question)
     if len(options) < 2:
         return []
-    plain = {letter: _plain(body) for letter, body in options.items()}
+    plain = {
+        letter: {_plain(body), _plain(body.splitlines()[0])} for letter, body in options.items()
+    }
     chosen: set[str] = set()
     for line in (raw.strip() for raw in reply.splitlines()):
         for letter in options:
             if re.match(rf"{letter}(?:[.:)]|$)", line, re.IGNORECASE) or (
-                line and _plain(line) == plain[letter]
+                line and _plain(line) in plain[letter]
             ):
                 chosen.add(letter)
     return [letter for letter in options if letter in chosen]
