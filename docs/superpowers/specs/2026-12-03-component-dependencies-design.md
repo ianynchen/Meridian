@@ -218,8 +218,8 @@ meridian-api 0.3.0; the CHANGELOG's `[Unreleased]` becomes `[0.4.0] - <date>`.
 
 ## Order of work
 
-On branch `feat/component-deps` from `main`. The link from the Plans step needs #139 on `main`;
-if #139 is not merged when the pages are built, the link goes in after a rebase.
+On branch `feat/component-deps` from `main` (e5cb464, with #139: the Plans step links to the
+new page).
 
 ## Left to the builder
 
