@@ -10,6 +10,8 @@ from meridian.adapters.api.schemas import ErrorOut
 Limit = int | Literal["none"] | None  # None: not set (the key is not in the file)
 
 _READ_ONLY = ("dsn", "operator", "portal_origin")
+#: Keys of `SettingsOut` that the server computes; a client may send them back by mistake.
+_COMPUTED = ("in_effect", "verb_types")
 
 
 class LimitsBody(BaseModel):
@@ -122,6 +124,8 @@ def settings_router(port: SettingsPort | None) -> APIRouter:
                 "; ".join(
                     f"{key} is changed only in meridian.toml"
                     if key in _READ_ONLY
+                    else f"{key} is read-only"
+                    if key in _COMPUTED
                     else f"unknown setting {key}"
                     for key in edits.model_extra
                 )

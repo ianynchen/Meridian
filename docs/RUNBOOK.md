@@ -1391,8 +1391,8 @@ The portal's Settings page (`/settings`, the last item of the main menu) edits
 the file and a line on what it does. An empty box of a verb shows the value in effect in
 grey, and under it the layer that set it (for example "from Reviewer"). Then the sources and
 the scratch folder. A limit field takes a whole number, `none` (no limit) or nothing (not
-set; the key leaves the file). The time cap is in minutes on the page (30 is
-`time_cap_seconds = 1800` in the file). A wrong entry marks the field and turns Save off.
+set; the key leaves the file). The time cap is in minutes on the page and takes a decimal
+too (30 is `time_cap_seconds = 1800` in the file; 1.5 is 90). A wrong entry marks the field and turns Save off.
 The model of a profile offers the known models of its backend, and takes any other model id.
 A profile shows the path of its `api_key_file`, never a key. Paths show as written in the
 file (for example `~/meridian-scratch`).

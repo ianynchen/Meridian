@@ -70,7 +70,7 @@ function LimitInput(props: {
     <>
       <input
         className="num"
-        inputMode="decimal"
+        inputMode={props.minutes ? "decimal" : "numeric"}
         aria-label={props.label}
         title={
           effect && props.effect
@@ -441,7 +441,8 @@ export default function SettingsPage() {
                     {modelOptions(
                       p.backend,
                       s.profiles
-                        .filter((q) => q.backend === p.backend)
+                        // not this row's own model: it is the text being typed
+                        .filter((q, j) => j !== i && q.backend === p.backend)
                         .map((q) => q.model)
                         .filter(Boolean),
                     ).map((m) => (
@@ -543,6 +544,7 @@ export default function SettingsPage() {
                 <th scope="row">
                   <RowName
                     name="All agents"
+                    id="[agents]"
                     help="Each agent, when its type and verb set no value."
                   />
                 </th>

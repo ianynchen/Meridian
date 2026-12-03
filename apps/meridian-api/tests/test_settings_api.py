@@ -94,6 +94,15 @@ async def test_put_that_names_a_read_only_key_is_a_400(key: str) -> None:
     assert port.got == []
 
 
+# A client that sends back the whole GET body learns that these keys are read-only.
+@pytest.mark.parametrize("key", ["in_effect", "verb_types"])
+async def test_put_that_sends_back_a_computed_key_says_it_is_read_only(key: str) -> None:
+    async with client(FakePort()) as c:
+        response = await c.put("/settings", json={**edits(), key: {}})
+    assert response.status_code == 400
+    assert response.json()["detail"] == f"{key} is read-only"
+
+
 async def test_put_with_several_extra_keys_names_each() -> None:
     async with client(FakePort()) as c:
         response = await c.put("/settings", json={**edits(), "dsn": "x", "colour": "y"})

@@ -135,6 +135,8 @@ describe("minutes", () => {
     ["-1", -60],
     ["abc", "invalid"],
     ["1.2.3", "invalid"],
+    // a positive value that rounds to 0 seconds would be refused by the reader later
+    ["0.001", "invalid"],
   ])("parseMinutes(%j)", (text, want) => {
     expect(parseMinutes(text)).toBe(want);
   });

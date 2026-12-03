@@ -82,7 +82,10 @@ export function parseMinutes(text: string): Limit | "invalid" {
   const t = text.trim();
   if (t === "") return null;
   if (t === "none") return "none";
-  return /^-?\d+(\.\d+)?$/.test(t) ? Math.round(Number(t) * 60) : "invalid";
+  if (!/^-?\d+(\.\d+)?$/.test(t)) return "invalid";
+  const seconds = Math.round(Number(t) * 60);
+  // a positive value under a second would become 0, which the reader refuses
+  return Number(t) > 0 && seconds === 0 ? "invalid" : seconds;
 }
 
 /** A time cap in effect ("1800", or "no limit") shown in minutes. */
