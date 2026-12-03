@@ -301,7 +301,7 @@ class _ShortRuns:
         return mine[-1] if mine else None  # threads come oldest first
 
     async def run_prd_draft(
-        self, run: RunRow, research_skip: tuple[str, Actor] | None = None
+        self, run: RunRow, research_skip: tuple[str | Mapping[str, str], Actor] | None = None
     ) -> RunRow:
         """Do the work of `run` and return its final row.
 

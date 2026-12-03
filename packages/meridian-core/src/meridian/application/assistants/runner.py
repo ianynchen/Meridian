@@ -527,12 +527,16 @@ class DraftRunner:
         subjects: Sequence[str] | None = None,
         *,
         draft_after: bool = False,
+        skipped: Mapping[str, str] | None = None,
     ) -> RunRow:
         """Start a research run in the background and return its `running` row
         (docs/components/research.md §4.3): one session for each subject, and code stores the
         checked claims in the Research section. `sources` are the names of the sources that
         the sessions read (none: no source tools); `subjects` are the subjects to research
-        (None: each subject of the type). This sequence joins the steps: the subject
+        (None: each subject of the type); each subject of `skipped` gets one `skipped` claim
+        with its reason, in the same revision as the claims (research-skip spec; a subject
+        both asked and skipped, or a skip with no research session, is a `ValueError`). This
+        sequence joins the steps: the subject
         `existing` of a type with a Current Architecture section is the Describe run, which
         starts when the research run has ended; the subject `decisions` needs a source or
         Binnacle. Raises `ValueError` (a type with no Research section, no revision, an
@@ -549,11 +553,19 @@ class DraftRunner:
         if refusal := research_refusal(doc_type, view.document.state):
             raise ValueError(refusal)
         asked, left_out = can_run_subjects(doc_type, sources, self._sweep is not None, subjects)
+        if skipped:
+            every, absent = can_run_subjects(doc_type, sources, self._sweep is not None)
+            if unknown := sorted(set(skipped) - set(every) - set(absent)):
+                raise ValueError(f"unknown subject {unknown[0]!r}")
+            if both := sorted(set(skipped) & set(asked)):
+                raise ValueError(f"The subject {both[0]} is both asked and skipped")
         # the subject `existing` of a type with Current Architecture is Describe (§4.3); of a
         # PRD it is a local research session
         describe = "existing" in asked and _has_describe_section(doc_type)
         research = [s for s in asked if not (describe and s == "existing")]
         if not research:
+            if skipped:
+                raise ValueError("A skip needs a research session; Describe stores no claim")
             return await self.start_describe(document_id, sources)
         base = None if view.latest_revision is None else view.latest_revision.id
         if LOCAL_SUBJECTS.isdisjoint(research) and self._sessions.open_web(RESEARCH_VERB) is None:
@@ -563,7 +575,7 @@ class DraftRunner:
             return await self._service.fail_run(run.id, NO_RESEARCH, 1, None)
         reads = await self._chosen_reads(sources, RESEARCH_VERB)
         run = await self._service.start_run(document_id, RESEARCH_VERB, base)
-        work = self.run_research(run, research, reads, left_out)
+        work = self.run_research(run, research, reads, left_out, skipped)
         if draft_after:
             self._schedule(self._then_draft(work))
         else:
