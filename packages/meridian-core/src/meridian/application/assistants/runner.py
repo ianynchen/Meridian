@@ -75,6 +75,7 @@ from meridian.application.assistants.prompts import (
     prompt_record,
     repair_prompt,
 )
+from meridian.application.assistants.research_check import RESEARCH_SKIP_VERB, _ResearchChecks
 from meridian.application.assistants.research_run import LOCAL_SUBJECTS, _ResearchRuns
 from meridian.application.assistants.review import (
     EXECUTOR_TYPES,
@@ -221,6 +222,42 @@ def can_research(doc_type: DocumentType, state: str) -> bool:
     return research_refusal(doc_type, state) is None
 
 
+def can_run_subjects(
+    doc_type: DocumentType,
+    sources: Sequence[str],
+    binnacle: bool,
+    subjects: Sequence[str] | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    """The subjects of `doc_type`'s Research section that a research run with the chosen
+    `sources` runs (research.md §4.3): `subjects` (None: each subject of the type), in the
+    order of the declaration, less the ones that cannot run: `existing` with no source, and
+    `decisions` with no source and no Binnacle (`binnacle`). Returns them and the subjects
+    left out, each with its reason, for the record of the run (only when `subjects` is None).
+    Raises `ValueError` for an unknown subject, and for a subject named in `subjects` that
+    cannot run. The research run and the research-skip check both use it, so they agree."""
+    section = doc_type.section(RESEARCH_SECTION)
+    assert section.item is not None  # the declaration's research section holds claims
+    known = next(f.values for f in section.item.fields if f.name == "subject")
+    for subject in subjects or ():
+        if subject not in known:
+            raise ValueError(f"unknown subject {subject!r}; the subjects are {', '.join(known)}")
+    left_out: dict[str, str] = {}
+    if not sources:
+        left_out["existing"] = "no source was chosen"
+        if not binnacle:
+            left_out["decisions"] = "no source was chosen, and Binnacle is not connected"
+    for subject in subjects or ():  # a subject that the owner named must run
+        if subject in left_out:
+            raise ValueError(
+                f"The subject {subject} needs a source"
+                + (" or Binnacle" if subject == "decisions" else "")
+            )
+    asked = [s for s in known if (subjects is None or s in subjects) and s not in left_out]
+    # the record of the run names a subject left out only when each subject was asked
+    left_out = {s: why for s, why in left_out.items() if s in known and subjects is None}
+    return asked, left_out
+
+
 #: The reason of a research run in which no subject could run (research.md §4.7).
 NO_RESEARCH = "No research was possible: web access is off and no source was chosen"
 
@@ -364,6 +401,9 @@ class DraftRunner:
         self._research_runs = _ResearchRuns(
             service, declaration, engine, self._sessions, sweep, self._limits, read_chars
         )
+        self._research_checks = _ResearchChecks(
+            service, declaration, engine, self._sessions, self._limits, read_chars
+        )
         # The work of each verb, under the names that the API, the tests and the evals call.
         self.run_review = self._review_runs.run_review
         self.run_revise = self._revise_runs.run_revise
@@ -373,6 +413,7 @@ class DraftRunner:
         self.run_decisions = self._short_runs.run_decisions
         self.run_lookup = self._short_runs.run_lookup
         self.run_research = self._research_runs.run_research
+        self.run_research_check = self._research_checks.run_research_check
         self._tasks: set[asyncio.Task[RunRow]] = set()
 
     @property
@@ -507,28 +548,7 @@ class DraftRunner:
         doc_type = self._declaration.document_type(view.document.doc_type)
         if refusal := research_refusal(doc_type, view.document.state):
             raise ValueError(refusal)
-        section = doc_type.section(RESEARCH_SECTION)
-        assert section.item is not None  # the declaration's research section holds claims
-        known = next(f.values for f in section.item.fields if f.name == "subject")
-        for subject in subjects or ():
-            if subject not in known:
-                raise ValueError(
-                    f"unknown subject {subject!r}; the subjects are {', '.join(known)}"
-                )
-        left_out: dict[str, str] = {}
-        if not sources:
-            left_out["existing"] = "no source was chosen"
-            if self._sweep is None:
-                left_out["decisions"] = "no source was chosen, and Binnacle is not connected"
-        for subject in subjects or ():  # a subject that the owner named must run
-            if subject in left_out:
-                raise ValueError(
-                    f"The subject {subject} needs a source"
-                    + (" or Binnacle" if subject == "decisions" else "")
-                )
-        asked = [s for s in known if (subjects is None or s in subjects) and s not in left_out]
-        # the record of the run names a subject left out only when each subject was asked
-        left_out = {s: why for s, why in left_out.items() if s in known and subjects is None}
+        asked, left_out = can_run_subjects(doc_type, sources, self._sweep is not None, subjects)
         # the subject `existing` of a type with Current Architecture is Describe (§4.3); of a
         # PRD it is a local research session
         describe = "existing" in asked and _has_describe_section(doc_type)
@@ -541,19 +561,48 @@ class DraftRunner:
             # why, and the next step waits for the owner's skip
             run = await self._service.start_run(document_id, RESEARCH_VERB, base)
             return await self._service.fail_run(run.id, NO_RESEARCH, 1, None)
-        reads = None
-        if sources:
-            reads = await self._read_sources(sorted(set(sources)), RESEARCH_VERB)
-            if len(reads.sources) < len(set(sources)):
-                missing = min(set(sources) - set(reads.sources))
-                ref = self._source_refs.get(missing, "main")
-                raise ValueError(f"source {missing!r} has no origin remote or no origin/{ref}")
+        reads = await self._chosen_reads(sources, RESEARCH_VERB)
         run = await self._service.start_run(document_id, RESEARCH_VERB, base)
         work = self.run_research(run, research, reads, left_out)
         if draft_after:
             self._schedule(self._then_draft(work))
         else:
             self._schedule(self._then_describe(work, sources) if describe else work)
+        return run
+
+    async def _chosen_reads(self, sources: Sequence[str], verb: str) -> SourceReads | None:
+        """The chosen `sources` at their commits for a `verb` run (None: no source). Raises
+        `ValueError` for a source with no origin commit."""
+        if not sources:
+            return None
+        reads = await self._read_sources(sorted(set(sources)), verb)
+        if len(reads.sources) < len(set(sources)):
+            missing = min(set(sources) - set(reads.sources))
+            ref = self._source_refs.get(missing, "main")
+            raise ValueError(f"source {missing!r} has no origin remote or no origin/{ref}")
+        return reads
+
+    async def start_research_check(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
+        """Start a research-skip check run in the background and return its `running` row
+        (research.md §4.5, the rule): for each subject that a research run with `sources` runs
+        (`can_run_subjects`) and that code does not always run (`LOCAL_SUBJECTS`), the agent
+        gives `research` or `skip` with one sentence of reason. It reads what the research
+        reads, can search `sources`, and has no web. It starts nothing after it. Raises as
+        `start_research`. Nothing is started when it raises."""
+        open_prompt_record()
+        for name in sources:
+            if name not in self._sources:
+                raise ValueError(f"unknown source {name!r}")
+        view = await self._service.document_view(document_id)
+        doc_type = self._declaration.document_type(view.document.doc_type)
+        if refusal := research_refusal(doc_type, view.document.state):
+            raise ValueError(refusal)
+        asked, _ = can_run_subjects(doc_type, sources, self._sweep is not None)
+        judged = [s for s in asked if s not in LOCAL_SUBJECTS]
+        reads = await self._chosen_reads(sources, RESEARCH_SKIP_VERB)
+        base = None if view.latest_revision is None else view.latest_revision.id
+        run = await self._service.start_run(document_id, RESEARCH_SKIP_VERB, base)
+        self._schedule(self.run_research_check(run, judged, reads, sources))
         return run
 
     async def start_prd(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
