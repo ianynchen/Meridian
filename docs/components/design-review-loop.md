@@ -510,7 +510,7 @@ pass; the reviewer is not put in the planner's role.
 - Output: `questions`, each `{question, why, block}`: only a question where a wrong guess
   changes the code.
 - **When (code):** the first review of a low-level TDD (no succeeded full review) starts a
-  builder run first; when it ends, the runner starts the review. A failed builder run does not
+  builder run first; when it ends, the RunCoordinator starts the review. A failed builder run does not
   stop the review; the page shows the failure.
 - **The sort (in the review that follows):** its prompt lists the questions ("The planner's
   questions"). The output gets `builder_sort`, one entry per question:

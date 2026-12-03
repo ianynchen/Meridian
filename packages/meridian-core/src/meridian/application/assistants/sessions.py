@@ -720,7 +720,7 @@ def _log_outcome(run: RunRow) -> None:
     )
 
 
-def _log_escaped(task: "asyncio.Task[RunRow]") -> None:
+def _log_escaped(task: "asyncio.Task[object]") -> None:
     """Log what a run could not record itself (the store failed while it
     recorded the failure), so no task error is lost."""
     if not task.cancelled() and (exc := task.exception()) is not None:

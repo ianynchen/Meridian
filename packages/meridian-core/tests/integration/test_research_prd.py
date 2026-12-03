@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from test_coordinator import FakeClose
 from test_describe_runner import sources  # noqa: F401 (fixture)
 from test_draft_runner import good, new_prd, payload, prompts_used
 from test_research_runner import SubjectEngine, claim, found, nothing, runner
@@ -256,7 +257,7 @@ async def test_a_swap_during_research_starts_the_draft_on_the_new_runner(
 
     chains = RunCoordinator(runner(service, old), close_old)
     research = await chains.start_prd(doc_id, [])
-    chains.swap(runner(service, new))
+    chains.swap(runner(service, new), FakeClose())
     await chains.wait_idle()
 
     assert [r.verb for r in await service.runs_for(doc_id)] == ["draft", "research"]

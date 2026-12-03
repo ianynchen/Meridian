@@ -116,21 +116,29 @@ async def test_a_swap_during_a_review_fix_loop_runs_the_next_round_on_the_new_ru
     service: AuthoringService, design: Design
 ) -> None:
     """The review works on the runner it started on; the fix round after it, and the review
-    after the fix, run on the runner current when the review ends (run-coordinator spec)."""
+    after the fix, run on the runner current when the review ends (run-coordinator spec).
+    The old engine closes when the old review ends, while the loop goes on: not at its end."""
     plan_id = await written(service, design)
     new, runs = runner(service, fix(service, plan_id), answers(service, plan_id))
+    closed_with: list[list[str]] = []  # the new runner's verbs when the old engine closes
+
+    async def close_old() -> None:
+        closed_with.append(list(new.verbs))
+
+    async def close_new() -> None: ...
 
     async def swapped(_: FakeSession) -> EngineTurn:  # the owner saves new settings
-        chains.swap(runs)
+        chains.swap(runs, close_new)
         return turn(review(new_items=[LAYER]))
 
     old, first = runner(service, NO_QUESTION, swapped)
-    chains = RunCoordinator(first)
+    chains = RunCoordinator(first, close_old)
     await chains.start_review(plan_id)
     await chains.wait_idle()
 
     assert old.verbs == ["executor", "review"]
     assert new.verbs == ["plan-fix", "review"]
+    assert len(closed_with) == 1 and closed_with[0] != new.verbs
     assert await last_result(service, plan_id) == (
         "The fix loop is done after 1 fix round: no blocking finding is open."
         " Answer each question that is open. Read the document, then ratify it."

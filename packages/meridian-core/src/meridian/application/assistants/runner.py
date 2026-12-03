@@ -53,7 +53,6 @@ from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
 )
-from meridian.application.assistants.fix_loop import PENDING
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.lookups import (
     unchecked_facts,
@@ -1222,20 +1221,27 @@ class DraftRunner:
         return await self.run_revise(run, note, sources)
 
     async def run_next_review(
-        self, document_id: UUID, built: RunRow | None = None, *, follows: str | None = PENDING
+        self,
+        document_id: UUID,
+        built: RunRow | None = None,
+        *,
+        after: str,
+        follows: str | None,
     ) -> RunRow | None:
         """A review of the latest revision, to its end, with its own record of prompt files and
         a fresh read budget: the review step of the loop (the applied fix opened its request,
-        `follows` is the loop's mark), and the review after a builder, consistency or executor
-        pass (`built`: the builder run that it sorts). The lock first: no other run starts in
-        the gap. None when it cannot start, as `run_fix_step`."""
+        `follows` is the loop's mark, `PENDING`; None when no loop follows), and the review
+        after a builder, consistency or executor pass (`built`: the builder run that it sorts).
+        `after` names the step before it, for the log ("the builder pass", "the fix"). The
+        lock first: no other run starts in the gap. None when it cannot start, as
+        `run_fix_step`."""
         open_prompt_record()  # the review's own record of prompt files
         try:
             latest = (await self._service.document_view(document_id)).latest_revision
             assert latest is not None
             review = await self._service.start_run(document_id, "review", latest.id)
         except Exception:
-            logger.exception("document %s: the review did not start", document_id)
+            logger.exception("document %s: the review after %s did not start", document_id, after)
             return None
         try:
             sources = await self._sources_for(document_id, "review")

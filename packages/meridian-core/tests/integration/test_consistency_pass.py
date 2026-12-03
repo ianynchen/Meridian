@@ -9,6 +9,7 @@ from uuid import UUID
 import pytest
 from test_answer_slice import answered, replace
 from test_builder_pass import built, first_review, reviewed, runs_by_verb
+from test_coordinator import FakeClose
 from test_design_runner import detailing
 from test_draft_runner import FakeEngine
 from test_low_level_sources import low
@@ -318,7 +319,7 @@ async def test_review_after_fix_starts_on_the_current_runner(
     await service.accept_suggestion(suggestion, operator())
     chains = RunCoordinator(runs)
     new = FakeEngine([turn(review())])
-    chains.swap(DraftRunner(service, load_declaration(), new))
+    chains.swap(DraftRunner(service, load_declaration(), new), FakeClose())
 
     run = await chains.review_after_fix(suggestion)
     await chains.wait_idle()

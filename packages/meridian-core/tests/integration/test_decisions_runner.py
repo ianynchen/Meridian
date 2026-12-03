@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from binnacle_core import Binnacle
+from test_coordinator import FakeClose
 from test_describe_runner import repo
 from test_draft_runner import FakeEngine, prompts_used
 from test_revise_runner import turn
@@ -265,7 +266,7 @@ async def test_the_decisions_callback_uses_the_current_runner(
     with_sweep = DraftRunner(service, load_declaration(), FakeEngine([]), sweep=sweep)
     chains = RunCoordinator(DraftRunner(service, load_declaration(), FakeEngine([])))
     assert not await service.decisions_pending(tdd_id)  # the current runner has no sweep
-    chains.swap(with_sweep)
+    chains.swap(with_sweep, FakeClose())
     assert await service.decisions_pending(tdd_id)
     await chains.wait_idle()
 

@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from test_coordinator import FakeClose
 from test_describe_runner import answer, cite, entry, sources, tdd  # noqa: F401 (fixtures)
 from test_draft_runner import good, new_prd
 from test_research_check import verdict, verdicts
@@ -520,7 +521,7 @@ async def test_a_swap_to_assisted_during_a_rule_check_starts_no_research(
     new = SubjectEngine({})  # no session may start on the new runner
     chains = RunCoordinator(runner(service, SubjectEngine({"": [held]}), research_skip="rule"))
     run = await chains.start_research_step(doc_id)
-    chains.swap(runner(service, new, research_skip="assisted"))
+    chains.swap(runner(service, new, research_skip="assisted"), FakeClose())
     gate.set()
     await chains.wait_idle()
 
@@ -529,3 +530,41 @@ async def test_a_swap_to_assisted_during_a_rule_check_starts_no_research(
     assert new.sessions == []
     check = await service.research_check(doc_id)
     assert check is not None and check.run_id == run.id  # it waits for the owner's choice
+
+
+async def test_a_swap_to_rule_during_an_assisted_check_starts_the_research_on_the_new_runner(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+) -> None:
+    """The other way: a swap to `rule` while an `assisted` check works. The check ends on the
+    old runner; the mode, read when it ends, is `rule`: the research starts on the new one."""
+    doc_id = await tdd(service, meridian_store)
+    gate = asyncio.Event()
+
+    async def held(session: Any) -> Any:
+        await gate.wait()
+        return tdd_check()
+
+    async def describes(session: Any) -> Any:
+        tools = {t.name: t for t in session.tools}
+        await tools["read_file"].handler(source="app", path="app.py")
+        return answer(entry([cite(sources, "app.py")]))
+
+    old = SubjectEngine({"": [held]})
+    new = SubjectEngine(
+        {
+            "": [describes],
+            "libraries": [found(nothing())],
+            "architecture": [found(nothing())],
+            "decisions": [found(nothing())],
+        }
+    )
+    chains = RunCoordinator(runner(service, old, sources, research_skip="assisted"))
+    run = await chains.start_research_step(doc_id)
+    chains.swap(runner(service, new, sources, research_skip="rule"), FakeClose())
+    gate.set()
+    await chains.wait_idle()
+
+    assert run is not None and (await service.get_run(run.id)).state == "succeeded"
+    assert await verbs(service, doc_id) == ["describe", "research", "research-skip"]
+    assert len(old.sessions) == 1  # the check alone
+    assert {"libraries", "architecture", "decisions"} <= {s.subject for s in new.sessions}

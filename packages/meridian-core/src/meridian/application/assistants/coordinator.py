@@ -4,7 +4,16 @@ runner it started on, and that runner's engine closes only after its runs end.""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Coroutine,
+    Mapping,
+    Sequence,
+)
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 from binnacle_core import Actor
@@ -13,7 +22,7 @@ from meridian.application.assistants.consistency import Stale
 from meridian.application.assistants.fix_loop import PENDING, FixLoop
 from meridian.application.assistants.runner import DraftRunner, ResearchPlan
 from meridian.application.assistants.sessions import _log_escaped, _Sources
-from meridian.application.ports import RunRow
+from meridian.application.ports import RunRow, ThreadRow
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +30,12 @@ Close = Callable[[], Awaitable[None]]
 
 
 class RunCoordinator:
-    """Holds the current `DraftRunner` and each engine's close, and the chain work."""
+    """Holds the current `DraftRunner` and each engine's close, and the chain work.
+
+    A runner is in use while a block of `use()` holds it (a start prepares and schedules its
+    run, a chain's step works), or while a chain's first step works on it (the runner of the
+    entry that scheduled the chain). A retired runner's engine closes only when nothing uses
+    it and its runs have ended."""
 
     def __init__(self, runner: DraftRunner, close: Close | None = None) -> None:
         self._runner = runner
@@ -29,56 +43,108 @@ class RunCoordinator:
         #: The closes of the engines not yet closed (the current one and each retiring one).
         self._unclosed: list[Close] = [] if close is None else [close]
         self._close = close
+        #: The count of `use()` blocks open on each runner.
+        self._pins: dict[DraftRunner, int] = {}
+        #: The runner of each chain task's first step, until the chain's next step or its end.
+        self._owners: dict[asyncio.Task[object], DraftRunner] = {}
+        #: Set (and replaced) when a pin or an owner goes: a retiring runner looks again.
+        self._changed = asyncio.Event()
         # The loop's two steps, and the service's decisions check, call the current runner.
-        self._fix_loop = FixLoop(
-            runner.service,
-            fix=lambda document_id, findings: self.runner.run_fix_step(document_id, findings),
-            review=lambda document_id: self.runner.run_next_review(document_id),
-        )
+        self._fix_loop = FixLoop(runner.service, fix=self._fix_step, review=self._review_step)
         runner.service.on_decisions_pending(
             lambda document_id: self.runner.decisions_left(document_id)
         )
 
     @property
     def runner(self) -> DraftRunner:
-        """The current runner: read it at each step, so a swap reaches the next step."""
+        """The current runner: read it at each step, so a swap reaches the next step. To start
+        a run, use `use()`, so a swap does not close the runner's engine under the start."""
         return self._runner
 
-    def swap(self, runner: DraftRunner, close: Close | None = None) -> None:
-        """Make `runner` current; the old runner's engine closes when its runs end."""
+    @asynccontextmanager
+    async def use(self) -> AsyncIterator[DraftRunner]:
+        """The current runner, held in use for the block: a swap in the block closes its
+        engine only after the block and the runs it scheduled end. In a chain task, the
+        block is the chain's next step: the runner of the chain's first step is free."""
+        runner = self._runner
+        self._pins[runner] = self._pins.get(runner, 0) + 1
+        task = asyncio.current_task()
+        if task is not None and self._owners.pop(task, None) is not None:
+            self._wake()
+        try:
+            yield runner
+        finally:
+            self._pins[runner] -= 1
+            if not self._pins[runner]:
+                del self._pins[runner]
+            self._wake()
+
+    def swap(self, runner: DraftRunner, close: Close) -> None:
+        """Make `runner` current; the old runner's engine closes when nothing uses it and
+        its runs end. `runner` has the service of the current runner (the fix loop and the
+        decisions check are bound to it)."""
+        assert runner.service is self._runner.service, "a swap keeps the service"
         old, old_close = self._runner, self._close
         self._runner, self._close = runner, close
-        if close is not None:
-            self._unclosed.append(close)
-        chains = set(self._tasks)  # a chain's step that works may run on the old runner
-        self._hold(asyncio.create_task(self._retire(old, old_close, chains)))
+        self._unclosed.append(close)
+        self._hold(asyncio.create_task(self._retire(old, old_close)))
 
-    def schedule(self, work: Coroutine[object, object, RunRow]) -> None:
-        """Run chain `work` in the background, holding its task until it ends."""
+    def schedule(self, work: Coroutine[object, object, RunRow], owner: DraftRunner) -> None:
+        """Run chain `work` in the background, holding its task until it ends. `owner`: the
+        runner of the entry (the `use()` block that calls this); its first step works on it."""
         task = asyncio.create_task(work)
         self._hold(task)
-        task.add_done_callback(_log_escaped)
+        self._owners[task] = owner
 
     async def wait_idle(self) -> None:
-        """Wait until the chain work, the retiring runners and the current runner are idle."""
+        """Wait until the chain work, the retiring runners and the current runner are idle.
+        One `gather` for all, so a cancel (a shutdown's timeout) reaches each of them."""
         while True:
-            await self._runner.wait_idle()
-            if not self._tasks:
-                return
-            await asyncio.gather(*self._tasks, return_exceptions=True)
+            chains = bool(self._tasks)
+            await asyncio.gather(self._runner.wait_idle(), *self._tasks, return_exceptions=True)
             # a finished task leaves the set only when the loop gets a turn
             await asyncio.sleep(0)
+            # a chain's last step may have started a run after the runner's wait: wait again
+            if not chains and not self._tasks:
+                return
 
     async def aclose(self) -> None:
-        """Close every engine not yet closed, each once. It does not wait for runs: the
-        caller waits first (`wait_idle`, bounded as it chooses), as a shutdown does."""
+        """Close every engine not yet closed, each once; a failed close does not stop the
+        others. It does not wait for runs: the caller waits first (`wait_idle`, bounded as it
+        chooses), as a shutdown does."""
         closes, self._unclosed = self._unclosed, []
         for close in closes:
-            await close()
+            try:
+                await close()
+            except Exception:
+                logger.exception("an engine did not close")
 
     def _hold(self, task: "asyncio.Task[object]") -> None:
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(self._ended)
+        task.add_done_callback(_log_escaped)
+
+    def _ended(self, task: "asyncio.Task[object]") -> None:
+        self._tasks.discard(task)
+        if self._owners.pop(task, None) is not None:
+            self._wake()
+
+    def _wake(self) -> None:
+        self._changed.set()
+        self._changed = asyncio.Event()
+
+    def _in_use(self, runner: DraftRunner) -> bool:
+        return runner in self._pins or runner in self._owners.values()
+
+    async def _fix_step(self, document_id: UUID, findings: Sequence[ThreadRow]) -> RunRow | None:
+        """The fix step of the loop, on the runner current at the step."""
+        async with self.use() as runner:
+            return await runner.run_fix_step(document_id, findings)
+
+    async def _review_step(self, document_id: UUID) -> RunRow | None:
+        """The review step of the loop, on the runner current at the step."""
+        async with self.use() as runner:
+            return await runner.run_next_review(document_id, after="the fix", follows=PENDING)
 
     async def start_prd(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
         """The start of a new PRD (research.md §4.7): its research run, with the chosen
@@ -87,24 +153,27 @@ class RunCoordinator:
         owner, who then starts the draft). This sequence joins the two steps; neither knows
         the other. In the `rule` and `assisted` modes the research-skip check starts instead
         (research-skip spec), with the `rule` chain (`_then_rule`). Raises as
-        `DraftRunner.prepare_research`."""
-        if self.runner.research_skip == "ask":
-            return await self.start_research(document_id, sources, draft_after=True)
-        run, work = await self.runner.prepare_research_check(document_id, sources)
-        self.schedule(self._then_rule(work))
-        return run
+        `DraftRunner.prepare_research` in the `ask` mode, as
+        `DraftRunner.prepare_research_check` in the `rule` and `assisted` modes."""
+        async with self.use() as runner:
+            if runner.research_skip == "ask":
+                return await self.start_research(document_id, sources, draft_after=True)
+            run, work = await runner.prepare_research_check(document_id, sources)
+            self.schedule(self._then_rule(work), runner)
+            return run
 
     async def start_research_step(self, document_id: UUID) -> RunRow | None:
         """The research step of a new TDD in the `rule` and `assisted` modes: the check run
         (`DraftRunner.prepare_research_step`), then the `rule` chain (`_then_rule`). None when
         no check starts (the `ask` mode, a type that takes no research, a check that cannot
         start)."""
-        prepared = await self.runner.prepare_research_step(document_id)
-        if prepared is None:
-            return None
-        run, work = prepared
-        self.schedule(self._then_rule(work))
-        return run
+        async with self.use() as runner:
+            prepared = await runner.prepare_research_step(document_id)
+            if prepared is None:
+                return None
+            run, work = prepared
+            self.schedule(self._then_rule(work), runner)
+            return run
 
     async def choose_research(
         self,
@@ -118,7 +187,8 @@ class RunCoordinator:
         (`DraftRunner.chosen_research`), then the run that follows (`_follow`). Returns the
         research run, the draft run, or None (a skip). Raises as `chosen_research`, else as
         `start_research`."""
-        plan = await self.runner.chosen_research(document_id, subjects, sources, reason, actor)
+        async with self.use() as runner:
+            plan = await runner.chosen_research(document_id, subjects, sources, reason, actor)
         return await self._follow(document_id, plan)
 
     async def start_research(
@@ -136,17 +206,18 @@ class RunCoordinator:
         Describe run of the same sources when the subject `existing` of a type with a Current
         Architecture section is asked. `skipped` and `by_owner` go to `prepare_research`.
         Raises as `prepare_research`; nothing is started then."""
-        prepared = await self.runner.prepare_research(
-            document_id, sources, subjects, skipped=skipped, by_owner=by_owner
-        )
-        if prepared.work is not None:
-            if draft_after:
-                self.schedule(self._then_draft(prepared.work))
-            elif prepared.describe:
-                self.schedule(self._then_describe(prepared.work, prepared.sources))
-            else:
-                self.schedule(prepared.work)
-        return prepared.run
+        async with self.use() as runner:
+            prepared = await runner.prepare_research(
+                document_id, sources, subjects, skipped=skipped, by_owner=by_owner
+            )
+            if prepared.work is not None:
+                if draft_after:
+                    self.schedule(self._then_draft(prepared.work), runner)
+                elif prepared.describe:
+                    self.schedule(self._then_describe(prepared.work, prepared.sources), runner)
+                else:
+                    self.schedule(prepared.work, runner)
+            return prepared.run
 
     async def _follow(self, document_id: UUID, plan: ResearchPlan) -> RunRow | None:
         """The run after a research step `plan`: its research run (the first draft follows on a
@@ -160,7 +231,10 @@ class RunCoordinator:
                 skipped=plan.skipped,
                 by_owner=plan.by_owner,
             )
-        return await self.runner.start_prd_draft(document_id) if plan.new_prd else None
+        if not plan.new_prd:
+            return None
+        async with self.use() as runner:
+            return await runner.start_prd_draft(document_id)
 
     async def _then_rule(self, check: Coroutine[object, object, RunRow]) -> RunRow:
         """The check run `check` to its end, then, when the current runner is in the `rule`
@@ -169,10 +243,13 @@ class RunCoordinator:
         actions wait). A failed check starts nothing: the `ask` actions are the way on. Returns
         the run that followed, else the check."""
         done = await check
-        if done.state != "succeeded" or self.runner.research_skip != "rule":
+        if done.state != "succeeded":
             return done
         try:
-            plan = await self.runner.rule_research(done)
+            async with self.use() as runner:
+                if runner.research_skip != "rule":
+                    return done
+                plan = await runner.rule_research(done)
             return await self._follow(done.document_id, plan) or done
         except Exception:
             logger.exception("run %s: the research step after the check did not start", done.id)
@@ -184,7 +261,8 @@ class RunCoordinator:
         when the draft waits (the owner starts it after the answers) or cannot start."""
         done = await research
         try:
-            started = await self.runner.start_prd_draft(done.document_id)
+            async with self.use() as runner:
+                started = await runner.start_prd_draft(done.document_id)
         except ValueError as exc:  # the gate: the owner answers first, or skips
             logger.info("run %s: the draft waits: %s", done.id, exc)
             return done
@@ -201,7 +279,8 @@ class RunCoordinator:
         Describe cannot start (a run started in the gap: the owner starts Describe by hand)."""
         done = await research
         try:
-            started = await self.runner.start_describe(done.document_id, sources)
+            async with self.use() as runner:
+                started = await runner.start_describe(done.document_id, sources)
         except Exception:
             logger.exception("run %s: Describe after the research did not start", done.id)
             return done
@@ -215,20 +294,21 @@ class RunCoordinator:
         (`_execute_then_review`), a plan's review then the loop (`_review_then_fix`), or a
         review alone. Returns the first run. Raises as `prepare_review`; nothing is started
         then."""
-        runner = self.runner
-        prepared = await runner.prepare_review(document_id)
-        run, sources = prepared.run, prepared.sources
-        if prepared.kind == "builder":
-            self.schedule(self._build_then_review(runner.run_builder(run, sources)))
-        elif prepared.kind == "consistency":
-            self.schedule(self._consistency_then(run, runner.run_consistency(run), sources))
-        elif prepared.kind == "executor":
-            self.schedule(self._execute_then_review(runner.run_executor(run)))
-        elif prepared.kind == "review-fix":
-            self.schedule(self._review_then_fix(runner.run_review(run, sources, follows=PENDING)))
-        else:
-            self.schedule(runner.run_review(run, sources, prepared.built))
-        return run
+        async with self.use() as runner:
+            prepared = await runner.prepare_review(document_id)
+            run, sources = prepared.run, prepared.sources
+            if prepared.kind == "builder":
+                work = self._build_then_review(runner.run_builder(run, sources))
+            elif prepared.kind == "consistency":
+                work = self._consistency_then(run, runner.run_consistency(run), sources)
+            elif prepared.kind == "executor":
+                work = self._execute_then_review(runner.run_executor(run))
+            elif prepared.kind == "review-fix":
+                work = self._review_then_fix(runner.run_review(run, sources, follows=PENDING))
+            else:
+                work = runner.run_review(run, sources, prepared.built)
+            self.schedule(work, runner)
+            return run
 
     async def review_after_fix(self, suggestion_id: UUID) -> RunRow | None:
         """After the owner accepts suggestion `suggestion_id` (consistency-pass §4.4): start
@@ -256,7 +336,10 @@ class RunCoordinator:
         the builder run when the review cannot start (a run started in the gap: the request
         stays open)."""
         built = await builder
-        reviewed = await self.runner.run_next_review(built.document_id, built, follows=None)
+        async with self.use() as runner:
+            reviewed = await runner.run_next_review(
+                built.document_id, built, after="the builder pass", follows=None
+            )
         return built if reviewed is None else reviewed
 
     async def _consistency_then(
@@ -273,11 +356,15 @@ class RunCoordinator:
         (`review_after_fix`). The review reads its own sources."""
         if stale := await consistency:
             try:
-                return await self.runner.start_fix(run.document_id, stale, run, sources)
+                async with self.use() as runner:
+                    return await runner.start_fix(run.document_id, stale, run, sources)
             except Exception:
                 logger.exception("run %s: the fix of the stale blocks did not start", run.id)
                 return await self.runner.service.get_run(run.id)
-        reviewed = await self.runner.run_next_review(run.document_id, follows=None)
+        async with self.use() as runner:
+            reviewed = await runner.run_next_review(
+                run.document_id, after="the consistency pass", follows=None
+            )
         return await self.runner.service.get_run(run.id) if reviewed is None else reviewed
 
     async def _execute_then_review(self, executor: Coroutine[object, object, RunRow]) -> RunRow:
@@ -285,7 +372,10 @@ class RunCoordinator:
         the review that sorts its questions, then the review-fix loop, as `_build_then_review`
         and `_review_then_fix`. Returns the last run."""
         built = await executor
-        reviewed = await self.runner.run_next_review(built.document_id, built, follows=PENDING)
+        async with self.use() as runner:
+            reviewed = await runner.run_next_review(
+                built.document_id, built, after="the executor pass", follows=PENDING
+            )
         return built if reviewed is None else await self._fix_loop.run(reviewed)
 
     async def _review_then_fix(self, review: Coroutine[object, object, RunRow]) -> RunRow:
@@ -294,11 +384,17 @@ class RunCoordinator:
         the loop."""
         return await self._fix_loop.run(await review)
 
-    async def _retire(
-        self, old: DraftRunner, close: Close | None, chains: set["asyncio.Task[object]"]
-    ) -> None:
-        await asyncio.gather(*chains, return_exceptions=True)
-        await old.wait_idle()
+    async def _retire(self, old: DraftRunner, close: Close | None) -> None:
+        """Wait until nothing uses runner `old` and its runs have ended, then close its
+        engine (when `aclose` has not closed it)."""
+        while True:
+            changed = self._changed
+            if self._in_use(old):
+                await changed.wait()
+                continue
+            await old.wait_idle()
+            if not self._in_use(old):
+                break
         if close is not None and close in self._unclosed:  # not closed by `aclose`
             self._unclosed.remove(close)
             await close()
