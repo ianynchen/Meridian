@@ -1382,6 +1382,29 @@ page, above "Saved revision".
   sees which decisions nobody real checked. One config gives one operator for each API
   process: your own actions on that instance also show as the driver.
 
+## The Settings page
+
+The portal's Settings page (`/settings`, the last item of the main menu) edits
+`meridian.toml`. It shows the file's own values at each layer: the switches under
+`[agents]`, the shared limits, the profiles, the profile and limits of each type and each
+verb (with a note under each verb for the value in effect and where it comes from), the
+sources and the scratch folder. A limit field takes a whole number, `none` (no limit) or
+nothing (not set; the key leaves the file). A wrong entry marks the field and turns Save off.
+A profile shows the path of its `api_key_file`, never a key. Paths show as written in the
+file (for example `~/meridian-scratch`).
+
+- **Save** calls `PUT /settings`. The file changes only where a value changed, and the
+  running service uses the new settings at once. The page says "Saved. New runs use these
+  settings; runs in progress keep the settings they started with."
+- **Read-only fields:** `operator` and `portal_origin`. Change these in `meridian.toml`, then
+  restart `meridian serve`. The database settings are not on the page.
+- **409** (`meridian.toml changed since you opened the page`): you or a tool edited the file
+  after the page loaded. The edit in the file stays. The page shows a Reload button; it
+  fetches the file again and drops your unsaved changes.
+- **400:** the reader refused the new values (for example a negative limit, or a removed
+  profile that a verb still names). The message is the reader's, and the file does not change.
+- A comment inside a `[[sources]]` entry is lost when the sources list changes.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema

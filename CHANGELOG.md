@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The Settings page (`/settings`, in the main menu): the owner edits `meridian.toml` in the
+  portal: the switches under `[agents]`, the shared limits, the profiles, the type and verb
+  profiles and limits, the sources and the scratch folder. A save writes the file (only the
+  keys that changed) and the running service uses the new settings at once. A save after a
+  hand edit of the file is refused (409); a value that the reader refuses is a 400 with its
+  message. `GET /settings` and `PUT /settings` serve the page; the database settings never
+  appear.
+- `docs/meridian.example.toml` gives the verb `research-skip` limits: 300 seconds, 40 tool
+  calls, 200,000 read characters.
 - The rating and explain passes read a finding's `parent_item` on any ancestor (the parent, or
   a higher document), not on the parent only.
 - A chosen option that breaks a requirement raises an item where it lives (research.md

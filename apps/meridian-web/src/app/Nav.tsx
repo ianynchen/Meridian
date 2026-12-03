@@ -8,9 +8,10 @@ const PARTS = [
   ["/systems", "Systems"],
   ["/decisions", "Decisions"],
   ["/entities", "Entities"],
+  ["/settings", "Settings"],
 ] as const;
 
-/** The site header: the four parts of the product. A document belongs to a project, so a
+/** The site header: the parts of the product. A document belongs to a project, so a
  * document page marks Projects. */
 export function Nav() {
   const path = usePathname();
