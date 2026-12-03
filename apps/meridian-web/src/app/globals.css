@@ -757,7 +757,7 @@ a.button:hover {
 .chain {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   margin-top: 1.75rem;
 }
 
@@ -978,6 +978,7 @@ a.button:hover {
 }
 
 /* Not built in Meridian yet: a dashed ring, so it cannot be read as "not started". */
+.chain > li.nb::before,
 .strip > li.nb::before {
   border: 1.5px dashed var(--line-strong);
   box-shadow: 0 0 0 3px var(--bg);

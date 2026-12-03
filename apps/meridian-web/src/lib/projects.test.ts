@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   componentsOf,
+  laterStages,
   planOf,
   projectOf,
   projects,
@@ -67,6 +68,28 @@ describe("stages", () => {
         .slice(1, 5)
         .map((s) => s.state),
     ).toEqual(["work", "none", "none", "none"]);
+  });
+
+  // Owner, 2026-12-03: the project page shows all seven steps, as the list does; the
+  // steps after the TDD come from the same stages.
+  it("gives the steps after the TDD, each with the documents it counts", () => {
+    const [first] = projects(DOCS);
+    const later = laterStages(first, 8);
+    expect(later.map((s) => s.label)).toEqual([
+      "Low-level TDDs",
+      "Plans",
+      "Work orders",
+    ]);
+    expect(later.map((s) => s.text)).toEqual(
+      stages(first, 8)
+        .slice(4)
+        .map((s) => s.text),
+    );
+    expect(later[0].docs.map((d) => d.doc_type)).toEqual([
+      "low-level-tdd",
+      "low-level-tdd",
+    ]);
+    expect(later[2].docs).toEqual([]);
   });
 
   it("says the low-level stage is done only when each component has a ratified one", () => {

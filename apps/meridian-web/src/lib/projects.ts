@@ -97,6 +97,20 @@ export function stages(project: Project, total: number | null): Stage[] {
   ];
 }
 
+/** The steps after the TDD (low-level TDDs, plans, work orders), each with the documents
+ * it counts, for the project page's step line. The same stages as the projects list. */
+export function laterStages(
+  project: Project,
+  total: number | null,
+): (Stage & { docs: Summary[] })[] {
+  const of = (type: string) =>
+    project.documents.filter((d) => d.doc_type === type);
+  const docs = [of("low-level-tdd"), of("plan"), []];
+  return stages(project, total)
+    .slice(4)
+    .map((s, i) => ({ ...s, docs: docs[i] }));
+}
+
 /** The stage of the plans: one plan for each low-level TDD. Done only when each component
  * of the TDD has a low-level TDD with a ratified plan. */
 function plansStage(

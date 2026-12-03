@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import {
   componentsOf,
+  laterStages,
   type Project,
   planOf,
   projectOf,
@@ -104,8 +105,9 @@ function PlanCell({
 }
 
 /**
- * One project as a map (owner decision 2026-11-30): the chain from the product brief to
- * the TDD, then one line of work for each component of the TDD. A project is a root PRD
+ * One project as a map (owner decision 2026-11-30; all seven steps 2026-12-03): the chain
+ * from the product brief to the work orders, then one line of work for each component of
+ * the TDD. A project is a root PRD
  * and the documents under it. A client component on purpose (DEC-0009).
  */
 export default function ProjectPage() {
@@ -155,6 +157,8 @@ export default function ProjectPage() {
       ? componentsOf(details[t.id]).map((c) => ({ ...c, tdd: t }))
       : [],
   );
+  // the number of components is known once every TDD is read
+  const known = tdds.length > 0 && tdds.every((t) => details[t.id]);
   const lowLevel = of("low-level-tdd");
   const ratified = lowLevel.filter((d) => d.state === "ratified").length;
   const { waiting, first, reading, notRead } = tally(
@@ -183,7 +187,7 @@ export default function ProjectPage() {
         )}
       </div>
 
-      <ol className="chain" aria-label="From the brief to the design">
+      <ol className="chain" aria-label="From the brief to the work orders">
         <li className="ok">
           <h2>Product brief</h2>
           <p>
@@ -198,9 +202,31 @@ export default function ProjectPage() {
           details={details}
         />
         <Node label="TDD" docs={tdds} before={of("frd")} details={details} />
+        {laterStages(project, known ? components.length : null).map((st) => {
+          const waits = st.docs.some((d) => waitingIn(details, d.id));
+          return (
+            <li
+              key={st.label}
+              className={waits ? `${st.state} waits` : st.state}
+            >
+              <h2>{st.label}</h2>
+              <p>
+                <Tag kind={st.state}>
+                  {st.state === "nb" ? "not built yet" : st.text}
+                </Tag>
+                {st.state !== "nb" && components.length > 0 && (
+                  <>
+                    {" "}
+                    <a href="#components">See the table</a>
+                  </>
+                )}
+              </p>
+            </li>
+          );
+        })}
       </ol>
 
-      <section className="panel">
+      <section className="panel" id="components">
         <h2>From the TDD, one line of work for each component</h2>
         {tdds.length === 0 ? (
           <p>The components come from the TDD. This project has no TDD yet.</p>
