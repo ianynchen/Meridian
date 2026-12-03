@@ -371,7 +371,7 @@ starts, and the options wait for the skip.
 
 Each step is a unit with a stated input and output. A step does not start the next
 step and does not know which step ran before it. The order and the gates are in one
-place, the runner.
+place, the RunCoordinator (docs/components/run-coordinator.md).
 
 | Component | Input | Output | Knows nothing of |
 |---|---|---|---|
@@ -385,7 +385,7 @@ place, the runner.
 
 Example of a reshuffle that this allows: research after the first owner brief of a PRD
 and before its draft today; later, a second research step between the options and the
-decide rounds. That is a change of the sequence in the runner and of one gate, with no
+decide rounds. That is a change of the sequence in the RunCoordinator and of one gate, with no
 change to a component.
 
 ## 5. Interface changes
@@ -549,7 +549,7 @@ Known issues from this slice, recorded and not designed for:
 - A second run of one subject leaves the questions of the first run open: a question has
   no subject. The same questions can build up. The owner closes them.
 - When Describe cannot start after the research run (for example a Describe suggestion
-  still waits), the runner logs it and the owner starts Describe by hand. The result line
+  still waits), the RunCoordinator logs it and the owner starts Describe by hand. The result line
   of the research run does not say so.
 - The order "research, then Describe" is in the RunCoordinator (`coordinator.py`:
   `start_research` and `_then_describe`), not in a sequence table of its own. To change the
