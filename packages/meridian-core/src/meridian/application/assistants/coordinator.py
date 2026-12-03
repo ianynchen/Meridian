@@ -4,10 +4,12 @@ runner it started on, and that runner's engine closes only after its runs end.""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from uuid import UUID
 
-from meridian.application.assistants.runner import DraftRunner
+from binnacle_core import Actor
+
+from meridian.application.assistants.runner import DraftRunner, ResearchPlan
 from meridian.application.assistants.sessions import _log_escaped
 from meridian.application.ports import RunRow
 
@@ -73,10 +75,40 @@ class RunCoordinator:
         and nothing holds it (`research_waits`: a blocking research question waits for the
         owner, who then starts the draft). This sequence joins the two steps; neither knows
         the other. In the `rule` and `assisted` modes the research-skip check starts instead
-        (research-skip spec). Raises as `DraftRunner.prepare_research`."""
+        (research-skip spec), with the `rule` chain (`_then_rule`). Raises as
+        `DraftRunner.prepare_research`."""
         if self.runner.research_skip == "ask":
             return await self.start_research(document_id, sources, draft_after=True)
-        return await self.runner.start_research_check(document_id, sources)
+        run, work = await self.runner.prepare_research_check(document_id, sources)
+        self.schedule(self._then_rule(work))
+        return run
+
+    async def start_research_step(self, document_id: UUID) -> RunRow | None:
+        """The research step of a new TDD in the `rule` and `assisted` modes: the check run
+        (`DraftRunner.prepare_research_step`), then the `rule` chain (`_then_rule`). None when
+        no check starts (the `ask` mode, a type that takes no research, a check that cannot
+        start)."""
+        prepared = await self.runner.prepare_research_step(document_id)
+        if prepared is None:
+            return None
+        run, work = prepared
+        self.schedule(self._then_rule(work))
+        return run
+
+    async def choose_research(
+        self,
+        document_id: UUID,
+        subjects: Sequence[str],
+        sources: Sequence[str],
+        reason: str | None,
+        actor: Actor,
+    ) -> RunRow | None:
+        """The owner's choice after the check in the `assisted` mode: its research step
+        (`DraftRunner.chosen_research`), then the run that follows (`_follow`). Returns the
+        research run, the draft run, or None (a skip). Raises as `chosen_research`, else as
+        `start_research`."""
+        plan = await self.runner.chosen_research(document_id, subjects, sources, reason, actor)
+        return await self._follow(document_id, plan)
 
     async def start_research(
         self,
@@ -85,12 +117,17 @@ class RunCoordinator:
         subjects: Sequence[str] | None = None,
         *,
         draft_after: bool = False,
+        skipped: Mapping[str, str] | None = None,
+        by_owner: Collection[str] = (),
     ) -> RunRow:
         """Start a research run (`DraftRunner.prepare_research`) and return its `running` row.
         This sequence joins the steps: the first draft follows when `draft_after`, else the
         Describe run of the same sources when the subject `existing` of a type with a Current
-        Architecture section is asked. Raises as `prepare_research`; nothing is started then."""
-        prepared = await self.runner.prepare_research(document_id, sources, subjects)
+        Architecture section is asked. `skipped` and `by_owner` go to `prepare_research`.
+        Raises as `prepare_research`; nothing is started then."""
+        prepared = await self.runner.prepare_research(
+            document_id, sources, subjects, skipped=skipped, by_owner=by_owner
+        )
         if prepared.work is not None:
             if draft_after:
                 self.schedule(self._then_draft(prepared.work))
@@ -99,6 +136,36 @@ class RunCoordinator:
             else:
                 self.schedule(prepared.work)
         return prepared.run
+
+    async def _follow(self, document_id: UUID, plan: ResearchPlan) -> RunRow | None:
+        """The run after a research step `plan`: its research run (the first draft follows on a
+        new PRD), else, the skip being recorded, the first draft of a new PRD; else None."""
+        if plan.subjects:
+            return await self.start_research(
+                document_id,
+                plan.sources,
+                plan.subjects,
+                draft_after=plan.new_prd,
+                skipped=plan.skipped,
+                by_owner=plan.by_owner,
+            )
+        return await self.runner.start_prd_draft(document_id) if plan.new_prd else None
+
+    async def _then_rule(self, check: Coroutine[object, object, RunRow]) -> RunRow:
+        """The check run `check` to its end, then, when the current runner is in the `rule`
+        mode (read now, so a swap reaches it), its research step (`DraftRunner.rule_research`)
+        and the run that follows (`_follow`); in `assisted` or `ask`, nothing (the dialog or the
+        actions wait). A failed check starts nothing: the `ask` actions are the way on. Returns
+        the run that followed, else the check."""
+        done = await check
+        if done.state != "succeeded" or self.runner.research_skip != "rule":
+            return done
+        try:
+            plan = await self.runner.rule_research(done)
+            return await self._follow(done.document_id, plan) or done
+        except Exception:
+            logger.exception("run %s: the research step after the check did not start", done.id)
+            return done
 
     async def _then_draft(self, research: Coroutine[object, object, RunRow]) -> RunRow:
         """The research run `research` to its end (failed too), then the first draft on the

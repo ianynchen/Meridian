@@ -68,8 +68,9 @@ async def test_rule_on_a_new_prd_checks_researches_and_drafts(
     )
     runs = runner(service, fake, research_skip="rule")
 
-    run = await RunCoordinator(runs).start_prd(doc_id, [])
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    run = await chains.start_prd(doc_id, [])
+    await chains.wait_idle()
 
     assert run.verb == "research-skip"
     assert await verbs(service, doc_id) == ["draft", "research", "research-skip"]
@@ -103,8 +104,9 @@ async def test_rule_skips_all_and_the_prd_drafts(service: AuthoringService) -> N
     fake = SubjectEngine({"": [check, good()]})
     runs = runner(service, fake, research_skip="rule")
 
-    await RunCoordinator(runs).start_prd(doc_id, [])
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_prd(doc_id, [])
+    await chains.wait_idle()
 
     # no source: `existing` cannot run, so no subject runs; the rule's skip is a research run
     assert await verbs(service, doc_id) == ["draft", "research", "research-skip"]
@@ -127,8 +129,9 @@ async def test_rule_with_web_off_and_no_source_skips_and_the_prd_drafts(
     fake = SubjectEngine({"": [check, good()]})
     runs = runner(service, fake, web=False, research_skip="rule")
 
-    await RunCoordinator(runs).start_prd(doc_id, [])
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_prd(doc_id, [])
+    await chains.wait_idle()
 
     assert await verbs(service, doc_id) == ["draft", "research", "research-skip"]
     assert all(r.state == "succeeded" for r in await service.runs_for(doc_id))
@@ -150,8 +153,9 @@ async def test_rule_always_runs_the_local_subjects(
     )
     runs = runner(service, fake, sources, research_skip="rule")
 
-    await RunCoordinator(runs).start_prd(doc_id, ["app", "app"])
-    await runs.wait_idle()
+    chains = RunCoordinator(runs)
+    await chains.start_prd(doc_id, ["app", "app"])
+    await chains.wait_idle()
 
     assert await verbs(service, doc_id) == ["draft", "research", "research-skip"]
     assert [s.subject for s in fake.sessions] == ["", "existing", ""]
@@ -168,10 +172,10 @@ async def test_assisted_on_a_new_tdd_checks_and_waits(
 ) -> None:
     doc_id = await tdd(service, meridian_store)
     fake = SubjectEngine({"": [tdd_check()]})
-    runs = runner(service, fake, sources, research_skip="assisted")
+    chains = RunCoordinator(runner(service, fake, sources, research_skip="assisted"))
 
-    run = await runs.start_research_step(doc_id)
-    await runs.wait_idle()
+    run = await chains.start_research_step(doc_id)
+    await chains.wait_idle()
 
     assert run is not None and run.verb == "research-skip"
     assert await verbs(service, doc_id) == ["research-skip"]  # no research run
@@ -190,22 +194,24 @@ async def test_assisted_on_a_new_tdd_checks_and_waits(
 async def assisted_tdd(
     service: AuthoringService, meridian_store: MeridianStore, **steps: list[Any]
 ) -> tuple[UUID, Any]:
-    """A TDD with no source whose `assisted` check has run, and its runner."""
+    """A TDD with no source whose `assisted` check has run, and its coordinator."""
     doc_id = await tdd(service, meridian_store)
-    runs = runner(service, SubjectEngine({"": [tdd_check()], **steps}), research_skip="assisted")
-    await runs.start_research_step(doc_id)
-    await runs.wait_idle()
-    return doc_id, runs
+    chains = RunCoordinator(
+        runner(service, SubjectEngine({"": [tdd_check()], **steps}), research_skip="assisted")
+    )
+    await chains.start_research_step(doc_id)
+    await chains.wait_idle()
+    return doc_id, chains
 
 
 async def test_assisted_choice_runs_the_ticked_subjects_and_skips_the_others(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
-    doc_id, runs = await assisted_tdd(service, meridian_store, libraries=[found(claim())])
+    doc_id, chains = await assisted_tdd(service, meridian_store, libraries=[found(claim())])
     owner = "The parent  fixes the architecture."
 
-    run = await runs.choose_research(doc_id, ["libraries"], [], owner, operator())
-    await runs.wait_idle()
+    run = await chains.choose_research(doc_id, ["libraries"], [], owner, operator())
+    await chains.wait_idle()
 
     assert run is not None and run.verb == "research"
     assert (await service.get_run(run.id)).state == "succeeded"
@@ -221,17 +227,17 @@ async def test_assisted_choice_runs_the_ticked_subjects_and_skips_the_others(
 async def test_skipping_a_subject_the_agent_said_to_research_needs_a_reason(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
-    doc_id, runs = await assisted_tdd(
+    doc_id, chains = await assisted_tdd(
         service, meridian_store, libraries=[found(claim())], architecture=[found(nothing())]
     )
     for reason in (None, " "):
         with pytest.raises(ValueError, match="^Skipping architecture, which the agent said"):
-            await runs.choose_research(doc_id, ["libraries"], [], reason, operator())
+            await chains.choose_research(doc_id, ["libraries"], [], reason, operator())
     assert await verbs(service, doc_id) == ["research-skip"]
 
     # the agent's own skip needs no reason
-    run = await runs.choose_research(doc_id, ["libraries", "architecture"], [], None, operator())
-    await runs.wait_idle()
+    run = await chains.choose_research(doc_id, ["libraries", "architecture"], [], None, operator())
+    await chains.wait_idle()
     assert run is not None and (await service.get_run(run.id)).state == "succeeded"
     assert [c["subject"] for c in await research(service, doc_id)] == [
         "libraries",
@@ -243,9 +249,9 @@ async def test_skipping_a_subject_the_agent_said_to_research_needs_a_reason(
 async def test_no_subject_chosen_records_the_owners_skip(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
-    doc_id, runs = await assisted_tdd(service, meridian_store)
+    doc_id, chains = await assisted_tdd(service, meridian_store)
 
-    assert await runs.choose_research(doc_id, [], [], "Small change.", operator()) is None
+    assert await chains.choose_research(doc_id, [], [], "Small change.", operator()) is None
 
     assert await verbs(service, doc_id) == ["research-skip"]
     assert {c["claim"] for c in await research(service, doc_id)} == {
@@ -258,13 +264,15 @@ async def test_a_choice_on_a_new_prd_drafts_after_the_skip(service: AuthoringSer
     check = verdicts(
         verdict("features"), verdict("domain"), verdict("pitfalls", "skip", NO_SERVICE)
     )
-    runs = runner(service, SubjectEngine({"": [check, good()]}), research_skip="assisted")
-    await RunCoordinator(runs).start_prd(doc_id, [])
-    await runs.wait_idle()
+    chains = RunCoordinator(
+        runner(service, SubjectEngine({"": [check, good()]}), research_skip="assisted")
+    )
+    await chains.start_prd(doc_id, [])
+    await chains.wait_idle()
     assert await verbs(service, doc_id) == ["research-skip"]
 
-    run = await runs.choose_research(doc_id, [], [], "A small internal tool.", operator())
-    await runs.wait_idle()
+    run = await chains.choose_research(doc_id, [], [], "A small internal tool.", operator())
+    await chains.wait_idle()
 
     assert run is not None and run.verb == "draft"
     assert await verbs(service, doc_id) == ["draft", "research", "research-skip"]
@@ -286,13 +294,15 @@ async def test_the_owner_who_keeps_the_agents_skip_of_every_subject_needs_no_rea
         "pitfalls": NO_SERVICE,
     }
     check = verdicts(*(verdict(s, "skip", why) for s, why in reasons.items()))
-    runs = runner(service, SubjectEngine({"": [check, good()]}), research_skip="assisted")
-    await RunCoordinator(runs).start_prd(doc_id, [])
-    await runs.wait_idle()
+    chains = RunCoordinator(
+        runner(service, SubjectEngine({"": [check, good()]}), research_skip="assisted")
+    )
+    await chains.start_prd(doc_id, [])
+    await chains.wait_idle()
 
     # Confirm with no change and no reason
-    run = await runs.choose_research(doc_id, [], [], None, operator())
-    await runs.wait_idle()
+    run = await chains.choose_research(doc_id, [], [], None, operator())
+    await chains.wait_idle()
 
     assert run is not None and run.verb == "draft"
     assert (await service.get_run(run.id)).state == "succeeded"
@@ -305,29 +315,29 @@ async def test_the_owner_who_keeps_the_agents_skip_of_every_subject_needs_no_rea
 async def test_a_choice_after_the_research_step_is_done_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
-    doc_id, runs = await assisted_tdd(service, meridian_store, libraries=[found(claim())])
+    doc_id, chains = await assisted_tdd(service, meridian_store, libraries=[found(claim())])
 
     # the owner runs the research from the page while the dialog is open
-    await runs.start_research(doc_id, [], ["libraries"])
+    await chains.start_research(doc_id, [], ["libraries"])
     with pytest.raises(RunInProgress):
-        await runs.choose_research(doc_id, ["libraries"], [], "Fine.", operator())
-    await runs.wait_idle()
+        await chains.choose_research(doc_id, ["libraries"], [], "Fine.", operator())
+    await chains.wait_idle()
     with pytest.raises(ValueError, match="^No research check waits for a choice"):
-        await runs.choose_research(doc_id, ["libraries"], [], "Fine.", operator())
+        await chains.choose_research(doc_id, ["libraries"], [], "Fine.", operator())
     assert await verbs(service, doc_id) == ["research", "research-skip"]
 
 
 async def test_a_choice_with_an_unknown_source_or_subject_is_refused(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
-    doc_id, runs = await assisted_tdd(service, meridian_store)
+    doc_id, chains = await assisted_tdd(service, meridian_store)
 
     with pytest.raises(ValueError, match="^unknown subject 'weather'"):
-        await runs.choose_research(doc_id, ["weather"], [], "Fine.", operator())
+        await chains.choose_research(doc_id, ["weather"], [], "Fine.", operator())
     with pytest.raises(ValueError, match="^unknown source 'nope'$"):
-        await runs.choose_research(doc_id, ["libraries"], ["nope"], "Fine.", operator())
+        await chains.choose_research(doc_id, ["libraries"], ["nope"], "Fine.", operator())
     with pytest.raises(ValueError, match="^The subject existing needs a source"):
-        await runs.choose_research(doc_id, ["existing"], [], "Fine.", operator())
+        await chains.choose_research(doc_id, ["existing"], [], "Fine.", operator())
     assert await verbs(service, doc_id) == ["research-skip"]
 
 
@@ -337,17 +347,17 @@ async def test_a_failed_check_gives_the_ask_actions_and_rule_starts_nothing(
     doc_id = await tdd(service, meridian_store)
     bad = verdicts(verdict("libraries"))  # architecture and pitfalls have no verdict
     fake = SubjectEngine({"": [bad, bad]})
-    runs = runner(service, fake, research_skip="rule")
+    chains = RunCoordinator(runner(service, fake, research_skip="rule"))
 
-    await runs.start_research_step(doc_id)
-    await runs.wait_idle()
+    await chains.start_research_step(doc_id)
+    await chains.wait_idle()
 
     assert await verbs(service, doc_id) == ["research-skip"]
     check = await service.research_check(doc_id)
     assert check is not None and (check.state, check.verdicts) == ("failed", [])
     assert check.reason is not None and "has no verdict" in check.reason
     with pytest.raises(ValueError, match="^No research check waits for a choice"):
-        await runs.choose_research(doc_id, ["libraries"], [], "Fine.", operator())
+        await chains.choose_research(doc_id, ["libraries"], [], "Fine.", operator())
 
     # a check that the start sweep fails (the server restarted while it ran)
     gate = asyncio.Event()
@@ -357,11 +367,11 @@ async def test_a_failed_check_gives_the_ask_actions_and_rule_starts_nothing(
         return tdd_check()
 
     fake.steps[""] = [held]
-    run = await runs.start_research_step(doc_id)
+    run = await chains.start_research_step(doc_id)
     assert run is not None
     await service.fail_running_runs("Meridian restarted")
     gate.set()
-    await runs.wait_idle()
+    await chains.wait_idle()
 
     assert await verbs(service, doc_id) == ["research-skip", "research-skip"]
     check = await service.research_check(doc_id)
@@ -381,14 +391,14 @@ async def test_ask_mode_starts_no_check(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
     doc_id = await tdd(service, meridian_store)
-    runs = runner(service, SubjectEngine({}))
-    assert await runs.start_research_step(doc_id) is None
+    chains = RunCoordinator(runner(service, SubjectEngine({})))
+    assert await chains.start_research_step(doc_id) is None
     assert await verbs(service, doc_id) == []
 
     prd = await new_prd(service)
-    runs = runner(service, SubjectEngine({}), web=False)
-    assert (await RunCoordinator(runs).start_prd(prd, [])).verb == "research"  # as today
-    await runs.wait_idle()
+    chains = RunCoordinator(runner(service, SubjectEngine({}), web=False))
+    assert (await chains.start_prd(prd, [])).verb == "research"  # as today
+    await chains.wait_idle()
     assert await verbs(service, prd) == ["research"]
     assert await service.research_check(prd) is None
 
@@ -431,10 +441,10 @@ async def test_rule_on_a_tdd_with_sources(
             "decisions": [found(nothing())],
         }
     )
-    runs = runner(service, fake, sources, research_skip="rule")
+    chains = RunCoordinator(runner(service, fake, sources, research_skip="rule"))
 
-    await runs.start_research_step(doc_id)
-    await runs.wait_idle()
+    await chains.start_research_step(doc_id)
+    await chains.wait_idle()
 
     assert await verbs(service, doc_id) == ["describe", "research", "research-skip"]
     claims = {c["subject"]: (c["status"], c["claim"]) for c in await research(service, doc_id)}
@@ -451,14 +461,14 @@ async def test_a_check_that_cannot_start_is_logged_as_a_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     doc_id = await tdd(service, meridian_store)
-    runs = runner(service, SubjectEngine({}), sources, research_skip="assisted")
+    chains = RunCoordinator(runner(service, SubjectEngine({}), sources, research_skip="assisted"))
 
     async def refuse(*_: Any) -> None:
         raise ValueError("source 'app' has no origin remote")
 
-    monkeypatch.setattr(runs, "start_research_check", refuse)
+    monkeypatch.setattr(chains.runner, "prepare_research_check", refuse)
     with caplog.at_level(logging.INFO, logger="meridian.application.assistants.runner"):
-        assert await runs.start_research_step(doc_id) is None
+        assert await chains.start_research_step(doc_id) is None
     assert [r.levelno for r in caplog.records] == [logging.WARNING]
 
 
@@ -485,11 +495,37 @@ async def test_a_skip_reason_with_an_invented_id_is_repaired_and_the_rule_runs(
             "decisions": [found(nothing())],
         }
     )
-    runs = runner(service, fake, sources, research_skip="rule")
+    chains = RunCoordinator(runner(service, fake, sources, research_skip="rule"))
 
-    await runs.start_research_step(doc_id)
-    await runs.wait_idle()
+    await chains.start_research_step(doc_id)
+    await chains.wait_idle()
 
     check = fake.sessions[0]
     assert len(check.prompts) == 2 and "names an id of no item" in check.prompts[1]
     assert await verbs(service, doc_id) == ["describe", "research", "research-skip"]
+
+
+async def test_a_swap_to_assisted_during_a_rule_check_starts_no_research(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """The mode is read when the check ends, from the runner current then (run-coordinator
+    spec): a swap to `assisted` while a `rule` check works leaves the owner's choice."""
+    doc_id = await tdd(service, meridian_store)
+    gate = asyncio.Event()
+
+    async def held(session: Any) -> Any:
+        await gate.wait()
+        return tdd_check()
+
+    new = SubjectEngine({})  # no session may start on the new runner
+    chains = RunCoordinator(runner(service, SubjectEngine({"": [held]}), research_skip="rule"))
+    run = await chains.start_research_step(doc_id)
+    chains.swap(runner(service, new, research_skip="assisted"))
+    gate.set()
+    await chains.wait_idle()
+
+    assert run is not None and (await service.get_run(run.id)).state == "succeeded"
+    assert await verbs(service, doc_id) == ["research-skip"]  # no research run
+    assert new.sessions == []
+    check = await service.research_check(doc_id)
+    assert check is not None and check.run_id == run.id  # it waits for the owner's choice

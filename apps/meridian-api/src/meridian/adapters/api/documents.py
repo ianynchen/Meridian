@@ -764,7 +764,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             document_id, deps.operator, None if body is None else body.item
         )
         # the `rule` and `assisted` modes: a new TDD's research step starts with the check
-        return _summary(doc, await deps.coordinator.runner.start_research_step(doc.id))
+        return _summary(doc, await deps.coordinator.start_research_step(doc.id))
 
     @router.post(
         "/documents/{document_id}/describe",
@@ -806,7 +806,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         " ticked subjects, skip the others",
     )
     async def choose_research(document_id: UUID, body: ResearchChoiceIn) -> Started | Response:
-        run = await deps.coordinator.runner.choose_research(
+        run = await deps.coordinator.choose_research(
             document_id, body.subjects, body.sources, body.reason, deps.operator
         )
         return Response(status_code=204) if run is None else Started(run=_run_out(run))
