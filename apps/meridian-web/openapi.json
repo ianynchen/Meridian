@@ -591,6 +591,16 @@
             ],
             "title": "Parent Type"
           },
+          "research_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "research_wait": {
             "anyOf": [
               {
@@ -702,7 +712,8 @@
           "parent_passages",
           "parent_notice",
           "evidence_summary",
-          "owner_brief"
+          "owner_brief",
+          "research_check"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -1492,6 +1503,98 @@
         "title": "ReplyIn",
         "type": "object"
       },
+      "ResearchCheckOut": {
+        "description": "The newest research-skip check while the research step waits (research-skip spec).",
+        "properties": {
+          "always": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Always",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "verdicts": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchVerdictOut"
+            },
+            "title": "Verdicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "state",
+          "verdicts",
+          "always",
+          "sources",
+          "reason"
+        ],
+        "title": "ResearchCheckOut",
+        "type": "object"
+      },
+      "ResearchChoiceIn": {
+        "description": "The owner's choice after the check in the `assisted` mode (research-skip spec).",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subjects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "subjects",
+          "sources"
+        ],
+        "title": "ResearchChoiceIn",
+        "type": "object"
+      },
       "ResearchIn": {
         "properties": {
           "sources": {
@@ -1520,6 +1623,29 @@
           "sources"
         ],
         "title": "ResearchIn",
+        "type": "object"
+      },
+      "ResearchVerdictOut": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "verdict",
+          "reason"
+        ],
+        "title": "ResearchVerdictOut",
         "type": "object"
       },
       "ReviewIn": {
@@ -3369,6 +3495,89 @@
           }
         },
         "summary": "Start a research run: one session for each subject; code stores the claims"
+      }
+    },
+    "/documents/{document_id}/research/choice": {
+      "post": {
+        "operationId": "choose_research_documents__document_id__research_choice_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchChoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "No subject runs: the skip is recorded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The owner's choice after the research check (`assisted` mode): research the ticked subjects, skip the others"
       }
     },
     "/documents/{document_id}/research/skip": {

@@ -39,3 +39,10 @@ line-length = 100
 # (ARCHITECTURE §3 names `meridian.adapters`/`.application`/`.domain` as the
 # layers), so there is a single first-party name rather than one per package.
 known-first-party = ["meridian"]
+
+# A run that mixes packages starts here and reads only this table (each package has its own
+# for a run from its folder); the same values, so the async fixtures work in a mixed run.
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["fresh_schema: the test gets its own migrated schema (it changes the schema)"]

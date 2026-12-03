@@ -39,6 +39,7 @@ RUN_VERBS = frozenset(
         "plan",
         "plan-fix",
         "research",
+        "research-skip",
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
@@ -70,6 +71,7 @@ VERB_TYPES = {
     "owner_brief": "recorder",
     "describe": "researcher",
     "research": "researcher",  # each subject session of a research run
+    "research-skip": "researcher",  # the check run of the Research section (research.md §4.5)
     "lookup": "researcher",
 }
 AGENT_TYPES = frozenset(VERB_TYPES.values())
@@ -78,12 +80,15 @@ AGENT_TYPES = frozenset(VERB_TYPES.values())
 #: spelling, and it stops the start.
 AGENTS_KEYS = frozenset(
     {
-        "profiles", "verbs", "types", "web_lookups", "delete_transcripts", "consistency_pass",
+        "profiles", "verbs", "types", "web_lookups", "research_skip", "delete_transcripts", "consistency_pass",
         "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass",
         "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
         "input_tokens", "output_tokens", "allowed_tools", "tools",
     }
 )  # fmt: skip
+
+#: The modes of `[agents] research_skip` (docs/components/research.md §4.5).
+RESEARCH_SKIP_MODES = ("ask", "rule", "assisted")
 
 #: The limit keys of `[agents]`, of `[agents.types.<type>]` and of `[agents.verbs.<verb>]`;
 #: each is an integer or "none".
@@ -125,6 +130,7 @@ class MeridianConfig:
     explain_pass: bool = False
     completeness_pass: bool = False
     owner_brief_pass: bool = True
+    research_skip: str = "ask"
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -407,6 +413,10 @@ def load_config(path: Path) -> MeridianConfig:
     web_lookups = agents.get("web_lookups", True) if isinstance(agents, dict) else True
     if not isinstance(web_lookups, bool):
         raise ConfigError("[agents] web_lookups: true or false is required")
+    research_skip = agents.get("research_skip", "ask") if isinstance(agents, dict) else "ask"
+    if research_skip not in RESEARCH_SKIP_MODES:
+        modes = ", ".join(RESEARCH_SKIP_MODES)
+        raise ConfigError(f"[agents] research_skip: one of {modes} is required")
     delete_transcripts = (
         agents.get("delete_transcripts", False) if isinstance(agents, dict) else False
     )
@@ -462,4 +472,5 @@ def load_config(path: Path) -> MeridianConfig:
         explain_pass,
         completeness_pass,
         owner_brief_pass,
+        research_skip,
     )

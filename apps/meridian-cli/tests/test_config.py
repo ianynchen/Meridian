@@ -432,6 +432,25 @@ def test_complete_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
         )
 
 
+def test_research_skip_defaults_to_ask(tmp_path: Path) -> None:
+    assert load(tmp_path, ONE).research_skip == "ask"
+
+
+def test_research_skip_reads_rule_and_assisted(tmp_path: Path) -> None:
+    for mode in ("ask", "rule", "assisted"):
+        assert load(tmp_path, f'[agents]\nresearch_skip = "{mode}"\n' + ONE).research_skip == mode
+
+
+def test_research_skip_refuses_an_unknown_value(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match=r"research_skip.*ask.*rule.*assisted"):
+        load(tmp_path, '[agents]\nresearch_skip = "assist"\n' + ONE)
+
+
+def test_research_skip_verb_takes_limits(tmp_path: Path) -> None:
+    text = ONE + "[agents.verbs.research-skip]\ntime_cap_seconds = 60\n"
+    assert load(tmp_path, text).limits["research-skip"].time_cap_seconds == 60
+
+
 def test_owner_brief_pass_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
     """On by default since the owner's reading test (owner-brief §3.7); `false` turns it off."""
     one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'

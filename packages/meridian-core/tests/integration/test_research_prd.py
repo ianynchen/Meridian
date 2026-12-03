@@ -165,6 +165,44 @@ async def test_the_owner_skips_the_research_of_a_new_prd(
     }
 
 
+async def test_the_rule_skips_every_subject_of_a_new_prd_and_the_draft_carries_it(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """The rule's skip (research-skip spec, `rule` mode): the engine records it, and each
+    subject's claim keeps its own reason."""
+    doc_id = await new_prd(service)
+    reasons = {
+        "features": "The brief names no comparable product.",
+        "domain": "Orders here carry no personal data.",
+        "pitfalls": "The brief names no outside service.",
+        "existing": "No source was chosen.",
+    }
+    with pytest.raises(ValueError, match="a skip needs a reason"):
+        await service.skip_by_rule(doc_id, {"features": " "})
+    assert await service.skip_by_rule(doc_id, reasons) is None
+
+    # no revision: the skip is a research run by the engine, and the first draft carries it
+    assert (await service.document_view(doc_id)).latest_revision is None
+    [skip] = await service.runs_for(doc_id)
+    assert (skip.verb, skip.state) == ("research", "succeeded")
+    assert (skip.usage or {})["result"] == (
+        "Research skipped by the rule: features, domain, pitfalls, existing."
+    )
+    assert await service.creation_skip(doc_id) == (reasons, engine_actor())
+    with pytest.raises(ValueError, match="nothing is left to skip"):
+        await service.skip_research(doc_id, "Again.", operator())
+    runs = runner(service, prd_research())
+    draft = await runs.start_prd_draft(doc_id)
+    await runs.wait_idle()
+    assert (await service.get_run(draft.id)).state == "succeeded"
+    view = await service.document_view(doc_id)
+    assert view.live_proposal is not None
+    proposed = StoredContent.model_validate(view.live_proposal.content)
+    assert [(c["subject"], c["status"], c["claim"]) for c in proposed.structured["research"]] == [
+        (s, "skipped", f"Skipped by the rule: {why}") for s, why in reasons.items()
+    ]
+
+
 async def test_the_prd_sequence_drafts_after_the_research_unless_a_blocking_question_waits(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:

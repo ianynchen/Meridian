@@ -315,6 +315,17 @@ label:has(> input[type="checkbox"], > input[type="radio"]) {
   font-weight: 400;
 }
 
+/* The research check's dialog (research.md §19): in the page flow, not over the actions. */
+dialog.research-check {
+  position: static;
+  max-width: var(--measure);
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--ink);
+}
+
 /* The choices of a reply box: one answer in each row, "Other:" with its text box last. No
    frame: the rows are the group, and the legend is its label. */
 fieldset.choices {

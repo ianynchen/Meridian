@@ -236,13 +236,17 @@ class _ResearchRuns:
         subjects: Sequence[str],
         reads: SourceReads | None,
         left_out: Mapping[str, str],
+        skipped: Mapping[str, str] | None = None,
+        by_owner: Collection[str] = (),
     ) -> RunRow:
         """Do the work of research run `run`: one session for each of `subjects`, all at the
         same time, each with its own read budget over `reads` (the chosen sources at their
         commits; None: no source). Code joins the checked claims and stores them
         (`AuthoringService.store_research`); each question of a session for the owner becomes
         a question item on the Research section. `usage["research"]` holds the record of
-        each subject and `left_out` (the subjects not asked, each with its reason);
+        each subject and `left_out` (the subjects not asked, each with its reason); each
+        subject of `skipped` gets a `skipped` claim with its reason, in the same store (in the
+        owner's wording for the subjects of `by_owner`);
         `usage["web_calls"]` each query and URL. A failed session does not fail the run: its
         subject gets one `nothing-found` claim with the reason. Does not raise."""
         record = prompt_record()
@@ -335,8 +339,10 @@ class _ResearchRuns:
             claims, asked, joined = await self._join(claims, asked, tokens)
             usage |= tokens
             usage["research"]["join"] = joined  # type: ignore[index]
-            await self._service.store_research(run.document_id, run.id, claims, replaced)
-            usage["result"] = _result(found, left_out, kept, len(asked), joined)  # when stored
+            await self._service.store_research(
+                run.document_id, run.id, claims, replaced, skipped, by_owner
+            )
+            usage["result"] = _result(found, left_out, kept, len(asked), joined, skipped)
             refused = 0
             for question in asked:
                 item = ReviewItem(
@@ -622,10 +628,11 @@ def _result(
     kept: Collection[str] = (),
     asked: int | None = None,
     joined: Mapping[str, object] | None = None,
+    skipped: Mapping[str, str] | None = None,
 ) -> str:
     """The result line of a research run for the owner (§4.4): the facts, the subjects with
-    nothing, the failed subjects, the questions, the subjects not researched, and web access
-    that was off or could open no page."""
+    nothing, the failed subjects, the questions, the subjects not researched, web access
+    that was off or could open no page, and the skipped subjects with their reasons."""
 
     def count(n: int, word: str) -> str:
         return f"{n} {word}{'' if n == 1 else 's'}"
@@ -660,6 +667,8 @@ def _result(
         parts.append("Web access was off.")
     elif "search" in modes:
         parts.append("The web search could open no page, so no claim is from the web.")
+    if skipped:
+        parts.append("Skipped: " + ", ".join(f"{s} ({why})" for s, why in skipped.items()) + ".")
     return " ".join(parts)
 
 

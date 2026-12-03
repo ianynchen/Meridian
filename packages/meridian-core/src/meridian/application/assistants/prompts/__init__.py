@@ -556,6 +556,22 @@ def research_join_retry_prompt(reason: str) -> str:
     return Template(_text("research-join-retry.md")).substitute(reason=reason)
 
 
+def research_skip_prompt(subjects: str, sources: str, document: str, parents: str | None) -> str:
+    """The research-skip check's first prompt (research.md §4.5): the rule, the subjects to
+    judge (each with its subject part), the sources part ("none": no source), the document
+    and its parents (`None`: `no-parent.md`)."""
+    return Template(_text("research-skip.md")).substitute(
+        subjects=subjects, sources=sources, document=document, parents=_parent(parents)
+    )
+
+
+def research_skip_repair_prompt(problems: Sequence[str]) -> str:
+    """The research-skip check's one repair turn: what code refused, one for each line."""
+    return Template(_text("research-skip-repair.md")).substitute(
+        problems="\n".join(f"- {p}" for p in problems)
+    )
+
+
 def research_brief_part(problem: str, proposal: str) -> str:
     """The owner's brief, for a research session on a document that has no draft yet."""
     return Template(_text("research-brief.md")).substitute(problem=problem, proposal=proposal)

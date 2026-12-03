@@ -48,6 +48,8 @@ from meridian.adapters.api.schemas import (
     RejectIn,
     RejectItemIn,
     ReplyIn,
+    ResearchCheckOut,
+    ResearchChoiceIn,
     ResearchIn,
     ReviewIn,
     ReviseIn,
@@ -679,6 +681,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
             owner_brief=None
             if (brief := await service.owner_brief(document_id)) is None
             else OwnerBriefOut.model_validate({**brief[1], "revision_seq": brief[0]}),
+            # only the `assisted` mode asks the owner: an older check is no dialog (ask)
+            research_check=None
+            if deps.runner.research_skip != "assisted"
+            or (check := await service.research_check(document_id)) is None
+            else ResearchCheckOut.model_validate(check, from_attributes=True),
         )
 
     @router.post(
@@ -753,7 +760,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         doc = await service.start_child(
             document_id, deps.operator, None if body is None else body.item
         )
-        return _summary(doc, None)
+        # the `rule` and `assisted` modes: a new TDD's research step starts with the check
+        return _summary(doc, await deps.runner.start_research_step(doc.id))
 
     @router.post(
         "/documents/{document_id}/describe",
@@ -783,6 +791,20 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def skip_research(document_id: UUID, body: ReasonIn) -> Response:
         await service.skip_research(document_id, body.reason, deps.operator)
         return Response(status_code=204)
+
+    @router.post(
+        "/documents/{document_id}/research/choice",
+        status_code=202,
+        response_model=Started,
+        responses={**_ERRORS, 204: {"description": "No subject runs: the skip is recorded"}},
+        summary="The owner's choice after the research check (`assisted` mode): research the"
+        " ticked subjects, skip the others",
+    )
+    async def choose_research(document_id: UUID, body: ResearchChoiceIn) -> Started | Response:
+        run = await deps.runner.choose_research(
+            document_id, body.subjects, body.sources, body.reason, deps.operator
+        )
+        return Response(status_code=204) if run is None else Started(run=_run_out(run))
 
     @router.post(
         "/documents/{document_id}/options",

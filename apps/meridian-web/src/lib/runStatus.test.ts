@@ -128,6 +128,17 @@ describe("research verb", () => {
   });
 });
 
+describe("research-skip verb", () => {
+  it("names the research check, and shows why it failed", () => {
+    expect(runStatusText(run("running", { verb: "research-skip" }))).toBe(
+      "The agent is checking which research is needed…",
+    );
+    expect(
+      runStatusText(run("failed", { verb: "research-skip", reason: "x" })),
+    ).toBe("The research check failed: x");
+  });
+});
+
 describe("plan verb", () => {
   it("names the plan run, and shows why a plan was not written", () => {
     expect(runStatusText(run("running", { verb: "plan" }))).toBe(

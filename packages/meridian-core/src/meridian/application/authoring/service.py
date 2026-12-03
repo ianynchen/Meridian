@@ -128,6 +128,9 @@ FIX_VERB = "plan-fix"
 #: (docs/components/research.md §4.1): only that run's checked claims are stored in it.
 RESEARCH_VERB = "research"
 RESEARCH_SECTION = "research"
+#: The verb of the check run that gives each research subject `research` or `skip`
+#: (research-skip spec).
+RESEARCH_SKIP_VERB = "research-skip"
 #: The types that research takes (research.md §4.7: DEC-0025 lets a PRD research run use
 #: tools).
 _RESEARCH_TYPES = frozenset({"prd", "tdd"})
@@ -288,6 +291,21 @@ class DocumentView:
 
 
 @dataclass(frozen=True)
+class ResearchCheck:
+    """The newest research-skip check of a document whose research step waits (research-skip
+    spec): its run, the run's state, the verdicts (`subject`, `verdict`, `reason`; none unless
+    it succeeded), the subjects code always runs, the sources it used, and the reason of a
+    failed check."""
+
+    run_id: UUID
+    state: str
+    verdicts: list[dict[str, str]]
+    always: list[str]
+    sources: list[str]
+    reason: str | None
+
+
+@dataclass(frozen=True)
 class SuggestionView:
     """A suggestion and whether it is out of date: a waiting suggestion one of whose read
     blocks changed or is gone in the latest revision (DEC-0020 rule 7)."""
@@ -441,7 +459,7 @@ class AuthoringService:
         run_id: UUID | None = None,
         attempts: int = 1,
         usage: dict[str, object] | None = None,
-        research_skip: tuple[str, Actor] | None = None,
+        research_skip: tuple[str | Mapping[str, str], Actor] | None = None,
     ) -> ProposalRow:
         """The first draft as full content. With `run_id`, the draft is that run's result:
         the store marks the run `succeeded` (with `attempts` and `usage`) in the proposal's
@@ -452,9 +470,10 @@ class AuthoringService:
         is a change list (spec §4). A revision that holds only the research (a PRD's revision
         1, research.md §4.5) takes the draft, and the draft keeps that research and its
         headers. A label that does not resolve or repeats (`LabelsInvalid`) is
-        `ChecksFailed` too. With `research_skip` (the owner's reason and the owner, given when
-        the PRD was created), the draft carries one `skipped` claim for each subject: the
-        skip needs no revision of its own (research.md §4.7)."""
+        `ChecksFailed` too. With `research_skip` (`creation_skip`: the owner's reason and the
+        owner, or the rule's reason of each subject and the engine), the draft carries one
+        `skipped` claim for each skipped subject: the skip needs no revision of its own
+        (research.md §4.7)."""
         doc = await self._document(document_id)
         latest = await self._store.latest_revision(document_id)
         researched = None if latest is None else StoredContent.model_validate(latest.content)
@@ -2227,6 +2246,8 @@ class AuthoringService:
         run_id: UUID,
         claims: Sequence[Mapping[str, object]],
         subjects: Sequence[str],
+        skipped: Mapping[str, str] | None = None,
+        by_owner: Collection[str] = (),
     ) -> RevisionRow | None:
         """Meridian stores the checked `claims` of research run `run_id`
         (docs/components/research.md §4.5): the claims that the Research section has for
@@ -2234,7 +2255,10 @@ class AuthoringService:
         the result is one revision by `engine:meridian` with no review request, because code
         checked each cite. A document with no revision (a PRD before its draft) gets revision 1,
         which holds only the Research section (research.md §4.5). A claim whose text names an id of no item is not stored; the note
-        of the revision gives the count. None when nothing changes. Raises `ValueError` (the
+        of the revision gives the count. Each subject of `skipped` with no claim gets one
+        `skipped` claim with its reason, in the same revision (research-skip spec): the
+        owner's wording for the subjects of `by_owner`, else the rule's.
+        None when nothing changes. Raises `ValueError` (the
         type has no Research section, `run_id` is not a
         running research run of the document), `StaleBase`, `DocumentNotFound`."""
         doc = await self._document(document_id)
@@ -2254,7 +2278,7 @@ class AuthoringService:
             for old in content.structured.get(RESEARCH_SECTION, ())
             if old.get("subject") in subjects
         ]
-        kept, skipped = 0, 0
+        kept, refused = 0, 0
         for claim in claims:
             insert = {"section": RESEARCH_SECTION, "action": "insert", "block_id": None,
                       "after": None, "item": dict(claim)}  # fmt: skip
@@ -2263,22 +2287,26 @@ class AuthoringService:
                     self._declaration, doc.doc_type, [*changes, insert], content, known, used
                 )
             except LabelsInvalid:
-                skipped += 1
+                refused += 1
                 continue
             content = apply_changes(
                 content, ops, engine().as_str(), declaration=self._declaration, by_code=True
             )
             changes, kept = [], kept + 1
+        deleted = bool(changes)
         if changes:  # no claim was stored: the old claims of the subjects still go
             ops = to_change_ops(self._declaration, doc.doc_type, changes, content, known, used)
             content = apply_changes(
                 content, ops, engine().as_str(), declaration=self._declaration, by_code=True
             )
-        elif not kept:
+        content, left = await self._skipped(doc, content, skipped or {}, engine(), by_owner)
+        if not (kept or deleted or left):
             return None
         note = f"Research: {kept} claim{'s' if kept != 1 else ''} ({', '.join(subjects)})"
-        if skipped:
-            note += f"; {skipped} not stored (the text names an id of no item)"
+        if refused:
+            note += f"; {refused} not stored (the text names an id of no item)"
+        if left:
+            note += f"; skipped: {', '.join(left)}"
         revision = self._new_revision(
             uuid4(),
             doc.id,
@@ -2305,19 +2333,47 @@ class AuthoringService:
         `DocumentNotFound`."""
         doc = await self._document(document_id)
         self.check_skip(doc, reason, actor)
-        latest = await self._store.latest_revision(document_id)
-        if latest is None and await self.creation_skip(document_id) is not None:
+        return await self._skip(doc, " ".join(reason.split()), actor)
+
+    async def skip_by_rule(
+        self, document_id: UUID, reasons: Mapping[str, str]
+    ) -> RevisionRow | None:
+        """The rule skips the research (research-skip spec, `rule` mode): each subject of
+        `reasons` that has no claim gets one `skipped` claim with its own reason, by
+        `engine:meridian`. Else as `skip_research`: on a document with no revision the skip
+        is a research run, and each first draft carries it (`creation_skip`). Raises
+        `ValueError` (a blank reason, an unknown subject, a type that takes no research,
+        each subject of `reasons` has research or a skip), `RunInProgress`, `StaleBase`,
+        `DocumentNotFound`."""
+        doc = await self._document(document_id)
+        for reason in reasons.values():
+            self._check_reason(doc, reason)
+        return await self._skip(doc, {s: " ".join(r.split()) for s, r in reasons.items()}, engine())
+
+    async def _skip(
+        self, doc: DocumentRow, reason: str | Mapping[str, str], actor: Actor
+    ) -> RevisionRow | None:
+        """The skip of `skip_research` (the owner's `reason`) and of `skip_by_rule` (the
+        rule's reason of each subject)."""
+        latest = await self._store.latest_revision(doc.id)
+        if latest is None and await self.creation_skip(doc.id) is not None:
             raise ValueError("Each subject has research or a skip; nothing is left to skip")
         content, left = await self._skipped(doc, self.research_base(doc, latest), reason, actor)
+        if not left:
+            raise ValueError("Each subject has research or a skip; nothing is left to skip")
         if latest is None:
             # shortcut: the run's start and its success are two transactions; a crash between
             # them leaves a running run until the restart sweep (low probability)
-            run = await self._store.start_run(document_id, RESEARCH_VERB, None, None)
+            run = await self._store.start_run(doc.id, RESEARCH_VERB, None, None)
+            by = "the owner" if isinstance(reason, str) else "the rule"
             usage: dict[str, object] = {
-                "research": {"skipped": " ".join(reason.split()), "by": actor.as_str()},
-                "result": f"Research skipped by the owner: {', '.join(left)}.",
+                "research": {
+                    "skipped": reason if isinstance(reason, str) else {s: reason[s] for s in left},
+                    "by": actor.as_str(),
+                },
+                "result": f"Research skipped by {by}: {', '.join(left)}.",
             }
-            await self._store.succeed_run(run.id, document_id, 1, usage)
+            await self._store.succeed_run(run.id, doc.id, 1, usage)
             return None
         revision = self._new_revision(
             uuid4(),
@@ -2330,10 +2386,13 @@ class AuthoringService:
         )
         return await self._store.attach_revision(revision)
 
-    async def creation_skip(self, document_id: UUID) -> tuple[str, Actor] | None:
-        """The owner's skip of the research of a document that has no revision yet (a PRD
-        before its draft): the reason and the owner of the newest research run that skipped,
-        or None when the newest research run did research, or there is none."""
+    async def creation_skip(
+        self, document_id: UUID
+    ) -> tuple[str | Mapping[str, str], Actor] | None:
+        """The skip of the research of a document that has no revision yet (a PRD before its
+        draft), from the newest research run that skipped: the owner's reason and the owner
+        (`skip_research`), or the rule's reason of each subject and the engine
+        (`skip_by_rule`). None when the newest research run did research, or there is none."""
         for run in await self._store.runs_for(document_id):  # newest first
             if run.verb != RESEARCH_VERB or run.state != "succeeded":
                 continue
@@ -2342,14 +2401,65 @@ class AuthoringService:
                 return None
             skipped, by = record.get("skipped"), record.get("by")
             if isinstance(skipped, str) and isinstance(by, str):
-                return skipped, operator(by)  # a skip is a human's (`check_skip`)
+                return skipped, operator(by)  # the owner's skip is a human's (`check_skip`)
+            if isinstance(skipped, dict) and by == engine().as_str():
+                return skipped, engine()  # the rule's skip (`skip_by_rule`)
             return None
         return None
+
+    async def skip_reasons(
+        self, document_id: UUID, reasons: Mapping[str, str], by_owner: Collection[str] = ()
+    ) -> dict[str, str]:
+        """The reasons of a research run's skipped subjects (`store_research`), checked before
+        the run starts and with their whitespace joined: each is not blank and plain text, the
+        type takes research, and no claim they make names an id of no item (tried on the
+        latest content, so a refused store cannot lose the run's claims). Raises
+        `ValueError`, `DocumentNotFound`."""
+        doc = await self._document(document_id)
+        for reason in reasons.values():
+            self._check_reason(doc, reason)
+        joined = {s: " ".join(r.split()) for s, r in reasons.items()}
+        latest = await self._store.latest_revision(doc.id)
+        await self._skipped(doc, self.research_base(doc, latest), joined, engine(), by_owner)
+        return joined
+
+    async def research_check(self, document_id: UUID) -> ResearchCheck | None:
+        """The newest research-skip check of the document while its research step waits (no
+        claim in the Research section and no skip before any revision), else None. Its
+        sources are read back with no repeat, sorted."""
+        check = next(
+            (r for r in await self._store.runs_for(document_id) if r.verb == RESEARCH_SKIP_VERB),
+            None,
+        )
+        if check is None:
+            return None
+        latest = await self._store.latest_revision(document_id)
+        if latest is None:
+            if await self.creation_skip(document_id) is not None:
+                return None
+        elif StoredContent.model_validate(latest.content).structured.get(RESEARCH_SECTION):
+            return None
+        record = (check.usage or {}).get("research_skip")
+        if not isinstance(record, dict):  # running or failed: no verdicts
+            record = {}
+        return ResearchCheck(
+            run_id=check.id,
+            state=check.state,
+            verdicts=list(record.get("verdicts", [])),
+            always=list(record.get("always", [])),
+            sources=sorted(set(record.get("sources", []))),
+            reason=check.reason,
+        )
 
     def check_skip(self, doc: DocumentRow, reason: str, actor: Actor) -> None:
         """Raises `ValueError` unless `actor` may skip the research of `doc` with `reason`:
         a human, a reason that is not blank and plain text, a document that takes research."""
         _require_human(actor, "skip the research")
+        self._check_reason(doc, reason)
+
+    def _check_reason(self, doc: DocumentRow, reason: str) -> None:
+        """Raises `ValueError` unless `reason` is not blank and plain text and `doc` takes
+        research."""
         if not reason.strip():
             raise ValueError("a skip needs a reason")
         _require_plain(reason, "the reason")
@@ -2357,22 +2467,39 @@ class AuthoringService:
             raise ValueError(refusal)
 
     async def _skipped(
-        self, doc: DocumentRow, content: StoredContent, reason: str, actor: Actor
+        self,
+        doc: DocumentRow,
+        content: StoredContent,
+        reason: str | Mapping[str, str],
+        actor: Actor,
+        by_owner: Collection[str] = (),
     ) -> tuple[StoredContent, list[str]]:
-        """`content` with one `skipped` claim, with the owner's `reason`, for each subject
-        that has no claim, and those subjects. Raises `ValueError` (each subject has
-        research or a skip; the reason names an id of no item)."""
+        """`content` with one `skipped` claim for each subject that has no claim, and those
+        subjects (none: `content` as it is): with the owner's `reason` (a string: each
+        subject), or with the reason of each subject of `reason` (a mapping: only those
+        subjects; the owner's wording for the subjects of `by_owner`, else the rule's).
+        Raises `ValueError` (an unknown subject; the reason names an id of no item)."""
         section = self._declaration.document_type(doc.doc_type).section(RESEARCH_SECTION)
         assert section.item is not None  # the declaration's research section holds claims
         done = {c.get("subject") for c in content.structured.get(RESEARCH_SECTION, ())}
         subjects = next(f.values for f in section.item.fields if f.name == "subject")
-        left = [s for s in subjects if s not in done]
+        if isinstance(reason, str):
+            claims = {s: f"Skipped by the owner: {' '.join(reason.split())}" for s in subjects}
+        else:
+            if unknown := sorted(set(reason) - set(subjects)):
+                raise ValueError(
+                    f"unknown subject {unknown[0]!r}; the subjects are {', '.join(subjects)}"
+                )
+            claims = {
+                s: f"Skipped by {'the owner' if s in by_owner else 'the rule'}: {r}"
+                for s, r in reason.items()
+            }
+        left = [s for s in subjects if s not in done and s in claims]
         if not left:
-            raise ValueError("Each subject has research or a skip; nothing is left to skip")
-        claim = f"Skipped by the owner: {' '.join(reason.split())}"
+            return content, left
         changes = [
             {"section": RESEARCH_SECTION, "action": "insert", "block_id": None, "after": None,
-             "item": {"subject": s, "claim": claim, "status": "skipped"}}
+             "item": {"subject": s, "claim": claims[s], "status": "skipped"}}
             for s in left
         ]  # fmt: skip
         try:

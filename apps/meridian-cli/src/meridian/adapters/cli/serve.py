@@ -98,6 +98,7 @@ async def prepare(
         explain_pass=config.explain_pass,
         completeness_pass=config.completeness_pass,
         owner_brief_pass=config.owner_brief_pass,
+        research_skip=config.research_skip,
         source_refs=config.source_refs,
         prompt_chars=config.prompt_chars,
         read_chars=config.read_chars,

@@ -66,6 +66,7 @@ rating_pass = false          # a second opinion on the rating of each finding
 explain_pass = false         # the explanation and the choices of each item
 completeness_pass = false    # the search for what a document does not say
 owner_brief_pass = true      # the brief for the owner after a review
+research_skip = "ask"        # when a PRD or TDD needs research: "ask" the owner, "rule", or "assisted"
 
 # A limit here is for all verbs. It also replaces the shipped limit of a verb: with
 # `tool_calls = 60` here, `describe`, `design` and `low-level-design` lose their shipped
@@ -128,7 +129,7 @@ result_chars = 30000
 [agents.types.recorder]      # decisions, explain, owner_brief
 profile = "sonnet"
 
-[agents.types.researcher]    # describe, lookup, research
+[agents.types.researcher]    # describe, lookup, research, research-skip
 profile = "sonnet"
 tool_calls = "none"
 read_chars = 600000          # a researcher reads more source code than the other types
@@ -144,7 +145,7 @@ result_chars = 20000
 # A verb is a profile name (`review = "opus"`), or a table with `profile` and limits.
 # The run verbs:     draft, revise, review, extract, detail, describe, options, design,
 #                    design-details, low-level-design, decisions, lookup, builder,
-#                    consistency, plan, plan-fix, research
+#                    consistency, plan, plan-fix, research, research-skip
 # The session verbs: rate, explain, complete, owner_brief, executor (a profile name only)
 
 [agents.verbs]
@@ -165,6 +166,7 @@ executor = "sonnet"          # the coding agent of the executor pass: the model 
 # plan = "sonnet"
 # plan-fix = "sonnet"
 # research = "sonnet"
+# research-skip = "sonnet"
 # rate = "opus"
 # explain = "sonnet"
 # complete = "opus"

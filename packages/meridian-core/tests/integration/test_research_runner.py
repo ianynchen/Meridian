@@ -166,6 +166,7 @@ def runner(
     web: bool = True,
     limits: dict[str, Limits] | None = None,
     sweep: DecisionSweep | None = None,
+    research_skip: str = "ask",
 ) -> DraftRunner:
     return DraftRunner(
         service,
@@ -176,6 +177,7 @@ def runner(
         consistency_pass=False,
         limits=limits,
         sweep=sweep,
+        research_skip=research_skip,
     )
 
 
@@ -755,3 +757,52 @@ async def test_a_gap_in_the_sessions_own_reading_is_recorded_and_asks_the_owner_
     [item] = (await service.document_view(doc_id)).open_threads
     messages = await service.thread_messages(doc_id)
     assert [m.body for m in messages if m.thread_id == item.id] == [ask["question"]]
+
+
+async def test_a_research_run_writes_its_skipped_subjects_in_the_same_revision(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """The rule's run (research-skip spec): the subjects in `skipped` get one `skipped` claim
+    each, with that reason, in the revision that holds the found claims."""
+    doc_id = await tdd(service, meridian_store)
+    before = (await service.document_view(doc_id)).latest_revision
+    fake = SubjectEngine({"libraries": [found(claim())]})
+    runs = runner(service, fake)
+    why = "The design names no outside service."
+
+    run = await runs.start_research(doc_id, [], ["libraries"], skipped={"pitfalls": why})
+    await runs.wait_idle()
+
+    done = await service.get_run(run.id)
+    assert done.state == "succeeded"
+    assert sorted(s.subject for s in fake.sessions) == ["libraries"]  # no session for a skip
+    view = await service.document_view(doc_id)
+    assert view.latest_revision is not None
+    assert view.latest_revision.seq == (0 if before is None else before.seq) + 1  # one write
+    assert [(c["subject"], c["status"], c["claim"]) for c in await research(service, doc_id)] == [
+        ("libraries", "cited", "push_all is deprecated since version 4.0."),
+        ("pitfalls", "skipped", f"Skipped by the rule: {why}"),
+    ]
+    assert len({c["id"] for c in await research(service, doc_id)}) == 2
+    assert str((done.usage or {})["result"]).endswith(f"Skipped: pitfalls ({why}).")
+
+
+async def test_a_subject_both_asked_and_skipped_is_refused(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sources: dict[str, Any],
+) -> None:
+    doc_id = await tdd(service, meridian_store)
+    runs = runner(service, SubjectEngine({}), sources)
+    why = {"libraries": "No library is new."}
+
+    with pytest.raises(ValueError, match="^The subject libraries is both asked and skipped$"):
+        await runs.start_research(doc_id, [], ["libraries", "pitfalls"], skipped=why)
+    with pytest.raises(ValueError, match="^The subject libraries is both asked and skipped$"):
+        await runs.start_research(doc_id, [], skipped=why)  # None: each subject is asked
+    with pytest.raises(ValueError, match="^unknown subject 'weather'"):
+        await runs.start_research(doc_id, [], ["libraries"], skipped={"weather": "No."})
+    # only Describe runs: no research session stores the skip
+    with pytest.raises(ValueError, match="^A skip needs a research session"):
+        await runs.start_research(doc_id, ["app"], ["existing"], skipped=why)
+    assert await service.runs_for(doc_id) == []

@@ -108,3 +108,11 @@ async def test_no_hand_changes_a_claim_and_a_claim_is_stored_only_in_its_run(
     with pytest.raises(ValueError, match="is not a running research run"):
         await service.store_research(doc_id, ended.id, [PUSH], ["libraries"])
     assert await research(service, doc_id) == [claim]
+
+
+async def test_a_research_skip_run_row_can_be_started(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    doc_id = await tdd(service, meridian_store)
+    run = await service.start_run(doc_id, "research-skip", None)
+    assert run.verb == "research-skip"
