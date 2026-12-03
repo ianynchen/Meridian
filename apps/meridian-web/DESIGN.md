@@ -287,7 +287,7 @@ A line of state dots: one dot for each stage of a project, in order, on one 2px 
 - **In work:** a 4px `work` ring with an open centre.
 - **Not started:** an empty ring (2px, `line-strong`).
 - **Waits on the owner (large size only):** a `you` ring round the dot, with a gap in the ground colour. It adds to the state of the dot; it does not replace it.
-- **Large (the chain of a project page):** four stages in four equal columns; 1rem dots; under each dot the stage name (600, 1rem), then each document as a link on its own line with its tags in a row under it.
+- **Large (the chain of a project page):** the seven stages of the list in seven equal columns (owner, 2026-12-03); 1rem dots; under each dot the stage name (600, 1rem). Up to the TDD: each document as a link on its own line with its tags in a row under it. After the TDD (low-level TDDs, plans): the count as one tag and a link down to the component table. Work orders: the hatched dot and "not built yet".
 - **Small (a row of the projects list):** seven stages in seven equal columns; 0.85rem dots; under each dot the stage name (600, 0.85rem) and the state in words, in the state colour.
 - **Narrow window:** the line turns to the vertical (see Layout).
 
