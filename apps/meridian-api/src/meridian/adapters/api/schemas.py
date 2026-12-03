@@ -218,6 +218,23 @@ class EvidenceSummaryOut(BaseModel):
     findings: int
 
 
+class ResearchVerdictOut(BaseModel):
+    subject: str
+    verdict: str  # "research" | "skip"
+    reason: str
+
+
+class ResearchCheckOut(BaseModel):
+    """The newest research-skip check while the research step waits (research-skip spec)."""
+
+    run_id: UUID
+    state: str
+    verdicts: list[ResearchVerdictOut]  # none unless the check succeeded
+    always: list[str]  # the subjects code always runs
+    sources: list[str]  # the sources the check used
+    reason: str | None  # why a failed check failed
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
@@ -256,6 +273,7 @@ class DocumentDetail(BaseModel):
     parent_notice: str | None  # the gate reason while a document above is draft
     evidence_summary: EvidenceSummaryOut | None  # None: no review checked evidence yet
     owner_brief: OwnerBriefOut | None  # the newest revision's that has one; None: none has
+    research_check: ResearchCheckOut | None  # `assisted` mode only, while the research waits
 
 
 class StartChildIn(BaseModel):
@@ -289,6 +307,14 @@ class DescribeIn(BaseModel):
 class ResearchIn(BaseModel):
     sources: list[str]  # the names of the sources that the sessions read; none: no source
     subjects: list[str] | None = None  # None: each subject of the document type
+
+
+class ResearchChoiceIn(BaseModel):
+    """The owner's choice after the check in the `assisted` mode (research-skip spec)."""
+
+    subjects: list[str]  # the ticked subjects; code adds the subjects it always runs
+    sources: list[str]
+    reason: str | None = None  # needed to skip a subject the agent said to research
 
 
 class Started(BaseModel):

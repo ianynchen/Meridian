@@ -304,15 +304,17 @@ can change have a claim, or the mark of an unchecked fact?"
 
 ```toml
 [agents]
-research_skip = "ask"    # "ask": the owner decides; "rule": an agent judges by the rule
+research_skip = "ask"    # "ask": the owner decides; "rule": an agent judges by the rule;
+                         # "assisted": the agent judges, the owner chooses (§18)
 ```
 
 - **`ask`** (the default, as decision 2): the gate names the two actions, "Run the
   research" and "Skip the research". A skip needs the owner's reason.
-- **`rule`**: the research run starts by itself where the gate would stop. Its first
-  session, the verb `research-skip`, reads the brief or the parent documents, can
-  search the sources, and gives for each subject `research` or `skip` with one
-  sentence of reason. Code then opens a session only for the subjects with `research`.
+- **`rule`**: the check starts by itself where the gate would stop. The check is its
+  own run, the verb `research-skip`, before the research run (§18). It reads the brief or
+  the parent documents, can search the sources, and gives for each subject `research` or
+  `skip` with one sentence of reason. Code then starts the research run with a session
+  only for the subjects with `research`.
   The run's result line states each verdict (Compound: "Announce the decision and the
   intent briefly before continuing"), and the owner can run a skipped subject later.
 
@@ -393,8 +395,8 @@ change to a component.
   §4.5; the subjects of each type. The review criterion comes with slice 3 (v23), when
   a run can fill the section.
 - **Migration:** `research` in the `agent_run.verb` CHECK (GUIDELINES §7: for approval).
-- **Config:** `[agents] research_skip` (`ask` or `rule`; default `ask`); the session
-  verb `research-skip`. The default of `web_lookups` becomes `true` (the example file, the README
+- **Config:** `[agents] research_skip` (`ask`, `rule` or `assisted`, §18; default `ask`);
+  the run verb `research-skip`. The default of `web_lookups` becomes `true` (the example file, the README
   and the RUNBOOK change with it). `research` is a run verb (it has a run row and its own limits and
   allowed tools), in `VERB_TYPES` with the type `researcher`. No new key.
 - **Service:** a save by code that sets the status of the kept claims and attaches a
@@ -780,3 +782,62 @@ holds the broken text.
    do: the store keeps no link from an item to its suggestion. Known issue, low
    probability: the user chooses an option, then rejects the suggestion that writes it;
    they close the item by hand.
+## 19. Skip modes (2026-12-02)
+
+The spec is `docs/superpowers/specs/2026-12-02-research-skip-modes-design.md`. It builds
+the `rule` mode of §4.5 and adds a third mode, `assisted`.
+
+1. **Three modes.** `[agents] research_skip` in `meridian.toml` is `ask` (the default),
+   `rule` or `assisted`. Another value stops `meridian serve` with a config error.
+   - `ask`: the owner decides, as before. The page has "Run the research" and "Skip the
+     research".
+   - `rule`: an agent judges each subject, and the research follows by itself.
+   - `assisted`: an agent judges each subject, and the owner chooses in a dialog.
+2. **The check is its own run.** Its verb is `research-skip` (agent type `researcher`),
+   before the research run. It starts by itself in `rule` and `assisted`: at
+   `POST /documents` for a new PRD, and at the start of a TDD. A document whose research
+   step is done gets no check. The check reads what the research reads, can search the
+   sources, and has no web. It gives one verdict for each subject that can run:
+   `research` or `skip`, with one sentence of reason. `existing` and `decisions` get no
+   verdict: code always runs them. The run record keeps the verdicts, the sources and the
+   always-run subjects (`usage["research_skip"]`). Example result line: "Research
+   suggested: features, domain. Skip suggested: pitfalls (the brief names no outside
+   service)."
+3. **`rule`.** After the check, code starts the research run of the `research` subjects
+   and the always-run subjects. Each `skip` subject gets a `skipped` claim: "Skipped by
+   the rule: <reason>". When no subject can find a fact, code records the rule's skip. A
+   new PRD drafts after either.
+4. **The dialog (`assisted`).** The detail (`GET /documents/{id}`) has `research_check`
+   while the research step waits; else it is null. It is null in the other modes, also
+   when an older check exists. The portal shows the dialog when the check has verdicts:
+
+   > The agent suggests research on features and domain, and to skip pitfalls.
+   > [x] features — the brief names three comparable products to check
+   > [x] domain — orders carry personal data
+   > [ ] pitfalls — skip: the brief names no outside service
+   > existing — always runs
+   > Research: the sources to read [x] app
+   > Reason for a subject you skip against the agent's advice: [________]
+   > [Confirm] [Close]
+
+   The boxes are ticked as the agent suggests. The source boxes are ticked with the
+   check's sources.
+5. **The choice.** Confirm sends `POST /documents/{id}/research/choice` with
+   `{"subjects": [...], "sources": [...], "reason": "..." or null}`.
+   - The research run starts for the ticked subjects and the always-run subjects (202).
+   - An unticked subject that the agent said to skip gets the agent's reason.
+   - An unticked subject that the agent said to research needs the owner's reason: "Skipped
+     by the owner: <reason>". With no reason the answer is 400.
+   - When no subject runs, the skip is recorded (204; on a new PRD, 202 with the draft).
+   - When the research step is done (for example, the owner pressed "Run the research"),
+     the choice gets 400. While a run works, it gets 409.
+   Close hides the dialog. The `ask` actions stay on the page, so the owner can still run
+   all or skip all.
+6. **A failed check.** A failed check (its time cap, no valid output after the repair turn)
+   leaves the `ask` actions. The page shows the reason: "The research check failed:
+   <reason>". `rule` starts nothing after a failed check.
+7. **Known issue (not built).** A skip of every subject that mixes the owner's reason and
+   the agent's reasons is not recorded as such. Example: the owner unticks `features`,
+   which the agent said to research, and no subject runs. Then every subject gets the
+   owner's reason, also `pitfalls`, which the agent said to skip. Before any revision (a
+   new PRD), `creation_skip` must first store who skipped each subject.

@@ -329,6 +329,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/research/choice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The owner's choice after the research check (`assisted` mode): research the ticked subjects, skip the others */
+        post: operations["choose_research_documents__document_id__research_choice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/research/skip": {
         parameters: {
             query?: never;
@@ -828,6 +845,7 @@ export interface components {
             parent_passages: components["schemas"]["PassageOut"][];
             /** Parent Type */
             parent_type: string | null;
+            research_check: components["schemas"]["ResearchCheckOut"] | null;
             /** Research Wait */
             research_wait: string | null;
             revision: components["schemas"]["RevisionOut"] | null;
@@ -1141,12 +1159,54 @@ export interface components {
             /** Body */
             body: string;
         };
+        /**
+         * ResearchCheckOut
+         * @description The newest research-skip check while the research step waits (research-skip spec).
+         */
+        ResearchCheckOut: {
+            /** Always */
+            always: string[];
+            /** Reason */
+            reason: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Sources */
+            sources: string[];
+            /** State */
+            state: string;
+            /** Verdicts */
+            verdicts: components["schemas"]["ResearchVerdictOut"][];
+        };
+        /**
+         * ResearchChoiceIn
+         * @description The owner's choice after the check in the `assisted` mode (research-skip spec).
+         */
+        ResearchChoiceIn: {
+            /** Reason */
+            reason?: string | null;
+            /** Sources */
+            sources: string[];
+            /** Subjects */
+            subjects: string[];
+        };
         /** ResearchIn */
         ResearchIn: {
             /** Sources */
             sources: string[];
             /** Subjects */
             subjects?: string[] | null;
+        };
+        /** ResearchVerdictOut */
+        ResearchVerdictOut: {
+            /** Reason */
+            reason: string;
+            /** Subject */
+            subject: string;
+            /** Verdict */
+            verdict: string;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -2441,6 +2501,75 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Started"];
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_research_documents__document_id__research_choice_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchChoiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description No subject runs: the skip is recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {

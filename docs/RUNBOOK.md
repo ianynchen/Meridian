@@ -766,6 +766,20 @@ out `-n`.
   (declaration v23).
 - The portal has "Run the research" (with the sources to read) and "Skip the research" on a
   TDD. The readable Research page comes later.
+- **Skip modes** (research.md §18). `[agents] research_skip` in `meridian.toml` is `ask`
+  (the default: the owner runs or skips the research), `rule` or `assisted`. In `rule` and
+  `assisted`, a new PRD and a new TDD start a check run (verb `research-skip`) in place of
+  the research. The check gives `research` or `skip` for each subject. In `rule` the
+  research of the `research` subjects follows by itself.
+- **The dialog (`assisted`).** The document page shows the agent's verdicts, ticked as the
+  agent suggests, and the source boxes. Change the ticks and press Confirm. A subject that
+  you untick against the agent's advice needs your reason. Close hides the dialog; "Run the
+  research" and "Skip the research" stay. Confirm calls `POST
+  /documents/{id}/research/choice` with `{"subjects": [...], "sources": [...], "reason":
+  null}`: 202 with the research run, 204 when it records a skip, 400 when a reason is
+  missing or the research step is done.
+- When the check fails, the page says "The research check failed: <reason>". Use "Run the
+  research" or "Skip the research".
 
 ### Working a PRD in the portal
 

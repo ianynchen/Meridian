@@ -55,6 +55,7 @@ import {
   WaitingFold,
 } from "./ItemParts";
 import { OwnerBrief } from "./OwnerBrief";
+import { ResearchDialog } from "./ResearchDialog";
 
 type Detail = components["schemas"]["DocumentDetail"];
 type Block = components["schemas"]["BlockOut"];
@@ -391,6 +392,8 @@ export default function DocumentPage() {
   const [parentItems, setParentItems] = useState<Item[]>([]);
   // The open sections of the saved revision, by section id; absent means the default.
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  // The research check whose dialog the owner closed or confirmed: its run id.
+  const [checkDone, setCheckDone] = useState<string | null>(null);
   const openKey = `meridian-open-sections:${id}`;
 
   // A poll that succeeds clears the error; an action reloads with
@@ -528,6 +531,7 @@ export default function DocumentPage() {
 
   const api = createApi();
   const status = runStatusText(detail.run);
+  const check = detail.research_check;
   const editOpen = editing !== null;
   const blocked = running || busy || editOpen;
   const blockedWhy = editOpen ? EDIT_FIRST : undefined;
@@ -1148,6 +1152,28 @@ export default function DocumentPage() {
           {noSources && <span> {NO_SOURCES}</span>}
         </form>
       )}
+      {check &&
+        check.verdicts.length > 0 &&
+        !running &&
+        checkDone !== check.run_id && (
+          <ResearchDialog
+            check={check}
+            // the configured sources, and the check's (a new PRD's from its creation)
+            sources={[...new Set([...detail.sources, ...check.sources])].sort()}
+            busy={busy}
+            onConfirm={(body) =>
+              void act(
+                () =>
+                  api.POST("/documents/{document_id}/research/choice", {
+                    params: { path: { document_id: id } },
+                    body,
+                  }),
+                () => setCheckDone(check.run_id),
+              )
+            }
+            onClose={() => setCheckDone(check.run_id)}
+          />
+        )}
       {detail.can_research && (
         <form
           onSubmit={(e) => {

@@ -423,6 +423,11 @@ class DraftRunner:
         """The names of the configured source repositories, sorted."""
         return sorted(self._sources)
 
+    @property
+    def research_skip(self) -> str:
+        """The research step's mode: `ask`, `rule` or `assisted` (research-skip spec)."""
+        return self._research_skip
+
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
 

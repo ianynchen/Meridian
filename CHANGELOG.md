@@ -16,6 +16,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   its own for a conflict that the option names. A portal item that a grandchild raised
   shows its origin. Found in the live check of 2026-12-02: the prompt rule alone wrote
   a conflicting choice as a decision.
+- Research skip modes (research.md §19): `[agents] research_skip` is `ask` (the default),
+  `rule` or `assisted`. In `rule` and `assisted` a new PRD or TDD starts a check run (verb
+  `research-skip`, migration 0030) that gives `research` or `skip` for each subject. `rule`
+  then researches the `research` subjects and records the others as `skipped`. `assisted`
+  shows the verdicts in a dialog on the document page; the owner changes the ticks and
+  confirms (`POST /documents/{id}/research/choice`). The detail has `research_check` in
+  `assisted` mode. A failed check leaves "Run the research" and "Skip the research".
 - Each option of a design or low-level design question names what it breaks (research.md
   §17): a line "Conflicts:" with each requirement, decision or code rule, or "none found";
   code refuses an option with no such line. A prompt rule asks the answer run to check the
