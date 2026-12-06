@@ -3,12 +3,14 @@
 version: 1
 slug: "src-app-projects-id-page-tsx"
 primary_target: "src/app/projects/[id]/page.tsx"
-related_targets: ["src/app/projects/page.tsx","src/app/page.tsx"]
+related_targets: ["src/app/projects/page.tsx","src/app/page.tsx","src/app/projects/[id]/plans/page.tsx"]
 ---
 
 # Project pages
 
 Scope: the landing page (`/`), the projects list (`/projects`) and one project (`/projects/[id]`). Visitor mode: Operate.
+
+The Plans page (`/projects/[id]/plans`, linked from the Plans step, the Plan column head and a plan's crumb) shows the components in build steps as a dependency map, the cycle row and "Before the work can start"; on a phone it is a list grouped by step.
 
 Audience and job: the one technical owner, at a desk, who must see where each project is and what waits on them, then go to the document that needs them.
 

@@ -4,7 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
 ### Added
+- Dependencies across components (plan.md §5.4). A TDD contract has `provider` (declaration
+  v25), the component that provides it; an event is provided by its emitter. New checks, all
+  of which refuse Ratify (a save refuses only a new failure): `provider-missing`,
+  `provider-not-party`, `component-cycle` (TDD), `operation-not-built`, `flow-cycle`
+  (low-level TDD) and `work-order-cycle-across` (plan). A TDD from before v25 gets none of
+  them until its next save; its providers are inferred for the needs and the map.
+- The needs of a plan are computed when read: `GET /documents/{id}` of a plan has `needs`,
+  and `GET /documents/{tdd_id}/components` gives the components with their build steps, needs
+  and cycles. A need blocks nothing.
+- The plan page panel "What this plan needs from other components" and the row "Needs" on a
+  work order.
+- The Plans page of a project (`/projects/{id}/plans`): the dependency map in build steps,
+  the cycle, "Before the work can start", the plans list, and a list on a phone. The project
+  page links to it from the Plans step and the Plan column head, and a plan from its crumb.
 - The Settings page (`/settings`, in the main menu): the owner edits `meridian.toml` in the
   portal: the switches under `[agents]`, the shared limits, the profiles, the type and verb
   profiles and limits, the sources and the scratch folder. A save writes the file (only the
@@ -79,11 +95,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   is refused; each subject needs a claim or one `nothing-found`.
 
 ### Changed
+- `scenario-system-test` is exact: a caller of a contract calls its `provider`; the parties
+  count only for a contract with no `provider`.
 - The `RunCoordinator` owns every chain of runs and the swap of the runner. The next step
   reads the current runner; a run in progress finishes on its own runner. The runner has
   no chain function, and a test keeps it so (`docs/components/run-coordinator.md`).
 
 ### Fixed
+- A document type that is not an abbreviation shows in lower case: "plan", no longer "PLAN"
+  (`typeName`).
 - A research session no longer asks the owner about gaps in its own reading (a page that
   gave an error, so it read another copy): it writes them in `gaps`, which the run record
   keeps. A fact that the document needs and that has no source is still a question
