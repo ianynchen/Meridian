@@ -3,7 +3,14 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BOX_H, BOX_W, boxState, layout, leadText } from "@/lib/depmap";
+import {
+  BOX_H,
+  BOX_W,
+  boxState,
+  cycleText,
+  layout,
+  leadText,
+} from "@/lib/depmap";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { type Project, projectOf, type Summary } from "@/lib/projects";
@@ -86,7 +93,7 @@ function DepMap({ data, tdd }: { data: ComponentsOut; tdd: Summary }) {
           >
             <defs>
               <marker
-                id="depmap-head"
+                id={`depmap-head-${tdd.id}`}
                 viewBox="0 0 8 8"
                 refX="8"
                 refY="4"
@@ -98,7 +105,8 @@ function DepMap({ data, tdd }: { data: ComponentsOut; tdd: Summary }) {
                 <path d="M0 0 L8 4 L0 8 z" />
               </marker>
               <marker
-                id="depmap-head-cycle"
+                id={`depmap-cycle-${tdd.id}`}
+                className="cycle"
                 viewBox="0 0 8 8"
                 refX="8"
                 refY="4"
@@ -115,7 +123,7 @@ function DepMap({ data, tdd }: { data: ComponentsOut; tdd: Summary }) {
                 key={`${a.from} ${a.to}`}
                 d={a.d}
                 className={a.cycle ? "cycle" : undefined}
-                markerEnd={`url(#depmap-head${a.cycle ? "-cycle" : ""})`}
+                markerEnd={`url(#depmap-${a.cycle ? "cycle" : "head"}-${tdd.id})`}
               />
             ))}
           </svg>
@@ -133,7 +141,14 @@ function DepMap({ data, tdd }: { data: ComponentsOut; tdd: Summary }) {
                   <Tags c={c} />
                 </span>
                 <span className="sr-only">
-                  . Needs: <Names ids={c.needs} all={data.components} />.
+                  {" "}
+                  {stepName(c.step)}.
+                  {c.needs.length > 0 && (
+                    <>
+                      {" "}
+                      Needs <Names ids={c.needs} all={data.components} />.
+                    </>
+                  )}
                 </span>
               </Link>
             );
@@ -198,7 +213,10 @@ function TddPlans({
       {data === undefined ? (
         <p className="lead">Reading the components…</p>
       ) : data === "failed" ? (
-        <p role="alert">The components could not be read. Open the TDD.</p>
+        <p role="alert">
+          The components could not be read.{" "}
+          <Link href={`/documents/${tdd.id}`}>Open the TDD.</Link>
+        </p>
       ) : data.components.length === 0 ? (
         <p className="lead">The TDD has no components yet.</p>
       ) : (
@@ -222,8 +240,9 @@ function TddMap({ tdd, data }: { tdd: Summary; data: ComponentsOut }) {
       ) : (
         data.cycles.map((cycle) => (
           <p key={cycle.join(" ")} className="cycle-row">
-            Cycle: {[...cycle, cycle[0]].map(name).join(" → ")}.{" "}
-            <Link href={`/documents/${tdd.id}`}>Fix it in the TDD.</Link>
+            <Link href={`/documents/${tdd.id}`}>
+              {cycleText(cycle.map(name))}
+            </Link>
           </p>
         ))
       )}

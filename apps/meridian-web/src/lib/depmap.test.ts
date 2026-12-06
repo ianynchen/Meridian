@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Box, boxState, layout, leadText } from "./depmap";
+import { type Box, boxState, cycleText, layout, leadText } from "./depmap";
 
 const trial = [
   { id: "A", step: 2 },
@@ -79,6 +79,64 @@ describe("layout", () => {
       a.d.split(/[ ,]+/).slice(-2).join(" "),
     );
     expect(new Set(ends).size).toBe(2);
+  });
+
+  it("orders an arrow's end on a box by where it comes from, a lane or a box", () => {
+    const comps = [
+      { id: "A", step: 1 },
+      { id: "B", step: 1 },
+      { id: "L", step: 1 },
+      { id: "T", step: 3 },
+      { id: "D", step: 2 },
+      { id: "E", step: 2 },
+    ];
+    // L (row 2) runs in the gap under row 0; E (row 1 of step 2) comes in straight, lower.
+    const edges: [string, string][] = [
+      ["T", "L"],
+      ["T", "E"],
+    ];
+    const { arrows } = layout(comps, edges, []);
+    const endY = (from: string) =>
+      Number(
+        arrows
+          .find((a) => a.from === from)
+          ?.d.split(/[ ,]+/)
+          .at(-1),
+      );
+    expect(endY("L")).toBeLessThan(endY("E"));
+  });
+
+  it("gives the boxes in the order of the columns, then the rows", () => {
+    const { boxes } = layout(trial, trialEdges, []);
+    expect(boxes.map((b) => b.id)).toEqual(["B", "C", "A", "D"]);
+  });
+
+  it("keeps the arrows of a cycle inside the size, in the last column too", () => {
+    const comps = [
+      { id: "S", step: 1 },
+      { id: "R", step: 2 },
+      { id: "X", step: null },
+      { id: "Y", step: null },
+      { id: "Z", step: null },
+    ];
+    const edges: [string, string][] = [
+      ["X", "Y"],
+      ["Y", "Z"],
+      ["Z", "X"],
+      ["X", "S"],
+      ["R", "S"],
+    ];
+    const { arrows, width, height } = layout(comps, edges, [["X", "Y", "Z"]]);
+    expect(arrows.filter((a) => a.cycle)).toHaveLength(3);
+    for (const a of arrows) {
+      const n = a.d.match(/-?[\d.]+/g)?.map(Number) ?? [];
+      for (let i = 0; i < n.length; i += 2) {
+        expect(n[i]).toBeGreaterThanOrEqual(0);
+        expect(n[i]).toBeLessThanOrEqual(width);
+        expect(n[i + 1]).toBeGreaterThanOrEqual(0);
+        expect(n[i + 1]).toBeLessThanOrEqual(height);
+      }
+    }
   });
 
   it("lays out 15 components in 6 steps with no overlap, inside the size", () => {
@@ -166,6 +224,19 @@ describe("leadText", () => {
   it("says one step and one plan in the singular", () => {
     expect(leadText([part(1, true, "ratified")])).toBe(
       "1 component in 1 build step. 1 plan: 1 ratified, 0 draft. An arrow goes from a component to the ones that need it.",
+    );
+  });
+});
+
+describe("cycleText", () => {
+  it("names the components of a cycle back to the first", () => {
+    expect(cycleText(["Draft runner", "Meridian API"])).toBe(
+      "Cycle: Draft runner → Meridian API → Draft runner. Fix it in the TDD.",
+    );
+  });
+  it("names a longer cycle in its order", () => {
+    expect(cycleText(["A", "B", "C"])).toBe(
+      "Cycle: A → B → C → A. Fix it in the TDD.",
     );
   });
 });

@@ -1014,7 +1014,7 @@ p.cycle-row > a {
   stroke: var(--you);
 }
 
-.depmap #depmap-head-cycle path {
+.depmap marker.cycle path {
   fill: var(--you);
 }
 
