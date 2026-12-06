@@ -21,6 +21,7 @@ import {
 import { evidenceLine } from "@/lib/evidence";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
+import { originText, waitGroups } from "@/lib/integrationPlan";
 import { openItemGroups } from "@/lib/itemGroups";
 import { ownerBriefNotes } from "@/lib/ownerBrief";
 import {
@@ -64,6 +65,7 @@ type Decision = components["schemas"]["DecisionOut"];
 type Section = components["schemas"]["SectionOut"];
 type Item = components["schemas"]["ItemOut"];
 type Passage = components["schemas"]["PassageOut"];
+type Waits = components["schemas"]["WaitsOut"];
 
 const NO_SOURCES = "No source repositories in meridian.toml";
 // The low-level TDD section whose items the page draws as diagrams (low-level-flows §3.4).
@@ -136,10 +138,13 @@ function BlockBody({
   passages,
   links,
   needs,
+  shownAs,
 }: {
   b: Block;
   sec: Section;
   passages: Passage[];
+  // A field shown in its own way: its label and its value (an integration work order's waits).
+  shownAs?: Record<string, [string, React.ReactNode]>;
   // Each item id as a link to its block; ids that name no block stay text.
   links?: (id: string) => React.ReactNode;
   // A work order's last row: what it needs from other components.
@@ -159,17 +164,19 @@ function BlockBody({
       <dl className="fields">
         {parts.map(([field, text]) => (
           <div key={field}>
-            <dt>{fieldLabel(field)}</dt>
+            <dt>{shownAs?.[field]?.[0] ?? fieldLabel(field)}</dt>
             <dd>
-              {links && sec.list_fields.includes(field)
-                ? text.split(", ").map((id, n) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a list of ids in its stored order
-                    <span key={n}>
-                      {n > 0 && ", "}
-                      {links(id)}
-                    </span>
-                  ))
-                : text}
+              {shownAs?.[field]
+                ? shownAs[field][1]
+                : links && sec.list_fields.includes(field)
+                  ? text.split(", ").map((id, n) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: a list of ids in its stored order
+                      <span key={n}>
+                        {n > 0 && ", "}
+                        {links(id)}
+                      </span>
+                    ))
+                  : text}
             </dd>
           </div>
         ))}
@@ -180,6 +187,42 @@ function BlockBody({
           </div>
         )}
       </dl>
+    </>
+  );
+}
+
+/** An integration work order's waits: each component's name, then its work orders, each a
+ * link to its block on the component's plan. */
+function WaitsFor({ waits }: { waits: Waits[] }) {
+  return (
+    <>
+      <ul className="wait-list">
+        {waitGroups(waits).map((g) => (
+          <li key={g.name}>
+            <span>{g.name}</span>
+            <span>
+              {g.parts.map((p, n) =>
+                p.href ? (
+                  <Link
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one line in order
+                    key={n}
+                    className="wo-link"
+                    aria-label={p.label}
+                    href={p.href}
+                  >
+                    {p.text}
+                  </Link>
+                ) : (
+                  p.text
+                ),
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <span className="wait-note">
+        and what these need, as the work queue shows
+      </span>
     </>
   );
 }
@@ -265,12 +308,7 @@ function ItemRow({
       {item.severity ?? "no rating"} · {item.state}
       {item.reopened && " (reopened by a review)"}
       <ItemText item={item} />
-      {item.origin && (
-        <p>
-          From the {childType ? typeName(childType) : "child document"} of{" "}
-          {item.origin}
-        </p>
-      )}
+      {item.origin && <p>{originText(item.origin, childType)}</p>}
       {open && item.reason && <> — reason: {item.reason}</>}
       {item.explanation && (
         <details>
@@ -376,7 +414,14 @@ const POLL_MS = 2000;
 // The section of the saved revision that starts open; every other one starts folded (§3.3).
 // The sections that are open when the page opens: the summary of a design, and the content
 // of a plan (owner, 2026-12-01: the work orders must be in view).
-const OPEN_FIRST = ["design-summary", "plan-summary", "work-orders"];
+const OPEN_FIRST = [
+  "design-summary",
+  "plan-summary",
+  "work-orders",
+  "integration-summary",
+  "system-scenarios",
+  "integration-work-orders",
+];
 
 /**
  * One document: saved revision, the agent's suggestion, its items, and the
@@ -811,6 +856,18 @@ export default function DocumentPage() {
       >
         {itemId}
       </a>
+    );
+  };
+  const integration = detail.integration;
+  // On an integration plan, a criterion that a component's own tests prove says which one.
+  const linkOf = (itemId: string) => {
+    const by = integration?.proven_elsewhere[itemId];
+    if (!by) return idLink(itemId);
+    return (
+      <>
+        {idLink(itemId)}{" "}
+        <span className="proven-by">· proven elsewhere by {by}</span>
+      </>
     );
   };
   // The API decides: no run, no suggestion, no content but research, and the research gate
@@ -1315,7 +1372,21 @@ export default function DocumentPage() {
                         b={b}
                         sec={sec}
                         passages={detail.parent_passages}
-                        links={idLink}
+                        links={linkOf}
+                        shownAs={
+                          sec.id === "integration-work-orders" &&
+                          integration?.waits[b.label]?.length
+                            ? {
+                                waits: [
+                                  "Waits for",
+                                  <WaitsFor
+                                    key="waits"
+                                    waits={integration.waits[b.label]}
+                                  />,
+                                ],
+                              }
+                            : undefined
+                        }
                         needs={
                           sec.id === "work-orders" &&
                           detail.needs && (

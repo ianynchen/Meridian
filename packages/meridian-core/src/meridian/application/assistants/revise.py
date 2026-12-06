@@ -78,6 +78,7 @@ from meridian.application.docmodel import (
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES
 from meridian.application.docmodel.dependencies import check_across_components
+from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -142,6 +143,11 @@ _VERB_SECTIONS = {
         _CLARIFICATIONS,
     ),  # the fix of a plan review's blocking findings (plan §5.5)
 }
+#: The type whose plan run asks the owner nothing (integration plan spec, "The run").
+_INTEGRATION_PLAN = "integration-plan"
+#: The sections a plan run (and its fix) on an integration plan changes, besides the
+#: Integration Summary, its gate section.
+_INTEGRATION_SECTIONS = ("system-scenarios", "integration-work-orders")
 #: The Design Summary field that lists the ACs that no scenario of the component can prove.
 _PROVEN_ELSEWHERE = "proven_elsewhere"
 #: The section whose item ends the design rounds: the design is drafted.
@@ -321,6 +327,32 @@ _FIX_ONE_SUGGESTION = _PLAN_ONE.model_copy(
 _PLAN_WAITS = (
     "The plan is not written: the planner has questions. Answer and accept each question,"
     " and accept the list of the agent's calls. Then write the plan again."
+)
+#: The checks of a plan run on an integration plan: it asks the owner nothing, so an item on
+#: the plan goes back; a question or a gap is a finding on the TDD.
+_INTEGRATION_ASKS = _PLAN_ASKS.model_copy(
+    update={
+        "message": "An integration plan run asks the owner nothing and raises no item on the"
+        " plan: raise a question, a gap or a fault of the design as a finding on the TDD with"
+        " parent_item"
+    }
+)
+_INTEGRATION_ONE = _PLAN_ONE.model_copy(
+    update={
+        "message": "An integration plan run makes one suggestion: put the Integration Summary,"
+        " every system scenario and every integration work order in it"
+    }
+)
+_INTEGRATION_EMPTY = _PLAN_EMPTY.model_copy(
+    update={
+        "message": "An integration plan run has no suggestion and no item: write the plan, or"
+        " raise with parent_item the findings on the TDD that say why it cannot be written"
+    }
+)
+#: The result line of an integration plan run that raised only findings on the TDD.
+_INTEGRATION_NOT_WRITTEN = (
+    "The integration plan is not written: the TDD lacks what a work order needs. The run"
+    " raised its findings on the TDD. Close them there, then write the plan again."
 )
 #: The result line of a plan run that raised only findings on the low-level TDD.
 _PLAN_NOT_WRITTEN = (
@@ -1043,6 +1075,8 @@ def _scope(doc_type: DocumentType, verb: str) -> list[Section]:
         section = choice_section(doc_type)
         assert section is not None  # `start_options` refused a type without it
         own: tuple[str, ...] = (section.id,)
+    elif doc_type.id == _INTEGRATION_PLAN and verb in ("plan", FIX_VERB):
+        own = _INTEGRATION_SECTIONS
     else:
         own = _VERB_SECTIONS[verb]
     return [s for s in doc_type.sections if s.id in own or s.role == "gate"]
@@ -1132,10 +1166,12 @@ class _ReviseRuns:
         coherence = False  # a writing run on a document with groups: `first_prompt` sets it
         decision_group: Group | None = None  # of a round: the group of every Design Decision
         reads = items if items is not None else None if sources is None else sources.items
+        integration = False  # a plan run on an integration plan: `first_prompt` sets it
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal phase, full, item_ids, coherence, decision_group
+            nonlocal phase, full, item_ids, coherence, decision_group, integration
             view = await self._service.document_view(run.document_id)
+            integration = view.document.doc_type == _INTEGRATION_PLAN
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
             stored = StoredContent.model_validate(view.latest_revision.content)
@@ -1230,7 +1266,11 @@ class _ReviseRuns:
                     " decided Design Decision whose rationale starts with its ref):\n"
                     + "\n".join(f"- {ref}: {text}" for ref, text in missing)
                 )
-            if run.verb == "plan" and (answers := await self._plan_answers(run.document_id)):
+            if (
+                run.verb == "plan"
+                and not integration
+                and (answers := await self._plan_answers(run.document_id))
+            ):
                 tail.append(
                     "\n\nAnswered questions, with the list of your calls that the owner kept"
                     " (write each answer and each kept call as an item of Clarifications; the"
@@ -1316,12 +1356,15 @@ class _ReviseRuns:
             elif run.verb in ("plan", FIX_VERB):
                 fixes = run.verb == FIX_VERB
                 if len(suggestions) > 1:
-                    raise ChecksFailed([_FIX_ONE_SUGGESTION if fixes else _PLAN_ONE])
+                    one = _INTEGRATION_ONE if integration else _PLAN_ONE
+                    raise ChecksFailed([_FIX_ONE_SUGGESTION if fixes else one])
                 if not suggestions and not items and not fixes:  # a fix can find no fault
-                    found.append(_PLAN_EMPTY)
+                    found.append(_INTEGRATION_EMPTY if integration else _PLAN_EMPTY)
                 local = [item for item in items if item.parent_item is None]
                 if fixes:
                     found += [_PLAN_ASKS] if local else []
+                elif integration:  # no owner question on this type
+                    found += [_INTEGRATION_ASKS] if local else []
                 else:
                     calls = _calls_item(items)
                     if any(i.kind != "question" for i in local):
@@ -1384,8 +1427,9 @@ class _ReviseRuns:
                     saved = await self._service.suggestion_findings(
                         run.document_id, suggestions, agent()
                     )
-                    if run.verb in ("plan", FIX_VERB):  # `_plan_gaps` named every such cycle
-                        saved = [f for f in saved if f.code != "work-order-cycle-across"]
+                    if run.verb in ("plan", FIX_VERB):  # `_plan_gaps` named each of them
+                        named = {"work-order-cycle-across", *INTEGRATION_CODES}
+                        saved = [f for f in saved if f.code not in named]
                     found += saved
                 raise ChecksFailed(found)
             if run.item_id is not None:  # what the chosen option breaks (research.md §18)
@@ -1455,7 +1499,13 @@ class _ReviseRuns:
                 no_change = run.item_id is not None and not suggestions and not items
                 if run.verb == "plan" and not suggestions:  # the page must say why (plan §4)
                     waits = any(i.parent_item is None for i in items)
-                    usage["result"] = _PLAN_WAITS if waits else _PLAN_NOT_WRITTEN
+                    usage["result"] = (
+                        _INTEGRATION_NOT_WRITTEN
+                        if integration
+                        else _PLAN_WAITS
+                        if waits
+                        else _PLAN_NOT_WRITTEN
+                    )
                 if run.verb == FIX_VERB and not suggestions:
                     usage["result"] = "The fix run changed nothing."
                 if run.verb == FIX_VERB and suggestions:  # the loop applies it and reviews
@@ -1749,9 +1799,10 @@ class _ReviseRuns:
         """The coverage gaps of a plan run's suggestion (plan §5.1): the `COMPLETENESS_CODES`
         findings of the content after it, the ancestors' included (a flow or a scenario in
         no work order, a module or a data entity in no work order), and a cycle with the work
-        orders of other plans, one the plan had before included. A save does not read them
-        (a save refuses only a new cycle), so without this only the Ratify gate would, after
-        the run. `[]` with no suggestion."""
+        orders of other plans, one the plan had before included. On an integration plan, also
+        each failure of I4 to I7 (`check_integration`, on the ratified parts of its TDD). A
+        save does not read them (a save refuses only a new failure), so without this only the
+        Ratify gate would, after the run. `[]` with no suggestion."""
         if not suggestions:
             return []
         view = await self._service.document_view(document_id)
@@ -1760,13 +1811,20 @@ class _ReviseRuns:
         changes = [c for _, cs in suggestions for c in cs]
         after = _content_after(self._declaration, stored, changes)[0].as_document_content()
         ancestors = await self._service.ancestors(document_id)
-        return [
-            f
-            for f in check_document(self._declaration, after)
-            + check_against_parent(self._declaration, after, ancestors)
-            if f.code in COMPLETENESS_CODES
-        ] + check_across_components(
-            self._declaration, after, ancestors, await self._service.parts_for(document_id)
+        doc = view.document
+        if doc.doc_type == _INTEGRATION_PLAN and doc.parent_id is not None:
+            parts, names = await self._service.ratified_parts(doc.parent_id)
+        else:
+            parts, names = await self._service.parts_for(document_id), {}
+        return (
+            [
+                f
+                for f in check_document(self._declaration, after)
+                + check_against_parent(self._declaration, after, ancestors)
+                if f.code in COMPLETENESS_CODES
+            ]
+            + check_across_components(self._declaration, after, ancestors, parts)
+            + check_integration(self._declaration, after, ancestors, parts, names)
         )
 
     async def _check_coherence(

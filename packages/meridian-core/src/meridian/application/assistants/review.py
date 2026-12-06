@@ -84,6 +84,7 @@ from meridian.application.authoring.service import (
 from meridian.application.docmodel import (
     item_graph,
 )
+from meridian.application.docmodel.integration import integration_work_order_section
 from meridian.application.identity import agent
 from meridian.application.ports import (
     EvidenceCheck,
@@ -110,8 +111,9 @@ _PILES = ("answered", "asked", "agent-call", "owner", "parent")
 #: (plan-clarifications §8): the store marks it as the calls list (`CALLS_CLASS`).
 CALLS_TITLE = "The agent's calls"
 #: The types whose owner-started review has the executor pass first (plan §5.3): a coding
-#: agent reads each work order and lists what it would have to guess.
-EXECUTOR_TYPES = frozenset({"plan"})
+#: agent reads each work order and lists what it would have to guess. The integration plan
+#: too, with the TDD as its parent (integration plan spec, "The review").
+EXECUTOR_TYPES = frozenset({"plan", "integration-plan"})
 
 
 def _builder_questions(builder: RunRow | None) -> list[Mapping[str, object]]:
@@ -150,7 +152,9 @@ def _builder_sort(
     blocking one (with its call when it gives one), on the question's block or item id (one
     not in `stored`: the gate section). A `parent` entry (a plan's review, plan §5.3) raises
     a blocking finding with its `parent_item`, which Meridian puts on that item of the
-    parent; with no `parent_item` it is `builder-unsorted`.
+    parent; with no `parent_item` it is `builder-unsorted`. An integration plan asks the owner
+    nothing (integration plan spec, "The run"): an `owner` entry is `builder-unsorted` (a gap
+    is a `parent` entry, on the TDD), and an `agent-call` raises no item.
 
     An `asked` entry names in `item` an open item that the document has already (its id is
     in `known`, else `builder-unsorted`): no item is raised (MERIDIAN-121: a new session asks an
@@ -179,13 +183,14 @@ def _builder_sort(
     gate = next(s.id for s in doc_type.sections if s.role == "gate")
     raised: list[dict[str, object]] = []
     calls: list[str] = []  # of a plan: one list item for them all
+    asks_nothing = integration_work_order_section(doc_type) is not None  # no Clarifications
     for e in sort:
         n, pile, call, quote = e.get("n"), e.get("pile"), e.get("call"), e.get("quote")
         if not isinstance(n, int) or count.get(n) != 1:
             continue
         q = asked[n - 1]
         executor = doc_type.id in EXECUTOR_TYPES
-        if pile == "parent" and not executor:
+        if (pile == "parent" and not executor) or (pile == "owner" and asks_nothing):
             problems.append(
                 ("builder-unsorted", f"question {n}: the pile {pile} is not for this document")
             )
@@ -215,7 +220,8 @@ def _builder_sort(
             continue
         if pile == "agent-call" and executor:
             asked_, kept = " ".join(str(q.get("question")).split()), " ".join(str(call).split())
-            calls.append(f"{q.get('work_order')}: {asked_}{CALL_MARK}{kept}")
+            if not asks_nothing:  # the coding agent of an integration plan makes the call
+                calls.append(f"{q.get('work_order')}: {asked_}{CALL_MARK}{kept}")
             continue
         asks = pile == "owner" and executor  # a gap: the owner's answer is a clarification
         if asks and e.get("home") not in ("design", "plan"):
@@ -1342,9 +1348,14 @@ class _ReviewRuns:
                 tail.append("\n\n" + review_web_note())
             if view.document.doc_type == "low-level-tdd":
                 tail.append("\n\n" + await self._sessions.parent_items(run.document_id))
-            if view.document.doc_type == "plan":
+            plan_parent = (  # a plan's parent: its low-level TDD, or an integration plan's TDD
+                self._declaration.document_type(view.document.doc_type).parent
+                if view.document.doc_type in EXECUTOR_TYPES
+                else None
+            )
+            if plan_parent is not None:
                 routed = await self._sessions.routed_items(run.document_id)
-                tail.append("\n\n" + plan_parent_items_part(routed))
+                tail.append("\n\n" + plan_parent_items_part(routed, plan_parent))
             if groups:
                 tail.append(
                     "\n\nCoherence groups (the group id, its kind and the ids of its blocks; a"
@@ -1354,11 +1365,11 @@ class _ReviewRuns:
             if asked:
                 listed = [{"n": n, **q} for n, q in enumerate(asked, 1)]
                 part = (  # a plan's questions come from the executor pass (plan §5.3)
-                    review_executor_part
-                    if view.document.doc_type in EXECUTOR_TYPES
-                    else review_builder_part
+                    review_executor_part(_json(listed), plan_parent)
+                    if plan_parent is not None
+                    else review_builder_part(_json(listed))
                 )
-                tail.append("\n\n" + part(_json(listed)))
+                tail.append("\n\n" + part)
             shown_items, parent = await self._sessions.fit_first(
                 view.document,
                 stored,

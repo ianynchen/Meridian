@@ -3,7 +3,7 @@
 
 from meridian.application.docmodel import load_declaration
 
-D = load_declaration()
+D = load_declaration(25)
 ADDED = (
     " `provider` is the one component that provides the contract: for an API or a schema, the"
     " party whose flows implement its operations; for an event, the component that emits it."

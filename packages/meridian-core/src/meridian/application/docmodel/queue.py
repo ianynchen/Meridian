@@ -11,6 +11,11 @@ run at the same time, so the later one in plan order moves one wave down with it
 Each entry has a fixed `order`: its place in the whole queue (the TDD's component order, then
 plan order). `rank` is its place in its wave by `order`, whatever the order of the list given
 to `move`. Wave numbers have no gap after a build or a move.
+
+The ratified integration plan's work orders (integration plan spec, "The work queue") are
+entries of the component `integration`, after the component work orders in a wave. Their needs
+are their `waits` (component work orders) and `depends_on`; they build no module. One waits on
+a waiting need, or on a wait that is not in the queue (`wait-not-queued`).
 """
 
 from collections import Counter
@@ -25,24 +30,35 @@ from meridian.application.docmodel.dependencies import (
     find_cycles,
     work_order_needs,
 )
-from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
+from meridian.application.docmodel.integration import integration_work_order_section
+from meridian.application.docmodel.work_orders import Item, refs, with_ids, work_order_section
 from meridian.domain.docmodel import Declaration, DocumentType
 
 #: A work order in the queue: (component id, work order id).
 WoRef = tuple[str, str]
 Status = Literal["queued", "no-low-level", "low-level-not-ratified", "no-plan", "plan-not-ratified"]
 Direction = Literal["earlier", "later"]
+#: The stored component of an integration work order (not a `COMP-` id, so it cannot clash).
+INTEGRATION = "integration"
 
 
 @dataclass(frozen=True)
 class Waiting:
     """Why a work order waits: the component (`no-low-level`, `low-level-not-ratified`,
     `no-plan`, `plan-not-ratified`), the gap text (`gap`) or `component/WO` of the waiting work
-    order it needs (`waits-on`). For a gap, `component` is the provider that must build the
-    flow ("" when it is not known; the default reads a queue stored without it)."""
+    order it needs (`waits-on`), or the wait of an integration work order that is not in the
+    queue (`wait-not-queued`). For a gap, `component` is the provider that must build the
+    flow ("" when it is not known; the default reads a queue stored without it); for
+    `wait-not-queued`, the wait's component."""
 
     kind: Literal[
-        "no-low-level", "low-level-not-ratified", "no-plan", "plan-not-ratified", "gap", "waits-on"
+        "no-low-level",
+        "low-level-not-ratified",
+        "no-plan",
+        "plan-not-ratified",
+        "gap",
+        "waits-on",
+        "wait-not-queued",
     ]
     subject: str
     component: str = ""
@@ -79,11 +95,15 @@ def build_queue(
     status: Mapping[str, Status],
     names: Mapping[str, str],
     previous: Sequence[Entry] = (),
+    integration: Content | None = None,
+    prefixes: Mapping[str, str] | None = None,
 ) -> tuple[list[Entry], list[str]]:
-    """The queue of the plans of the `queued` components of `parts`, and the rebuild notes: a
-    work order moved by hand in `previous` keeps its wave when the move rules still allow it,
-    else takes its computed wave with a note. `names` (component id -> name) is in the TDD's
-    order. Raises `QueueCycle`."""
+    """The queue of the plans of the `queued` components of `parts` and of the ratified
+    `integration` plan, and the rebuild notes: a work order moved by hand in `previous` keeps
+    its wave when the move rules still allow it, else takes its computed wave with a note.
+    `names` (component id -> name) is in the TDD's order; `prefixes` (low-level TDD prefix ->
+    component) gives the component of a wait that no plan in `parts` holds. Raises
+    `QueueCycle`."""
     order = {c: n for n, c in enumerate(names)}
     queued = sorted(
         (p for p in parts if status.get(p.component) == "queued" and p.plan is not None),
@@ -98,6 +118,8 @@ def build_queue(
         for part in queued
         for wo_id, item in with_ids((part.plan or {}).get(section.id, ())).items()
     }
+    integration_items = _integration_items(declaration, integration)
+    items |= {(INTEGRATION, wo_id): item for wo_id, item in integration_items.items()}
     needs: dict[WoRef, tuple[WoRef, ...]] = {}
     direct: dict[WoRef, Waiting | None] = {}
     modules: dict[WoRef, tuple[str, ...]] = {}
@@ -115,6 +137,24 @@ def build_queue(
             needs[ref] = tuple(r for r in dict.fromkeys([*deps, *cross]) if r in items)
             direct[ref] = next(filter(None, (_cause(n, status) for n in wo_needs)), None)
             modules[ref] = tuple(b for b in refs(item, "builds") if b in own)
+    owner = {
+        wo_id: part.component
+        for part in parts
+        for wo_id in with_ids((part.plan or {}).get(section.id, ()))
+    }
+    for wo_id, item in integration_items.items():
+        ref = (INTEGRATION, wo_id)
+        # the id's middle part is the prefix of its low-level TDD: WO-PRI4-02 -> PRI4
+        waits = [
+            (owner.get(w) or (prefixes or {}).get(w.partition("-")[2].rpartition("-")[0], ""), w)
+            for w in refs(item, "waits")
+        ]
+        deps = [(INTEGRATION, d) for d in refs(item, "depends_on") if d != wo_id]
+        needs[ref] = tuple(r for r in dict.fromkeys([*waits, *deps]) if r in items)
+        direct[ref] = next(
+            (Waiting("wait-not-queued", w, c) for c, w in waits if (c, w) not in items), None
+        )
+        modules[ref] = ()
     if cycles := find_cycles((ref, n) for ref, its in needs.items() for n in its):
         raise QueueCycle(_cycle_text(cycles[0], names))
     waiting: dict[WoRef, Waiting | None] = {}
@@ -128,7 +168,7 @@ def build_queue(
     # a move back in its computed wave is no longer a move
     back = {r: "the plans put it there" for r, w in kept.items() if computed.get(r) == w}
     notes = [
-        f"{ref[1]} waits now: {_words(w, names)}"
+        f"{ref[1]} waits now: {_words(w, names, status)}"
         for ref in items
         if ref in kept and (w := waiting[ref]) is not None
     ]
@@ -201,6 +241,16 @@ def _cause(need: Need, status: Mapping[str, Status]) -> Waiting | None:
     if not need.component:  # the operation, for the owner to set its provider in the TDD
         return Waiting("gap", f"no flow builds {', '.join(need.operations)}: provider not known")
     return Waiting("gap", need.gap, need.component)
+
+
+def _integration_items(declaration: Declaration, integration: Content | None) -> dict[str, Item]:
+    """The integration work orders of `integration` by id; `{}` for None."""
+    section = next(
+        filter(None, map(integration_work_order_section, declaration.document_types)), None
+    )
+    if integration is None or section is None:
+        return {}
+    return with_ids(integration.get(section.id, ()))
 
 
 def _module_sections(declaration: Declaration, plan_type: DocumentType) -> set[str]:
@@ -282,9 +332,25 @@ def _settled(entries: Sequence[Entry]) -> list[Entry]:
     return found
 
 
-def _words(waiting: Waiting, names: Mapping[str, str]) -> str:
+def not_queued_text(waiting: Waiting, names: Mapping[str, str], status: Mapping[str, str]) -> str:
+    """The wait of a `wait-not-queued` in words: "<WO> of the <component>, which is not in the
+    queue (<why>)"."""
+    why = (
+        "the plan has no such work order now"
+        if status.get(waiting.component) == "queued"
+        else "the plan is not ratified"
+    )
+    return (
+        f"{waiting.subject} of the {names.get(waiting.component, waiting.component)},"
+        f" which is not in the queue ({why})"
+    )
+
+
+def _words(waiting: Waiting, names: Mapping[str, str], status: Mapping[str, Status]) -> str:
     """The reason of `waiting` in words, for a note."""
     name = names.get(waiting.subject, waiting.subject)
+    if waiting.kind == "wait-not-queued":
+        return f"it waits for {not_queued_text(waiting, names, status)}"
     if waiting.kind == "no-low-level":
         return f"{name} has no low-level TDD"
     if waiting.kind == "low-level-not-ratified":

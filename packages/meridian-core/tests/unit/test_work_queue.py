@@ -399,3 +399,103 @@ def test_a_moved_work_order_whose_provider_lost_its_ratification_gets_a_note() -
     status = {c: "queued", "COMP-S": "low-level-not-ratified"}
     _, notes = build_queue(D, content, [changed], status, NAMES, previous)
     assert notes == ["WO-09 waits now: the low-level TDD of Store is not ratified"]
+
+
+#: The work orders of an integration plan (integration plan spec, "The work queue").
+I = "integration"
+
+
+def integration(*orders: tuple[str, list[str], list[str]]) -> Content:
+    return {
+        "integration-work-orders": [
+            {"id": id, "title": f"Title {id}", "goal": "G.", "proof": ["SYS-T-01"],
+             "waits": waits, "depends_on": depends_on}
+            for id, waits, depends_on in orders
+        ]
+    }  # fmt: skip
+
+
+def test_an_integration_work_order_comes_after_its_last_wait() -> None:
+    entries = build(
+        converter(),
+        integration=integration(
+            ("IWO-T-01", ["WO-01", "WO-04"], []),
+            ("IWO-T-02", ["WO-01"], ["IWO-T-01"]),
+            ("IWO-T-03", ["WO-01"], []),
+        ),
+    )
+    assert {k: w for k, w in waves(entries).items() if k.startswith("IWO")} == {
+        "IWO-T-01": 4,
+        "IWO-T-02": 5,
+        "IWO-T-03": 2,
+    }
+    # after the component work orders in a wave
+    assert in_order(entries)[1:4] == ["WO-02", "WO-09", "IWO-T-03"]
+    first = next(e for e in entries if e.ref == (I, "IWO-T-01"))
+    assert (first.title, first.needs, first.modules, first.waiting) == (
+        "Title IWO-T-01", (("COMP-C", "WO-01"), ("COMP-C", "WO-04")), (), None,
+    )  # fmt: skip
+    assert next(e for e in entries if e.ref == (I, "IWO-T-02")).needs == (
+        ("COMP-C", "WO-01"), (I, "IWO-T-01"),
+    )  # fmt: skip
+    # it builds no module: the move rules are the needs only
+    assert refusal(entries, (I, "IWO-T-01"), "earlier") == "WO-04 must come first"
+    assert refusal(entries, (I, "IWO-T-01"), "later") == "IWO-T-02 needs it"
+
+
+def test_a_moved_integration_work_order_goes_back_on_rebuild() -> None:
+    """A move by hand of an integration work order is kept by a rebuild while the move rules
+    allow it; a change of its waits that breaks the move sends it back, with a note."""
+    first = integration(("IWO-T-01", ["WO-01"], []))
+    previous = move(build(converter(), integration=first), (I, "IWO-T-01"), "later")
+    assert waves(previous)["IWO-T-01"] == 3
+
+    kept = next(
+        e for e in build(converter(), integration=first, previous=previous) if e.ref[0] == I
+    )
+    assert (kept.wave, kept.moved) == (3, True)
+
+    # it waits for WO-03 now, which is in wave 4
+    later = integration(("IWO-T-01", ["WO-03"], []))
+    entries, notes = build_queue(
+        D, tdd(), [converter()], {"COMP-C": "queued"}, NAMES, previous, integration=later
+    )
+    assert notes == ["IWO-T-01 went back to wave 5: WO-03 must come first"]
+    back = next(e for e in entries if e.ref == (I, "IWO-T-01"))
+    assert (back.wave, back.moved) == (5, False)
+
+
+def test_it_waits_when_a_wait_waits() -> None:
+    content, parts, status = _waiting_parts()
+    plan_ = integration(("IWO-T-01", ["WO-X-01", "WO-A-03"], []), ("IWO-T-02", [], ["IWO-T-01"]))
+    entries, _ = build_queue(D, content, parts, status, NAMES, integration=plan_)
+    found = {e.ref[1]: (e.wave, e.waiting) for e in entries if e.ref[0] == I}
+    assert found == {
+        "IWO-T-01": (None, Waiting("waits-on", "COMP-A/WO-A-03")),
+        "IWO-T-02": (None, Waiting("waits-on", f"{I}/IWO-T-01")),
+    }
+
+
+def test_it_waits_when_a_wait_is_not_in_the_queue() -> None:
+    """Review Focus 3: the Parser's plan is not ratified; the Extractor's plan is queued but
+    has no WO-X-09 now. The component of a wait that no plan holds comes from its prefix."""
+    content, parts, status = _waiting_parts()
+    plan_ = integration(("IWO-T-01", ["WO-X-01", "WO-P-01"], []), ("IWO-T-02", ["WO-X-09"], []))
+    previous = [
+        Entry((I, wo), "T", 2, 1, n, True, None, (), ()) for n, wo in enumerate(("IWO-T-01", "IWO-T-02"))
+    ]  # fmt: skip
+    prefixes = {"P": "COMP-P", "X": "COMP-X"}
+    entries, notes = build_queue(
+        D, content, parts, status, NAMES, previous, integration=plan_, prefixes=prefixes
+    )
+    found = {e.ref[1]: (e.wave, e.waiting) for e in entries if e.ref[0] == I}
+    assert found == {
+        "IWO-T-01": (None, Waiting("wait-not-queued", "WO-P-01", "COMP-P")),
+        "IWO-T-02": (None, Waiting("wait-not-queued", "WO-X-09", "COMP-X")),
+    }
+    assert next(e for e in entries if e.ref == (I, "IWO-T-01")).needs == (("COMP-X", "WO-X-01"),)
+    not_queued = "IWO-T-0{} waits now: it waits for {} of the {}, which is not in the queue ({})"
+    assert notes == [
+        not_queued.format(1, "WO-P-01", "Parser", "the plan is not ratified"),
+        not_queued.format(2, "WO-X-09", "Extractor", "the plan has no such work order now"),
+    ]

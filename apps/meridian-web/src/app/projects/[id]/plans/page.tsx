@@ -13,9 +13,11 @@ import {
 } from "@/lib/depmap";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
+import { problemHref } from "@/lib/integrationPlan";
 import { type Project, projectOf, type Summary } from "@/lib/projects";
 import { typeName } from "@/lib/readable";
 import { notReadText, Tag, tally, useDetails, waitsText } from "../../parts";
+import { IntegrationPlan } from "./IntegrationPlan";
 import { WorkQueue } from "./WorkQueue";
 
 type ComponentsOut = components["schemas"]["ComponentsOut"];
@@ -199,10 +201,12 @@ function TddPlans({
   tdd,
   data,
   titled,
+  onChange,
 }: {
   tdd: Summary;
   data: ComponentsOut | "failed" | undefined;
   titled: boolean;
+  onChange: () => void;
 }) {
   return (
     <section className="tdd-plans">
@@ -221,15 +225,24 @@ function TddPlans({
       ) : data.components.length === 0 ? (
         <p className="lead">The TDD has no components yet.</p>
       ) : (
-        <TddMap tdd={tdd} data={data} />
+        <TddMap tdd={tdd} data={data} onChange={onChange} />
       )}
     </section>
   );
 }
 
 /** The lead, the cycle row first, the map, what must be done before the work can start, the
- * work queue, and the list of plans. */
-function TddMap({ tdd, data }: { tdd: Summary; data: ComponentsOut }) {
+ * integration plan, the work queue, and the list of plans. `onChange` reads the components
+ * again. */
+function TddMap({
+  tdd,
+  data,
+  onChange,
+}: {
+  tdd: Summary;
+  data: ComponentsOut;
+  onChange: () => void;
+}) {
   const name = (id: string) =>
     data.components.find((c) => c.id === id)?.name ?? id;
   const plans = data.components.filter((c) => c.plan_id);
@@ -258,17 +271,21 @@ function TddMap({ tdd, data }: { tdd: Summary; data: ComponentsOut }) {
         </p>
       ) : (
         <ul className="problems">
-          {data.problems.map((p) => (
-            <li key={p.text}>
-              {p.document_id ? (
-                <Link href={`/documents/${p.document_id}`}>{p.text}</Link>
-              ) : (
-                p.text
-              )}
-            </li>
-          ))}
+          {data.problems.map((p) => {
+            const href = problemHref(p);
+            return (
+              <li key={p.text}>
+                {href ? <Link href={href}>{p.text}</Link> : p.text}
+              </li>
+            );
+          })}
         </ul>
       )}
+
+      <h2 className="plans-part" id="integration-plan">
+        Integration plan
+      </h2>
+      <IntegrationPlan tddId={tdd.id} data={data} onChange={onChange} />
 
       <h2 className="plans-part">Work queue</h2>
       <WorkQueue tddId={tdd.id} />
@@ -410,6 +427,18 @@ export default function PlansPage() {
             tdd={t}
             data={maps[t.id]}
             titled={tdds.length > 1}
+            onChange={() =>
+              // read again after the integration plan starts; on a failure the page keeps what it has
+              void createApi()
+                .GET("/documents/{document_id}/components", {
+                  params: { path: { document_id: t.id } },
+                })
+                .then(
+                  ({ data }) =>
+                    data && setMaps((prev) => ({ ...prev, [t.id]: data })),
+                )
+                .catch(() => undefined)
+            }
           />
         ))
       )}

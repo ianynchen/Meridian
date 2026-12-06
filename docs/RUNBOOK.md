@@ -1357,6 +1357,68 @@ is one pull request. The design is `docs/components/plan.md`.
     ratified one: "The TDD changed after this build.", "The <name> low-level TDD changed after
     this build.", "The <name> plan changed after this build.", or "<name> has a ratified plan
     now." The queue itself does not change; rebuild it to take the change.
+- **The integration plan.** The Plans page has a section "Integration plan" after "Before
+  the work can start" and before "Work queue". The plan holds the system tests of one TDD:
+  system scenarios (one for each key flow, run through the real entry) and integration work
+  orders that build them after the component work orders they wait for. It is a document of
+  its own (type `integration-plan`, declaration v26, migration 0032); the component plans
+  stay as they are.
+  - **Start.** The button "Write the integration plan" is on only when the TDD's latest
+    revision is ratified, its decisions are recorded, each component has a plan whose latest
+    revision is ratified, and no suggestion of the integration plan waits (one rule in code,
+    `DraftRunner.integration_refusal`; `/components` gives its text as
+    `integration_ready.reason`). While it is off, the page says why: "It can start when every component has a ratified
+    plan. 5 of 8 have one. Not yet:", with each component and its reason (`no low-level TDD`,
+    `no plan`, `the plan is not ratified`). A press asks in the page: "Write the integration
+    plan now?" with "Write it" and "Cancel". The run uses agent budget and never starts by
+    itself. The API is `POST /documents/{tdd_id}/integration-plan`: it makes the document if
+    there is none, then starts the plan run. A refusal is a 400 with the text and the names. The
+    document page's "Write the plan" refuses the same way. The run stores the plan as a
+    suggestion: while the run works the section says "The agent is writing it", and while
+    its suggestion waits it says "A suggestion waits on you" and a start refuses ("The
+    integration plan has a suggestion that waits on you: accept or reject it first"). When a
+    run wrote no work order and nothing waits, the button shows again.
+  - **What the run writes.** An Integration Summary (goal, environment, checks), the System
+    Scenarios (`SYS-<prefix>-NN`: flows, criteria, components, given, steps, expected) and the
+    Integration Work Orders (`IWO-<prefix>-NN`: title, goal, `proof`, `waits`, `depends_on`).
+    A `waits` entry is the id of a component work order (`WO-PRI4-02`). The run has no
+    Clarifications section and asks no owner question; a question about the design is a
+    finding on the TDD, and the plan waits until it is closed.
+  - **The checks.** Each one refuses Ratify. A save refuses only a new failure. Each failed
+    check goes back to the agent in the repair loop.
+    - I1 (`covers`): each key flow of the TDD is in a scenario.
+    - I2 (`covers`): each scenario is in the `proof` of a work order.
+    - I3: each id in `flows`, `criteria`, `components`, `proof` and `depends_on` exists.
+    - I4 `wait-unknown`: each wait is a work order of a ratified plan of this TDD.
+    - I5 `criterion-not-proven`: each `proven_elsewhere` criterion of a low-level TDD is in a
+      scenario.
+    - I6 `wait-misses-operation`: each operation that the scenarios of a work order use is built
+      by a work order in its waits or in what they need (`depends_on` and the needs on other
+      components). An operation of an existing system (no provider, fewer than two component
+      parties) is skipped.
+    - I7 `integration-work-order-cycle`: `depends_on` has no cycle.
+    I4 to I6 read the latest ratified revision of each low-level TDD and plan. A contract with
+    an unknown provider cannot be fixed in this plan; set `provider` in the TDD.
+  - **Review and Ratify.** The review has the criteria `end-to-end`, `waits`, `slice` and
+    `no-design`. The rating pass, the explain session, the review-fix loop and the executor
+    pass (one for each integration work order, the TDD as its parent) run as for a component
+    plan. Ratify works as for a plan. A new revision of the TDD sends the integration plan back,
+    and the TDD cannot be ratified while the integration plan's run works. The plan page shows
+    "Waits for" by component, each id a link to its plan, and "proven elsewhere by <component>"
+    on a criterion.
+  - **The queue.** "Build the work queue" also reads the latest ratified integration plan. Its
+    work orders show in their waves with the component "Integration plan". Their needs are
+    their `waits` and `depends_on`. One waits when a wait waits, or when a wait is not in the
+    queue ("waits for WO-PRI4-02 of the Converter adapter, which is not in the queue"). With no
+    ratified integration plan, the build reply lists it in "Not in the queue" (`no integration
+    plan` or `the integration plan is not ratified`); the confirmation lists components only.
+    "Before the work can start" says "The integration plan is not written." or "…is not
+    ratified." until it is ratified, and the Plans step is done only then.
+  - **Known limits.** A component plan that is ratified again after the integration plan can
+    break a wait. It shows at the next Ratify of the integration plan, in a run and in the
+    work queue, not on the integration plan's page before. I6 sees only the operations of the
+    key flows; a module or entity that no wait builds is for the review's `waits` criterion. An
+    agent call on an integration plan raises no item and is not kept.
 - **Checks of the dependencies.** Each one refuses Ratify. A save refuses only a failure
   that is new.
   - `provider-missing` (TDD): a contract has two or more components in `parties` and no

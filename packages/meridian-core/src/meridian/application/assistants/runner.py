@@ -68,6 +68,7 @@ from meridian.application.assistants.prompts import (
     design_details_note,
     design_note,
     details_note,
+    integration_plan_note,
     low_level_design_note,
     open_prompt_record,
     options_note,
@@ -85,6 +86,7 @@ from meridian.application.assistants.review import (
 )
 from meridian.application.assistants.revise import (
     _DELTA_SECTION,
+    _PROVEN_ELSEWHERE,
     _SCENARIOS_SECTION,
     _SUMMARY_SECTION,
     _details_phase,
@@ -94,6 +96,7 @@ from meridian.application.assistants.sessions import (
     DESCRIBE_SECTION,
     _built,
     _has_describe_section,
+    _json,
     _log_escaped,
     _Sessions,
     _source_lines,
@@ -125,6 +128,12 @@ from meridian.application.docmodel import (
     settle_section,
     work_order_section,
 )
+from meridian.application.docmodel.dependencies import ComponentDocs
+from meridian.application.docmodel.integration import (
+    integration_work_order_section,
+    operation_builders,
+)
+from meridian.application.docmodel.work_orders import rows
 from meridian.application.ports import (
     DocumentRow,
     RatificationRow,
@@ -253,9 +262,10 @@ def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> b
 
 
 def can_plan(doc_type: DocumentType) -> bool:
-    """Whether a `doc_type` document allows a plan run: the type has work orders. The
-    revision, the empty Work Orders section and the run lock are the caller's."""
-    return work_order_section(doc_type) is not None
+    """Whether a `doc_type` document allows a plan run: the type has work orders or
+    integration work orders. The revision, the empty Work Orders section, the start rule of an
+    integration plan and the run lock are the caller's."""
+    return (work_order_section(doc_type) or integration_work_order_section(doc_type)) is not None
 
 
 def can_research(doc_type: DocumentType, state: str) -> bool:
@@ -335,10 +345,77 @@ def plan_waits(threads: Sequence[ThreadRow]) -> bool:
     return any(t.kind == "question" and t.state == "open" for t in threads)
 
 
+#: The reason of the integration plan's start rule for each status of a component.
+_NOT_READY = {
+    "no-low-level": "no low-level TDD",
+    "low-level-not-ratified": "no plan",
+    "no-plan": "no plan",
+    "plan-not-ratified": "the plan is not ratified",
+}
+
+
+def integration_not_ready(
+    status: Mapping[str, str], names: Mapping[str, str]
+) -> list[tuple[str, str, str]]:
+    """The components that hold the integration plan's start, from `queue_preview`'s `status`
+    and `names`: (id, name, reason), in the TDD's order."""
+    return [(c, names.get(c) or c, _NOT_READY[s]) for c, s in status.items() if s != "queued"]
+
+
+def _integration_input(
+    declaration: Declaration,
+    tdd: Mapping[str, Sequence[object]],
+    parts: Sequence[ComponentDocs],
+    names: Mapping[str, str],
+) -> tuple[str, str]:
+    """The input of an integration plan run: the work orders that build each operation of a
+    key flow of `tdd` (`operation_builders`, one line each), and for each component of
+    `parts` (the latest ratified ones, in the TDD's order) its `proven_elsewhere` entries,
+    its integration scenarios that have `needs` and its ratified plan's work orders (JSON)."""
+    table = "\n".join(
+        f"{op}: {', '.join(orders) or 'none'}"
+        for op, orders in operation_builders(declaration, tdd, parts).items()
+    )
+
+    def items(
+        content: Mapping[str, Sequence[object]] | None, section: str
+    ) -> list[Mapping[str, object]]:
+        return [i for i in (content or {}).get(section, ()) if isinstance(i, Mapping)]
+
+    def keep(item: Mapping[str, object], *fields: str) -> dict[str, object]:
+        return {f: item.get(f, []) for f in fields}
+
+    orders = work_order_section(declaration.document_type("plan"))
+    assert orders is not None  # a plan has work orders
+    components = [
+        {
+            "component": part.component,
+            "name": names.get(part.component, part.component),
+            "proven_elsewhere": [
+                keep(entry, "criterion", "reason")
+                for summary in items(part.low_level, _SUMMARY_SECTION)
+                for entry in rows(summary, _PROVEN_ELSEWHERE)
+            ],
+            "scenarios_with_needs": [
+                keep(s, "id", "name", "needs")
+                for s in items(part.low_level, _SCENARIOS_SECTION)
+                if s.get("needs")
+            ],
+            "work_orders": [
+                keep(o, "id", "title", "goal", "builds", "depends_on")
+                for o in items(part.plan, orders.id)
+            ],
+        }
+        for part in parts
+    ]
+    return table or "none", _json(components)
+
+
 #: The types whose review is followed by the review-fix loop (plan §5.5; owner ruling
-#: 2026-12-01: the plan only for now). A plan decides nothing, so an agent can fix each
-#: finding; a finding on a design often needs the owner's decision first.
-_FIX_LOOP_TYPES = frozenset({"plan"})
+#: 2026-12-01: the plan only for now; the integration plan as a plan, integration plan spec,
+#: "The review"). A plan decides nothing, so an agent can fix each finding; a finding on a
+#: design often needs the owner's decision first.
+_FIX_LOOP_TYPES = frozenset({"plan", "integration-plan"})
 #: The types that get the consistency pass before a later review (consistency-pass §4.1, §8):
 #: the TDD too since trial 7, where its long tail of re-checks had no pass.
 _CONSISTENCY_TYPES = frozenset({"tdd", "low-level-tdd"})
@@ -873,13 +950,31 @@ class DraftRunner:
         """Start a revise run of verb `plan` (plan §4): it writes the whole plan as one
         suggestion. Raises `ValueError` when the document's type has no work orders or its
         Work Orders section has an item, or while a question on the plan is open
-        (`plan_waits`), else as `start_revise`."""
+        (`plan_waits`), else as `start_revise`. On an integration plan (integration plan spec,
+        "The run") the note is `integration-plan.md` with its input, the start rule
+        (`integration_refusal`) refuses, and no question holds the run."""
         open_prompt_record()
+        return await self._start_plan(document_id)
+
+    async def start_integration_plan(self, tdd_id: UUID, operator: Actor) -> RunRow:
+        """Start the TDD's integration plan if it has none (`start_child`, by `operator`),
+        then its plan run (`start_plan`). Raises `ValueError` with the start rule's text
+        (`integration_refusal`), else as `start_child` and `start_plan`."""
+        open_prompt_record()
+        if reason := await self.integration_refusal(tdd_id):
+            raise ValueError(reason)
+        plan = await self._service.integration_plan_of(tdd_id) or await self._service.start_child(
+            tdd_id, operator, child_type="integration-plan"
+        )
+        return await self._start_plan(plan.id)
+
+    async def _start_plan(self, document_id: UUID) -> RunRow:
+        """`start_plan`, in the prompt record that the caller opened."""
 
         def refusal(
             doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
         ) -> str | None:
-            section = work_order_section(doc_type)
+            section = work_order_section(doc_type) or integration_work_order_section(doc_type)
             if section is None:
                 return "Only a plan can be planned"
             if structured.get(section.id):
@@ -887,17 +982,52 @@ class DraftRunner:
             return None
 
         doc = (await self._service.document_view(document_id)).document
-        planned = can_plan(self._declaration.document_type(doc.doc_type))
-        if planned and plan_waits(await self._service.threads(document_id)):
+        doc_type = self._declaration.document_type(doc.doc_type)
+        if work_order_section(doc_type) is not None and plan_waits(
+            await self._service.threads(document_id)
+        ):
             raise ValueError(
                 "The plan has open questions: answer and accept each one, and accept the"
                 " list of the agent's calls"
             )
-        note = plan_note(
-            "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type)),
-            await self._sessions.routed_items(document_id),
-        )
+        checks = "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type))
+        items = await self._sessions.routed_items(document_id)
+        if integration_work_order_section(doc_type) is None or doc.parent_id is None:
+            note = plan_note(checks, items)
+        else:
+            if reason := await self.integration_refusal(doc.parent_id):
+                raise ValueError(reason)
+            assert doc_type.parent is not None  # an integration plan's parent is its TDD
+            tdd = (await self._service.ancestors(document_id))[doc_type.parent].structured
+            parts, names = await self._service.ratified_parts(doc.parent_id)
+            note = integration_plan_note(
+                checks, *_integration_input(self._declaration, tdd, parts, names), items
+            )
         return await self._start_verb(document_id, refusal, note, "plan")
+
+    async def integration_refusal(self, tdd_id: UUID) -> str | None:
+        """Why the TDD's integration plan cannot be written now, or None (the one start
+        rule): the TDD's latest revision is ratified and its decisions are recorded
+        (`start_child`'s rule), each component of it has a plan whose latest revision is
+        ratified (the status of the work queue's sources, `queue_preview`), and no suggestion
+        of the integration plan waits on the owner (a run stores the plan as a suggestion)."""
+        if not await self._service.latest_ratified(tdd_id):
+            return "Start the integration plan needs the TDD's latest revision ratified"
+        if (unfinished := await self._service.decisions_notice(tdd_id)) is not None:
+            return unfinished
+        if not_ready := integration_not_ready(*await self._service.queue_preview(tdd_id)):
+            return (
+                "The integration plan needs a ratified plan of each component. Not ready: "
+                + "; ".join(f"{name}: {reason}" for _, name, reason in not_ready)
+            )
+        plan = await self._service.integration_plan_of(tdd_id)
+        if plan is not None and any(
+            s.row.state == "waiting" for s in await self._service.suggestions(plan.id)
+        ):
+            return (
+                "The integration plan has a suggestion that waits on you: accept or reject it first"
+            )
+        return None
 
     async def _start_verb(
         self,
@@ -1202,10 +1332,13 @@ class DraftRunner:
             for t in findings
         )
         doc = (await self._service.document_view(document_id)).document
+        parent = self._declaration.document_type(doc.doc_type).parent
+        assert parent is not None  # a plan's parent: its low-level TDD, or the TDD
         note = plan_fix_note(
             lines,
             "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type)),
             await self._sessions.routed_items(document_id),
+            parent,
         )
         try:  # the lock first: no other run starts in the gap
             latest = (await self._service.document_view(document_id)).latest_revision

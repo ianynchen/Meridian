@@ -19,6 +19,7 @@ from meridian.application.docmodel.dependencies import (
     check_provided_operations,
     describe_dependency_checks,
 )
+from meridian.application.docmodel.integration import describe_integration_checks
 from meridian.application.docmodel.scenarios import check_scenario_needs, describe_scenario_checks
 from meridian.application.docmodel.work_orders import (
     check_work_orders,
@@ -1723,6 +1724,7 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
     lines.extend(describe_work_order_checks(doc_type))
     lines.extend(describe_dependency_checks(doc_type))
     lines.extend(describe_scenario_checks(doc_type))
+    lines.extend(describe_integration_checks(doc_type))
     kinds = ", ".join(kind.id for kind in declaration.item_kinds)
     ratings = ", ".join(rating.id for rating in declaration.ratings)
     lines.append(f"review items: kind is one of {kinds}")

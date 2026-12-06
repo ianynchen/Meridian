@@ -48,12 +48,13 @@ def chain_reports(source: str, *, route: bool = False) -> list[str]:
                 reports.append(f"{node.name}: a chain function")
             for inner in ast.walk(node):
                 name = _called_name(inner)
-                # `start_run` is the primitive that creates one run; it is not a chain. A
-                # `start_*` (or `prepare_*`) may await its own `_start_*` helper.
+                # `start_run` is the primitive that creates one run, and `start_child` makes a
+                # document, not a run; neither is a chain. A `start_*` (or `prepare_*`) may
+                # await its own `_start_*` helper.
                 if (
                     isinstance(inner, ast.Call)
                     and name
-                    and name != "start_run"
+                    and name not in ("start_run", "start_child")
                     and (
                         name.startswith("start_")
                         or (name.lstrip("_").startswith("start_") and not _starts(node.name))

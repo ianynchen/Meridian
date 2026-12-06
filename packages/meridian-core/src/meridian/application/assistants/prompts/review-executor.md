@@ -1,8 +1,8 @@
 ---
 description: The part of a plan review prompt that lists the coding agent's questions of the executor pass, and how to sort each one in builder_sort.
-version: 3
-updated: 2026-12-01
-hash: 067e1d76a960
+version: 4
+updated: 2026-12-06
+hash: ea4740f59f33
 ---
 # The coding agent's questions
 
@@ -10,14 +10,14 @@ Before this review, a coding agent read each work order of this plan as if it mu
 it, and listed the questions that it would have to guess. As a JSON list; `n` is the number
 of a question, `work_order` the work order that it is about, and `about` the item of the
 design that the coding agent named for it (a good first choice for `parent_item`, when it
-is an item of the low-level TDD and not a work order).
+is an item of the $parent_type and not a work order).
 
 $questions
 
 Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`:
 
 - `answered`: the plan or the design answers the question. Give in `quote` the exact words
-  of the plan, of the low-level TDD or of a document above it that answer it. Meridian
+  of the plan, of the $parent_type or of a document above it that answer it. Meridian
   checks the quote and raises no item.
 - `asked`: an item of this plan asks the same thing already, in these or in other words:
   an open question, an open finding, or a line of an open list "The agent's calls". The
@@ -39,11 +39,11 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
   or a person who changes the component; `plan` when only the coder of this work order
   needs it. Meridian raises a blocking question on the work order. The owner's answer
   becomes an item of Clarifications of the plan, and the design is not opened again.
-- `parent`: the design has a fault, not a gap: two items of the low-level TDD that do not
+- `parent`: the design has a fault, not a gap: two items of the $parent_type that do not
   agree, or a scenario that no component can prove. No answer of the owner can be a
   clarification, because the design must change. Give in `parent_item` the full id of the
-  item of the low-level TDD, for example `MOD-LIB3-02`, and in `call` the change that you
-  propose, or null. Meridian raises a blocking finding on that item of the low-level TDD.
+  item of the $parent_type, for example `$module_example`, and in `call` the change that you
+  propose, or null. Meridian raises a blocking finding on that item of the $parent_type.
 
 Give null for a field that the pile does not use. Do not raise an item in `new_items` for a
 question of this list: Meridian raises it from your entry. Meridian refuses an output that
@@ -56,4 +56,4 @@ design says "when the catalog does not answer, the loan is refused with `Catalog
 Give `answered` with that quote. When no document says it, give `owner` with the home
 `design`: another component sees the result. When the design says in one item "refused"
 and in another item "retried", give `parent`. The question "What is the name of the helper that builds the
-log line?": give `agent-call`.
+log line?": give `agent-call`.$note

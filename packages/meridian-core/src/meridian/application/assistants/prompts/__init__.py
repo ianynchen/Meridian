@@ -8,7 +8,7 @@ from functools import cache
 from importlib.resources import files
 from string import Template
 
-from meridian.domain.docmodel import DocFinding
+from meridian.domain.docmodel import DocFinding, type_name
 
 #: The prompt files of the current run, `{file: hash}` (prompt-versions §3); None outside a run.
 _record: ContextVar[dict[str, str] | None] = ContextVar("prompt_record", default=None)
@@ -297,20 +297,52 @@ def executor_system() -> str:
     return _text("executor-system.md")
 
 
-def executor_prompt(work_order: str, summary: str, before: str, design: str) -> str:
+#: The words of a plan's prompts that differ by the type of its parent (integration plan spec,
+#: "The run"): a component plan's parent is the low-level TDD of the component, an integration
+#: plan's the TDD of the system, which takes each gap too (the plan has no clarifications).
+_PARENT_WORDS = {
+    "low-level-tdd": {
+        "whole": "component",
+        "example": "LF-LIB3-02",
+        "module_example": "MOD-LIB3-02",
+        "gap": "and the owner's answer to it is a clarification of the plan",
+    },
+    "tdd": {
+        "whole": "system",
+        "example": "FLOW-LIB-02",
+        "module_example": "FLOW-LIB-02",
+        "gap": "and you raise it on the TDD too: an integration plan has no clarifications",
+    },
+}
+
+
+def _parent_words(parent: str) -> dict[str, str]:
+    """The template values of a plan prompt that name the plan's parent, type id `parent`."""
+    return {"parent_type": type_name(parent), **_PARENT_WORDS[parent]}
+
+
+def executor_prompt(work_order: str, summary: str, before: str, design: str, parent: str) -> str:
     """An executor session's first prompt: one work order and the plan summary (JSON), the
-    work orders done before it (`before`, JSON), and the design with the items that the
-    work order names in full."""
+    work orders done before it (`before`, JSON), and the design (the plan's parent, of type
+    `parent`) with the items that the work order names in full."""
     return Template(_text("executor.md")).substitute(
-        work_order=work_order, summary=summary, before=before, design=design
+        work_order=work_order,
+        summary=summary,
+        before=before,
+        design=design,
+        **_parent_words(parent),
     )
 
 
-def review_executor_part(questions: str) -> str:
+def review_executor_part(questions: str, parent: str) -> str:
     """The part the review of a plan after an executor pass adds to its first prompt: the
     coding agent's questions (`questions`, JSON, each with its `n`) and how to sort them
-    (plan §5.3)."""
-    return Template(_text("review-executor.md")).substitute(questions=questions)
+    (plan §5.3). An integration plan (`parent` the TDD) asks the owner nothing: its note
+    says so (integration plan spec, "The run")."""
+    note = "\n\n" + _text("review-executor-integration.md") if parent == "tdd" else ""
+    return Template(_text("review-executor.md")).substitute(
+        questions=questions, note=note, **_parent_words(parent)
+    )
 
 
 def review_builder_part(questions: str) -> str:
@@ -394,18 +426,20 @@ def low_level_design_note() -> str:
     return _text("low-level-design.md") + "\n\n" + _text("research-use.md")
 
 
-def plan_parent_items_part(items: str) -> str:
-    """The part a plan review adds to its first prompt: how to raise a finding on the
-    low-level TDD (`parent_item`) and the open items that the plan raised there (`items`,
-    JSON). The plan run has the same rules in its note (`plan.md`)."""
-    return Template(_text("plan-parent-items.md")).substitute(items=items)
+def plan_parent_items_part(items: str, parent: str) -> str:
+    """The part a plan review adds to its first prompt: how to raise a finding on the plan's
+    parent, of type `parent` (`parent_item`), and the open items that the plan raised there
+    (`items`, JSON). The plan run has the same rules in its note (`plan.md`)."""
+    return Template(_text("plan-parent-items.md")).substitute(items=items, **_parent_words(parent))
 
 
-def plan_fix_note(findings: str, checks: str, items: str) -> str:
+def plan_fix_note(findings: str, checks: str, items: str, parent: str) -> str:
     """The note of a plan-fix run (plan §5.5): the blocking findings to fix (`findings`, one
     line each), the checks that code runs on a plan (`checks`) and the open items that the
-    plan raised on its low-level TDD (`items`, JSON)."""
-    return Template(_text("plan-fix.md")).substitute(findings=findings, checks=checks, items=items)
+    plan raised on its parent, of type `parent` (`items`, JSON)."""
+    return Template(_text("plan-fix.md")).substitute(
+        findings=findings, checks=checks, items=items, **_parent_words(parent)
+    )
 
 
 def plan_note(checks: str, items: str) -> str:
@@ -413,6 +447,16 @@ def plan_note(checks: str, items: str) -> str:
     checks that code runs on a plan (`checks`, one line each) and the open items that the
     plan raised on its low-level TDD (`items`, JSON)."""
     return Template(_text("plan.md")).substitute(checks=checks, items=items)
+
+
+def integration_plan_note(checks: str, table: str, components: str, items: str) -> str:
+    """The note of a plan run on an integration plan (integration plan spec, "The run"): its
+    rules, the checks that code runs on it (`checks`, one line each), the work orders that
+    build each operation of a key flow (`table`, one line each), each component's input
+    (`components`, JSON) and the open items that the plan raised on the TDD (`items`, JSON)."""
+    return Template(_text("integration-plan.md")).substitute(
+        checks=checks, table=table, components=components, items=items
+    )
 
 
 def sources_part(sources: str, skipped: str, *, review: bool, current_architecture: bool) -> str:

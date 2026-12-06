@@ -46,6 +46,7 @@ describe("typeName", () => {
   });
   it("keeps a type that is no abbreviation in lower case", () => {
     expect(typeName("plan")).toBe("plan");
+    expect(typeName("integration-plan")).toBe("integration plan");
   });
 });
 

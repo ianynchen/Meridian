@@ -1,8 +1,8 @@
 ---
 description: The first prompt of an executor session. It gives one work order, the plan summary, the work orders that are done before it, and the design with the items that the work order names in full.
-version: 1
-updated: 2026-12-01
-hash: 6a2a528998b3
+version: 2
+updated: 2026-12-06
+hash: af4f5d9117f4
 ---
 # The work order
 
@@ -25,7 +25,7 @@ $before
 
 # The design
 
-The low-level TDD of the component. The items that the work order names are in full, with
+The $parent_type of the $whole. The items that the work order names are in full, with
 the items that its scenarios name. Each other item is one outline line. Read an item with
 `read_items` when you need its full text.
 

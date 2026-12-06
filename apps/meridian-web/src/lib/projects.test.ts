@@ -213,10 +213,37 @@ describe("the plans of a project", () => {
       doc("t", "tdd", "f"),
       doc("l", "low-level-tdd", "t"),
       doc("pl", "plan", "l"),
+      doc("ip", "integration-plan", "t"),
     ])[0];
     expect(stages(done, 1)[5].state).toBe("ok");
     // one more component of the TDD has no low-level TDD yet, so no plan
     expect(stages(done, 2)[5].state).toBe("work");
+  });
+
+  // Intent (spec "The project page"): the integration plan is a plan of the project too.
+  it("says the plan stage is done only when the integration plan is ratified too", () => {
+    const docs = [
+      doc("p", "prd", null),
+      doc("f", "frd", "p"),
+      doc("t", "tdd", "f"),
+      doc("l", "low-level-tdd", "t"),
+      doc("pl", "plan", "l"),
+    ];
+    const none = stages(projects(docs)[0], 1)[5];
+    expect(`${none.state} ${none.text}`).toBe(
+      "work 1 of 1, 1 ratified; integration plan not written",
+    );
+    const draft = stages(
+      projects([...docs, doc("ip", "integration-plan", "t", "draft")])[0],
+      1,
+    )[5];
+    expect(`${draft.state} ${draft.text}`).toBe(
+      "work 1 of 1, 1 ratified; integration plan draft",
+    );
+    const done = projects([...docs, doc("ip", "integration-plan", "t")])[0];
+    expect(stages(done, 1)[5].state).toBe("ok");
+    // the project page lists the integration plan under the Plans step
+    expect(laterStages(done, 1)[1].docs.map((d) => d.id)).toEqual(["pl", "ip"]);
   });
 
   it("finds the plan of a low-level TDD", () => {

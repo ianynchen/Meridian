@@ -15,7 +15,8 @@ from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.identity import operator
-from meridian.application.ports import ChildExists
+from meridian.application.ports import ChildExists, NewDocument, NewRevision
+from meridian.domain.authoring import build_first_draft
 
 C1, C2 = "COMP-ACME-01", "COMP-ACME-02"
 
@@ -182,3 +183,29 @@ async def test_migration_0011_rolls_back_and_applies_again(
     await service.start_child(tdd_id, operator(), C2)
     with pytest.raises(ChildExists):
         await service.start_child(tdd_id, operator(), C2)
+
+
+async def test_one_integration_plan_for_each_tdd(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Migration 0032: the doc_type CHECK allows the type; a partial unique index keeps one."""
+    _, tdd_id = await ratified_tdd(service, meridian_store)
+
+    def new() -> tuple[NewDocument, NewRevision]:
+        doc_id = uuid4()
+        content, _ = build_first_draft(
+            load_declaration(), "integration-plan", "ACME",
+            {"narrative": {}, "structured": {}, "review_items": []}, "agent:x",
+        )  # fmt: skip
+        return (
+            NewDocument(
+                id=doc_id, doc_type="integration-plan", stream="design", prefix="ACME",
+                title="Integration plan", created_by=operator().as_str(), parent_id=tdd_id,
+            ),
+            service._new_revision(uuid4(), doc_id, "integration-plan", None, content, operator()),
+        )  # fmt: skip
+
+    created = await meridian_store.insert_child(*new())
+    assert created.doc_type == "integration-plan"
+    with pytest.raises(ChildExists, match="already has its integration plan$"):
+        await meridian_store.insert_child(*new())
