@@ -395,7 +395,8 @@ class QueueEntryRow:
 @dataclass(frozen=True)
 class QueueRow:
     """A TDD's work queue. `sources` is `{"tdd": <revision id>, "low_level": {<component>:
-    <revision id>}}`; `entries` are in queue order: by wave, the waiting ones last."""
+    <revision id>}, "status": {<component>: <status>}}` at the build; `entries` are in queue
+    order: by wave, the waiting ones last."""
 
     tdd_id: UUID
     built_at: datetime
