@@ -38,6 +38,7 @@ from meridian.application.docmodel.dependencies import (
 )
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
 from meridian.application.docmodel.queue import (
+    INTEGRATION,
     Direction,
     Entry,
     MoveRefused,
@@ -348,8 +349,11 @@ class Coverage:
 @dataclass(frozen=True)
 class QueueView:
     """The work queue of a TDD (work-queue spec): its entries in queue order, the plan of each
-    queued component, each component's status and name at the build, the out-of-date notices
-    of this read and the notes of the rebuild that made it (`()` on a read)."""
+    queued component (and of the integration plan, under `integration`, when it is queued),
+    each component's status and name at the build, why the integration plan was not in the
+    queue at the build (`integration`: "no integration plan", "the integration plan is not
+    ratified", or None), the out-of-date notices of this read and the notes of the rebuild that
+    made it (`()` on a read)."""
 
     tdd_id: UUID
     built_at: datetime
@@ -358,6 +362,7 @@ class QueueView:
     plan_ids: Mapping[str, UUID]
     status: Mapping[str, str]
     names: Mapping[str, str]
+    integration: str | None
     notices: tuple[str, ...]
     notes: tuple[str, ...]
 
@@ -366,13 +371,16 @@ class QueueView:
 class _QueueSources:
     """What a queue is built from now: the TDD's latest ratification, each component's
     low-level TDD at its latest ratification, the plan id and revision of each ratified plan,
-    and each component's status and name, in the TDD's order."""
+    and each component's status and name, in the TDD's order; the integration plan's id (None:
+    there is none) and its revision while it is ratified."""
 
     tdd: RatificationRow | None
     low_level: Mapping[str, RatificationRow]
     plans: Mapping[str, tuple[UUID, UUID]]
     status: Mapping[str, Status]
     names: Mapping[str, str]
+    integration_id: UUID | None
+    integration: tuple[UUID, UUID] | None
 
     def json(self) -> Json:
         """The `sources` stored with the queue: what a read compares, and the status."""
@@ -380,6 +388,12 @@ class _QueueSources:
             "tdd": None if self.tdd is None else str(self.tdd.revision_id),
             "low_level": {c: str(r.revision_id) for c, r in self.low_level.items()},
             "status": dict(self.status),
+            "integration_plan": None
+            if self.integration_id is None
+            else {
+                "id": str(self.integration_id),
+                "revision": None if self.integration is None else str(self.integration[1]),
+            },
         }
 
 
@@ -1847,6 +1861,11 @@ class AuthoringService:
         structured = {} if tdd is None else tdd.structured
         parts = await self._sourced_parts(sources)
         stored = await self._store.queue(tdd_id)
+        plans = dict(sources.plans)
+        integration = None
+        if sources.integration is not None:
+            plans[INTEGRATION] = sources.integration
+            integration = (await self.stored_revision(sources.integration[1])).structured
         entries, notes = build_queue(
             self._declaration,
             structured,
@@ -1854,12 +1873,14 @@ class AuthoringService:
             sources.status,
             _component_names(structured),
             [_queue_entry(r) for r in stored.entries] if stored else [],
+            integration,
+            {d.prefix: d.component for d in await self.component_children(tdd_id) if d.component},
         )
         row = await self._store.replace_queue(
             tdd_id,
             actor.as_str(),
             sources.json(),
-            [_queue_entry_row(e, *sources.plans[e.ref[0]]) for e in entries],
+            [_queue_entry_row(e, *plans[e.ref[0]]) for e in entries],
         )
         return await self._queue_view(row, tuple(notes))
 
@@ -1961,7 +1982,14 @@ class AuthoringService:
             else:
                 status[c] = "queued"
                 plans[c] = (plan.id, ratified.revision_id)
-        return _QueueSources(tdd, low_level, plans, status, names)
+        doc = await self.integration_plan_of(tdd_id)
+        ratified = await self.latest_ratification(doc.id) if doc else None
+        integration = None
+        if doc is not None and doc.state == "ratified" and ratified is not None:
+            integration = (doc.id, ratified.revision_id)
+        return _QueueSources(
+            tdd, low_level, plans, status, names, None if doc is None else doc.id, integration
+        )
 
     async def _queue_view(self, row: QueueRow, notes: tuple[str, ...] = ()) -> QueueView:
         """`row` as a view, with a notice for each document that changed after the build."""
@@ -1972,6 +2000,8 @@ class AuthoringService:
         plans = {e.component: (e.plan_id, e.plan_revision_id) for e in row.entries}
         notices = [] if current["tdd"] == built["tdd"] else ["The TDD changed after this build."]
         for c in dict.fromkeys([*names, *built["low_level"], *plans, *now.plans]):
+            if c == INTEGRATION:
+                continue  # its notices come from its own source below
             name = names.get(c) or c
             if c in built["low_level"] and current["low_level"].get(c) != built["low_level"][c]:
                 notices.append(f"The {name} low-level TDD changed after this build.")
@@ -1979,6 +2009,17 @@ class AuthoringService:
                 notices.append(f"The {name} plan changed after this build.")
             if c in now.plans and c not in plans:
                 notices.append(f"{name} has a ratified plan now.")
+        # a queue stored before the integration plan has no such key: there was none
+        was, is_ = built.get("integration_plan"), current["integration_plan"]
+        integration = None
+        if was is None or was["revision"] is None:
+            integration = (
+                "no integration plan" if was is None else "the integration plan is not ratified"
+            )
+            if is_ is not None and is_["revision"] is not None:
+                notices.append("The integration plan was ratified after this build.")
+        elif is_ != was:
+            notices.append("The integration plan changed after this build.")
         return QueueView(
             tdd_id=row.tdd_id,
             built_at=row.built_at,
@@ -1987,6 +2028,7 @@ class AuthoringService:
             plan_ids={c: plans[c][0] for c in dict.fromkeys([*names, *plans]) if c in plans},
             status=built["status"],
             names=names,
+            integration=integration,
             notices=tuple(notices),
             notes=notes,
         )
