@@ -36,10 +36,10 @@ from meridian.application.docmodel.work_orders import Item, refs, rows, with_ids
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, DocFinding, DocumentContent, DocumentType, Section
 
-_PROOF, _WAITS, _DEPENDS_ON, _FLOWS, _CRITERIA = "proof", "waits", "depends_on", "flows", "criteria"
+_PROOF, _WAITS, _DEPENDS_ON, _CRITERIA = "proof", "waits", "depends_on", "criteria"
 _USES, _PARTIES = "uses", "parties"
-#: The low-level TDD's summary and its criteria that another component or the system proves.
-_SUMMARY, _PROVEN_ELSEWHERE = "design-summary", "proven_elsewhere"
+#: The low-level TDD's criteria that another component or the system proves.
+_PROVEN_ELSEWHERE = "proven_elsewhere"
 #: The codes of this module. They refuse Ratify too.
 INTEGRATION_CODES: frozenset[str] = frozenset(
     {
@@ -66,6 +66,28 @@ def _key_flows_section(doc_type: DocumentType) -> Section | None:
     """The TDD's key flows: the item has the ref field `uses`."""
     for section in doc_type.sections:
         if section.item and _USES in {f.name for f in section.item.fields if f.type == "ref"}:
+            return section
+    return None
+
+
+def _flows_field(declaration: Declaration, doc_type: DocumentType, scenarios: str) -> str | None:
+    """The field of the scenarios section that names the TDD's key flows."""
+    section = next((s for s in doc_type.sections if s.id == scenarios), None)
+    for field in section.item.fields if section is not None and section.item else ():
+        for target in field.targets if field.type == "ref" else ():
+            ancestor, section_id, _ = doc_type.ref_target(target)
+            key_flows = (
+                _key_flows_section(declaration.document_type(ancestor)) if ancestor else None
+            )
+            if key_flows is not None and key_flows.id == section_id:
+                return field.name
+    return None
+
+
+def _proven_elsewhere_section(doc_type: DocumentType) -> Section | None:
+    """A low-level TDD's summary: the item has the field `proven_elsewhere`."""
+    for section in doc_type.sections:
+        if section.item and _PROVEN_ELSEWHERE in {f.name for f in section.item.fields}:
             return section
     return None
 
@@ -123,14 +145,20 @@ def check_integration(
         for wait in refs(order, _WAITS)
         if wait not in owner
     ]  # fmt: skip
-    findings += _waits_miss(declaration, tdd.structured, parts, names, section.id, orders, scenarios, owner)  # fmt: skip
+    flows_field = _flows_field(declaration, doc_type, scenarios_id)
+    findings += _waits_miss(declaration, tdd.structured, parts, names, section.id, orders, scenarios, flows_field, owner)  # fmt: skip
+    summary_section = next(
+        (s for t in declaration.document_types if (s := _proven_elsewhere_section(t)) is not None),
+        None,
+    )
     proven = {ac for scenario in scenarios.values() for ac in refs(scenario, _CRITERIA)}
     findings += [
         DocFinding(code="criterion-not-proven", section=scenarios_id, item=None, field=_CRITERIA,
                    message=f"{ac} (proven elsewhere by the"
                    f" {names.get(part.component, part.component)}) is in no system scenario")
         for part in parts
-        for summary in (part.low_level or {}).get(_SUMMARY, ())
+        if summary_section is not None
+        for summary in (part.low_level or {}).get(summary_section.id, ())
         if isinstance(summary, Mapping)
         for row in rows(summary, _PROVEN_ELSEWHERE)
         for ac in refs(row, "criterion")
@@ -154,6 +182,7 @@ def _waits_miss(
     section_id: str,
     orders: Mapping[str, Item],
     scenarios: Mapping[str, Item],
+    flows_field: str | None,
     owner: Mapping[str, str],
 ) -> list[DocFinding]:
     """I6: one finding for each (work order, scenario, operation), in the order of the plan."""
@@ -186,7 +215,7 @@ def _waits_miss(
             todo += [(component, d) for d in deps[component].get(wo, ())]
             todo += [(n.component, o) for n in needs[component].get(wo, ()) for o in n.work_orders]
         for scenario_id in refs(order, _PROOF):
-            flows = refs(scenarios.get(scenario_id, {}), _FLOWS)
+            flows = refs(scenarios.get(scenario_id, {}), flows_field) if flows_field else []
             ops = dict.fromkeys(op for f in flows for op in refs(key_flows.get(f, {}), _USES))
             for op in ops:
                 contract_id = _contract(op)
