@@ -12,7 +12,12 @@ const REASONS: [Reason, string][] = [
   ["no-plan", "no plan"],
   ["low-level-not-ratified", "the low-level TDD is not ratified"],
   ["no-low-level", "no low-level TDD"],
+  ["the integration plan is not ratified", "not ratified"],
+  ["no integration plan", "not written"],
 ];
+
+// The stored component of an integration work order (spec "The work queue").
+const INTEGRATION = "integration";
 
 const NUMBERED = /^(.*?)(\d+)$/;
 
@@ -76,6 +81,7 @@ const byNumber = (a: string, b: string) =>
  * ("… wait for a low-level TDD of Meridian store and Document model"). */
 export function waitingLines(q: Queue): WaitingLine[] {
   const names = new Map(q.plans.map((p) => [p.id, p.name]));
+  names.set(INTEGRATION, "integration plan");
   const merged = new Map<string, Queue["waiting"]>();
   for (const g of q.waiting) {
     const key = `${g.component} ${g.kind}`;
@@ -93,6 +99,8 @@ export function waitingLines(q: Queue): WaitingLine[] {
       "low-level-not-ratified": `a ratified low-level TDD of ${subjects}`,
       "no-plan": `a plan of ${subjects}`,
       "plan-not-ratified": `a ratified plan of ${subjects}`,
+      // the API gives the whole wait in words
+      "wait-not-queued": subjects,
       gap: and(
         groups.map((g) => {
           const built = g.subject.replace(
@@ -129,7 +137,7 @@ export function waitingLines(q: Queue): WaitingLine[] {
       );
     }
     return {
-      who: `${plural(n, "work order", "work orders")} of the ${component_name}`,
+      who: `${plural(n, "work order", "work orders")} of the ${groups[0].component === INTEGRATION ? "integration plan" : component_name}`,
       // a gap text that is not "no … builds …" (an unknown provider) is said as it is
       what: what
         ? `${waits} for ${what}`
@@ -177,16 +185,23 @@ function when(iso: string, now: Date): string {
   return `on ${date} ${time}`;
 }
 
-/** "Built today at 14:40 from 3 ratified plans: … Not in the queue: … (no plan); …". */
+/** "Built today at 14:40 from 3 ratified plans: …; and from the ratified integration plan.
+ * Not in the queue: … (no plan); …". */
 export function builtLine(q: Queue, now = new Date()): string {
   const n = q.plans.length;
   const from = `Built ${when(q.built_at, now)} from ${plural(n, "ratified plan", "ratified plans")}${
     n ? `: ${q.plans.map((p) => p.name).join(", ")}` : ""
   }.`;
+  const integration = [...q.waves.flatMap((w) => w.entries), ...q.waiting].some(
+    (e) => e.component === INTEGRATION,
+  );
   const out = byReason(q.not_in_queue)
     .map(([words, names]) => `${and(names)} (${words})`)
     .join("; ");
-  return out ? `${from} Not in the queue: ${out}.` : from;
+  const built = integration
+    ? `${from.slice(0, -1)}; and from the ratified integration plan.`
+    : from;
+  return out ? `${built} Not in the queue: ${out}.` : built;
 }
 
 /** The status line after a build: it is built, then what the rebuild changed. */

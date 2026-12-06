@@ -1143,6 +1143,69 @@ p.cycle-row > a {
   }
 }
 
+/* --- The Plans page: the integration plan --- */
+
+.integration-plan .lead {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+/* The plan on one line: its link, its state, its counts; they wrap on a phone. A row, not
+   prose, so it takes the full column. */
+.ip-row {
+  max-width: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 1rem;
+}
+
+.ip-link {
+  font-weight: 600;
+}
+
+.ip-row > span:last-child,
+.ip-start > span {
+  color: var(--muted);
+}
+
+.ip-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.75rem;
+}
+
+.ip-start > span {
+  font-size: var(--step--1);
+}
+
+/* An integration work order's waits: each component's name, then its work orders. */
+.wait-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.15rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: normal;
+}
+
+.wait-list li {
+  display: contents;
+}
+
+.wait-note,
+.proven-by {
+  color: var(--muted);
+}
+
+.wait-note {
+  display: block;
+  white-space: normal;
+}
+
 /* --- The Plans page: the work queue --- */
 
 .work-queue .lead {

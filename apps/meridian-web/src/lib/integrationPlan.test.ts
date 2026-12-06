@@ -1,0 +1,197 @@
+import { describe, expect, it } from "vitest";
+import type { components } from "./generated/api";
+import {
+  countsLine,
+  notYetLines,
+  offReason,
+  originText,
+  sectionState,
+  waitGroups,
+} from "./integrationPlan";
+
+type ComponentsOut = components["schemas"]["ComponentsOut"];
+type NotReady = components["schemas"]["NotReadyOut"];
+type Plan = components["schemas"]["IntegrationPlanOut"];
+
+const notReady = (name: string, reason: NotReady["reason"]): NotReady => ({
+  component: name,
+  name,
+  reason,
+});
+
+const plan = (p: Partial<Plan> = {}): Plan => ({
+  id: "ip",
+  state: "draft",
+  scenario_count: 9,
+  work_order_count: 4,
+  waiting_items: 2,
+  ...p,
+});
+
+// Eight components, as in the mockup; only the fields the section reads matter.
+const data = (d: Partial<ComponentsOut>): ComponentsOut => ({
+  components: Array.from({ length: 8 }, (_, n) => ({
+    id: `C${n}`,
+    name: `C${n}`,
+  })) as ComponentsOut["components"],
+  cycles: [],
+  edges: [],
+  problems: [],
+  integration_plan: null,
+  integration_ready: { ready: false, not_ready: [] },
+  ...d,
+});
+
+// Intent (spec "The pages"): the section shows the start rule until every component plan is
+// ratified, then the button, then the plan; a plan with no work order (a run wrote nothing)
+// shows the button again.
+describe("sectionState", () => {
+  it("is blocked while a component plan is not ratified", () => {
+    const d = data({
+      integration_ready: {
+        ready: false,
+        not_ready: [notReady("Meridian API", "no plan")],
+      },
+    });
+    expect(sectionState(d)).toBe("blocked");
+  });
+  it("is ready when the API says the start rule holds", () => {
+    expect(
+      sectionState(data({ integration_ready: { ready: true, not_ready: [] } })),
+    ).toBe("ready");
+  });
+  it("is exists when the plan has work orders", () => {
+    expect(
+      sectionState(
+        data({
+          integration_plan: plan(),
+          integration_ready: { ready: true, not_ready: [] },
+        }),
+      ),
+    ).toBe("exists");
+  });
+  it("is ready again when the plan has no work order", () => {
+    expect(
+      sectionState(
+        data({
+          integration_plan: plan({ work_order_count: 0 }),
+          integration_ready: { ready: true, not_ready: [] },
+        }),
+      ),
+    ).toBe("ready");
+  });
+});
+
+describe("notYetLines", () => {
+  it("names each component and its reason (the mockup)", () => {
+    expect(
+      notYetLines([
+        notReady("Meridian API", "no plan"),
+        notReady("Meridian web", "the plan is not ratified"),
+        notReady("Meridian CLI", "no low-level TDD"),
+      ]),
+    ).toEqual([
+      "Meridian API: no plan",
+      "Meridian web: the plan is not ratified",
+      "Meridian CLI: no low-level TDD",
+    ]);
+  });
+});
+
+describe("offReason", () => {
+  it("counts the plans that must be ratified (the mockup)", () => {
+    expect(
+      offReason(
+        data({
+          integration_ready: {
+            ready: false,
+            not_ready: [notReady("Meridian API", "no plan")],
+          },
+        }),
+      ),
+    ).toBe("Off until all 8 plans are ratified.");
+  });
+  // Task 8: not ready with no component listed: the TDD's latest revision is a draft.
+  it("names the TDD when no component is listed", () => {
+    expect(offReason(data({}))).toBe("Off until the TDD is ratified.");
+  });
+});
+
+describe("countsLine", () => {
+  it("counts the scenarios, the work orders and the items (the mockup)", () => {
+    expect(countsLine(plan())).toBe(
+      "9 system scenarios · 4 work orders · 2 items wait on you",
+    );
+  });
+  it("says one of each in the singular, and no item as nothing", () => {
+    expect(
+      countsLine(
+        plan({ scenario_count: 1, work_order_count: 1, waiting_items: 1 }),
+      ),
+    ).toBe("1 system scenario · 1 work order · 1 item waits on you");
+    expect(countsLine(plan({ waiting_items: 0 }))).toBe(
+      "9 system scenarios · 4 work orders · nothing waits on you",
+    );
+  });
+});
+
+describe("waitGroups", () => {
+  it("groups the waits by component, each id with its plan (the mockup)", () => {
+    const groups = waitGroups([
+      {
+        component: "COMP-PRI-01",
+        name: "Meridian web",
+        work_orders: [
+          { id: "WO-PRI1-02", plan_id: "p1" },
+          { id: "WO-PRI1-04", plan_id: "p1" },
+        ],
+      },
+      {
+        component: "COMP-PRI-05",
+        name: "Authoring service",
+        work_orders: ["01", "02", "03", "04"].map((n) => ({
+          id: `WO-PRI5-${n}`,
+          plan_id: "p5",
+        })),
+      },
+    ]);
+    expect(
+      groups.map((g) => `${g.name}: ${g.parts.map((p) => p.text).join("")}`),
+    ).toEqual([
+      "Meridian web: WO-PRI1-02, WO-PRI1-04",
+      "Authoring service: WO-PRI5-01 to 04",
+    ]);
+    expect(groups[1].parts.filter((p) => p.href).map((p) => p.href)).toEqual([
+      "/documents/p5#block-WO-PRI5-01",
+      "/documents/p5#block-WO-PRI5-04",
+    ]);
+  });
+  it("leaves an id with no plan as text", () => {
+    const [g] = waitGroups([
+      {
+        component: "C",
+        name: "Store",
+        work_orders: [{ id: "WO-X-01", plan_id: null }],
+      },
+    ]);
+    expect(g.parts).toEqual([{ text: "WO-X-01", href: null }]);
+  });
+});
+
+// Intent: a TDD's finding that came from its integration plan says so; it is not a
+// low-level TDD.
+describe("originText", () => {
+  it("names the integration plan", () => {
+    expect(originText("Integration plan", "low-level-tdd")).toBe(
+      "From the integration plan",
+    );
+  });
+  it("names the child document of any other origin", () => {
+    expect(originText("Store", "low-level-tdd")).toBe(
+      "From the low-level TDD of Store",
+    );
+    expect(originText("Store", undefined)).toBe(
+      "From the child document of Store",
+    );
+  });
+});

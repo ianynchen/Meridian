@@ -344,6 +344,98 @@ describe("builtLine", () => {
   });
 });
 
+// Intent (spec "The work queue"): the integration work orders wait in words, and the build
+// line names the integration plan, whether it is in the queue or not.
+describe("the integration plan in the queue", () => {
+  const notQueued = (subject: string, name: string, reason: string) =>
+    group({
+      component: "integration",
+      component_name: "Integration plan",
+      kind: "wait-not-queued",
+      subject,
+      subject_name: `${subject} of the ${name}, which is not in the queue (${reason})`,
+      provider_name: name,
+      document_id: `plan-${name}`,
+      work_orders: ["IWO-ACME-01"],
+    });
+
+  it("says a wait that is not in the queue, with its full text", () => {
+    const [line] = waitingLines(
+      queue({
+        waiting: [notQueued("WO-ST-01", "Store", "the plan is not ratified")],
+      }),
+    );
+    expect(`${line.who} ${line.what}`).toBe(
+      "1 work order of the integration plan waits for WO-ST-01 of the Store, which is not in the queue (the plan is not ratified)",
+    );
+    expect(line.workOrders).toBe("IWO-ACME-01");
+    expect(line.fixes).toEqual([
+      { id: "plan-Store", text: "Open the document" },
+    ]);
+  });
+
+  it("names the integration plan as the work orders it waits on", () => {
+    const [line] = waitingLines(
+      queue({
+        waiting: [
+          group({
+            component: "integration",
+            component_name: "Integration plan",
+            kind: "waits-on",
+            subject: "integration/IWO-ACME-01",
+            work_orders: ["IWO-ACME-02"],
+          }),
+        ],
+      }),
+    );
+    expect(`${line.who} ${line.what}`).toBe(
+      "1 work order of the integration plan waits for work orders of the integration plan that are waiting",
+    );
+  });
+
+  const built = (q: Partial<Queue>) =>
+    builtLine(
+      queue({
+        built_at: new Date(2026, 11, 6, 16, 5).toISOString(),
+        plans: [
+          { id: "S", name: "Store", plan_id: "S", plan_state: "ratified" },
+        ],
+        ...q,
+      }),
+      new Date(2026, 11, 6, 18, 0),
+    );
+
+  it("says why the integration plan is not in the queue", () => {
+    const out = (reason: Reason) => [
+      {
+        component: "integration",
+        name: "Integration plan",
+        reason,
+        document_id: null,
+      },
+    ];
+    expect(built({ not_in_queue: out("no integration plan") })).toBe(
+      "Built today at 16:05 from 1 ratified plan: Store. Not in the queue: Integration plan (not written).",
+    );
+    expect(
+      built({ not_in_queue: out("the integration plan is not ratified") }),
+    ).toBe(
+      "Built today at 16:05 from 1 ratified plan: Store. Not in the queue: Integration plan (not ratified).",
+    );
+  });
+
+  it("names the ratified integration plan when its work orders are in the queue", () => {
+    const iwo = {
+      ...entry("IWO-ACME-01"),
+      component: "integration",
+      component_name: "Integration plan",
+    };
+    expect(built({ waves: [{ wave: 2, entries: [iwo] }] })).toBe(
+      "Built today at 16:05 from 1 ratified plan: Store; and from the ratified integration plan.",
+    );
+  });
+});
+
 describe("builtStatus", () => {
   it("says the queue is built, then each rebuild note", () => {
     expect(

@@ -91,7 +91,9 @@ export function stages(project: Project, total: number | null): Stage[] {
     one("FRD", "frd"),
     one("TDD", "tdd"),
     lowLevel,
-    plansStage(of("plan"), low, total),
+    // shortcut: reads the first TDD's integration plan only; count one per TDD when a
+    // project with several TDDs is real
+    plansStage(of("plan"), low, total, of("integration-plan")[0]),
     // A plan holds its work orders; the build of a work order is not in Meridian yet.
     { label: "Work orders", state: "nb", text: "not built" },
   ];
@@ -107,7 +109,7 @@ export function laterStages(
     project.documents.filter((d) => d.doc_type === type);
   const counted: Record<string, Summary[]> = {
     "Low-level TDDs": of("low-level-tdd"),
-    Plans: of("plan"),
+    Plans: [...of("plan"), ...of("integration-plan")],
   };
   return stages(project, total)
     .slice(4)
@@ -123,22 +125,27 @@ export function componentCount(
   return tdds.reduce((n, t) => n + componentsOf(details[t.id]).length, 0);
 }
 
-/** The stage of the plans: one plan for each low-level TDD. Done only when each component
- * of the TDD has a low-level TDD with a ratified plan. */
+/** The stage of the plans: one plan for each low-level TDD, and the integration plan. Done
+ * only when each component of the TDD has a low-level TDD with a ratified plan, and the
+ * integration plan is ratified. */
 function plansStage(
   plans: Summary[],
   low: Summary[],
   total: number | null,
+  integration: Summary | undefined,
 ): Stage {
   if (plans.length === 0)
     return { label: "Plans", state: "none", text: "not started" };
   const ratified = plans.filter((d) => d.state === "ratified").length;
   const all = total === low.length && ratified === low.length;
-  return {
-    label: "Plans",
-    state: all ? "ok" : "work",
-    text: `${plans.length} of ${low.length}, ${ratified} ratified`,
-  };
+  const text = `${plans.length} of ${low.length}, ${ratified} ratified`;
+  if (all && integration?.state !== "ratified")
+    return {
+      label: "Plans",
+      state: "work",
+      text: `${text}; integration plan ${integration?.state ?? "not written"}`,
+    };
+  return { label: "Plans", state: all ? "ok" : "work", text };
 }
 
 /** The plan that was started from the low-level TDD `lowLevelId`, if any. */
