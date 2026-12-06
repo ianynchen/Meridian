@@ -1143,6 +1143,171 @@ p.cycle-row > a {
   }
 }
 
+/* --- The Plans page: the work queue --- */
+
+.work-queue .lead {
+  max-width: var(--measure);
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.work-queue h3 {
+  margin-top: 2rem;
+}
+
+.work-queue > button {
+  margin-top: 0.75rem;
+}
+
+/* The confirmation and the out-of-date notice: a white panel on the ground, in the page. */
+.queue-box {
+  max-width: 46rem;
+  margin: 1rem 0 0.5rem;
+  padding: 1rem 1.25rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.queue-box h3 {
+  margin: 0 0 0.5rem;
+  font-size: var(--step-0);
+}
+
+/* The heading takes the focus when the confirmation opens, for a screen reader; it is not a
+   control, so it has no ring. */
+.queue-box h3:focus {
+  outline: none;
+}
+
+.queue-box ul {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+/* The title, the component and the needs (a smaller face) read on one line. */
+.queue-waves :is(th, td) {
+  vertical-align: baseline;
+}
+
+.queue-waves .wave th {
+  padding: 0.45rem 0.6rem;
+  background: var(--surface);
+  font-size: var(--step--1);
+}
+
+.queue-waves .wave span {
+  margin-left: 0.4rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.queue-waves tbody tr:not(.wave) > th {
+  padding-left: 0.6rem;
+}
+
+@media (min-width: 48rem) {
+  .queue-waves td:nth-child(2) {
+    width: 10rem;
+  }
+
+  .queue-waves td:nth-child(3) {
+    width: 11rem;
+  }
+}
+
+.queue-waves .moves {
+  min-width: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.queue-waves .moves button {
+  margin: 0 0 0 0.35rem;
+  padding: 0.2rem 0.6rem;
+}
+
+/* Moved by the owner: the accent of an action, not a state colour. */
+.tag.moved {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent-strong);
+}
+
+.queue-waiting {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line-strong);
+  list-style: none;
+}
+
+.queue-waiting > li {
+  max-width: none;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-waiting p {
+  margin: 0;
+}
+
+.queue-waiting p + p {
+  max-width: none;
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+/* On a phone each work order goes down as a block, each value after its label. */
+@media (max-width: 47.99rem) {
+  .queue-waves,
+  .queue-waves tbody,
+  .queue-waves tr,
+  .queue-waves th,
+  .queue-waves td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .queue-waves thead {
+    display: none;
+  }
+
+  .queue-waves tr {
+    padding: 0.75rem 0.6rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .queue-waves tbody tr:not(.wave) > th {
+    padding-left: 0;
+  }
+
+  .queue-waves td {
+    margin-top: 0.25rem;
+  }
+
+  .queue-waves td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--muted);
+    font: 400 var(--step--1) / 1.4 var(--sans);
+  }
+
+  .queue-waves tr.wave {
+    padding: 0;
+    background: var(--surface);
+  }
+
+  .queue-waves .moves {
+    text-align: left;
+  }
+
+  .queue-waves .moves button {
+    margin: 0.25rem 0.5rem 0 0;
+  }
+}
+
 /* --- The projects list --- */
 
 .projects {
