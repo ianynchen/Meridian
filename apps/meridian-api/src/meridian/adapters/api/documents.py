@@ -749,7 +749,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     component_name=names.get(c, ""),
                     kind=kind,
                     subject=subject,
-                    subject_name=names.get(subject, subject),
+                    subject_name=(
+                        f"{subject.partition('/')[2]} of the {names.get(subject.partition('/')[0], '')}"
+                        if kind == "waits-on"
+                        else names.get(subject, subject)
+                    ),
                     document_id=None
                     if kind == "waits-on"
                     else fix_at(c if kind == "gap" else subject, kind),

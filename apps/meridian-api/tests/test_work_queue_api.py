@@ -1,6 +1,7 @@
 """The work queue of a TDD over HTTP (docs/superpowers/specs/2026-12-06-work-queue-design.md):
 build, read and move, on the real store. Each entry carries its precomputed refusal."""
 
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -22,7 +23,8 @@ from test_decisions import ratify_only
 from test_slice2 import detail
 
 from meridian.adapters.api import AppDeps
-from meridian.application.docmodel.queue import QueueCycle, refusal
+from meridian.application.authoring import QueueView
+from meridian.application.docmodel.queue import QueueCycle, Waiting, refusal
 
 
 async def two_plans(
@@ -153,3 +155,27 @@ async def test_a_cycle_is_a_400_with_its_text(
     refused = await client.post(f"/documents/{tdd_id}/queue")
     assert refused.status_code == 400
     assert refused.json()["detail"] == "Cycle: Api → Store → Api. Fix it in the TDD."
+
+
+async def test_a_waits_on_group_names_the_work_order_in_words(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No fixture makes a work order of Api wait, so the stored queue is read with Store's
+    work order marked as waiting on it."""
+    tdd_id, ids = await two_plans(client, engine, deps)
+    await client.post(f"/documents/{tdd_id}/queue")
+    view = await deps.service.queue_view(UUID(tdd_id))
+    assert view is not None
+    waiting = Waiting("waits-on", f"{C1}/{ids['w1']}")
+    marked = tuple(
+        replace(e, wave=None, waiting=waiting) if e.ref[1] == ids["w2"] else e for e in view.entries
+    )
+
+    async def read(_: UUID) -> QueueView:
+        return replace(view, entries=marked)
+
+    monkeypatch.setattr(deps.service, "queue_view", read)
+    [group] = (await client.get(f"/documents/{tdd_id}/queue")).json()["waiting"]
+    assert group["subject"] == f"{C1}/{ids['w1']}"
+    assert group["subject_name"] == f"{ids['w1']} of the Api"
+    assert (group["kind"], group["document_id"], group["work_orders"]) == ("waits-on", None, [ids["w2"]])  # fmt: skip
