@@ -51,7 +51,7 @@ async def two_plans(
         await reviewed(deps, plan2)
         await ratify_only(client, plan2)
     w1, w1b = (i["id"] for i in (await structured(deps, plan1))["work-orders"])
-    return tdd_id, {"plan1": plan1, "plan2": plan2, "w1": w1, "w1b": w1b, "w2": w2}
+    return tdd_id, {"low1": low1, "plan1": plan1, "plan2": plan2, "w1": w1, "w1b": w1b, "w2": w2}
 
 
 def entries(queue: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -73,7 +73,7 @@ async def test_no_queue_is_a_404(
 async def test_a_prd_is_a_400(client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps) -> None:
     tdd_id = await a_tdd(client, engine, deps)
     prd_id = (await detail(client, tdd_id))["parent_id"]
-    for call in (client.get(f"/documents/{prd_id}/queue"), client.post(f"/documents/{prd_id}/queue")):  # fmt: skip
+    for call in (client.get(f"/documents/{prd_id}/queue"), client.post(f"/documents/{prd_id}/queue"), client.get(f"/documents/{prd_id}/queue/preview")):  # fmt: skip
         refused = await call
         assert refused.status_code == 400 and refused.json()["detail"] == "not a TDD"
 
@@ -129,7 +129,7 @@ async def test_work_orders_that_wait_are_grouped_by_cause(
     tdd_id, ids = await two_plans(client, engine, deps, ratified=(C2,))
     queue = (await client.post(f"/documents/{tdd_id}/queue")).json()
     assert queue["waves"] == []
-    assert queue["waiting"] == [{"component": C2, "component_name": "Store", "kind": "plan-not-ratified", "subject": C1, "subject_name": "Api", "document_id": ids["plan1"], "work_orders": [ids["w2"]]}]  # fmt: skip
+    assert queue["waiting"] == [{"component": C2, "component_name": "Store", "kind": "plan-not-ratified", "subject": C1, "subject_name": "Api", "provider_name": "", "document_id": ids["plan1"], "work_orders": [ids["w2"]]}]  # fmt: skip
 
 
 async def test_a_stale_move_is_a_400(
@@ -179,3 +179,53 @@ async def test_a_waits_on_group_names_the_work_order_in_words(
     assert group["subject"] == f"{C1}/{ids['w1']}"
     assert group["subject_name"] == f"{ids['w1']} of the Api"
     assert (group["kind"], group["document_id"], group["work_orders"]) == ("waits-on", None, [ids["w2"]])  # fmt: skip
+
+
+async def test_a_gap_links_the_low_level_tdd_of_its_provider_or_the_tdd(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The flow is missing in the provider's low-level TDD; with no provider, the TDD must name
+    one. No fixture makes a gap, so the stored queue is read with two work orders marked."""
+    tdd_id, ids = await two_plans(client, engine, deps)
+    await client.post(f"/documents/{tdd_id}/queue")
+    view = await deps.service.queue_view(UUID(tdd_id))
+    assert view is not None
+    gaps = {
+        ids["w2"]: Waiting("gap", "no flow builds CON-ACME-02.read_stock", C1),
+        ids["w1b"]: Waiting("gap", "no flow builds CON-ACME-09.send: provider not known"),
+    }
+    marked = tuple(
+        replace(e, wave=None, waiting=gaps[e.ref[1]]) if e.ref[1] in gaps else e
+        for e in view.entries
+    )
+
+    async def read(_: UUID) -> QueueView:
+        return replace(view, entries=marked)
+
+    monkeypatch.setattr(deps.service, "queue_view", read)
+    waiting = (await client.get(f"/documents/{tdd_id}/queue")).json()["waiting"]
+    got = {
+        g["component"]: (g["provider_name"], g["document_id"], g["work_orders"]) for g in waiting
+    }
+    assert got == {
+        C2: ("Api", ids["low1"], [ids["w2"]]),
+        C1: ("", tdd_id, [ids["w1b"]]),
+    }
+
+
+async def test_the_preview_counts_from_the_latest_ratified_tdd(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """The confirmation reads what the build will read: Mobile, added in a draft of the TDD, is
+    not counted."""
+    tdd_id, ids = await two_plans(client, engine, deps, ratified=(C1,))
+    await put(deps, tdd_id, "components", {"label": "C4", "name": "Mobile", "op": "add", "responsibility": "Does."})  # fmt: skip
+    preview = await client.get(f"/documents/{tdd_id}/queue/preview")
+    assert preview.status_code == 200, preview.text
+    assert preview.json() == {
+        "components": 3,
+        "not_in_queue": [
+            {"component": C2, "name": "Store", "reason": "plan-not-ratified", "document_id": ids["plan2"]},
+            {"component": C3, "name": "Web", "reason": "no-low-level", "document_id": tdd_id},
+        ],
+    }  # fmt: skip

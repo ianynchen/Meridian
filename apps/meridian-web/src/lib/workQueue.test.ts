@@ -10,7 +10,8 @@ import {
 } from "./workQueue";
 
 type Queue = components["schemas"]["QueueOut"];
-type Component = components["schemas"]["ComponentOut"];
+type Preview = components["schemas"]["QueuePreviewOut"];
+type Reason = Preview["not_in_queue"][number]["reason"];
 type Group = components["schemas"]["WaitingGroupOut"];
 
 const entry = (work_order: string) => ({
@@ -25,22 +26,14 @@ const entry = (work_order: string) => ({
   later: null,
 });
 
-const component = (
-  name: string,
-  low: string | null,
-  plan: string | null,
-): Component => ({
-  id: name,
-  name,
-  low_level_id: low && `low-${name}`,
-  low_level_state: low,
-  plan_id: plan && `plan-${name}`,
-  plan_state: plan,
-  needed_by: [],
-  needs: [],
-  step: 1,
-  waiting: 0,
-  work_order_count: 0,
+const preview = (components: number, out: [string, Reason][]): Preview => ({
+  components,
+  not_in_queue: out.map(([name, reason]) => ({
+    component: name,
+    name,
+    reason,
+    document_id: null,
+  })),
 });
 
 const group = (g: Partial<Group>): Group => ({
@@ -49,6 +42,7 @@ const group = (g: Partial<Group>): Group => ({
   kind: "no-low-level",
   subject: "COMP-PRI-07",
   subject_name: "Meridian store",
+  provider_name: "",
   document_id: "tdd",
   work_orders: [],
   ...g,
@@ -188,6 +182,24 @@ describe("waitingLines", () => {
       one({
         kind: "gap",
         subject: "no flow builds CON-PRI-05.render_markdown",
+        provider_name: "Authoring service",
+      }),
+    ).toBe(
+      "1 work order of the Draft runner waits for a flow that builds CON-PRI-05.render_markdown in Authoring service",
+    );
+    expect(
+      one({
+        kind: "gap",
+        subject: "no flow builds CON-PRI-09.set_marks: provider not known",
+      }),
+    ).toBe(
+      "1 work order of the Draft runner waits for a flow that builds CON-PRI-09.set_marks: provider not known; set it in the TDD",
+    );
+    // a queue stored before the gap kept its provider: no name, and no false "not known"
+    expect(
+      one({
+        kind: "gap",
+        subject: "no flow builds CON-PRI-05.render_markdown",
       }),
     ).toBe(
       "1 work order of the Draft runner waits for a flow that builds CON-PRI-05.render_markdown",
@@ -208,7 +220,7 @@ describe("waitingLines", () => {
   });
 
   it("links each document that fixes a cause", () => {
-    const [plan, gap] = waitingLines(
+    const [plan, gap, unknown] = waitingLines(
       queue({
         waiting: [
           group({
@@ -220,8 +232,17 @@ describe("waitingLines", () => {
           group({
             kind: "gap",
             subject: "no flow builds CON-PRI-05.render_markdown",
-            document_id: "low5",
+            provider_name: "Meridian store",
+            document_id: "low7",
             work_orders: ["WO-PRI5-02"],
+          }),
+          group({
+            component: "COMP-PRI-03",
+            component_name: "Draft runner",
+            kind: "gap",
+            subject: "no flow builds CON-PRI-09.set_marks: provider not known",
+            document_id: "tdd",
+            work_orders: ["WO-PRI3-06"],
           }),
         ],
       }),
@@ -229,25 +250,26 @@ describe("waitingLines", () => {
     expect(plan.fixes).toEqual([
       { id: "p4", text: "Open the Converter adapter plan" },
     ]);
+    // the provider's low-level TDD, not the one of the work orders that wait
     expect(gap.fixes).toEqual([
-      { id: "low5", text: "Open the Authoring service low-level TDD" },
+      { id: "low7", text: "Open the Meridian store low-level TDD" },
     ]);
+    expect(unknown.fixes).toEqual([{ id: "tdd", text: "Open the TDD" }]);
   });
 });
 
 describe("confirmLines", () => {
   it("lists the components that are not in the queue, by reason (the mockup)", () => {
     expect(
-      confirmLines([
-        component("Converter adapter", "ratified", "ratified"),
-        component("Authoring service", "ratified", "ratified"),
-        component("Draft runner", "ratified", "ratified"),
-        component("Meridian API", "ratified", null),
-        component("Meridian web", "ratified", null),
-        component("Meridian store", null, null),
-        component("Document model", null, null),
-        component("Meridian CLI", null, null),
-      ]),
+      confirmLines(
+        preview(8, [
+          ["Meridian API", "no-plan"],
+          ["Meridian web", "no-plan"],
+          ["Meridian store", "no-low-level"],
+          ["Document model", "no-low-level"],
+          ["Meridian CLI", "no-low-level"],
+        ]),
+      ),
     ).toEqual({
       lead: "3 of 8 components have a ratified plan. These are not in the queue:",
       groups: [
@@ -258,22 +280,22 @@ describe("confirmLines", () => {
   });
   it("names a plan or a low-level TDD that is not ratified", () => {
     expect(
-      confirmLines([
-        component("Converter adapter", "ratified", "draft"),
-        component("Meridian web", "draft", null),
-      ]).groups,
+      confirmLines(
+        preview(2, [
+          ["Meridian web", "low-level-not-ratified"],
+          ["Converter adapter", "plan-not-ratified"],
+        ]),
+      ).groups,
     ).toEqual([
       "Converter adapter: the plan is not ratified",
       "Meridian web: the low-level TDD is not ratified",
     ]);
   });
   it("says so when every component has a ratified plan", () => {
-    expect(
-      confirmLines([
-        component("A", "ratified", "ratified"),
-        component("B", "ratified", "ratified"),
-      ]),
-    ).toEqual({ lead: "All 2 components have a ratified plan.", groups: [] });
+    expect(confirmLines(preview(2, []))).toEqual({
+      lead: "All 2 components have a ratified plan.",
+      groups: [],
+    });
   });
 });
 

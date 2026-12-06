@@ -3,7 +3,7 @@ import { workOrderParts } from "./needs";
 
 type Queue = components["schemas"]["QueueOut"];
 type Wave = components["schemas"]["WaveOut"];
-type Component = components["schemas"]["ComponentOut"];
+type Preview = components["schemas"]["QueuePreviewOut"];
 type Reason = components["schemas"]["NotInQueueOut"]["reason"];
 
 /** The reasons in words, in the order the page lists them: the nearest to done first. */
@@ -94,9 +94,17 @@ export function waitingLines(q: Queue): WaitingLine[] {
       "no-plan": `a plan of ${subjects}`,
       "plan-not-ratified": `a ratified plan of ${subjects}`,
       gap: and(
-        groups.map((g) =>
-          g.subject.replace(/^no (.+?) builds /, "a $1 that builds "),
-        ),
+        groups.map((g) => {
+          const built = g.subject.replace(
+            /^no (.+?) builds /,
+            "a $1 that builds ",
+          );
+          if (g.provider_name) return `${built} in ${g.provider_name}`;
+          // a queue stored before the gap kept its provider gives no name
+          return built.endsWith(": provider not known")
+            ? `${built}; set it in the TDD`
+            : built;
+        }),
       ),
       "waits-on": `work orders of ${and(
         [...new Set(waitedOn.map(([c]) => c))].map(
@@ -114,7 +122,9 @@ export function waitingLines(q: Queue): WaitingLine[] {
           "low-level-not-ratified": `Open the ${g.subject_name} low-level TDD`,
           "no-plan": `Start the plan on the ${g.subject_name} low-level TDD`,
           "plan-not-ratified": `Open the ${g.subject_name} plan`,
-          gap: `Open the ${component_name} low-level TDD`,
+          gap: g.provider_name
+            ? `Open the ${g.provider_name} low-level TDD`
+            : "Open the TDD",
         }[kind] ?? "Open the document",
       );
     }
@@ -134,27 +144,14 @@ export function waitingLines(q: Queue): WaitingLine[] {
   });
 }
 
-/** Why a component is not in the queue, as the page can tell it from the components (the
- * rules of the components' problems, and a low-level TDD in work with no plan yet). */
-function reasonOf(c: Component): Reason | null {
-  if (!c.low_level_id) return "no-low-level";
-  if (!c.plan_id)
-    return c.low_level_state === "ratified"
-      ? "no-plan"
-      : "low-level-not-ratified";
-  return c.plan_state === "ratified" ? null : "plan-not-ratified";
-}
-
-/** The confirmation's count line and its list of the components that are not in the queue. */
-export function confirmLines(components: Component[]): {
+/** The confirmation's count line and its list of the components that are not in the queue,
+ * from what the build will read (the preview). */
+export function confirmLines(p: Preview): {
   lead: string;
   groups: string[];
 } {
-  const out = components.flatMap((c) => {
-    const reason = reasonOf(c);
-    return reason ? [{ name: c.name, reason }] : [];
-  });
-  const m = components.length;
+  const out = p.not_in_queue;
+  const m = p.components;
   if (out.length === 0)
     return { lead: `All ${m} components have a ratified plan.`, groups: [] };
   return {

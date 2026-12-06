@@ -1314,8 +1314,9 @@ is one pull request. The design is `docs/components/plan.md`.
     each component and its reason (`the plan is not ratified`, `no plan`, `the low-level TDD
     is not ratified`, `no low-level TDD`), and "Work orders that need them will show as
     waiting." "Build anyway" builds; "Cancel" does not. With every plan ratified, it says so
-    and still asks. Only the latest ratified plan of a component counts, and its low-level TDD
-    and the TDD must be ratified too. A cycle in older data refuses the build (`Cycle: A → B →
+    and still asks. The counts come from the TDD's latest ratified revision, as the build
+    reads it (`GET /documents/{tdd_id}/queue/preview`). Only the latest ratified plan of a
+    component counts, and its low-level TDD and the TDD count at their latest ratification. A cycle in older data refuses the build (`Cycle: A → B →
     A. Fix it in the TDD.`) and changes nothing.
   - **Waves.** A work order is in wave 1 with no need, else in 1 + the highest wave of its
     needs. Its needs are its `depends_on` and the work orders of other components that build
@@ -1330,8 +1331,9 @@ is one pull request. The design is `docs/components/plan.md`.
     - `low-level-not-ratified`: its low-level TDD is not ratified. Open it and Ratify.
     - `no-plan`: start the plan on the low-level TDD.
     - `plan-not-ratified`: open the plan and Ratify.
-    - `gap` (`no flow builds …`, `no work order builds …`, `provider not known …`): open the
-      low-level TDD (or set `provider` in the TDD) and close the gap.
+    - `gap`: "waits for a flow that builds <op> in <provider>" (or "a work order that builds
+      <flow>"): the link opens the provider's low-level TDD, where the gap is closed. With no
+      known provider ("…: provider not known; set it in the TDD"), the link opens the TDD.
     - `waits-on`: it needs a work order that waits. Fix that cause first.
     A work order that waits has no wave and cannot move.
   - **Earlier and Later.** A work order moves one wave. A moved work order has the tag "moved
@@ -1341,10 +1343,13 @@ is one pull request. The design is `docs/components/plan.md`.
     component in the target wave builds the same module), `<WO id> is in the first wave`
     (Earlier from wave 1), `<WO id> is already last` (Later for the only work order of the
     last wave). Later from the last wave makes a new wave. A move on a queue that was rebuilt
-    in another tab says "The queue was rebuilt. Reload the page."
+    in another tab says "The queue was rebuilt. Reload the page."; the page then reads the
+    queue again. A work order moved back to its computed wave (Later, then Earlier) loses the
+    tag.
   - **Rebuild.** "Rebuild the work queue" asks the same question. A moved work order keeps its
     wave if the three move rules still allow it; else it takes its computed wave and the page
-    says so: `<WO id> went back to wave 2: <reason>`. New work orders take their computed
+    says so: `<WO id> went back to wave 2: <reason>` (`the plans put it there` when its kept
+    wave is its computed wave again). New work orders take their computed
     waves; work orders that left the plans leave the queue. A component whose plan is no longer
     ratified leaves the queue at the rebuild.
   - **Out of date.** The queue shows a notice when a stored revision differs from the latest

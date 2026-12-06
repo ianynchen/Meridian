@@ -6,7 +6,7 @@ raise is mapped to a status by `install_error_handlers`.
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -51,6 +51,7 @@ from meridian.adapters.api.schemas import (
     ProblemOut,
     QueueEntryOut,
     QueueOut,
+    QueuePreviewOut,
     Ratified,
     RatifyIn,
     ReasonIn,
@@ -688,22 +689,47 @@ def documents_router(deps: AppDeps) -> APIRouter:
             problems=problems,
         )
 
-    async def queue_out(view: QueueView) -> QueueOut:
-        rows = (await component_view(view.tdd_id)).rows
-        names = view.names
-        entries = view.entries
+    async def fixer(tdd_id: UUID) -> Callable[[str, str], UUID]:
+        """The document that fixes a cause of a component: the TDD, the low-level TDD or the
+        plan."""
+        rows = (await component_view(tdd_id)).rows
 
         def fix_at(component: str, kind: str) -> UUID:
-            """The document that fixes a cause: the TDD, the low-level TDD or the plan."""
             low, plan = rows.get(component, (None, None))
             if kind == "plan-not-ratified" and plan is not None:
                 return plan.id
-            return view.tdd_id if kind == "no-low-level" or low is None else low.id
+            return tdd_id if kind == "no-low-level" or low is None else low.id
 
-        groups: dict[tuple[str, str, str], list[str]] = {}
+        return fix_at
+
+    def not_in_queue(
+        status: Mapping[str, str], names: Mapping[str, str], fix_at: Callable[[str, str], UUID]
+    ) -> list[NotInQueueOut]:
+        return [
+            NotInQueueOut(
+                component=c,
+                name=names.get(c, ""),
+                reason=r,  # type: ignore[arg-type]  # not "queued": the filter below
+                document_id=fix_at(c, r),
+            )
+            for c, r in status.items()
+            if r != "queued"
+        ]
+
+    async def queue_out(view: QueueView) -> QueueOut:
+        fix_at = await fixer(view.tdd_id)
+        names = view.names
+        entries = view.entries
+
+        def gap_fix(provider: str) -> UUID:
+            """The provider's low-level TDD, where the flow is missing; the TDD names a
+            provider that is not known."""
+            return fix_at(provider, "gap") if provider else view.tdd_id
+
+        groups: dict[tuple[str, str, str, str], list[str]] = {}
         for e in entries:
             if e.waiting is not None:
-                key = (e.ref[0], e.waiting.kind, e.waiting.subject)
+                key = (e.ref[0], e.waiting.kind, e.waiting.subject, e.waiting.component)
                 groups.setdefault(key, []).append(e.ref[1])
         return QueueOut(
             built_at=view.built_at,
@@ -712,16 +738,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 ComponentRefOut(id=c, name=names.get(c, ""), plan_id=p, plan_state="ratified")
                 for c, p in view.plan_ids.items()
             ],
-            not_in_queue=[
-                NotInQueueOut(
-                    component=c,
-                    name=names.get(c, ""),
-                    reason=r,  # type: ignore[arg-type]  # not "queued": the filter below
-                    document_id=fix_at(c, r),
-                )
-                for c, r in view.status.items()
-                if r != "queued"
-            ],
+            not_in_queue=not_in_queue(view.status, names, fix_at),
             waves=[
                 WaveOut(
                     wave=n,
@@ -754,12 +771,15 @@ def documents_router(deps: AppDeps) -> APIRouter:
                         if kind == "waits-on"
                         else names.get(subject, subject)
                     ),
+                    provider_name=names.get(provider, "") if kind == "gap" else "",
                     document_id=None
                     if kind == "waits-on"
-                    else fix_at(c if kind == "gap" else subject, kind),
+                    else gap_fix(provider)
+                    if kind == "gap"
+                    else fix_at(subject, kind),
                     work_orders=wos,
                 )
-                for (c, kind, subject), wos in groups.items()
+                for (c, kind, subject, provider), wos in groups.items()
             ],
             notices=list(view.notices),
             notes=list(view.notes),
@@ -775,6 +795,18 @@ def documents_router(deps: AppDeps) -> APIRouter:
         if view is None:
             raise LookupError("No work queue yet")
         return await queue_out(view)
+
+    @router.get(
+        "/documents/{document_id}/queue/preview",
+        responses=_ERRORS,
+        summary="What a build of the work queue would read now: the components not in it",
+    )
+    async def preview_queue(document_id: UUID) -> QueuePreviewOut:
+        status, names = await service.queue_preview(document_id)
+        fix_at = await fixer(document_id)
+        return QueuePreviewOut(
+            components=len(status), not_in_queue=not_in_queue(status, names, fix_at)
+        )
 
     @router.post(
         "/documents/{document_id}/queue",

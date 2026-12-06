@@ -364,12 +364,13 @@ class QueueView:
 class _QueueSources:
     """What a queue is built from now: the TDD's latest ratification, each component's
     low-level TDD at its latest ratification, the plan id and revision of each ratified plan,
-    and each component's status."""
+    and each component's status and name, in the TDD's order."""
 
     tdd: RatificationRow | None
     low_level: Mapping[str, RatificationRow]
     plans: Mapping[str, tuple[UUID, UUID]]
     status: Mapping[str, Status]
+    names: Mapping[str, str]
 
     def json(self) -> Json:
         """The `sources` stored with the queue: what a read compares, and the status."""
@@ -1843,6 +1844,13 @@ class AuthoringService:
         row = await self._store.queue(tdd_id)
         return None if row is None else await self._queue_view(row)
 
+    async def queue_preview(self, tdd_id: UUID) -> tuple[Mapping[str, Status], Mapping[str, str]]:
+        """What a build would read now: each component's status and name, in the TDD's order,
+        from the TDD's latest ratified revision. Raises `ValueError` ("not a TDD")."""
+        await self._tdd(tdd_id)
+        sources = await self._queue_sources(tdd_id)
+        return sources.status, sources.names
+
     async def move_queue_entry(
         self, tdd_id: UUID, plan_id: UUID, work_order: str, direction: str
     ) -> QueueView:
@@ -1905,7 +1913,7 @@ class AuthoringService:
             else:
                 status[c] = "queued"
                 plans[c] = (plan.id, ratified.revision_id)
-        return _QueueSources(tdd, low_level, plans, status)
+        return _QueueSources(tdd, low_level, plans, status, names)
 
     async def _queue_view(self, row: QueueRow, notes: tuple[str, ...] = ()) -> QueueView:
         """`row` as a view, with a notice for each document that changed after the build."""
@@ -1928,7 +1936,7 @@ class AuthoringService:
             built_at=row.built_at,
             built_by=row.built_by,
             entries=tuple(_queue_entry(r) for r in row.entries),
-            plan_ids={c: plan_id for c, (plan_id, _) in plans.items()},
+            plan_ids={c: plans[c][0] for c in dict.fromkeys([*names, *plans]) if c in plans},
             status=built["status"],
             names=names,
             notices=tuple(notices),

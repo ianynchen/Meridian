@@ -15,7 +15,7 @@ import {
 
 type Queue = components["schemas"]["QueueOut"];
 type Entry = components["schemas"]["QueueEntryOut"];
-type Component = components["schemas"]["ComponentOut"];
+type Preview = components["schemas"]["QueuePreviewOut"];
 type Direction = "earlier" | "later";
 
 /** "Earlier" or "Later": off when the API refuses the move, with its reason as the title
@@ -56,17 +56,17 @@ function MoveButton({
 
 /** The confirmation before a build, in the page: what is not in the queue, and why. */
 function Confirm({
-  components: all,
+  preview,
   busy,
   onBuild,
   onCancel,
 }: {
-  components: Component[];
+  preview: Preview;
   busy: boolean;
   onBuild: () => void;
   onCancel: () => void;
 }) {
-  const { lead, groups } = confirmLines(all);
+  const { lead, groups } = confirmLines(preview);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
   useEffect(() => heading.current?.focus(), []);
@@ -167,15 +167,9 @@ function Waves({
 
 /** The work queue of one TDD (spec "The page"): built and moved only by the owner's
  * buttons; the API decides every rule, so a refused move comes with its reason. */
-export function WorkQueue({
-  tddId,
-  components: all,
-}: {
-  tddId: string;
-  components: Component[];
-}) {
+export function WorkQueue({ tddId }: { tddId: string }) {
   const [queue, setQueue] = useState<Queue | null | "failed">();
-  const [confirming, setConfirming] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -219,21 +213,49 @@ export function WorkQueue({
       }),
     );
     if (built) {
-      setConfirming(false);
+      setPreview(null);
       setStatus(builtStatus(built.notes));
+      setTimeout(() => build.current?.focus());
     }
   }
 
-  const onMove = (e: Entry, direction: Direction) =>
-    act(() =>
+  /** The confirmation counts what the build will read: the TDD's latest ratified revision. */
+  async function onAsk() {
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: apiError } = await createApi().GET(
+        "/documents/{document_id}/queue/preview",
+        { params: { path: { document_id: tddId } } },
+      );
+      if (data) setPreview(data);
+      else setError(errorDetail(apiError));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onMove(e: Entry, direction: Direction) {
+    const moved = await act(() =>
       createApi().POST("/documents/{document_id}/queue/move", {
         params: { path: { document_id: tddId } },
         body: { work_order: e.work_order, plan_id: e.plan_id, direction },
       }),
     );
+    if (moved) return;
+    // refused: the queue may have changed in another tab; the refusal stays shown
+    createApi()
+      .GET("/documents/{document_id}/queue", {
+        params: { path: { document_id: tddId } },
+      })
+      .then(({ data }) => data && setQueue(data))
+      .catch(() => undefined);
+  }
 
   function onCancel() {
-    setConfirming(false);
+    setPreview(null);
     setTimeout(() => build.current?.focus());
   }
 
@@ -255,23 +277,24 @@ export function WorkQueue({
       </p>
       {queue && queue.notices.length > 0 && (
         <p className="queue-box">
-          <strong>{queue.notices.join(" ")}</strong> The queue changes only when
-          you rebuild it.
+          <strong>{queue.notices.join(" ")}</strong> The queue shows the plan as
+          it was. Rebuild to take the change.
         </p>
       )}
-      {confirming ? (
+      {preview ? (
         <Confirm
-          components={all}
+          preview={preview}
           busy={busy}
           onBuild={onBuild}
           onCancel={onCancel}
         />
       ) : (
-        <button type="button" ref={build} onClick={() => setConfirming(true)}>
+        <button type="button" ref={build} disabled={busy} onClick={onAsk}>
           {queue ? "Rebuild the work queue" : "Build the work queue"}
         </button>
       )}
-      {status && <p role="status">{status}</p>}
+      {/* always there, so a screen reader announces the text put in it */}
+      <p role="status">{status}</p>
       {error && <p role="alert">{error}</p>}
 
       {queue && (

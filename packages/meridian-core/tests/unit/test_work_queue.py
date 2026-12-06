@@ -200,7 +200,7 @@ def test_waiting_first_causes() -> None:
     found = {e.ref[1]: e.waiting for e in entries}
     assert found == {
         "WO-A-01": Waiting("no-low-level", "COMP-S"),
-        "WO-A-02": Waiting("gap", "no flow builds CON-X.op"),
+        "WO-A-02": Waiting("gap", "no flow builds CON-X.op", "COMP-X"),
         "WO-A-03": Waiting("waits-on", "COMP-A/WO-A-01"),
         "WO-X-01": None,
         "WO-R-01": Waiting("waits-on", "COMP-A/WO-A-01"),
@@ -353,3 +353,49 @@ def test_a_cycle_inside_one_plan_names_the_work_orders() -> None:
     with pytest.raises(QueueCycle) as raised:
         build(cyclic)
     assert str(raised.value) == "Cycle: WO-01 → WO-02 → WO-01. Fix it in the plan."
+
+
+def test_a_gap_names_the_component_that_must_build_the_flow() -> None:
+    """The provider, so the link opens the document where the flow is missing; "" when the TDD
+    does not name it (three parties and no flow that builds the operation)."""
+    unknown = contract("CON-U", ["COMP-A", "COMP-S", "COMP-X"], "")
+    del unknown["provider"]
+    caller = ComponentDocs(
+        "COMP-A", low_level(flow("LF-A1", calls="CON-U.op")), plan(("WO-A-01", ["LF-A1"], []))
+    )
+    entries, _ = build_queue(D, tdd(unknown), [caller], {"COMP-A": "queued"}, NAMES)
+    assert entries[0].waiting == Waiting("gap", "no flow builds CON-U.op: provider not known")
+    # a queue stored before the provider was kept still reads
+    assert Waiting(kind="gap", subject="no flow builds CON-U.op").component == ""
+
+
+def test_an_undone_move_is_not_moved() -> None:
+    c = "COMP-C"
+    entries = build(converter())
+    undone = move(move(entries, (c, "WO-09"), "later"), (c, "WO-09"), "earlier")
+    assert undone == entries
+    assert build(converter(), previous=undone) == entries
+
+
+def test_a_moved_work_order_back_in_its_computed_wave_goes_back_with_a_note() -> None:
+    """A stored move whose wave is its computed wave again (a queue moved before undo cleared
+    the tag, or "Later" into a wave that then closed up) is no longer a move."""
+    c = "COMP-C"
+    entries = build(converter())
+    stored = [replace(e, moved=True) if e.ref[1] == "WO-09" else e for e in entries]
+    again, notes = build_queue(D, tdd(), [converter()], {c: "queued"}, NAMES, stored)
+    assert notes == ["WO-09 went back to wave 2: the plans put it there"]
+    assert again == entries
+
+
+def test_a_moved_work_order_whose_provider_lost_its_ratification_gets_a_note() -> None:
+    content = tdd(contract("CON-S", ["COMP-C", "COMP-S"], "COMP-S", "put"))
+    c = "COMP-C"
+    previous = move(build(converter(), content=content), (c, "WO-09"), "later")
+    changed = replace(
+        converter(builds={"WO-09": ["LF-C2"]}),
+        low_level=low_level(flow("LF-C1"), flow("LF-C2", calls="CON-S.put")),
+    )
+    status = {c: "queued", "COMP-S": "low-level-not-ratified"}
+    _, notes = build_queue(D, content, [changed], status, NAMES, previous)
+    assert notes == ["WO-09 waits now: the low-level TDD of Store is not ratified"]

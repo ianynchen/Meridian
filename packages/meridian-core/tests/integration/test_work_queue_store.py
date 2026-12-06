@@ -4,8 +4,11 @@ import asyncio
 from uuid import UUID, uuid4
 
 import pytest
+from psycopg.errors import UndefinedTable
+from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -95,6 +98,29 @@ async def test_two_builds_at_once_leave_one_whole_queue(
         read = await meridian_store.queue(tdd_id)
         assert read is not None
         assert list(read.entries) in (one, two)
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0031_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0031-work-queue")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    await meridian_store.replace_queue(tdd_id, "a", SOURCES, [entry("WO-1")])
+    await asyncio.to_thread(run, "rollback")
+    with pytest.raises(UndefinedTable):
+        await meridian_store.queue(tdd_id)
+    await asyncio.to_thread(run, "apply")
+    assert await meridian_store.queue(tdd_id) is None
+    built = await meridian_store.replace_queue(tdd_id, "a", SOURCES, [entry("WO-1")])
+    assert await meridian_store.queue(tdd_id) == built
 
 
 @pytest.mark.skip(reason="the store has no document delete; the cascade is the migration's FK")

@@ -107,6 +107,7 @@ async def test_build_queues_the_ratified_plans_and_lists_the_rest(
     assert view.status == {C1: "no-plan", C2: "queued", C3: "queued"}
     assert view.names == {C1: "Api", C2: "Store", C3: "Web"}
     assert view.plan_ids == {C2: store_plan, C3: web_plan}
+    assert list(view.plan_ids) == [C2, C3]  # the TDD's order, not the waves' (W3 is first)
     assert waves(view) == {W3: 1, W2: None}
     [store] = [e for e in view.entries if e.ref == (C2, W2)]
     assert store.waiting == Waiting("no-plan", C1)
@@ -327,3 +328,20 @@ async def test_rebuild_notes_a_move_that_is_no_longer_allowed(
     assert rebuilt.notes == (f"{W2} went back to wave 2: {W1} must come first",)
     assert waves(rebuilt) == {W1: 1, W3: 1, W2: 2}
     assert not [e for e in rebuilt.entries if e.moved]
+
+
+async def test_the_preview_reads_the_latest_ratified_tdd_as_the_build_does(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+) -> None:
+    """The confirmation's counts: a component added in a draft of the TDD is not counted."""
+    await a_plan(service, meridian_store, design.low[C2])
+    await add(service, meridian_store, design.tdd, "components",
+              {"label": "C4", "name": "Mobile", "op": "add", "responsibility": "Does."})  # fmt: skip
+    status, names = await service.queue_preview(design.tdd)
+    assert status == {C1: "no-plan", C2: "queued", C3: "no-plan"}
+    assert names == {C1: "Api", C2: "Store", C3: "Web"}
+    assert status == (await service.build_queue(design.tdd, operator())).status
+    with pytest.raises(ValueError, match="not a TDD"):
+        await service.queue_preview(design.low[C1])

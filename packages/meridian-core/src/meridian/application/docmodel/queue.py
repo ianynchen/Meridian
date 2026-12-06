@@ -38,12 +38,14 @@ Direction = Literal["earlier", "later"]
 class Waiting:
     """Why a work order waits: the component (`no-low-level`, `low-level-not-ratified`,
     `no-plan`, `plan-not-ratified`), the gap text (`gap`) or `component/WO` of the waiting work
-    order it needs (`waits-on`)."""
+    order it needs (`waits-on`). For a gap, `component` is the provider that must build the
+    flow ("" when it is not known; the default reads a queue stored without it)."""
 
     kind: Literal[
         "no-low-level", "low-level-not-ratified", "no-plan", "plan-not-ratified", "gap", "waits-on"
     ]
     subject: str
+    component: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,6 +125,8 @@ def build_queue(
         )
     computed = _waves({r: n for r, n in needs.items() if not waiting[r]}, modules)
     kept = {e.ref: e.wave for e in previous if e.moved and e.wave is not None}
+    # a move back in its computed wave is no longer a move
+    back = {r: "the plans put it there" for r, w in kept.items() if computed.get(r) == w}
     notes = [
         f"{ref[1]} waits now: {_words(w, names)}"
         for ref in items
@@ -135,14 +139,13 @@ def build_queue(
             wave=kept[ref] if ref in kept and ref in computed else computed.get(ref),
             rank=0,  # set by `_settled` at the end
             order=n,
-            moved=ref in kept and ref in computed,
+            moved=ref in kept and ref in computed and ref not in back,
             waiting=waiting[ref],
             needs=needs[ref],
             modules=modules[ref],
         )
         for n, ref in enumerate(items)
     ]
-    back: dict[WoRef, str] = {}
     # a move that is no longer allowed goes back; that can make another one not allowed
     while bad := [(e, why) for e in entries if e.moved and (why := _blocker(entries, e, e.wave))]:
         back |= {e.ref: why for e, why in bad}
@@ -176,19 +179,27 @@ def move(entries: Sequence[Entry], ref: WoRef, direction: Direction) -> list[Ent
     if (why := refusal(entries, ref, direction)) is not None:
         raise MoveRefused(why)
     step = 1 if direction == "later" else -1
-    return _settled(
+    placed = [e for e in entries if e.wave is not None]
+    computed = _waves({e.ref: e.needs for e in placed}, {e.ref: e.modules for e in placed})
+    moved = _settled(
         [
             replace(e, wave=e.wave + step, moved=True) if e.ref == ref and e.wave else e
             for e in entries
         ]
     )
+    # an entry back in its computed wave (an undo) is not moved
+    return [replace(e, moved=e.moved and e.wave != computed.get(e.ref)) for e in moved]
 
 
 def _cause(need: Need, status: Mapping[str, Status]) -> Waiting | None:
     kind = status.get(need.component)
     if kind is not None and kind != "queued":
         return Waiting(kind, need.component)
-    return Waiting("gap", need.gap) if need.gap else None
+    if need.gap is None:
+        return None
+    if not need.component:  # the operation, for the owner to set its provider in the TDD
+        return Waiting("gap", f"no flow builds {', '.join(need.operations)}: provider not known")
+    return Waiting("gap", need.gap, need.component)
 
 
 def _module_sections(declaration: Declaration, plan_type: DocumentType) -> set[str]:
@@ -283,7 +294,9 @@ def _words(waiting: Waiting, names: Mapping[str, str]) -> str:
         return f"the plan of {name} is not ratified"
     if waiting.kind == "waits-on":
         return f"it needs {waiting.subject.partition('/')[2]}, which waits"
-    return waiting.subject
+    if not waiting.component:
+        return waiting.subject
+    return f"{waiting.subject} in {names.get(waiting.component, waiting.component)}"
 
 
 def _cycle_text(cycle: Sequence[WoRef], names: Mapping[str, str]) -> str:

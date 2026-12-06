@@ -2150,6 +2150,28 @@
         "title": "QueueOut",
         "type": "object"
       },
+      "QueuePreviewOut": {
+        "description": "What a build would read now, from the TDD's latest ratified revision.",
+        "properties": {
+          "components": {
+            "title": "Components",
+            "type": "integer"
+          },
+          "not_in_queue": {
+            "items": {
+              "$ref": "#/components/schemas/NotInQueueOut"
+            },
+            "title": "Not In Queue",
+            "type": "array"
+          }
+        },
+        "required": [
+          "components",
+          "not_in_queue"
+        ],
+        "title": "QueuePreviewOut",
+        "type": "object"
+      },
       "Ratified": {
         "properties": {
           "decisions_run_id": {
@@ -3037,6 +3059,10 @@
             "title": "Kind",
             "type": "string"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "subject": {
             "title": "Subject",
             "type": "string"
@@ -3059,6 +3085,7 @@
           "kind",
           "subject",
           "subject_name",
+          "provider_name",
           "document_id",
           "work_orders"
         ],
@@ -4700,6 +4727,76 @@
           }
         },
         "summary": "Move a work order one wave earlier or later"
+      }
+    },
+    "/documents/{document_id}/queue/preview": {
+      "get": {
+        "operationId": "preview_queue_documents__document_id__queue_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuePreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What a build of the work queue would read now: the components not in it"
       }
     },
     "/documents/{document_id}/ratify": {

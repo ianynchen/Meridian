@@ -347,6 +347,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/queue/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a build of the work queue would read now: the components not in it */
+        get: operations["preview_queue_documents__document_id__queue_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/ratify": {
         parameters: {
             query?: never;
@@ -1395,6 +1412,16 @@ export interface components {
             /** Waves */
             waves: components["schemas"]["WaveOut"][];
         };
+        /**
+         * QueuePreviewOut
+         * @description What a build would read now, from the TDD's latest ratified revision.
+         */
+        QueuePreviewOut: {
+            /** Components */
+            components: number;
+            /** Not In Queue */
+            not_in_queue: components["schemas"]["NotInQueueOut"][];
+        };
         /** Ratified */
         Ratified: {
             /** Decisions Run Id */
@@ -1743,6 +1770,8 @@ export interface components {
             document_id: string | null;
             /** Kind */
             kind: string;
+            /** Provider Name */
+            provider_name: string;
             /** Subject */
             subject: string;
             /** Subject Name */
@@ -3020,6 +3049,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueueOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_queue_documents__document_id__queue_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuePreviewOut"];
                 };
             };
             /** @description Bad Request */

@@ -317,6 +317,7 @@ class WaitingGroupOut(BaseModel):
     kind: str  # the `Waiting` kinds
     subject: str
     subject_name: str
+    provider_name: str  # a gap: the component that must build the flow ("" when not known)
     document_id: UUID | None  # where to fix it
     work_orders: list[str]
 
@@ -337,6 +338,13 @@ class QueueOut(BaseModel):
     waiting: list[WaitingGroupOut]
     notices: list[str]  # what changed after the build
     notes: list[str]  # what the rebuild changed (empty on a read)
+
+
+class QueuePreviewOut(BaseModel):
+    """What a build would read now, from the TDD's latest ratified revision."""
+
+    components: int  # the TDD's components
+    not_in_queue: list[NotInQueueOut]
 
 
 class MoveIn(BaseModel):

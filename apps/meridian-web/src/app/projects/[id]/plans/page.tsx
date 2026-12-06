@@ -271,7 +271,7 @@ function TddMap({ tdd, data }: { tdd: Summary; data: ComponentsOut }) {
       )}
 
       <h2 className="plans-part">Work queue</h2>
-      <WorkQueue tddId={tdd.id} components={data.components} />
+      <WorkQueue tddId={tdd.id} />
 
       <h2 className="plans-part">Plans</h2>
       {plans.length === 0 ? (

@@ -12,7 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   code refuses a move that breaks a need or puts two work orders that build the same module in
   one wave. "Rebuild the work queue" keeps valid moves and notes the ones that went back. The
   queue changes only on a build or a move; the page shows a notice when a plan, a low-level TDD
-  or the TDD changed after the build. Migration 0031; `GET`/`POST /documents/{tdd_id}/queue` and
+  or the TDD changed after the build. Migration 0031; `GET`/`POST /documents/{tdd_id}/queue`,
+  `GET /documents/{tdd_id}/queue/preview` (the confirmation's counts) and
   `POST /documents/{tdd_id}/queue/move`.
 
 ## [0.4.0] - 2026-12-06
