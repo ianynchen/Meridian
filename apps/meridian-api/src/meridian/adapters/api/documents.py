@@ -529,7 +529,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         content = {} if tdd is None else StoredContent.model_validate(tdd.content).structured
         names = {str(c["id"]): str(c.get("name", "")) for c in content.get("components", ())}
         rows: dict[str, tuple[DocumentRow, DocumentRow | None]] = {}
-        for low in await service.children_of(tdd_id):
+        for low in await service.component_children(tdd_id):
             if low.component is not None:
                 plans = await service.children_of(low.id)
                 rows[low.component] = (low, plans[0] if plans else None)
@@ -855,7 +855,14 @@ def documents_router(deps: AppDeps) -> APIRouter:
         rules = deps.declaration if rev is None else load_declaration(rev.declaration_version)
         gating = frozenset(r.id for r in rules.ratings if r.ratification != "none")
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
-        children = await service.children_of(document_id)
+        child_type = deps.service.child_type(doc.doc_type)
+        # the children of `child_type` only: a TDD's components table leaves out its
+        # integration plan
+        children = [
+            c
+            for c in await service.children_of(document_id)
+            if child_type is None or c.doc_type == child_type.id
+        ]
         threads = await service.threads(document_id)
         # A routed item comes from a descendant: a child, or deeper (research.md §18).
         origins = {c.id: c.title for c in children}
@@ -870,7 +877,6 @@ def documents_router(deps: AppDeps) -> APIRouter:
         except ValueError:
             ratified = False
         idle = not (runs and runs[0].state == "running")
-        child_type = deps.service.child_type(doc.doc_type)
         item_section = None if child_type is None else service.item_section(child_type)
         can_extract = ratified and not children and idle
         can_start = (

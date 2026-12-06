@@ -137,6 +137,7 @@ _STREAMS = {
     "tdd": "design",
     "low-level-tdd": "design",
     "plan": "design",
+    "integration-plan": "design",
 }
 
 #: The verb of the run that fixes the blocking findings of a plan review (plan §5.5). The
@@ -1278,9 +1279,15 @@ class AuthoringService:
         }
         return skeleton.model_copy(update={"structured": {**skeleton.structured, **system}})
 
+    def child_types(self, doc_type: str) -> list[DocumentType]:
+        """Each declared type whose parent is `doc_type`, in declaration order."""
+        return [t for t in self._declaration.document_types if t.parent == doc_type]
+
     def child_type(self, doc_type: str) -> DocumentType | None:
-        """The declared type whose parent is `doc_type`, or None."""
-        return next((t for t in self._declaration.document_types if t.parent == doc_type), None)
+        """The per-item child type of `doc_type` when there is one (a TDD's low-level TDD),
+        else its only child type, or None."""
+        types = self.child_types(doc_type)
+        return next((t for t in types if _item_ref(t) is not None), next(iter(types), None))
 
     def item_section(self, child: DocumentType) -> Section | None:
         """The parent section a per-item child type is started from (the target of its
@@ -1298,18 +1305,29 @@ class AuthoringService:
         return latest is not None and bool(ratified) and ratified[-1].revision_id == latest.id
 
     async def start_child(
-        self, parent_id: UUID, operator: Actor, item: str | None = None
+        self,
+        parent_id: UUID,
+        operator: Actor,
+        item: str | None = None,
+        *,
+        child_type: str | None = None,
     ) -> DocumentRow:
         """Start the parent's child that is created from it (the FRD's TDD; a TDD's
-        low-level TDD for component `item`): revision 1, saved by `operator`, holds only
-        the parent link. The parent's latest revision must be ratified. A per-item child
-        type needs `item`, an item of `item_section` in that revision, and takes its title
-        from the item's first field; every other child type takes no item. Raises
-        `ValueError` (an agent `operator`; no such child type; the parent not ratified; a
-        wrong or missing item), `ChildExists` and `DocumentNotFound`."""
+        low-level TDD for component `item`, or its integration plan): revision 1, saved by
+        `operator`, holds only the parent link. `child_type` picks the type when the parent
+        has more than one (default: `child_type(parent type)`). The parent's latest revision
+        must be ratified. A per-item child type needs `item`, an item of `item_section` in
+        that revision, and takes its title from the item's first field; every other child
+        type takes no item, and the parent may have one child of it. Raises `ValueError` (an
+        agent `operator`; no such child type; the parent not ratified; a wrong or missing
+        item), `ChildExists` and `DocumentNotFound`."""
         _require_human(operator, "start a child")
         parent = await self._document(parent_id)
-        child = self.child_type(parent.doc_type)
+        child = (
+            self.child_type(parent.doc_type)
+            if child_type is None
+            else next((t for t in self.child_types(parent.doc_type) if t.id == child_type), None)
+        )
         if child is None or child.created_from != "parent":
             raise ValueError("Only a document with a child type created from it can start one")
         latest = await self._store.latest_revision(parent_id)
@@ -1320,12 +1338,12 @@ class AuthoringService:
             )
         if (unfinished := await self.decisions_notice(parent_id)) is not None:
             raise ValueError(unfinished)
-        title = parent.title
+        title = "Integration plan" if child.id == "integration-plan" else parent.title
         section = self.item_section(child)
         if section is None:
             if item is not None:
                 raise ValueError("Only a child started from an item takes an item")
-            if await self._store.children_of(parent_id):
+            if any(c.doc_type == child.id for c in await self._store.children_of(parent_id)):
                 raise ChildExists(f"document {parent_id} already has its {type_name(child.id)}")
         else:
             where = f"the {type_name(parent.doc_type)}'s {section.title}"
@@ -1379,8 +1397,19 @@ class AuthoringService:
         return latest
 
     async def children_of(self, document_id: UUID) -> list[DocumentRow]:
-        """The document's children (the PRD's FRD; a TDD's low-level TDDs), oldest first."""
+        """The document's children (the PRD's FRD; a TDD's low-level TDDs and integration
+        plan), oldest first."""
         return await self._store.children_of(document_id)
+
+    async def component_children(self, tdd_id: UUID) -> list[DocumentRow]:
+        """The TDD's low-level TDDs (its children without the integration plan), oldest
+        first."""
+        return [c for c in await self._store.children_of(tdd_id) if c.doc_type == "low-level-tdd"]
+
+    async def integration_plan_of(self, tdd_id: UUID) -> DocumentRow | None:
+        """The TDD's integration plan, or None."""
+        children = await self._store.children_of(tdd_id)
+        return next((c for c in children if c.doc_type == "integration-plan"), None)
 
     async def unclaimed(self, document_id: UUID) -> list[str]:
         """The ids of the latest revision's items in each section that a `claims` field of
@@ -1404,6 +1433,8 @@ class AuthoringService:
         targets = {t.split(".", 1)[1] for _, field in claims for t in field.targets}
         claimed: set[object] = set()
         for row in await self._store.children_of(document_id):
+            if row.doc_type != child.id:  # a TDD's integration plan claims no component
+                continue
             revision = await self._store.latest_revision(row.id)
             if revision is None:
                 continue
@@ -1764,7 +1795,7 @@ class AuthoringService:
         revision's structured content and its plan's (None when there is none). A child with
         no component link is skipped."""
         found = []
-        for child in await self._store.children_of(tdd_id):
+        for child in await self.component_children(tdd_id):
             if child.component is None:
                 continue
             plans = await self._store.children_of(child.id)
@@ -1893,7 +1924,7 @@ class AuthoringService:
         tdd = await self.latest_ratification(tdd_id)
         content = await self._ratified(tdd)
         names = _component_names({} if content is None else content.structured)
-        lows = {d.component: d for d in await self._store.children_of(tdd_id) if d.component}
+        lows = {d.component: d for d in await self.component_children(tdd_id) if d.component}
         status: dict[str, Status] = {}
         low_level: dict[str, RatificationRow] = {}
         plans: dict[str, tuple[UUID, UUID]] = {}
