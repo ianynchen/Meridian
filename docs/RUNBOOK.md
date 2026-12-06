@@ -1093,7 +1093,7 @@ revision). Migration 0011 fills the hashes and the cites of every revision that 
   component that has no low-level TDD. It makes a low-level TDD for that component. Its
   title is the component's name. Example: on `COMP-ACME-01` "Api", Start makes the
   low-level TDD "Api". After it exists, the component shows a link to it, and the TDD
-  shows **Open the LOW-LEVEL-TDD: Api**.
+  shows **Open the low-level TDD: Api**.
 - **The id prefix.** The low-level TDD gets the parent's prefix plus the component's number.
   Example: `COMP-ACME-01` gives `ACME1`, so its ids are `DD-ACME1-01`. A parent prefix of
   more than 6 characters fails at Start.
