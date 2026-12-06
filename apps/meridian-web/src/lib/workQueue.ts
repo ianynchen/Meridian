@@ -185,7 +185,7 @@ function when(iso: string, now: Date): string {
   return `on ${date} ${time}`;
 }
 
-/** "Built today at 14:40 from 3 ratified plans: …; and from the ratified integration plan.
+/** "Built today at 14:40 from 3 ratified plans: …, and the ratified integration plan.
  * Not in the queue: … (no plan); …". */
 export function builtLine(q: Queue, now = new Date()): string {
   const n = q.plans.length;
@@ -199,7 +199,7 @@ export function builtLine(q: Queue, now = new Date()): string {
     .map(([words, names]) => `${and(names)} (${words})`)
     .join("; ");
   const built = integration
-    ? `${from.slice(0, -1)}; and from the ratified integration plan.`
+    ? `${from.slice(0, -1)}, and the ratified integration plan.`
     : from;
   return out ? `${built} Not in the queue: ${out}.` : built;
 }

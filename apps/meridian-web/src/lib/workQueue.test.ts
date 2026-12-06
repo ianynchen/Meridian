@@ -431,7 +431,7 @@ describe("the integration plan in the queue", () => {
       component_name: "Integration plan",
     };
     expect(built({ waves: [{ wave: 2, entries: [iwo] }] })).toBe(
-      "Built today at 16:05 from 1 ratified plan: Store; and from the ratified integration plan.",
+      "Built today at 16:05 from 1 ratified plan: Store, and the ratified integration plan.",
     );
   });
 });
