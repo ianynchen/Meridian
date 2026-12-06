@@ -261,8 +261,12 @@ def test_moves_and_refusals() -> None:
     with pytest.raises(MoveRefused, match="^WO-04 needs it$"):
         move(entries, (c, "WO-02"), "later")
 
-    # "Later" from the last wave makes a new wave
-    assert waves(move(entries, (c, "WO-07"), "later"))["WO-07"] == 6
+    # "Later" from the last wave makes a new wave (the only one of the last wave stays: no gap)
+    assert waves(move(entries, (c, "WO-07"), "later"))["WO-07"] == 5
+    two = ComponentDocs(
+        c, low_level(), plan(("WO-01", [], []), ("WO-02", [], ["WO-01"]), ("WO-03", [], ["WO-01"]))
+    )
+    assert waves(move(build(two), (c, "WO-03"), "later")) == {"WO-01": 1, "WO-02": 2, "WO-03": 3}
 
     content, parts, status = _waiting_parts()
     waiting, _ = build_queue(D, content, parts, status, NAMES)
@@ -292,3 +296,60 @@ def test_rebuild_keeps_a_valid_move_and_returns_an_impossible_one() -> None:
     assert (back.wave, back.moved) == (2, False)
     assert waves(entries)["WO-11"] == 6
     assert "WO-10" not in waves(entries)
+
+
+def test_ranks_come_from_the_queue_order_not_the_list_order() -> None:
+    entries = build(converter())
+    assert [e.order for e in entries] == list(range(len(entries)))
+    # as the store gives them back: by wave, then rank
+    stored = sorted(entries, key=lambda e: (e.wave or 0, e.rank))
+    later = move(stored, ("COMP-C", "WO-09"), "later")
+    assert later == move(entries, ("COMP-C", "WO-09"), "later")
+    assert later == move(list(reversed(entries)), ("COMP-C", "WO-09"), "later")
+    assert [e.ref[1] for e in later if e.wave == 3] == ["WO-04", "WO-06", "WO-09", "WO-10"]
+
+
+def test_a_moved_work_order_that_waits_now_gets_a_note() -> None:
+    content = tdd(contract("CON-S", ["COMP-C", "COMP-S"], "COMP-S", "put"))
+    c = "COMP-C"
+    previous = move(build(converter(), content=content), (c, "WO-09"), "later")
+    changed = replace(
+        converter(builds={"WO-09": ["LF-C2"]}),
+        low_level=low_level(flow("LF-C1"), flow("LF-C2", calls="CON-S.put")),
+    )
+    status = {c: "queued", "COMP-S": "no-low-level"}
+    entries, notes = build_queue(D, content, [changed], status, NAMES, previous)
+    assert notes == ["WO-09 waits now: Store has no low-level TDD"]
+    assert waves(entries)["WO-09"] is None
+
+
+def test_waves_have_no_gap_after_a_move_or_a_build() -> None:
+    c = "COMP-C"
+    small = ComponentDocs(
+        c, low_level(), plan(("WO-01", [], []), ("WO-02", [], []), ("WO-03", [], ["WO-01"]))
+    )
+    entries = build(small)
+    for wo in ("WO-02", "WO-03", "WO-02"):  # the last one leaves wave 2 empty
+        entries = move(entries, (c, wo), "later")
+    assert waves(entries) == {"WO-01": 1, "WO-02": 2, "WO-03": 2}
+
+    chain = [("WO-01", [], []), ("WO-02", [], ["WO-01"]), ("WO-04", [], [])]
+    previous = build(
+        ComponentDocs(c, low_level(), plan(*chain[:2], ("WO-03", [], ["WO-02"]), chain[2]))
+    )
+    for _ in range(3):
+        previous = move(previous, (c, "WO-04"), "later")
+    assert waves(previous)["WO-04"] == 4
+    # WO-03 is gone, so wave 3 would be empty
+    entries = build(ComponentDocs(c, low_level(), plan(*chain)), previous=previous)
+    assert waves(entries) == {"WO-01": 1, "WO-02": 2, "WO-04": 3}
+    assert next(e for e in entries if e.ref[1] == "WO-04").moved
+
+
+def test_a_cycle_inside_one_plan_names_the_work_orders() -> None:
+    cyclic = ComponentDocs(
+        "COMP-C", low_level(), plan(("WO-01", [], ["WO-02"]), ("WO-02", [], ["WO-01"]))
+    )
+    with pytest.raises(QueueCycle) as raised:
+        build(cyclic)
+    assert str(raised.value) == "Cycle: WO-01 → WO-02 → WO-01. Fix it in the plan."

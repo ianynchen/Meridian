@@ -8,8 +8,9 @@ waiting work order. Else its wave is 1 + the highest wave of its needs; two work
 component in one wave that build the same module or data entity (an item of a section that a
 plan's `builds` targets and whose item has no ref field: Internal Structure, Data Model) cannot
 run at the same time, so the later one in plan order moves one wave down with its dependents.
-The entries come in queue order (the TDD's component order, then plan order); `rank` is the
-place in the wave in that order, and a move keeps the list order.
+Each entry has a fixed `order`: its place in the whole queue (the TDD's component order, then
+plan order). `rank` is its place in its wave by `order`, whatever the order of the list given
+to `move`. Wave numbers have no gap after a build or a move.
 """
 
 from collections import Counter
@@ -44,12 +45,14 @@ class Waiting:
 
 @dataclass(frozen=True)
 class Entry:
-    """One work order of the queue: in `wave` (None when `waiting`), at `rank` in it."""
+    """One work order of the queue: in `wave` (None when `waiting`), at `rank` in it; `order`
+    is its place in the whole queue, set at the build."""
 
     ref: WoRef
     title: str
     wave: int | None
     rank: int
+    order: int
     moved: bool
     waiting: Waiting | None
     needs: tuple[WoRef, ...]
@@ -117,28 +120,36 @@ def build_queue(
         )
     computed = _waves({r: n for r, n in needs.items() if not waiting[r]}, modules)
     kept = {e.ref: e.wave for e in previous if e.moved and e.wave is not None}
+    notes = [
+        f"{ref[1]} waits now: {_words(w, names)}"
+        for ref in items
+        if ref in kept and (w := waiting[ref]) is not None
+    ]
     entries = [
         Entry(
             ref=ref,
             title=str(items[ref].get("title", "")),
             wave=kept[ref] if ref in kept and ref in computed else computed.get(ref),
-            rank=0,  # set by `_ranked` at the end
+            rank=0,  # set by `_settled` at the end
+            order=n,
             moved=ref in kept and ref in computed,
             waiting=waiting[ref],
             needs=needs[ref],
             modules=modules[ref],
         )
-        for ref in items
+        for n, ref in enumerate(items)
     ]
-    notes: list[str] = []
+    back: dict[WoRef, str] = {}
     # a move that is no longer allowed goes back; that can make another one not allowed
     while bad := [(e, why) for e in entries if e.moved and (why := _blocker(entries, e, e.wave))]:
-        notes += [f"{e.ref[1]} went back to wave {computed[e.ref]}: {why}" for e, why in bad]
-        back = {e.ref for e, _ in bad}
+        back |= {e.ref: why for e, why in bad}
         entries = [
             replace(e, wave=computed[e.ref], moved=False) if e.ref in back else e for e in entries
         ]
-    return _ranked(entries), notes
+    entries = _settled(entries)
+    final = {e.ref: e.wave for e in entries}
+    notes += [f"{ref[1]} went back to wave {final[ref]}: {why}" for ref, why in back.items()]
+    return entries, notes
 
 
 def refusal(entries: Sequence[Entry], ref: WoRef, direction: Direction) -> str | None:
@@ -158,7 +169,7 @@ def move(entries: Sequence[Entry], ref: WoRef, direction: Direction) -> list[Ent
     if (why := refusal(entries, ref, direction)) is not None:
         raise MoveRefused(why)
     step = 1 if direction == "later" else -1
-    return _ranked(
+    return _settled(
         [
             replace(e, wave=e.wave + step, moved=True) if e.ref == ref and e.wave else e
             for e in entries
@@ -238,18 +249,39 @@ def _blocker(entries: Sequence[Entry], entry: Entry, target: int | None) -> str 
     return None
 
 
-def _ranked(entries: Sequence[Entry]) -> list[Entry]:
-    """`entries` with `rank` = the place in their wave (or among the waiting), in list order."""
+def _settled(entries: Sequence[Entry]) -> list[Entry]:
+    """`entries` by `order`, the waves numbered 1.. with no gap, and `rank` = the place in the
+    wave (or among the waiting) by `order`."""
+    used = sorted({e.wave for e in entries if e.wave is not None})
+    number = {w: n for n, w in enumerate(used, 1)}
     seen: Counter[int | None] = Counter()
     found = []
-    for e in entries:
-        seen[e.wave] += 1
-        found.append(replace(e, rank=seen[e.wave]))
+    for e in sorted(entries, key=lambda e: e.order):
+        wave = None if e.wave is None else number[e.wave]
+        seen[wave] += 1
+        found.append(replace(e, wave=wave, rank=seen[wave]))
     return found
 
 
+def _words(waiting: Waiting, names: Mapping[str, str]) -> str:
+    """The reason of `waiting` in words, for a note."""
+    name = names.get(waiting.subject, waiting.subject)
+    if waiting.kind == "no-low-level":
+        return f"{name} has no low-level TDD"
+    if waiting.kind == "no-plan":
+        return f"{name} has no plan"
+    if waiting.kind == "plan-not-ratified":
+        return f"the plan of {name} is not ratified"
+    if waiting.kind == "waits-on":
+        return f"it needs {waiting.subject.partition('/')[2]}, which waits"
+    return waiting.subject
+
+
 def _cycle_text(cycle: Sequence[WoRef], names: Mapping[str, str]) -> str:
-    """`Cycle: A → B → A. Fix it in the TDD.`, a component named once for each run of it."""
+    """`Cycle: A → B → A. Fix it in the TDD.`, a component named once for each run of it; a
+    cycle inside one plan names its work orders and says `Fix it in the plan.`"""
     comps = [c for c, _ in cycle]
+    if len(set(comps)) == 1:
+        return f"Cycle: {' → '.join(wo for _, wo in (*cycle, cycle[0]))}. Fix it in the plan."
     path = [c for i, c in enumerate(comps) if c != comps[i - 1]] or comps[:1]
     return f"Cycle: {' → '.join(names.get(c, c) for c in (*path, path[0]))}. Fix it in the TDD."
