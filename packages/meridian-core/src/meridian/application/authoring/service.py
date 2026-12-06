@@ -36,6 +36,7 @@ from meridian.application.docmodel.dependencies import (
     ComponentDocs,
     check_across_components,
 )
+from meridian.application.docmodel.integration import check_integration
 from meridian.application.docmodel.queue import (
     Direction,
     Entry,
@@ -1695,11 +1696,12 @@ class AuthoringService:
         parts: Sequence[ComponentDocs] = (),
     ) -> list[DocFinding]:
         """Every finding of `content`: its own checks, then those against `ancestors`, then
-        those across the other components `parts`."""
+        those across the other components `parts` (an integration plan's checks read them)."""
         return (
             check_document(self._declaration, content)
             + check_against_parent(self._declaration, content, ancestors)
             + check_across_components(self._declaration, content, ancestors, parts)
+            + check_integration(self._declaration, content, ancestors, parts, _names(ancestors))
         )
 
     def _new_revision(
@@ -1814,7 +1816,10 @@ class AuthoringService:
 
     async def _parts_for(self, doc: DocumentRow) -> list[ComponentDocs]:
         """The other components under the TDD of a low-level TDD or a plan
-        (`component_documents` without the document's own); `[]` for another type."""
+        (`component_documents` without the document's own); for an integration plan, every
+        component of its TDD (`ratified_parts`); `[]` for another type."""
+        if doc.doc_type == "integration-plan" and doc.parent_id is not None:
+            return (await self.ratified_parts(doc.parent_id))[0]
         low = doc
         if doc.doc_type == "plan" and doc.parent_id is not None:
             low = await self._document(doc.parent_id)
@@ -1840,17 +1845,7 @@ class AuthoringService:
         sources = await self._queue_sources(tdd_id)
         tdd = await self._ratified(sources.tdd)
         structured = {} if tdd is None else tdd.structured
-        parts = []
-        for component, ratification in sources.low_level.items():
-            low = await self.stored_revision(ratification.revision_id)
-            plan = sources.plans.get(component)
-            parts.append(
-                ComponentDocs(
-                    component,
-                    low.structured,
-                    None if plan is None else (await self.stored_revision(plan[1])).structured,
-                )
-            )
+        parts = await self._sourced_parts(sources)
         stored = await self._store.queue(tdd_id)
         entries, notes = build_queue(
             self._declaration,
@@ -1867,6 +1862,28 @@ class AuthoringService:
             [_queue_entry_row(e, *sources.plans[e.ref[0]]) for e in entries],
         )
         return await self._queue_view(row, tuple(notes))
+
+    async def ratified_parts(self, tdd_id: UUID) -> tuple[list[ComponentDocs], dict[str, str]]:
+        """What the work queue reads now (`_queue_sources`): each component's low-level TDD at
+        its latest ratification and its plan only while it is ratified, and the component
+        names, in the TDD's order. Raises `DocumentNotFound`."""
+        sources = await self._queue_sources(tdd_id)
+        return await self._sourced_parts(sources), dict(sources.names)
+
+    async def _sourced_parts(self, sources: _QueueSources) -> list[ComponentDocs]:
+        """The structured content of the revisions `sources` names, per component."""
+        parts = []
+        for component, ratification in sources.low_level.items():
+            low = await self.stored_revision(ratification.revision_id)
+            plan = sources.plans.get(component)
+            parts.append(
+                ComponentDocs(
+                    component,
+                    low.structured,
+                    None if plan is None else (await self.stored_revision(plan[1])).structured,
+                )
+            )
+        return parts
 
     async def queue_view(self, tdd_id: UUID) -> QueueView | None:
         """The TDD's stored work queue with the out-of-date notices, or None before a build.
@@ -2164,6 +2181,7 @@ class AuthoringService:
                     )
             reasons += _rests_on_no_fact(decl, stored, ancestors)
             content = stored.as_document_content()
+            parts = await self.parts_for(document_id)
             # Every finding against the parent gates: a save may keep a known failure (journey §7).
             reasons += [
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
@@ -2174,9 +2192,8 @@ class AuthoringService:
                         if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES | DEPENDENCY_CODES
                     ),
                     *check_against_parent(decl, content, ancestors),
-                    *check_across_components(
-                        decl, content, ancestors, await self.parts_for(document_id)
-                    ),
+                    *check_across_components(decl, content, ancestors, parts),
+                    *check_integration(decl, content, ancestors, parts, _names(ancestors)),
                 ]
             ]
         status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
@@ -4219,6 +4236,13 @@ def _rests_on_no_fact(
                         f" which states no fact ({found})"
                     )
     return reasons
+
+
+def _names(ancestors: Mapping[str, StoredContent]) -> dict[str, str]:
+    """The component names of the TDD in `ancestors`: the TDD's latest ratification, which
+    `ratified_parts` reads too; {} without a TDD."""
+    tdd = ancestors.get("tdd")
+    return {} if tdd is None else _component_names(tdd.structured)
 
 
 def _component_names(tdd: Mapping[str, Sequence[object]]) -> dict[str, str]:
