@@ -333,6 +333,14 @@ The work orders of a TDD's ratified plans in waves (the Plans page, after "Befor
 - **Waiting:** below the table, a list with a rule between lines. Each line has the group in bold, the work order ids, and a link to the document that fixes the cause.
 - **Phone (below 48rem):** the table stacks; each work order is a block with the label before each value, and the header row of a wave stays.
 
+### Integration plan
+
+A section of the Plans page, after "Before the work can start" and before "Work queue". It has three states.
+- **Blocked:** one lead line, then "It can start when every component has a ratified plan. 5 of 8 have one. Not yet:" and a list of each component with its reason. The button "Write the integration plan" is disabled; "Off until all 8 plans are ratified." is its accessible description and is also shown next to it. With no component listed, the TDD's latest revision is a draft: "Off until the TDD is ratified."
+- **Ready:** the lead line and the button. A press opens the in-page confirmation ("Write the integration plan now?", "Write it", "Cancel"), in the place of the button. After "Write it" a status line says the run started.
+- **Exists:** a row with the link "Integration plan", a state tag and the counts ("9 system scenarios · 4 work orders · 2 items wait on you"). A plan with no work order shows the ready or blocked state again.
+- **Waits for:** on an integration work order, a field after "Depends on". It is a list with the component's name first and its work order ids as links to the block on that plan (a run of ids is short, "WO-PRI4-01 to 04", and the link's accessible name gives the full id). Under the list, muted: "and what these need, as the work queue shows". A criterion that came from `proven_elsewhere` shows "· proven elsewhere by <component>" after its id.
+
 ### In-page confirmation
 
 A question before a costly or one-way act (the build of the work queue) is a white panel in the page, not a modal: a 1px `line-strong` border, an 8px corner, at most 46rem wide, in the place of the button. Its heading takes the focus when it opens, so a screen reader reads it. It lists the consequences, then a default button for the act ("Build anyway") and "Cancel". Cancel closes it and returns the focus to the button that opened it. The out-of-date notice of the queue uses the same panel.

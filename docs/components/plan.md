@@ -9,7 +9,10 @@ build steps and the Plans page. MERIDIAN-118 part 1, the work queue, is built (2
 a stored, code-only order of the work orders of the ratified plans of one TDD, in waves, with
 waiting reasons, moves by hand and a rebuild (spec:
 `docs/superpowers/specs/2026-12-06-work-queue-design.md`; RUNBOOK "The work queue"). The
-integration plan and the review of all plans (parts 2 and 3) are not built yet. An independent review checked each
+integration plan (part 2) is built (2026-12-06): the document type `integration-plan` (declaration
+v26), the checks I1 to I7, the run, the review criteria, the work queue's entries and the Plans
+page section (spec: `docs/superpowers/specs/2026-12-06-integration-plan-design.md`; RUNBOOK "The
+integration plan"). The review of all plans (part 3) is not built yet. An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
@@ -498,9 +501,11 @@ The review criterion `alone` asks if each reason is true. The count for the whol
 (each criterion has a scenario in some component, or a system test) is a job of the check
 over all designs (MERIDIAN-118).
 
-Until the integration plan exists (MERIDIAN-118), a system test lives as that finding on
-the TDD, so none is lost. The work queue will read `needs` to make a work order wait on
-the work order of another component; nothing reads it for that today.
+The integration plan (MERIDIAN-118, built 2026-12-06) is that place: each key flow of the TDD
+has a system scenario there, and an integration work order that builds it after the component
+work orders it waits for. A component plan still keeps a finding on the TDD for a system test it
+finds. The work queue reads `needs` to make a work order of one component wait on a work order
+of another (RUNBOOK "The work queue"); an integration work order waits on the ids in its `waits`.
 
 ## 6. What code changes
 

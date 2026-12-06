@@ -4,7 +4,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
 ### Added
+- The integration plan (MERIDIAN-131, MERIDIAN-118 part 2). A TDD gets a child document of type
+  `integration-plan` (declaration v26, migration 0032): System Scenarios (`SYS-`, one for each
+  key flow, run end to end), Integration Work Orders (`IWO-`, with `proof`, `waits` and
+  `depends_on`) and an Integration Summary. On the Plans page, "Write the integration plan"
+  is on when the TDD and every component plan are ratified; a press asks in the page first.
+  `POST /documents/{tdd_id}/integration-plan` makes the document and starts the plan run; the
+  document page's "Write the plan" has the same start rule. New checks, all of which refuse
+  Ratify (a save refuses only a new failure): I1 and I2 (`covers`), I4 `wait-unknown`,
+  I5 `criterion-not-proven`, I6 `wait-misses-operation` and I7 `integration-work-order-cycle`;
+  each failed check goes back to the agent in the repair loop. The review criteria are
+  `end-to-end`, `waits`, `slice` and `no-design`. The run has no Clarifications section.
+- The work queue puts the integration work orders in their waves after their waits (component
+  "Integration plan"); a wait that is not in the queue is a new waiting reason,
+  `wait-not-queued`. A missing or unratified integration plan is in "Not in the queue".
+- The plan page shows "Waits for" by component and "proven elsewhere by <component>"; "Before
+  the work can start" says the integration plan is not written or not ratified, and the Plans
+  step is done only when it is ratified.
 - The work queue (MERIDIAN-118 part 1). On the Plans page, "Build the work queue" puts the work
   orders of the ratified plans of a TDD in waves (code only, no agent budget), after an in-page
   confirmation that names the components not in the queue. Work orders that cannot start are in
