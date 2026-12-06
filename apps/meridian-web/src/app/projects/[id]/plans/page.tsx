@@ -13,6 +13,7 @@ import {
 } from "@/lib/depmap";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
+import { problemHref } from "@/lib/integrationPlan";
 import { type Project, projectOf, type Summary } from "@/lib/projects";
 import { typeName } from "@/lib/readable";
 import { notReadText, Tag, tally, useDetails, waitsText } from "../../parts";
@@ -270,19 +271,20 @@ function TddMap({
         </p>
       ) : (
         <ul className="problems">
-          {data.problems.map((p) => (
-            <li key={p.text}>
-              {p.document_id ? (
-                <Link href={`/documents/${p.document_id}`}>{p.text}</Link>
-              ) : (
-                p.text
-              )}
-            </li>
-          ))}
+          {data.problems.map((p) => {
+            const href = problemHref(p);
+            return (
+              <li key={p.text}>
+                {href ? <Link href={href}>{p.text}</Link> : p.text}
+              </li>
+            );
+          })}
         </ul>
       )}
 
-      <h2 className="plans-part">Integration plan</h2>
+      <h2 className="plans-part" id="integration-plan">
+        Integration plan
+      </h2>
       <IntegrationPlan tddId={tdd.id} data={data} onChange={onChange} />
 
       <h2 className="plans-part">Work queue</h2>

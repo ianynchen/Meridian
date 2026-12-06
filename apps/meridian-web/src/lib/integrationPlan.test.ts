@@ -5,6 +5,7 @@ import {
   notYetLines,
   offReason,
   originText,
+  problemHref,
   sectionState,
   waitGroups,
 } from "./integrationPlan";
@@ -193,5 +194,33 @@ describe("originText", () => {
     expect(originText("Store", undefined)).toBe(
       "From the child document of Store",
     );
+  });
+});
+
+// Intent (spec "The pages"): each line of "Before the work can start" comes with a link; the
+// "not written" line has no document yet, so it goes to the section that starts the plan.
+describe("problemHref", () => {
+  it("links the line of a document to it", () => {
+    expect(
+      problemHref({
+        kind: "integration-plan-not-ratified",
+        text: "The integration plan is not ratified.",
+        document_id: "ip",
+      }),
+    ).toBe("/documents/ip");
+  });
+  it("links the 'not written' line to the Integration plan section", () => {
+    expect(
+      problemHref({
+        kind: "no-integration-plan",
+        text: "The integration plan is not written.",
+        document_id: null,
+      }),
+    ).toBe("#integration-plan");
+  });
+  it("gives no link to another line with no document", () => {
+    expect(
+      problemHref({ kind: "cycle", text: "A cycle.", document_id: null }),
+    ).toBeNull();
   });
 });

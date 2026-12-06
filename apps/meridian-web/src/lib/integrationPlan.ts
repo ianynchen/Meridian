@@ -6,6 +6,7 @@ type ComponentsOut = components["schemas"]["ComponentsOut"];
 type NotReady = components["schemas"]["NotReadyOut"];
 type Plan = components["schemas"]["IntegrationPlanOut"];
 type Waits = components["schemas"]["WaitsOut"];
+type Problem = components["schemas"]["ProblemOut"];
 
 // The title of every integration plan (one per TDD, its title fixed by the declaration).
 const TITLE = "Integration plan";
@@ -74,4 +75,11 @@ export function waitGroups(waits: Waits[]): {
 export function originText(origin: string, childType?: string): string {
   if (origin === TITLE) return "From the integration plan";
   return `From the ${childType ? typeName(childType) : "child document"} of ${origin}`;
+}
+
+/** Where a line of "Before the work can start" links: its document; the "not written" line,
+ * which has none yet, to the Plans page's "Integration plan" section; else no link. */
+export function problemHref(p: Problem): string | null {
+  if (p.document_id) return `/documents/${p.document_id}`;
+  return p.kind === "no-integration-plan" ? "#integration-plan" : null;
 }
