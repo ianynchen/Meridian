@@ -393,8 +393,9 @@ save or a Ratify; a cycle and an operation that no flow builds do.
   `component-cycle` (a component needs itself through the contracts of other components).
 - *Checks of a low-level TDD.* `operation-not-built` (an operation of a contract that this
   component provides has no flow that builds it) and `flow-cycle` (a flow of this document
-  needs itself through a flow of another component). Both read the other low-level TDDs of
-  the same TDD, in their latest saved revision, whatever its state.
+  needs itself through a flow of another component). `flow-cycle` reads the other
+  low-level TDDs of the same TDD, in their latest saved revision, whatever its state;
+  `operation-not-built` reads only the TDD.
 - *Check of a plan.* `work-order-cycle-across` (a work order needs itself through a work
   order of another plan, by `depends_on` and the needs).
 - *What each check refuses.* All six refuse Ratify. A save refuses only a failure that is
@@ -412,7 +413,8 @@ save or a Ratify; a cycle and an operation that no flow builds do.
   (`/projects/{id}/plans`) shows the map in build steps, the cycle, and "Before the work can
   start".
 - *`scenario-system-test`* (§5.6) is exact: a caller of a contract calls its `provider`,
-  and calls its `parties` only when no `provider` is set.
+  and calls its `parties` only when no `provider` is set. It uses the direction rule: the
+  handler of an event (a flow that implements it) calls the emitter, its `provider`.
 
 ### 5.5 The review-fix loop
 
@@ -549,7 +551,8 @@ the slice.
 - On the map of a hub component (more than 5 lanes in one row gap, or more than about 7 arrow
   ends on one side of a box) the arrows overlap.
 - A change of a low-level TDD can make a cycle of work orders across two plans with no save of
-  a plan. It shows at the next save of one of the two plans.
+  a plan. A save of the plan does not show it (a save refuses only a new cycle). It shows at
+  the plan's Ratify (refused, with the reason on the page) and in a plan run.
 - A TDD written before v25 has inferred providers. After its next save it has the
   v25 checks, so it must set `provider` on each contract with two or more components in
   `parties` before its next Ratify, or Ratify is refused.

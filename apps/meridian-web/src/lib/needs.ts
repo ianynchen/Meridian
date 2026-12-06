@@ -3,8 +3,9 @@ import type { components } from "./generated/api";
 export type Need = components["schemas"]["NeedOut"];
 
 /** A piece of a work-order range as the page shows it: `text`, and the work order it
- * links to (`id`); a separator has no id. */
-export type RangePart = { text: string; id?: string };
+ * links to (`id`); a separator has no id. A shortened end ("04") has its full id as
+ * `label`, the link's accessible name. */
+export type RangePart = { text: string; id?: string; label?: string };
 
 const NUMBERED = /^(.*?)(\d+)$/;
 
@@ -31,7 +32,7 @@ export function workOrderParts(ids: string[]): RangePart[] {
         [
           { text: run[0], id: run[0] },
           { text: " to " },
-          { text: NUMBERED.exec(last)?.[2] ?? last, id: last },
+          { text: NUMBERED.exec(last)?.[2] ?? last, id: last, label: last },
         ],
       ];
     })

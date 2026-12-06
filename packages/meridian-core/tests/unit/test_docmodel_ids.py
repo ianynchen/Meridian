@@ -2,7 +2,7 @@
 
 import pytest
 
-from meridian.domain.docmodel import id_regex, is_prefix, stem
+from meridian.domain.docmodel import id_regex, is_prefix, stem, type_name
 
 
 def test_id_regex_with_a_prefix() -> None:
@@ -83,3 +83,10 @@ def test_the_component_id_of_a_question_is_found_past_99() -> None:
     from meridian.application.assistants.revise import _COMP_ID
 
     assert _COMP_ID.findall("See COMP-AB-07 and COMP-AB-100.") == ["COMP-AB-07", "COMP-AB-100"]
+
+
+def test_type_name_is_how_a_reader_names_a_type() -> None:
+    # as the web's `typeName`: an abbreviation in capitals, any other word as it is
+    assert [type_name(t) for t in ("prd", "frd", "tdd", "low-level-tdd", "plan")] == [
+        "PRD", "FRD", "TDD", "low-level TDD", "plan",
+    ]  # fmt: skip

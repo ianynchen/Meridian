@@ -1099,7 +1099,7 @@ revision). Migration 0011 fills the hashes and the cites of every revision that 
   more than 6 characters fails at Start.
 - **One low-level TDD for each component.** A second Start of the same component gives
   400. The API needs the item: `POST /documents/{id}/child` with `{"item":
-  "COMP-ACME-01"}`. Without it, the API answers 400 "Start the LOW-LEVEL-TDD needs an item
+  "COMP-ACME-01"}`. Without it, the API answers 400 "Start the low-level TDD needs an item
   of the TDD's New & Changed Components".
 - **Write the low-level TDD by hand, or draft it.** Slice 2 adds **Draft the design** (see
   below). Use **Add** and **Edit** on its sections at any time.
@@ -1323,7 +1323,9 @@ is one pull request. The design is `docs/components/plan.md`.
   Meridian infers the providers for the needs and the map. After that save, set `provider`
   on each contract with two or more components in `parties` before you Ratify.
 - **Known issues.** A change of a low-level TDD can close a cycle across two plans with no
-  save of a plan; the plan shows it at its next save. An old flow cycle makes a cycle of work
+  save of a plan. A save of the plan does not show it (a save refuses only a new cycle): it
+  shows at the plan's Ratify (refused, with the reason on the page) and in a plan run. An
+  old flow cycle makes a cycle of work
   orders that a plan run cannot break. On the map, a hub component with many arrows can have
   overlapping arrows.
 

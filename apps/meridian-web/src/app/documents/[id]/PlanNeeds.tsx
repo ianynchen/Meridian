@@ -23,6 +23,7 @@ function WorkOrderLinks({ need }: { need: Need }) {
       <Link
         key={p.id}
         className="wo-link"
+        aria-label={p.label}
         href={`/documents/${need.plan_id}#block-${p.id}`}
       >
         {p.text}
@@ -68,9 +69,13 @@ export function PlanNeeds({ needs }: { needs: PlanNeedsOut }) {
                     "Not known"
                   )}
                 </th>
-                <td>{n.gap ?? <WorkOrderLinks need={n} />}</td>
-                <td>{operationsText(n.operations)}</td>
-                <td>{n.component && <PlanTag state={n.plan_state} />}</td>
+                <td data-label="Its work orders">
+                  {n.gap ?? <WorkOrderLinks need={n} />}
+                </td>
+                <td data-label="Through">{operationsText(n.operations)}</td>
+                <td data-label="Plan">
+                  {n.component && <PlanTag state={n.plan_state} />}
+                </td>
               </tr>
             ))}
           </tbody>

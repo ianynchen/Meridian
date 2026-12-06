@@ -52,6 +52,7 @@ from meridian.application.ports import (
     ThreadRow,
     items_snapshot,
 )
+from meridian.domain.docmodel import type_name
 
 type Conn = psycopg.AsyncConnection[DictRow]
 
@@ -260,7 +261,7 @@ class MeridianStore:
                 item = f" for {document.component}" if document.component else ""
                 raise ChildExists(
                     f"document {document.parent_id} already has its"
-                    f" {document.doc_type.upper()}{item}"
+                    f" {type_name(document.doc_type)}{item}"
                 ) from e
             await self._write_revision(conn, revision, None, (), ())
             created = await self._document(conn, document.id)

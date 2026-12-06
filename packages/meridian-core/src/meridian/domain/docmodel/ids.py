@@ -70,3 +70,16 @@ def stem(value: str) -> str | None:
     """
     runs = _DIGIT_RUN.findall(_DOTTED_SUFFIX.sub("", value))
     return runs[-1] if runs else None
+
+
+#: The words of a type id that are abbreviations, as a reader writes them.
+_ABBREVIATIONS: Final = {"prd": "PRD", "frd": "FRD", "tdd": "TDD"}
+
+
+def type_name(type_id: str) -> str:
+    """A document type id as a reader names it, as the web's `typeName` does: an abbreviation
+    in capitals ("frd" -> "FRD", "low-level-tdd" -> "low-level TDD"), any other word as it is
+    ("plan")."""
+    head, _, last = type_id.rpartition("-")
+    last = _ABBREVIATIONS.get(last, last)
+    return f"{head} {last}" if head else last

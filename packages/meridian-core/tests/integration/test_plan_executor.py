@@ -70,7 +70,7 @@ async def test_a_gap_of_the_design_goes_to_the_design_and_holds_the_plan(
     assert (routed.document_id, routed.severity) == (design.low[C3], "blocking")
     assert not (await service.document_view(plan_id)).open_threads  # nothing on the plan
     assert (await service.gate(plan_id)).reasons == (
-        "The LOW-LEVEL-TDD has 1 open item from this document",
+        "The low-level TDD has 1 open item from this document",
     )
     # no blocking finding on the plan itself: the fix loop has nothing to fix
     assert [r.verb for r in await service.runs_for(plan_id)][:2] == ["review", "builder"]

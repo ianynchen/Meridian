@@ -559,6 +559,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             both = merged.setdefault((need.component, need.gap), [set(), set()])
             both[0].update(need.work_orders)
             both[1].update(need.operations)
+        order = {c: n for n, c in enumerate(view.names)}  # the TDD order; an unknown one last
         return PlanNeedsOut(
             work_orders={
                 order: [need_out(view, n) for n in found] for order, found in needs.items()
@@ -566,7 +567,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
             components=[
                 need_out(view, Need(c, tuple(sorted(o)), tuple(sorted(ops)), gap))
                 for (c, gap), (o, ops) in sorted(
-                    merged.items(), key=lambda m: (m[0][0], m[0][1] or "")
+                    merged.items(),
+                    key=lambda m: (order.get(m[0][0], len(order)), m[0][0], m[0][1] or ""),
                 )
             ],
             needed_by=[
@@ -654,7 +656,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
         for part in view.parts:
             low = view.rows[part.component][0]
             problems += [
-                ProblemOut(kind="not-built", text=f"no flow builds {op}", document_id=low.id)
+                ProblemOut(
+                    kind="not-built",
+                    text=f"{view.names.get(part.component, part.component)}: no flow builds {op}",
+                    document_id=low.id,
+                )
                 for op in operations_not_built(
                     decl, view.tdd, part.low_level or {}, part.component, view.parts
                 )

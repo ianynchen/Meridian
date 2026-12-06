@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { needLine, operationsText, workOrderRange } from "./needs";
+import {
+  needLine,
+  operationsText,
+  workOrderParts,
+  workOrderRange,
+} from "./needs";
 
 const need = {
   component: "COMP-PRI-07",
@@ -35,6 +40,18 @@ describe("workOrderRange", () => {
   });
   it("names one work order by its id", () => {
     expect(workOrderRange(["WO-PRI4-01"])).toBe("WO-PRI4-01");
+  });
+});
+
+describe("workOrderParts", () => {
+  it("gives the short end of a run its full id as a label (a screen reader says it)", () => {
+    expect(
+      workOrderParts(["WO-PRI5-01", "WO-PRI5-02", "WO-PRI5-03", "WO-PRI5-04"]),
+    ).toEqual([
+      { text: "WO-PRI5-01", id: "WO-PRI5-01" },
+      { text: " to " },
+      { text: "04", id: "WO-PRI5-04", label: "WO-PRI5-04" },
+    ]);
   });
 });
 

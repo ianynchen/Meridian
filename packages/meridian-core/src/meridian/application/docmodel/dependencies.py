@@ -128,6 +128,13 @@ def _sides(flow: Item, events: set[str]) -> tuple[list[str], list[str]]:
     return builds, uses
 
 
+def used_operations(declaration: Declaration, tdd: Content, flows: Iterable[Item]) -> set[str]:
+    """The operations that `flows` use (the direction rule): those of an API or a schema that
+    a step calls, and those of an event that a flow implements (a handler uses its emitter)."""
+    events = _events(declaration, tdd)
+    return {op for flow in flows for op in _sides(flow, events)[1]}
+
+
 def _flows(declaration: Declaration, parts: Sequence[ComponentDocs]) -> dict[FlowRef, Item]:
     return {
         (part.component, flow_id): flow
@@ -359,10 +366,13 @@ def operations_not_built(
 
 def find_cycles[T: Any](edges: Iterable[tuple[T, T]]) -> list[tuple[T, ...]]:
     """Each simple cycle once, rotated to start at its smallest member, sorted. A cycle is
-    found only from its smallest member, which is why each comes once."""
+    found only from its smallest member, which is why each comes once. A path stays inside the
+    strongly connected component of its start: a path that leaves it never comes back, and
+    without this rule the paths of an acyclic graph are too many to walk."""
     after: dict[T, set[T]] = {}
     for a, b in edges:
         after.setdefault(a, set()).add(b)
+    part = _components(after)
     cycles: list[tuple[T, ...]] = []
     for start in sorted(after):
         todo: list[tuple[T, ...]] = [(start,)]
@@ -371,9 +381,45 @@ def find_cycles[T: Any](edges: Iterable[tuple[T, T]]) -> list[tuple[T, ...]]:
             for nxt in after.get(path[-1], ()):
                 if nxt == start:
                     cycles.append(path)
-                elif nxt > start and nxt not in path:
+                elif nxt > start and nxt not in path and part[nxt] == part[start]:
                     todo.append((*path, nxt))
     return sorted(cycles)
+
+
+def _components[T](after: Mapping[T, set[T]]) -> dict[T, int]:
+    """Each node -> the number of its strongly connected component (Kosaraju, no recursion)."""
+    nodes = {*after, *(b for found in after.values() for b in found)}
+    finished: list[T] = []
+    seen: set[T] = set()
+    for root in nodes:
+        if root in seen:
+            continue
+        seen.add(root)
+        stack = [(root, iter(after.get(root, ())))]
+        while stack:
+            _, rest = stack[-1]
+            nxt = next((n for n in rest if n not in seen), None)
+            if nxt is None:
+                finished.append(stack.pop()[0])
+            else:
+                seen.add(nxt)
+                stack.append((nxt, iter(after.get(nxt, ()))))
+    before: dict[T, set[T]] = {}
+    for a, found in after.items():
+        for b in found:
+            before.setdefault(b, set()).add(a)
+    part: dict[T, int] = {}
+    for root in reversed(finished):
+        if root in part:
+            continue
+        todo = [root]
+        part[root] = len(part)
+        while todo:
+            for n in before.get(todo.pop(), ()):
+                if n not in part:
+                    part[n] = part[root]
+                    todo.append(n)
+    return part
 
 
 def check_components(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:

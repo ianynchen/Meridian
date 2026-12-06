@@ -98,7 +98,7 @@ async def test_start_the_same_component_twice_refuses(
 ):
     _, tdd_id = await ratified_tdd(service, meridian_store)
     await service.start_child(tdd_id, operator(), C1)
-    with pytest.raises(ChildExists, match=f"already has its LOW-LEVEL-TDD for {C1}$"):
+    with pytest.raises(ChildExists, match=f"already has its low-level TDD for {C1}$"):
         await service.start_child(tdd_id, operator(), C1)
 
 
@@ -110,7 +110,7 @@ async def test_start_a_wrong_item_refuses(service: AuthoringService, meridian_st
         await service.start_child(tdd_id, operator(), "CON-ACME-01")
     with pytest.raises(
         ValueError,
-        match="^Start the LOW-LEVEL-TDD needs an item of the TDD's New & Changed Components$",
+        match="^Start the low-level TDD needs an item of the TDD's New & Changed Components$",
     ):
         await service.start_child(tdd_id, operator())
     assert await service.children_of(tdd_id) == []
@@ -131,7 +131,7 @@ async def test_start_on_a_draft_tdd_refuses(
     await add(service, meridian_store, tdd_id, "components",
               {"label": "C3", "name": "Web", "op": "add", "responsibility": "Shows."})  # fmt: skip
     with pytest.raises(
-        ValueError, match="^Start the LOW-LEVEL-TDD needs the TDD's latest revision ratified$"
+        ValueError, match="^Start the low-level TDD needs the TDD's latest revision ratified$"
     ):
         await service.start_child(tdd_id, operator(), C1)
 
@@ -144,7 +144,7 @@ async def test_the_gate_sees_a_run_on_any_child(
     second = await service.start_child(tdd_id, operator(), C2)
     await service.start_run(second.id, "revise", None)
     status = await service.gate(tdd_id)
-    assert status.reasons[0] == "The LOW-LEVEL-TDD has a run working; wait for it to finish"
+    assert status.reasons[0] == "The low-level TDD has a run working; wait for it to finish"
 
 
 @pytest.mark.fresh_schema

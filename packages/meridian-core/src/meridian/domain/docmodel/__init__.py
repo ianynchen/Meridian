@@ -11,7 +11,14 @@ from meridian.domain.docmodel.content import (
     NarrativeBlock,
     ReviewItem,
 )
-from meridian.domain.docmodel.ids import PREFIX_PATTERN, format_id, id_regex, is_prefix, stem
+from meridian.domain.docmodel.ids import (
+    PREFIX_PATTERN,
+    format_id,
+    id_regex,
+    is_prefix,
+    stem,
+    type_name,
+)
 from meridian.domain.docmodel.model import (
     RECORD_KEY,
     STREAM_TYPES,
@@ -73,4 +80,5 @@ __all__ = [
     "id_regex",
     "is_prefix",
     "stem",
+    "type_name",
 ]

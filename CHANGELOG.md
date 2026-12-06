@@ -96,7 +96,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Changed
 - `scenario-system-test` is exact: a caller of a contract calls its `provider`; the parties
-  count only for a contract with no `provider`.
+  count only for a contract with no `provider`. It follows the direction rule of the
+  dependencies: the handler of an event (its flow implements it) calls the emitter.
 - The `RunCoordinator` owns every chain of runs and the swap of the runner. The next step
   reads the current runner; a run in progress finishes on its own runner. The runner has
   no chain function, and a test keeps it so (`docs/components/run-coordinator.md`).
@@ -104,6 +105,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Fixed
 - A document type that is not an abbreviation shows in lower case: "plan", no longer "PLAN"
   (`typeName`).
+- The service's messages name a type as the portal does: "The low-level TDD changed", no
+  longer "The LOW-LEVEL-TDD changed" (`type_name`).
+- The cycle search of the dependency checks stays inside a strongly connected component, so
+  a large plan graph with few cycles no longer takes seconds at each save.
+- An agent's first draft or change list (`submit_draft`, `submit_changes`) that closes a
+  cycle across components is refused, as a save is.
+- A plan run's repair turn names a `work-order-cycle-across` once.
+- On the Plans page, a "no flow builds" problem starts with the component's name. A plan's
+  needs are in the order of the TDD's components. On a phone, the plan panel keeps the label
+  of each column, and the short end of a work-order range ("04") has its full id as its
+  accessible name.
 - A research session no longer asks the owner about gaps in its own reading (a page that
   gave an error, so it read another copy): it writes them in `gaps`, which the run record
   keeps. A fact that the document needs and that has no source is still a question

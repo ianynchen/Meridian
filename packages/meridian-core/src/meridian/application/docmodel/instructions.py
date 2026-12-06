@@ -7,7 +7,7 @@ assistant's own prompt (spec §5). Like every generator, it names no document
 type and no section: the declaration speaks, this module only phrases it.
 """
 
-from meridian.domain.docmodel import Declaration, DocumentType, Field, format_id
+from meridian.domain.docmodel import Declaration, DocumentType, Field, format_id, type_name
 
 #: How a lane target that is not a declared type is named to the agent (DEC-0013).
 _DISPLAY = {"tdd": "TDD (technical design document)"}
@@ -158,7 +158,7 @@ def _field_description(declaration: Declaration, doc_type: DocumentType, field: 
                 places.append(
                     f"the parent's {title}"
                     if type_id == doc_type.parent
-                    else f"the {type_id.upper()}'s {title}"
+                    else f"the {type_name(type_id)}'s {title}"
                 )
             description = "the id of an item in " + " or ".join(places)
             if field.covers_from is not None:

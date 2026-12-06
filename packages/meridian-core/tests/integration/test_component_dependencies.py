@@ -7,14 +7,27 @@ from uuid import UUID
 
 import psycopg
 import pytest
-from test_frd import latest
-from test_low_level_state import C1, C2, C3, READ, Design, design, edit, service  # noqa: F401
+from test_frd import change, latest
+from test_low_level_state import (  # noqa: F401
+    C1,
+    C2,
+    C3,
+    K1,
+    READ,
+    Design,
+    add_scenarios,
+    design,
+    edit,
+    service,
+)
+from test_plan_runner import plan, runner
 from test_tdd_ratify import add, chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, ChecksFailed
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import operator
+from meridian.application.identity import agent, operator
+from meridian.domain.authoring import InsertAfter
 
 K2 = "CON-ACME-02"
 STOCK = f"{K2}.read_stock"
@@ -125,3 +138,62 @@ async def test_an_unrelated_owner_save_of_a_pre_v25_draft_tdd_is_not_refused(
     assert (await latest(meridian_store, tdd_id)).structured["design-summary"][0]["summary"] == (
         "Two services."
     )
+
+
+async def test_a_plan_run_that_closes_a_work_order_cycle_hears_it_once(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+) -> None:
+    """C1 serves K1 and asks K2; C2 serves K2 and asks K1; no flow cycle. C2's plan builds both
+    of its flows in one work order. A plan run of C1 that does the same closes a work-order
+    cycle; `_plan_gaps` and the save's own findings both find it, and the repair turn names it
+    once."""
+    tdd_id = await old_tdd(meridian_store)
+    lows = {}
+    for component, serves, asks in ((C1, READ, STOCK), (C2, STOCK, READ)):
+        low = (await service.start_child(tdd_id, operator(), component)).id
+        for contract, op in ((K1, READ), (K2, STOCK)):
+            await add(service, meridian_store, low, "contract-details",
+                      {"contract": contract, "operations": [op], "detail": "Fields."})  # fmt: skip
+        await add(service, meridian_store, low, "design-summary", {"summary": "It serves."})
+        await add(service, meridian_store, low, "flows", a_flow(implements=serves))
+        await add(service, meridian_store, low, "flows", a_flow(calls=asks))
+        await add_scenarios(service, meridian_store, low)
+        await ratify(service, meridian_store, low)
+        lows[component] = low
+    other = await service.start_child(lows[C2], operator())
+    flows2 = [f["id"] for f in (await latest(meridian_store, lows[C2])).structured["flows"]]
+    await add(service, meridian_store, other.id, "work-orders",
+              {"label": "W1", "title": "Serve", "goal": "It serves.", "builds": flows2,
+               "no_proof": "None."})  # fmt: skip
+    mine = await service.start_child(lows[C1], operator())
+    content = (await latest(meridian_store, lows[C1])).structured
+    flows1 = [f["id"] for f in content["flows"]]
+    proof = [content["integration-scenarios"][0]["id"]]
+    summary = change("plan-summary", {"goal": "It serves.", "checks": ["scripts/check.sh"]})
+    order = {"label": "W1", "title": "Serve", "goal": "It serves.", "proof": proof}
+    one = plan([summary, change("work-orders", order | {"builds": flows1})])
+    fake, runs = runner(service, one, one)
+    await runs.start_plan(mine.id)
+    await runs.wait_idle()
+    ((_, _, _, session),) = fake.sessions
+    assert session.prompts[1].count("work-order-cycle-across — ") == 1, session.prompts[1]
+    assert f"W1 of {C1} → WO-ACME2-01 of {C2} → W1 of {C1}" in session.prompts[1]
+
+
+async def test_an_agent_proposal_that_closes_a_flow_cycle_is_refused(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+) -> None:
+    """`submit_changes` (and `submit_draft`) store a proposal: its checks read the other
+    components too, as a save does."""
+    tdd_id = await old_tdd(meridian_store)
+    first = await service.start_child(tdd_id, operator(), C1)
+    second = await service.start_child(tdd_id, operator(), C2)
+    await add(service, meridian_store, first.id, "flows", a_flow(READ, STOCK))
+    closes = InsertAfter(section_id="flows", fields=a_flow(STOCK, READ) | {"id": "LF-ACME2-01"})
+    with pytest.raises(ChecksFailed) as refused:
+        await service.submit_changes(second.id, [closes], [], agent())
+    assert "flow-cycle" in [f.code for f in refused.value.findings]
+    # without the call back, no cycle and the proposal is stored
+    await service.submit_changes(second.id, [InsertAfter(section_id="flows", fields=a_flow(STOCK) | {"id": "LF-ACME2-01"})], [], agent())  # fmt: skip

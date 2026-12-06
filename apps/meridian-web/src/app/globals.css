@@ -1135,7 +1135,8 @@ p.cycle-row > a {
     margin-top: 0.25rem;
   }
 
-  .plans-list td::before {
+  .plans-list td::before,
+  .panel.needs td::before {
     content: attr(data-label) ": ";
     color: var(--muted);
     font-size: var(--step--1);
@@ -1302,7 +1303,8 @@ p.cycle-row > a {
   }
 
   /* What a plan needs keeps all its columns: each row goes down as a block, the
-     operations and the plan state under the component. */
+     operations and the plan state under the component, each value after its label (as
+     the list of plans). */
   .panel.needs thead {
     display: none;
   }
@@ -1328,6 +1330,10 @@ p.cycle-row > a {
 
   .panel.needs td {
     margin-top: 0.25rem;
+  }
+
+  .panel.needs td:empty {
+    display: none;
   }
 }
 

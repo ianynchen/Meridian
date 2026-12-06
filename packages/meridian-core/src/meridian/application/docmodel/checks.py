@@ -38,6 +38,7 @@ from meridian.domain.docmodel import (
     id_regex,
     is_prefix,
     stem,
+    type_name,
 )
 
 _MENTION = re.compile(r"#[a-z0-9][a-z0-9-]*")
@@ -489,7 +490,7 @@ def _place(declaration: Declaration, doc_type: DocumentType, to: str) -> str:
     return (
         f"the parent's {title}"
         if type_id == doc_type.parent
-        else f"the {type_id.upper()}'s {title}"
+        else f"the {type_name(type_id)}'s {title}"
     )
 
 

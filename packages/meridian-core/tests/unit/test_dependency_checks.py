@@ -2,6 +2,9 @@
 (docs/superpowers/specs/2026-12-03-component-dependencies-design.md, "Declaration v25",
 "The graphs"): a contract names its provider, and no component needs itself."""
 
+import itertools
+import time
+
 from meridian.application.docmodel import (
     check_against_parent,
     check_document,
@@ -80,6 +83,20 @@ def test_a_component_cycle_is_a_finding() -> None:
     assert "component-cycle" in codes(check_document(D, content))
 
 
+def test_the_provider_in_the_parties_is_no_ref_overlap() -> None:
+    """`provider` is a single ref to the components, like `parties`: a list never holds its
+    single sibling (`ref-overlap`), but the provider is one of the parties."""
+    comps = tuple({**c, "id": f"COMP-AC-0{n}"} for n, c in enumerate(COMPONENTS[:2], 1))
+    parties = ["COMP-AC-01", "COMP-AC-02"]
+    content = DocumentContent(
+        document_type="tdd", prefix="AC", narrative={},
+        structured={"components": comps, "contracts": (contract("CON-AC-01", parties, parties[0]),)},
+    )  # fmt: skip
+    found = check_document(D, content)
+    assert "ref-unresolved" not in codes(found)  # the refs are read
+    assert "ref-overlap" not in codes(found)
+
+
 def test_no_cycle_no_finding() -> None:
     content = tdd(
         contract("CON-X-01", ["COMP-A", "COMP-B"], "COMP-B"),
@@ -98,6 +115,22 @@ def test_a_tdd_without_provider_fields_gets_no_finding() -> None:
 
 def test_find_cycles_rotates_and_dedups() -> None:
     assert find_cycles({("b", "a"), ("a", "b"), ("c", "c")}) == [("a", "b"), ("c",)]
+
+
+def test_find_cycles_is_fast_on_many_paths_and_few_cycles() -> None:
+    """15 components of 8 work orders: each work order needs the one before it, and each needs
+    the last work order of the next component (the trial's id order: needer < needed). The
+    paths are many; the one cycle is inside COMP-15."""
+    comps = [f"COMP-{n:02}" for n in range(1, 16)]
+    edges = {((c, f"WO-{k}"), (c, f"WO-{k - 1}")) for c in comps for k in range(2, 9)}
+    edges |= {
+        ((a, f"WO-{k}"), (b, "WO-8")) for a, b in itertools.pairwise(comps) for k in range(1, 9)
+    }
+    edges.add((("COMP-15", "WO-1"), ("COMP-15", "WO-8")))
+    started = time.perf_counter()
+    found = find_cycles(edges)
+    assert time.perf_counter() - started < 0.5
+    assert found == [(("COMP-15", "WO-1"), *(("COMP-15", f"WO-{k}") for k in range(8, 1, -1)))]
 
 
 def test_the_checks_say_the_provider_is_one_of_the_parties() -> None:
@@ -135,11 +168,12 @@ def low_level(component: str, *flows: dict[str, object]) -> DocumentContent:
     )  # fmt: skip
 
 
-def plan(*orders: tuple[str, list[str]]) -> DocumentContent:
+def plan(*orders: tuple[str, list[str]] | tuple[str, list[str], list[str]]) -> DocumentContent:
+    """Work orders: (id, builds) or (id, builds, depends_on)."""
     return DocumentContent(
         document_type="plan", prefix="X", narrative={},
         structured={"work-orders": tuple(
-            {"id": id, "builds": builds, "depends_on": []} for id, builds in orders
+            {"id": o[0], "builds": o[1], "depends_on": o[2] if len(o) > 2 else []} for o in orders
         )},
     )  # fmt: skip
 
@@ -221,6 +255,24 @@ def test_a_work_order_cycle_across_plans_is_a_finding_on_the_plan() -> None:
     split = plan(("WO-B-01", ["LF-B-01"]), ("WO-B-02", ["LF-B-02"]))
     mine2 = plan(("WO-A-01", ["LF-A-01"]), ("WO-A-02", ["LF-A-02"]))
     assert check_across_components(D, mine2, ancestors, [part(B, low_b, split)]) == []
+
+
+def test_a_work_order_cycle_across_plans_through_depends_on_is_a_finding() -> None:
+    # WO-A-01 needs WO-B-01 (a flow), WO-B-01 depends on WO-B-02, WO-B-02 needs WO-A-02 (a
+    # flow), and WO-A-02 depends on WO-A-01: no need alone closes it, the depends_on edges do.
+    low_a = low_level(A, flow("LF-A-01", calls=("CON-X-02.get",)),
+                      flow("LF-A-02", implements=("CON-X-01.get",)))  # fmt: skip
+    low_b = low_level(B, flow("LF-B-01", implements=("CON-X-02.get",)),
+                      flow("LF-B-02", calls=("CON-X-01.get",)))  # fmt: skip
+    ancestors = {"tdd": PROVIDED, "low-level-tdd": stored(low_a)}
+    b = plan(("WO-B-01", ["LF-B-01"], ["WO-B-02"]), ("WO-B-02", ["LF-B-02"]))
+    mine = plan(("WO-A-01", ["LF-A-01"]), ("WO-A-02", ["LF-A-02"], ["WO-A-01"]))
+    found = check_across_components(D, mine, ancestors, [part(B, low_b, b)])
+    assert [(f.code, f.item) for f in found] == [("work-order-cycle-across", "WO-A-01")]
+    assert "WO-A-01 of COMP-A → WO-B-01 of COMP-B → WO-B-02 of COMP-B → WO-A-02 of COMP-A → WO-A-01 of COMP-A" in found[0].message  # fmt: skip
+    # without the depends_on of B, no cycle
+    free = plan(("WO-B-01", ["LF-B-01"]), ("WO-B-02", ["LF-B-02"]))
+    assert check_across_components(D, mine, ancestors, [part(B, low_b, free)]) == []
 
 
 def test_a_need_alone_is_never_a_finding() -> None:

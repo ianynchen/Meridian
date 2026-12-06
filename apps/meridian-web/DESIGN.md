@@ -309,7 +309,7 @@ Quiet and small. One strong control on a page at most.
 
 ### Cards / Containers
 
-- **Panel:** white, a 1px `line` border, an 8px corner, padding 1.25rem 1.5rem 0.5rem, no shadow. It holds one table with a subtitle and a muted note above it. The last row has no rule. Uses: the line of work for each component; on a plan page, what the plan needs from other components; on the Plans page, the dependency map and "Before the work can start".
+- **Panel:** white, a 1px `line` border, an 8px corner, padding 1.25rem 1.5rem 0.5rem, no shadow. It holds one table with a subtitle and a muted note above it. The last row has no rule. Uses: the line of work for each component; on a plan page, what the plan needs from other components.
 - **Page head:** see Layout.
 - **Block of a document:** no box. Blocks are divided by a `line` rule, with the id of the block above it in the monospace face.
 - **Fold:** a `details` element with a `line` rule above it. The summary is a full-width line; it turns `accent-strong` on hover. A fold in a list item has no rules.
@@ -318,9 +318,9 @@ Quiet and small. One strong control on a page at most.
 
 The map of a project's components in build steps (the Plans page). It is an SVG that a pure function draws, not a diagram tool.
 - **Steps:** one column for each build step, in order, with "Step 1", "Step 2" and so on above it. A component in a cycle has no step: it goes in the last column, "In a cycle".
-- **Box:** a link with the name and the id of the component. It has one state tag with words (`plan ratified` in `ok`, `plan draft` in `work`, or `no plan` / `no low-level TDD` in `none`), and a `you` tag with the count that waits on the owner. State colour is never alone.
+- **Box:** a link with the name of the component. It has one state tag with words (`plan ratified` in `ok`, `plan draft` in `work`, or `no plan` / `no low-level TDD` in `none`), and a `you` tag with the count that waits on the owner. State colour is never alone.
 - **Arrows:** from a component to the components that need it, so they run left to right, `line-strong`. An arrow of a cycle is `you` red, and the cycle is also said in words in a row above the map ("Cycle: A → B → A. Fix it in the TDD.").
-- **Wide map:** the map scrolls sideways inside its panel; the page does not.
+- **Wide map:** the map scrolls sideways inside its own box; the page does not.
 - **Phone (below 48rem):** no SVG. A list grouped by step, each component with its tags and the names of what it needs.
 - The same needs also show on a plan page, in the panel "What this plan needs from other components": a table of component, its work orders, the operations, and the plan's state tag. That is the second use of the panel (see Panel).
 

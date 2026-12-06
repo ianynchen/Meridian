@@ -1381,9 +1381,12 @@ class _ReviseRuns:
             if found:
                 # the save's own findings of the same output, which it would raise next turn
                 if suggestions:
-                    found += await self._service.suggestion_findings(
+                    saved = await self._service.suggestion_findings(
                         run.document_id, suggestions, agent()
                     )
+                    if run.verb in ("plan", FIX_VERB):  # `_plan_gaps` named every such cycle
+                        saved = [f for f in saved if f.code != "work-order-cycle-across"]
+                    found += saved
                 raise ChecksFailed(found)
             if run.item_id is not None:  # what the chosen option breaks (research.md §18)
                 latest = (await self._service.document_view(run.document_id)).latest_revision
