@@ -1,8 +1,8 @@
 ---
 description: The part of a plan review prompt that lists the coding agent's questions of the executor pass, and how to sort each one in builder_sort.
-version: 4
+version: 5
 updated: 2026-12-06
-hash: ea4740f59f33
+hash: 9b524f5cdaa1
 ---
 # The coding agent's questions
 
@@ -29,16 +29,13 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
 - `agent-call`: the documents do not answer it, and any reasonable call gives a correct
   build: the choice stays inside this work order, and no other work order, component,
   contract or scenario depends on it. Give in `call` the call that you propose, as one
-  rule that a coder can follow. Meridian puts all calls of this review on one list "The
-  agent's calls". When the owner keeps the list, each call becomes an entry of
-  Clarifications, and the coding agent gets it with its work order.
+  rule that a coder can follow. $agent_call
 - `owner`: the documents do not answer it, and a wrong call can make the build wrong or a
   scenario fail. This is a gap: the owner decides it. Give in `call` the call that you
   propose, or null, so that the owner can accept it in one reply. Give in `home` where the
   answer is kept: `design` when it matters to another component, an operator, a later plan
   or a person who changes the component; `plan` when only the coder of this work order
-  needs it. Meridian raises a blocking question on the work order. The owner's answer
-  becomes an item of Clarifications of the plan, and the design is not opened again.
+  needs it. $owner_answer
 - `parent`: the design has a fault, not a gap: two items of the $parent_type that do not
   agree, or a scenario that no component can prove. No answer of the owner can be a
   clarification, because the design must change. Give in `parent_item` the full id of the

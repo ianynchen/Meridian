@@ -306,12 +306,33 @@ _PARENT_WORDS = {
         "example": "LF-LIB3-02",
         "module_example": "MOD-LIB3-02",
         "gap": "and the owner's answer to it is a clarification of the plan",
+        "agent_call": 'Meridian puts all calls of this review on one list "The\n'
+        "  agent's calls\". When the owner keeps the list, each call becomes an entry of\n"
+        "  Clarifications, and the coding agent gets it with its work order.",
+        "owner_answer": "Meridian raises a blocking question on the work order. The owner's"
+        " answer\n  becomes an item of Clarifications of the plan, and the design is not opened"
+        " again.",
+        "fix_clarifications": "For a finding on an item of Clarifications, change its `home` or"
+        " the words of its\n   `answer`. Do not delete an item of Clarifications, and do not"
+        " change what the owner\n   decided.",
+        "plan_rules": "one work order is one pull request and a slice, not a layer;\n   each"
+        " item of `builds` is built in full; a work order builds at most 3 modules, or its\n"
+        "   `goal` says why it cannot be smaller; a work order has a `proof`, or a `no_proof`"
+        " with\n   the reason; no code, no file path and no line number.",
     },
     "tdd": {
         "whole": "system",
         "example": "FLOW-LIB-02",
         "module_example": "FLOW-LIB-02",
         "gap": "and you raise it on the TDD too: an integration plan has no clarifications",
+        "agent_call": "It raises no item: the coding agent makes the call itself.",
+        "owner_answer": "But an integration plan asks the owner nothing: Meridian refuses an"
+        " `owner`\n  entry, so give this gap as `parent`.",
+        "fix_clarifications": "An integration plan has no Clarifications: a fact that the TDD"
+        " does not have\n   is a finding on the TDD (rule 4).",
+        "plan_rules": "one work order is one pull request, and after it one or more\n"
+        "   scenarios pass that did not pass before; `waits` names the fewest work orders that"
+        "\n   its scenarios need; no code, no file path and no line number.",
     },
 }
 

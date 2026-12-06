@@ -493,3 +493,27 @@ def test_a_research_session_asks_the_owner_only_what_the_owner_knows() -> None:
     )
     assert "A gap in your own reading is not a question: write it in `gaps`." in text
     assert "A gap never replaces a question" in text
+
+
+# MERIDIAN-135: an integration plan has no Clarifications and asks the owner nothing; its
+# prompts must not say the opposite. A component plan's text stays as it was.
+CLARIFIED_CALL = "each call becomes an entry of\n  Clarifications"
+OWNER_ANSWER = "The owner's answer\n  becomes an item of Clarifications of the plan"
+
+
+def test_the_executor_sort_bullets_agree_with_the_integration_note() -> None:
+    component = prompts.review_executor_part("[Q]", "low-level-tdd")
+    assert CLARIFIED_CALL in component and OWNER_ANSWER in component
+    integration = prompts.review_executor_part("[Q]", "tdd")
+    assert CLARIFIED_CALL not in integration and OWNER_ANSWER not in integration
+    assert "the coding agent makes the call itself" in integration
+    assert "Meridian refuses an `owner` entry" in integration
+
+
+def test_the_plan_fix_rules_name_only_fields_of_the_plan() -> None:
+    component = prompts.plan_fix_note("- F1", "- C", "[I]", "low-level-tdd")
+    assert "an item of Clarifications" in component and "`no_proof`" in component
+    integration = prompts.plan_fix_note("- F1", "- C", "[I]", "tdd")
+    for field in ("an item of Clarifications", "`builds`", "`no_proof`", "3 modules"):
+        assert field not in integration
+    assert "`waits`" in integration

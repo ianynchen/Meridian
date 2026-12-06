@@ -12,6 +12,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   ratified and every component has a ratified plan." when every component plan is ratified
   (MERIDIAN-133). It shows only the start rule's reason, with a link to the TDD. `/components`
   reads the work queue's sources once, not two times.
+- An integration plan's review and fix prompts no longer say what only a component plan has
+  (MERIDIAN-135). The `agent-call` and `owner` sort rules of `review-executor.md` (v5) and
+  rules 5 and 7 of `plan-fix.md` (v5) take their words from the plan's parent type; a
+  component plan's text is the same as before.
 
 ## [0.5.0] - 2026-12-06
 
