@@ -16,6 +16,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   (MERIDIAN-135). The `agent-call` and `owner` sort rules of `review-executor.md` (v5) and
   rules 5 and 7 of `plan-fix.md` (v5) take their words from the plan's parent type; a
   component plan's text is the same as before.
+- The integration plan's page shows a key flow and a component of the TDD by name, then its
+  id small and muted (MERIDIAN-136), as the mockup does; an integration work order with no
+  `depends_on` says "Depends on: nothing in this plan". The integration plan reply has a new
+  `names` map (a key flow or a component id to its name).
 
 ## [0.5.0] - 2026-12-06
 

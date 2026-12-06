@@ -757,8 +757,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
         )
 
     async def integration_out(tdd_id: UUID, orders: Sequence[object]) -> IntegrationOut:
-        """An integration plan's waits by component, and the criteria that the low-level
-        TDDs, at their latest ratification, say are proven elsewhere."""
+        """An integration plan's waits by component, the criteria that the low-level TDDs, at
+        their latest ratification, say are proven elsewhere, and the names of the TDD's key
+        flows and components."""
         view = await component_view(tdd_id)
         by_prefix = {low.prefix: c for c, (low, _) in view.rows.items()}
         order = {c: n for n, c in enumerate(view.names)}
@@ -780,7 +781,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
         elsewhere: dict[str, str] = {}
         for c, criterion in proven_elsewhere(deps.declaration, parts):
             elsewhere.setdefault(criterion, view.names.get(c) or c)
-        return IntegrationOut(waits=waits, proven_elsewhere=elsewhere)
+        flows = {
+            i: str(f.get("name", "")) for i, f in with_ids(view.tdd.get("key-flows", ())).items()
+        }
+        return IntegrationOut(
+            waits=waits, proven_elsewhere=elsewhere, names={**flows, **view.names}
+        )
 
     async def fixer(tdd_id: UUID) -> Callable[[str, str], UUID]:
         """The document that fixes a cause of a component: the TDD, the low-level TDD or the

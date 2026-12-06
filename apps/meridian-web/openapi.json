@@ -1350,6 +1350,13 @@
       },
       "IntegrationOut": {
         "properties": {
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "object"
+          },
           "proven_elsewhere": {
             "additionalProperties": {
               "type": "string"
@@ -1370,7 +1377,8 @@
         },
         "required": [
           "waits",
-          "proven_elsewhere"
+          "proven_elsewhere",
+          "names"
         ],
         "title": "IntegrationOut",
         "type": "object"

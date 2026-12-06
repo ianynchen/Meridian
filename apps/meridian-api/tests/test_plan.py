@@ -297,3 +297,14 @@ async def test_the_queue_shows_the_integration_plan(
         "subject_name": f"{p.wo[C2]} of the Store, which is not in the queue (the plan is not ratified)",
         "provider_name": "Store", "document_id": p.plan[C2], "work_orders": [iwo],
     }  # fmt: skip
+
+
+async def test_the_integration_plan_reply_names_the_tdd_items(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """MERIDIAN-136: the page shows a key flow and a component by name, then its id."""
+    p = await project(client, engine, deps)
+    plan = await written(deps, p)
+    flow_id = (await structured(deps, p.tdd))["key-flows"][0]["id"]
+    names = (await detail(client, plan))["integration"]["names"]
+    assert (names[flow_id], names[C1], names[C2]) == ("Read stock", "Api", "Store")

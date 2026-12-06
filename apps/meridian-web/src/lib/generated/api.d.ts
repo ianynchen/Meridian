@@ -1177,6 +1177,10 @@ export interface components {
         };
         /** IntegrationOut */
         IntegrationOut: {
+            /** Names */
+            names: {
+                [key: string]: string;
+            };
             /** Proven Elsewhere */
             proven_elsewhere: {
                 [key: string]: string;
