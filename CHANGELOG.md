@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - A component plan no longer starts a second plan run while the first run's suggestion waits
   (MERIDIAN-134). The start refuses with "The plan has a suggestion that waits on you: accept
   or reject it first", and the document page does not show "Write the plan" then.
+- The Plans page's integration plan section no longer says "It can start when the TDD is
+  ratified and every component has a ratified plan." when every component plan is ratified
+  (MERIDIAN-133). It shows only the start rule's reason, with a link to the TDD. `/components`
+  reads the work queue's sources once, not two times.
 
 ## [0.5.0] - 2026-12-06
 

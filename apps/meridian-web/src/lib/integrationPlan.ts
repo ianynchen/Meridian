@@ -34,12 +34,19 @@ export function notYetLines(notReady: NotReady[]): string[] {
   return notReady.map((n) => `${n.name}: ${n.reason}`);
 }
 
+/** The lead line of a blocked section with no component listed: the API's start rule (the
+ * TDD is a draft, its decisions are not recorded, a suggestion waits). Null while a component
+ * is listed: that list is the lead. */
+export function startRule(data: ComponentsOut): string | null {
+  const { not_ready, reason } = data.integration_ready;
+  return not_ready.length === 0 && reason ? `${reason}.` : null;
+}
+
 /** Why the button is off. No component listed: the API's start rule says why. */
 export function offReason(data: ComponentsOut): string {
-  const { not_ready, reason } = data.integration_ready;
-  if (not_ready.length > 0)
+  if (data.integration_ready.not_ready.length > 0)
     return `Off until all ${data.components.length} plans are ratified.`;
-  return reason ? `${reason}.` : "Off until the TDD is ratified.";
+  return startRule(data) ?? "Off until the TDD is ratified.";
 }
 
 /** "9 system scenarios · 4 work orders · 2 items wait on you". With no work order yet: what

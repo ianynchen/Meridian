@@ -1006,17 +1006,22 @@ class DraftRunner:
             )
         return await self._start_verb(document_id, refusal, note, "plan")
 
-    async def integration_refusal(self, tdd_id: UUID) -> str | None:
+    async def integration_refusal(
+        self, tdd_id: UUID, not_ready: Sequence[tuple[str, str, str]] | None = None
+    ) -> str | None:
         """Why the TDD's integration plan cannot be written now, or None (the one start
         rule): the TDD's latest revision is ratified and its decisions are recorded
         (`start_child`'s rule), each component of it has a plan whose latest revision is
         ratified (the status of the work queue's sources, `queue_preview`), and no suggestion
-        of the integration plan waits on the owner (a run stores the plan as a suggestion)."""
+        of the integration plan waits on the owner (a run stores the plan as a suggestion).
+        A caller that has `integration_not_ready` of the TDD passes it as `not_ready`."""
         if not await self._service.latest_ratified(tdd_id):
             return "Start the integration plan needs the TDD's latest revision ratified"
         if (unfinished := await self._service.decisions_notice(tdd_id)) is not None:
             return unfinished
-        if not_ready := integration_not_ready(*await self._service.queue_preview(tdd_id)):
+        if not_ready is None:
+            not_ready = integration_not_ready(*await self._service.queue_preview(tdd_id))
+        if not_ready:
             return (
                 "The integration plan needs a ratified plan of each component. Not ready: "
                 + "; ".join(f"{name}: {reason}" for _, name, reason in not_ready)

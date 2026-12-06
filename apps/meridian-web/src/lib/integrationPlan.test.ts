@@ -7,6 +7,7 @@ import {
   originText,
   problemHref,
   sectionState,
+  startRule,
   waitGroups,
 } from "./integrationPlan";
 
@@ -156,6 +157,33 @@ describe("offReason", () => {
         data({ integration_ready: { ready: false, not_ready: [], reason } }),
       ),
     ).toBe(`${reason}.`);
+  });
+});
+
+// MERIDIAN-133: all component plans are ratified but the start rule holds the plan (the TDD's
+// decisions are not recorded, or the TDD is a draft): the lead line is only that reason, not
+// the general rule that names both.
+describe("startRule", () => {
+  it("is the API's reason when no component is listed", () => {
+    const reason = "Ratify is not finished: the decisions are not recorded";
+    expect(
+      startRule(
+        data({ integration_ready: { ready: false, not_ready: [], reason } }),
+      ),
+    ).toBe(`${reason}.`);
+  });
+  it("is null while a component is listed (that list is the lead)", () => {
+    expect(
+      startRule(
+        data({
+          integration_ready: {
+            ready: false,
+            not_ready: [notReady("Meridian API", "no plan")],
+            reason: "Not ready",
+          },
+        }),
+      ),
+    ).toBeNull();
   });
 });
 

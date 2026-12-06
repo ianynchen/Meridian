@@ -739,7 +739,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 running=any(r.state == "running" for r in await service.runs_for(integration.id)),
             )
         not_ready = integration_not_ready(*await service.queue_preview(document_id))
-        reason = await deps.coordinator.runner.integration_refusal(document_id)
+        reason = await deps.coordinator.runner.integration_refusal(document_id, not_ready)
         return ComponentsOut(
             components=out,
             edges=[list(e) for e in edges],
