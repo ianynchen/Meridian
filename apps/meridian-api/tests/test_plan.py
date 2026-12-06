@@ -22,7 +22,7 @@ from test_component_dependencies_api import (
 )
 from test_decisions import ratify_only
 from test_low_level import COMP, ratified_tdd
-from test_slice2 import detail
+from test_slice2 import detail, turn
 
 from meridian.adapters.api import AppDeps
 from meridian.application.identity import agent, operator
@@ -109,14 +109,15 @@ async def test_the_integration_plan_start_waits_for_each_ratified_plan(
     shown = await components(client, p.tdd)
     assert [c["id"] for c in shown["components"]] == [C1, C2]  # no row "Integration plan"
     assert shown["integration_plan"] is None
-    assert shown["integration_ready"] == {"ready": False, "not_ready": [{"component": C2, "name": "Store", "reason": "the plan is not ratified"}]}  # fmt: skip
-    assert shown["problems"][-1] == {"kind": "no-integration-plan", "text": NOT_WRITTEN, "document_id": None}  # fmt: skip
-    refused = await client.post(f"/documents/{p.tdd}/integration-plan")
-    assert refused.status_code == 400
-    assert refused.json()["detail"] == (
+    said = (
         "The integration plan needs a ratified plan of each component. Not ready: Store: the"
         " plan is not ratified"
     )
+    assert shown["integration_ready"] == {"ready": False, "not_ready": [{"component": C2, "name": "Store", "reason": "the plan is not ratified"}], "reason": said}  # fmt: skip
+    assert shown["problems"][-1] == {"kind": "no-integration-plan", "text": NOT_WRITTEN, "document_id": None}  # fmt: skip
+    refused = await client.post(f"/documents/{p.tdd}/integration-plan")
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == said
     assert await deps.service.integration_plan_of(UUID(p.tdd)) is None
     not_tdd = await client.post(f"/documents/{p.plan[C1]}/integration-plan")
     assert not_tdd.status_code == 400 and not_tdd.json()["detail"] == "not a TDD"
@@ -127,7 +128,7 @@ async def test_the_route_starts_the_integration_plan_and_its_run(
 ) -> None:
     p = await project(client, engine, deps)
     shown = await components(client, p.tdd)
-    assert shown["integration_ready"] == {"ready": True, "not_ready": []}
+    assert shown["integration_ready"] == {"ready": True, "not_ready": [], "reason": None}
     engine.gate = asyncio.Event()  # the run works until the gate opens
     started = await client.post(f"/documents/{p.tdd}/integration-plan")
     assert started.status_code == 202, started.text
@@ -136,11 +137,60 @@ async def test_the_route_starts_the_integration_plan_and_its_run(
     assert doc is not None
     shown = await components(client, p.tdd)
     assert [c["id"] for c in shown["components"]] == [C1, C2]
-    assert shown["integration_plan"] == {"id": str(doc.id), "state": "draft", "scenario_count": 0, "work_order_count": 0, "waiting_items": 0}  # fmt: skip
+    assert shown["integration_plan"] == {"id": str(doc.id), "state": "draft", "scenario_count": 0, "work_order_count": 0, "waiting_items": 0, "waiting_suggestions": 0, "running": True}  # fmt: skip
     assert shown["problems"] == [{"kind": "integration-plan-not-ratified", "text": NOT_RATIFIED, "document_id": str(doc.id)}]  # fmt: skip
     # the TDD's children are its components: the components table has no "Integration plan"
     assert [c["item"] for c in (await detail(client, p.tdd))["children"]] == [C1, C2]
     engine.gate.set()
+
+
+WAITS = "The integration plan has a suggestion that waits on you: accept or reject it first"
+
+
+async def test_a_waiting_suggestion_holds_the_start(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """Final review 1: the run's result is a suggestion, so the plan's counts are 0 while it
+    waits; /components says it waits and gives the start rule's text, and a start refuses."""
+    p = await project(client, engine, deps)
+    flow_id = (await structured(deps, p.tdd))["key-flows"][0]["id"]
+    changes = [
+        {"section": section, "action": "insert", "block_id": None, "after": None, "item": item}
+        for section, item in (
+            ("integration-summary", {"goal": "G.", "environment": "Local.", "checks": ["make e2e"]}),
+            ("system-scenarios", {"label": "S1", "name": "Read stock", "flows": [flow_id], "criteria": [p.criterion], "components": [C1, C2], "given": "Stock.", "steps": "Store asks Api.", "expected": "The stock."}),
+            ("integration-work-orders", {"label": "I1", "title": "Read stock", "goal": "G.", "proof": ["S1"], "waits": [p.wo[C1], p.wo[C2]]}),
+        )
+    ]  # fmt: skip
+    engine.script = [turn({"suggestions": [{"reason": "The plan.", "changes": changes}], "review_items": []})]  # fmt: skip
+    assert (await client.post(f"/documents/{p.tdd}/integration-plan")).status_code == 202
+    await deps.coordinator.wait_idle()
+    shown = await components(client, p.tdd)
+    plan = shown["integration_plan"]
+    assert (plan["work_order_count"], plan["waiting_suggestions"], plan["running"]) == (0, 1, False)
+    assert shown["integration_ready"] == {"ready": False, "not_ready": [], "reason": WAITS}
+    refused = await client.post(f"/documents/{p.tdd}/integration-plan")
+    assert refused.status_code == 400 and refused.json()["detail"] == WAITS
+
+
+async def test_an_integration_work_order_that_waits_on_another_names_the_plan(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """Final review 6: the "waits-on" line of an integration work order that waits on one of
+    its own plan names the plan, not an empty component."""
+    p = await project(client, engine, deps)
+    plan = await written(deps, p)
+    first = (await structured(deps, plan))["integration-work-orders"][0]["id"]
+    sys_id = (await structured(deps, plan))["system-scenarios"][0]["id"]
+    await put(deps, plan, "integration-work-orders", {"title": "After", "goal": "More.", "proof": [sys_id], "waits": [p.wo[C1]], "depends_on": [first]})  # fmt: skip
+    await reviewed(deps, plan)
+    await ratify_only(client, plan)
+    # the Store plan goes back to draft: the first waits for it, the second for the first
+    one = (await structured(deps, p.plan[C2]))["work-orders"][0]
+    await put(deps, p.plan[C2], "work-orders", {"title": "Extra", "goal": "More.", "builds": one["builds"], "proof": one["proof"]})  # fmt: skip
+    queue = (await client.post(f"/documents/{p.tdd}/queue")).json()
+    [line] = [w for w in queue["waiting"] if w["kind"] == "waits-on" and w["component"] == "integration"]  # fmt: skip
+    assert line["subject_name"] == f"{first} of the Integration plan"
 
 
 async def test_components_counts_the_integration_plan(

@@ -26,6 +26,8 @@ const plan = (p: Partial<Plan> = {}): Plan => ({
   scenario_count: 9,
   work_order_count: 4,
   waiting_items: 2,
+  waiting_suggestions: 0,
+  running: false,
   ...p,
 });
 
@@ -39,7 +41,7 @@ const data = (d: Partial<ComponentsOut>): ComponentsOut => ({
   edges: [],
   problems: [],
   integration_plan: null,
-  integration_ready: { ready: false, not_ready: [] },
+  integration_ready: { ready: false, not_ready: [], reason: null },
   ...d,
 });
 
@@ -52,13 +54,18 @@ describe("sectionState", () => {
       integration_ready: {
         ready: false,
         not_ready: [notReady("Meridian API", "no plan")],
+        reason: "Not ready",
       },
     });
     expect(sectionState(d)).toBe("blocked");
   });
   it("is ready when the API says the start rule holds", () => {
     expect(
-      sectionState(data({ integration_ready: { ready: true, not_ready: [] } })),
+      sectionState(
+        data({
+          integration_ready: { ready: true, not_ready: [], reason: null },
+        }),
+      ),
     ).toBe("ready");
   });
   it("is exists when the plan has work orders", () => {
@@ -66,7 +73,7 @@ describe("sectionState", () => {
       sectionState(
         data({
           integration_plan: plan(),
-          integration_ready: { ready: true, not_ready: [] },
+          integration_ready: { ready: true, not_ready: [], reason: null },
         }),
       ),
     ).toBe("exists");
@@ -76,10 +83,34 @@ describe("sectionState", () => {
       sectionState(
         data({
           integration_plan: plan({ work_order_count: 0 }),
-          integration_ready: { ready: true, not_ready: [] },
+          integration_ready: { ready: true, not_ready: [], reason: null },
         }),
       ),
     ).toBe("ready");
+  });
+  // Final review 1: a run stores the plan as a suggestion, so the plan has no work order
+  // while it waits or while the run works; the button must not offer a second run.
+  it("is exists while a suggestion waits or the agent writes it", () => {
+    const waits = "The integration plan has a suggestion that waits on you";
+    expect(
+      sectionState(
+        data({
+          integration_plan: plan({
+            work_order_count: 0,
+            waiting_suggestions: 1,
+          }),
+          integration_ready: { ready: false, not_ready: [], reason: waits },
+        }),
+      ),
+    ).toBe("exists");
+    expect(
+      sectionState(
+        data({
+          integration_plan: plan({ work_order_count: 0, running: true }),
+          integration_ready: { ready: true, not_ready: [], reason: null },
+        }),
+      ),
+    ).toBe("exists");
   });
 });
 
@@ -107,6 +138,7 @@ describe("offReason", () => {
           integration_ready: {
             ready: false,
             not_ready: [notReady("Meridian API", "no plan")],
+            reason: "Not ready",
           },
         }),
       ),
@@ -115,6 +147,15 @@ describe("offReason", () => {
   // Task 8: not ready with no component listed: the TDD's latest revision is a draft.
   it("names the TDD when no component is listed", () => {
     expect(offReason(data({}))).toBe("Off until the TDD is ratified.");
+  });
+  // Final review 2: no component listed: the API's start rule gives the reason.
+  it("gives the start rule's text when no component is listed", () => {
+    const reason = "Ratify is not finished: the decisions are not recorded";
+    expect(
+      offReason(
+        data({ integration_ready: { ready: false, not_ready: [], reason } }),
+      ),
+    ).toBe(`${reason}.`);
   });
 });
 
@@ -132,6 +173,16 @@ describe("countsLine", () => {
     ).toBe("1 system scenario · 1 work order · 1 item waits on you");
     expect(countsLine(plan({ waiting_items: 0 }))).toBe(
       "9 system scenarios · 4 work orders · nothing waits on you",
+    );
+  });
+  // Final review 1: with no work order yet, the counts would say "nothing waits on you".
+  it("says what the plan waits for while it has no work order", () => {
+    const empty = { scenario_count: 0, work_order_count: 0, waiting_items: 0 };
+    expect(countsLine(plan({ ...empty, running: true }))).toBe(
+      "The agent is writing it",
+    );
+    expect(countsLine(plan({ ...empty, waiting_suggestions: 1 }))).toBe(
+      "A suggestion waits on you",
     );
   });
 });

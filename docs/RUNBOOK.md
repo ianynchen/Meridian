@@ -1364,15 +1364,20 @@ is one pull request. The design is `docs/components/plan.md`.
   its own (type `integration-plan`, declaration v26, migration 0032); the component plans
   stay as they are.
   - **Start.** The button "Write the integration plan" is on only when the TDD's latest
-    revision is ratified and each component has a plan whose latest revision is ratified.
-    While it is off, the page says why: "It can start when every component has a ratified
+    revision is ratified, its decisions are recorded, each component has a plan whose latest
+    revision is ratified, and no suggestion of the integration plan waits (one rule in code,
+    `DraftRunner.integration_refusal`; `/components` gives its text as
+    `integration_ready.reason`). While it is off, the page says why: "It can start when every component has a ratified
     plan. 5 of 8 have one. Not yet:", with each component and its reason (`no low-level TDD`,
     `no plan`, `the plan is not ratified`). A press asks in the page: "Write the integration
     plan now?" with "Write it" and "Cancel". The run uses agent budget and never starts by
     itself. The API is `POST /documents/{tdd_id}/integration-plan`: it makes the document if
     there is none, then starts the plan run. A refusal is a 400 with the text and the names. The
-    document page's "Write the plan" refuses the same way. When a run wrote no work order,
-    the button shows again.
+    document page's "Write the plan" refuses the same way. The run stores the plan as a
+    suggestion: while the run works the section says "The agent is writing it", and while
+    its suggestion waits it says "A suggestion waits on you" and a start refuses ("The
+    integration plan has a suggestion that waits on you: accept or reject it first"). When a
+    run wrote no work order and nothing waits, the button shows again.
   - **What the run writes.** An Integration Summary (goal, environment, checks), the System
     Scenarios (`SYS-<prefix>-NN`: flows, criteria, components, given, steps, expected) and the
     Integration Work Orders (`IWO-<prefix>-NN`: title, goal, `proof`, `waits`, `depends_on`).

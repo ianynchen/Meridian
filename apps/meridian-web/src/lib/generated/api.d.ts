@@ -1196,25 +1196,31 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Running */
+            running: boolean;
             /** Scenario Count */
             scenario_count: number;
             /** State */
             state: string;
             /** Waiting Items */
             waiting_items: number;
+            /** Waiting Suggestions */
+            waiting_suggestions: number;
             /** Work Order Count */
             work_order_count: number;
         };
         /**
          * IntegrationReadyOut
-         * @description The integration plan's start rule: the TDD's latest revision is ratified and each
-         *     component has a ratified plan.
+         * @description The integration plan's start rule (`DraftRunner.integration_refusal`): `ready` when it
+         *     gives no reason.
          */
         IntegrationReadyOut: {
             /** Not Ready */
             not_ready: components["schemas"]["NotReadyOut"][];
             /** Ready */
             ready: boolean;
+            /** Reason */
+            reason: string | null;
         };
         /** ItemOut */
         ItemOut: {

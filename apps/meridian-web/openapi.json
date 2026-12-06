@@ -1383,6 +1383,10 @@
             "title": "Id",
             "type": "string"
           },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
           "scenario_count": {
             "title": "Scenario Count",
             "type": "integer"
@@ -1395,6 +1399,10 @@
             "title": "Waiting Items",
             "type": "integer"
           },
+          "waiting_suggestions": {
+            "title": "Waiting Suggestions",
+            "type": "integer"
+          },
           "work_order_count": {
             "title": "Work Order Count",
             "type": "integer"
@@ -1405,13 +1413,15 @@
           "state",
           "scenario_count",
           "work_order_count",
-          "waiting_items"
+          "waiting_items",
+          "waiting_suggestions",
+          "running"
         ],
         "title": "IntegrationPlanOut",
         "type": "object"
       },
       "IntegrationReadyOut": {
-        "description": "The integration plan's start rule: the TDD's latest revision is ratified and each\ncomponent has a ratified plan.",
+        "description": "The integration plan's start rule (`DraftRunner.integration_refusal`): `ready` when it\ngives no reason.",
         "properties": {
           "not_ready": {
             "items": {
@@ -1423,11 +1433,23 @@
           "ready": {
             "title": "Ready",
             "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "required": [
           "ready",
-          "not_ready"
+          "not_ready",
+          "reason"
         ],
         "title": "IntegrationReadyOut",
         "type": "object"

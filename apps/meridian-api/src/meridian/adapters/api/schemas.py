@@ -300,6 +300,8 @@ class IntegrationPlanOut(BaseModel):
     scenario_count: int
     work_order_count: int
     waiting_items: int  # open items that wait on the owner
+    waiting_suggestions: int  # a run's plan waits for Accept or Reject
+    running: bool  # a run of the plan is running
 
 
 class NotReadyOut(BaseModel):
@@ -309,11 +311,12 @@ class NotReadyOut(BaseModel):
 
 
 class IntegrationReadyOut(BaseModel):
-    """The integration plan's start rule: the TDD's latest revision is ratified and each
-    component has a ratified plan."""
+    """The integration plan's start rule (`DraftRunner.integration_refusal`): `ready` when it
+    gives no reason."""
 
     ready: bool
     not_ready: list[NotReadyOut]  # the TDD's order
+    reason: str | None  # the rule's text when not ready
 
 
 class ComponentsOut(BaseModel):

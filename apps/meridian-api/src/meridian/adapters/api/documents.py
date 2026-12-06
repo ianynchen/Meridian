@@ -733,21 +733,26 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 scenario_count=0 if sys is None else len(content.get(sys, ())),
                 work_order_count=0 if iwo is None else len(content.get(iwo.id, ())),
                 waiting_items=await waiting(integration.id),
+                waiting_suggestions=sum(
+                    v.row.state == "waiting" for v in await service.suggestions(integration.id)
+                ),
+                running=any(r.state == "running" for r in await service.runs_for(integration.id)),
             )
         not_ready = integration_not_ready(*await service.queue_preview(document_id))
+        reason = await deps.coordinator.runner.integration_refusal(document_id)
         return ComponentsOut(
             components=out,
             edges=[list(e) for e in edges],
             cycles=[list(c) for c in cycles],
             problems=problems,
             integration_plan=plan_out,
-            # the start rule of `DraftRunner.start_integration_plan`
             integration_ready=IntegrationReadyOut(
-                ready=not not_ready and await service.latest_ratified(document_id),
+                ready=reason is None,
                 not_ready=[
-                    NotReadyOut(component=c, name=name, reason=reason)  # type: ignore[arg-type]  # `_NOT_READY`'s words
-                    for c, name, reason in not_ready
+                    NotReadyOut(component=c, name=name, reason=why)  # type: ignore[arg-type]  # `_NOT_READY`'s words
+                    for c, name, why in not_ready
                 ],
+                reason=reason,
             ),
         )
 
@@ -871,7 +876,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                     kind=kind,
                     subject=subject,
                     subject_name=(
-                        f"{subject.partition('/')[2]} of the {names.get(subject.partition('/')[0], '')}"
+                        f"{subject.partition('/')[2]} of the {name_of(subject.partition('/')[0])}"
                         if kind == "waits-on"
                         else not_queued_text(
                             Waiting("wait-not-queued", subject, provider), names, view.status

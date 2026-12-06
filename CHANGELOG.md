@@ -11,7 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `integration-plan` (declaration v26, migration 0032): System Scenarios (`SYS-`, one for each
   key flow, run end to end), Integration Work Orders (`IWO-`, with `proof`, `waits` and
   `depends_on`) and an Integration Summary. On the Plans page, "Write the integration plan"
-  is on when the TDD and every component plan are ratified; a press asks in the page first.
+  is on when the TDD and every component plan are ratified, the TDD's decisions are recorded
+  and no suggestion of the plan waits; a press asks in the page first.
   `POST /documents/{tdd_id}/integration-plan` makes the document and starts the plan run; the
   document page's "Write the plan" has the same start rule. New checks, all of which refuse
   Ratify (a save refuses only a new failure): I1 and I2 (`covers`), I4 `wait-unknown`,

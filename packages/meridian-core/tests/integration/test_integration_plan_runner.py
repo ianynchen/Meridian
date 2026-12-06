@@ -19,6 +19,7 @@ from test_work_queue_service import W1, W2, W3, a_plan, three
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, ChecksFailed
+from meridian.application.authoring.service import DECISIONS_PENDING
 from meridian.application.identity import agent, operator
 from meridian.domain.authoring import InsertAfter
 from meridian.domain.docmodel import ReviewItem
@@ -120,6 +121,50 @@ async def test_the_start_names_each_component_that_is_not_ready(
         ValueError, match="^Start the integration plan needs the TDD's latest revision ratified$"
     ):
         await runs.start_plan(child.id)
+
+
+WAITS = "The integration plan has a suggestion that waits on you: accept or reject it first"
+
+
+async def test_a_waiting_suggestion_refuses_a_second_start(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+) -> None:
+    """A run stores the plan as a suggestion and leaves the plan empty; a second start while
+    it waits would run the agent again over it (final review 1). Both entry points refuse."""
+    ready = await components(service, meridian_store)
+    _, runs = runner(service, answer(ready, [W1]))
+    run = await runs.start_integration_plan(ready.tdd, operator())
+    await runs.wait_idle()
+    assert await runs.integration_refusal(ready.tdd) == WAITS
+    with pytest.raises(ValueError, match=f"^{WAITS}$"):
+        await runs.start_integration_plan(ready.tdd, operator())
+    with pytest.raises(ValueError, match=f"^{WAITS}$"):
+        await runs.start_plan(run.document_id)
+    assert len(await service.runs_for(run.document_id)) == 1
+    [waiting] = await service.suggestions(run.document_id)
+    await service.reject_suggestion(waiting.row.id, "Not yet.", operator())
+    assert await runs.integration_refusal(ready.tdd) is None
+
+
+async def test_the_start_waits_for_the_tdds_decisions(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+) -> None:
+    """The one start rule (final review 2) holds `start_child`'s rule too: the TDD's
+    decisions are recorded. So the page knows it, and a plan that exists is held alike."""
+    ready = await components(service, meridian_store)
+    child = await service.start_child(ready.tdd, operator(), child_type="integration-plan")
+
+    async def left(document_id: UUID) -> bool:
+        return document_id == ready.tdd
+
+    service.on_decisions_pending(left)
+    _, runs = runner(service)
+    assert await runs.integration_refusal(ready.tdd) == DECISIONS_PENDING
+    with pytest.raises(ValueError, match=f"^{DECISIONS_PENDING}$"):
+        await runs.start_plan(child.id)
+    assert await service.runs_for(child.id) == []
 
 
 async def test_the_run_gets_its_note_and_input(

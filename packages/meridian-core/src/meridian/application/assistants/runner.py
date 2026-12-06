@@ -952,16 +952,16 @@ class DraftRunner:
         Work Orders section has an item, or while a question on the plan is open
         (`plan_waits`), else as `start_revise`. On an integration plan (integration plan spec,
         "The run") the note is `integration-plan.md` with its input, the start rule
-        (`_integration_refusal`) refuses, and no question holds the run."""
+        (`integration_refusal`) refuses, and no question holds the run."""
         open_prompt_record()
         return await self._start_plan(document_id)
 
     async def start_integration_plan(self, tdd_id: UUID, operator: Actor) -> RunRow:
         """Start the TDD's integration plan if it has none (`start_child`, by `operator`),
         then its plan run (`start_plan`). Raises `ValueError` with the start rule's text
-        (`_integration_refusal`), else as `start_child` and `start_plan`."""
+        (`integration_refusal`), else as `start_child` and `start_plan`."""
         open_prompt_record()
-        if reason := await self._integration_refusal(tdd_id):
+        if reason := await self.integration_refusal(tdd_id):
             raise ValueError(reason)
         plan = await self._service.integration_plan_of(tdd_id) or await self._service.start_child(
             tdd_id, operator, child_type="integration-plan"
@@ -995,7 +995,7 @@ class DraftRunner:
         if integration_work_order_section(doc_type) is None or doc.parent_id is None:
             note = plan_note(checks, items)
         else:
-            if reason := await self._integration_refusal(doc.parent_id):
+            if reason := await self.integration_refusal(doc.parent_id):
                 raise ValueError(reason)
             assert doc_type.parent is not None  # an integration plan's parent is its TDD
             tdd = (await self._service.ancestors(document_id))[doc_type.parent].structured
@@ -1005,16 +1005,27 @@ class DraftRunner:
             )
         return await self._start_verb(document_id, refusal, note, "plan")
 
-    async def _integration_refusal(self, tdd_id: UUID) -> str | None:
-        """Why the TDD's integration plan cannot be written yet, or None: the TDD's latest
-        revision is ratified, and each component of it has a plan whose latest revision is
-        ratified (the status of the work queue's sources, `queue_preview`)."""
+    async def integration_refusal(self, tdd_id: UUID) -> str | None:
+        """Why the TDD's integration plan cannot be written now, or None (the one start
+        rule): the TDD's latest revision is ratified and its decisions are recorded
+        (`start_child`'s rule), each component of it has a plan whose latest revision is
+        ratified (the status of the work queue's sources, `queue_preview`), and no suggestion
+        of the integration plan waits on the owner (a run stores the plan as a suggestion)."""
         if not await self._service.latest_ratified(tdd_id):
             return "Start the integration plan needs the TDD's latest revision ratified"
+        if (unfinished := await self._service.decisions_notice(tdd_id)) is not None:
+            return unfinished
         if not_ready := integration_not_ready(*await self._service.queue_preview(tdd_id)):
             return (
                 "The integration plan needs a ratified plan of each component. Not ready: "
                 + "; ".join(f"{name}: {reason}" for _, name, reason in not_ready)
+            )
+        plan = await self._service.integration_plan_of(tdd_id)
+        if plan is not None and any(
+            s.row.state == "waiting" for s in await self._service.suggestions(plan.id)
+        ):
+            return (
+                "The integration plan has a suggestion that waits on you: accept or reject it first"
             )
         return None
 

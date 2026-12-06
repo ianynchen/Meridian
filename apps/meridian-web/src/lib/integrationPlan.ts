@@ -15,11 +15,16 @@ const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
 /** The state of the Plans page's "Integration plan" section: the start rule, the button, or
- * the plan. A plan with no work order (a run wrote nothing) shows the button again. */
+ * the plan. A plan with no work order (a run wrote nothing) shows the button again, unless
+ * its run works or its suggestion (the run's plan) waits. */
 export function sectionState(
   data: ComponentsOut,
 ): "blocked" | "ready" | "exists" {
-  if (data.integration_plan && data.integration_plan.work_order_count > 0)
+  const plan = data.integration_plan;
+  if (
+    plan &&
+    (plan.work_order_count > 0 || plan.waiting_suggestions > 0 || plan.running)
+  )
     return "exists";
   return data.integration_ready.ready ? "ready" : "blocked";
 }
@@ -29,15 +34,21 @@ export function notYetLines(notReady: NotReady[]): string[] {
   return notReady.map((n) => `${n.name}: ${n.reason}`);
 }
 
-/** Why the button is off. No component listed: the TDD's latest revision is a draft. */
+/** Why the button is off. No component listed: the API's start rule says why. */
 export function offReason(data: ComponentsOut): string {
-  return data.integration_ready.not_ready.length > 0
-    ? `Off until all ${data.components.length} plans are ratified.`
-    : "Off until the TDD is ratified.";
+  const { not_ready, reason } = data.integration_ready;
+  if (not_ready.length > 0)
+    return `Off until all ${data.components.length} plans are ratified.`;
+  return reason ? `${reason}.` : "Off until the TDD is ratified.";
 }
 
-/** "9 system scenarios · 4 work orders · 2 items wait on you". */
+/** "9 system scenarios · 4 work orders · 2 items wait on you". With no work order yet: what
+ * the plan waits for, the run or its suggestion. */
 export function countsLine(plan: Plan): string {
+  if (plan.work_order_count === 0 && plan.running)
+    return "The agent is writing it";
+  if (plan.work_order_count === 0 && plan.waiting_suggestions > 0)
+    return "A suggestion waits on you";
   const items = plan.waiting_items;
   return [
     plural(plan.scenario_count, "system scenario", "system scenarios"),
