@@ -259,6 +259,7 @@ class MeridianStore:
                     "document_one_frd",
                     "document_one_tdd",
                     "document_one_per_component",
+                    "document_one_integration_plan",
                 ):
                     raise
                 item = f" for {document.component}" if document.component else ""
