@@ -145,18 +145,16 @@ describe("offReason", () => {
       ),
     ).toBe("Off until all 8 plans are ratified.");
   });
-  // Task 8: not ready with no component listed: the TDD's latest revision is a draft.
-  it("names the TDD when no component is listed", () => {
-    expect(offReason(data({}))).toBe("Off until the TDD is ratified.");
-  });
-  // Final review 2: no component listed: the API's start rule gives the reason.
-  it("gives the start rule's text when no component is listed", () => {
+  // MERIDIAN-133: no component listed: the lead line (`startRule`) says why, and the button
+  // points at it; the reason does not show a second time.
+  it("is null when no component is listed", () => {
+    expect(offReason(data({}))).toBeNull();
     const reason = "Ratify is not finished: the decisions are not recorded";
     expect(
       offReason(
         data({ integration_ready: { ready: false, not_ready: [], reason } }),
       ),
-    ).toBe(`${reason}.`);
+    ).toBeNull();
   });
 });
 

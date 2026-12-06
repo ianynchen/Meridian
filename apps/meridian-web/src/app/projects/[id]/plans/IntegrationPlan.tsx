@@ -139,7 +139,7 @@ export function IntegrationPlan({
               </ul>
             </>
           ) : (
-            <p>
+            <p id={why}>
               {startRule(data)}{" "}
               <Link href={`/documents/${tddId}`}>Open the TDD</Link>
             </p>
@@ -148,7 +148,7 @@ export function IntegrationPlan({
             <button type="button" disabled aria-describedby={why}>
               Write the integration plan
             </button>
-            <span id={why}>{offReason(data)}</span>
+            {notReady.length > 0 && <span id={why}>{offReason(data)}</span>}
           </p>
         </>
       )}

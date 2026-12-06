@@ -10,12 +10,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   or reject it first", and the document page does not show "Write the plan" then.
 - The Plans page's integration plan section no longer says "It can start when the TDD is
   ratified and every component has a ratified plan." when every component plan is ratified
-  (MERIDIAN-133). It shows only the start rule's reason, with a link to the TDD. `/components`
-  reads the work queue's sources once, not two times.
+  (MERIDIAN-133). It shows the start rule's reason once, with a link to the TDD, and the off
+  button points at that line. `/components` reads the work queue's sources once, not two
+  times.
 - An integration plan's review and fix prompts no longer say what only a component plan has
-  (MERIDIAN-135). The `agent-call` and `owner` sort rules of `review-executor.md` (v5) and
-  rules 5 and 7 of `plan-fix.md` (v5) take their words from the plan's parent type; a
-  component plan's text is the same as before.
+  (MERIDIAN-135). The `agent-call` and `owner` sort rules and the example of
+  `review-executor.md` (v6), and rules 5 and 7 of `plan-fix.md` (v5), take their words from
+  the plan's parent type; a component plan's text is the same as before.
 - The integration plan's page shows a key flow and a component of the TDD by name, then its
   id small and muted (MERIDIAN-136), as the mockup does; an integration work order with no
   `depends_on` says "Depends on: nothing in this plan". The integration plan reply has a new
