@@ -415,6 +415,16 @@ def plan_note(checks: str, items: str) -> str:
     return Template(_text("plan.md")).substitute(checks=checks, items=items)
 
 
+def integration_plan_note(checks: str, table: str, components: str, items: str) -> str:
+    """The note of a plan run on an integration plan (integration plan spec, "The run"): its
+    rules, the checks that code runs on it (`checks`, one line each), the work orders that
+    build each operation of a key flow (`table`, one line each), each component's input
+    (`components`, JSON) and the open items that the plan raised on the TDD (`items`, JSON)."""
+    return Template(_text("integration-plan.md")).substitute(
+        checks=checks, table=table, components=components, items=items
+    )
+
+
 def sources_part(sources: str, skipped: str, *, review: bool, current_architecture: bool) -> str:
     """The part a run on a design-stream document adds to its first prompt: the read tools
     at each source's commit (`sources`, one `name@commit` per line; "": `no-sources.md`),

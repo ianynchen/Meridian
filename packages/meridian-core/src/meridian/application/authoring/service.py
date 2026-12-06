@@ -36,7 +36,7 @@ from meridian.application.docmodel.dependencies import (
     ComponentDocs,
     check_across_components,
 )
-from meridian.application.docmodel.integration import check_integration
+from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
 from meridian.application.docmodel.queue import (
     Direction,
     Entry,
@@ -3587,7 +3587,8 @@ class AuthoringService:
         ancestors, parts = await self._ancestors(doc), await self._parts_for(doc)
         base = live if live is not None else await self._store.latest_revision(doc.id)
         # An unused operation that the base already has is the owner's: it gates Ratify only.
-        # A cycle across components that the base has is refused only at Ratify, as at a save.
+        # A cycle across components, and an integration failure, that the base has is refused
+        # only at Ratify, as at a save (the plan run's repair loop names it).
         left = (
             {
                 f
@@ -3596,7 +3597,7 @@ class AuthoringService:
                     ancestors,
                     parts,
                 )
-                if f.code in OWNER_GATE_CODES or f.code in _CYCLES_ACROSS
+                if f.code in OWNER_GATE_CODES | _CYCLES_ACROSS | INTEGRATION_CODES
             }
             if base is not None
             else set()
