@@ -1,6 +1,6 @@
 # The work queue
 
-Status: draft for the owner's approval, 2026-12-06. Part 1 of MERIDIAN-118 (the end step before
+Status: approved by the owner, 2026-12-06. Part 1 of MERIDIAN-118 (the end step before
 development); the integration plan and the review of all plans are later specs, in that order.
 
 ## Why
