@@ -161,6 +161,10 @@ def refusal(entries: Sequence[Entry], ref: WoRef, direction: Direction) -> str |
         return "A waiting work order cannot move"
     if direction == "earlier" and entry.wave == 1:
         return f"{ref[1]} is in the first wave"
+    in_wave = [e for e in entries if e.wave == entry.wave]
+    last = max(e.wave for e in entries if e.wave is not None)
+    if direction == "later" and entry.wave == last and len(in_wave) == 1:
+        return f"{ref[1]} is already last"  # a new wave alone closes up to the same number
     return _blocker(entries, entry, entry.wave + (1 if direction == "later" else -1))
 
 

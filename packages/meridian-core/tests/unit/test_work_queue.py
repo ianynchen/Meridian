@@ -261,8 +261,8 @@ def test_moves_and_refusals() -> None:
     with pytest.raises(MoveRefused, match="^WO-04 needs it$"):
         move(entries, (c, "WO-02"), "later")
 
-    # "Later" from the last wave makes a new wave (the only one of the last wave stays: no gap)
-    assert waves(move(entries, (c, "WO-07"), "later"))["WO-07"] == 5
+    # "Later" from the last wave makes a new wave; the only one of the last wave is refused
+    assert refusal(entries, (c, "WO-07"), "later") == "WO-07 is already last"
     two = ComponentDocs(
         c, low_level(), plan(("WO-01", [], []), ("WO-02", [], ["WO-01"]), ("WO-03", [], ["WO-01"]))
     )
