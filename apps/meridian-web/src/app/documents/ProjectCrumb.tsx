@@ -6,7 +6,7 @@ import { createApi } from "@/lib/generated/client";
 import { type Project, projectOf } from "@/lib/projects";
 
 /** The way back from a document to its project, then the document's type: "Projects /
- * <project> / low-level TDD". It shows no project until the documents list answers, and
+ * <project> / low-level TDD"; a plan goes through the project's plans ("... / Plans / plan"). It shows no project until the documents list answers, and
  * when it does not answer. */
 export function ProjectCrumb({
   documentId,
@@ -37,6 +37,12 @@ export function ProjectCrumb({
         <>
           {" / "}
           <Link href={`/projects/${project.id}`}>{project.title}</Link>
+          {type === "plan" && (
+            <>
+              {" / "}
+              <Link href={`/projects/${project.id}/plans`}>Plans</Link>
+            </>
+          )}
         </>
       )}
       {" / "}

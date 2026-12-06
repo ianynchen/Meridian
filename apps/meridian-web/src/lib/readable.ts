@@ -29,11 +29,12 @@ export function cited(
   return `${p.section}: ${text.length > max ? `${text.slice(0, max).trimEnd()}…` : text}`;
 }
 
-// A document type id as a reader names it: the last part is the abbreviation
-// ("frd" -> "FRD", "low-level-tdd" -> "low-level TDD").
+// A document type id as a reader names it: an abbreviation in capitals ("frd" -> "FRD",
+// "low-level-tdd" -> "low-level TDD"), any other word as it is ("plan").
 export function typeName(id: string): string {
   const parts = id.split("-");
-  const last = (parts.pop() ?? "").toUpperCase();
+  const word = parts.pop() ?? "";
+  const last = ABBREVIATIONS[word] ?? word;
   return parts.length ? `${parts.join("-")} ${last}` : last;
 }
 

@@ -902,6 +902,30 @@ a.button:hover {
   border-bottom: 0;
 }
 
+/* What a plan needs: the operations take the free width and wrap; the plan state stays
+   narrow. */
+.needs th:nth-child(3),
+.needs td:nth-child(3) {
+  width: auto;
+  white-space: normal;
+}
+
+.needs th:nth-child(4),
+.needs td:nth-child(4) {
+  width: 1%;
+  min-width: 0;
+}
+
+/* A work order id stays on one line. */
+.wo-link {
+  white-space: nowrap;
+}
+
+.panel > p.needed-by {
+  margin-top: 0.75rem;
+  color: var(--ink);
+}
+
 /* --- The projects list --- */
 
 .projects {
@@ -1059,6 +1083,35 @@ a.button:hover {
   .strip > li {
     flex-direction: row;
     gap: 0.5rem;
+  }
+
+  /* What a plan needs keeps all its columns: each row goes down as a block, the
+     operations and the plan state under the component. */
+  .panel.needs thead {
+    display: none;
+  }
+
+  .panel.needs tbody,
+  .panel.needs tr,
+  .panel.needs th,
+  .panel.needs td {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .panel.needs tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .panel.needs tr:last-child {
+    border-bottom: 0;
+  }
+
+  .panel.needs td {
+    margin-top: 0.25rem;
   }
 }
 

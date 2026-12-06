@@ -42,6 +42,10 @@ describe("typeName", () => {
   it("names a type as the page does", () => {
     expect(typeName("low-level-tdd")).toBe("low-level TDD");
     expect(typeName("frd")).toBe("FRD");
+    expect(typeName("prd")).toBe("PRD");
+  });
+  it("keeps a type that is no abbreviation in lower case", () => {
+    expect(typeName("plan")).toBe("plan");
   });
 });
 
