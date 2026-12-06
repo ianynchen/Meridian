@@ -950,8 +950,8 @@ class DraftRunner:
         """Start a revise run of verb `plan` (plan §4): it writes the whole plan as one
         suggestion. Raises `ValueError` when the document's type has no work orders or its
         Work Orders section has an item, or while a question on the plan is open
-        (`plan_waits`), else as `start_revise`. On an integration plan (integration plan spec,
-        "The run") the note is `integration-plan.md` with its input, the start rule
+        (`plan_waits`) or a suggestion of it waits on the owner, else as `start_revise`. On
+        an integration plan (integration plan spec, "The run") the note is `integration-plan.md` with its input, the start rule
         (`integration_refusal`) refuses, and no question holds the run."""
         open_prompt_record()
         return await self._start_plan(document_id)
@@ -983,13 +983,14 @@ class DraftRunner:
 
         doc = (await self._service.document_view(document_id)).document
         doc_type = self._declaration.document_type(doc.doc_type)
-        if work_order_section(doc_type) is not None and plan_waits(
-            await self._service.threads(document_id)
-        ):
-            raise ValueError(
-                "The plan has open questions: answer and accept each one, and accept the"
-                " list of the agent's calls"
-            )
+        if work_order_section(doc_type) is not None:
+            if plan_waits(await self._service.threads(document_id)):
+                raise ValueError(
+                    "The plan has open questions: answer and accept each one, and accept the"
+                    " list of the agent's calls"
+                )
+            if reason := await self._suggestion_waits(document_id, "The plan"):
+                raise ValueError(reason)
         checks = "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type))
         items = await self._sessions.routed_items(document_id)
         if integration_work_order_section(doc_type) is None or doc.parent_id is None:
@@ -1021,12 +1022,15 @@ class DraftRunner:
                 + "; ".join(f"{name}: {reason}" for _, name, reason in not_ready)
             )
         plan = await self._service.integration_plan_of(tdd_id)
-        if plan is not None and any(
-            s.row.state == "waiting" for s in await self._service.suggestions(plan.id)
-        ):
-            return (
-                "The integration plan has a suggestion that waits on you: accept or reject it first"
-            )
+        return (
+            None if plan is None else await self._suggestion_waits(plan.id, "The integration plan")
+        )
+
+    async def _suggestion_waits(self, plan_id: UUID, name: str) -> str | None:
+        """Why the plan `name` cannot start a run, or None: a suggestion of it waits on the
+        owner (a run stores the plan as a suggestion, so its work orders are still empty)."""
+        if any(s.row.state == "waiting" for s in await self._service.suggestions(plan_id)):
+            return f"{name} has a suggestion that waits on you: accept or reject it first"
         return None
 
     async def _start_verb(

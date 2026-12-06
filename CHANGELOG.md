@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+- A component plan no longer starts a second plan run while the first run's suggestion waits
+  (MERIDIAN-134). The start refuses with "The plan has a suggestion that waits on you: accept
+  or reject it first", and the document page does not show "Write the plan" then.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

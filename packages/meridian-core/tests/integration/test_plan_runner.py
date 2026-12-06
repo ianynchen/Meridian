@@ -114,6 +114,28 @@ async def test_a_run_writes_the_plan_in_one_suggestion(
         await runs.start_plan(plan_id)
 
 
+async def test_a_waiting_suggestion_holds_a_second_run(
+    service: AuthoringService,
+    design: Design,
+) -> None:
+    """MERIDIAN-134: the run stores the plan as a suggestion, so the Work Orders section is
+    empty while it waits; a second run would spend the budget and leave the first stale."""
+    plan_id = await started(service, design)
+    _, runs = runner(service, GOOD, GOOD)
+    await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    with pytest.raises(
+        ValueError, match="^The plan has a suggestion that waits on you: accept or reject it first$"
+    ):
+        await runs.start_plan(plan_id)
+    assert len(await service.runs_for(plan_id)) == 1
+    [waiting] = [s for s in await service.suggestions(plan_id) if s.row.state == "waiting"]
+    await service.reject_suggestion(waiting.row.id, "Not yet.", operator())
+    await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    assert len(await service.runs_for(plan_id)) == 2
+
+
 @pytest.mark.parametrize(
     ("first", "said"),
     [

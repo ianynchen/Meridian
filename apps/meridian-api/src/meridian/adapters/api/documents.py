@@ -1052,6 +1052,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             if doc.parent_id is None
             else (await service.document_view(doc.parent_id)).document.doc_type
         )
+        waiting_views = [
+            s for s in await service.suggestions(document_id) if s.row.state == "waiting"
+        ]
         return DocumentDetail(
             document=_document_out(deps.declaration, doc),
             state=doc.state,
@@ -1074,8 +1077,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                         None if rev is None else StoredContent.model_validate(rev.content),
                     ),
                 )
-                for s in await service.suggestions(document_id)
-                if s.row.state == "waiting"
+                for s in waiting_views
             ],
             items=[
                 _item_out(
@@ -1138,6 +1140,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and idle
             and plan_orders is not None
             and not structured.get(plan_orders.id)
+            # a run's plan is a suggestion: while it waits, the work orders are still empty
+            and not waiting_views
             # an integration plan asks the owner nothing: an open item does not hold it
             and not (work_order_section(doc_type) is not None and plan_waits(threads)),
             can_record_decisions=idle
