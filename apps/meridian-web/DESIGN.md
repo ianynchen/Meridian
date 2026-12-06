@@ -324,6 +324,19 @@ The map of a project's components in build steps (the Plans page). It is an SVG 
 - **Phone (below 48rem):** no SVG. A list grouped by step, each component with its tags and the names of what it needs.
 - The same needs also show on a plan page, in the panel "What this plan needs from other components": a table of component, its work orders, the operations, and the plan's state tag. That is the second use of the panel (see Panel).
 
+### Work queue
+
+The work orders of a TDD's ratified plans in waves (the Plans page, after "Before the work can start").
+- **Table:** one table with the head Work order, Component, Needs and a column for the moves. Each wave has a header row in the `surface` tone (small, 0.875rem): "Wave 2" and, in muted weight 400, "2 work orders, can run at the same time". Each work order has a row: the title with its id in the monospace face, the component, its needs as a short range ("WO-PRI4-01, 02"), and the buttons "Earlier" and "Later".
+- **Moves:** the buttons are block-action size. A move that code refuses has a disabled button; the reason is its title and its accessible description (hidden text), so the reason does not depend on hover.
+- **Moved by you:** a tag after the title, with a 1px `accent` ring and `accent-strong` text, not a state colour: it marks an act of the owner, not a state.
+- **Waiting:** below the table, a list with a rule between lines. Each line has the group in bold, the work order ids, and a link to the document that fixes the cause.
+- **Phone (below 48rem):** the table stacks; each work order is a block with the label before each value, and the header row of a wave stays.
+
+### In-page confirmation
+
+A question before a costly or one-way act (the build of the work queue) is a white panel in the page, not a modal: a 1px `line-strong` border, an 8px corner, at most 46rem wide, in the place of the button. Its heading takes the focus when it opens, so a screen reader reads it. It lists the consequences, then a default button for the act ("Build anyway") and "Cancel". Cancel closes it and returns the focus to the button that opened it. The out-of-date notice of the queue uses the same panel.
+
 ### Inputs / Fields
 
 - **Style:** white, a 1px `line-strong` border, a 6px corner, padding 0.45rem 0.6rem, at most 52ch wide. The label is above the control, muted, 0.875rem, weight 600.

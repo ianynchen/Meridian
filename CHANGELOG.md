@@ -4,6 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- The work queue (MERIDIAN-118 part 1). On the Plans page, "Build the work queue" puts the work
+  orders of the ratified plans of a TDD in waves (code only, no agent budget), after an in-page
+  confirmation that names the components not in the queue. Work orders that cannot start are in
+  "Waiting" with their cause. The owner moves a work order one wave with "Earlier" / "Later";
+  code refuses a move that breaks a need or puts two work orders that build the same module in
+  one wave. "Rebuild the work queue" keeps valid moves and notes the ones that went back. The
+  queue changes only on a build or a move; the page shows a notice when a plan, a low-level TDD
+  or the TDD changed after the build. Migration 0031; `GET`/`POST /documents/{tdd_id}/queue` and
+  `POST /documents/{tdd_id}/queue/move`.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added

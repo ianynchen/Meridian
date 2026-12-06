@@ -5,7 +5,11 @@ checks, the plan run with its prompt, its API route and its button (§6), the re
 loop (§5.5), the executor pass (§5.3), and the web part: the plan page, the Plan column of
 the project page, and the Plans step of the project's step line (2026-12-03). The
 cross-component part of §5.4 is built (2026-12-06): `provider`, the checks, the needs, the
-build steps and the Plans page. An independent review checked each
+build steps and the Plans page. MERIDIAN-118 part 1, the work queue, is built (2026-12-06):
+a stored, code-only order of the work orders of the ratified plans of one TDD, in waves, with
+waiting reasons, moves by hand and a rebuild (spec:
+`docs/superpowers/specs/2026-12-06-work-queue-design.md`; RUNBOOK "The work queue"). The
+integration plan and the review of all plans (parts 2 and 3) are not built yet. An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
