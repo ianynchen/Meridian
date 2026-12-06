@@ -168,9 +168,11 @@ review's `waits` criterion asks that question.
 ## The run
 
 - The button "Write the integration plan" starts the child document if it does not exist, and
-  then the plan run on it. It is refused unless the TDD's latest revision is ratified and each
-  component of the TDD has a plan whose latest revision is ratified. The refusal names each
-  component that is not ready.
+  then the plan run on it. It is refused unless the TDD's latest revision is ratified, the TDD's
+  decisions are recorded, each component of the TDD has a plan whose latest revision is
+  ratified, and the integration plan has no suggestion that waits on the owner. The refusal
+  names each component that is not ready. (Amended at the final review, 2026-12-06: the
+  decisions and the waiting suggestion were added, so the button and the run read one rule.)
 - **The start rule is in `start_plan`**, for this type, not only in the new route. So the
   document page's "Write the plan" (`POST /documents/{id}/plan`) refuses the same way.
 - The run is the plan run (verb `plan`, and its fix loop `plan-fix`), with the prompt note
@@ -254,7 +256,9 @@ Designed with impeccable in the house look. Mockups: `2026-12-06-integration-pla
   budget. A later change of a component plan can send the integration plan back to its
   checks.", and "Write it" / "Cancel".
 - The plan exists: its link, its state tag, and "9 system scenarios · 4 work orders · 2 items wait
-  on you". While its Work Orders section is empty (a run wrote nothing), the button shows again.
+  on you". While the agent writes it, the line says "The agent is writing it"; while its
+  suggestion waits, "A suggestion waits on you". Only when its Work Orders section is empty and
+  nothing runs or waits (a run wrote nothing), the button shows again.
 - "Before the work can start" gets one more line until the plan is ratified: "The integration
   plan is not written." or "The integration plan is not ratified.", with a link.
 
