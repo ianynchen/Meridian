@@ -443,6 +443,28 @@ def test_an_integration_work_order_comes_after_its_last_wait() -> None:
     assert refusal(entries, (I, "IWO-T-01"), "later") == "IWO-T-02 needs it"
 
 
+def test_a_moved_integration_work_order_goes_back_on_rebuild() -> None:
+    """A move by hand of an integration work order is kept by a rebuild while the move rules
+    allow it; a change of its waits that breaks the move sends it back, with a note."""
+    first = integration(("IWO-T-01", ["WO-01"], []))
+    previous = move(build(converter(), integration=first), (I, "IWO-T-01"), "later")
+    assert waves(previous)["IWO-T-01"] == 3
+
+    kept = next(
+        e for e in build(converter(), integration=first, previous=previous) if e.ref[0] == I
+    )
+    assert (kept.wave, kept.moved) == (3, True)
+
+    # it waits for WO-03 now, which is in wave 4
+    later = integration(("IWO-T-01", ["WO-03"], []))
+    entries, notes = build_queue(
+        D, tdd(), [converter()], {"COMP-C": "queued"}, NAMES, previous, integration=later
+    )
+    assert notes == ["IWO-T-01 went back to wave 5: WO-03 must come first"]
+    back = next(e for e in entries if e.ref == (I, "IWO-T-01"))
+    assert (back.wave, back.moved) == (5, False)
+
+
 def test_it_waits_when_a_wait_waits() -> None:
     content, parts, status = _waiting_parts()
     plan_ = integration(("IWO-T-01", ["WO-X-01", "WO-A-03"], []), ("IWO-T-02", [], ["IWO-T-01"]))

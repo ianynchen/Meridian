@@ -3,6 +3,7 @@ plan spec, "The checks"): a save refuses only a failure that the plan did not ha
 Ratify refuses every failure, and the checks read the latest ratified low-level TDDs and the
 plans that are ratified now."""
 
+import re
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -122,7 +123,7 @@ async def test_ratify_is_refused_while_a_check_fails(
 
     assert await integration_reasons(service, design.plan) == [WAITS.format(W1B)]
     seq = (await meridian_store.latest_revision(design.plan)).seq  # type: ignore[union-attr]
-    with pytest.raises(RatificationRefused):
+    with pytest.raises(RatificationRefused, match=re.escape(f"{W1B}, which is not a work order")):
         await service.ratify(design.plan, revision_seq=seq, actor=operator())
 
 
