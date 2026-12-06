@@ -1,11 +1,11 @@
 ---
 description: The note of a plan-fix run. After a review of a plan, one run fixes the blocking findings of the review with the smallest change, as one suggestion that Meridian applies.
-version: 3
-updated: 2026-12-01
-hash: 0fa08a58512b
+version: 4
+updated: 2026-12-06
+hash: 2fb0240e338f
 ---
 Fix the blocking findings that the review raised on this plan. The parent document is the
-low-level TDD of the component. You are the planner who wrote the plan. You cannot ask
+$parent_type of the $whole. You are the planner who wrote the plan. You cannot ask
 anyone.
 
 Work as a surgeon, not as an architect: make the smallest change that removes each
@@ -28,13 +28,13 @@ $findings
    the size of a work order, cut it into two work orders that keep each item and each
    scenario, when each part has a scenario that passes alone. When no part can pass alone,
    keep the work order and say why in its `goal`.
-3. When a finding is wrong (the plan already does what it asks, or the low-level TDD says
+3. When a finding is wrong (the plan already does what it asks, or the $parent_type says
    the opposite), change nothing for it, and say so in the `reason` with the item of the
-   low-level TDD that shows it. When each finding is wrong, return no suggestion. The owner
+   $parent_type that shows it. When each finding is wrong, return no suggestion. The owner
    then decides.
-4. When a finding needs a fact or a choice that the low-level TDD does not have, do not
-   invent it. You cannot ask in a fix run. Raise a finding on the low-level TDD with `parent_item`: the full id of its item,
-   for example `LF-LIB3-02`. Give `section` as for an item of this document.
+4. When a finding needs a fact or a choice that the $parent_type does not have, do not
+   invent it. You cannot ask in a fix run. Raise a finding on the $parent_type with `parent_item`: the full id of its item,
+   for example `$example`. Give `section` as for an item of this document.
 5. For a finding on an item of Clarifications, change its `home` or the words of its
    `answer`. Do not delete an item of Clarifications, and do not change what the owner
    decided.
@@ -55,7 +55,7 @@ the `depends_on` of another work order.
 
 $checks
 
-This plan raised these items on the low-level TDD, and they are open. Do not raise them
+This plan raised these items on the $parent_type, and they are open. Do not raise them
 again:
 
 $items

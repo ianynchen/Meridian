@@ -77,6 +77,7 @@ from meridian.application.docmodel import (
     rate_schema,
     work_order_section,
 )
+from meridian.application.docmodel.integration import integration_work_order_section
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
     RunRow,
@@ -86,6 +87,7 @@ from meridian.domain.docmodel import (
     Declaration,
     DocFinding,
     Normalization,
+    type_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -600,13 +602,15 @@ class _Passes:
         order, all at the same time. A session gets its work order, the plan summary, the
         work orders that it depends on, and the design (the parent of `plan`, the first of
         `ancestors`) with the items that the work order names in full; it lists the
-        questions that a coding agent would have to guess. Returns the `builder` record of
+        questions that a coding agent would have to guess. An integration plan's work order
+        (integration plan spec, "The review") gets the scenarios of its `proof`, which are
+        in the plan, and its design is the TDD. Returns the `builder` record of
         the run: `questions` (each with `block`, the block of its work order, `work_order`
         and `about`, the design item that the session named), `failed` (the work orders
         whose session gave no list, with the reason) and `tokens`. It never raises for a
         failed session: that work order has no questions and is in `failed`."""
         doc_type = self._declaration.document_type(plan.document_type)
-        section = work_order_section(doc_type)
+        section = work_order_section(doc_type) or integration_work_order_section(doc_type)
         orders = list(plan.structured.get(section.id, ())) if section is not None else []
         design = next(iter(ancestors.values()), None)
         tokens: dict[str, object] = {}
@@ -621,13 +625,21 @@ class _Passes:
             for item in items
             if isinstance(item.get("id"), str)
         }
-        items = {
+        own = {  # the plan's items: an integration plan's `proof` names its own scenarios
+            str(item["id"]): item
+            for held in plan.structured.values()
+            for item in held
+            if isinstance(item.get("id"), str)
+        }
+        items = own | {
             str(item["id"]): item
             for held in design.structured.values()
             for item in held
             if isinstance(item.get("id"), str)
         }
-        design_title = f"{title}: the low-level TDD"
+        parent = doc_type.parent
+        assert parent is not None  # a plan's parent: its low-level TDD, or the TDD
+        design_title = f"{title}: the {type_name(parent)}"
 
         async def one(order: Mapping[str, object]) -> list[Mapping[str, object]] | str:
             try:
@@ -650,6 +662,7 @@ class _Passes:
                 for d in listed(order.get("depends_on"))
                 if str(d) in by_id
             ]
+            scenarios = [_fields(own[str(p)]) for p in listed(order.get("proof")) if str(p) in own]
             reads = ItemReads(
                 self._declaration, design_title, plan, ancestors, ReadBudget(self._read("executor"))
             )
@@ -658,10 +671,11 @@ class _Passes:
                 "executor session",
                 self._executor,
                 lambda: executor_prompt(
-                    _json(_fields(order)),
+                    _json(_fields(order) | ({"scenarios": scenarios} if scenarios else {})),
                     _json(summary),
                     _json(before),
                     render_markdown(self._declaration, design_title, design, full=full),
+                    parent,
                 ),
                 "questions",
                 lambda given: [],

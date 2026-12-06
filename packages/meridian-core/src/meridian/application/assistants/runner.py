@@ -404,9 +404,10 @@ def _integration_input(
 
 
 #: The types whose review is followed by the review-fix loop (plan §5.5; owner ruling
-#: 2026-12-01: the plan only for now). A plan decides nothing, so an agent can fix each
-#: finding; a finding on a design often needs the owner's decision first.
-_FIX_LOOP_TYPES = frozenset({"plan"})
+#: 2026-12-01: the plan only for now; the integration plan as a plan, integration plan spec,
+#: "The review"). A plan decides nothing, so an agent can fix each finding; a finding on a
+#: design often needs the owner's decision first.
+_FIX_LOOP_TYPES = frozenset({"plan", "integration-plan"})
 #: The types that get the consistency pass before a later review (consistency-pass §4.1, §8):
 #: the TDD too since trial 7, where its long tail of re-checks had no pass.
 _CONSISTENCY_TYPES = frozenset({"tdd", "low-level-tdd"})
@@ -1316,10 +1317,13 @@ class DraftRunner:
             for t in findings
         )
         doc = (await self._service.document_view(document_id)).document
+        parent = self._declaration.document_type(doc.doc_type).parent
+        assert parent is not None  # a plan's parent: its low-level TDD, or the TDD
         note = plan_fix_note(
             lines,
             "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type)),
             await self._sessions.routed_items(document_id),
+            parent,
         )
         try:  # the lock first: no other run starts in the gap
             latest = (await self._service.document_view(document_id)).latest_revision
