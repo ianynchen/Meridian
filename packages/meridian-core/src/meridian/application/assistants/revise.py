@@ -77,6 +77,7 @@ from meridian.application.docmodel import (
     item_graph,
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES
+from meridian.application.docmodel.dependencies import check_across_components
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -1380,9 +1381,12 @@ class _ReviseRuns:
             if found:
                 # the save's own findings of the same output, which it would raise next turn
                 if suggestions:
-                    found += await self._service.suggestion_findings(
+                    saved = await self._service.suggestion_findings(
                         run.document_id, suggestions, agent()
                     )
+                    if run.verb in ("plan", FIX_VERB):  # `_plan_gaps` named every such cycle
+                        saved = [f for f in saved if f.code != "work-order-cycle-across"]
+                    found += saved
                 raise ChecksFailed(found)
             if run.item_id is not None:  # what the chosen option breaks (research.md §18)
                 latest = (await self._service.document_view(run.document_id)).latest_revision
@@ -1744,8 +1748,10 @@ class _ReviseRuns:
     ) -> list[DocFinding]:
         """The coverage gaps of a plan run's suggestion (plan §5.1): the `COMPLETENESS_CODES`
         findings of the content after it, the ancestors' included (a flow or a scenario in
-        no work order, a module or a data entity in no work order). A save does not read them, so without this
-        only the Ratify gate would, after the run. `[]` with no suggestion."""
+        no work order, a module or a data entity in no work order), and a cycle with the work
+        orders of other plans, one the plan had before included. A save does not read them
+        (a save refuses only a new cycle), so without this only the Ratify gate would, after
+        the run. `[]` with no suggestion."""
         if not suggestions:
             return []
         view = await self._service.document_view(document_id)
@@ -1759,7 +1765,9 @@ class _ReviseRuns:
             for f in check_document(self._declaration, after)
             + check_against_parent(self._declaration, after, ancestors)
             if f.code in COMPLETENESS_CODES
-        ]
+        ] + check_across_components(
+            self._declaration, after, ancestors, await self._service.parts_for(document_id)
+        )
 
     async def _check_coherence(
         self,

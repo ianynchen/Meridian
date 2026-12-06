@@ -14,6 +14,11 @@ import re
 from collections.abc import Mapping, Sequence
 
 from meridian.application.assistants.sources import evidence_in
+from meridian.application.docmodel.dependencies import (
+    check_components,
+    check_provided_operations,
+    describe_dependency_checks,
+)
 from meridian.application.docmodel.scenarios import check_scenario_needs, describe_scenario_checks
 from meridian.application.docmodel.work_orders import (
     check_work_orders,
@@ -33,6 +38,7 @@ from meridian.domain.docmodel import (
     id_regex,
     is_prefix,
     stem,
+    type_name,
 )
 
 _MENTION = re.compile(r"#[a-z0-9][a-z0-9-]*")
@@ -79,6 +85,7 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
         + check_contracts(declaration, content)
         + check_flows(declaration, content)
         + check_work_orders(declaration, content)
+        + check_components(declaration, content)
         + _evidence_required(doc_type, content.structured)
     )
 
@@ -199,6 +206,23 @@ def _holds(
 #: The record sub-field that says why no flow uses an operation, the record sub-field and the
 #: item field of the component refs that R3 compares (design-review-loop §2a).
 _OUTSIDE_FLOWS, _WRITES, _PARTIES = "outside_flows", "writes", "parties"
+#: The one single ref that its list sibling holds: a contract's provider is one of its parties.
+_PROVIDER = "provider"
+
+
+def _overlap_siblings(section: Section, field: Field) -> list[Field]:
+    """The single refs to the target of the list `field` that it never holds (`ref-overlap`),
+    but a contract's provider, which is one of its parties (`provider-not-party`)."""
+    assert section.item is not None
+    return [
+        sibling
+        for sibling in section.item.fields
+        if sibling is not field
+        and sibling.type == "ref"
+        and not sibling.many
+        and sibling.to == field.to
+        and (field.name, sibling.name) != (_PARTIES, _PROVIDER)
+    ]
 
 
 def check_contracts(declaration: Declaration, content: DocumentContent) -> list[DocFinding]:
@@ -466,7 +490,7 @@ def _place(declaration: Declaration, doc_type: DocumentType, to: str) -> str:
     return (
         f"the parent's {title}"
         if type_id == doc_type.parent
-        else f"the {type_id.upper()}'s {title}"
+        else f"the {type_name(type_id)}'s {title}"
     )
 
 
@@ -565,6 +589,7 @@ def check_against_parent(
         + _contract_owners(declaration, doc_type, content, ancestors)
         + check_work_orders_against_parent(declaration, content, ancestors)
         + check_scenario_needs(declaration, content, ancestors)
+        + check_provided_operations(declaration, content, ancestors)
     )
 
 
@@ -1397,14 +1422,7 @@ class _Checker:
                         "a reference list repeats no id",
                     )
                 )
-            for sibling in section.item.fields:
-                if (
-                    sibling is field
-                    or sibling.type != "ref"
-                    or sibling.many
-                    or sibling.to != field.to
-                ):
-                    continue
+            for sibling in _overlap_siblings(section, field):
                 sibling_value = item.get(sibling.name)
                 if isinstance(sibling_value, str) and sibling_value in values:
                     self.findings.append(
@@ -1703,6 +1721,7 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
                     article = "an" if name[0] in "aeiou" else "a"
                     lines.append(f"{target.id}: every item is named by {article} {name}")
     lines.extend(describe_work_order_checks(doc_type))
+    lines.extend(describe_dependency_checks(doc_type))
     lines.extend(describe_scenario_checks(doc_type))
     kinds = ", ".join(kind.id for kind in declaration.item_kinds)
     ratings = ", ".join(rating.id for rating in declaration.ratings)
@@ -1802,15 +1821,7 @@ def _field_lines(
             if dotted and own and not field.many and (field.stem or not marked):
                 lines.append(f"{section.id}: {field.name} shares the stem of the item's own id")
         if field.many:
-            siblings = [
-                sibling.name
-                for sibling in section.item.fields
-                if own
-                and sibling is not field
-                and sibling.type == "ref"
-                and not sibling.many
-                and sibling.to == field.to
-            ]
+            siblings = [s.name for s in _overlap_siblings(section, field)] if own else []
             if siblings:
                 lines.append(
                     f"{section.id}: {field.name} repeats no id and never names {', '.join(siblings)}"

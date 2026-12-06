@@ -3,8 +3,9 @@
 Status: the owner agreed to the design (2026-12-01). Built: the declaration and the code
 checks, the plan run with its prompt, its API route and its button (§6), the review-fix
 loop (§5.5), the executor pass (§5.3), and the web part: the plan page, the Plan column of
-the project page, and the Plans step of the project's step line (2026-12-03). An independent
-review checked each
+the project page, and the Plans step of the project's step line (2026-12-03). The
+cross-component part of §5.4 is built (2026-12-06): `provider`, the checks, the needs, the
+build steps and the Plans page. An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
@@ -333,7 +334,7 @@ Use of the result:
 
 **A cycle is a design fault, found at design time.** Two levels:
 
-- *The TDD.* A contract names its `parties`, but not which party provides it. v17 adds
+- *The TDD.* A contract names its `parties`, but not which party provides it. v25 adds
   `provider` to a contract. Then code builds the graph "component uses component" from the
   contracts of one TDD, and a cycle is a blocking finding on the TDD, before a low-level
   TDD exists. The owner settles it in the design (for example, one operation moves to
@@ -368,9 +369,52 @@ thing that it adds:
 A low-level TDD that was ratified before v17 can lack these delta items. The executor pass
 then asks "where does this table come from?", and that is a finding on the low-level TDD.
 
-The cross-component computation, the `provider` field and the cycle checks are after the
-first slice: the first component calls no other component. The two new delta kinds are in
-the first slice, because they change what a plan must cover.
+The two new delta kinds are in the first slice, because they change what a plan must
+cover.
+
+**As built (2026-12-06).** Nothing below is stored. The needs, the steps and the map are
+computed when they are read (`application/docmodel/dependencies.py`). A need never blocks a
+save or a Ratify; a cycle and an operation that no flow builds do.
+
+- *`provider`.* A contract of a TDD has `provider` (declaration v25): the component that
+  provides it. It can be empty only when the contract has one component in `parties`; an
+  existing system in `others` then provides it. The provider of an event is the emitter.
+  A TDD with no `provider` (written before v25) gets none of the new checks. For its needs
+  and its map, code infers the provider from the flows: the one party with a flow that
+  builds an operation of the contract; else, for two component parties of which one is known
+  to use it, the other one. When code cannot infer it, the need says "provider not known:
+  set it in the TDD".
+- *The direction rule.* All graphs use one rule. For an operation of an API or a schema
+  contract, the flow that `calls` it needs the flow that `implements` it. For an operation
+  of an event contract, the flow that `implements` it (the handler) needs the flow that
+  `calls` it (the emitter).
+- *Checks of a TDD.* `provider-missing` (two or more components in `parties`, no
+  `provider`), `provider-not-party` (the `provider` is not one of the `parties`),
+  `component-cycle` (a component needs itself through the contracts of other components).
+- *Checks of a low-level TDD.* `operation-not-built` (an operation of a contract that this
+  component provides has no flow that builds it) and `flow-cycle` (a flow of this document
+  needs itself through a flow of another component). `flow-cycle` reads the other
+  low-level TDDs of the same TDD, in their latest saved revision, whatever its state;
+  `operation-not-built` reads only the TDD.
+- *Check of a plan.* `work-order-cycle-across` (a work order needs itself through a work
+  order of another plan, by `depends_on` and the needs).
+- *What each check refuses.* All six refuse Ratify. A save refuses only a failure that is
+  new. A ratified document is never checked again.
+- *The needs.* `GET /documents/{id}` of a plan has `needs`: for each work order, the work
+  orders of other plans that it needs (all of them, when a flow is split over several work
+  orders), the operations they go through, and the components that need this plan. A gap
+  says why: `no low-level TDD`, `no plan`, `no flow builds <contract id>.<operation>`, `no
+  work order builds <flow id>`. `GET /documents/{tdd_id}/components` gives each component
+  with its plan, its needs, its build step, the cycles and what is open.
+- *The steps.* A component with no need is in step 1; any other is one step after the last
+  step that it needs. A component in a cycle has no step.
+- *The pages.* The plan page has the panel "What this plan needs from other components" and
+  the row "Needs" on each work order. The Plans page of a project
+  (`/projects/{id}/plans`) shows the map in build steps, the cycle, and "Before the work can
+  start".
+- *`scenario-system-test`* (§5.6) is exact: a caller of a contract calls its `provider`,
+  and calls its `parties` only when no `provider` is set. It uses the direction rule: the
+  handler of an event (a flow that implements it) calls the emitter, its `provider`.
 
 ### 5.5 The review-fix loop
 
@@ -502,8 +546,16 @@ the slice.
   is out of date.
 - A plan that was saved under v17 keeps its `area` values as unknown keys. Make such a plan
   again. (Only trial databases have one.)
-- The scenario check cannot tell the provider of a contract from a second user of it
-  (§5.6); the `provider` field of §5.4 makes it exact.
+- An old flow cycle can make a cycle of work orders that a plan run cannot break. The run
+  repairs up to its cap, and its message does not say why.
+- On the map of a hub component (more than 5 lanes in one row gap, or more than about 7 arrow
+  ends on one side of a box) the arrows overlap.
+- A change of a low-level TDD can make a cycle of work orders across two plans with no save of
+  a plan. A save of the plan does not show it (a save refuses only a new cycle). It shows at
+  the plan's Ratify (refused, with the reason on the page) and in a plan run.
+- A TDD written before v25 has inferred providers. After its next save it has the
+  v25 checks, so it must set `provider` on each contract with two or more components in
+  `parties` before its next Ratify, or Ratify is refused.
 - The plan has no place for a question. A planner that needs a choice raises it on the
   low-level TDD, and the plan waits until that item is closed. That is slow, and it is the
   purpose: the design is decided in the design.

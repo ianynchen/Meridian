@@ -31,6 +31,11 @@ from meridian.application.docmodel import (
     work_order_section,
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
+from meridian.application.docmodel.dependencies import (
+    DEPENDENCY_CODES,
+    ComponentDocs,
+    check_across_components,
+)
 from meridian.application.identity import agent, engine, operator
 from meridian.application.ports import (
     ChildExists,
@@ -106,6 +111,7 @@ from meridian.domain.docmodel import (
     ReviewItem,
     Section,
     is_prefix,
+    type_name,
 )
 from meridian.domain.docmodel.content import DocFinding
 
@@ -142,7 +148,7 @@ def research_refusal(doc_type: DocumentType, state: str) -> str | None:
     if all(s.id != RESEARCH_SECTION for s in doc_type.sections):
         return "Only a document with a Research section can be researched"
     if doc_type.id not in _RESEARCH_TYPES:
-        return f"A {doc_type.id.upper()} is not researched"
+        return f"A {type_name(doc_type.id)} is not researched"
     if state != "draft":
         return "A ratified document is not researched: its research is part of the ratification"
     return None
@@ -630,7 +636,7 @@ class AuthoringService:
                 else None
             )
         findings = _new_door_findings(final, before, rules) + self._new_failures(
-            final, before, await self._ancestors(doc), owner=True
+            final, before, await self._ancestors(doc), await self._parts_for(doc), owner=True
         )
         if findings:
             raise ChecksFailed(findings)
@@ -729,7 +735,7 @@ class AuthoringService:
                 raise ChecksFailed(list(exc.findings)) from exc
             final = apply_changes(before, ops, agent().as_str(), declaration=self._declaration)
         findings = _new_door_findings(final, before, rules) + self._new_failures(
-            final, before, ancestors
+            final, before, ancestors, await self._parts_for(doc)
         )
         if findings:
             raise ChecksFailed(findings)
@@ -872,7 +878,7 @@ class AuthoringService:
         if not new:
             return False
         refused = RatificationRefused(
-            f"The {parent.doc_type.upper()} cannot take the clarifications of this document:"
+            f"The {type_name(parent.doc_type)} cannot take the clarifications of this document:"
             " a review of it is open, or it has a proposal. Settle that, then ratify again"
         )
         if (
@@ -985,6 +991,7 @@ class AuthoringService:
             author,
             await self._ancestors(doc),
             await self._store.used_item_ids(doc.id),
+            await self._parts_for(doc),
         )
         rows = [row for row, _ in checked]
         local, threads = await self._routed(doc, review_items, author)
@@ -1047,6 +1054,7 @@ class AuthoringService:
                 author,
                 await self._ancestors(doc),
                 await self._store.used_item_ids(doc.id),
+                await self._parts_for(doc),
             )
         except ChecksFailed as exc:
             return exc.findings
@@ -1063,11 +1071,13 @@ class AuthoringService:
         author: Actor,
         ancestors: Mapping[str, StoredContent],
         used: frozenset[str] = frozenset(),
+        parts: Sequence[ComponentDocs] = (),
     ) -> list[tuple[NewSuggestion, StoredContent]]:
         """Each suggestion checked alone against `before` (`stored` as the current rules
         read it): its changes as ops, then the save-level failures, the ancestors' included,
         that `before` does not already have. `used` is the item ids that the document ever
-        had (`to_change_ops`); a new document has none. Returns each as a row (with the
+        had (`to_change_ops`); a new document has none; `parts`, the other components
+        (`_parts_for`). Returns each as a row (with the
         hashes of the `stored` blocks it reads) and the content it makes. A problem names its suggestion
         ("suggestion 2: ..."). Raises `ChecksFailed`, `UnknownBlock` and `IllegalOp`."""
         rules = self._declaration.normalization
@@ -1088,7 +1098,7 @@ class AuthoringService:
                         before, ops, author.as_str(), declaration=self._declaration
                     )
                 findings = _new_door_findings(final, before, rules) + self._new_failures(
-                    final, before, ancestors
+                    final, before, ancestors, parts
                 )
                 if findings:
                     raise ChecksFailed(findings)
@@ -1255,7 +1265,7 @@ class AuthoringService:
         latest = await self._store.latest_revision(parent_id)
         if latest is None or not await self.latest_ratified(parent_id):
             raise ValueError(
-                f"Start the {child.id.upper()} needs the {parent.doc_type.upper()}'s"
+                f"Start the {type_name(child.id)} needs the {type_name(parent.doc_type)}'s"
                 " latest revision ratified"
             )
         if (unfinished := await self.decisions_notice(parent_id)) is not None:
@@ -1266,11 +1276,11 @@ class AuthoringService:
             if item is not None:
                 raise ValueError("Only a child started from an item takes an item")
             if await self._store.children_of(parent_id):
-                raise ChildExists(f"document {parent_id} already has its {child.id.upper()}")
+                raise ChildExists(f"document {parent_id} already has its {type_name(child.id)}")
         else:
-            where = f"the {parent.doc_type.upper()}'s {section.title}"
+            where = f"the {type_name(parent.doc_type)}'s {section.title}"
             if item is None:
-                raise ValueError(f"Start the {child.id.upper()} needs an item of {where}")
+                raise ValueError(f"Start the {type_name(child.id)} needs an item of {where}")
             items = StoredContent.model_validate(latest.content).structured.get(section.id, ())
             found = next((i for i in items if i.get("id") == item), None)
             if found is None or section.item is None:
@@ -1284,7 +1294,7 @@ class AuthoringService:
             prefix = f"{parent.prefix}{int(number.group(1))}" if number else ""
             if not is_prefix(prefix):
                 raise ValueError(
-                    f"{item} gives no valid prefix ({prefix!r}) for its {child.id.upper()}"
+                    f"{item} gives no valid prefix ({prefix!r}) for its {type_name(child.id)}"
                 )
         content = self._first_content(child, parent, item, prefix)
         child_id = uuid4()
@@ -1441,7 +1451,7 @@ class AuthoringService:
             final = apply_changes(before, ops, actor.as_str(), declaration=self._declaration)
         findings = _new_door_findings(
             final, before, self._declaration.normalization
-        ) + self._new_failures(final, before, ancestors, owner=True)
+        ) + self._new_failures(final, before, ancestors, await self._parts_for(doc), owner=True)
         if findings:
             raise ChecksFailed(findings)
         return await self._store.save_revision(
@@ -1584,24 +1594,31 @@ class AuthoringService:
         final: StoredContent,
         base: StoredContent,
         ancestors: Mapping[str, StoredContent],
+        parts: Sequence[ComponentDocs] = (),
         *,
         owner: bool = False,
     ) -> list[DocFinding]:
         """The save-level findings of `final` that `base` does not already have. The owner's
         own edit is not refused for an `OWNER_GATE_CODES` finding: the gate reads it."""
-        had = set(_save_findings(self._checks(base.as_document_content(), ancestors)))
+        had = set(_save_findings(self._checks(base.as_document_content(), ancestors, parts)))
         return [
             f
-            for f in _save_findings(self._checks(final.as_document_content(), ancestors))
+            for f in _save_findings(self._checks(final.as_document_content(), ancestors, parts))
             if f not in had and not (owner and f.code in OWNER_GATE_CODES)
         ]
 
     def _checks(
-        self, content: DocumentContent, ancestors: Mapping[str, StoredContent]
+        self,
+        content: DocumentContent,
+        ancestors: Mapping[str, StoredContent],
+        parts: Sequence[ComponentDocs] = (),
     ) -> list[DocFinding]:
-        """Every finding of `content`: its own checks, then those against `ancestors`."""
-        return check_document(self._declaration, content) + check_against_parent(
-            self._declaration, content, ancestors
+        """Every finding of `content`: its own checks, then those against `ancestors`, then
+        those across the other components `parts`."""
+        return (
+            check_document(self._declaration, content)
+            + check_against_parent(self._declaration, content, ancestors)
+            + check_across_components(self._declaration, content, ancestors, parts)
         )
 
     def _new_revision(
@@ -1692,6 +1709,46 @@ class AuthoringService:
         without a parent. Raises `DocumentNotFound`."""
         return await self._parent(await self._document(document_id))
 
+    async def component_documents(self, tdd_id: UUID) -> list[ComponentDocs]:
+        """For each low-level TDD of the TDD, oldest first: its component, its latest
+        revision's structured content and its plan's (None when there is none). A child with
+        no component link is skipped."""
+        found = []
+        for child in await self._store.children_of(tdd_id):
+            if child.component is None:
+                continue
+            plans = await self._store.children_of(child.id)
+            found.append(
+                ComponentDocs(
+                    child.component,
+                    await self._structured(child.id),
+                    await self._structured(plans[0].id) if plans else None,
+                )
+            )
+        return found
+
+    async def _structured(self, document_id: UUID) -> Mapping[str, Sequence[object]] | None:
+        latest = await self._store.latest_revision(document_id)
+        return StoredContent.model_validate(latest.content).structured if latest else None
+
+    async def _parts_for(self, doc: DocumentRow) -> list[ComponentDocs]:
+        """The other components under the TDD of a low-level TDD or a plan
+        (`component_documents` without the document's own); `[]` for another type."""
+        low = doc
+        if doc.doc_type == "plan" and doc.parent_id is not None:
+            low = await self._document(doc.parent_id)
+        if low.doc_type != "low-level-tdd" or low.parent_id is None:
+            return []
+        return [
+            part
+            for part in await self.component_documents(low.parent_id)
+            if part.component != low.component
+        ]
+
+    async def parts_for(self, document_id: UUID) -> list[ComponentDocs]:
+        """`_parts_for` the document. Raises `DocumentNotFound`."""
+        return await self._parts_for(await self._document(document_id))
+
     async def gate(self, document_id: UUID) -> GateStatus:
         """Read-only: why the latest revision cannot be ratified yet, in the order `ratify`
         checks. `ratify` refuses with the first reason. Raises `DocumentNotFound`."""
@@ -1750,7 +1807,7 @@ class AuthoringService:
         else None."""
         for child in children:
             if any(r.state == "running" for r in await self._store.runs_for(child.id)):
-                return f"The {child.doc_type.upper()} has a run working; wait for it to finish"
+                return f"The {type_name(child.doc_type)} has a run working; wait for it to finish"
         return None
 
     async def parent_status(self, document_id: UUID) -> ParentStatus | None:
@@ -1780,14 +1837,14 @@ class AuthoringService:
             return None
         parent = await self._document(status.parent_id)
         if not status.ratified:
-            return f"The {parent.doc_type.upper()} changed (revision {status.latest_seq}, not ratified)"
+            return f"The {type_name(parent.doc_type)} changed (revision {status.latest_seq}, not ratified)"
         # The state is computed one level at a time, so walk up to the nearest draft ancestor.
         while parent.state != "draft":
             if parent.parent_id is None:
                 return None
             parent = await self._document(parent.parent_id)
         return (
-            f"The {parent.doc_type.upper()} is draft until a change above it is ratified;"
+            f"The {type_name(parent.doc_type)} is draft until a change above it is ratified;"
             " this document may be out of date"
         )
 
@@ -1851,7 +1908,7 @@ class AuthoringService:
         for home in dict.fromkeys(t.document_id for t in routed):  # nearest ancestor first
             n = sum(t.document_id == home for t in routed)
             reasons.append(
-                f"The {(await self._document(home)).doc_type.upper()} has {n} open "
+                f"The {type_name((await self._document(home)).doc_type)} has {n} open "
                 f"item{'s' if n > 1 else ''} from this document"
             )
         if latest is not None and decl is not None:
@@ -1889,9 +1946,12 @@ class AuthoringService:
                     *(
                         f
                         for f in check_document(decl, content)
-                        if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES
+                        if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES | DEPENDENCY_CODES
                     ),
                     *check_against_parent(decl, content, ancestors),
+                    *check_across_components(
+                        decl, content, ancestors, await self.parts_for(document_id)
+                    ),
                 ]
             ]
         status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
@@ -1943,7 +2003,7 @@ class AuthoringService:
             ratification = await self._parent_ratification(doc)
             if ratification is None:
                 parent_doc = await self._document(doc.parent_id)
-                raise RatificationRefused(f"The {parent_doc.doc_type.upper()} is not ratified")
+                raise RatificationRefused(f"The {type_name(parent_doc.doc_type)} is not ratified")
             if (changed := await self._parent_changed(doc)) is not None:
                 raise RatificationRefused(changed)
             if (unfinished := await self.decisions_notice(doc.parent_id)) is not None:
@@ -2906,7 +2966,7 @@ class AuthoringService:
                     _finding(
                         "review-anchor-unresolved",
                         "parent_item",
-                        f"a {doc.doc_type.upper()} has no parent; give no parent_item",
+                        f"a {type_name(doc.doc_type)} has no parent; give no parent_item",
                     )
                     for i in routed
                 ]
@@ -3132,7 +3192,7 @@ class AuthoringService:
         if latest is None:
             raise ValueError("the child has no revision")
         content = StoredContent.model_validate(latest.content)
-        parent = (await self._document(thread.document_id)).doc_type.upper()
+        parent = type_name((await self._document(thread.document_id)).doc_type)
         finding = next(
             (m.body for m in await self._store.thread_messages(thread.document_id)
              if m.thread_id == thread.id),
@@ -3282,16 +3342,19 @@ class AuthoringService:
         """Check, translate the items to threads, then store; refuses before storing."""
         items, routed = await self._routed(doc, items, author)
         view = content.as_document_content().model_copy(update={"review_items": tuple(items)})
-        ancestors = await self._ancestors(doc)
+        ancestors, parts = await self._ancestors(doc), await self._parts_for(doc)
         base = live if live is not None else await self._store.latest_revision(doc.id)
         # An unused operation that the base already has is the owner's: it gates Ratify only.
+        # A cycle across components that the base has is refused only at Ratify, as at a save.
         left = (
             {
                 f
                 for f in self._checks(
-                    StoredContent.model_validate(base.content).as_document_content(), ancestors
+                    StoredContent.model_validate(base.content).as_document_content(),
+                    ancestors,
+                    parts,
                 )
-                if f.code in OWNER_GATE_CODES
+                if f.code in OWNER_GATE_CODES or f.code in _CYCLES_ACROSS
             }
             if base is not None
             else set()
@@ -3299,7 +3362,7 @@ class AuthoringService:
         findings = (
             _door_findings(content, self._declaration.normalization)
             + _note_findings(items)
-            + [f for f in _save_findings(self._checks(view, ancestors)) if f not in left]
+            + [f for f in _save_findings(self._checks(view, ancestors, parts)) if f not in left]
         )
         if findings:
             raise ChecksFailed(findings)
@@ -3471,6 +3534,8 @@ def listed(value: object) -> list[object]:
 #: (fix ruling a: the owner may add a contract before the flow that uses it; an uncited fact
 #: about today: the evidence checks read only an agent's cites, design-review-loop §6).
 OWNER_GATE_CODES: frozenset[str] = frozenset({"contract-op-unused", "evidence-required"})
+#: The checks across components that read the other documents (`parts`).
+_CYCLES_ACROSS: frozenset[str] = frozenset({"flow-cycle", "work-order-cycle-across"})
 
 
 #: The end of a sentence: a stop before white space or the end, or the end of a line.

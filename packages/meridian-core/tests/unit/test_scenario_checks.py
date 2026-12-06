@@ -40,8 +40,10 @@ def loan(*scenarios: dict[str, object]) -> DocumentContent:
     )
 
 
-def system_tests(*scenarios: dict[str, object]) -> list[tuple[str | None, str]]:
-    found = check_against_parent(D, loan(*scenarios), {"tdd": TDD})
+def system_tests(
+    *scenarios: dict[str, object], tdd: StoredContent = TDD
+) -> list[tuple[str | None, str]]:
+    found = check_against_parent(D, loan(*scenarios), {"tdd": tdd})
     return [(f.item, f.message) for f in found if f.code == "scenario-system-test"]
 
 
@@ -62,6 +64,41 @@ def test_a_scenario_that_needs_a_caller_is_a_system_test() -> None:
     assert item == "IS-LIB1-03"
     assert f"needs {WEB}, which this component does not call" in message
     assert "parent_item" in message  # where the system test goes
+
+
+def test_a_scenario_that_needs_a_second_user_fails_with_provider() -> None:
+    # The web uses the catalog too; the catalog provides CON-LIB-05, so the loan service calls
+    # the catalog, not the web (component-dependencies spec, "The scenario check becomes exact").
+    second_user = {"id": "IS-LIB1-07", "name": "x", "needs": [WEB]}
+    contracts = TDD.structured["contracts"]
+    shared = {**contracts[1], "parties": [LOAN, CATALOG, WEB]}
+    old = TDD.model_copy(
+        update={"structured": {**TDD.structured, "contracts": (contracts[0], shared)}}
+    )
+    assert system_tests(second_user, tdd=old) == []  # no provider: as before
+    exact = old.model_copy(update={"structured": {**old.structured, "contracts": (
+        contracts[0], {**shared, "provider": CATALOG})}})  # fmt: skip
+    assert [item for item, _ in system_tests(second_user, tdd=exact)] == ["IS-LIB1-07"]
+    with_catalog = {"id": "IS-LIB1-08", "name": "y", "needs": [CATALOG]}
+    assert system_tests(with_catalog, tdd=exact) == []
+
+
+def test_a_handler_of_an_event_calls_its_emitter() -> None:
+    # The web emits CON-LIB-09 and the loan service handles it (its flow implements it): by the
+    # direction rule the loan service needs the web, so a test with the web is not a system test.
+    event = {**META, "id": "CON-LIB-09", "kind": "event", "parties": [WEB, LOAN], "provider": WEB}
+    tdd = TDD.model_copy(update={"structured": {**TDD.structured, "contracts": (*TDD.structured["contracts"], event)}})  # fmt: skip
+    doc = loan({"id": "IS-LIB1-09", "name": "renews when asked", "needs": [WEB]})
+    [flow] = doc.structured["flows"]
+    handler = {**flow, "implements": ["CON-LIB-02.renew", "CON-LIB-09.renewal_asked"]}  # type: ignore[dict-item]
+    doc = doc.model_copy(update={"structured": {**doc.structured, "flows": (handler,)}})
+    found = check_against_parent(D, doc, {"tdd": tdd})
+    assert [f.item for f in found if f.code == "scenario-system-test"] == []
+    # the same contract as an API: the loan service builds it, and the web is its caller
+    api = {**event, "kind": "api", "provider": LOAN}
+    tdd = TDD.model_copy(update={"structured": {**TDD.structured, "contracts": (*TDD.structured["contracts"], api)}})  # fmt: skip
+    found = check_against_parent(D, doc, {"tdd": tdd})
+    assert [f.item for f in found if f.code == "scenario-system-test"] == ["IS-LIB1-09"]
 
 
 def test_no_flow_calls_means_each_need_is_a_system_test() -> None:

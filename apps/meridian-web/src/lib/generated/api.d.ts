@@ -124,6 +124,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The components of a TDD: their build steps, needs, cycles and open problems */
+        get: operations["get_components_documents__document_id__components_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/decisions": {
         parameters: {
             query?: never;
@@ -763,6 +780,56 @@ export interface components {
             /** Body */
             body: string;
         };
+        /** ComponentOut */
+        ComponentOut: {
+            /** Id */
+            id: string;
+            /** Low Level Id */
+            low_level_id: string | null;
+            /** Low Level State */
+            low_level_state: string | null;
+            /** Name */
+            name: string;
+            /** Needed By */
+            needed_by: string[];
+            /** Needs */
+            needs: string[];
+            /** Plan Id */
+            plan_id: string | null;
+            /** Plan State */
+            plan_state: string | null;
+            /** Step */
+            step: number | null;
+            /** Waiting */
+            waiting: number;
+            /** Work Order Count */
+            work_order_count: number;
+        };
+        /**
+         * ComponentRefOut
+         * @description A component with its plan: where a link to it goes.
+         */
+        ComponentRefOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Plan Id */
+            plan_id: string | null;
+            /** Plan State */
+            plan_state: string | null;
+        };
+        /** ComponentsOut */
+        ComponentsOut: {
+            /** Components */
+            components: components["schemas"]["ComponentOut"][];
+            /** Cycles */
+            cycles: string[][];
+            /** Edges */
+            edges: string[][];
+            /** Problems */
+            problems: components["schemas"]["ProblemOut"][];
+        };
         /** CoverageOut */
         CoverageOut: {
             /** Claimed By */
@@ -854,6 +921,7 @@ export interface components {
             gate: components["schemas"]["GateOut"];
             /** Items */
             items: components["schemas"]["ItemOut"][];
+            needs: components["schemas"]["PlanNeedsOut"] | null;
             owner_brief: components["schemas"]["OwnerBriefOut"] | null;
             /** Parent Id */
             parent_id: string | null;
@@ -1102,6 +1170,27 @@ export interface components {
             /** Tool Calls */
             tool_calls?: number | "none" | null;
         };
+        /**
+         * NeedOut
+         * @description What work orders need from one other component (`Need`): its work orders that build the
+         *     flows needed, through which operations; or `gap`, why no work order can be named.
+         */
+        NeedOut: {
+            /** Component */
+            component: string;
+            /** Component Name */
+            component_name: string;
+            /** Gap */
+            gap: string | null;
+            /** Operations */
+            operations: string[];
+            /** Plan Id */
+            plan_id: string | null;
+            /** Plan State */
+            plan_state: string | null;
+            /** Work Orders */
+            work_orders: string[];
+        };
         /** NewDocumentIn */
         NewDocumentIn: {
             /** Brief Problem */
@@ -1157,6 +1246,29 @@ export interface components {
             block_id: string;
             /** Section */
             section: string;
+            /** Text */
+            text: string;
+        };
+        /** PlanNeedsOut */
+        PlanNeedsOut: {
+            /** Components */
+            components: components["schemas"]["NeedOut"][];
+            /** Needed By */
+            needed_by: components["schemas"]["ComponentRefOut"][];
+            /** Work Orders */
+            work_orders: {
+                [key: string]: components["schemas"]["NeedOut"][];
+            };
+        };
+        /** ProblemOut */
+        ProblemOut: {
+            /** Document Id */
+            document_id: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cycle" | "no-low-level" | "no-plan" | "plan-not-ratified" | "not-built" | "provider-unknown";
             /** Text */
             text: string;
         };
@@ -1919,6 +2031,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentSummary"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_components_documents__document_id__components_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentsOut"];
                 };
             };
             /** @description Bad Request */

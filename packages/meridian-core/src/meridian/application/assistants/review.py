@@ -100,6 +100,7 @@ from meridian.domain.docmodel import (
     DocumentType,
     Normalization,
     ReviewItem,
+    type_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -1461,7 +1462,7 @@ class _ReviewRuns:
             stored = StoredContent.model_validate(rev.content)
             return render_markdown(self._declaration, parent.title, stored).splitlines()
 
-        name = parent.doc_type.upper()
+        name = type_name(parent.doc_type)
         return "\n".join(
             difflib.unified_diff(
                 lines(old),

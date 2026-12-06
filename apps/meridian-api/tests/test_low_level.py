@@ -62,7 +62,7 @@ async def test_start_with_no_item_is_400(
     refused = await client.post(f"/documents/{tdd_id}/child")
     assert refused.status_code == 400
     assert refused.json()["detail"] == (
-        "Start the LOW-LEVEL-TDD needs an item of the TDD's New & Changed Components"
+        "Start the low-level TDD needs an item of the TDD's New & Changed Components"
     )
     assert (await detail(client, tdd_id))["children"] == []
 

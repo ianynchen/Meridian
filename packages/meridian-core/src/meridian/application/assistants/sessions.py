@@ -85,6 +85,7 @@ from meridian.domain.docmodel import (
     DocFinding,
     DocumentType,
     ReviewItem,
+    type_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -472,7 +473,7 @@ class _Sessions:
             parts.append(
                 markdown
                 if index == 0
-                else f"## The {type_id.upper()}, the parent's {label}\n\n{markdown}"
+                else f"## The {type_name(type_id)}, the parent's {label}\n\n{markdown}"
             )
         return parts
 

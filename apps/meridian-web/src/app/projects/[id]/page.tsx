@@ -223,16 +223,27 @@ export default function ProjectPage() {
                   </>
                 ) : null}
               </p>
-              {st.state !== "nb" && components.length > 0 && (
-                <p>
-                  <a
-                    href="#components"
-                    aria-label={`${st.label}: see the table of components`}
-                  >
-                    See the table
-                  </a>
-                </p>
-              )}
+              {st.state !== "nb" &&
+                components.length > 0 &&
+                (st.label === "Plans" ? (
+                  <p>
+                    <Link
+                      href={`/projects/${project.id}/plans`}
+                      aria-label="Plans: see the map of the plans"
+                    >
+                      See the map
+                    </Link>
+                  </p>
+                ) : (
+                  <p>
+                    <a
+                      href="#components"
+                      aria-label={`${st.label}: see the table of components`}
+                    >
+                      See the table
+                    </a>
+                  </p>
+                ))}
             </li>
           );
         })}
@@ -260,7 +271,9 @@ export default function ProjectPage() {
                 <tr>
                   <th scope="col">Component</th>
                   <th scope="col">Low-level TDD</th>
-                  <th scope="col">Plan</th>
+                  <th scope="col">
+                    <Link href={`/projects/${project.id}/plans`}>Plan</Link>
+                  </th>
                   <th scope="col">
                     Work orders <Tag kind="nb">not built yet</Tag>
                   </th>

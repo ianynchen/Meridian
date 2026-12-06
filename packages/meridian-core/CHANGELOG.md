@@ -6,6 +6,10 @@ All notable changes to `meridian-core` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+The changes of this version are in the CHANGELOG at the top of the repository.
+
 ### Fixed
 
 - `field-newline`: a list entry or a shape value that holds a newline is a finding, and

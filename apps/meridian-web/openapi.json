@@ -299,6 +299,202 @@
         "title": "CommentIn",
         "type": "object"
       },
+      "ComponentOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "low_level_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Level Id"
+          },
+          "low_level_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Level State"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needed_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needed By",
+            "type": "array"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "plan_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan State"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "work_order_count": {
+            "title": "Work Order Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "step",
+          "low_level_id",
+          "low_level_state",
+          "plan_id",
+          "plan_state",
+          "work_order_count",
+          "waiting",
+          "needs",
+          "needed_by"
+        ],
+        "title": "ComponentOut",
+        "type": "object"
+      },
+      "ComponentRefOut": {
+        "description": "A component with its plan: where a link to it goes.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "plan_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan State"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "plan_id",
+          "plan_state"
+        ],
+        "title": "ComponentRefOut",
+        "type": "object"
+      },
+      "ComponentsOut": {
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentOut"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "cycles": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Cycles",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "components",
+          "edges",
+          "cycles",
+          "problems"
+        ],
+        "title": "ComponentsOut",
+        "type": "object"
+      },
       "CoverageOut": {
         "properties": {
           "claimed_by": {
@@ -540,6 +736,16 @@
             "title": "Items",
             "type": "array"
           },
+          "needs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanNeedsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "owner_brief": {
             "anyOf": [
               {
@@ -713,7 +919,8 @@
           "parent_notice",
           "evidence_summary",
           "owner_brief",
-          "research_check"
+          "research_check",
+          "needs"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -1400,6 +1607,78 @@
         "title": "LimitsBody",
         "type": "object"
       },
+      "NeedOut": {
+        "description": "What work orders need from one other component (`Need`): its work orders that build the\nflows needed, through which operations; or `gap`, why no work order can be named.",
+        "properties": {
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "component_name": {
+            "title": "Component Name",
+            "type": "string"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "plan_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan State"
+          },
+          "work_orders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Work Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "component",
+          "component_name",
+          "work_orders",
+          "operations",
+          "gap",
+          "plan_id",
+          "plan_state"
+        ],
+        "title": "NeedOut",
+        "type": "object"
+      },
       "NewDocumentIn": {
         "properties": {
           "brief_problem": {
@@ -1542,6 +1821,80 @@
           "text"
         ],
         "title": "PassageOut",
+        "type": "object"
+      },
+      "PlanNeedsOut": {
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/NeedOut"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "needed_by": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentRefOut"
+            },
+            "title": "Needed By",
+            "type": "array"
+          },
+          "work_orders": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/NeedOut"
+              },
+              "type": "array"
+            },
+            "title": "Work Orders",
+            "type": "object"
+          }
+        },
+        "required": [
+          "work_orders",
+          "components",
+          "needed_by"
+        ],
+        "title": "PlanNeedsOut",
+        "type": "object"
+      },
+      "ProblemOut": {
+        "properties": {
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "kind": {
+            "enum": [
+              "cycle",
+              "no-low-level",
+              "no-plan",
+              "plan-not-ratified",
+              "not-built",
+              "provider-unknown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "document_id"
+        ],
+        "title": "ProblemOut",
         "type": "object"
       },
       "ProfileBody": {
@@ -2453,7 +2806,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3014,6 +3367,76 @@
           }
         },
         "summary": "Start the ratified document's child (the FRD's TDD; a TDD's low-level TDD for the item in the body)"
+      }
+    },
+    "/documents/{document_id}/components": {
+      "get": {
+        "operationId": "get_components_documents__document_id__components_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The components of a TDD: their build steps, needs, cycles and open problems"
       }
     },
     "/documents/{document_id}/decisions": {

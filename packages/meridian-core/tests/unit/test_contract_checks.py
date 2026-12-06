@@ -34,7 +34,8 @@ def op(name: str, **extra: object) -> dict[str, object]:
 
 def contract(*ops: dict[str, object], id: str = "CON-LIB-02") -> dict[str, object]:
     return {"id": id, "name": "loan events", "kind": "event", "op": "add",
-            "parties": ["COMP-LIB-01", "COMP-LIB-03"], "description": "Loan events.",
+            "parties": ["COMP-LIB-01", "COMP-LIB-03"], "provider": "COMP-LIB-01",
+            "description": "Loan events.",
             "operations": list(ops)}  # fmt: skip
 
 
@@ -177,8 +178,11 @@ PARENT = _stored(
 
 
 def _against_parent(content: DocumentContent) -> list[DocFinding]:
+    """The findings but the gaps: these documents have no flows."""
     return [
-        f for f in check_against_parent(D, content, {"tdd": PARENT}) if f.code != "ref-uncovered"
+        f
+        for f in check_against_parent(D, content, {"tdd": PARENT})
+        if f.code not in ("ref-uncovered", "operation-not-built")
     ]
 
 
@@ -325,7 +329,7 @@ def test_build_first_draft_does_not_change_its_payload() -> None:
     so the stored items must not share them with the agent's payload."""
     from meridian.domain.authoring.changes import build_first_draft
 
-    con = {**{k: v for k, v in contract(op("audited", writes=["C1"])).items() if k != "id"},
+    con = {**{k: v for k, v in contract(op("audited", writes=["C1"])).items() if k not in ("id", "provider")},
            "label": "K1", "parties": ["C1"]}  # fmt: skip
     payload = {"structured": {"components": [{"label": "C1", "name": "audit", "op": "add",
                                               "responsibility": "Audits."}],

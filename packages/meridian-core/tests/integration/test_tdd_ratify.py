@@ -176,6 +176,34 @@ async def test_the_gate_names_each_gap_and_ratify_is_refused(
         await service.ratify(tdd_id, revision_seq=seq, actor=operator())
 
 
+async def test_a_contract_with_no_provider_is_refused_at_ratify(meridian_store: MeridianStore):
+    """A TDD drafted under v24 with a two-party contract moves to v25 at an unrelated save; the
+    save keeps the known failure, and the gate refuses Ratify for it (component-dependencies
+    spec, "Declaration v25")."""
+    v24 = AuthoringService(meridian_store, load_declaration(24))
+    _, _, tdd_id = await chain(v24, meridian_store)
+    await complete_tdd(v24, meridian_store, tdd_id)
+    await add(v24, meridian_store, tdd_id, "components",
+              {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps."})  # fmt: skip
+    contract = (await latest(meridian_store, tdd_id)).structured["contracts"][0]
+    kept = {k: v for k, v in contract.items() if k not in ("id", "block_id", "authored_by")}
+    await v24.save(
+        tdd_id, base_seq=(await meridian_store.latest_revision(tdd_id)).seq,  # type: ignore[union-attr]
+        proposal_id=None, actor=operator(),
+        edits=[BlockEdit(block_id=str(contract["block_id"]),
+                         fields=kept | {"parties": ["COMP-ACME-01", "COMP-ACME-02"]})],
+    )  # fmt: skip
+    v25 = AuthoringService(meridian_store, load_declaration(25))
+    await add(v25, meridian_store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
+    assert (await meridian_store.latest_revision(tdd_id)).declaration_version == 25  # type: ignore[union-attr]
+    await reviewed(v25, tdd_id)
+    status = await v25.gate(tdd_id)
+    assert [r for r in status.reasons if "CON-ACME-01" in r and "provider" in r], status.reasons
+    seq = (await meridian_store.latest_revision(tdd_id)).seq  # type: ignore[union-attr]
+    with pytest.raises(RatificationRefused):
+        await v25.ratify(tdd_id, revision_seq=seq, actor=operator())
+
+
 async def test_a_driven_by_that_names_no_item_is_refused_at_save(
     service: AuthoringService, meridian_store: MeridianStore
 ):

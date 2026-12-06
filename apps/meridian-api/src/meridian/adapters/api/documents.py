@@ -25,6 +25,9 @@ from meridian.adapters.api.schemas import (
     ChildOut,
     ChoiceOut,
     CommentIn,
+    ComponentOut,
+    ComponentRefOut,
+    ComponentsOut,
     CoverageOut,
     Created,
     DecisionOut,
@@ -37,10 +40,13 @@ from meridian.adapters.api.schemas import (
     EvidenceSummaryOut,
     GateOut,
     ItemOut,
+    NeedOut,
     NewDocumentIn,
     NewItemIn,
     OwnerBriefOut,
     PassageOut,
+    PlanNeedsOut,
+    ProblemOut,
     Ratified,
     RatifyIn,
     ReasonIn,
@@ -85,6 +91,19 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.docmodel import choice_section, load_declaration
+from meridian.application.docmodel.dependencies import (
+    NO_PROVIDER,
+    ComponentDocs,
+    Need,
+    component_edges,
+    find_cycles,
+    needed_by,
+    operations_not_built,
+    steps,
+    unknown_providers,
+    work_order_needs,
+)
+from meridian.application.docmodel.work_orders import work_order_section
 from meridian.application.ports import (
     DocumentRow,
     EvidenceCheck,
@@ -154,6 +173,18 @@ def _explain_pending(run: RunRow, key: str = "explain") -> bool:
         and run.ended_at is not None
         and datetime.now(UTC) - run.ended_at < _EXPLAIN_WAIT
     )
+
+
+@dataclass(frozen=True)
+class _ComponentView:
+    """The documents of a TDD's components: its content, the names of its components, the
+    low-level TDD and plan rows of each, and the content of both (`component_documents`)."""
+
+    tdd_id: UUID
+    tdd: Mapping[str, Sequence[object]]
+    names: Mapping[str, str]  # component id -> name, in the TDD's order
+    rows: Mapping[str, tuple[DocumentRow, DocumentRow | None]]
+    parts: Sequence[ComponentDocs]
 
 
 def _summary(doc: DocumentRow, running: RunRow | None) -> DocumentSummary:
@@ -481,6 +512,172 @@ def documents_router(deps: AppDeps) -> APIRouter:
             run = await deps.coordinator.start_prd(doc.id, body.sources)
         return Created(document_id=doc.id, run=_run_out(run))
 
+    async def component_view(tdd_id: UUID) -> _ComponentView:
+        """What the dependencies of a TDD's components are computed from, read when asked."""
+        tdd = (await service.document_view(tdd_id)).latest_revision
+        content = {} if tdd is None else StoredContent.model_validate(tdd.content).structured
+        names = {str(c["id"]): str(c.get("name", "")) for c in content.get("components", ())}
+        rows: dict[str, tuple[DocumentRow, DocumentRow | None]] = {}
+        for low in await service.children_of(tdd_id):
+            if low.component is not None:
+                plans = await service.children_of(low.id)
+                rows[low.component] = (low, plans[0] if plans else None)
+        return _ComponentView(
+            tdd_id, content, names, rows, await service.component_documents(tdd_id)
+        )
+
+    async def waiting(document_id: UUID) -> int:
+        """The open items that wait on the owner: the ones that gate, then open questions."""
+        view = await service.document_view(document_id)
+        latest = view.latest_revision
+        # the detail view's rule: the declaration of the latest revision decides what gates
+        rules = deps.declaration if latest is None else load_declaration(latest.declaration_version)
+        gating = {r.id for r in rules.ratings if r.ratification != "none"}
+        return sum(t.severity in gating or t.kind == "question" for t in view.open_threads)
+
+    def need_out(view: _ComponentView, need: Need) -> NeedOut:
+        plan = view.rows.get(need.component, (None, None))[1]
+        return NeedOut(
+            component=need.component,
+            component_name=view.names.get(need.component, ""),
+            work_orders=list(need.work_orders),
+            operations=list(need.operations),
+            gap=need.gap,
+            plan_id=None if plan is None else plan.id,
+            plan_state=None if plan is None else plan.state,
+        )
+
+    async def plan_needs(doc: DocumentRow) -> PlanNeedsOut | None:
+        low = None if doc.parent_id is None else await service.document_view(doc.parent_id)
+        if low is None or low.document.component is None or low.document.parent_id is None:
+            return None
+        component = low.document.component
+        view = await component_view(low.document.parent_id)
+        needs = work_order_needs(deps.declaration, view.tdd, view.parts, component)
+        merged: dict[tuple[str, str | None], list[set[str]]] = {}
+        for need in (n for found in needs.values() for n in found):
+            both = merged.setdefault((need.component, need.gap), [set(), set()])
+            both[0].update(need.work_orders)
+            both[1].update(need.operations)
+        order = {c: n for n, c in enumerate(view.names)}  # the TDD order; an unknown one last
+        return PlanNeedsOut(
+            work_orders={
+                order: [need_out(view, n) for n in found] for order, found in needs.items()
+            },
+            components=[
+                need_out(view, Need(c, tuple(sorted(o)), tuple(sorted(ops)), gap))
+                for (c, gap), (o, ops) in sorted(
+                    merged.items(),
+                    key=lambda m: (order.get(m[0][0], len(order)), m[0][0], m[0][1] or ""),
+                )
+            ],
+            needed_by=[
+                ComponentRefOut(
+                    id=c,
+                    name=view.names.get(c, ""),
+                    plan_id=None if (p := view.rows.get(c, (None, None))[1]) is None else p.id,
+                    plan_state=None if p is None else p.state,
+                )
+                for c in needed_by(deps.declaration, view.tdd, view.parts, component)
+            ],
+        )
+
+    @router.get(
+        "/documents/{document_id}/components",
+        responses=_ERRORS,
+        summary="The components of a TDD: their build steps, needs, cycles and open problems",
+    )
+    async def get_components(document_id: UUID) -> ComponentsOut:
+        doc = (await service.document_view(document_id)).document
+        if doc.doc_type != "tdd":
+            raise ValueError("not a TDD")
+        view = await component_view(document_id)
+        decl, ids = deps.declaration, list(view.names)
+        order = {c: n for n, c in enumerate(ids)}
+        edges = sorted(
+            component_edges(decl, view.tdd, view.parts),
+            key=lambda e: (order.get(e[0], len(order)), order.get(e[1], len(order))),
+        )
+        found = steps(ids, edges)
+        orders = work_order_section(decl.document_type("plan"))
+        out = []
+        for c in ids:
+            low, plan = view.rows.get(c, (None, None))
+            content = next((p.plan for p in view.parts if p.component == c), None) or {}
+            out.append(
+                ComponentOut(
+                    id=c,
+                    name=view.names[c],
+                    step=found.get(c),
+                    low_level_id=None if low is None else low.id,
+                    low_level_state=None if low is None else low.state,
+                    plan_id=None if plan is None else plan.id,
+                    plan_state=None if plan is None else plan.state,
+                    work_order_count=0 if orders is None else len(content.get(orders.id, ())),
+                    waiting=(0 if low is None else await waiting(low.id))
+                    + (0 if plan is None else await waiting(plan.id)),
+                    needs=[b for a, b in edges if a == c],
+                    needed_by=[a for a, b in edges if b == c],
+                )
+            )
+        cycles = find_cycles(edges)
+        problems = [
+            ProblemOut(
+                kind="cycle",
+                text=f"Cycle: {' → '.join(view.names.get(n, n) for n in (*cycle, cycle[0]))}."
+                " Fix it in the TDD.",
+                document_id=document_id,
+            )
+            for cycle in cycles
+        ]
+        for c in ids:
+            low, plan = view.rows.get(c, (None, None))
+            name = view.names[c]
+            if low is None:
+                problems.append(
+                    ProblemOut(
+                        kind="no-low-level",
+                        text=f"{name}: no low-level TDD",
+                        document_id=document_id,
+                    )
+                )
+            elif plan is None:
+                problems.append(
+                    ProblemOut(kind="no-plan", text=f"{name}: no plan", document_id=low.id)
+                )
+            elif plan.state != "ratified":
+                problems.append(
+                    ProblemOut(
+                        kind="plan-not-ratified",
+                        text=f"{name}: the plan is not ratified",
+                        document_id=plan.id,
+                    )
+                )
+        for part in view.parts:
+            low = view.rows[part.component][0]
+            problems += [
+                ProblemOut(
+                    kind="not-built",
+                    text=f"{view.names.get(part.component, part.component)}: no flow builds {op}",
+                    document_id=low.id,
+                )
+                for op in operations_not_built(
+                    decl, view.tdd, part.low_level or {}, part.component, view.parts
+                )
+            ]
+        problems += [
+            ProblemOut(
+                kind="provider-unknown", text=f"{contract}: {NO_PROVIDER}", document_id=document_id
+            )
+            for contract in unknown_providers(decl, view.tdd, view.parts)
+        ]
+        return ComponentsOut(
+            components=out,
+            edges=[list(e) for e in edges],
+            cycles=[list(c) for c in cycles],
+            problems=problems,
+        )
+
     @router.get("/documents/{document_id}", responses=_ERRORS, summary="One document in full")
     async def get_document(document_id: UUID) -> DocumentDetail:
         view = await service.document_view(document_id)
@@ -690,6 +887,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             if deps.coordinator.runner.research_skip != "assisted"
             or (check := await service.research_check(document_id)) is None
             else ResearchCheckOut.model_validate(check, from_attributes=True),
+            needs=await plan_needs(doc) if doc.doc_type == "plan" else None,
         )
 
     @router.post(

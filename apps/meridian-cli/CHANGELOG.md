@@ -6,6 +6,10 @@ All notable changes to `meridian-cli` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+The changes of this version are in the CHANGELOG at the top of the repository.
+
 ### Fixed
 
 - `meridian serve --host localhost` (and `::1`) keeps the loopback Host allowlist; only a

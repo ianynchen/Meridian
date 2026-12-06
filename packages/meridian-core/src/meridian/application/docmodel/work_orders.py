@@ -38,10 +38,10 @@ def check_work_orders(declaration: Declaration, content: DocumentContent) -> lis
     section = work_order_section(declaration.document_type(content.document_type))
     if section is None:
         return []
-    orders = _with_ids(content.structured.get(section.id, ()))
+    orders = with_ids(content.structured.get(section.id, ()))
     findings = []
     for order_id, order in orders.items():
-        proof, reason = bool(_refs(order, _PROOF)), _has_text(order.get(_NO_PROOF))
+        proof, reason = bool(refs(order, _PROOF)), _has_text(order.get(_NO_PROOF))
         if proof == reason:
             findings.append(
                 DocFinding(
@@ -75,7 +75,7 @@ def check_work_orders_against_parent(
         return []
     parent = ancestors[doc_type.parent].structured
     parent_type = declaration.document_type(doc_type.parent)
-    orders = _with_ids(content.structured.get(section.id, ()))
+    orders = with_ids(content.structured.get(section.id, ()))
     assert section.item is not None
     builds = next(f for f in section.item.fields if f.name == _BUILDS)
     buildable = {
@@ -126,15 +126,15 @@ def _proofs(
     users: dict[str, set[str]] = {}  # an operation -> the flows that implement or call it
     for flow in flows:
         flow_id = str(flow["id"])
-        for ending in _rows(flow, _ENDINGS):
-            for handled in _refs(ending, _HANDLES):
+        for ending in rows(flow, _ENDINGS):
+            for handled in refs(ending, _HANDLES):
                 handlers.setdefault(handled, set()).add(flow_id)
-        for op in [*_refs(flow, _IMPLEMENTS), *(c for s in _rows(flow, _STEPS) for c in _refs(s, _CALLS))]:  # fmt: skip
+        for op in [*refs(flow, _IMPLEMENTS), *(c for s in rows(flow, _STEPS) for c in refs(s, _CALLS))]:  # fmt: skip
             users.setdefault(op, set()).add(flow_id)
     # Each item of the parent with an id, and the ids that its ref fields hold.
     cites = {
         str(item["id"]): {
-            value for f in section.item.fields if f.type == "ref" for value in _refs(item, f.name)
+            value for f in section.item.fields if f.type == "ref" for value in refs(item, f.name)
         }
         for section in parent_type.sections
         if section.item is not None
@@ -143,10 +143,10 @@ def _proofs(
     }
     findings = []
     for order_id, order in orders.items():
-        built = set(_refs(order, _BUILDS))
+        built = set(refs(order, _BUILDS))
         for earlier in _before(orders, order_id):
-            built |= set(_refs(orders[earlier], _BUILDS))
-        for scenario_id in _refs(order, _PROOF):
+            built |= set(refs(orders[earlier], _BUILDS))
+        for scenario_id in refs(order, _PROOF):
             for cited in sorted(cites.get(scenario_id, ())):
                 needs: list[tuple[str, set[str]]] = []
                 if cited in buildable:
@@ -174,17 +174,17 @@ def _before(orders: Mapping[str, Item], start: str) -> set[str]:
     """Each work order that `start` depends on, directly or through others. `start` is in the
     set only when a cycle leads back to it; a work order that names itself is `ref-self`."""
     seen: set[str] = set()
-    todo = [d for d in _refs(orders[start], _DEPENDS_ON) if d != start]
+    todo = [d for d in refs(orders[start], _DEPENDS_ON) if d != start]
     while todo:
         order_id = todo.pop()
         if order_id in seen or order_id not in orders:
             continue
         seen.add(order_id)
-        todo += [d for d in _refs(orders[order_id], _DEPENDS_ON) if d != order_id]
+        todo += [d for d in refs(orders[order_id], _DEPENDS_ON) if d != order_id]
     return seen
 
 
-def _with_ids(items: Sequence[object]) -> dict[str, Item]:
+def with_ids(items: Sequence[object]) -> dict[str, Item]:
     """The items that are mappings with an id, by id (else item-malformed, id-missing say so)."""
     return {
         item["id"]: item
@@ -193,19 +193,19 @@ def _with_ids(items: Sequence[object]) -> dict[str, Item]:
     }
 
 
-def _refs(item: Item, name: str) -> list[str]:
+def refs(item: Item, name: str) -> list[str]:
     """The strings of field `name`: a single value or a list (as checks._ref_values)."""
     value = item.get(name)
     values = [value] if isinstance(value, str) else value
     return [v for v in values if isinstance(v, str)] if isinstance(values, Sequence) else []
 
 
-def _rows(item: Item, name: str) -> list[Item]:
+def rows(item: Item, name: str) -> list[Item]:
     """The records of the records field `name` that are mappings (as checks._rows)."""
-    rows = item.get(name)
-    if not isinstance(rows, Sequence) or isinstance(rows, str):
+    value = item.get(name)
+    if not isinstance(value, Sequence) or isinstance(value, str):
         return []
-    return [row for row in rows if isinstance(row, Mapping)]
+    return [row for row in value if isinstance(row, Mapping)]
 
 
 def _has_text(value: object) -> bool:

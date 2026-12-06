@@ -6,6 +6,10 @@ All notable changes to `meridian-api` (named `meridian-router` before 2026-11-14
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+The changes of this version are in the CHANGELOG at the top of the repository.
+
 ### Removed
 
 - `GET /runs/{run_id}`: nothing called it — the document detail carries the run.

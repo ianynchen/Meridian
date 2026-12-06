@@ -37,10 +37,12 @@ async def add_scenarios(service: AuthoringService, store: MeridianStore, doc_id:
     })  # fmt: skip
 
 
-async def add_flow(service: AuthoringService, store: MeridianStore, doc_id: UUID) -> None:
+async def add_flow(
+    service: AuthoringService, store: MeridianStore, doc_id: UUID, **implements: str
+) -> None:
     """One flow, as a complete low-level TDD needs (v16, low-level-flows §3.1)."""
     await add(service, store, doc_id, "flows", {
-        "name": "serve", "inputs": ["request"],
+        "name": "serve", "inputs": ["request"], **implements,
         "steps": [{"step": "s1", "actor": "Api", "action": "serves", "uses": ["request"]}],
         "endings": [{"name": "served", "kind": "success", "after": "s1", "writes": "nothing",
                      "returns": "the page"}],
@@ -64,8 +66,9 @@ async def design(service: AuthoringService, meridian_store: MeridianStore) -> De
         await add(service, meridian_store, tdd_id, "components",
                   {"label": label, "name": name, "op": "add", "responsibility": "Does."})  # fmt: skip
     await add(service, meridian_store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
-    # C2 details K1 too, so it is a party (a detail needs its component in `parties`)
-    await edit(service, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2])
+    # C2 details K1 too, so it is a party (a detail needs its component in `parties`); C1
+    # provides it
+    await edit(service, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2], provider=C1)
     await ratify(service, meridian_store, tdd_id)
     low: dict[str, UUID] = {}
     for component in (C1, C2, C3):
@@ -74,7 +77,10 @@ async def design(service: AuthoringService, meridian_store: MeridianStore) -> De
             await add(service, meridian_store, doc.id, "contract-details",
                       {"contract": K1, "operations": [READ], "detail": "Fields."})  # fmt: skip
         await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
-        await add_flow(service, meridian_store, doc.id)
+        # the provider builds what it provides (component-dependencies: `operation-not-built`)
+        await add_flow(
+            service, meridian_store, doc.id, **({"implements": READ} if component == C1 else {})
+        )
         await add_scenarios(service, meridian_store, doc.id)
         await ratify(service, meridian_store, doc.id)
         low[component] = doc.id
@@ -170,8 +176,13 @@ async def test_parent_ratify_raises_a_conflict_on_a_child_detail_that_names_a_de
         low_id = design.low[component]
         [detail] = (await latest(meridian_store, low_id)).structured["contract-details"]
         bodies = {m.thread_id: m.body for m in await service.thread_messages(low_id)}
-        [conflict] = [t for t in await service.threads(low_id) if t.class_ == "conflict"]
-        assert (conflict.block_id, conflict.severity) == (detail["block_id"], "blocking")
+        # C1's flow implements the operation too, so it gets its own conflicts: the detail's
+        [conflict] = [
+            t
+            for t in await service.threads(low_id)
+            if t.class_ == "conflict" and t.block_id == detail["block_id"]
+        ]
+        assert conflict.severity == "blocking"
         assert READ in bodies[conflict.id]
     assert not [t for t in await service.threads(design.low[C3]) if t.class_ == "conflict"]
 

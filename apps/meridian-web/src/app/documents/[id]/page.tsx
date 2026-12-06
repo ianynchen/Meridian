@@ -55,6 +55,7 @@ import {
   WaitingFold,
 } from "./ItemParts";
 import { OwnerBrief } from "./OwnerBrief";
+import { PlanNeeds, WorkOrderNeeds } from "./PlanNeeds";
 import { ResearchDialog } from "./ResearchDialog";
 
 type Detail = components["schemas"]["DocumentDetail"];
@@ -134,12 +135,15 @@ function BlockBody({
   sec,
   passages,
   links,
+  needs,
 }: {
   b: Block;
   sec: Section;
   passages: Passage[];
   // Each item id as a link to its block; ids that name no block stay text.
   links?: (id: string) => React.ReactNode;
+  // A work order's last row: what it needs from other components.
+  needs?: React.ReactNode;
 }) {
   const parts = shownParts(b, sec, passages);
   if (!parts) return <div className="prose">{readable(b.markdown ?? "")}</div>;
@@ -169,6 +173,12 @@ function BlockBody({
             </dd>
           </div>
         ))}
+        {needs && (
+          <div>
+            <dt>Needs</dt>
+            <dd>{needs}</dd>
+          </div>
+        )}
       </dl>
     </>
   );
@@ -484,11 +494,14 @@ export default function DocumentPage() {
   useEffect(() => {
     if (!detail || hashShown) return;
     setHashShown(true);
-    const block = /^#block-(.+)$/.exec(window.location.hash)?.[1];
+    // A block by its id, or by its label: another plan's page names a work order so.
+    const named = /^#block-(.+)$/.exec(window.location.hash)?.[1];
     const section = /^#section-(.+)$/.exec(window.location.hash)?.[1];
+    const isNamed = (b: Block) => b.block_id === named || b.label === named;
     const sec = detail.sections.find(
-      (s) => s.id === section || s.blocks.some((b) => b.block_id === block),
+      (s) => s.id === section || s.blocks.some(isNamed),
     );
+    const block = sec?.blocks.find(isNamed)?.block_id;
     if (sec) {
       setOpenSections((prev) => ({ ...prev, [sec.id]: true }));
       const anchor = block ? `block-${block}` : `section-${sec.id}`;
@@ -823,6 +836,11 @@ export default function DocumentPage() {
       {detail.revision && (
         <p>
           Go to:{" "}
+          {detail.needs && (
+            <>
+              <a href="#needs">Needs</a> ·{" "}
+            </>
+          )}
           {detail.sections
             .filter((s) => OPEN_FIRST.includes(s.id))
             .map((s) => (
@@ -873,6 +891,7 @@ export default function DocumentPage() {
           </button>
         </p>
       )}
+      {detail.needs && <PlanNeeds needs={detail.needs} />}
       {detail.revision && (briefNotes.length > 0 || detail.owner_brief) && (
         <OwnerBrief
           brief={detail.owner_brief ?? null}
@@ -977,7 +996,7 @@ export default function DocumentPage() {
       {detail.parent_id && (
         <p>
           <Link href={`/documents/${detail.parent_id}`}>
-            Parent {detail.parent_type?.toUpperCase()}
+            Parent {typeName(detail.parent_type ?? "")}
           </Link>
         </p>
       )}
@@ -989,7 +1008,7 @@ export default function DocumentPage() {
       {detail.children.map((c) => (
         <p key={c.id}>
           <Link href={`/documents/${c.id}`}>
-            Open the {detail.child_type?.toUpperCase()}: {c.title}
+            Open the {typeName(detail.child_type ?? "")}: {c.title}
           </Link>
         </p>
       ))}
@@ -1118,7 +1137,7 @@ export default function DocumentPage() {
             )
           }
         >
-          Start the {detail.child_type?.toUpperCase()}
+          Start the {typeName(detail.child_type ?? "")}
         </button>
       )}
       {detail.describable && (
@@ -1297,6 +1316,14 @@ export default function DocumentPage() {
                         sec={sec}
                         passages={detail.parent_passages}
                         links={idLink}
+                        needs={
+                          sec.id === "work-orders" &&
+                          detail.needs && (
+                            <WorkOrderNeeds
+                              needs={detail.needs.work_orders[b.label] ?? []}
+                            />
+                          )
+                        }
                       />
                       {sec.id === FLOWS && b.fields && (
                         <FlowDiagram
@@ -1336,7 +1363,7 @@ export default function DocumentPage() {
                             <Link
                               href={`/documents/${childFor(b.label, detail.children)?.id}`}
                             >
-                              Open the {detail.child_type?.toUpperCase()}
+                              Open the {typeName(detail.child_type ?? "")}
                             </Link>
                           )
                         ))}

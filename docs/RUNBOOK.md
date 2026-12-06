@@ -1093,13 +1093,13 @@ revision). Migration 0011 fills the hashes and the cites of every revision that 
   component that has no low-level TDD. It makes a low-level TDD for that component. Its
   title is the component's name. Example: on `COMP-ACME-01` "Api", Start makes the
   low-level TDD "Api". After it exists, the component shows a link to it, and the TDD
-  shows **Open the LOW-LEVEL-TDD: Api**.
+  shows **Open the low-level TDD: Api**.
 - **The id prefix.** The low-level TDD gets the parent's prefix plus the component's number.
   Example: `COMP-ACME-01` gives `ACME1`, so its ids are `DD-ACME1-01`. A parent prefix of
   more than 6 characters fails at Start.
 - **One low-level TDD for each component.** A second Start of the same component gives
   400. The API needs the item: `POST /documents/{id}/child` with `{"item":
-  "COMP-ACME-01"}`. Without it, the API answers 400 "Start the LOW-LEVEL-TDD needs an item
+  "COMP-ACME-01"}`. Without it, the API answers 400 "Start the low-level TDD needs an item
   of the TDD's New & Changed Components".
 - **Write the low-level TDD by hand, or draft it.** Slice 2 adds **Draft the design** (see
   below). Use **Add** and **Edit** on its sections at any time.
@@ -1214,7 +1214,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 A plan cuts the ratified low-level TDD of one component into work orders. One work order
 is one pull request. The design is `docs/components/plan.md`.
 
-1. Open a ratified low-level TDD and select **Start the PLAN**. Meridian makes the plan
+1. Open a ratified low-level TDD and select **Start the plan**. Meridian makes the plan
    with only its parent link.
 2. On the plan, select **Write the plan**. The button starts a `plan` run. One agent
    writes the Plan Summary and every work order as one suggestion. The button is there
@@ -1294,6 +1294,40 @@ is one pull request. The design is `docs/components/plan.md`.
   plan can be planned". The document read gives `can_plan`.
 - **To change a plan that has work orders,** answer an item, or use a revise run with a
   note. The plan run writes a plan only one time.
+- **A need across components.** Code computes what a work order needs from other plans and
+  shows it. The plan page has the panel "What this plan needs from other components" and, on
+  each work order, the row "Needs". A need blocks nothing. A gap says why: `no low-level
+  TDD`, `no plan`, `no flow builds <contract id>.<operation>`, `no work order builds <flow
+  id>`, or `provider not known: set it in the TDD`. Nothing is stored; the panel is right at
+  each read.
+- **The Plans page.** `/projects/{id}/plans` (the Plans step of the project page, its Plan
+  column head, or the crumb of a plan). It shows the components in build steps, the cycle
+  (`Cycle: A → B → A. Fix it in the TDD.`), and "Before the work can start": what is missing
+  (a plan not ratified, a cycle, a gap). A component in a cycle has no step; it is in the
+  column "In a cycle". On a phone, the page is a list grouped by step.
+- **Checks of the dependencies.** Each one refuses Ratify. A save refuses only a failure
+  that is new.
+  - `provider-missing` (TDD): a contract has two or more components in `parties` and no
+    `provider`. Set `provider` to the component that provides it (the emitter, for an event).
+  - `provider-not-party` (TDD): the `provider` is not one of the `parties`. Fix one of them.
+  - `component-cycle` (TDD): a component needs itself through the contracts of other
+    components. The message gives the path. Fix it in the TDD where it closes, for example
+    move one operation to another component.
+  - `operation-not-built` (low-level TDD): an operation of a contract that this component
+    provides has no flow that builds it. Add the flow, or move the `provider`.
+  - `flow-cycle` (low-level TDD): a flow needs itself through a flow of another component.
+    Change the flow on this document, or the other one.
+  - `work-order-cycle-across` (plan): a work order needs itself through a work order of
+    another plan. Change `depends_on`, or the cut of the work orders.
+- **A TDD from before v25** has no `provider`. It gets no new check until its next save.
+  Meridian infers the providers for the needs and the map. After that save, set `provider`
+  on each contract with two or more components in `parties` before you Ratify.
+- **Known issues.** A change of a low-level TDD can close a cycle across two plans with no
+  save of a plan. A save of the plan does not show it (a save refuses only a new cycle): it
+  shows at the plan's Ratify (refused, with the reason on the page) and in a plan run. An
+  old flow cycle makes a cycle of work
+  orders that a plan run cannot break. On the map, a hub component with many arrows can have
+  overlapping arrows.
 
 ### The design review loop
 

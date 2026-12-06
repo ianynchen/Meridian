@@ -345,7 +345,7 @@ What was built:
   per-item when its system section has a ref into the parent. The item must be in the
   parent's latest revision, in that ref's target section. Example: `COMP-ACME-01` "Api"
   gives the low-level TDD "Api", with `component: COMP-ACME-01`. A second Start of the same
-  component refuses with `ChildExists` ("... already has its LOW-LEVEL-TDD for
+  component refuses with `ChildExists` ("... already has its low-level TDD for
   COMP-ACME-01"). An FRD still has one TDD.
 - **`children_of`** replaces `child_of` everywhere (decision 8).
 - **The hashes and the cites.** Each revision stores `item_hashes` and `cites`. Migration
@@ -382,7 +382,8 @@ The rulings made while planning:
 - **`realizes` is optional** in the low-level Design Summary: an infrastructure component
   can realize no REQ. Cost if wrong: none.
 - **The service messages keep `doc_type.upper()`** ("The LOW-LEVEL-TDD has a run
-  working"). Cost if wrong: copy only.
+  working"). Cost if wrong: copy only. Changed 2026-12-06: the messages name a type as the
+  web does (`type_name`: "The low-level TDD has a run working").
 
 Recorded, not designed for:
 
@@ -395,7 +396,7 @@ Recorded, not designed for:
 - **Migration 0011 imports the live hash functions.** A later change to the hash recipe
   does not change 0011, so it needs its own backfill of the hashes.
 - **The service messages say "LOW-LEVEL-TDD"**, not "low-level TDD". Example: "The
-  LOW-LEVEL-TDD has a run working".
+  LOW-LEVEL-TDD has a run working". Fixed 2026-12-06 (`type_name`).
 
 ## Built in slice 2
 
