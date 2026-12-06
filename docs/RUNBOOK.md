@@ -1305,6 +1305,58 @@ is one pull request. The design is `docs/components/plan.md`.
   (`Cycle: A → B → A. Fix it in the TDD.`), and "Before the work can start": what is missing
   (a plan not ratified, a cycle, a gap). A component in a cycle has no step; it is in the
   column "In a cycle". On a phone, the page is a list grouped by step.
+- **The work queue.** The Plans page has a section "Work queue" after "Before the work can
+  start". It puts the work orders of the ratified plans of one TDD in one order. It is code
+  only: it costs no agent budget. It changes only when you press a button (a build or a move);
+  a read adds only the out-of-date notices.
+  - **Build.** "Build the work queue" first asks in the page (not a modal): "Build the work
+    queue now?", "N of M components have a ratified plan. These are not in the queue:" with
+    each component and its reason (`the plan is not ratified`, `no plan`, `the low-level TDD
+    is not ratified`, `no low-level TDD`), and "Work orders that need them will show as
+    waiting." "Build anyway" builds; "Cancel" does not. With every plan ratified, it says so
+    and still asks. The counts come from the TDD's latest ratified revision, as the build
+    reads it (`GET /documents/{tdd_id}/queue/preview`). Only the latest ratified plan of a
+    component counts, and its low-level TDD and the TDD count at their latest ratification.
+    A cycle in older data refuses the build (`Cycle: A → B →
+    A. Fix it in the TDD.`) and changes nothing.
+  - **Waves.** A work order is in wave 1 with no need, else in 1 + the highest wave of its
+    needs. Its needs are its `depends_on` and the work orders of other components that build
+    what it calls (the same needs as the plan page, stored with the queue). The work orders
+    of one wave can run at the same time. The exception is the shared-module rule: two work
+    orders of one component that build the same `MOD-` or `ENT-` id cannot share a wave, so
+    the later one (plan order) moves down one wave with its dependents. A wave header says
+    "Wave 2 · 2 work orders, can run at the same time".
+  - **Waiting.** A work order waits when a need cannot be met. "Waiting (N)" gives one line
+    for each cause, with the work order ids and a link to what fixes it:
+    - `no-low-level`: a component has no low-level TDD. Start it from the TDD page.
+    - `low-level-not-ratified`: its low-level TDD is not ratified. Open it and Ratify.
+    - `no-plan`: start the plan on the low-level TDD.
+    - `plan-not-ratified`: open the plan and Ratify.
+    - `gap`: "waits for a flow that builds <op> in <provider>" (or "a work order that builds
+      <flow>"): the link opens the provider's low-level TDD, where the gap is closed. With no
+      known provider ("…: provider not known; set it in the TDD"), the link opens the TDD.
+    - `waits-on`: it needs a work order that waits. Fix that cause first.
+    A work order that waits has no wave and cannot move.
+  - **Earlier and Later.** A work order moves one wave. A moved work order has the tag "moved
+    by you". A button is off when the move is refused; its title says why: `<WO id> must come
+    first` (a need is in the same or a later wave), `<WO id> needs it` (a dependent is in the
+    same or an earlier wave), `<WO id> builds <MOD/ENT id> too` (a work order of the same
+    component in the target wave builds the same module), `<WO id> is in the first wave`
+    (Earlier from wave 1), `<WO id> is already last` (Later for the only work order of the
+    last wave). Later from the last wave makes a new wave. A move on a queue that was rebuilt
+    in another tab says "The queue was rebuilt. Reload the page."; the page then reads the
+    queue again. A work order moved back to its computed wave (Later, then Earlier) loses the
+    tag.
+  - **Rebuild.** "Rebuild the work queue" asks the same question. A moved work order keeps its
+    wave if the three move rules still allow it; else it takes its computed wave and the page
+    says so: `<WO id> went back to wave 2: <reason>` (`the plans put it there` when its kept
+    wave is its computed wave again). New work orders take their computed
+    waves; work orders that left the plans leave the queue. A component whose plan is no longer
+    ratified leaves the queue at the rebuild.
+  - **Out of date.** The queue shows a notice when a stored revision differs from the latest
+    ratified one: "The TDD changed after this build.", "The <name> low-level TDD changed after
+    this build.", "The <name> plan changed after this build.", or "<name> has a ratified plan
+    now." The queue itself does not change; rebuild it to take the change.
 - **Checks of the dependencies.** Each one refuses Ratify. A save refuses only a failure
   that is new.
   - `provider-missing` (TDD): a contract has two or more components in `parties` and no

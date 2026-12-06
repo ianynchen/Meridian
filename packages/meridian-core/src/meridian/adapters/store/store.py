@@ -33,6 +33,9 @@ from meridian.application.ports import (
     ProposalNotLive,
     ProposalPending,
     ProposalRow,
+    QueueEntryRow,
+    QueueRebuilt,
+    QueueRow,
     RatificationRow,
     ReviewAlreadyComplete,
     ReviewRequestNotFound,
@@ -1203,6 +1206,83 @@ class MeridianStore:
                 EvidenceCheck(**{**r, "lines": None if r["lines"] is None else tuple(r["lines"])})
                 for r in await cur.fetchall()
             ]
+
+    # -- work queue --------------------------------------------------------
+
+    async def replace_queue(
+        self, tdd_id: UUID, built_by: str, sources: Json, entries: Sequence[QueueEntryRow]
+    ) -> QueueRow:
+        async with self._tx() as conn:
+            # the upsert takes the row lock: a second build waits here until the first commits
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.work_queue (tdd_id, built_by, sources) VALUES (%s, %s, %s)"
+                    " ON CONFLICT (tdd_id) DO UPDATE SET built_at = now(),"
+                    " built_by = EXCLUDED.built_by, sources = EXCLUDED.sources"
+                ),
+                (tdd_id, built_by, _json(sources)),
+            )
+            await self._write_entries(conn, tdd_id, entries)
+        found = await self.queue(tdd_id)
+        assert found is not None
+        return found
+
+    async def save_queue_entries(
+        self, tdd_id: UUID, entries: Sequence[QueueEntryRow], built_at: datetime
+    ) -> QueueRow:
+        async with self._tx() as conn:
+            # the lock holds off a rebuild until the move commits
+            cur = await conn.execute(
+                self._q("SELECT built_at FROM {s}.work_queue WHERE tdd_id = %s FOR UPDATE"),
+                (tdd_id,),
+            )
+            if (head := await cur.fetchone()) is None:
+                raise LookupError(f"no work queue for {tdd_id}")
+            if head["built_at"] != built_at:
+                raise QueueRebuilt(str(tdd_id))
+            await self._write_entries(conn, tdd_id, entries)
+        found = await self.queue(tdd_id)
+        assert found is not None
+        return found
+
+    async def _write_entries(
+        self, conn: Conn, tdd_id: UUID, entries: Sequence[QueueEntryRow]
+    ) -> None:
+        await conn.execute(self._q("DELETE FROM {s}.work_queue_entry WHERE tdd_id = %s"), (tdd_id,))
+        for e in entries:
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.work_queue_entry (tdd_id, plan_id, plan_revision_id,"
+                    " component, work_order, title, wave, rank, position, moved, waiting,"
+                    " needs, modules) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                ),
+                (
+                    tdd_id, e.plan_id, e.plan_revision_id, e.component, e.work_order, e.title,
+                    e.wave, e.rank, e.order, e.moved, _json(e.waiting), _json(e.needs),
+                    _json(e.modules),
+                ),
+            )  # fmt: skip
+
+    async def queue(self, tdd_id: UUID) -> QueueRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT built_at, built_by, sources FROM {s}.work_queue WHERE tdd_id = %s"),
+                (tdd_id,),
+            )
+            head = await cur.fetchone()
+            if head is None:
+                return None
+            cur = await conn.execute(
+                self._q(
+                    "SELECT plan_id, plan_revision_id, component, work_order, title, wave, rank,"
+                    ' position AS "order", moved, waiting, needs, modules'
+                    " FROM {s}.work_queue_entry WHERE tdd_id = %s"
+                    " ORDER BY wave NULLS LAST, position"
+                ),
+                (tdd_id,),
+            )
+            entries = tuple(QueueEntryRow(**r) for r in await cur.fetchall())
+        return QueueRow(tdd_id=tdd_id, entries=entries, **head)
 
     # -- suggestions -------------------------------------------------------
 

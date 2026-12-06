@@ -16,6 +16,7 @@ import { createApi, errorDetail } from "@/lib/generated/client";
 import { type Project, projectOf, type Summary } from "@/lib/projects";
 import { typeName } from "@/lib/readable";
 import { notReadText, Tag, tally, useDetails, waitsText } from "../../parts";
+import { WorkQueue } from "./WorkQueue";
 
 type ComponentsOut = components["schemas"]["ComponentsOut"];
 type Component = ComponentsOut["components"][number];
@@ -226,8 +227,8 @@ function TddPlans({
   );
 }
 
-/** The lead, the cycle row first, the map, what must be done before the work can start, and
- * the list of plans. */
+/** The lead, the cycle row first, the map, what must be done before the work can start, the
+ * work queue, and the list of plans. */
 function TddMap({ tdd, data }: { tdd: Summary; data: ComponentsOut }) {
   const name = (id: string) =>
     data.components.find((c) => c.id === id)?.name ?? id;
@@ -268,6 +269,9 @@ function TddMap({ tdd, data }: { tdd: Summary; data: ComponentsOut }) {
           ))}
         </ul>
       )}
+
+      <h2 className="plans-part">Work queue</h2>
+      <WorkQueue tddId={tdd.id} />
 
       <h2 className="plans-part">Plans</h2>
       {plans.length === 0 ? (

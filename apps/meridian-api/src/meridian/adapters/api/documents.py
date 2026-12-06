@@ -6,7 +6,7 @@ raise is mapped to a status by `install_error_handlers`.
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -40,13 +40,18 @@ from meridian.adapters.api.schemas import (
     EvidenceSummaryOut,
     GateOut,
     ItemOut,
+    MoveIn,
     NeedOut,
     NewDocumentIn,
     NewItemIn,
+    NotInQueueOut,
     OwnerBriefOut,
     PassageOut,
     PlanNeedsOut,
     ProblemOut,
+    QueueEntryOut,
+    QueueOut,
+    QueuePreviewOut,
     Ratified,
     RatifyIn,
     ReasonIn,
@@ -66,6 +71,8 @@ from meridian.adapters.api.schemas import (
     Started,
     SuggestionOut,
     SuggestionViewOut,
+    WaitingGroupOut,
+    WaveOut,
 )
 from meridian.adapters.api.settings import SettingsPort
 from meridian.application.assistants.coordinator import RunCoordinator
@@ -84,6 +91,7 @@ from meridian.application.authoring import (
     AuthoringService,
     BlockEdit,
     ChecksFailed,
+    QueueView,
     RatificationRefused,
     can_defer,
     detail_sections,
@@ -103,6 +111,7 @@ from meridian.application.docmodel.dependencies import (
     unknown_providers,
     work_order_needs,
 )
+from meridian.application.docmodel.queue import MoveRefused, QueueCycle, refusal
 from meridian.application.docmodel.work_orders import work_order_section
 from meridian.application.ports import (
     DocumentRow,
@@ -459,7 +468,9 @@ def install_error_handlers(app: FastAPI) -> None:
         return reply(404, str(exc) or "Not found")
 
     @app.exception_handler(ValueError)
-    async def _refused(_: Request, exc: ValueError) -> Response:
+    @app.exception_handler(QueueCycle)
+    @app.exception_handler(MoveRefused)
+    async def _refused(_: Request, exc: Exception) -> Response:
         return reply(400, str(exc))
 
 
@@ -676,6 +687,145 @@ def documents_router(deps: AppDeps) -> APIRouter:
             edges=[list(e) for e in edges],
             cycles=[list(c) for c in cycles],
             problems=problems,
+        )
+
+    async def fixer(tdd_id: UUID) -> Callable[[str, str], UUID]:
+        """The document that fixes a cause of a component: the TDD, the low-level TDD or the
+        plan."""
+        rows = (await component_view(tdd_id)).rows
+
+        def fix_at(component: str, kind: str) -> UUID:
+            low, plan = rows.get(component, (None, None))
+            if kind == "plan-not-ratified" and plan is not None:
+                return plan.id
+            return tdd_id if kind == "no-low-level" or low is None else low.id
+
+        return fix_at
+
+    def not_in_queue(
+        status: Mapping[str, str], names: Mapping[str, str], fix_at: Callable[[str, str], UUID]
+    ) -> list[NotInQueueOut]:
+        return [
+            NotInQueueOut(
+                component=c,
+                name=names.get(c, ""),
+                reason=r,  # type: ignore[arg-type]  # not "queued": the filter below
+                document_id=fix_at(c, r),
+            )
+            for c, r in status.items()
+            if r != "queued"
+        ]
+
+    async def queue_out(view: QueueView) -> QueueOut:
+        fix_at = await fixer(view.tdd_id)
+        names = view.names
+        entries = view.entries
+
+        def gap_fix(provider: str) -> UUID:
+            """The provider's low-level TDD, where the flow is missing; the TDD names a
+            provider that is not known."""
+            return fix_at(provider, "gap") if provider else view.tdd_id
+
+        groups: dict[tuple[str, str, str, str], list[str]] = {}
+        for e in entries:
+            if e.waiting is not None:
+                key = (e.ref[0], e.waiting.kind, e.waiting.subject, e.waiting.component)
+                groups.setdefault(key, []).append(e.ref[1])
+        return QueueOut(
+            built_at=view.built_at,
+            built_by=view.built_by,
+            plans=[
+                ComponentRefOut(id=c, name=names.get(c, ""), plan_id=p, plan_state="ratified")
+                for c, p in view.plan_ids.items()
+            ],
+            not_in_queue=not_in_queue(view.status, names, fix_at),
+            waves=[
+                WaveOut(
+                    wave=n,
+                    entries=[
+                        QueueEntryOut(
+                            plan_id=view.plan_ids[e.ref[0]],
+                            work_order=e.ref[1],
+                            title=e.title,
+                            component=e.ref[0],
+                            component_name=names.get(e.ref[0], ""),
+                            needs=[w if c == e.ref[0] else f"{c}/{w}" for c, w in e.needs],
+                            moved=e.moved,
+                            earlier=refusal(entries, e.ref, "earlier"),
+                            later=refusal(entries, e.ref, "later"),
+                        )
+                        for e in entries
+                        if e.wave == n
+                    ],
+                )
+                for n in sorted({e.wave for e in entries if e.wave is not None})
+            ],
+            waiting=[
+                WaitingGroupOut(
+                    component=c,
+                    component_name=names.get(c, ""),
+                    kind=kind,
+                    subject=subject,
+                    subject_name=(
+                        f"{subject.partition('/')[2]} of the {names.get(subject.partition('/')[0], '')}"
+                        if kind == "waits-on"
+                        else names.get(subject, subject)
+                    ),
+                    provider_name=names.get(provider, "") if kind == "gap" else "",
+                    document_id=None
+                    if kind == "waits-on"
+                    else gap_fix(provider)
+                    if kind == "gap"
+                    else fix_at(subject, kind),
+                    work_orders=wos,
+                )
+                for (c, kind, subject, provider), wos in groups.items()
+            ],
+            notices=list(view.notices),
+            notes=list(view.notes),
+        )
+
+    @router.get(
+        "/documents/{document_id}/queue",
+        responses=_ERRORS,
+        summary="The work queue of a TDD: its work orders in waves, or waiting",
+    )
+    async def get_queue(document_id: UUID) -> QueueOut:
+        view = await service.queue_view(document_id)
+        if view is None:
+            raise LookupError("No work queue yet")
+        return await queue_out(view)
+
+    @router.get(
+        "/documents/{document_id}/queue/preview",
+        responses=_ERRORS,
+        summary="What a build of the work queue would read now: the components not in it",
+    )
+    async def preview_queue(document_id: UUID) -> QueuePreviewOut:
+        status, names = await service.queue_preview(document_id)
+        fix_at = await fixer(document_id)
+        return QueuePreviewOut(
+            components=len(status), not_in_queue=not_in_queue(status, names, fix_at)
+        )
+
+    @router.post(
+        "/documents/{document_id}/queue",
+        responses=_ERRORS,
+        summary="Build the work queue of a TDD again from its ratified plans",
+    )
+    async def build_queue(document_id: UUID) -> QueueOut:
+        return await queue_out(await service.build_queue(document_id, deps.operator))
+
+    @router.post(
+        "/documents/{document_id}/queue/move",
+        responses=_ERRORS,
+        summary="Move a work order one wave earlier or later",
+    )
+    async def move_queue_entry(document_id: UUID, body: MoveIn) -> QueueOut:
+        return await queue_out(
+            await service.move_queue_entry(
+                document_id, body.plan_id, body.work_order, body.direction
+            )
         )
 
     @router.get("/documents/{document_id}", responses=_ERRORS, summary="One document in full")

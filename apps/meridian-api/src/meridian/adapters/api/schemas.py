@@ -292,6 +292,67 @@ class ComponentsOut(BaseModel):
     problems: list[ProblemOut]  # cycles first
 
 
+class QueueEntryOut(BaseModel):
+    plan_id: UUID
+    work_order: str
+    title: str
+    component: str
+    component_name: str
+    needs: list[str]  # work order ids; `COMP/WO` when the work order is of another component
+    moved: bool
+    earlier: str | None  # why it cannot move one wave earlier; None: it can
+    later: str | None
+
+
+class WaveOut(BaseModel):
+    wave: int
+    entries: list[QueueEntryOut]
+
+
+class WaitingGroupOut(BaseModel):
+    """The work orders of `component` that wait for one cause (`subject`)."""
+
+    component: str
+    component_name: str
+    kind: str  # the `Waiting` kinds
+    subject: str
+    subject_name: str
+    provider_name: str  # a gap: the component that must build the flow ("" when not known)
+    document_id: UUID | None  # where to fix it
+    work_orders: list[str]
+
+
+class NotInQueueOut(BaseModel):
+    component: str
+    name: str
+    reason: Literal["no-low-level", "low-level-not-ratified", "no-plan", "plan-not-ratified"]
+    document_id: UUID | None  # where to fix it
+
+
+class QueueOut(BaseModel):
+    built_at: datetime
+    built_by: str
+    plans: list[ComponentRefOut]  # the queued components, in the TDD's order
+    not_in_queue: list[NotInQueueOut]
+    waves: list[WaveOut]
+    waiting: list[WaitingGroupOut]
+    notices: list[str]  # what changed after the build
+    notes: list[str]  # what the rebuild changed (empty on a read)
+
+
+class QueuePreviewOut(BaseModel):
+    """What a build would read now, from the TDD's latest ratified revision."""
+
+    components: int  # the TDD's components
+    not_in_queue: list[NotInQueueOut]
+
+
+class MoveIn(BaseModel):
+    plan_id: UUID
+    work_order: str
+    direction: Literal["earlier", "later"]
+
+
 class DocumentDetail(BaseModel):
     document: DocumentOut
     state: str
