@@ -1,8 +1,8 @@
 ---
 description: The part of a plan review prompt that lists the coding agent's questions of the executor pass, and how to sort each one in builder_sort.
-version: 5
+version: 6
 updated: 2026-12-06
-hash: 9b524f5cdaa1
+hash: 085350c9584b
 ---
 # The coding agent's questions
 
@@ -50,7 +50,6 @@ whose `item` is not an open question or finding of this plan.
 
 Example: the question "What does renew return when the catalog does not answer?". The
 design says "when the catalog does not answer, the loan is refused with `CatalogDown`".
-Give `answered` with that quote. When no document says it, give `owner` with the home
-`design`: another component sees the result. When the design says in one item "refused"
+Give `answered` with that quote. $unanswered_example When the design says in one item "refused"
 and in another item "retried", give `parent`. The question "What is the name of the helper that builds the
 log line?": give `agent-call`.$note

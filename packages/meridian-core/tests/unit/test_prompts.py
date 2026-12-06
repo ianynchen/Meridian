@@ -508,6 +508,9 @@ def test_the_executor_sort_bullets_agree_with_the_integration_note() -> None:
     assert CLARIFIED_CALL not in integration and OWNER_ANSWER not in integration
     assert "the coding agent makes the call itself" in integration
     assert "Meridian refuses an `owner` entry" in integration
+    # the example too: an integration plan gives a gap as `parent`, never as `owner`
+    assert "give `owner` with the home" in component
+    assert "give `owner`" not in integration
 
 
 def test_the_plan_fix_rules_name_only_fields_of_the_plan() -> None:
