@@ -926,6 +926,222 @@ a.button:hover {
   color: var(--ink);
 }
 
+/* --- The Plans page: the dependency map in build steps --- */
+
+.tdd-title,
+.plans-part {
+  margin: 2.5rem 0 0.5rem;
+  padding: 0;
+  border: 0;
+  font-size: var(--step-1);
+}
+
+/* With several TDDs, each map starts under its TDD's title. */
+.tdd-title {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line-strong);
+  font-size: var(--step-2);
+}
+
+.tdd-plans .lead {
+  max-width: var(--measure);
+  color: var(--ink);
+}
+
+/* A cycle blocks the work: the `you` red, with its words. */
+.cycle-row {
+  margin: 1rem 0 0;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--you);
+  border-radius: 6px;
+  background: var(--you-bg);
+  color: var(--you);
+  font-weight: 600;
+}
+
+p.cycle-row > a {
+  color: var(--you);
+}
+
+.tdd-plans p.no-cycle {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+/* The map scrolls sideways inside its own box when it is wider than the page. */
+.depmap {
+  margin: 1.5rem 0 0;
+  padding-bottom: 0.75rem;
+  overflow-x: auto;
+}
+
+.depmap-steps {
+  position: relative;
+  height: 1.75rem;
+}
+
+.depmap-steps > span {
+  position: absolute;
+  top: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.depmap-field {
+  position: relative;
+}
+
+.depmap svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.depmap path {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+
+.depmap marker path {
+  fill: var(--line-strong);
+  stroke: none;
+}
+
+.depmap path.cycle {
+  stroke: var(--you);
+}
+
+.depmap #depmap-head-cycle path {
+  fill: var(--you);
+}
+
+.depmap-box {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.depmap-box strong {
+  overflow: hidden;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.depmap-box:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.depmap-box:hover strong {
+  color: var(--accent-strong);
+}
+
+.depmap-box:focus-visible {
+  border-radius: 6px;
+}
+
+/* On a phone the map is a list grouped by step. */
+.depmap-list {
+  display: none;
+  padding: 0;
+  list-style: none;
+}
+
+.depmap-list h3 {
+  margin: 1.25rem 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.depmap-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.depmap-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.depmap-item > span:last-child:not(.with-tags) {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.tdd-plans .problems {
+  max-width: var(--measure);
+}
+
+.plans-list td:nth-child(2),
+.plans-list td:nth-child(3),
+.plans-list th:nth-child(2),
+.plans-list th:nth-child(3) {
+  width: 8rem;
+}
+
+@media (max-width: 47.99rem) {
+  .depmap {
+    display: none;
+  }
+
+  .depmap-list {
+    display: block;
+  }
+
+  /* The list of plans: each plan goes down as a block, each value after its label. */
+  .plans-list,
+  .plans-list tbody,
+  .plans-list tr,
+  .plans-list th,
+  .plans-list td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .plans-list thead {
+    display: none;
+  }
+
+  .plans-list tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .plans-list td {
+    margin-top: 0.25rem;
+  }
+
+  .plans-list td::before {
+    content: attr(data-label) ": ";
+    color: var(--muted);
+    font-size: var(--step--1);
+  }
+}
+
 /* --- The projects list --- */
 
 .projects {
