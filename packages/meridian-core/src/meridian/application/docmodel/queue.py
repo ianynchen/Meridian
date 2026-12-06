@@ -1,0 +1,255 @@
+"""The work queue of a TDD (docs/superpowers/specs/2026-12-06-work-queue-design.md): the work
+orders of the queued plans in waves (what can run at the same time), or waiting with a reason.
+Pure: the caller reads the documents and stores the result.
+
+The needs of a work order are its `depends_on` and `work_order_needs` (dependencies.py). It
+waits on the first cause: a need on a component that is not queued, a gap, or a need on a
+waiting work order. Else its wave is 1 + the highest wave of its needs; two work orders of one
+component in one wave that build the same module or data entity (an item of a section that a
+plan's `builds` targets and whose item has no ref field: Internal Structure, Data Model) cannot
+run at the same time, so the later one in plan order moves one wave down with its dependents.
+The entries come in queue order (the TDD's component order, then plan order); `rank` is the
+place in the wave in that order, and a move keeps the list order.
+"""
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Literal
+
+from meridian.application.docmodel.dependencies import (
+    ComponentDocs,
+    Content,
+    Need,
+    find_cycles,
+    work_order_needs,
+)
+from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
+from meridian.domain.docmodel import Declaration, DocumentType
+
+#: A work order in the queue: (component id, work order id).
+WoRef = tuple[str, str]
+Status = Literal["queued", "no-low-level", "no-plan", "plan-not-ratified"]
+Direction = Literal["earlier", "later"]
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """Why a work order waits: the component (`no-low-level`, `no-plan`, `plan-not-ratified`),
+    the gap text (`gap`) or `component/WO` of the waiting work order it needs (`waits-on`)."""
+
+    kind: Literal["no-low-level", "no-plan", "plan-not-ratified", "gap", "waits-on"]
+    subject: str
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One work order of the queue: in `wave` (None when `waiting`), at `rank` in it."""
+
+    ref: WoRef
+    title: str
+    wave: int | None
+    rank: int
+    moved: bool
+    waiting: Waiting | None
+    needs: tuple[WoRef, ...]
+    modules: tuple[str, ...]
+
+
+class QueueCycle(Exception):
+    """The needs of the work orders hold a cycle; the message is the cycle text."""
+
+
+class MoveRefused(Exception):
+    """A move breaks a rule; the message is the refusal text."""
+
+
+def build_queue(
+    declaration: Declaration,
+    tdd: Content,
+    parts: Sequence[ComponentDocs],
+    status: Mapping[str, Status],
+    names: Mapping[str, str],
+    previous: Sequence[Entry] = (),
+) -> tuple[list[Entry], list[str]]:
+    """The queue of the plans of the `queued` components of `parts`, and the rebuild notes: a
+    work order moved by hand in `previous` keeps its wave when the move rules still allow it,
+    else takes its computed wave with a note. `names` (component id -> name) is in the TDD's
+    order. Raises `QueueCycle`."""
+    order = {c: n for n, c in enumerate(names)}
+    queued = sorted(
+        (p for p in parts if status.get(p.component) == "queued" and p.plan is not None),
+        key=lambda p: (order.get(p.component, len(order)), p.component),
+    )
+    plan_type = next(t for t in declaration.document_types if work_order_section(t) is not None)
+    section = work_order_section(plan_type)
+    assert section is not None
+    module_sections = _module_sections(declaration, plan_type)
+    items = {
+        (part.component, wo_id): item
+        for part in queued
+        for wo_id, item in with_ids((part.plan or {}).get(section.id, ())).items()
+    }
+    needs: dict[WoRef, tuple[WoRef, ...]] = {}
+    direct: dict[WoRef, Waiting | None] = {}
+    modules: dict[WoRef, tuple[str, ...]] = {}
+    for part in queued:
+        found = work_order_needs(declaration, tdd, parts, part.component)
+        own = {
+            item_id
+            for s in module_sections
+            for item_id in with_ids((part.low_level or {}).get(s, ()))
+        }
+        for ref in (r for r in items if r[0] == part.component):
+            item, wo_needs = items[ref], found.get(ref[1], ())
+            deps = [(part.component, d) for d in refs(item, "depends_on") if d != ref[1]]
+            cross = [(n.component, o) for n in wo_needs for o in n.work_orders]
+            needs[ref] = tuple(r for r in dict.fromkeys([*deps, *cross]) if r in items)
+            direct[ref] = next(filter(None, (_cause(n, status) for n in wo_needs)), None)
+            modules[ref] = tuple(b for b in refs(item, "builds") if b in own)
+    if cycles := find_cycles((ref, n) for ref, its in needs.items() for n in its):
+        raise QueueCycle(_cycle_text(cycles[0], names))
+    waiting: dict[WoRef, Waiting | None] = {}
+    level = _levels(needs, {})
+    for ref in sorted(needs, key=level.__getitem__):
+        waiting[ref] = direct[ref] or next(
+            (Waiting("waits-on", "/".join(n)) for n in needs[ref] if waiting[n]), None
+        )
+    computed = _waves({r: n for r, n in needs.items() if not waiting[r]}, modules)
+    kept = {e.ref: e.wave for e in previous if e.moved and e.wave is not None}
+    entries = [
+        Entry(
+            ref=ref,
+            title=str(items[ref].get("title", "")),
+            wave=kept[ref] if ref in kept and ref in computed else computed.get(ref),
+            rank=0,  # set by `_ranked` at the end
+            moved=ref in kept and ref in computed,
+            waiting=waiting[ref],
+            needs=needs[ref],
+            modules=modules[ref],
+        )
+        for ref in items
+    ]
+    notes: list[str] = []
+    # a move that is no longer allowed goes back; that can make another one not allowed
+    while bad := [(e, why) for e in entries if e.moved and (why := _blocker(entries, e, e.wave))]:
+        notes += [f"{e.ref[1]} went back to wave {computed[e.ref]}: {why}" for e, why in bad]
+        back = {e.ref for e, _ in bad}
+        entries = [
+            replace(e, wave=computed[e.ref], moved=False) if e.ref in back else e for e in entries
+        ]
+    return _ranked(entries), notes
+
+
+def refusal(entries: Sequence[Entry], ref: WoRef, direction: Direction) -> str | None:
+    """Why the work order `ref` cannot move one wave `direction`, or None when it can."""
+    entry = next((e for e in entries if e.ref == ref), None)
+    if entry is None:
+        return f"{ref[1]} is not in the queue"
+    if entry.wave is None:
+        return "A waiting work order cannot move"
+    if direction == "earlier" and entry.wave == 1:
+        return f"{ref[1]} is in the first wave"
+    return _blocker(entries, entry, entry.wave + (1 if direction == "later" else -1))
+
+
+def move(entries: Sequence[Entry], ref: WoRef, direction: Direction) -> list[Entry]:
+    """`entries` with `ref` one wave `direction` and marked moved. Raises `MoveRefused`."""
+    if (why := refusal(entries, ref, direction)) is not None:
+        raise MoveRefused(why)
+    step = 1 if direction == "later" else -1
+    return _ranked(
+        [
+            replace(e, wave=e.wave + step, moved=True) if e.ref == ref and e.wave else e
+            for e in entries
+        ]
+    )
+
+
+def _cause(need: Need, status: Mapping[str, Status]) -> Waiting | None:
+    kind = status.get(need.component)
+    if kind == "no-low-level" or kind == "no-plan" or kind == "plan-not-ratified":
+        return Waiting(kind, need.component)
+    return Waiting("gap", need.gap) if need.gap else None
+
+
+def _module_sections(declaration: Declaration, plan_type: DocumentType) -> set[str]:
+    """The sections that `builds` targets whose item has no ref field (modules, entities)."""
+    section = work_order_section(plan_type)
+    assert section is not None and section.item is not None
+    builds = next(f for f in section.item.fields if f.name == "builds")
+    found = set()
+    for target in builds.targets:
+        ancestor, section_id, _ = plan_type.ref_target(target)
+        if ancestor is None:
+            continue
+        item = declaration.document_type(ancestor).section(section_id).item
+        if item is not None and all(f.type != "ref" for f in item.fields):
+            found.add(section_id)
+    return found
+
+
+def _levels(needs: Mapping[WoRef, Sequence[WoRef]], floor: Mapping[WoRef, int]) -> dict[WoRef, int]:
+    """Each work order -> 1 + the highest level of its needs, at least its `floor`."""
+    found: dict[WoRef, int] = {}
+    while todo := [r for r in needs if r not in found and set(needs[r]) <= found.keys()]:
+        for r in todo:
+            found[r] = max(floor.get(r, 1), 1 + max((found[n] for n in needs[r]), default=0))
+    return found
+
+
+def _waves(
+    needs: Mapping[WoRef, Sequence[WoRef]], modules: Mapping[WoRef, Sequence[str]]
+) -> dict[WoRef, int]:
+    """The waves, with the later of two same-component work orders that build the same module
+    in one wave moved one wave down (its dependents follow), lowest wave first, until none."""
+    refs_ = list(needs)
+    pairs = [
+        (a, b)
+        for i, a in enumerate(refs_)
+        for b in refs_[i + 1 :]
+        if a[0] == b[0] and set(modules[a]) & set(modules[b])
+    ]
+    floor: dict[WoRef, int] = {}
+    while True:
+        wave = _levels(needs, floor)
+        clashes = [(wave[a], b) for a, b in pairs if wave[a] == wave[b]]
+        if not clashes:
+            return wave
+        at, later = min(clashes, key=lambda c: c[0])
+        floor[later] = at + 1
+
+
+def _blocker(entries: Sequence[Entry], entry: Entry, target: int | None) -> str | None:
+    """The first move rule that `entry` in wave `target` breaks, as its refusal text."""
+    if target is None:
+        return None
+    waves = {e.ref: e.wave for e in entries}
+    for n in entry.needs:
+        if (w := waves.get(n)) is not None and w >= target:
+            return f"{n[1]} must come first"
+    for e in entries:
+        if entry.ref in e.needs and e.wave is not None and e.wave <= target:
+            return f"{e.ref[1]} needs it"
+    for e in entries:
+        same = e.ref != entry.ref and e.ref[0] == entry.ref[0] and e.wave == target
+        if same and (shared := [m for m in entry.modules if m in e.modules]):
+            return f"{e.ref[1]} builds {shared[0]} too"
+    return None
+
+
+def _ranked(entries: Sequence[Entry]) -> list[Entry]:
+    """`entries` with `rank` = the place in their wave (or among the waiting), in list order."""
+    seen: Counter[int | None] = Counter()
+    found = []
+    for e in entries:
+        seen[e.wave] += 1
+        found.append(replace(e, rank=seen[e.wave]))
+    return found
+
+
+def _cycle_text(cycle: Sequence[WoRef], names: Mapping[str, str]) -> str:
+    """`Cycle: A → B → A. Fix it in the TDD.`, a component named once for each run of it."""
+    comps = [c for c, _ in cycle]
+    path = [c for i, c in enumerate(comps) if c != comps[i - 1]] or comps[:1]
+    return f"Cycle: {' → '.join(names.get(c, c) for c in (*path, path[0]))}. Fix it in the TDD."

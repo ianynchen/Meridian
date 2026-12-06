@@ -1,0 +1,294 @@
+"""The work queue of a TDD (docs/superpowers/specs/2026-12-06-work-queue-design.md, "The
+design" and "Tests").
+
+The documents are synthetic. The Converter (COMP-C) has the shape of the trial Converter plan:
+9 work orders whose `depends_on` give 5 waves."""
+
+from dataclasses import replace
+
+import pytest
+
+from meridian.application.docmodel import load_declaration
+from meridian.application.docmodel.dependencies import ComponentDocs
+from meridian.application.docmodel.queue import (
+    Entry,
+    MoveRefused,
+    QueueCycle,
+    Waiting,
+    build_queue,
+    move,
+    refusal,
+)
+
+D = load_declaration()
+Content = dict[str, list[dict[str, object]]]
+NAMES = {"COMP-A": "Authoring", "COMP-C": "Converter", "COMP-R": "Runner", "COMP-S": "Store"}
+NAMES |= {"COMP-X": "Extractor", "COMP-P": "Parser", "COMP-B": "Beta"}
+
+#: The trial shape: work order -> its `depends_on`, in plan order (no WO-08).
+CONVERTER = {
+    "WO-01": [],
+    "WO-02": ["WO-01"],
+    "WO-03": ["WO-04"],
+    "WO-04": ["WO-02"],
+    "WO-05": ["WO-06"],
+    "WO-06": ["WO-02"],
+    "WO-07": ["WO-03", "WO-05"],
+    "WO-09": ["WO-01"],
+    "WO-10": ["WO-02"],
+}
+
+
+def contract(id: str, parties: list[str], provider: str, op: str = "op") -> dict[str, object]:
+    return {
+        "id": id,
+        "name": id,
+        "kind": "api",
+        "op": "add",
+        "parties": parties,
+        "provider": provider,
+        "description": "A.",
+        "operations": [{"name": op}],
+    }
+
+
+def tdd(*contracts: dict[str, object]) -> Content:
+    return {
+        "components": [{"id": c, "name": n} for c, n in NAMES.items()],
+        "contracts": list(contracts),
+    }
+
+
+def flow(id: str, implements: str | None = None, calls: str | None = None) -> dict[str, object]:
+    return {
+        "id": id,
+        "name": id,
+        "implements": [implements] if implements else [],
+        "steps": [{"step": "s1", "calls": calls}] if calls else [],
+    }
+
+
+def low_level(*flows: dict[str, object]) -> Content:
+    return {
+        "internal-structure": [
+            {"id": m, "module": m, "responsibility": "R."} for m in ("MOD-X", "MOD-Y")
+        ],
+        "data-model": [{"id": "ENT-Q", "entity": "Q", "fields": "F."}],
+        "flows": list(flows),
+    }
+
+
+def plan(*orders: tuple[str, list[str], list[str]]) -> Content:
+    return {
+        "work-orders": [
+            {"id": id, "title": f"Title {id}", "builds": builds, "depends_on": depends_on}
+            for id, builds, depends_on in orders
+        ]
+    }
+
+
+def converter(
+    builds: dict[str, list[str]] | None = None, depends: dict[str, list[str]] | None = None
+) -> ComponentDocs:
+    depends = CONVERTER | (depends or {})
+    return ComponentDocs(
+        "COMP-C",
+        low_level(flow("LF-C1")),
+        plan(*((wo, (builds or {}).get(wo, ["LF-C1"]), d) for wo, d in depends.items())),
+    )
+
+
+def build(*parts: ComponentDocs, content: Content | None = None, **kw: object) -> list[Entry]:
+    entries, notes = build_queue(
+        D, content or tdd(), parts, {p.component: "queued" for p in parts}, NAMES, **kw
+    )
+    assert notes == []
+    return entries
+
+
+def waves(entries: list[Entry]) -> dict[str, int | None]:
+    return {e.ref[1]: e.wave for e in entries}
+
+
+def in_order(entries: list[Entry]) -> list[str]:
+    placed = [e for e in entries if e.wave is not None]
+    return [e.ref[1] for e in sorted(placed, key=lambda e: (e.wave, e.rank))]
+
+
+def test_the_converter_plan_gives_its_five_waves() -> None:
+    entries = build(converter())
+    assert waves(entries) == {
+        "WO-01": 1,
+        "WO-02": 2,
+        "WO-09": 2,
+        "WO-04": 3,
+        "WO-06": 3,
+        "WO-10": 3,
+        "WO-03": 4,
+        "WO-05": 4,
+        "WO-07": 5,
+    }
+    # in a wave: the plan's order
+    assert in_order(entries) == [
+        "WO-01", "WO-02", "WO-09", "WO-04", "WO-06", "WO-10", "WO-03", "WO-05", "WO-07",
+    ]  # fmt: skip
+    first = entries[0]
+    assert (first.ref, first.title, first.rank, first.moved, first.waiting) == (
+        ("COMP-C", "WO-01"), "Title WO-01", 1, False, None,
+    )  # fmt: skip
+    assert next(e for e in entries if e.ref[1] == "WO-07").needs == (
+        ("COMP-C", "WO-03"), ("COMP-C", "WO-05"),
+    )  # fmt: skip
+
+
+def test_a_shared_module_moves_the_later_work_order_and_its_dependents() -> None:
+    entries = build(
+        converter(
+            builds={"WO-02": ["MOD-X", "LF-C1"], "WO-09": ["MOD-X"]},
+            depends={"WO-10": ["WO-09"]},
+        )
+    )
+    found = waves(entries)
+    assert (found["WO-02"], found["WO-09"], found["WO-10"]) == (2, 3, 4)
+    assert (found["WO-04"], found["WO-06"], found["WO-03"], found["WO-05"]) == (3, 3, 4, 4)
+    # a flow in `builds` is not a module
+    assert next(e for e in entries if e.ref[1] == "WO-02").modules == ("MOD-X",)
+
+
+def test_in_a_wave_the_tdd_component_order_comes_first() -> None:
+    # NAMES puts COMP-A before COMP-C, so the parts' order does not decide it
+    other = ComponentDocs("COMP-A", low_level(), plan(("WO-A-01", [], [])))
+    assert in_order(build(converter(), other))[:2] == ["WO-A-01", "WO-01"]
+
+
+def _waiting_parts() -> tuple[Content, list[ComponentDocs], dict[str, str]]:
+    content = tdd(
+        contract("CON-S", ["COMP-A", "COMP-S"], "COMP-S", "put"),
+        contract("CON-X", ["COMP-A", "COMP-X"], "COMP-X"),
+        contract("CON-A", ["COMP-R", "COMP-A"], "COMP-A", "get"),
+        contract("CON-P", ["COMP-R", "COMP-P"], "COMP-P"),
+    )
+    parts = [
+        ComponentDocs(
+            "COMP-A",
+            low_level(
+                flow("LF-A1", implements="CON-A.get", calls="CON-S.put"),
+                flow("LF-A2", calls="CON-X.op"),
+            ),
+            plan(
+                ("WO-A-01", ["LF-A1"], []),
+                ("WO-A-02", ["LF-A2"], []),
+                ("WO-A-03", [], ["WO-A-01"]),
+            ),
+        ),
+        ComponentDocs("COMP-X", low_level(), plan(("WO-X-01", [], []))),
+        ComponentDocs("COMP-P", low_level(flow("LF-P1", implements="CON-P.op")), None),
+        ComponentDocs(
+            "COMP-R",
+            low_level(flow("LF-R1", calls="CON-A.get"), flow("LF-R2", calls="CON-P.op")),
+            plan(("WO-R-01", ["LF-R1"], []), ("WO-R-02", ["LF-R2"], [])),
+        ),
+    ]
+    status = {"COMP-A": "queued", "COMP-X": "queued", "COMP-R": "queued"}
+    return content, parts, status | {"COMP-S": "no-low-level", "COMP-P": "plan-not-ratified"}
+
+
+def test_waiting_first_causes() -> None:
+    content, parts, status = _waiting_parts()
+    entries, notes = build_queue(D, content, parts, status, NAMES)
+    assert notes == []
+    found = {e.ref[1]: e.waiting for e in entries}
+    assert found == {
+        "WO-A-01": Waiting("no-low-level", "COMP-S"),
+        "WO-A-02": Waiting("gap", "no flow builds CON-X.op"),
+        "WO-A-03": Waiting("waits-on", "COMP-A/WO-A-01"),
+        "WO-X-01": None,
+        "WO-R-01": Waiting("waits-on", "COMP-A/WO-A-01"),
+        "WO-R-02": Waiting("plan-not-ratified", "COMP-P"),
+    }
+    assert waves(entries) == {
+        "WO-A-01": None,
+        "WO-A-02": None,
+        "WO-A-03": None,
+        "WO-X-01": 1,
+        "WO-R-01": None,
+        "WO-R-02": None,
+    }
+    assert next(e for e in entries if e.ref[1] == "WO-R-01").needs == (("COMP-A", "WO-A-01"),)
+
+
+def test_a_cycle_refuses_the_build() -> None:
+    content = tdd(
+        contract("CON-A", ["COMP-A", "COMP-B"], "COMP-A"),
+        contract("CON-B", ["COMP-A", "COMP-B"], "COMP-B"),
+    )
+    parts = [
+        ComponentDocs(
+            "COMP-A",
+            low_level(flow("LF-A1", implements="CON-A.op", calls="CON-B.op")),
+            plan(("WO-A-01", ["LF-A1"], [])),
+        ),
+        ComponentDocs(
+            "COMP-B",
+            low_level(flow("LF-B1", implements="CON-B.op", calls="CON-A.op")),
+            plan(("WO-B-01", [], []), ("WO-B-02", ["LF-B1"], ["WO-B-01"])),
+        ),
+    ]
+    with pytest.raises(QueueCycle) as raised:
+        build(*parts, content=content)
+    assert str(raised.value) == "Cycle: Authoring → Beta → Authoring. Fix it in the TDD."
+
+
+def test_moves_and_refusals() -> None:
+    entries = build(converter(builds={"WO-10": ["ENT-Q"], "WO-03": ["ENT-Q", "MOD-Y"]}))
+    c = "COMP-C"
+
+    later = move(entries, (c, "WO-09"), "later")
+    moved = next(e for e in later if e.ref[1] == "WO-09")
+    assert (moved.wave, moved.moved) == (3, True)
+    assert in_order(later)[:6] == ["WO-01", "WO-02", "WO-04", "WO-06", "WO-09", "WO-10"]
+    assert [e.rank for e in later if e.wave == 3] == [1, 2, 3, 4]
+    assert [e.rank for e in later if e.wave == 2] == [1]
+    back = move(later, (c, "WO-09"), "earlier")
+    assert waves(back)["WO-09"] == 2
+
+    assert refusal(entries, (c, "WO-02"), "earlier") == "WO-01 must come first"
+    assert refusal(entries, (c, "WO-02"), "later") == "WO-04 needs it"
+    assert refusal(entries, (c, "WO-10"), "later") == "WO-03 builds ENT-Q too"
+    assert refusal(entries, (c, "WO-01"), "earlier") == "WO-01 is in the first wave"
+    assert refusal(entries, (c, "WO-99"), "later") == "WO-99 is not in the queue"
+    assert refusal(entries, (c, "WO-09"), "later") is None
+    with pytest.raises(MoveRefused, match="^WO-04 needs it$"):
+        move(entries, (c, "WO-02"), "later")
+
+    # "Later" from the last wave makes a new wave
+    assert waves(move(entries, (c, "WO-07"), "later"))["WO-07"] == 6
+
+    content, parts, status = _waiting_parts()
+    waiting, _ = build_queue(D, content, parts, status, NAMES)
+    assert refusal(waiting, ("COMP-A", "WO-A-01"), "later") == "A waiting work order cannot move"
+
+
+def test_rebuild_keeps_a_valid_move_and_returns_an_impossible_one() -> None:
+    c = "COMP-C"
+    previous = move(move(build(converter()), (c, "WO-09"), "later"), (c, "WO-09"), "later")
+    assert waves(previous)["WO-09"] == 4
+
+    again = build(converter(), previous=previous)
+    kept = next(e for e in again if e.ref[1] == "WO-09")
+    assert (kept.wave, kept.moved) == (4, True)
+    assert in_order(again)[-4:] == ["WO-03", "WO-05", "WO-09", "WO-07"]
+
+    # WO-03 now needs WO-09, WO-11 is new and WO-10 is gone
+    changed = converter(depends={"WO-03": ["WO-04", "WO-09"], "WO-11": ["WO-07"]})
+    assert changed.plan is not None
+    changed = replace(
+        changed,
+        plan={"work-orders": [o for o in changed.plan["work-orders"] if o["id"] != "WO-10"]},
+    )
+    entries, notes = build_queue(D, tdd(), [changed], {c: "queued"}, NAMES, previous)
+    assert notes == ["WO-09 went back to wave 2: WO-03 needs it"]
+    back = next(e for e in entries if e.ref[1] == "WO-09")
+    assert (back.wave, back.moved) == (2, False)
+    assert waves(entries)["WO-11"] == 6
+    assert "WO-10" not in waves(entries)
