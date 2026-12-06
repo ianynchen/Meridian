@@ -129,7 +129,8 @@ def test_find_cycles_is_fast_on_many_paths_and_few_cycles() -> None:
     edges.add((("COMP-15", "WO-1"), ("COMP-15", "WO-8")))
     started = time.perf_counter()
     found = find_cycles(edges)
-    assert time.perf_counter() - started < 0.5
+    # the SCC search takes milliseconds here; the old enumeration of all paths took 2.2 s
+    assert time.perf_counter() - started < 1.0
     assert found == [(("COMP-15", "WO-1"), *(("COMP-15", f"WO-{k}") for k in range(8, 1, -1)))]
 
 

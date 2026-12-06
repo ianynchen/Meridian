@@ -1214,7 +1214,7 @@ After you pull this change, restart `meridian serve`. The start applies migratio
 A plan cuts the ratified low-level TDD of one component into work orders. One work order
 is one pull request. The design is `docs/components/plan.md`.
 
-1. Open a ratified low-level TDD and select **Start the PLAN**. Meridian makes the plan
+1. Open a ratified low-level TDD and select **Start the plan**. Meridian makes the plan
    with only its parent link.
 2. On the plan, select **Write the plan**. The button starts a `plan` run. One agent
    writes the Plan Summary and every work order as one suggestion. The button is there
