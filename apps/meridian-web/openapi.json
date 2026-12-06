@@ -1607,6 +1607,34 @@
         "title": "LimitsBody",
         "type": "object"
       },
+      "MoveIn": {
+        "properties": {
+          "direction": {
+            "enum": [
+              "earlier",
+              "later"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "work_order": {
+            "title": "Work Order",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "work_order",
+          "direction"
+        ],
+        "title": "MoveIn",
+        "type": "object"
+      },
       "NeedOut": {
         "description": "What work orders need from one other component (`Need`): its work orders that build the\nflows needed, through which operations; or `gap`, why no work order can be named.",
         "properties": {
@@ -1743,6 +1771,48 @@
           "base_seq"
         ],
         "title": "NewItemIn",
+        "type": "object"
+      },
+      "NotInQueueOut": {
+        "properties": {
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "no-low-level",
+              "low-level-not-ratified",
+              "no-plan",
+              "plan-not-ratified"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "component",
+          "name",
+          "reason",
+          "document_id"
+        ],
+        "title": "NotInQueueOut",
         "type": "object"
       },
       "OwnerBriefOut": {
@@ -1940,6 +2010,144 @@
           "model"
         ],
         "title": "ProfileBody",
+        "type": "object"
+      },
+      "QueueEntryOut": {
+        "properties": {
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "component_name": {
+            "title": "Component Name",
+            "type": "string"
+          },
+          "earlier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier"
+          },
+          "later": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Later"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "boolean"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "work_order": {
+            "title": "Work Order",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "work_order",
+          "title",
+          "component",
+          "component_name",
+          "needs",
+          "moved",
+          "earlier",
+          "later"
+        ],
+        "title": "QueueEntryOut",
+        "type": "object"
+      },
+      "QueueOut": {
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "title": "Built At",
+            "type": "string"
+          },
+          "built_by": {
+            "title": "Built By",
+            "type": "string"
+          },
+          "not_in_queue": {
+            "items": {
+              "$ref": "#/components/schemas/NotInQueueOut"
+            },
+            "title": "Not In Queue",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentRefOut"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingGroupOut"
+            },
+            "title": "Waiting",
+            "type": "array"
+          },
+          "waves": {
+            "items": {
+              "$ref": "#/components/schemas/WaveOut"
+            },
+            "title": "Waves",
+            "type": "array"
+          }
+        },
+        "required": [
+          "built_at",
+          "built_by",
+          "plans",
+          "not_in_queue",
+          "waves",
+          "waiting",
+          "notices",
+          "notes"
+        ],
+        "title": "QueueOut",
         "type": "object"
       },
       "Ratified": {
@@ -2800,6 +3008,82 @@
           "limits"
         ],
         "title": "VerbInEffect",
+        "type": "object"
+      },
+      "WaitingGroupOut": {
+        "description": "The work orders of `component` that wait for one cause (`subject`).",
+        "properties": {
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "component_name": {
+            "title": "Component Name",
+            "type": "string"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          },
+          "work_orders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Work Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "component",
+          "component_name",
+          "kind",
+          "subject",
+          "subject_name",
+          "document_id",
+          "work_orders"
+        ],
+        "title": "WaitingGroupOut",
+        "type": "object"
+      },
+      "WaveOut": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/QueueEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "wave": {
+            "title": "Wave",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "wave",
+          "entries"
+        ],
+        "title": "WaveOut",
         "type": "object"
       }
     }
@@ -4198,6 +4482,224 @@
           }
         },
         "summary": "Start a run that writes the plan: the work orders of the parent's design"
+      }
+    },
+    "/documents/{document_id}/queue": {
+      "get": {
+        "operationId": "get_queue_documents__document_id__queue_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The work queue of a TDD: its work orders in waves, or waiting"
+      },
+      "post": {
+        "operationId": "build_queue_documents__document_id__queue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build the work queue of a TDD again from its ratified plans"
+      }
+    },
+    "/documents/{document_id}/queue/move": {
+      "post": {
+        "operationId": "move_queue_entry_documents__document_id__queue_move_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move a work order one wave earlier or later"
       }
     },
     "/documents/{document_id}/ratify": {

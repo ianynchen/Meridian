@@ -312,6 +312,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The work queue of a TDD: its work orders in waves, or waiting */
+        get: operations["get_queue_documents__document_id__queue_get"];
+        put?: never;
+        /** Build the work queue of a TDD again from its ratified plans */
+        post: operations["build_queue_documents__document_id__queue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/queue/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a work order one wave earlier or later */
+        post: operations["move_queue_entry_documents__document_id__queue_move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/ratify": {
         parameters: {
             query?: never;
@@ -1170,6 +1205,21 @@ export interface components {
             /** Tool Calls */
             tool_calls?: number | "none" | null;
         };
+        /** MoveIn */
+        MoveIn: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "earlier" | "later";
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Work Order */
+            work_order: string;
+        };
         /**
          * NeedOut
          * @description What work orders need from one other component (`Need`): its work orders that build the
@@ -1217,6 +1267,20 @@ export interface components {
             fields: {
                 [key: string]: unknown;
             };
+        };
+        /** NotInQueueOut */
+        NotInQueueOut: {
+            /** Component */
+            component: string;
+            /** Document Id */
+            document_id: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no-low-level" | "low-level-not-ratified" | "no-plan" | "plan-not-ratified";
         };
         /**
          * OwnerBriefOut
@@ -1284,6 +1348,52 @@ export interface components {
             model: string;
             /** Name */
             name: string;
+        };
+        /** QueueEntryOut */
+        QueueEntryOut: {
+            /** Component */
+            component: string;
+            /** Component Name */
+            component_name: string;
+            /** Earlier */
+            earlier: string | null;
+            /** Later */
+            later: string | null;
+            /** Moved */
+            moved: boolean;
+            /** Needs */
+            needs: string[];
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Title */
+            title: string;
+            /** Work Order */
+            work_order: string;
+        };
+        /** QueueOut */
+        QueueOut: {
+            /**
+             * Built At
+             * Format: date-time
+             */
+            built_at: string;
+            /** Built By */
+            built_by: string;
+            /** Not In Queue */
+            not_in_queue: components["schemas"]["NotInQueueOut"][];
+            /** Notes */
+            notes: string[];
+            /** Notices */
+            notices: string[];
+            /** Plans */
+            plans: components["schemas"]["ComponentRefOut"][];
+            /** Waiting */
+            waiting: components["schemas"]["WaitingGroupOut"][];
+            /** Waves */
+            waves: components["schemas"]["WaveOut"][];
         };
         /** Ratified */
         Ratified: {
@@ -1619,6 +1729,33 @@ export interface components {
                 [key: string]: components["schemas"]["InEffect"];
             };
             profile: components["schemas"]["InEffect"];
+        };
+        /**
+         * WaitingGroupOut
+         * @description The work orders of `component` that wait for one cause (`subject`).
+         */
+        WaitingGroupOut: {
+            /** Component */
+            component: string;
+            /** Component Name */
+            component_name: string;
+            /** Document Id */
+            document_id: string | null;
+            /** Kind */
+            kind: string;
+            /** Subject */
+            subject: string;
+            /** Subject Name */
+            subject_name: string;
+            /** Work Orders */
+            work_orders: string[];
+        };
+        /** WaveOut */
+        WaveOut: {
+            /** Entries */
+            entries: components["schemas"]["QueueEntryOut"][];
+            /** Wave */
+            wave: number;
         };
     };
     responses: never;
@@ -2705,6 +2842,184 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_queue_documents__document_id__queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    build_queue_documents__document_id__queue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_queue_entry_documents__document_id__queue_move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
                 };
             };
             /** @description Bad Request */
