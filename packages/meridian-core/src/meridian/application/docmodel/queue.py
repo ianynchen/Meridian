@@ -179,7 +179,8 @@ def move(entries: Sequence[Entry], ref: WoRef, direction: Direction) -> list[Ent
     if (why := refusal(entries, ref, direction)) is not None:
         raise MoveRefused(why)
     step = 1 if direction == "later" else -1
-    placed = [e for e in entries if e.wave is not None]
+    # the computed waves are taken in queue order, as the build takes them
+    placed = sorted((e for e in entries if e.wave is not None), key=lambda e: e.order)
     computed = _waves({e.ref: e.needs for e in placed}, {e.ref: e.modules for e in placed})
     moved = _settled(
         [

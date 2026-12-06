@@ -1316,7 +1316,8 @@ is one pull request. The design is `docs/components/plan.md`.
     waiting." "Build anyway" builds; "Cancel" does not. With every plan ratified, it says so
     and still asks. The counts come from the TDD's latest ratified revision, as the build
     reads it (`GET /documents/{tdd_id}/queue/preview`). Only the latest ratified plan of a
-    component counts, and its low-level TDD and the TDD count at their latest ratification. A cycle in older data refuses the build (`Cycle: A → B →
+    component counts, and its low-level TDD and the TDD count at their latest ratification.
+    A cycle in older data refuses the build (`Cycle: A → B →
     A. Fix it in the TDD.`) and changes nothing.
   - **Waves.** A work order is in wave 1 with no need, else in 1 + the highest wave of its
     needs. Its needs are its `depends_on` and the work orders of other components that build
