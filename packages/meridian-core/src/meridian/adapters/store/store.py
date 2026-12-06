@@ -34,6 +34,7 @@ from meridian.application.ports import (
     ProposalPending,
     ProposalRow,
     QueueEntryRow,
+    QueueRebuilt,
     QueueRow,
     RatificationRow,
     ReviewAlreadyComplete,
@@ -1226,13 +1227,19 @@ class MeridianStore:
         assert found is not None
         return found
 
-    async def save_queue_entries(self, tdd_id: UUID, entries: Sequence[QueueEntryRow]) -> QueueRow:
+    async def save_queue_entries(
+        self, tdd_id: UUID, entries: Sequence[QueueEntryRow], built_at: datetime
+    ) -> QueueRow:
         async with self._tx() as conn:
+            # the lock holds off a rebuild until the move commits
             cur = await conn.execute(
-                self._q("SELECT 1 FROM {s}.work_queue WHERE tdd_id = %s FOR UPDATE"), (tdd_id,)
+                self._q("SELECT built_at FROM {s}.work_queue WHERE tdd_id = %s FOR UPDATE"),
+                (tdd_id,),
             )
-            if await cur.fetchone() is None:
+            if (head := await cur.fetchone()) is None:
                 raise LookupError(f"no work queue for {tdd_id}")
+            if head["built_at"] != built_at:
+                raise QueueRebuilt(str(tdd_id))
             await self._write_entries(conn, tdd_id, entries)
         found = await self.queue(tdd_id)
         assert found is not None

@@ -9,7 +9,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
-from meridian.application.ports import QueueEntryRow
+from meridian.application.ports import QueueEntryRow, QueueRebuilt
 
 SOURCES = {"tdd": str(uuid4()), "low_level": {"orders": str(uuid4())}}
 
@@ -63,12 +63,23 @@ async def test_replace_again_replaces_every_entry(
 
 async def test_save_entries_keeps_built_at(meridian_store: MeridianStore, tdd_id: UUID) -> None:
     built = await meridian_store.replace_queue(tdd_id, "a", SOURCES, [entry("WO-1")])
-    moved = await meridian_store.save_queue_entries(tdd_id, [entry("WO-1", wave=2)])
+    moved = await meridian_store.save_queue_entries(tdd_id, [entry("WO-1", wave=2)], built.built_at)
     assert (moved.built_at, moved.built_by, moved.sources) == (
         built.built_at, built.built_by, built.sources,
     )  # fmt: skip
     assert [e.wave for e in moved.entries] == [2]
     assert await meridian_store.queue(tdd_id) == moved
+
+
+async def test_save_entries_of_a_rebuilt_queue_is_refused(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    """A move read the queue, then a rebuild committed: the move's save changes nothing."""
+    old = await meridian_store.replace_queue(tdd_id, "a", SOURCES, [entry("WO-1")])
+    rebuilt = await meridian_store.replace_queue(tdd_id, "b", SOURCES, [entry("WO-2")])
+    with pytest.raises(QueueRebuilt):
+        await meridian_store.save_queue_entries(tdd_id, [entry("WO-1", wave=2)], old.built_at)
+    assert await meridian_store.queue(tdd_id) == rebuilt
 
 
 async def test_two_builds_at_once_leave_one_whole_queue(

@@ -66,6 +66,7 @@ from meridian.application.ports import (
     ProposalPending,
     ProposalRow,
     QueueEntryRow,
+    QueueRebuilt,
     QueueRow,
     RatificationRow,
     ReviewRequestRow,
@@ -1809,8 +1810,7 @@ class AuthoringService:
         structured = {} if tdd is None else tdd.structured
         parts = []
         for component, ratification in sources.low_level.items():
-            low = await self._ratified(ratification)
-            assert low is not None
+            low = await self.stored_revision(ratification.revision_id)
             plan = sources.plans.get(component)
             parts.append(
                 ComponentDocs(
@@ -1855,13 +1855,20 @@ class AuthoringService:
         row = await self._store.queue(tdd_id)
         rows = {(r.component, r.work_order): r for r in row.entries} if row else {}
         ref = next((k for k, r in rows.items() if (r.plan_id, k[1]) == (plan_id, work_order)), None)
-        if ref is None:
+        if row is None or ref is None:
             raise MoveRefused(f"{work_order} is not in the queue")
         moved = move([_queue_entry(r) for r in rows.values()], ref, way)
-        saved = await self._store.save_queue_entries(
-            tdd_id,
-            [_queue_entry_row(e, rows[e.ref].plan_id, rows[e.ref].plan_revision_id) for e in moved],
-        )
+        try:
+            saved = await self._store.save_queue_entries(
+                tdd_id,
+                [
+                    _queue_entry_row(e, rows[e.ref].plan_id, rows[e.ref].plan_revision_id)
+                    for e in moved
+                ],
+                row.built_at,
+            )
+        except QueueRebuilt:
+            raise MoveRefused("The queue was rebuilt. Reload the page.") from None
         return await self._queue_view(saved)
 
     async def _tdd(self, tdd_id: UUID) -> DocumentRow:
@@ -1871,30 +1878,33 @@ class AuthoringService:
         return doc
 
     async def _queue_sources(self, tdd_id: UUID) -> _QueueSources:
-        """What the TDD's queue is built from now. A low-level TDD counts at its latest
-        ratification, as a child reads its parent; a plan only while it is ratified (one back
-        to draft is not ratified). With no ratified low-level TDD, `no-low-level`: no plan can
-        start, and the needs have nothing of it to read."""
+        """What the TDD's queue is built from now: the components of the TDD's latest ratified
+        revision (a low-level TDD of a component no longer in it is left out). A low-level TDD
+        counts at its latest ratification, as a child reads its parent; a plan only while it is
+        ratified (one back to draft is not ratified)."""
         tdd = await self.latest_ratification(tdd_id)
         content = await self._ratified(tdd)
         names = _component_names({} if content is None else content.structured)
-        status: dict[str, Status] = dict.fromkeys(names, "no-low-level")
+        lows = {d.component: d for d in await self._store.children_of(tdd_id) if d.component}
+        status: dict[str, Status] = {}
         low_level: dict[str, RatificationRow] = {}
         plans: dict[str, tuple[UUID, UUID]] = {}
-        for low in await self._store.children_of(tdd_id):
-            ratification = await self.latest_ratification(low.id)
-            if low.component is None or ratification is None:
+        for c in names:
+            low = lows.get(c)
+            ratification = None if low is None else await self.latest_ratification(low.id)
+            if low is None or ratification is None:
+                status[c] = "no-low-level" if low is None else "low-level-not-ratified"
                 continue
-            low_level[low.component] = ratification
+            low_level[c] = ratification
             plan = next(iter(await self._store.children_of(low.id)), None)
             ratified = await self.latest_ratification(plan.id) if plan else None
             if plan is None:
-                status[low.component] = "no-plan"
+                status[c] = "no-plan"
             elif plan.state != "ratified" or ratified is None:
-                status[low.component] = "plan-not-ratified"
+                status[c] = "plan-not-ratified"
             else:
-                status[low.component] = "queued"
-                plans[low.component] = (plan.id, ratified.revision_id)
+                status[c] = "queued"
+                plans[c] = (plan.id, ratified.revision_id)
         return _QueueSources(tdd, low_level, plans, status)
 
     async def _queue_view(self, row: QueueRow, notes: tuple[str, ...] = ()) -> QueueView:

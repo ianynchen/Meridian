@@ -30,16 +30,19 @@ from meridian.domain.docmodel import Declaration, DocumentType
 
 #: A work order in the queue: (component id, work order id).
 WoRef = tuple[str, str]
-Status = Literal["queued", "no-low-level", "no-plan", "plan-not-ratified"]
+Status = Literal["queued", "no-low-level", "low-level-not-ratified", "no-plan", "plan-not-ratified"]
 Direction = Literal["earlier", "later"]
 
 
 @dataclass(frozen=True)
 class Waiting:
-    """Why a work order waits: the component (`no-low-level`, `no-plan`, `plan-not-ratified`),
-    the gap text (`gap`) or `component/WO` of the waiting work order it needs (`waits-on`)."""
+    """Why a work order waits: the component (`no-low-level`, `low-level-not-ratified`,
+    `no-plan`, `plan-not-ratified`), the gap text (`gap`) or `component/WO` of the waiting work
+    order it needs (`waits-on`)."""
 
-    kind: Literal["no-low-level", "no-plan", "plan-not-ratified", "gap", "waits-on"]
+    kind: Literal[
+        "no-low-level", "low-level-not-ratified", "no-plan", "plan-not-ratified", "gap", "waits-on"
+    ]
     subject: str
 
 
@@ -183,7 +186,7 @@ def move(entries: Sequence[Entry], ref: WoRef, direction: Direction) -> list[Ent
 
 def _cause(need: Need, status: Mapping[str, Status]) -> Waiting | None:
     kind = status.get(need.component)
-    if kind == "no-low-level" or kind == "no-plan" or kind == "plan-not-ratified":
+    if kind is not None and kind != "queued":
         return Waiting(kind, need.component)
     return Waiting("gap", need.gap) if need.gap else None
 
@@ -272,6 +275,8 @@ def _words(waiting: Waiting, names: Mapping[str, str]) -> str:
     name = names.get(waiting.subject, waiting.subject)
     if waiting.kind == "no-low-level":
         return f"{name} has no low-level TDD"
+    if waiting.kind == "low-level-not-ratified":
+        return f"the low-level TDD of {name} is not ratified"
     if waiting.kind == "no-plan":
         return f"{name} has no plan"
     if waiting.kind == "plan-not-ratified":

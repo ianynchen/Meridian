@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_component_dependencies import K2, STOCK, a_flow, old_tdd
-from test_frd import latest
+from test_frd import accept_all, latest
 from test_low_level_state import C1, C2, C3, K1, READ, add_scenarios, edit, service  # noqa: F401
 from test_tdd_ratify import add, chain, complete_tdd, ratify
 
@@ -16,7 +16,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring import service as authoring_service
 from meridian.application.docmodel.queue import MoveRefused, QueueCycle, Waiting
-from meridian.application.identity import operator
+from meridian.application.identity import agent, operator
 
 #: The work order of each component's plan (one each, the plan's prefix is the low-level's).
 W1, W2, W3 = "WO-ACME1-01", "WO-ACME2-01", "WO-ACME3-01"
@@ -30,27 +30,37 @@ class Queue:
 
 @pytest.fixture
 async def design(service: AuthoringService, meridian_store: MeridianStore) -> Queue:  # noqa: F811
+    return await three(service, meridian_store)
+
+
+async def three(
+    service: AuthoringService,  # noqa: F811
+    store: MeridianStore,
+    *,
+    draft: tuple[str, ...] = (),
+) -> Queue:
     """A ratified TDD with Api (C1, provides K1), Store (C2, calls K1) and Web (C3), and a
-    ratified low-level TDD per component; no plan yet."""
-    _, _, tdd_id = await chain(service, meridian_store)
-    await complete_tdd(service, meridian_store, tdd_id)
+    low-level TDD per component, ratified unless in `draft`; no plan yet."""
+    _, _, tdd_id = await chain(service, store)
+    await complete_tdd(service, store, tdd_id)
     for label, name in (("C2", "Store"), ("C3", "Web")):
-        await add(service, meridian_store, tdd_id, "components",
+        await add(service, store, tdd_id, "components",
                   {"label": label, "name": name, "op": "add", "responsibility": "Does."})  # fmt: skip
-    await add(service, meridian_store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
-    await edit(service, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2], provider=C1)
-    await ratify(service, meridian_store, tdd_id)
+    await add(service, store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
+    await edit(service, store, tdd_id, "contracts", 0, parties=[C1, C2], provider=C1)
+    await ratify(service, store, tdd_id)
     low: dict[str, UUID] = {}
     flows = {C1: a_flow(implements=READ), C2: a_flow(calls=READ), C3: a_flow()}
     for component in (C1, C2, C3):
         doc = await service.start_child(tdd_id, operator(), component)
         if component != C3:
-            await add(service, meridian_store, doc.id, "contract-details",
+            await add(service, store, doc.id, "contract-details",
                       {"contract": K1, "operations": [READ], "detail": "Fields."})  # fmt: skip
-        await add(service, meridian_store, doc.id, "design-summary", {"summary": "It serves."})
-        await add(service, meridian_store, doc.id, "flows", flows[component])
-        await add_scenarios(service, meridian_store, doc.id)
-        await ratify(service, meridian_store, doc.id)
+        await add(service, store, doc.id, "design-summary", {"summary": "It serves."})
+        await add(service, store, doc.id, "flows", flows[component])
+        await add_scenarios(service, store, doc.id)
+        if component not in draft:
+            await ratify(service, store, doc.id)
         low[component] = doc.id
     return Queue(tdd_id, low)
 
@@ -240,3 +250,80 @@ async def test_rebuild_keeps_a_valid_move(
     assert waves(rebuilt) == {W1: 1, W3: 2, W2: 2}
     assert [e.ref[1] for e in rebuilt.entries if e.moved] == [W3]
     assert rebuilt.notes == ()
+
+
+async def test_a_low_level_tdd_never_ratified_is_named_so(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+) -> None:
+    design = await three(service, meridian_store, draft=(C1,))
+    for component in (C2, C3):
+        await a_plan(service, meridian_store, design.low[component])
+    view = await service.build_queue(design.tdd, operator())
+    assert view.status == {C1: "low-level-not-ratified", C2: "queued", C3: "queued"}
+    [store] = [e for e in view.entries if e.ref == (C2, W2)]
+    assert store.waiting == Waiting("low-level-not-ratified", C1)
+
+
+async def test_a_component_gone_from_the_tdd_leaves_the_queue(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+) -> None:
+    for component in (C1, C2, C3):
+        await a_plan(service, meridian_store, design.low[component])
+    content = await latest(meridian_store, design.tdd)
+    [web] = [c for c in content.structured["components"] if c["id"] == C3]
+    base = await meridian_store.latest_revision(design.tdd)
+    assert base is not None
+    run = await service.start_run(design.tdd, "revise", base.id)
+    gone = [{"section": "components", "action": "delete", "block_id": web["block_id"]}]
+    await service.submit_suggestions(
+        design.tdd, [("Web goes.", gone)], [], agent(), run_id=run.id, attempts=1, usage=None
+    )
+    await accept_all(service, design.tdd)
+    await ratify(service, meridian_store, design.tdd)
+    view = await service.build_queue(design.tdd, operator())
+    assert view.status == {C1: "queued", C2: "queued"}
+    assert waves(view) == {W1: 1, W2: 2}
+
+
+async def test_a_move_after_a_rebuild_in_another_tab_is_refused(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plans = {c: await a_plan(service, meridian_store, design.low[c]) for c in (C1, C2, C3)}
+    await service.build_queue(design.tdd, operator())
+    save = meridian_store.save_queue_entries
+
+    async def rebuilt_first(*args: object) -> object:
+        await service.build_queue(design.tdd, operator())  # the other tab, between read and save
+        return await save(*args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(meridian_store, "save_queue_entries", rebuilt_first)
+    with pytest.raises(MoveRefused, match="^The queue was rebuilt. Reload the page.$"):
+        await service.move_queue_entry(design.tdd, plans[C3], W3, "later")
+    after = await service.queue_view(design.tdd)
+    assert after is not None and not [e for e in after.entries if e.moved]
+
+
+async def test_rebuild_notes_a_move_that_is_no_longer_allowed(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+) -> None:
+    """A move made when the needs were others (here written to the store): Store's work order
+    moved into wave 1, where the Api work order it needs is."""
+    for component in (C1, C2, C3):
+        await a_plan(service, meridian_store, design.low[component])
+    await service.build_queue(design.tdd, operator())
+    row = await meridian_store.queue(design.tdd)
+    assert row is not None
+    moved = [replace(e, wave=1, moved=True) if e.work_order == W2 else e for e in row.entries]
+    await meridian_store.save_queue_entries(design.tdd, moved, row.built_at)
+    rebuilt = await service.build_queue(design.tdd, operator())
+    assert rebuilt.notes == (f"{W2} went back to wave 2: {W1} must come first",)
+    assert waves(rebuilt) == {W1: 1, W3: 1, W2: 2}
+    assert not [e for e in rebuilt.entries if e.moved]

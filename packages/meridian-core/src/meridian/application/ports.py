@@ -45,6 +45,10 @@ class StaleBase(ValueError):
     """A save named a base revision that is no longer the document's latest."""
 
 
+class QueueRebuilt(ValueError):
+    """A move named a work queue that was built again since it was read."""
+
+
 class StaleRevision(ValueError):
     """A ratification named a revision that is no longer the document's latest."""
 
@@ -807,8 +811,11 @@ class DocumentStore(Protocol):
 
     async def queue(self, tdd_id: UUID) -> QueueRow | None: ...
 
-    async def save_queue_entries(self, tdd_id: UUID, entries: Sequence[QueueEntryRow]) -> QueueRow:
-        """Replace the entries only (a move); `built_at`, `built_by` and `sources` stay."""
+    async def save_queue_entries(
+        self, tdd_id: UUID, entries: Sequence[QueueEntryRow], built_at: datetime
+    ) -> QueueRow:
+        """Replace the entries only (a move); `built_at`, `built_by` and `sources` stay.
+        Raises `QueueRebuilt` when the queue's `built_at` is no longer `built_at`."""
         ...
 
     async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:
