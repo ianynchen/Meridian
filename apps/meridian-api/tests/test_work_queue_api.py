@@ -90,7 +90,10 @@ async def test_build_then_get(client: httpx.AsyncClient, engine: FakeEngine, dep
     assert (w2["needs"], w2["moved"]) == ([f"{C1}/{ids['w1']}", f"{C1}/{ids['w1b']}"], False)
     assert entries(queue)[ids["w1"]]["needs"] == []
     assert [p["id"] for p in queue["plans"]] == [C1, C2]
-    assert queue["not_in_queue"] == [{"component": C3, "name": "Web", "reason": "no-low-level", "document_id": tdd_id}]  # fmt: skip
+    assert queue["not_in_queue"] == [
+        {"component": C3, "name": "Web", "reason": "no-low-level", "document_id": tdd_id},
+        {"component": "integration", "name": "Integration plan", "reason": "no integration plan", "document_id": None},
+    ]  # fmt: skip
     assert queue["built_by"] == deps.operator.as_str()
     assert (queue["waiting"], queue["notices"], queue["notes"]) == ([], [], [])
     assert (await client.get(f"/documents/{tdd_id}/queue")).json() == queue

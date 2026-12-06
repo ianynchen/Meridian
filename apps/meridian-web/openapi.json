@@ -478,6 +478,19 @@
             "title": "Edges",
             "type": "array"
           },
+          "integration_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrationPlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "integration_ready": {
+            "$ref": "#/components/schemas/IntegrationReadyOut"
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/ProblemOut"
@@ -490,7 +503,9 @@
           "components",
           "edges",
           "cycles",
-          "problems"
+          "problems",
+          "integration_plan",
+          "integration_ready"
         ],
         "title": "ComponentsOut",
         "type": "object"
@@ -729,6 +744,16 @@
           "gate": {
             "$ref": "#/components/schemas/GateOut"
           },
+          "integration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ItemOut"
@@ -920,7 +945,8 @@
           "evidence_summary",
           "owner_brief",
           "research_check",
-          "needs"
+          "needs",
+          "integration"
         ],
         "title": "DocumentDetail",
         "type": "object"
@@ -1320,6 +1346,90 @@
           "source"
         ],
         "title": "InEffect",
+        "type": "object"
+      },
+      "IntegrationOut": {
+        "properties": {
+          "proven_elsewhere": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Proven Elsewhere",
+            "type": "object"
+          },
+          "waits": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/WaitsOut"
+              },
+              "type": "array"
+            },
+            "title": "Waits",
+            "type": "object"
+          }
+        },
+        "required": [
+          "waits",
+          "proven_elsewhere"
+        ],
+        "title": "IntegrationOut",
+        "type": "object"
+      },
+      "IntegrationPlanOut": {
+        "description": "The TDD's integration plan: counts of its latest revision.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "scenario_count": {
+            "title": "Scenario Count",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "waiting_items": {
+            "title": "Waiting Items",
+            "type": "integer"
+          },
+          "work_order_count": {
+            "title": "Work Order Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "scenario_count",
+          "work_order_count",
+          "waiting_items"
+        ],
+        "title": "IntegrationPlanOut",
+        "type": "object"
+      },
+      "IntegrationReadyOut": {
+        "description": "The integration plan's start rule: the TDD's latest revision is ratified and each\ncomponent has a ratified plan.",
+        "properties": {
+          "not_ready": {
+            "items": {
+              "$ref": "#/components/schemas/NotReadyOut"
+            },
+            "title": "Not Ready",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready",
+          "not_ready"
+        ],
+        "title": "IntegrationReadyOut",
         "type": "object"
       },
       "ItemOut": {
@@ -1800,7 +1910,9 @@
               "no-low-level",
               "low-level-not-ratified",
               "no-plan",
-              "plan-not-ratified"
+              "plan-not-ratified",
+              "no integration plan",
+              "the integration plan is not ratified"
             ],
             "title": "Reason",
             "type": "string"
@@ -1813,6 +1925,34 @@
           "document_id"
         ],
         "title": "NotInQueueOut",
+        "type": "object"
+      },
+      "NotReadyOut": {
+        "properties": {
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "no low-level TDD",
+              "no plan",
+              "the plan is not ratified"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "component",
+          "name",
+          "reason"
+        ],
+        "title": "NotReadyOut",
         "type": "object"
       },
       "OwnerBriefOut": {
@@ -1949,7 +2089,9 @@
               "no-plan",
               "plan-not-ratified",
               "not-built",
-              "provider-unknown"
+              "provider-unknown",
+              "no-integration-plan",
+              "integration-plan-not-ratified"
             ],
             "title": "Kind",
             "type": "string"
@@ -3032,6 +3174,32 @@
         "title": "VerbInEffect",
         "type": "object"
       },
+      "WaitOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          }
+        },
+        "required": [
+          "id",
+          "plan_id"
+        ],
+        "title": "WaitOut",
+        "type": "object"
+      },
       "WaitingGroupOut": {
         "description": "The work orders of `component` that wait for one cause (`subject`).",
         "properties": {
@@ -3090,6 +3258,33 @@
           "work_orders"
         ],
         "title": "WaitingGroupOut",
+        "type": "object"
+      },
+      "WaitsOut": {
+        "description": "The waits of an integration work order on one component.",
+        "properties": {
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "work_orders": {
+            "items": {
+              "$ref": "#/components/schemas/WaitOut"
+            },
+            "title": "Work Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "component",
+          "name",
+          "work_orders"
+        ],
+        "title": "WaitsOut",
         "type": "object"
       },
       "WaveOut": {
@@ -4299,6 +4494,76 @@
           }
         },
         "summary": "Start a run that drafts one feature's details"
+      }
+    },
+    "/documents/{document_id}/integration-plan": {
+      "post": {
+        "operationId": "integration_plan_documents__document_id__integration_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start the TDD's integration plan (made when it has none) and its plan run"
       }
     },
     "/documents/{document_id}/low-level-design": {

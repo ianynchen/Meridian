@@ -78,10 +78,17 @@ async def a_tdd(
 
 
 async def a_low_level(
-    client: httpx.AsyncClient, deps: AppDeps, tdd_id: str, component: str, *, ratify: bool = False
+    client: httpx.AsyncClient,
+    deps: AppDeps,
+    tdd_id: str,
+    component: str,
+    *,
+    ratify: bool = False,
+    proven_elsewhere: tuple[str, ...] = (),
 ) -> str:
-    """The low-level TDD of `component`; C1 builds K2.read_stock, C2 calls it. Ratified when
-    `ratify` (a plan can start from it)."""
+    """The low-level TDD of `component`; C1 builds K2.read_stock, C2 calls it; its summary
+    says the criteria `proven_elsewhere` are proven elsewhere. Ratified when `ratify` (a plan
+    can start from it)."""
     low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": component})).json()[
         "id"
     ]
@@ -90,7 +97,8 @@ async def a_low_level(
     for contract, op in ((K1, READ_ORDERS), (K2, READ_STOCK)):
         if component == C1 or contract == K2:
             await put(deps, low_id, "contract-details", {"contract": contract, "operations": [f"{contract}.{op['name']}"], "detail": "Fields."})  # fmt: skip
-    await put(deps, low_id, "design-summary", {"summary": "It serves."})
+    elsewhere = [{"entry": f"e{n}", "criterion": c, "reason": "The system proves it."} for n, c in enumerate(proven_elsewhere, 1)]  # fmt: skip
+    await put(deps, low_id, "design-summary", {"summary": "It serves.", **({"proven_elsewhere": elsewhere} if elsewhere else {})})  # fmt: skip
     await put(deps, low_id, "flows", flow(implements=f"{K2}.read_stock") if component == C1 else flow(calls=f"{K2}.read_stock"))  # fmt: skip
     content = await structured(deps, low_id)
     await put(deps, low_id, "integration-scenarios", {"name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E.", "contracts": [i["id"] for i in content["contract-details"]], "errors": [i["id"] for i in content.get("error-handling", ())]})  # fmt: skip
@@ -273,7 +281,9 @@ async def test_a_complete_project_has_no_problem(
         await ratify_only(client, plan)
     shown = await components(client, tdd_id)
     assert [(c["id"], c["step"], c["plan_state"]) for c in shown["components"]] == [(C1, 1, "ratified"), (C2, 2, "ratified")]  # fmt: skip
-    assert shown["cycles"] == [] and shown["problems"] == []
+    assert shown["cycles"] == []
+    # the integration plan is not written: the one line left before the work can start
+    assert [p["kind"] for p in shown["problems"]] == ["no-integration-plan"]
 
 
 async def test_the_needs_of_a_plan_follow_the_tdd_order_and_an_unknown_provider_comes_last(

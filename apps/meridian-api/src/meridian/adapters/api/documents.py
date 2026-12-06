@@ -39,12 +39,16 @@ from meridian.adapters.api.schemas import (
     ErrorOut,
     EvidenceSummaryOut,
     GateOut,
+    IntegrationOut,
+    IntegrationPlanOut,
+    IntegrationReadyOut,
     ItemOut,
     MoveIn,
     NeedOut,
     NewDocumentIn,
     NewItemIn,
     NotInQueueOut,
+    NotReadyOut,
     OwnerBriefOut,
     PassageOut,
     PlanNeedsOut,
@@ -72,6 +76,8 @@ from meridian.adapters.api.schemas import (
     SuggestionOut,
     SuggestionViewOut,
     WaitingGroupOut,
+    WaitOut,
+    WaitsOut,
     WaveOut,
 )
 from meridian.adapters.api.settings import SettingsPort
@@ -80,8 +86,8 @@ from meridian.application.assistants.runner import (
     can_design,
     can_design_details,
     can_low_level_design,
-    can_plan,
     can_research,
+    integration_not_ready,
     plan_waits,
     research_waits,
 )
@@ -111,8 +117,20 @@ from meridian.application.docmodel.dependencies import (
     unknown_providers,
     work_order_needs,
 )
-from meridian.application.docmodel.queue import MoveRefused, QueueCycle, refusal
-from meridian.application.docmodel.work_orders import work_order_section
+from meridian.application.docmodel.integration import (
+    integration_work_order_section,
+    proven_elsewhere,
+    system_scenarios_id,
+)
+from meridian.application.docmodel.queue import (
+    INTEGRATION,
+    MoveRefused,
+    QueueCycle,
+    Waiting,
+    not_queued_text,
+    refusal,
+)
+from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.ports import (
     DocumentRow,
     EvidenceCheck,
@@ -128,6 +146,9 @@ from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
 _log = logging.getLogger(__name__)
+
+#: The name the pages give the integration plan's entries (stored as `INTEGRATION`).
+_INTEGRATION_NAME = "Integration plan"
 
 
 @dataclass(frozen=True)
@@ -682,12 +703,79 @@ def documents_router(deps: AppDeps) -> APIRouter:
             )
             for contract in unknown_providers(decl, view.tdd, view.parts)
         ]
+        integration, plan_out = await service.integration_plan_of(document_id), None
+        if integration is None:
+            problems.append(
+                ProblemOut(
+                    kind="no-integration-plan",
+                    text="The integration plan is not written.",
+                    document_id=None,
+                )
+            )
+        else:
+            if integration.state != "ratified":
+                problems.append(
+                    ProblemOut(
+                        kind="integration-plan-not-ratified",
+                        text="The integration plan is not ratified.",
+                        document_id=integration.id,
+                    )
+                )
+            latest = (await service.document_view(integration.id)).latest_revision
+            content = (
+                {} if latest is None else StoredContent.model_validate(latest.content).structured
+            )
+            plan_type = decl.document_type(integration.doc_type)
+            iwo, sys = integration_work_order_section(plan_type), system_scenarios_id(plan_type)
+            plan_out = IntegrationPlanOut(
+                id=integration.id,
+                state=integration.state,
+                scenario_count=0 if sys is None else len(content.get(sys, ())),
+                work_order_count=0 if iwo is None else len(content.get(iwo.id, ())),
+                waiting_items=await waiting(integration.id),
+            )
+        not_ready = integration_not_ready(*await service.queue_preview(document_id))
         return ComponentsOut(
             components=out,
             edges=[list(e) for e in edges],
             cycles=[list(c) for c in cycles],
             problems=problems,
+            integration_plan=plan_out,
+            # the start rule of `DraftRunner.start_integration_plan`
+            integration_ready=IntegrationReadyOut(
+                ready=not not_ready and await service.latest_ratified(document_id),
+                not_ready=[
+                    NotReadyOut(component=c, name=name, reason=reason)  # type: ignore[arg-type]  # `_NOT_READY`'s words
+                    for c, name, reason in not_ready
+                ],
+            ),
         )
+
+    async def integration_out(tdd_id: UUID, orders: Sequence[object]) -> IntegrationOut:
+        """An integration plan's waits by component, and the criteria that the low-level
+        TDDs, at their latest ratification, say are proven elsewhere."""
+        view = await component_view(tdd_id)
+        by_prefix = {low.prefix: c for c, (low, _) in view.rows.items()}
+        order = {c: n for n, c in enumerate(view.names)}
+        waits: dict[str, list[WaitsOut]] = {}
+        for wo_id, item in with_ids(orders).items():
+            groups: dict[str, list[WaitOut]] = {}
+            for wait in refs(item, "waits"):
+                # the id's middle part is the prefix of its low-level TDD: WO-PRI4-02 -> PRI4
+                c = by_prefix.get(wait.partition("-")[2].rpartition("-")[0], "")
+                plan = view.rows.get(c, (None, None))[1]
+                groups.setdefault(c, []).append(
+                    WaitOut(id=wait, plan_id=None if plan is None else plan.id)
+                )
+            waits[wo_id] = [
+                WaitsOut(component=c, name=view.names.get(c, ""), work_orders=found)
+                for c, found in sorted(groups.items(), key=lambda g: order.get(g[0], len(order)))
+            ]
+        parts, _ = await service.ratified_parts(tdd_id)
+        elsewhere: dict[str, str] = {}
+        for c, criterion in proven_elsewhere(deps.declaration, parts):
+            elsewhere.setdefault(criterion, view.names.get(c) or c)
+        return IntegrationOut(waits=waits, proven_elsewhere=elsewhere)
 
     async def fixer(tdd_id: UUID) -> Callable[[str, str], UUID]:
         """The document that fixes a cause of a component: the TDD, the low-level TDD or the
@@ -721,6 +809,21 @@ def documents_router(deps: AppDeps) -> APIRouter:
         names = view.names
         entries = view.entries
 
+        def name_of(component: str) -> str:
+            return _INTEGRATION_NAME if component == INTEGRATION else names.get(component, "")
+
+        integration = []
+        if view.integration is not None:
+            doc = await service.integration_plan_of(view.tdd_id)
+            integration = [
+                NotInQueueOut(
+                    component=INTEGRATION,
+                    name=_INTEGRATION_NAME,
+                    reason=view.integration,  # type: ignore[arg-type]  # QueueView's two reasons
+                    document_id=None if doc is None else doc.id,
+                )
+            ]
+
         def gap_fix(provider: str) -> UUID:
             """The provider's low-level TDD, where the flow is missing; the TDD names a
             provider that is not known."""
@@ -737,8 +840,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             plans=[
                 ComponentRefOut(id=c, name=names.get(c, ""), plan_id=p, plan_state="ratified")
                 for c, p in view.plan_ids.items()
+                if c != INTEGRATION  # the plans are the components' plans
             ],
-            not_in_queue=not_in_queue(view.status, names, fix_at),
+            not_in_queue=[*not_in_queue(view.status, names, fix_at), *integration],
             waves=[
                 WaveOut(
                     wave=n,
@@ -748,7 +852,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                             work_order=e.ref[1],
                             title=e.title,
                             component=e.ref[0],
-                            component_name=names.get(e.ref[0], ""),
+                            component_name=name_of(e.ref[0]),
                             needs=[w if c == e.ref[0] else f"{c}/{w}" for c, w in e.needs],
                             moved=e.moved,
                             earlier=refusal(entries, e.ref, "earlier"),
@@ -763,19 +867,28 @@ def documents_router(deps: AppDeps) -> APIRouter:
             waiting=[
                 WaitingGroupOut(
                     component=c,
-                    component_name=names.get(c, ""),
+                    component_name=name_of(c),
                     kind=kind,
                     subject=subject,
                     subject_name=(
                         f"{subject.partition('/')[2]} of the {names.get(subject.partition('/')[0], '')}"
                         if kind == "waits-on"
+                        else not_queued_text(
+                            Waiting("wait-not-queued", subject, provider), names, view.status
+                        )
+                        if kind == "wait-not-queued"
                         else names.get(subject, subject)
                     ),
-                    provider_name=names.get(provider, "") if kind == "gap" else "",
+                    provider_name=names.get(provider, "")
+                    if kind in ("gap", "wait-not-queued")
+                    else "",
                     document_id=None
                     if kind == "waits-on"
                     else gap_fix(provider)
                     if kind == "gap"
+                    # the wait's plan, else its low-level TDD (`fix_at`'s rule)
+                    else fix_at(provider, "plan-not-ratified")
+                    if kind == "wait-not-queued"
                     else fix_at(subject, kind),
                     work_orders=wos,
                 )
@@ -902,6 +1015,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             )
         )
         doc_type = deps.declaration.document_type(doc.doc_type)
+        plan_orders = work_order_section(doc_type) or integration_work_order_section(doc_type)
         stored = None if rev is None else StoredContent.model_validate(rev.content)
         # a first draft is possible while the document holds at most its research (a PRD,
         # research.md §16); the owner's skip before any revision is a run (`creation_skip`)
@@ -1017,9 +1131,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and can_low_level_design(service, doc_type),
             can_plan=rev is not None
             and idle
-            and can_plan(doc_type)
-            and not structured.get("work-orders")
-            and not plan_waits(threads),
+            and plan_orders is not None
+            and not structured.get(plan_orders.id)
+            # an integration plan asks the owner nothing: an open item does not hold it
+            and not (work_order_section(doc_type) is not None and plan_waits(threads)),
             can_record_decisions=idle
             and await deps.coordinator.runner.can_record_decisions(document_id),
             decisions_notice=await service.decisions_notice(document_id),
@@ -1044,6 +1159,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             or (check := await service.research_check(document_id)) is None
             else ResearchCheckOut.model_validate(check, from_attributes=True),
             needs=await plan_needs(doc) if doc.doc_type == "plan" else None,
+            integration=None
+            if (iwo := integration_work_order_section(doc_type)) is None or doc.parent_id is None
+            else await integration_out(doc.parent_id, structured.get(iwo.id, ())),
         )
 
     @router.post(
@@ -1216,6 +1334,19 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def plan(document_id: UUID) -> Started:
         async with deps.coordinator.use() as runner:
             return Started(run=_run_out(await runner.start_plan(document_id)))
+
+    @router.post(
+        "/documents/{document_id}/integration-plan",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start the TDD's integration plan (made when it has none) and its plan run",
+    )
+    async def integration_plan(document_id: UUID) -> Started:
+        if (await service.document_view(document_id)).document.doc_type != "tdd":
+            raise ValueError("not a TDD")
+        async with deps.coordinator.use() as runner:
+            run = await runner.start_integration_plan(document_id, deps.operator)
+        return Started(run=_run_out(run))
 
     def _sweep() -> DecisionSweep:
         if deps.sweep is None:

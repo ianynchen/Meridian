@@ -62,6 +62,35 @@ def integration_work_order_section(doc_type: DocumentType) -> Section | None:
     return None
 
 
+def system_scenarios_id(doc_type: DocumentType) -> str | None:
+    """The id of the section whose items the integration work orders prove, or None."""
+    section = integration_work_order_section(doc_type)
+    if section is None or section.item is None:
+        return None
+    proof = next(f for f in section.item.fields if f.name == _PROOF)
+    return doc_type.ref_target(proof.targets[0])[1]
+
+
+def proven_elsewhere(
+    declaration: Declaration, parts: Sequence[ComponentDocs]
+) -> list[tuple[str, str]]:
+    """(component, criterion) for each criterion that the low-level TDD of a component in
+    `parts` names in `proven_elsewhere`, in the order of `parts`."""
+    summary_section = next(
+        (s for t in declaration.document_types if (s := _proven_elsewhere_section(t)) is not None),
+        None,
+    )
+    return [
+        (part.component, ac)
+        for part in parts
+        if summary_section is not None
+        for summary in (part.low_level or {}).get(summary_section.id, ())
+        if isinstance(summary, Mapping)
+        for row in rows(summary, _PROVEN_ELSEWHERE)
+        for ac in refs(row, "criterion")
+    ]
+
+
 def _key_flows_section(doc_type: DocumentType) -> Section | None:
     """The TDD's key flows: the item has the ref field `uses`."""
     for section in doc_type.sections:
@@ -126,9 +155,8 @@ def check_integration(
     tdd = ancestors.get(doc_type.parent) if doc_type.parent is not None else None
     if section is None or tdd is None:
         return []
-    assert section.item is not None
-    proof = next(f for f in section.item.fields if f.name == _PROOF)
-    scenarios_id = doc_type.ref_target(proof.targets[0])[1]
+    scenarios_id = system_scenarios_id(doc_type)
+    assert scenarios_id is not None
     orders = with_ids(content.structured.get(section.id, ()))
     scenarios = with_ids(content.structured.get(scenarios_id, ()))
     # A work order of a component plan -> its component (the ids are unique across plans).
@@ -147,21 +175,12 @@ def check_integration(
     ]  # fmt: skip
     flows_field = _flows_field(declaration, doc_type, scenarios_id)
     findings += _waits_miss(declaration, tdd.structured, parts, names, section.id, orders, scenarios, flows_field, owner)  # fmt: skip
-    summary_section = next(
-        (s for t in declaration.document_types if (s := _proven_elsewhere_section(t)) is not None),
-        None,
-    )
     proven = {ac for scenario in scenarios.values() for ac in refs(scenario, _CRITERIA)}
     findings += [
         DocFinding(code="criterion-not-proven", section=scenarios_id, item=None, field=_CRITERIA,
                    message=f"{ac} (proven elsewhere by the"
-                   f" {names.get(part.component, part.component)}) is in no system scenario")
-        for part in parts
-        if summary_section is not None
-        for summary in (part.low_level or {}).get(summary_section.id, ())
-        if isinstance(summary, Mapping)
-        for row in rows(summary, _PROVEN_ELSEWHERE)
-        for ac in refs(row, "criterion")
+                   f" {names.get(component, component)}) is in no system scenario")
+        for component, ac in proven_elsewhere(declaration, parts)
         if ac not in proven
     ]  # fmt: skip
     edges = {(o, d) for o, order in orders.items() for d in refs(order, _DEPENDS_ON) if d != o}
@@ -241,11 +260,9 @@ def _waits_miss(
 
 def describe_integration_checks(doc_type: DocumentType) -> list[str]:
     """One line for each check of this module, for an integration plan."""
-    section = integration_work_order_section(doc_type)
-    if section is None or section.item is None:
+    section, scenarios_id = integration_work_order_section(doc_type), system_scenarios_id(doc_type)
+    if section is None or scenarios_id is None:
         return []
-    proof = next(f for f in section.item.fields if f.name == _PROOF)
-    scenarios_id = doc_type.ref_target(proof.targets[0])[1]
     return [
         f"{section.id}: each id in {_WAITS} is a work order of a ratified plan of a component",
         (

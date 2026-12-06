@@ -332,19 +332,25 @@ def _settled(entries: Sequence[Entry]) -> list[Entry]:
     return found
 
 
+def not_queued_text(waiting: Waiting, names: Mapping[str, str], status: Mapping[str, str]) -> str:
+    """The wait of a `wait-not-queued` in words: "<WO> of the <component>, which is not in the
+    queue (<why>)"."""
+    why = (
+        "the plan has no such work order now"
+        if status.get(waiting.component) == "queued"
+        else "the plan is not ratified"
+    )
+    return (
+        f"{waiting.subject} of the {names.get(waiting.component, waiting.component)},"
+        f" which is not in the queue ({why})"
+    )
+
+
 def _words(waiting: Waiting, names: Mapping[str, str], status: Mapping[str, Status]) -> str:
     """The reason of `waiting` in words, for a note."""
     name = names.get(waiting.subject, waiting.subject)
     if waiting.kind == "wait-not-queued":
-        why = (
-            "the plan has no such work order now"
-            if status.get(waiting.component) == "queued"
-            else "the plan is not ratified"
-        )
-        return (
-            f"it waits for {waiting.subject} of the {names.get(waiting.component, waiting.component)},"
-            f" which is not in the queue ({why})"
-        )
+        return f"it waits for {not_queued_text(waiting, names, status)}"
     if waiting.kind == "no-low-level":
         return f"{name} has no low-level TDD"
     if waiting.kind == "low-level-not-ratified":

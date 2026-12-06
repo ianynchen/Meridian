@@ -279,17 +279,50 @@ class ComponentOut(BaseModel):
 
 class ProblemOut(BaseModel):
     kind: Literal[
-        "cycle", "no-low-level", "no-plan", "plan-not-ratified", "not-built", "provider-unknown"
+        "cycle",
+        "no-low-level",
+        "no-plan",
+        "plan-not-ratified",
+        "not-built",
+        "provider-unknown",
+        "no-integration-plan",
+        "integration-plan-not-ratified",
     ]
     text: str
     document_id: UUID | None  # where to fix it
+
+
+class IntegrationPlanOut(BaseModel):
+    """The TDD's integration plan: counts of its latest revision."""
+
+    id: UUID
+    state: str
+    scenario_count: int
+    work_order_count: int
+    waiting_items: int  # open items that wait on the owner
+
+
+class NotReadyOut(BaseModel):
+    component: str
+    name: str
+    reason: Literal["no low-level TDD", "no plan", "the plan is not ratified"]
+
+
+class IntegrationReadyOut(BaseModel):
+    """The integration plan's start rule: the TDD's latest revision is ratified and each
+    component has a ratified plan."""
+
+    ready: bool
+    not_ready: list[NotReadyOut]  # the TDD's order
 
 
 class ComponentsOut(BaseModel):
     components: list[ComponentOut]  # the TDD's order
     edges: list[list[str]]  # [needer, needed]
     cycles: list[list[str]]
-    problems: list[ProblemOut]  # cycles first
+    problems: list[ProblemOut]  # cycles first; the integration plan's line last
+    integration_plan: IntegrationPlanOut | None  # None: not written
+    integration_ready: IntegrationReadyOut
 
 
 class QueueEntryOut(BaseModel):
@@ -316,8 +349,9 @@ class WaitingGroupOut(BaseModel):
     component_name: str
     kind: str  # the `Waiting` kinds
     subject: str
-    subject_name: str
-    provider_name: str  # a gap: the component that must build the flow ("" when not known)
+    subject_name: str  # `wait-not-queued`: the wait in words, "<WO> of the <name>, which ..."
+    provider_name: str  # a gap: the component that must build the flow ("" when not known);
+    # `wait-not-queued`: the wait's component
     document_id: UUID | None  # where to fix it
     work_orders: list[str]
 
@@ -325,7 +359,14 @@ class WaitingGroupOut(BaseModel):
 class NotInQueueOut(BaseModel):
     component: str
     name: str
-    reason: Literal["no-low-level", "low-level-not-ratified", "no-plan", "plan-not-ratified"]
+    reason: Literal[
+        "no-low-level",
+        "low-level-not-ratified",
+        "no-plan",
+        "plan-not-ratified",
+        "no integration plan",
+        "the integration plan is not ratified",
+    ]
     document_id: UUID | None  # where to fix it
 
 
@@ -351,6 +392,24 @@ class MoveIn(BaseModel):
     plan_id: UUID
     work_order: str
     direction: Literal["earlier", "later"]
+
+
+class WaitOut(BaseModel):
+    id: str  # a work order of a component plan
+    plan_id: UUID | None  # its component's plan; None: the component has none
+
+
+class WaitsOut(BaseModel):
+    """The waits of an integration work order on one component."""
+
+    component: str  # "" when no low-level TDD has the wait's prefix
+    name: str
+    work_orders: list[WaitOut]
+
+
+class IntegrationOut(BaseModel):
+    waits: dict[str, list[WaitsOut]]  # each integration work order: by component, TDD order
+    proven_elsewhere: dict[str, str]  # a criterion -> the component that proves it elsewhere
 
 
 class DocumentDetail(BaseModel):
@@ -383,7 +442,8 @@ class DocumentDetail(BaseModel):
     can_design: bool  # one chosen option, no Design Summary item, a revision, no run working
     can_design_details: bool  # a Design Summary item, no pending decision, a revision, idle
     can_low_level_design: bool  # a child item, no Integration Scenarios item, a revision, idle
-    can_plan: bool  # a type with work orders, no work order, no open question, idle
+    can_plan: bool  # a type with work orders, no work order, idle; a component plan: no open
+    # question
     can_record_decisions: bool  # ratified, something not yet in Binnacle, idle
     decisions_notice: str | None  # "Ratify is not finished" while decisions are not recorded
     coverage: list[CoverageOut]
@@ -393,6 +453,7 @@ class DocumentDetail(BaseModel):
     owner_brief: OwnerBriefOut | None  # the newest revision's that has one; None: none has
     research_check: ResearchCheckOut | None  # `assisted` mode only, while the research waits
     needs: PlanNeedsOut | None  # a plan only: what it needs from other components
+    integration: IntegrationOut | None  # an integration plan only
 
 
 class StartChildIn(BaseModel):

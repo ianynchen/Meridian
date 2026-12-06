@@ -354,6 +354,14 @@ _NOT_READY = {
 }
 
 
+def integration_not_ready(
+    status: Mapping[str, str], names: Mapping[str, str]
+) -> list[tuple[str, str, str]]:
+    """The components that hold the integration plan's start, from `queue_preview`'s `status`
+    and `names`: (id, name, reason), in the TDD's order."""
+    return [(c, names.get(c) or c, _NOT_READY[s]) for c, s in status.items() if s != "queued"]
+
+
 def _integration_input(
     declaration: Declaration,
     tdd: Mapping[str, Sequence[object]],
@@ -1003,14 +1011,10 @@ class DraftRunner:
         ratified (the status of the work queue's sources, `queue_preview`)."""
         if not await self._service.latest_ratified(tdd_id):
             return "Start the integration plan needs the TDD's latest revision ratified"
-        status, names = await self._service.queue_preview(tdd_id)
-        not_ready = [
-            f"{names.get(c) or c}: {_NOT_READY[s]}" for c, s in status.items() if s != "queued"
-        ]
-        if not_ready:
+        if not_ready := integration_not_ready(*await self._service.queue_preview(tdd_id)):
             return (
                 "The integration plan needs a ratified plan of each component. Not ready: "
-                + "; ".join(not_ready)
+                + "; ".join(f"{name}: {reason}" for _, name, reason in not_ready)
             )
         return None
 

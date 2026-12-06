@@ -261,6 +261,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/integration-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the TDD's integration plan (made when it has none) and its plan run */
+        post: operations["integration_plan_documents__document_id__integration_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/low-level-design": {
         parameters: {
             query?: never;
@@ -879,6 +896,8 @@ export interface components {
             cycles: string[][];
             /** Edges */
             edges: string[][];
+            integration_plan: components["schemas"]["IntegrationPlanOut"] | null;
+            integration_ready: components["schemas"]["IntegrationReadyOut"];
             /** Problems */
             problems: components["schemas"]["ProblemOut"][];
         };
@@ -971,6 +990,7 @@ export interface components {
             document: components["schemas"]["DocumentOut"];
             evidence_summary: components["schemas"]["EvidenceSummaryOut"] | null;
             gate: components["schemas"]["GateOut"];
+            integration: components["schemas"]["IntegrationOut"] | null;
             /** Items */
             items: components["schemas"]["ItemOut"][];
             needs: components["schemas"]["PlanNeedsOut"] | null;
@@ -1155,6 +1175,47 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** IntegrationOut */
+        IntegrationOut: {
+            /** Proven Elsewhere */
+            proven_elsewhere: {
+                [key: string]: string;
+            };
+            /** Waits */
+            waits: {
+                [key: string]: components["schemas"]["WaitsOut"][];
+            };
+        };
+        /**
+         * IntegrationPlanOut
+         * @description The TDD's integration plan: counts of its latest revision.
+         */
+        IntegrationPlanOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Scenario Count */
+            scenario_count: number;
+            /** State */
+            state: string;
+            /** Waiting Items */
+            waiting_items: number;
+            /** Work Order Count */
+            work_order_count: number;
+        };
+        /**
+         * IntegrationReadyOut
+         * @description The integration plan's start rule: the TDD's latest revision is ratified and each
+         *     component has a ratified plan.
+         */
+        IntegrationReadyOut: {
+            /** Not Ready */
+            not_ready: components["schemas"]["NotReadyOut"][];
+            /** Ready */
+            ready: boolean;
+        };
         /** ItemOut */
         ItemOut: {
             /** Block Id */
@@ -1297,7 +1358,19 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no-low-level" | "low-level-not-ratified" | "no-plan" | "plan-not-ratified";
+            reason: "no-low-level" | "low-level-not-ratified" | "no-plan" | "plan-not-ratified" | "no integration plan" | "the integration plan is not ratified";
+        };
+        /** NotReadyOut */
+        NotReadyOut: {
+            /** Component */
+            component: string;
+            /** Name */
+            name: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no low-level TDD" | "no plan" | "the plan is not ratified";
         };
         /**
          * OwnerBriefOut
@@ -1349,7 +1422,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "cycle" | "no-low-level" | "no-plan" | "plan-not-ratified" | "not-built" | "provider-unknown";
+            kind: "cycle" | "no-low-level" | "no-plan" | "plan-not-ratified" | "not-built" | "provider-unknown" | "no-integration-plan" | "integration-plan-not-ratified";
             /** Text */
             text: string;
         };
@@ -1757,6 +1830,13 @@ export interface components {
             };
             profile: components["schemas"]["InEffect"];
         };
+        /** WaitOut */
+        WaitOut: {
+            /** Id */
+            id: string;
+            /** Plan Id */
+            plan_id: string | null;
+        };
         /**
          * WaitingGroupOut
          * @description The work orders of `component` that wait for one cause (`subject`).
@@ -1778,6 +1858,18 @@ export interface components {
             subject_name: string;
             /** Work Orders */
             work_orders: string[];
+        };
+        /**
+         * WaitsOut
+         * @description The waits of an integration work order on one component.
+         */
+        WaitsOut: {
+            /** Component */
+            component: string;
+            /** Name */
+            name: string;
+            /** Work Orders */
+            work_orders: components["schemas"]["WaitOut"][];
         };
         /** WaveOut */
         WaveOut: {
@@ -2685,6 +2777,64 @@ export interface operations {
             path: {
                 document_id: string;
                 feature_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    integration_plan_documents__document_id__integration_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
             };
             cookie?: never;
         };
