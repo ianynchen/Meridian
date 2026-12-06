@@ -374,6 +374,37 @@ class EvidenceCheck:
 
 
 @dataclass(frozen=True)
+class QueueEntryRow:
+    """One work order in a TDD's work queue. `wave` is None while it waits (`waiting` says why);
+    `order` is its place in the queue (stored as `position`)."""
+
+    plan_id: UUID
+    plan_revision_id: UUID
+    component: str
+    work_order: str
+    title: str
+    wave: int | None
+    rank: int
+    order: int
+    moved: bool
+    waiting: Json | None
+    needs: Json
+    modules: Json
+
+
+@dataclass(frozen=True)
+class QueueRow:
+    """A TDD's work queue. `sources` is `{"tdd": <revision id>, "low_level": {<component>:
+    <revision id>}}`; `entries` are in queue order: by wave, the waiting ones last."""
+
+    tdd_id: UUID
+    built_at: datetime
+    built_by: str
+    sources: Json
+    entries: tuple[QueueEntryRow, ...]
+
+
+@dataclass(frozen=True)
 class NewSuggestion:
     """One suggestion of a run, as `insert_suggestions` stores it (DEC-0020)."""
 
@@ -764,6 +795,19 @@ class DocumentStore(Protocol):
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
         """The rows of the document's latest succeeded review run, by `evidence`; [] when
         that run wrote none (or there is no such run)."""
+        ...
+
+    async def replace_queue(
+        self, tdd_id: UUID, built_by: str, sources: Json, entries: Sequence[QueueEntryRow]
+    ) -> QueueRow:
+        """Write the TDD's queue whole, in one transaction: a new `built_at`, every old entry
+        gone. Two builds at once leave one of them, never a mix."""
+        ...
+
+    async def queue(self, tdd_id: UUID) -> QueueRow | None: ...
+
+    async def save_queue_entries(self, tdd_id: UUID, entries: Sequence[QueueEntryRow]) -> QueueRow:
+        """Replace the entries only (a move); `built_at`, `built_by` and `sources` stay."""
         ...
 
     async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:
