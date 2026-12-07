@@ -157,7 +157,8 @@ async def test_unknown_ids_are_404(http: httpx.AsyncClient) -> None:
     for method, body in (("PUT", {"url": "git@h:o/r.git"}), ("DELETE", None)):
         response = await http.request(method, f"/systems/{system}/repos/{NO_ID}", json=body)
         assert (response.status_code, response.json()) == (404, {"detail": f"No repo {NO_ID}"})
-    document = await http.get(f"/systems/{system}/repos/{NO_ID}/documents/{NO_ID}")
+    repo = (await http.post(f"/systems/{system}/repos", json={"url": "git@h:o/r.git"})).json()
+    document = await http.get(f"/systems/{system}/repos/{repo['id']}/documents/{NO_ID}")
     assert (document.status_code, document.json()) == (404, {"detail": f"No document {NO_ID}"})
 
 
@@ -191,11 +192,17 @@ async def test_scan_then_read_the_documents(
     assert set(body) == {"name", "markdown", "commit", "sextant_version", "scanned_at"}
     assert (body["name"], body["markdown"], body["sextant_version"]) == ("lib", "# lib\n", "9.9.9")
     assert body["commit"] == shown["main_now"]
-    elsewhere = await http.get(f"/systems/{system}/repos/{NO_ID}/documents/{doc_id}")
-    assert (elsewhere.status_code, elsewhere.json()) == (404, {"detail": f"No document {doc_id}"})
+    no_system = await http.get(f"/systems/{NO_ID}/repos/{repo.id}/documents/{doc_id}")
+    assert (no_system.status_code, no_system.json()) == (404, {"detail": f"No system {NO_ID}"})
+    no_repo = await http.get(f"/systems/{system}/repos/{NO_ID}/documents/{doc_id}")
+    assert (no_repo.status_code, no_repo.json()) == (404, {"detail": f"No repo {NO_ID}"})
 
     again = await http.post(f"/systems/{system}/scan")
     assert (again.status_code, again.json()) == (409, {"detail": "Every repo is current"})
+
+    other = await meridian_store.add_repo(system, "git@h:o/other.git", "main", None)
+    elsewhere = await http.get(f"/systems/{system}/repos/{other.id}/documents/{doc_id}")
+    assert (elsewhere.status_code, elsewhere.json()) == (404, {"detail": f"No document {doc_id}"})
 
 
 async def test_a_second_scan_and_a_remove_while_scanning_are_409(

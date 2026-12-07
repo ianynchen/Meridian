@@ -152,7 +152,8 @@ async def test_start_scan_runs_repos_one_after_the_other_and_saves_documents(
     ]
     assert {view.state for view in detail.repos} == {"current"}
     assert (detail.scan_button.on, detail.scan_button.why) == (False, "Every repo is current")
-    text = await service.document(detail.repos[0].documents[1].id)
+    repo, doc = detail.repos[0].repo, detail.repos[0].documents[1]
+    text = await service.document(system.id, repo.id, doc.id)
     assert (text.markdown, text.commit) == ("# lib\n", a[1])
     with pytest.raises(ScanRefused, match="^Every repo is current$"):
         await service.start_scan(system.id)

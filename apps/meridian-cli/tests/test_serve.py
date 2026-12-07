@@ -247,6 +247,7 @@ async def _save_through_the_api(
         ):  # read-only: not sent back
             del body[key]
         body["agents"]["research_skip"] = "rule"
+        body["shared_limits"]["time_cap_seconds"] = 900
         body["verbs"]["draft"]["profile"] = "opus"
         reply = await client.put("/settings", json=body)
     assert reply.status_code == 200, reply.text
@@ -290,4 +291,4 @@ async def test_a_settings_save_gives_systems_the_new_sextant(
         system = await deps.systems.create_system("core", None)
         detail = await deps.systems.system_detail(system.id)
         assert detail.sextant_version == "9.9.9"
-        assert detail.scan_button.why == "Every repo is current"
+        assert deps.systems._time_cap == 900  # the next scan's cap, with no restart

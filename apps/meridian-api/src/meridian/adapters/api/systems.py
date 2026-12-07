@@ -134,10 +134,7 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
         summary="One scanned document: its Markdown, commit and Sextant version",
     )
     async def get_document(system_id: UUID, repo_id: UUID, doc_id: UUID) -> SystemDocumentOut:
-        found = await need().document(doc_id)
-        # shortcut: the system id is not checked (the service has no repo lookup to call)
-        if found.info.repo_id != repo_id:
-            raise LookupError(f"No document {doc_id}")
+        found = await need().document(system_id, repo_id, doc_id)
         return SystemDocumentOut(
             name=found.info.name,
             markdown=found.markdown,

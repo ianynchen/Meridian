@@ -132,6 +132,10 @@ class SystemsService:
         self._version_error = "not read yet"
         self._tasks: set[asyncio.Task[None]] = set()
 
+    def set_time_cap(self, seconds: float) -> None:
+        """A settings save changed the default time cap; the next scan takes it."""
+        self._time_cap = seconds
+
     def set_sextant(self, settings: SextantSettings | None) -> None:
         """A settings save changed `[sextant]`; the caller then calls `refresh_version()`."""
         self._sextant = settings
@@ -200,9 +204,11 @@ class SystemsService:
         except ScanActive:
             raise ScanActive("Wait for the scan of this repo to end") from None
 
-    async def document(self, doc_id: UUID) -> DocumentText:
+    async def document(self, system_id: UUID, repo_id: UUID, doc_id: UUID) -> DocumentText:
+        await self._system(system_id)
+        await self._repo(system_id, repo_id)
         found = await self._store.document(doc_id)
-        if found is None:
+        if found is None or found.info.repo_id != repo_id:
             raise LookupError(f"No document {doc_id}")
         return found
 

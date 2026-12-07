@@ -152,15 +152,13 @@ async def prepare(
 
     failed = await store.fail_active_scans(RESTART_REASON)
     logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
-    cap = config.limits.get("default", Limits()).time_cap_seconds  # None: "none", no limit
-    systems = SystemsService(
-        store, config.sextant, config.scratch_dir, math.inf if cap is None else cap
-    )
+    systems = SystemsService(store, config.sextant, config.scratch_dir, _scan_cap(config))
     await systems.refresh_version()
     stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(*build_runner(new, service, declaration, sweep, make_engine))
+        systems.set_time_cap(_scan_cap(new))
         systems.set_sextant(new.sextant)
         await systems.refresh_version()
 
@@ -174,6 +172,12 @@ async def prepare(
         settings=SettingsFile(config_path, apply) if config_path else None,
         systems=systems,
     )
+
+
+def _scan_cap(config: MeridianConfig) -> float:
+    """The time cap of one repo's scan: the default limit's; its "none" is no limit."""
+    cap = config.limits.get("default", Limits()).time_cap_seconds
+    return math.inf if cap is None else cap
 
 
 class _Stoppable(Protocol):
