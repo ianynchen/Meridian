@@ -598,10 +598,16 @@ class DocumentStore(Protocol):
         threads: Sequence[NewThread],
         messages: Sequence[NewThreadMessage] = (),
         run_id: UUID | None = None,
+        *,
+        succeed_on: UUID | None = None,
+        attempts: int = 1,
+        usage: dict[str, object] | None = None,
     ) -> list[ThreadRow]:
         """Insert `threads`, then `messages` (their first messages, if any), in one
-        transaction. Raises `RunInProgress` while a run other than `run_id` works on a
-        thread's document."""
+        transaction; with `succeed_on`, also mark run `run_id` `succeeded` on that document
+        with `attempts` and `usage` (the threads are its result). Raises `RunInProgress`
+        while a run other than `run_id` works on a thread's document, and `ValueError` when
+        `run_id` is not running on `succeed_on`; nothing is written then."""
         ...
 
     async def add_message(

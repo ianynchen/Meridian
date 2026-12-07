@@ -4,7 +4,7 @@ their waits, and the stored sources and the out-of-date notices cover it."""
 
 import pytest
 from test_frd import accept_all, latest
-from test_integration_plan_checks import IWO, W1B, Integration, design  # noqa: F401
+from test_integration_plan_checks import IWO, W1B, Integration, design, reviewed_all  # noqa: F401
 from test_low_level_state import C1, C2, edit, service  # noqa: F401
 from test_tdd_ratify import ratify
 from test_work_queue_service import W1, W2, three, waves
@@ -37,6 +37,7 @@ async def test_the_integration_work_order_comes_after_its_waits(
     meridian_store: MeridianStore,
     design: Integration,  # noqa: F811
 ) -> None:
+    await reviewed_all(service, design.plan)
     await ratify(service, meridian_store, design.plan)
     view = await service.build_queue(design.tdd, operator())
     found = waves(view)
@@ -56,6 +57,7 @@ async def test_a_wait_gone_from_a_ratified_plan_is_not_in_the_queue(
 ) -> None:
     """Review Focus 3: the Api plan is ratified again after the integration plan, without the
     work order that the integration plan waits for."""
+    await reviewed_all(service, design.plan)
     await ratify(service, meridian_store, design.plan)
     await service.build_queue(design.tdd, operator())
     gone = (await latest(meridian_store, design.api_plan)).structured["work-orders"][1]
@@ -99,6 +101,7 @@ async def test_the_integration_plan_ratified_after_the_build_gives_a_notice(
     design: Integration,  # noqa: F811
 ) -> None:
     await service.build_queue(design.tdd, operator())
+    await reviewed_all(service, design.plan)
     await ratify(service, meridian_store, design.plan)
     read = await service.queue_view(design.tdd)
     assert read is not None

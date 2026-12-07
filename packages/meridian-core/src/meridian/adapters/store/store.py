@@ -555,14 +555,22 @@ class MeridianStore:
         threads: Sequence[NewThread],
         messages: Sequence[NewThreadMessage] = (),
         run_id: UUID | None = None,
+        *,
+        succeed_on: UUID | None = None,
+        attempts: int = 1,
+        usage: dict[str, object] | None = None,
     ) -> list[ThreadRow]:
         async with self._tx() as conn:
-            for document_id in sorted({t.document_id for t in threads}):
+            locked = {t.document_id for t in threads} | ({succeed_on} if succeed_on else set())
+            for document_id in sorted(locked):
                 await self._lock(conn, document_id)
                 await self._refuse_foreign_run(conn, document_id, run_id)
             rows = [await self._insert_thread(conn, t) for t in threads]
             for message in messages:
                 await self._insert_message(conn, message)
+            if succeed_on is not None:
+                assert run_id is not None  # the run whose result the threads are
+                await self._succeed_run(conn, run_id, succeed_on, attempts, usage)
             return rows
 
     async def _insert_thread(self, conn: Conn, t: NewThread) -> ThreadRow:
