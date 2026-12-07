@@ -1,7 +1,7 @@
 """A stand-in for the `sextant` command in the scan tests: it writes known Markdown and logs
 each call (argv, ANTHROPIC_API_KEY, whether `.venv` is there) as one JSON line into the file
 `FAKE_SEXTANT_LOG` names. `FAKE_SEXTANT_MODE` picks the case: ok, no-module, analyze-fails,
-enrich-fails, sleep. The error texts copy the real Sextant's (see test_systems_scan.py)."""
+enrich-fails, partial, sleep. The error texts copy the real Sextant's (see test_systems_scan.py)."""
 
 import json
 import os
@@ -68,6 +68,10 @@ elif args[:2] == ["module", "enrich"]:
     log()
     if mode == "enrich-fails":
         fail("Error: the agent gave no answer")
+    if mode == "partial":
+        print("refused claim 2: no such row")
+        print("refused claim 5: names no endpoint")
+        print("partial answer (max turns reached) — overlay reflects what exists")
     with open(workspace() / "render" / "architecture.md", "a") as file:
         file.write("\nAI: described\n")
 else:

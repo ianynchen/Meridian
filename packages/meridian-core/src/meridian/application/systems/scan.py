@@ -25,6 +25,7 @@ _NOTHING_TO_READ = (
     "no detector found a module",
     "no Python module found in",
 )
+_PARTIAL = re.compile(r"^partial answer \((.*)\) — overlay reflects what exists$", re.MULTILINE)
 _VERSION_TIMEOUT = 60.0
 
 
@@ -46,6 +47,19 @@ def _error_line(stderr: str) -> str:
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
     marked = (line for line in lines if line.lower().startswith(("fatal:", "error:")))
     return strip_userinfo(next(marked, lines[-1] if lines else "failed with no message"))[:200]
+
+
+def _enrich_result(code: int, out: str, err: str) -> dict[str, object]:
+    """R5: `{}` when clean; `{"error": reason, "refused": n}` for a partial answer (Sextant
+    exits 0 and prints `partial answer (<reason>) — …` and a `refused claim i: …` line per
+    refused claim; `refused` is left out when 0); `{"error": line}` when enrich failed."""
+    if code != 0:
+        return {"error": _error_line(err)}
+    partial = _PARTIAL.search(out)
+    if partial is None:
+        return {}
+    refused = sum(line.startswith("refused claim ") for line in out.splitlines())
+    return {"error": partial.group(1), **({"refused": refused} if refused else {})}
 
 
 def _child_env() -> dict[str, str]:
@@ -147,15 +161,14 @@ async def _scan(
             raise ScanFailed(_error_line(err))
         if sextant.auth is not None:
             model = ("--model", sextant.model) if sextant.model else ()
-            code, _, err = await _run(
+            code, out, err = await _run(
                 (*module, "enrich", *place, "--auth", sextant.auth, *model),
                 root,
                 deadline,
                 enrich_env,
             )
-            # Sextant prints no accepted count, so a good enrich leaves `{}`; the first error stays.
-            if code != 0 and enrich == {}:
-                enrich = {"error": _error_line(err)}
+            if enrich == {}:  # the first module that is not clean gives the reason
+                enrich = _enrich_result(code, out, err)
         markdown = results / "render" / "architecture.md"
         documents.append((name, markdown.read_text(encoding="utf-8")))
     return ScanOutcome(commit, len(documents), documents, enrich, install_error)

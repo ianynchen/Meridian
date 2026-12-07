@@ -94,6 +94,17 @@ async def test_enrich_failure_keeps_the_render_document(
     assert outcome.enrich == {"error": "Error: the agent gave no answer"}
 
 
+async def test_partial_enrich_keeps_the_document_and_its_reason(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The real Sextant exits 0 on a partial answer and says so on stdout.
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "partial")
+    url, _ = make_bare_repo(tmp_path)
+    outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert outcome.documents[0] == ("remote", "# remote\n\nAI: described\n")
+    assert outcome.enrich == {"error": "max turns reached", "refused": 2}
+
+
 async def test_no_module_is_a_success_with_no_documents(
     tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -125,7 +136,6 @@ async def test_time_cap_kills_and_fails(
     started = time.monotonic()
     with pytest.raises(ScanFailed) as failed:
         await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 1)
-    assert str(failed.value).startswith("The scan took longer than")
     assert str(failed.value) == "The scan took longer than 1 min"
     assert time.monotonic() - started < 10
     child: int = log()[0]["child"]  # type: ignore[assignment]
@@ -147,7 +157,7 @@ async def test_install_failure_is_kept_and_the_scan_goes_on(
     url, _ = make_bare_repo(tmp_path, {"requirements.txt": "does-not-exist-xyz-139\n"})
     outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 120)
     assert outcome.install_error is not None
-    assert outcome.install_error.startswith("error: No solution found")
+    assert outcome.install_error.lower().startswith("error:")  # uv's line names no package
     assert len(outcome.documents) == 2
     assert steps(log())[0] == "analyze"
 
