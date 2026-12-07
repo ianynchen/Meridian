@@ -2072,19 +2072,18 @@ class AuthoringService:
         return status
 
     async def raised_elsewhere(self, document_id: UUID) -> list[ThreadRow]:
-        """The open items that the document raised on other documents: for an integration
-        plan, on its TDD and every document under it (the review of all plans, MERIDIAN-132);
-        for another type, on its ancestors (`raised_on_parent`). A blocking one holds its
-        Ratify (`_gate`). Raises `DocumentNotFound`."""
+        """The open items that the document raised on other documents: on its ancestors
+        (`raised_on_parent`), and for an integration plan also on every document under its
+        TDD (the review of all plans' findings, MERIDIAN-132), each once. A blocking one
+        holds its Ratify (`_gate`). Raises `DocumentNotFound`."""
         doc = await self._document(document_id)
-        if doc.doc_type != "integration-plan" or doc.parent_id is None:
-            return await self.raised_on_parent(document_id)
-        return [
-            t
-            for home in await self._tdd_documents(doc.parent_id)
-            for t in await self._store.open_threads(home.id)
-            if t.origin_document_id == document_id
-        ]
+        found = {t.id: t for t in await self.raised_on_parent(document_id)}
+        if doc.doc_type == "integration-plan" and doc.parent_id is not None:
+            for home in await self._tdd_documents(doc.parent_id):
+                for t in await self._store.open_threads(home.id):
+                    if t.origin_document_id == document_id:
+                        found.setdefault(t.id, t)
+        return list(found.values())
 
     async def _tdd_documents(self, tdd_id: UUID) -> list[DocumentRow]:
         """The TDD, then each child (a low-level TDD with its plan, the integration plan),
@@ -2236,13 +2235,15 @@ class AuthoringService:
 
     async def raised_on_parent(self, document_id: UUID) -> list[ThreadRow]:
         """The open items that the document raised on any ancestor (design-evidence §2):
-        a blocking one holds its Ratify (`_gate`). Raises `DocumentNotFound`."""
+        a blocking one holds its Ratify (`_gate`). Not the findings of a review of all plans:
+        this feeds the document's own review, and `raised_elsewhere` counts those. Raises
+        `DocumentNotFound`."""
         homes = await self._ancestor_latest(await self._document(document_id))
         return [
             t
             for home in homes
             for t in await self._store.open_threads(home)
-            if t.origin_document_id == document_id
+            if t.origin_document_id == document_id and not _from_system_review(t)
         ]
 
     async def _ancestor_latest(self, doc: DocumentRow) -> dict[UUID, RevisionRow]:
@@ -2387,7 +2388,8 @@ class AuthoringService:
         doc = await self._document(document_id)
         # An integration plan names the component of each home (the review of all plans).
         names = _names(ancestors) if doc.doc_type == "integration-plan" else {}
-        for home in dict.fromkeys(t.document_id for t in routed):  # nearest ancestor first
+        # The nearest ancestor first; an integration plan's homes under its TDD after them.
+        for home in dict.fromkeys(t.document_id for t in routed):
             n = sum(t.document_id == home for t in routed)
             reasons.append(
                 f"The {await self._named(await self._document(home), names)} has {n} open "

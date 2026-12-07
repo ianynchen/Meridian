@@ -13,7 +13,7 @@ from test_integration_plan_checks import IWO, Integration, design, reviewed_all 
 from test_low_level_state import C1, C2, edit, service  # noqa: F401 (fixture)
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService, SourcesChanged
+from meridian.application.authoring import AuthoringService, ChecksFailed, SourcesChanged
 from meridian.application.identity import agent, operator
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import ReviewItem
@@ -151,3 +151,49 @@ async def test_a_finding_on_the_tdd_counts_once_and_a_reject_stands(
     reasons = (await service.gate(design.plan)).reasons
     assert not [r for r in reasons if "from this document" in r or "review all plans" in r]
     assert (await service.system_review_status(design.plan)).current
+
+
+async def test_the_integration_plans_own_review_does_not_see_the_findings(
+    service: AuthoringService, meridian_store: MeridianStore, design: Integration
+) -> None:
+    """`raised_on_parent` feeds the integration plan's own review: no system-review finding."""
+    flow, _ = await item_of(meridian_store, design.tdd, "FLOW-")
+    await reviewed_all(service, design.plan, [(flow, finding())])
+    assert await service.raised_on_parent(design.plan) == []
+    assert len(await service.raised_elsewhere(design.plan)) == 1
+
+
+async def test_an_item_routed_above_the_tdd_still_holds_the_gate(
+    service: AuthoringService, meridian_store: MeridianStore, design: Integration
+) -> None:
+    frd_id = (await service.document_view(design.tdd)).document.parent_id
+    assert frd_id is not None
+    criterion, _ = await item_of(meridian_store, frd_id, "AC-")
+    routed = finding().model_copy(update={"parent_item": criterion})
+    await service.raise_items(design.plan, [routed], agent())
+    reasons = (await service.gate(design.plan)).reasons
+    assert "The FRD has 1 open item from this document" in reasons
+    assert len(await service.raised_elsewhere(design.plan)) == 1
+
+
+@pytest.mark.parametrize("twice", [False, True])
+async def test_an_unknown_or_repeated_id_stores_nothing(
+    service: AuthoringService, meridian_store: MeridianStore, design: Integration, twice: bool
+) -> None:
+    cd, _ = await item_of(meridian_store, design.low[C2], "CD-")
+    if twice:
+        await test_an_id_two_documents_hold_is_in_the_second_value(service, meridian_store, design)
+    sources = await service.review_sources(design.tdd)
+    run = await service.start_run(
+        design.plan, "system-review", sources[design.plan],
+        sources={"documents": {str(k): str(v) for k, v in sources.items()},
+                 "dependencies": 1, "scenarios": 1},
+    )  # fmt: skip
+    item = cd if twice else "CD-ACME9-99"
+    with pytest.raises(ChecksFailed) as failed:
+        await service.store_system_review(
+            run.id, [(item, finding())], agent(), attempts=1, usage=None
+        )
+    assert [f.code for f in failed.value.findings] == ["review-anchor-unresolved"]
+    assert await service.system_review_threads(design.plan) == []
+    assert (await service.get_run(run.id)).state == "running"
