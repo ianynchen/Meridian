@@ -369,6 +369,21 @@ Notes on shape:
 - `outbox.occurred_at` carries the ratification timestamp — the FR-5.6 rule
   that keeps the pre-ingestion period's as-of queries honest.
 
+**Systems** (migration `0034-systems`, MERIDIAN-139). Four tables keep the systems, their
+repos and Sextant's architecture documents. Only names and URLs are stored: no secret and no
+local path.
+
+- `system`: a name (unique) and an optional issues link (`https://` only).
+- `system_repo`: a Git URL (unique in its system), a branch (`main` by default), an optional
+  issues link (null: the system's) and a position. It is deleted with its system.
+- `repo_scan`: one row for each scan of a repo: `state` (`queued`, `running`, `succeeded`,
+  `failed`), the commit and Sextant version it scanned, its times, a one-line `error`, the
+  number of `modules`, the `enrich` outcome (JSON) and the `install_error`. A partial unique
+  index allows one queued or running scan for each repo.
+- `repo_document`: the Markdown documents of the repo's newest successful scan, one row for
+  each module. A successful scan replaces them in the transaction that writes its
+  `succeeded` row, so a failed scan keeps the documents of the last good one.
+
 ---
 
 ## 5. Key Interactions
@@ -490,6 +505,30 @@ resolves to `agent:…` and therefore cannot promote, ratify, or change the
 registry; those refusals come from Binnacle's own authority checks rather than
 from Meridian's judgement.
 
+### 5.8 A scan of a system's repos
+
+The owner presses Scan on a system's page (`POST /systems/{id}/scan`). Code decides which repos
+need a scan: never scanned, the last scan failed, main moved since the last good scan
+(`git ls-remote`), or Sextant's version changed (`<command> --version`). `SystemsService`
+queues those repos and scans them one after the other in one background task
+(`asyncio.create_task`, as agent runs are); Meridian runs one scan at a time. For each repo
+(`meridian.application.systems.scan`):
+
+1. Clone the branch with depth 1 into a temporary folder under `scratch_dir`. Git never
+   waits for a person (`GIT_TERMINAL_PROMPT=0`, `ssh -o BatchMode=yes`).
+2. Install the dependencies into a `.venv` in the clone (`uv sync --frozen`, else
+   `uv pip install`). A failed install is recorded, and the scan goes on.
+3. Run Sextant's command: `module analyze --allow-resolve`, then `module render` and
+   `module enrich` for each module that `analyze` found. `enrich` gets the model and auth
+   of the `[sextant]` profile.
+4. Read each module's `render/architecture.md` and save the documents with the
+   `succeeded` row in one transaction.
+5. Delete the temporary folder, in every case.
+
+The whole repo has the time cap of `[agents]`; at the cap Meridian kills the process group.
+A restart of `meridian serve` fails each queued or running scan. The page reads the state
+again every 3 seconds while a repo is queued or scanning.
+
 ---
 
 ## 6. Package Layout and Technology
@@ -532,6 +571,13 @@ is already a port would be a second abstraction over the first. The adapter
 *modules* that remain exist for real seams: the store is a driver, the
 embedder is an optional heavyweight dependency, and an issue tracker has
 interchangeable providers.
+
+**Sextant runs as a process.** The architecture scan (§5.8) runs Sextant's command
+(`[sextant] command`) in its own process and environment, not `sextant.api` in Meridian's
+process. Sextant pins Tradewind at an old commit and Meridian pins `v0.17.0`, so one Python
+environment cannot hold both. A process also keeps the memory of a JVM build out of
+Meridian, and Meridian can stop it at the time cap. It is the shape of the cloud sandbox
+(MERIDIAN-142).
 
 **One importable namespace across three distributions.** The Python members
 (`meridian-core`, `meridian-api`, `meridian-cli`) are separate distributions

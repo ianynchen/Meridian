@@ -9,6 +9,7 @@ runs in a worker thread and never opens the pool.)
 import asyncio
 import contextlib
 import logging
+import math
 import signal
 from collections.abc import Callable
 from contextlib import AsyncExitStack
@@ -24,6 +25,7 @@ from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.coordinator import Close, RunCoordinator
 from meridian.application.assistants.engine import AgentEngine, EngineSettings
 from meridian.application.assistants.runner import DraftRunner
@@ -33,6 +35,7 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.sweep import DecisionSweep
+from meridian.application.systems.service import SystemsService
 from meridian.domain.docmodel.model import Declaration
 
 logger = logging.getLogger(__name__)
@@ -147,8 +150,17 @@ async def prepare(
 
     stack.push_async_callback(wait_for_runs)
 
-    def apply(new: MeridianConfig) -> None:
+    failed = await store.fail_active_scans(RESTART_REASON)
+    logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
+    systems = SystemsService(store, config.sextant, config.scratch_dir, _scan_cap(config))
+    await systems.refresh_version()
+    stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
+
+    async def apply(new: MeridianConfig) -> None:
         coordinator.swap(*build_runner(new, service, declaration, sweep, make_engine))
+        systems.set_time_cap(_scan_cap(new))
+        systems.set_sextant(new.sextant)
+        await systems.refresh_version()
 
     return AppDeps(
         service=service,
@@ -158,7 +170,14 @@ async def prepare(
         portal_origin=config.portal_origin,
         sweep=sweep,
         settings=SettingsFile(config_path, apply) if config_path else None,
+        systems=systems,
     )
+
+
+def _scan_cap(config: MeridianConfig) -> float:
+    """The time cap of one repo's scan: the default limit's; its "none" is no limit."""
+    cap = config.limits.get("default", Limits()).time_cap_seconds
+    return math.inf if cap is None else cap
 
 
 class _Stoppable(Protocol):

@@ -17,11 +17,14 @@ from yoyo import get_backend, read_migrations
 
 from meridian.application.ports import (
     ChildExists,
+    DocumentInfo,
     DocumentNotFound,
     DocumentRow,
+    DocumentText,
     EvidenceCheck,
     Json,
     LiveProposal,
+    NameTaken,
     NewDocument,
     NewProposal,
     NewRatification,
@@ -37,17 +40,21 @@ from meridian.application.ports import (
     QueueRebuilt,
     QueueRow,
     RatificationRow,
+    RepoRow,
     ReviewAlreadyComplete,
     ReviewRequestNotFound,
     ReviewRequestRow,
     RevisionRow,
     RunInProgress,
     RunRow,
+    ScanActive,
+    ScanRow,
     StaleBase,
     StaleRevision,
     StaleThreads,
     SuggestionRow,
     SuggestionWaiting,
+    SystemRow,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -1430,3 +1437,281 @@ class MeridianStore:
         )
         if cur.rowcount == 0:
             raise ValueError(f"suggestion {suggestion_id} is not waiting")
+
+    # -- systems -----------------------------------------------------------
+
+    async def create_system(self, name: str, issues_url: str | None) -> SystemRow:
+        async with self._tx() as conn:
+            try:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.system (id, name, issues_url) VALUES (%s, %s, %s)"
+                        " RETURNING " + _SYSTEM_COLS
+                    ),
+                    (uuid4(), name, issues_url),
+                )
+            except psycopg.errors.UniqueViolation as exc:
+                raise NameTaken(name) from exc
+            return SystemRow(**await _one(cur))
+
+    async def update_system(self, system_id: UUID, name: str, issues_url: str | None) -> SystemRow:
+        async with self._tx() as conn:
+            try:
+                cur = await conn.execute(
+                    self._q(
+                        "UPDATE {s}.system SET name = %s, issues_url = %s WHERE id = %s"
+                        " RETURNING " + _SYSTEM_COLS
+                    ),
+                    (name, issues_url, system_id),
+                )
+            except psycopg.errors.UniqueViolation as exc:
+                raise NameTaken(name) from exc
+            if (found := await cur.fetchone()) is None:
+                raise LookupError(f"no system {system_id}")
+            return SystemRow(**found)
+
+    async def delete_system(self, system_id: UUID) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT 1 FROM {s}.repo_scan JOIN {s}.system_repo r ON r.id = repo_id"
+                    " WHERE r.system_id = %s AND state IN ('queued', 'running') LIMIT 1"
+                ),
+                (system_id,),
+            )
+            if await cur.fetchone() is not None:
+                raise ScanActive(str(system_id))
+            await conn.execute(self._q("DELETE FROM {s}.system WHERE id = %s"), (system_id,))
+
+    async def systems(self) -> list[SystemRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT " + _SYSTEM_COLS + " FROM {s}.system ORDER BY name")
+            )
+            return [SystemRow(**r) for r in await cur.fetchall()]
+
+    async def system(self, system_id: UUID) -> SystemRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT " + _SYSTEM_COLS + " FROM {s}.system WHERE id = %s"),
+                (system_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else SystemRow(**found)
+
+    async def add_repo(
+        self, system_id: UUID, url: str, branch: str, issues_url: str | None
+    ) -> RepoRow:
+        async with self._tx() as conn:
+            try:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.system_repo (id, system_id, url, branch, issues_url,"
+                        " position) SELECT %s, %s, %s, %s, %s, coalesce(max(position) + 1, 0)"
+                        " FROM {s}.system_repo WHERE system_id = %s RETURNING " + _REPO_COLS
+                    ),
+                    (uuid4(), system_id, url, branch, issues_url, system_id),
+                )
+            except psycopg.errors.UniqueViolation as exc:
+                raise NameTaken(url) from exc
+            return RepoRow(**await _one(cur))
+
+    async def update_repo(
+        self, repo_id: UUID, url: str, branch: str, issues_url: str | None
+    ) -> RepoRow:
+        async with self._tx() as conn:
+            try:
+                cur = await conn.execute(
+                    self._q(
+                        "UPDATE {s}.system_repo SET url = %s, branch = %s, issues_url = %s"
+                        " WHERE id = %s RETURNING " + _REPO_COLS
+                    ),
+                    (url, branch, issues_url, repo_id),
+                )
+            except psycopg.errors.UniqueViolation as exc:
+                raise NameTaken(url) from exc
+            if (found := await cur.fetchone()) is None:
+                raise LookupError(f"no repo {repo_id}")
+            return RepoRow(**found)
+
+    async def remove_repo(self, repo_id: UUID) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT 1 FROM {s}.repo_scan WHERE repo_id = %s"
+                    " AND state IN ('queued', 'running')"
+                ),
+                (repo_id,),
+            )
+            if await cur.fetchone() is not None:
+                raise ScanActive(str(repo_id))
+            await conn.execute(self._q("DELETE FROM {s}.system_repo WHERE id = %s"), (repo_id,))
+
+    async def repos(self, system_id: UUID) -> list[RepoRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT " + _REPO_COLS + " FROM {s}.system_repo WHERE system_id = %s"
+                    " ORDER BY position"
+                ),
+                (system_id,),
+            )
+            return [RepoRow(**r) for r in await cur.fetchall()]
+
+    async def queue_scans(
+        self, repo_ids: list[UUID], sextant_version: str | None = None
+    ) -> list[ScanRow]:
+        async with self._tx() as conn:
+            # the lock makes check-then-insert atomic: two callers cannot both pass the check
+            await conn.execute(self._q("LOCK TABLE {s}.repo_scan IN EXCLUSIVE MODE"))
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.repo_scan WHERE state IN ('queued', 'running') LIMIT 1")
+            )
+            if await cur.fetchone() is not None:
+                raise ScanActive("a scan is queued or running")
+            scans: list[ScanRow] = []
+            for repo_id in repo_ids:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.repo_scan (id, repo_id, state, sextant_version)"
+                        " VALUES (%s, %s, 'queued', %s) RETURNING " + _SCAN_COLS
+                    ),
+                    (uuid4(), repo_id, sextant_version),
+                )
+                scans.append(ScanRow(**await _one(cur)))
+            return scans
+
+    async def start_scan(self, scan_id: UUID) -> None:
+        await self._set_scan(
+            scan_id, "state = 'running', started_at = now()", (), "state = 'queued'"
+        )
+
+    async def fail_scan(self, scan_id: UUID, error: str, commit: str | None = None) -> None:
+        await self._set_scan(
+            scan_id,
+            "state = 'failed', error = %s, commit = %s, finished_at = now()",
+            (error, commit),
+            "state IN ('queued', 'running')",
+        )
+
+    async def _set_scan(
+        self, scan_id: UUID, assign: str, params: tuple[object, ...], where: str
+    ) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"UPDATE {{s}}.repo_scan SET {assign} WHERE id = %s AND {where}"),
+                (*params, scan_id),
+            )
+            if cur.rowcount == 0:
+                raise ValueError(f"scan {scan_id} is not in the state this change needs")
+
+    async def finish_scan(
+        self,
+        scan_id: UUID,
+        commit: str,
+        sextant_version: str,
+        modules: int,
+        enrich: dict[str, object] | None,
+        install_error: str | None,
+        documents: list[tuple[str, str]],
+    ) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.repo_scan SET state = 'succeeded', commit = %s,"
+                    " sextant_version = %s, modules = %s, enrich = %s, install_error = %s,"
+                    " finished_at = now() WHERE id = %s AND state = 'running' RETURNING repo_id"
+                ),
+                (commit, sextant_version, modules, _json(enrich), install_error, scan_id),
+            )
+            if (found := await cur.fetchone()) is None:
+                raise ValueError(f"scan {scan_id} is not running")
+            repo_id = found["repo_id"]
+            await conn.execute(
+                self._q("DELETE FROM {s}.repo_document WHERE repo_id = %s"), (repo_id,)
+            )
+            for position, (name, markdown) in enumerate(documents):
+                await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.repo_document (id, repo_id, scan_id, name, markdown,"
+                        " position) VALUES (%s, %s, %s, %s, %s, %s)"
+                    ),
+                    (uuid4(), repo_id, scan_id, name, markdown, position),
+                )
+
+    async def fail_active_scans(self, error: str) -> int:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.repo_scan SET state = 'failed', error = %s, finished_at = now()"
+                    " WHERE state IN ('queued', 'running')"
+                ),
+                (error,),
+            )
+            return cur.rowcount
+
+    async def last_scans(
+        self, repo_ids: list[UUID]
+    ) -> dict[UUID, tuple[ScanRow | None, ScanRow | None]]:
+        async with self._tx() as conn:
+            found: dict[UUID, list[ScanRow | None]] = {r: [None, None] for r in repo_ids}
+            for slot, where in ((0, "AND state = 'succeeded'"), (1, "")):
+                cur = await conn.execute(
+                    self._q(
+                        "SELECT DISTINCT ON (repo_id) " + _SCAN_COLS + " FROM {s}.repo_scan"
+                        f" WHERE repo_id = ANY(%s) {where} ORDER BY repo_id, queued_at DESC"
+                    ),
+                    (repo_ids,),
+                )
+                for r in await cur.fetchall():
+                    found[r["repo_id"]][slot] = ScanRow(**r)
+            return {repo: (pair[0], pair[1]) for repo, pair in found.items()}
+
+    async def active_scans(self) -> list[ScanRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT " + _SCAN_COLS + " FROM {s}.repo_scan"
+                    " WHERE state IN ('queued', 'running') ORDER BY queued_at"
+                )
+            )
+            return [ScanRow(**r) for r in await cur.fetchall()]
+
+    async def documents(self, repo_ids: list[UUID]) -> list[DocumentInfo]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT " + _DOC_COLS + " FROM {s}.repo_document"
+                    " WHERE repo_id = ANY(%s) ORDER BY repo_id, position"
+                ),
+                (repo_ids,),
+            )
+            return [DocumentInfo(**r) for r in await cur.fetchall()]
+
+    async def document(self, doc_id: UUID) -> DocumentText | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT d.id, d.repo_id, d.scan_id, d.name, octet_length(d.markdown) AS size,"
+                    " d.position, d.markdown, s.commit, s.sextant_version, s.finished_at"
+                    " FROM {s}.repo_document d JOIN {s}.repo_scan s ON s.id = d.scan_id"
+                    " WHERE d.id = %s"
+                ),
+                (doc_id,),
+            )
+            if (r := await cur.fetchone()) is None:
+                return None
+            info = DocumentInfo(**{k: r[k] for k in _DOC_FIELDS})
+            return DocumentText(
+                info, r["markdown"], r["commit"], r["sextant_version"], r["finished_at"]
+            )
+
+
+_SYSTEM_COLS = "id, name, issues_url, created_at"
+_REPO_COLS = "id, system_id, url, branch, issues_url, position"
+_SCAN_COLS = (
+    "id, repo_id, state, commit, sextant_version, started_at, finished_at, error, modules,"
+    " enrich, install_error"
+)
+_DOC_FIELDS = ("id", "repo_id", "scan_id", "name", "size", "position")
+_DOC_COLS = "id, repo_id, scan_id, name, octet_length(markdown) AS size, position"

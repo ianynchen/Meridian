@@ -466,6 +466,145 @@ def items_snapshot(
     ]
 
 
+class NameTaken(ValueError):
+    """A system name, or a repo URL in its system, is already used."""
+
+
+class ScanActive(ValueError):
+    """A scan is queued or running: the store refuses a second one, and the removal of a
+    repo or system it belongs to."""
+
+
+@dataclass(frozen=True)
+class SystemRow:
+    id: UUID
+    name: str
+    issues_url: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class RepoRow:
+    id: UUID
+    system_id: UUID
+    url: str
+    branch: str
+    issues_url: str | None
+    position: int
+
+
+@dataclass(frozen=True)
+class ScanRow:
+    id: UUID
+    repo_id: UUID
+    state: Literal["queued", "running", "succeeded", "failed"]
+    commit: str | None
+    sextant_version: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    error: str | None
+    modules: int | None
+    enrich: dict[str, object] | None
+    install_error: str | None
+
+
+@dataclass(frozen=True)
+class DocumentInfo:
+    """A scanned document without its text; `size` is the byte length of the Markdown."""
+
+    id: UUID
+    repo_id: UUID
+    scan_id: UUID
+    name: str
+    size: int
+    position: int
+
+
+@dataclass(frozen=True)
+class DocumentText:
+    info: DocumentInfo
+    markdown: str
+    commit: str
+    sextant_version: str
+    finished_at: datetime
+
+
+class SystemStore(Protocol):
+    """Systems, their repos, scans and scanned documents. Each method is one transaction."""
+
+    async def create_system(self, name: str, issues_url: str | None) -> SystemRow: ...
+
+    async def update_system(
+        self, system_id: UUID, name: str, issues_url: str | None
+    ) -> SystemRow: ...
+
+    async def delete_system(self, system_id: UUID) -> None:
+        """`ScanActive` when any of its repos has a queued or running scan."""
+        ...
+
+    async def systems(self) -> list[SystemRow]: ...
+
+    async def system(self, system_id: UUID) -> SystemRow | None: ...
+
+    async def add_repo(
+        self, system_id: UUID, url: str, branch: str, issues_url: str | None
+    ) -> RepoRow:
+        """`NameTaken` for a URL already in the system."""
+        ...
+
+    async def update_repo(
+        self, repo_id: UUID, url: str, branch: str, issues_url: str | None
+    ) -> RepoRow: ...
+
+    async def remove_repo(self, repo_id: UUID) -> None:
+        """`ScanActive` while the repo has a queued or running scan."""
+        ...
+
+    async def repos(self, system_id: UUID) -> list[RepoRow]: ...
+
+    async def queue_scans(
+        self, repo_ids: list[UUID], sextant_version: str | None = None
+    ) -> list[ScanRow]:
+        """One `queued` scan for each repo, with the Sextant version it will run with, in one
+        transaction. `ScanActive` when any scan is queued or running anywhere (one scan at a
+        time)."""
+        ...
+
+    async def start_scan(self, scan_id: UUID) -> None: ...
+
+    async def fail_scan(self, scan_id: UUID, error: str, commit: str | None = None) -> None:
+        """`commit` is the cloned commit, when the clone worked."""
+        ...
+
+    async def finish_scan(
+        self,
+        scan_id: UUID,
+        commit: str,
+        sextant_version: str,
+        modules: int,
+        enrich: dict[str, object] | None,
+        install_error: str | None,
+        documents: list[tuple[str, str]],
+    ) -> None:
+        """The scan becomes `succeeded` and the repo's documents become `documents`
+        (`(name, markdown)` pairs), in one transaction."""
+        ...
+
+    async def fail_active_scans(self, error: str) -> int: ...
+
+    async def last_scans(
+        self, repo_ids: list[UUID]
+    ) -> dict[UUID, tuple[ScanRow | None, ScanRow | None]]:
+        """For each repo: (the last successful scan, the last scan of any state)."""
+        ...
+
+    async def active_scans(self) -> list[ScanRow]: ...
+
+    async def documents(self, repo_ids: list[UUID]) -> list[DocumentInfo]: ...
+
+    async def document(self, doc_id: UUID) -> DocumentText | None: ...
+
+
 class DocumentStore(Protocol):
     """Documents, revisions, proposals, threads, ratifications. Each method is one
     transaction; the composites carry spec §4-§6's same-transaction rules.

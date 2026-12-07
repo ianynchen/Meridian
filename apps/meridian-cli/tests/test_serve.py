@@ -3,6 +3,7 @@
 import asyncio
 import os
 import signal
+import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,12 @@ from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.sweep import Draft, SweepItem
+from meridian.application.systems.model import SextantSettings
+
+#: The core tests' stand-in for `sextant` (run by its path, not imported): `--version` → 9.9.9.
+FAKE_SEXTANT = (
+    Path(__file__).parents[3] / "packages/meridian-core/tests/integration/fake_sextant.py"
+)
 
 
 def test_serve_arguments() -> None:
@@ -76,6 +83,35 @@ async def test_prepare_migrates_and_fails_running_runs(
         assert deps.sweep is not None
         assert [d.item for d in await deps.sweep.listing(doc_id)] == ["OPT-1"]
         assert "architecture" in {d.name for d in await deps.sweep._binnacle.domains()}
+
+
+async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+        sextant=SextantSettings((sys.executable, str(FAKE_SEXTANT)), None, None),
+    )
+    async with AsyncExitStack() as stack:
+        await prepare(config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema)
+        store = MeridianStore(test_dsn, scratch_schema)
+        system = await store.create_system("core", None)
+        repo = await store.add_repo(system.id, (tmp_path / "none.git").as_uri(), "main", None)
+        await store.queue_scans([repo.id])
+        await store.aclose()
+    async with AsyncExitStack() as stack:
+        deps = await prepare(
+            config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
+        )
+        assert deps.systems is not None
+        detail = await deps.systems.system_detail(system.id)
+        assert detail.sextant_version == "9.9.9"
+        last = detail.repos[0].last
+        assert last is not None and (last.state, last.error) == ("failed", "Meridian restarted")
 
 
 class StubServer:
@@ -180,7 +216,12 @@ default = "sonnet"
 
 
 async def _save_through_the_api(
-    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, stack: AsyncExitStack
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    stack: AsyncExitStack,
+    added_after_start: str = "",
 ) -> tuple[Any, "list[RecordingEngine]"]:
     path = tmp_path / "meridian.toml"
     path.write_text(_config_text(test_dsn, tmp_path), encoding="utf-8")
@@ -193,6 +234,8 @@ async def _save_through_the_api(
         config_path=path,
         make_engine=lambda settings: RecordingEngine(settings, made),  # type: ignore[arg-type,return-value]
     )
+    with path.open("a", encoding="utf-8") as file:  # a hand edit while Meridian runs
+        file.write(added_after_start)
     transport = httpx.ASGITransport(app=make_app(deps))
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
         body = (await client.get("/settings")).json()
@@ -204,6 +247,7 @@ async def _save_through_the_api(
         ):  # read-only: not sent back
             del body[key]
         body["agents"]["research_skip"] = "rule"
+        body["shared_limits"]["time_cap_seconds"] = 900
         body["verbs"]["draft"]["profile"] = "opus"
         reply = await client.put("/settings", json=body)
     assert reply.status_code == 200, reply.text
@@ -233,3 +277,18 @@ async def test_shutdown_after_a_swap_closes_both_engines(
             test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
         )
     assert [e.closed for e in made] == [1, 1]
+
+
+async def test_a_settings_save_gives_systems_the_new_sextant(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    sextant = f'\n[sextant]\ncommand = ["{sys.executable}", "{FAKE_SEXTANT}"]\n'
+    async with AsyncExitStack() as stack:
+        deps, _ = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack, sextant
+        )
+        assert deps.systems is not None
+        system = await deps.systems.create_system("core", None)
+        detail = await deps.systems.system_detail(system.id)
+        assert detail.sextant_version == "9.9.9"
+        assert deps.systems._time_cap == 900  # the next scan's cap, with no restart

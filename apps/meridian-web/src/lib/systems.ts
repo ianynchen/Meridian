@@ -1,0 +1,110 @@
+/**
+ * The systems pages' words (MERIDIAN-139). The API computes every state, tag, need and
+ * the Scan button; this module only selects and joins what it gave.
+ */
+import type { components } from "./generated/api";
+
+type Repo = components["schemas"]["RepoOut"];
+type Detail = components["schemas"]["SystemDetailOut"];
+type Overview = components["schemas"]["SystemOverviewOut"];
+export type Tag = components["schemas"]["TagOut"];
+
+const plural = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
+
+/** A repo as people read it: no `https://` and no trailing `.git`; an SSH URL stays as it
+ * is, since its form says how Git reaches it. */
+export function displayUrl(url: string): string {
+  return url.startsWith("https://")
+    ? url.slice("https://".length).replace(/\.git$/, "")
+    : url;
+}
+
+/** The visible text of a link: whole when short ("github.com/acme/orders/issues"), else
+ * the host and its last meaningful part ("plane.acme.dev/…/BILL"). */
+export function linkText(url: string): string {
+  const [host, ...parts] = url
+    .replace(/^https?:\/\//, "")
+    .split("/")
+    .filter(Boolean);
+  if (parts.length <= 3) return [host, ...parts].join("/");
+  const last = parts[parts.length - 1] === "issues" ? parts.length - 2 : -1;
+  return `${host}/…/${parts.at(last)}`;
+}
+
+/** A repo's state tag, with its reason under it (spec "State tags"): the API's tag, with
+ * "main moved" alone (the commits are in their own columns). */
+export function stateTag(repo: Repo): Tag {
+  const why = repo.tag.why?.startsWith("main moved")
+    ? "main moved"
+    : repo.tag.why;
+  return { ...repo.tag, why };
+}
+
+/** The file name of an exported document: a module path's `/` would be cut by the browser. */
+export function exportName(name: string): string {
+  return `${name.replaceAll("/", "-")}.md`;
+}
+
+/** The tags after a system's name in the list. */
+export function listTags(system: Overview): Pick<Tag, "kind" | "text">[] {
+  return system.tags.map(({ kind, text }) => ({ kind, text }));
+}
+
+/** The confirmation of a scan: the repos that need one, with their reasons, and each repo
+ * that stays as it is, with its state. */
+export function confirmLines(detail: Detail): {
+  title: string;
+  repos: { url: string; reason: string }[];
+  unchanged: string | null;
+} {
+  const repos = detail.repos.flatMap((r) =>
+    r.need ? [{ url: displayUrl(r.url), reason: r.need }] : [],
+  );
+  const stay = detail.repos
+    .filter((r) => !r.need)
+    .map((r) => {
+      const { kind, text, why } = stateTag(r);
+      const url = displayUrl(r.url);
+      return kind === "ok"
+        ? `${url} is ${text}.`
+        : `${url} ${text}${why ? ` (${why})` : ""}; it is not scanned.`;
+    });
+  return {
+    title: `Scan ${plural(repos.length, "repo", "repos")} now?`,
+    repos,
+    unchanged: stay.length ? stay.join(" ") : null,
+  };
+}
+
+const active = (r: Repo) => r.state === "queued" || r.state === "scanning";
+
+/** True while a repo is queued or scanning: the page reads the system again. */
+export function pollWhile(detail: Detail): boolean {
+  return detail.repos.some(active);
+}
+
+/** The status line while a scan runs, or null. */
+export function runningLine(detail: Detail): string | null {
+  const n = detail.repos.filter(active).length;
+  if (n === 0) return null;
+  const order = n === 1 ? "" : ", one after the other";
+  return `Scanning ${plural(n, "repo", "repos")}${order}. You can leave this page; the scan goes on.`;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** "6 Dec, 16:40", in the local time. */
+export function scanTime(iso: string): string {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return `${day}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The muted line of a system in the list: its repos and the last scan time. */
+export function metaLine(system: Overview): string {
+  const parts = system.repos.map((r) => displayUrl(r.url));
+  if (system.last_scan_at)
+    parts.push(`last scan ${scanTime(system.last_scan_at)}`);
+  return parts.length ? parts.join(" · ") : "No repos yet";
+}

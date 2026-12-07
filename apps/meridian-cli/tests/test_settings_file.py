@@ -66,6 +66,17 @@ tool_calls = 150
 """
 
 
+async def ignore(_: MeridianConfig) -> None:
+    pass
+
+
+class Applied(list[MeridianConfig]):
+    """Records each configuration a save applies."""
+
+    async def __call__(self, config: MeridianConfig) -> None:
+        self.append(config)
+
+
 @pytest.fixture
 def path(tmp_path: Path) -> Path:
     (tmp_path / "repo" / ".git").mkdir(parents=True)
@@ -75,7 +86,7 @@ def path(tmp_path: Path) -> Path:
 
 
 async def read(path: Path) -> SettingsOut:
-    return await SettingsFile(path, lambda _: None).read()
+    return await SettingsFile(path, ignore).read()
 
 
 async def test_read_holds_no_dsn(path: Path) -> None:
@@ -187,18 +198,18 @@ async def edits(path: Path) -> SettingsIn:
 
 async def test_a_save_with_no_edit_leaves_the_bytes_and_applies_nothing(path: Path) -> None:
     before = path.read_bytes()
-    applied: list[MeridianConfig] = []
-    await SettingsFile(path, applied.append).save(await edits(path))
+    applied = Applied()
+    await SettingsFile(path, applied).save(await edits(path))
     assert path.read_bytes() == before
     assert applied == []
 
 
 async def test_a_save_keeps_every_comment_and_the_layout(path: Path) -> None:
     before = path.read_text(encoding="utf-8")
-    applied: list[MeridianConfig] = []
+    applied = Applied()
     e = await edits(path)
     e.agents.web_lookups = True
-    await SettingsFile(path, applied.append).save(e)
+    await SettingsFile(path, applied).save(e)
 
     def without(text: str) -> list[str]:
         return [line for line in text.splitlines() if "web_lookups" not in line]
@@ -213,7 +224,7 @@ async def test_a_limit_takes_three_states(path: Path) -> None:
     async def save_tool_calls(value: int | str | None) -> str:
         e = await edits(path)
         e.shared_limits.tool_calls = value  # type: ignore[assignment]
-        await SettingsFile(path, lambda _: None).save(e)
+        await SettingsFile(path, ignore).save(e)
         return path.read_text(encoding="utf-8")
 
     assert 'tool_calls = "none"' in await save_tool_calls("none")
@@ -228,7 +239,7 @@ async def test_a_string_verb_with_a_limit_becomes_a_table(path: Path) -> None:
     e = await edits(path)
     assert e.verbs["research"].limits is not None
     e.verbs["research"].limits.tool_calls = 40
-    await SettingsFile(path, lambda _: None).save(e)
+    await SettingsFile(path, ignore).save(e)
     text = path.read_text(encoding="utf-8")
     cfg = parse_config(text, str(path))
     assert cfg.verbs["research"] == "sonnet"
@@ -282,11 +293,11 @@ async def test_an_invalid_value_is_refused_and_the_file_stays(
     path: Path, tmp_path: Path, edit: Callable[[SettingsIn, Path], None], message: str
 ) -> None:
     before = path.read_bytes()
-    applied: list[MeridianConfig] = []
+    applied = Applied()
     e = await edits(path)
     edit(e, tmp_path)
     with pytest.raises(SettingsRefused, match=message):
-        await SettingsFile(path, applied.append).save(e)
+        await SettingsFile(path, applied).save(e)
     assert path.read_bytes() == before
     assert applied == []
 
@@ -297,7 +308,7 @@ async def test_a_hand_edit_since_the_read_is_a_conflict(path: Path) -> None:
         file.write("# hand edit\n")
     e.agents.web_lookups = True
     with pytest.raises(SettingsConflict):
-        await SettingsFile(path, lambda _: None).save(e)
+        await SettingsFile(path, ignore).save(e)
     assert path.read_text(encoding="utf-8").endswith("# hand edit\n")
 
 
@@ -306,7 +317,7 @@ async def test_a_save_keeps_the_file_mode(path: Path, mode: int) -> None:
     path.chmod(mode)
     e = await edits(path)
     e.agents.web_lookups = True
-    await SettingsFile(path, lambda _: None).save(e)
+    await SettingsFile(path, ignore).save(e)
     assert "web_lookups = true" in path.read_text(encoding="utf-8")
     assert stat.S_IMODE(path.stat().st_mode) == mode
 
@@ -317,17 +328,17 @@ async def test_a_save_through_a_symlink_keeps_the_link(path: Path, tmp_path: Pat
     link.symlink_to(real)
     e = await edits(link)
     e.agents.web_lookups = True
-    await SettingsFile(link, lambda _: None).save(e)
+    await SettingsFile(link, ignore).save(e)
     assert link.is_symlink()
     assert "web_lookups = true" in real.read_text(encoding="utf-8")
 
 
 async def test_profiles_and_sources_are_added_and_removed(path: Path) -> None:
-    applied: list[MeridianConfig] = []
+    applied = Applied()
     e = await edits(path)
     e.profiles.append(ProfileBody(name="haiku", backend="claude", model="m", effort="low"))
     e.sources = []
-    await SettingsFile(path, applied.append).save(e)
+    await SettingsFile(path, applied).save(e)
     cfg = parse_config(path.read_text(encoding="utf-8"), str(path))
     assert cfg.profiles["haiku"] == AgentProfile("claude", "m", None, "low")
     assert cfg.sources == {}
@@ -338,7 +349,7 @@ async def test_a_source_ref_is_written_only_when_not_main(path: Path, tmp_path: 
     (tmp_path / "two" / ".git").mkdir(parents=True)
     e = await edits(path)
     e.sources.append(SourceBody(name="two", path=str(tmp_path / "two"), ref="dev"))
-    await SettingsFile(path, lambda _: None).save(e)
+    await SettingsFile(path, ignore).save(e)
     text = path.read_text(encoding="utf-8")
     assert text.count("ref = ") == 1
     assert 'ref = "dev"' in text
@@ -348,14 +359,14 @@ async def test_a_source_ref_is_written_only_when_not_main(path: Path, tmp_path: 
 async def test_the_returned_settings_have_the_new_version(path: Path) -> None:
     e = await edits(path)
     e.agents.web_lookups = True
-    out = await SettingsFile(path, lambda _: None).save(e)
+    out = await SettingsFile(path, ignore).save(e)
     assert out.version == version_of(path.read_bytes())
 
 
 async def test_a_type_table_is_made_and_loads(path: Path) -> None:
     e = await edits(path)
     e.types["drafter"].profile = "opus"
-    await SettingsFile(path, lambda _: None).save(e)
+    await SettingsFile(path, ignore).save(e)
     text = path.read_text(encoding="utf-8")
     assert "[agents.types.drafter]" in text
     assert parse_config(text, str(path)).verbs["draft"] == "opus"
@@ -365,7 +376,7 @@ async def test_a_verb_table_emptied_is_removed(path: Path) -> None:
     e = await edits(path)
     assert e.verbs["describe"].limits is not None
     e.verbs["describe"].limits.tool_calls = None
-    await SettingsFile(path, lambda _: None).save(e)
+    await SettingsFile(path, ignore).save(e)
     text = path.read_text(encoding="utf-8")
     assert "[agents.verbs.describe]" not in text
     assert parse_config(text, str(path)).limits["describe"].tool_calls == 100
@@ -374,7 +385,7 @@ async def test_a_verb_table_emptied_is_removed(path: Path) -> None:
 async def test_a_profile_field_set_to_none_is_removed(path: Path) -> None:
     e = await edits(path)
     e.profiles = [p.model_copy(update={"effort": None}) for p in e.profiles]
-    await SettingsFile(path, lambda _: None).save(e)
+    await SettingsFile(path, ignore).save(e)
     text = path.read_text(encoding="utf-8")
     assert "effort" not in text
     assert parse_config(text, str(path)).profiles["opus"].effort is None
@@ -384,7 +395,16 @@ async def test_a_new_table_ends_with_a_blank_line(path: Path) -> None:
     e = await edits(path)
     e.profiles.append(ProfileBody(name="haiku", backend="claude", model="m"))
     e.types["drafter"].profile = "opus"
-    await SettingsFile(path, lambda _: None).save(e)
+    await SettingsFile(path, ignore).save(e)
     text = path.read_text(encoding="utf-8")
     assert 'model = "m"\n\n[agents]\n' in text
     assert '[agents.types.drafter]\nprofile = "opus"\n\n[agents.verbs]\n' in text
+
+
+async def test_a_save_keeps_the_sextant_table(path: Path) -> None:
+    sextant = '\n[sextant]\ncommand = ["uv", "run", "sextant"]  # the scanner\n'
+    path.write_text(path.read_text(encoding="utf-8") + sextant, encoding="utf-8")
+    e = await edits(path)
+    e.agents.web_lookups = True
+    await SettingsFile(path, ignore).save(e)
+    assert sextant in path.read_text(encoding="utf-8")
