@@ -181,8 +181,8 @@ and the page uses `anchor_meta.raised_by` to hide the button.
 - reject it with a reason. Unlike other items, a reject of a finding of this review opens **no**
   review request on the home document: that review reads only the home and the documents above
   it, so it would judge the reason without the other component. The next review of all plans gets
-  the rejected finding with its reason, and raises it again only when a text that it names has
-  changed. While nothing changes, the review stays current and the reject stands;
+  the rejected finding with its reason, and raises it again only when its reject reason no longer
+  holds for the current text. While nothing changes, the review stays current and the reject stands;
 - not defer it when it is blocking: it has an origin, so `can_defer(..., routed=True)` refuses,
   as for any routed item. The refusal text today says "from a child document"; it becomes "from
   another document".
