@@ -21,7 +21,11 @@ import {
 import { evidenceLine } from "@/lib/evidence";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
-import { originText, waitGroups } from "@/lib/integrationPlan";
+import {
+  dependsOnNothing,
+  originText,
+  waitGroups,
+} from "@/lib/integrationPlan";
 import { openItemGroups } from "@/lib/itemGroups";
 import { ownerBriefNotes } from "@/lib/ownerBrief";
 import {
@@ -138,7 +142,7 @@ function BlockBody({
   sec,
   passages,
   links,
-  needs,
+  last,
   shownAs,
 }: {
   b: Block;
@@ -148,8 +152,9 @@ function BlockBody({
   shownAs?: Record<string, [string, React.ReactNode]>;
   // Each item id as a link to its block; ids that name no block stay text.
   links?: (id: string) => React.ReactNode;
-  // A work order's last row: what it needs from other components.
-  needs?: React.ReactNode;
+  // A last row, its label and its value: what a work order needs from other components, or
+  // an integration work order's empty "Depends on".
+  last?: [string, React.ReactNode];
 }) {
   const parts = shownParts(b, sec, passages);
   if (!parts) return <div className="prose">{readable(b.markdown ?? "")}</div>;
@@ -181,10 +186,10 @@ function BlockBody({
             </dd>
           </div>
         ))}
-        {needs && (
+        {last && (
           <div>
-            <dt>Needs</dt>
-            <dd>{needs}</dd>
+            <dt>{last[0]}</dt>
+            <dd>{last[1]}</dd>
           </div>
         )}
       </dl>
@@ -865,16 +870,17 @@ export default function DocumentPage() {
     detail.parent_passages,
     detail.item_places,
   );
-  // An item id as a link to its block: in this document, or in the parent's.
-  const idLink = (itemId: string) => {
+  // An item id as a link to its block (its text `text`): in this document, in the parent's,
+  // or in a document further above.
+  const idLink = (itemId: string, text = itemId) => {
     const to = targets.get(itemId);
-    if (!to) return itemId;
+    if (!to) return text;
     if (to.section === null)
       return (
         <Link
           href={`/documents/${to.documentId ?? detail.parent_id}#block-${to.blockId}`}
         >
-          {itemId}
+          {text}
         </Link>
       );
     const section = to.section;
@@ -886,13 +892,21 @@ export default function DocumentPage() {
           showBlock(section, to.blockId);
         }}
       >
-        {itemId}
+        {text}
       </a>
     );
   };
   const integration = detail.integration;
-  // On an integration plan, a criterion that a component's own tests prove says which one.
+  // On an integration plan, a key flow or a component of the TDD shows its name, then its id
+  // (DESIGN: meaning before ids); a criterion that a component's own tests prove says which.
   const linkOf = (itemId: string) => {
+    const name = integration?.names[itemId];
+    if (name)
+      return (
+        <>
+          {idLink(itemId, name)} <span className="id">{itemId}</span>
+        </>
+      );
     const by = integration?.proven_elsewhere[itemId];
     if (!by) return idLink(itemId);
     return (
@@ -1422,13 +1436,26 @@ export default function DocumentPage() {
                               }
                             : undefined
                         }
-                        needs={
-                          sec.id === "work-orders" &&
-                          detail.needs && (
-                            <WorkOrderNeeds
-                              needs={detail.needs.work_orders[b.label] ?? []}
-                            />
-                          )
+                        last={
+                          sec.id === "work-orders" && detail.needs
+                            ? [
+                                "Needs",
+                                <WorkOrderNeeds
+                                  key="needs"
+                                  needs={
+                                    detail.needs.work_orders[b.label] ?? []
+                                  }
+                                />,
+                              ]
+                            : sec.id === "integration-work-orders" &&
+                                dependsOnNothing(b.fields)
+                              ? [
+                                  fieldLabel("depends_on"),
+                                  <span key="none" className="wait-note">
+                                    nothing in this plan
+                                  </span>,
+                                ]
+                              : undefined
                         }
                       />
                       {sec.id === FLOWS && b.fields && (

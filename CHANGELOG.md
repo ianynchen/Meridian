@@ -4,7 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-06
+## [0.6.0] - 2026-12-07
 
 ### Added
 - The review of all plans (MERIDIAN-132). The "Review all plans" run on the Plans page reads the
@@ -12,6 +12,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   the document that must change. The integration plan's Ratify waits for a current review with no
   blocking finding. The Work queue section shows why the work is not ready. Ids in the findings
   link to the items in every document above (MERIDIAN-136).
+
+### Fixed
+- A component plan no longer starts a second plan run while the first run's suggestion waits
+  (MERIDIAN-134). The start refuses with "The plan has a suggestion that waits on you: accept
+  or reject it first", and the document page does not show "Write the plan" then.
+- The Plans page's integration plan section no longer says "It can start when the TDD is
+  ratified and every component has a ratified plan." when every component plan is ratified
+  (MERIDIAN-133). It shows the start rule's reason once, with a link to the TDD, and the off
+  button points at that line. `/components` reads the work queue's sources once, not two
+  times.
+- An integration plan's review and fix prompts no longer say what only a component plan has
+  (MERIDIAN-135). The `agent-call` and `owner` sort rules and the example of
+  `review-executor.md` (v6), and rules 5 and 7 of `plan-fix.md` (v5), take their words from
+  the plan's parent type; a component plan's text is the same as before.
+- The integration plan's page shows a key flow and a component of the TDD by name, then its
+  id small and muted (MERIDIAN-136), as the mockup does; an integration work order with no
+  `depends_on` says "Depends on: nothing in this plan". The integration plan reply has a new
+  `names` map (a key flow or a component id to its name).
 
 ## [0.5.0] - 2026-12-06
 

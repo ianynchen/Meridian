@@ -469,6 +469,7 @@ class WaitsOut(BaseModel):
 class IntegrationOut(BaseModel):
     waits: dict[str, list[WaitsOut]]  # each integration work order: by component, TDD order
     proven_elsewhere: dict[str, str]  # a criterion -> the component that proves it elsewhere
+    names: dict[str, str]  # a key flow or a component of the TDD -> its name (the page shows it)
 
 
 class DocumentDetail(BaseModel):

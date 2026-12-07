@@ -124,6 +124,7 @@ from meridian.application.docmodel.dependencies import (
 )
 from meridian.application.docmodel.integration import (
     integration_work_order_section,
+    key_flows,
     proven_elsewhere,
     system_scenarios_id,
 )
@@ -747,7 +748,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 running=any(r.state == "running" for r in await service.runs_for(integration.id)),
             )
         not_ready = integration_not_ready(*await service.queue_preview(document_id))
-        reason = await deps.coordinator.runner.integration_refusal(document_id)
+        reason = await deps.coordinator.runner.integration_refusal(document_id, not_ready)
         return ComponentsOut(
             components=out,
             edges=[list(e) for e in edges],
@@ -850,8 +851,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
         )
 
     async def integration_out(tdd_id: UUID, orders: Sequence[object]) -> IntegrationOut:
-        """An integration plan's waits by component, and the criteria that the low-level
-        TDDs, at their latest ratification, say are proven elsewhere."""
+        """An integration plan's waits by component, the criteria that the low-level TDDs, at
+        their latest ratification, say are proven elsewhere, and the names of the TDD's key
+        flows and components."""
         view = await component_view(tdd_id)
         by_prefix = {low.prefix: c for c, (low, _) in view.rows.items()}
         order = {c: n for n, c in enumerate(view.names)}
@@ -873,7 +875,12 @@ def documents_router(deps: AppDeps) -> APIRouter:
         elsewhere: dict[str, str] = {}
         for c, criterion in proven_elsewhere(deps.declaration, parts):
             elsewhere.setdefault(criterion, view.names.get(c) or c)
-        return IntegrationOut(waits=waits, proven_elsewhere=elsewhere)
+        flows = {
+            i: str(f.get("name", "")) for i, f in key_flows(deps.declaration, view.tdd).items()
+        }
+        return IntegrationOut(
+            waits=waits, proven_elsewhere=elsewhere, names={**flows, **view.names}
+        )
 
     async def fixer(tdd_id: UUID) -> Callable[[str, str], UUID]:
         """The document that fixes a cause of a component: the TDD, the low-level TDD or the
@@ -1145,6 +1152,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             if doc.parent_id is None
             else (await service.document_view(doc.parent_id)).document.doc_type
         )
+        waiting_views = [
+            s for s in await service.suggestions(document_id) if s.row.state == "waiting"
+        ]
         return DocumentDetail(
             document=_document_out(deps.declaration, doc),
             state=doc.state,
@@ -1167,8 +1177,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
                         None if rev is None else StoredContent.model_validate(rev.content),
                     ),
                 )
-                for s in await service.suggestions(document_id)
-                if s.row.state == "waiting"
+                for s in waiting_views
             ],
             items=[
                 _item_out(
@@ -1231,6 +1240,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
             and idle
             and plan_orders is not None
             and not structured.get(plan_orders.id)
+            # a run's plan is a suggestion: while it waits, the work orders are still empty
+            and not waiting_views
             # an integration plan asks the owner nothing: an open item does not hold it
             and not (work_order_section(doc_type) is not None and plan_waits(threads)),
             can_record_decisions=idle

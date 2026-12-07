@@ -9,6 +9,7 @@ import {
   notYetLines,
   offReason,
   sectionState,
+  startRule,
 } from "@/lib/integrationPlan";
 import { Tag } from "../../parts";
 
@@ -138,16 +139,16 @@ export function IntegrationPlan({
               </ul>
             </>
           ) : (
-            <p>
-              It can start when the TDD is ratified and every component has a
-              ratified plan.
+            <p id={why}>
+              {startRule(data)}{" "}
+              <Link href={`/documents/${tddId}`}>Open the TDD</Link>
             </p>
           )}
           <p className="ip-start">
             <button type="button" disabled aria-describedby={why}>
               Write the integration plan
             </button>
-            <span id={why}>{offReason(data)}</span>
+            {notReady.length > 0 && <span id={why}>{offReason(data)}</span>}
           </p>
         </>
       )}
