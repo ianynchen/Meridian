@@ -950,8 +950,8 @@ class DraftRunner:
         """Start a revise run of verb `plan` (plan §4): it writes the whole plan as one
         suggestion. Raises `ValueError` when the document's type has no work orders or its
         Work Orders section has an item, or while a question on the plan is open
-        (`plan_waits`), else as `start_revise`. On an integration plan (integration plan spec,
-        "The run") the note is `integration-plan.md` with its input, the start rule
+        (`plan_waits`) or a suggestion of it waits on the owner, else as `start_revise`. On
+        an integration plan (integration plan spec, "The run") the note is `integration-plan.md` with its input, the start rule
         (`integration_refusal`) refuses, and no question holds the run."""
         open_prompt_record()
         return await self._start_plan(document_id)
@@ -979,17 +979,19 @@ class DraftRunner:
                 return "Only a plan can be planned"
             if structured.get(section.id):
                 return f"{section.title} has an item; the plan is drafted"
-            return None
+            # after the drafted check: on a drafted plan, accepting its suggestion would not help
+            return waiting
 
+        waiting: str | None = None
         doc = (await self._service.document_view(document_id)).document
         doc_type = self._declaration.document_type(doc.doc_type)
-        if work_order_section(doc_type) is not None and plan_waits(
-            await self._service.threads(document_id)
-        ):
-            raise ValueError(
-                "The plan has open questions: answer and accept each one, and accept the"
-                " list of the agent's calls"
-            )
+        if work_order_section(doc_type) is not None:
+            if plan_waits(await self._service.threads(document_id)):
+                raise ValueError(
+                    "The plan has open questions: answer and accept each one, and accept the"
+                    " list of the agent's calls"
+                )
+            waiting = await self._suggestion_waits(document_id, "The plan")
         checks = "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type))
         items = await self._sessions.routed_items(document_id)
         if integration_work_order_section(doc_type) is None or doc.parent_id is None:
@@ -1005,28 +1007,36 @@ class DraftRunner:
             )
         return await self._start_verb(document_id, refusal, note, "plan")
 
-    async def integration_refusal(self, tdd_id: UUID) -> str | None:
+    async def integration_refusal(
+        self, tdd_id: UUID, not_ready: Sequence[tuple[str, str, str]] | None = None
+    ) -> str | None:
         """Why the TDD's integration plan cannot be written now, or None (the one start
         rule): the TDD's latest revision is ratified and its decisions are recorded
         (`start_child`'s rule), each component of it has a plan whose latest revision is
         ratified (the status of the work queue's sources, `queue_preview`), and no suggestion
-        of the integration plan waits on the owner (a run stores the plan as a suggestion)."""
+        of the integration plan waits on the owner (a run stores the plan as a suggestion).
+        A caller that has `integration_not_ready` of the TDD passes it as `not_ready`."""
         if not await self._service.latest_ratified(tdd_id):
             return "Start the integration plan needs the TDD's latest revision ratified"
         if (unfinished := await self._service.decisions_notice(tdd_id)) is not None:
             return unfinished
-        if not_ready := integration_not_ready(*await self._service.queue_preview(tdd_id)):
+        if not_ready is None:
+            not_ready = integration_not_ready(*await self._service.queue_preview(tdd_id))
+        if not_ready:
             return (
                 "The integration plan needs a ratified plan of each component. Not ready: "
                 + "; ".join(f"{name}: {reason}" for _, name, reason in not_ready)
             )
         plan = await self._service.integration_plan_of(tdd_id)
-        if plan is not None and any(
-            s.row.state == "waiting" for s in await self._service.suggestions(plan.id)
-        ):
-            return (
-                "The integration plan has a suggestion that waits on you: accept or reject it first"
-            )
+        return (
+            None if plan is None else await self._suggestion_waits(plan.id, "The integration plan")
+        )
+
+    async def _suggestion_waits(self, plan_id: UUID, name: str) -> str | None:
+        """Why the plan `name` cannot start a run, or None: a suggestion of it waits on the
+        owner (a run stores the plan as a suggestion, so its work orders are still empty)."""
+        if any(s.row.state == "waiting" for s in await self._service.suggestions(plan_id)):
+            return f"{name} has a suggestion that waits on you: accept or reject it first"
         return None
 
     async def _start_verb(

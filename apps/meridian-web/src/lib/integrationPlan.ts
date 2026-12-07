@@ -34,12 +34,18 @@ export function notYetLines(notReady: NotReady[]): string[] {
   return notReady.map((n) => `${n.name}: ${n.reason}`);
 }
 
-/** Why the button is off. No component listed: the API's start rule says why. */
-export function offReason(data: ComponentsOut): string {
+/** The lead line of a blocked section with no component listed: the API's start rule (the
+ * TDD is a draft, or its decisions are not recorded); it also describes the off button. Null while a component is listed: that list is the lead. */
+export function startRule(data: ComponentsOut): string | null {
   const { not_ready, reason } = data.integration_ready;
-  if (not_ready.length > 0)
-    return `Off until all ${data.components.length} plans are ratified.`;
-  return reason ? `${reason}.` : "Off until the TDD is ratified.";
+  return not_ready.length === 0 && reason ? `${reason}.` : null;
+}
+
+/** Why the button is off, next to it. Null with no component listed: the lead line
+ * (`startRule`) says why, and the button points at it. */
+export function offReason(data: ComponentsOut): string | null {
+  if (data.integration_ready.not_ready.length === 0) return null;
+  return `Off until all ${data.components.length} plans are ratified.`;
 }
 
 /** "9 system scenarios · 4 work orders · 2 items wait on you". With no work order yet: what
@@ -93,4 +99,12 @@ export function originText(origin: string, childType?: string): string {
 export function problemHref(p: Problem): string | null {
   if (p.document_id) return `/documents/${p.document_id}`;
   return p.kind === "no-integration-plan" ? "#integration-plan" : null;
+}
+
+/** An integration work order that waits for no other work order of this plan: its
+ * `depends_on` is empty, so the page says "nothing in this plan". */
+export function dependsOnNothing(
+  fields: { [key: string]: unknown } | null | undefined,
+): boolean {
+  return !!fields && !String(fields.depends_on ?? "").trim();
 }

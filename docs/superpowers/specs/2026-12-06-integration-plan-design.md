@@ -264,8 +264,11 @@ Designed with impeccable in the house look. Mockups: `2026-12-06-integration-pla
 
 **The integration plan page.** The document page that exists, as for a component plan. One
 addition: "Waits for" shows the waits grouped by component, the component's name first, each id a
-link to its plan, and under them "and what these need, as the work queue shows". A criterion that
-came from `proven_elsewhere` shows "proven elsewhere by <component>" after its id. The crumb is
+link to its plan, and under them "and what these need, as the work queue shows". A key flow and a
+component show their name first, then the id small and muted (DESIGN.md; `plan.png` leaves the
+component's id out, and the page keeps it, owner 2026-12-07). A criterion that
+came from `proven_elsewhere` shows "proven elsewhere by <component>" after its id; its link to the
+FRD comes with MERIDIAN-132 (links to items in every document above). The crumb is
 "Projects / <project> / Plans / integration plan".
 
 **The work queue.** Integration work orders show in their waves with the component "Integration

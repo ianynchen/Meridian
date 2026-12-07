@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import {
   countsLine,
+  dependsOnNothing,
   notYetLines,
   offReason,
   originText,
   problemHref,
   sectionState,
+  startRule,
   waitGroups,
 } from "./integrationPlan";
 
@@ -144,18 +146,43 @@ describe("offReason", () => {
       ),
     ).toBe("Off until all 8 plans are ratified.");
   });
-  // Task 8: not ready with no component listed: the TDD's latest revision is a draft.
-  it("names the TDD when no component is listed", () => {
-    expect(offReason(data({}))).toBe("Off until the TDD is ratified.");
-  });
-  // Final review 2: no component listed: the API's start rule gives the reason.
-  it("gives the start rule's text when no component is listed", () => {
+  // MERIDIAN-133: no component listed: the lead line (`startRule`) says why, and the button
+  // points at it; the reason does not show a second time.
+  it("is null when no component is listed", () => {
+    expect(offReason(data({}))).toBeNull();
     const reason = "Ratify is not finished: the decisions are not recorded";
     expect(
       offReason(
         data({ integration_ready: { ready: false, not_ready: [], reason } }),
       ),
+    ).toBeNull();
+  });
+});
+
+// MERIDIAN-133: all component plans are ratified but the start rule holds the plan (the TDD's
+// decisions are not recorded, or the TDD is a draft): the lead line is only that reason, not
+// the general rule that names both.
+describe("startRule", () => {
+  it("is the API's reason when no component is listed", () => {
+    const reason = "Ratify is not finished: the decisions are not recorded";
+    expect(
+      startRule(
+        data({ integration_ready: { ready: false, not_ready: [], reason } }),
+      ),
     ).toBe(`${reason}.`);
+  });
+  it("is null while a component is listed (that list is the lead)", () => {
+    expect(
+      startRule(
+        data({
+          integration_ready: {
+            ready: false,
+            not_ready: [notReady("Meridian API", "no plan")],
+            reason: "Not ready",
+          },
+        }),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -273,5 +300,17 @@ describe("problemHref", () => {
     expect(
       problemHref({ kind: "cycle", text: "A cycle.", document_id: null }),
     ).toBeNull();
+  });
+});
+
+describe("dependsOnNothing", () => {
+  it("is true for an empty or missing depends_on", () => {
+    expect(dependsOnNothing({ depends_on: "" })).toBe(true);
+    expect(dependsOnNothing({ depends_on: "  " })).toBe(true);
+    expect(dependsOnNothing({ title: "Serve" })).toBe(true);
+  });
+  it("is false when it names a work order, or with no fields", () => {
+    expect(dependsOnNothing({ depends_on: "IWO-ACME-01" })).toBe(false);
+    expect(dependsOnNothing(null)).toBe(false);
   });
 });

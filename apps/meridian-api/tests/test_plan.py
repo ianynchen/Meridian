@@ -229,6 +229,26 @@ async def test_can_plan_on_a_component_plan_waits_for_its_questions(
     assert (await detail(client, plan))["can_plan"] is False
 
 
+async def test_can_plan_on_a_component_plan_waits_for_its_suggestion(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """MERIDIAN-134: the run's plan is a suggestion; while it waits, the Work Orders section
+    is empty but "Write the plan" is not offered."""
+    tdd_id = await a_tdd(client, engine, deps, more=(("C2", "Store"),))
+    low = await a_low_level(client, deps, tdd_id, C1, ratify=True)
+    plan = str((await deps.service.start_child(UUID(low), operator())).id)
+    await put(deps, plan, "plan-summary", {"goal": "It serves.", "checks": ["scripts/check.sh"]})
+    content = await structured(deps, low)
+    order = {"label": "W1", "title": "Serve", "goal": "It serves.", "builds": [content["flows"][0]["id"], *(i["id"] for i in content["contract-details"])], "proof": [content["integration-scenarios"][0]["id"]]}  # fmt: skip
+    change = {"section": "work-orders", "action": "insert", "block_id": None, "after": None, "item": order}  # fmt: skip
+    engine.script = [turn({"suggestions": [{"reason": "The plan.", "changes": [change]}], "review_items": []})]  # fmt: skip
+    assert (await client.post(f"/documents/{plan}/plan")).status_code == 202
+    await deps.coordinator.wait_idle()
+    shown = await detail(client, plan)
+    assert len(shown["suggestions"]) == 1
+    assert shown["can_plan"] is False
+
+
 async def test_the_integration_plan_reply_groups_its_waits(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
@@ -277,3 +297,14 @@ async def test_the_queue_shows_the_integration_plan(
         "subject_name": f"{p.wo[C2]} of the Store, which is not in the queue (the plan is not ratified)",
         "provider_name": "Store", "document_id": p.plan[C2], "work_orders": [iwo],
     }  # fmt: skip
+
+
+async def test_the_integration_plan_reply_names_the_tdd_items(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    """MERIDIAN-136: the page shows a key flow and a component by name, then its id."""
+    p = await project(client, engine, deps)
+    plan = await written(deps, p)
+    flow_id = (await structured(deps, p.tdd))["key-flows"][0]["id"]
+    names = (await detail(client, plan))["integration"]["names"]
+    assert (names[flow_id], names[C1], names[C2]) == ("Read stock", "Api", "Store")

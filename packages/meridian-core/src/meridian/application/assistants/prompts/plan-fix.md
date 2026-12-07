@@ -1,8 +1,8 @@
 ---
 description: The note of a plan-fix run. After a review of a plan, one run fixes the blocking findings of the review with the smallest change, as one suggestion that Meridian applies.
-version: 4
+version: 5
 updated: 2026-12-06
-hash: 2fb0240e338f
+hash: 4edb06432bf5
 ---
 Fix the blocking findings that the review raised on this plan. The parent document is the
 $parent_type of the $whole. You are the planner who wrote the plan. You cannot ask
@@ -35,15 +35,10 @@ $findings
 4. When a finding needs a fact or a choice that the $parent_type does not have, do not
    invent it. You cannot ask in a fix run. Raise a finding on the $parent_type with `parent_item`: the full id of its item,
    for example `$example`. Give `section` as for an item of this document.
-5. For a finding on an item of Clarifications, change its `home` or the words of its
-   `answer`. Do not delete an item of Clarifications, and do not change what the owner
-   decided.
+5. $fix_clarifications
 6. Raise no item on the plan, and close no item. The next review reads the plan again and
    closes each finding that the text now answers.
-7. The rules of a plan stay: one work order is one pull request and a slice, not a layer;
-   each item of `builds` is built in full; a work order builds at most 3 modules, or its
-   `goal` says why it cannot be smaller; a work order has a `proof`, or a `no_proof` with
-   the reason; no code, no file path and no line number.
+7. The rules of a plan stay: $plan_rules
 
 The section "Ask or decide" of the system prompt does not apply to a plan.
 
