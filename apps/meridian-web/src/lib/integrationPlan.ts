@@ -1,6 +1,7 @@
 import type { components } from "./generated/api";
 import { workOrderParts } from "./needs";
 import { typeName } from "./readable";
+import { REVIEW_WORDS, reviewedAt } from "./systemReview";
 
 type ComponentsOut = components["schemas"]["ComponentsOut"];
 type NotReady = components["schemas"]["NotReadyOut"];
@@ -82,8 +83,15 @@ export function waitGroups(waits: Waits[]): {
   });
 }
 
-/** Where a routed item came from: the integration plan, or a child of the given type. */
-export function originText(origin: string, childType?: string): string {
+/** Where a routed item came from: the review of all plans (`reviewAt`: the time of its
+ * finding), the integration plan, or a child of the given type. */
+export function originText(
+  origin: string | null,
+  childType?: string,
+  reviewAt?: string,
+): string {
+  if (reviewAt)
+    return `From the ${REVIEW_WORDS} (${reviewedAt(reviewAt)}). It holds the integration plan's Ratify until it is closed. A reject is final while nothing changes.`;
   if (origin === TITLE) return "From the integration plan";
   return `From the ${childType ? typeName(childType) : "child document"} of ${origin}`;
 }

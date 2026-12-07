@@ -1206,6 +1206,67 @@ p.cycle-row > a {
   white-space: normal;
 }
 
+/* --- The Plans page: the review of all plans --- */
+
+/* A part of the Integration plan section: a hairline above it, not a main rule. */
+.system-review {
+  max-width: 46rem;
+  margin-top: 2rem;
+  border-top: 1px solid var(--line);
+}
+
+.system-review > h3 {
+  margin-top: 1.25rem;
+}
+
+.system-review .lead {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+/* The document of a group of findings: its link, then its type and state, muted. */
+.sr-group > p {
+  margin: 1rem 0 0.35rem;
+}
+
+.sr-meta {
+  color: var(--muted);
+}
+
+/* The findings of one document, set in from a hairline, as a quoted passage. */
+.sr-findings {
+  max-width: var(--measure);
+  margin: 0 0 0.5rem;
+  padding: 0 0 0 0.9rem;
+  border-left: 1px solid var(--line-strong);
+  list-style: none;
+}
+
+.sr-findings li {
+  margin: 0 0 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sr-reason {
+  display: block;
+  color: var(--muted);
+}
+
+.sr-closed {
+  margin: 1rem 0;
+}
+
+.sr-closed .sr-findings {
+  margin-top: 0.25rem;
+}
+
+/* Why the work cannot start yet, above the queue: the link to its cause. */
+.not-ready {
+  margin: 0 0 0.75rem;
+}
+
 /* --- The Plans page: the work queue --- */
 
 .work-queue .lead {
@@ -1232,14 +1293,14 @@ p.cycle-row > a {
   background: var(--panel);
 }
 
-.queue-box h3 {
+.queue-box :is(h3, h4) {
   margin: 0 0 0.5rem;
   font-size: var(--step-0);
 }
 
 /* The heading takes the focus when the confirmation opens, for a screen reader; it is not a
    control, so it has no ring. */
-.queue-box h3:focus {
+.queue-box :is(h3, h4):focus {
   outline: none;
 }
 

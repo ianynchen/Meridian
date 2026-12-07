@@ -5,17 +5,9 @@ import { useEffect, useState } from "react";
 import { createApi } from "@/lib/generated/client";
 import { type Project, projectOf } from "@/lib/projects";
 
-/** The way back from a document to its project, then the document's type: "Projects /
- * <project> / low-level TDD"; a plan and the integration plan go through the project's plans
- * ("... / Plans / plan"). It shows no project until the documents list answers, and
- * when it does not answer. */
-export function ProjectCrumb({
-  documentId,
-  type,
-}: {
-  documentId: string;
-  type: string;
-}) {
+/** The project that holds the document: null until the documents list answers, and when it
+ * does not answer. */
+export function useProject(documentId: string): Project | null {
   const [project, setProject] = useState<Project | null>(null);
   useEffect(() => {
     let live = true;
@@ -31,6 +23,19 @@ export function ProjectCrumb({
       live = false;
     };
   }, [documentId]);
+  return project;
+}
+
+/** The way back from a document to its project, then the document's type: "Projects /
+ * <project> / low-level TDD"; a plan and the integration plan go through the project's plans
+ * ("... / Plans / plan"). It shows no project while `useProject` has none. */
+export function ProjectCrumb({
+  project,
+  type,
+}: {
+  project: Project | null;
+  type: string;
+}) {
   return (
     <p className="crumb">
       <Link href="/projects">Projects</Link>
