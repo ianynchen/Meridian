@@ -979,8 +979,10 @@ class DraftRunner:
                 return "Only a plan can be planned"
             if structured.get(section.id):
                 return f"{section.title} has an item; the plan is drafted"
-            return None
+            # after the drafted check: on a drafted plan, accepting its suggestion would not help
+            return waiting
 
+        waiting: str | None = None
         doc = (await self._service.document_view(document_id)).document
         doc_type = self._declaration.document_type(doc.doc_type)
         if work_order_section(doc_type) is not None:
@@ -989,8 +991,7 @@ class DraftRunner:
                     "The plan has open questions: answer and accept each one, and accept the"
                     " list of the agent's calls"
                 )
-            if reason := await self._suggestion_waits(document_id, "The plan"):
-                raise ValueError(reason)
+            waiting = await self._suggestion_waits(document_id, "The plan")
         checks = "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type))
         items = await self._sessions.routed_items(document_id)
         if integration_work_order_section(doc_type) is None or doc.parent_id is None:

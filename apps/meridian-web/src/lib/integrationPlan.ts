@@ -35,8 +35,7 @@ export function notYetLines(notReady: NotReady[]): string[] {
 }
 
 /** The lead line of a blocked section with no component listed: the API's start rule (the
- * TDD is a draft, its decisions are not recorded, a suggestion waits); it also describes the
- * off button. Null while a component is listed: that list is the lead. */
+ * TDD is a draft, or its decisions are not recorded); it also describes the off button. Null while a component is listed: that list is the lead. */
 export function startRule(data: ComponentsOut): string | null {
   const { not_ready, reason } = data.integration_ready;
   return not_ready.length === 0 && reason ? `${reason}.` : null;
@@ -100,4 +99,12 @@ export function originText(origin: string, childType?: string): string {
 export function problemHref(p: Problem): string | null {
   if (p.document_id) return `/documents/${p.document_id}`;
   return p.kind === "no-integration-plan" ? "#integration-plan" : null;
+}
+
+/** An integration work order that waits for no other work order of this plan: its
+ * `depends_on` is empty, so the page says "nothing in this plan". */
+export function dependsOnNothing(
+  fields: { [key: string]: unknown } | null | undefined,
+): boolean {
+  return !!fields && !String(fields.depends_on ?? "").trim();
 }

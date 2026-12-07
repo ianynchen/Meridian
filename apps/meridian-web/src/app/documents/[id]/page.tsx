@@ -21,7 +21,11 @@ import {
 import { evidenceLine } from "@/lib/evidence";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail, getDocument } from "@/lib/generated/client";
-import { originText, waitGroups } from "@/lib/integrationPlan";
+import {
+  dependsOnNothing,
+  originText,
+  waitGroups,
+} from "@/lib/integrationPlan";
 import { openItemGroups } from "@/lib/itemGroups";
 import { ownerBriefNotes } from "@/lib/ownerBrief";
 import {
@@ -1408,8 +1412,7 @@ export default function DocumentPage() {
                                 />,
                               ]
                             : sec.id === "integration-work-orders" &&
-                                b.fields &&
-                                !String(b.fields.depends_on ?? "").trim()
+                                dependsOnNothing(b.fields)
                               ? [
                                   fieldLabel("depends_on"),
                                   <span key="none" className="wait-note">

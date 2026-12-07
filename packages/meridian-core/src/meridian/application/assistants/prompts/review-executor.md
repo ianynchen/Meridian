@@ -1,8 +1,8 @@
 ---
 description: The part of a plan review prompt that lists the coding agent's questions of the executor pass, and how to sort each one in builder_sort.
-version: 6
+version: 7
 updated: 2026-12-06
-hash: 085350c9584b
+hash: 0f4eab4537e6
 ---
 # The coding agent's questions
 
@@ -20,12 +20,10 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
   of the plan, of the $parent_type or of a document above it that answer it. Meridian
   checks the quote and raises no item.
 - `asked`: an item of this plan asks the same thing already, in these or in other words:
-  an open question, an open finding, or a line of an open list "The agent's calls". The
+  $asked_items. The
   coding agent of this pass is new at each review, so it often asks an old question again.
   Give in `item` the id of that item, from the list "The items on the document". It must be
-  an open question or finding. Meridian raises no item. Check this pile before the three piles below. When the item is closed
-  and its answer is in the Clarifications of the plan, give `answered` with a quote of the
-  entry, not `asked`.
+  an open question or finding. Meridian raises no item. Check this pile before the three piles below.$asked_closed
 - `agent-call`: the documents do not answer it, and any reasonable call gives a correct
   build: the choice stays inside this work order, and no other work order, component,
   contract or scenario depends on it. Give in `call` the call that you propose, as one
@@ -45,7 +43,7 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
 Give null for a field that the pile does not use. Do not raise an item in `new_items` for a
 question of this list: Meridian raises it from your entry. Meridian refuses an output that
 does not sort each question once, an `answered` entry whose quote is not in the text, a
-`parent` entry with no `parent_item`, an `owner` entry with no `home`, and an `asked` entry
+`parent` entry with no `parent_item`, $owner_refused, and an `asked` entry
 whose `item` is not an open question or finding of this plan.
 
 Example: the question "What does renew return when the catalog does not answer?". The

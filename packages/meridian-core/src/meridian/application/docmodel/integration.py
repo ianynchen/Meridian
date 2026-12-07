@@ -91,6 +91,11 @@ def proven_elsewhere(
     ]
 
 
+def key_flows(declaration: Declaration, tdd: Content | None) -> dict[str, Item]:
+    """The TDD's key flows by id (found by shape, `_key_flows_section`)."""
+    return _items(declaration, tdd, _key_flows_section)
+
+
 def _key_flows_section(doc_type: DocumentType) -> Section | None:
     """The TDD's key flows: the item has the ref field `uses`."""
     for section in doc_type.sections:
@@ -105,10 +110,10 @@ def _flows_field(declaration: Declaration, doc_type: DocumentType, scenarios: st
     for field in section.item.fields if section is not None and section.item else ():
         for target in field.targets if field.type == "ref" else ():
             ancestor, section_id, _ = doc_type.ref_target(target)
-            key_flows = (
+            flows_section = (
                 _key_flows_section(declaration.document_type(ancestor)) if ancestor else None
             )
-            if key_flows is not None and key_flows.id == section_id:
+            if flows_section is not None and flows_section.id == section_id:
                 return field.name
     return None
 
@@ -129,7 +134,7 @@ def operation_builders(
     events, given = _events(declaration, tdd), providers(declaration, tdd, parts)
     by_component = {part.component: part for part in parts}
     found: dict[str, tuple[str, ...]] = {}
-    for flow in _items(declaration, tdd, _key_flows_section).values():
+    for flow in key_flows(declaration, tdd).values():
         for op in refs(flow, _USES):
             provider = given.get(_contract(op))
             orders = (
@@ -210,7 +215,7 @@ def _waits_miss(
         operation_builders(declaration, tdd, parts),
     )
     contracts = _items(declaration, tdd, _contracts_section)
-    key_flows = _items(declaration, tdd, _key_flows_section)
+    flow_items = key_flows(declaration, tdd)
     needs: dict[str, dict[str, tuple[Need, ...]]] = {}
     deps = {
         part.component: {
@@ -235,7 +240,7 @@ def _waits_miss(
             todo += [(n.component, o) for n in needs[component].get(wo, ()) for o in n.work_orders]
         for scenario_id in refs(order, _PROOF):
             flows = refs(scenarios.get(scenario_id, {}), flows_field) if flows_field else []
-            ops = dict.fromkeys(op for f in flows for op in refs(key_flows.get(f, {}), _USES))
+            ops = dict.fromkeys(op for f in flows for op in refs(flow_items.get(f, {}), _USES))
             for op in ops:
                 contract_id = _contract(op)
                 provider = given.get(contract_id)

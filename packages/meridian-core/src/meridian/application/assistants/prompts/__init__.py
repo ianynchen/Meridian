@@ -312,6 +312,11 @@ _PARENT_WORDS = {
         "owner_answer": "Meridian raises a blocking question on the work order. The owner's"
         " answer\n  becomes an item of Clarifications of the plan, and the design is not opened"
         " again.",
+        "asked_items": "an open question, an open finding, or a line of an open list"
+        ' "The agent\'s calls"',
+        "asked_closed": " When the item is closed\n  and its answer is in the Clarifications of the"
+        " plan, give `answered` with a quote of the\n  entry, not `asked`.",
+        "owner_refused": "an `owner` entry with no `home`",
         "unanswered_example": "When no document says it, give `owner` with the home\n"
         "`design`: another component sees the result.",
         "fix_clarifications": "For a finding on an item of Clarifications, change its `home` or"
@@ -330,6 +335,9 @@ _PARENT_WORDS = {
         "agent_call": "It raises no item: the coding agent makes the call itself.",
         "owner_answer": "But an integration plan asks the owner nothing: Meridian refuses an"
         " `owner`\n  entry, so give this gap as `parent`.",
+        "asked_items": "an open question or an open finding",
+        "asked_closed": "",
+        "owner_refused": "an `owner` entry",
         "unanswered_example": "When no document says it, give `parent` on the item\n"
         "of the TDD that does not have the fact, with the fact in `call`.",
         "fix_clarifications": "An integration plan has no Clarifications: a fact that the TDD"

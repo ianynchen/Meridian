@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import {
   countsLine,
+  dependsOnNothing,
   notYetLines,
   offReason,
   originText,
@@ -299,5 +300,17 @@ describe("problemHref", () => {
     expect(
       problemHref({ kind: "cycle", text: "A cycle.", document_id: null }),
     ).toBeNull();
+  });
+});
+
+describe("dependsOnNothing", () => {
+  it("is true for an empty or missing depends_on", () => {
+    expect(dependsOnNothing({ depends_on: "" })).toBe(true);
+    expect(dependsOnNothing({ depends_on: "  " })).toBe(true);
+    expect(dependsOnNothing({ title: "Serve" })).toBe(true);
+  });
+  it("is false when it names a work order, or with no fields", () => {
+    expect(dependsOnNothing({ depends_on: "IWO-ACME-01" })).toBe(false);
+    expect(dependsOnNothing(null)).toBe(false);
   });
 });

@@ -511,6 +511,10 @@ def test_the_executor_sort_bullets_agree_with_the_integration_note() -> None:
     # the example too: an integration plan gives a gap as `parent`, never as `owner`
     assert "give `owner` with the home" in component
     assert "give `owner`" not in integration
+    # the `asked` pile and the refusals name only what an integration plan has (review M4)
+    for phrase in ("The agent's calls", "in the Clarifications of the", "with no `home`"):
+        assert phrase in component
+        assert phrase not in integration
 
 
 def test_the_plan_fix_rules_name_only_fields_of_the_plan() -> None:

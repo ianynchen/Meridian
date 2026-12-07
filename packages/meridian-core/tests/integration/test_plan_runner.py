@@ -21,7 +21,7 @@ from meridian.application.assistants.prompts import plan_note
 from meridian.application.assistants.runner import DraftRunner, can_plan
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import operator
+from meridian.application.identity import agent, operator
 
 SUMMARY = change("plan-summary", {"goal": "The web serves a page.", "checks": ["scripts/check.sh"]})
 FLOW, SCENARIO = "LF-ACME3-01", "IS-ACME3-01"  # of the low-level TDD of C3 (the `design` fixture)
@@ -110,6 +110,17 @@ async def test_a_run_writes_the_plan_in_one_suggestion(
     [order] = (await latest(meridian_store, plan_id)).structured["work-orders"]
     assert (order["id"], order["builds"], order["proof"]) == ("WO-ACME3-01", [FLOW], [SCENARIO])
     assert (await service.gate(plan_id)).reasons == ("Review needed",)
+    with pytest.raises(ValueError, match="^Work Orders has an item; the plan is drafted$"):
+        await runs.start_plan(plan_id)
+    # a fix suggestion waits on the drafted plan: the drafted reason still leads (review M2)
+    base = await meridian_store.latest_revision(plan_id)
+    assert base is not None
+    fix = await service.start_run(plan_id, "revise", base.id)
+    new = {"section": "work-orders", "action": "insert", "block_id": None, "after": None,
+           "item": ORDER | {"label": "NEW-1", "proof": [], "no_proof": "Set-up."}}  # fmt: skip
+    await service.submit_suggestions(
+        plan_id, [("One more.", [new])], [], agent(), run_id=fix.id, attempts=1, usage=None
+    )
     with pytest.raises(ValueError, match="^Work Orders has an item; the plan is drafted$"):
         await runs.start_plan(plan_id)
 

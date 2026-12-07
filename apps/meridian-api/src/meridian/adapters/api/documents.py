@@ -119,6 +119,7 @@ from meridian.application.docmodel.dependencies import (
 )
 from meridian.application.docmodel.integration import (
     integration_work_order_section,
+    key_flows,
     proven_elsewhere,
     system_scenarios_id,
 )
@@ -782,7 +783,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         for c, criterion in proven_elsewhere(deps.declaration, parts):
             elsewhere.setdefault(criterion, view.names.get(c) or c)
         flows = {
-            i: str(f.get("name", "")) for i, f in with_ids(view.tdd.get("key-flows", ())).items()
+            i: str(f.get("name", "")) for i, f in key_flows(deps.declaration, view.tdd).items()
         }
         return IntegrationOut(
             waits=waits, proven_elsewhere=elsewhere, names={**flows, **view.names}
