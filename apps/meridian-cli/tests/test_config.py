@@ -631,6 +631,7 @@ def test_the_example_file_names_each_setting_that_the_code_knows(tmp_path: Path)
                 "ref"):  # fmt: skip
         assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not set {key}"
     assert "[[sources]]" in text
+    assert re.search(r"^\[sextant\]\ncommand = .*\nprofile = ", text, re.MULTILINE), "no [sextant]"
     for backend in sorted(BACKENDS):
         assert f'backend = "{backend}"' in text, f"the example has no {backend} profile"
     for effort in EFFORTS:

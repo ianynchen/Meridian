@@ -6,6 +6,10 @@ All notable changes to `meridian-core` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+The changes of this version are in the CHANGELOG at the top of the repository.
+
 ## [0.5.0] - 2026-12-06
 
 The changes of this version are in the CHANGELOG at the top of the repository.

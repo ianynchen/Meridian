@@ -354,6 +354,8 @@ The systems list and a system page (MERIDIAN-139).
 - **The scan confirmation:** each repo to scan with its reason (commits in the monospace face), then a muted line with each repo that stays and its state ("github.com/acme/orders is current. git@github.com:acme/web.git cannot read main (Repository not found.); it is not scanned."). After "Scan now" the focus goes to the status line.
 - **While a scan runs:** a muted status line under the facts ("Scanning 2 repos, one after the other. You can leave this page; the scan goes on."); the page reads the system again every 3 seconds while a repo is queued or scanning.
 - **Phone (below 48rem):** the repos table stacks as the work queue's; each value after its label.
+- **A document:** the crumb (Systems / system / repo), the module name as the one `h1`, "Export as Markdown" as the one solid control, then a muted scan line ("From `abc1234` (main), Sextant 0.2.0, scanned 7 Dec, 16:40."). The contents list (its `##` and `###` headings) is one wrapping line of house links under a muted "Contents"; a jump marks its heading with `.landed`. The Markdown is one column; the document's own first `# <name>` line is left out (the head carries the name), and a later `#` heading is an `h2`. Raw HTML shows as text.
+- **Diagrams:** each `mermaid` block draws when it comes into view, in Mermaid's `base` theme with the house colours (white boxes, `line-strong` borders, `ink` text), in a white box with a 1px `line` border and a 6px corner. It fits the column; below 48rem it keeps a minimum width of 36rem and its box scrolls sideways, not the page. A block that Mermaid cannot draw stays as code.
 
 ### In-page confirmation
 

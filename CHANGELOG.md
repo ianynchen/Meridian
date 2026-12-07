@@ -22,6 +22,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `depends_on` says "Depends on: nothing in this plan". The integration plan reply has a new
   `names` map (a key flow or a component id to its name).
 
+## [0.7.0] - 2026-12-07
+
+### Added
+- Systems and architecture scans (MERIDIAN-139). A system is one or more Git repos and the link
+  where their issues go; each repo can have its own issues link. Migration 0033: `system`,
+  `system_repo`, `repo_scan` and `repo_document`. Only names and URLs are stored: no secret and
+  no local path. A public repo is read over `https://`; a private repo over SSH with the host's
+  key (no token, owner decision A). An `https://` URL with a user or password is refused.
+- The scan. Scan on a system's page is on when a repo was never scanned, its last scan failed,
+  main moved or the Sextant version changed; a press asks in the page first. Meridian scans one
+  repo at a time in the background: a depth-1 clone into a temporary folder, the install of its
+  dependencies (`uv sync --frozen` or `uv pip install`; Gradle and Maven may download), then
+  Sextant's command as a separate process (`module analyze`, `render` and `enrich` for each
+  module), within the time cap of `[agents]`. A successful scan replaces the repo's Markdown
+  documents in one transaction; a failed scan keeps the last good ones. A failed install or
+  `enrich` does not fail the scan: the repo shows "Dependencies not installed: …" or "AI
+  descriptions: …". Git never waits for a person (`GIT_TERMINAL_PROMPT=0`,
+  `ssh -o BatchMode=yes`). A restart fails a queued or running scan.
+- `[sextant]` in `meridian.toml`: `command` (a list) and `profile` (a claude profile, or a
+  langchain profile with an Anthropic model, for `enrich`). With no table, Scan is off.
+- The `systems` routes: `GET`/`POST /systems`, `GET`/`PUT`/`DELETE /systems/{id}`,
+  `POST /systems/{id}/repos`, `PUT`/`DELETE /systems/{id}/repos/{repo_id}`,
+  `POST /systems/{id}/scan` (202, or 409 with the reason) and
+  `GET /systems/{id}/repos/{repo_id}/documents/{doc_id}`. CORS allows `DELETE`.
+- The Systems pages: the systems list, a system with its repos table, the scan confirmation
+  and the status line while a scan runs; and the document page, with a contents list, the
+  Markdown (raw HTML shows as text), each Mermaid block drawn in the house colours, and Export
+  as Markdown.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

@@ -1557,6 +1557,97 @@ file (for example `~/meridian-scratch`).
   profile that a verb still names). The message is the reader's, and the file does not change.
 - A comment inside a `[[sources]]` entry is lost when the sources list changes.
 
+## Systems and architecture scans
+
+The design is in `docs/superpowers/specs/2026-12-07-systems-design.md` (MERIDIAN-139). A
+system is one or more Git repos and the link where their issues go. Sextant scans each repo
+and writes its architecture documents (Markdown with Mermaid diagrams). Meridian keeps the
+documents of the newest good scan of each repo.
+
+### `[sextant]`
+
+```toml
+[sextant]
+command = ["uv", "run", "--project", "~/programming/ai/sextant", "sextant"]
+profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
+```
+
+- `command` is the command that runs Sextant, as a list. A `~` at the start of an item is
+  expanded. Meridian runs it in its own process (ARCHITECTURE §6, "Sextant runs as a
+  process"). The command must take `--version` (Sextant 0.2.0 with the `--version` flag,
+  sextant PR #140, or later).
+- `profile` names a profile of `[agents]`. A `claude` profile gives `enrich --auth
+  subscription` (the Claude login of the host). A `langchain` profile with an Anthropic
+  model gives `enrich --auth api-key`, and its `api_key_file` goes into `ANTHROPIC_API_KEY`
+  of the `enrich` process only. Any other profile stops the start: "[sextant] profile <name>
+  must be a claude profile or a langchain profile with an Anthropic model". With no
+  `profile`, a scan does not run `enrich`, and the repo shows "AI descriptions: off (no
+  [sextant] profile)".
+- With no `[sextant]` table, the pages work, but Scan is off: "Sextant is not set up in
+  meridian.toml".
+- `meridian serve` reads `<command> --version` at the start and after each Save on the
+  Settings page. When the read fails, Scan is off: "Cannot read the Sextant version: <line>".
+- The time cap of one repo's scan (the install included) is the `time_cap_seconds` of
+  `[agents]` (30 min by default). At the cap, Meridian stops the process group and the scan
+  fails: "The scan took longer than 30 min".
+
+### What the host needs
+
+- Git, and `uv` (a scan installs a Python repo with it).
+- For a Java or Kotlin repo: a JDK, and Gradle or Maven (or the repo's wrapper). Set
+  `JAVA_HOME` in the environment of `meridian serve`; each scan process gets that
+  environment.
+- **A public repo:** an `https://` URL. No secret is necessary.
+- **A private repo:** an SSH URL (`git@github.com:owner/repo.git` or `ssh://…`). Before the
+  first scan, put the key in the SSH agent (`ssh-add`) and the host in `known_hosts` (for
+  example `ssh -T git@github.com` once). Git runs with `GIT_TERMINAL_PROMPT=0` and
+  `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`, so it never asks for a passphrase, a password or
+  a new host key: it fails at once. The page then shows Git's line, for example "Permission
+  denied (publickey). Add the key to the SSH agent."
+- Meridian stores and reads no token (owner decision A). An `https://` URL with a user or
+  password in it is refused: "Put no user or password in the URL: use an SSH URL for a
+  private repo".
+- **A scan runs the repo's code.** It clones the repo, installs its dependencies (`uv sync
+  --frozen` when the repo has `uv.lock`, else `uv pip install` of the project or of
+  `requirements.txt`, into a `.venv` in the clone), and lets Gradle or Maven download
+  (`module analyze --allow-resolve`). The build and install code of the repo runs on the
+  host, and packages come from the network. Add only repos that you trust.
+- The clone and its `.venv` are in a temporary folder under `scratch_dir`. Meridian deletes
+  the folder at the end of each scan, also when the scan fails.
+
+### The Systems pages
+
+- **Systems** (`/systems`): each system with its state tags and its repos. "Add a system"
+  takes a name and an optional issues link (`https://` only).
+- **A system** (`/systems/<id>`): the repos with their branch, the commit of main now
+  (`git ls-remote`, at most 10 s, each time the page is read), the commit and Sextant
+  version of the last scan, and the state: "current", "needs a scan" (with the reason),
+  "never scanned", "queued", "scanning", "failed" or "cannot read main". A repo uses the
+  system's issues link, or its own.
+- **Scan** is on when a repo needs a scan: it was never scanned, its last scan failed, main
+  moved since its last good scan, or the Sextant version changed. Off, it says why: "Every
+  repo is current", "A scan of <system> is running", "Main cannot be read for 1 repo",
+  "Sextant is not set up in meridian.toml". Opening a page never starts a scan.
+- A press asks in the page first: the repos to scan with their reasons, and the repos that
+  stay. "Scan now" queues them. Meridian scans one repo at a time (a JVM build uses much
+  memory); the Scan of a second system is refused while a scan runs. You can leave the page:
+  the scan goes on. You cannot remove a repo or delete a system while its scan runs.
+- **What a repo shows after a scan:**
+  - "Dependencies not installed: <line>": the install failed. The scan went on without it,
+    so the documents miss the calls into libraries.
+  - "AI descriptions: <reason>": `enrich` failed or gave a partial answer. The documents
+    are kept, with the descriptions that Sextant accepted.
+  - "Sextant found nothing it reads here (it reads Java, Kotlin and Python)": the scan
+    succeeded with no document.
+  - "failed" with Sextant's or Git's first line: the documents of the last good scan stay,
+    and the repo says which commit they are from.
+- **A document** opens on its own page (`/systems/<id>/documents/<doc_id>?repo=<repo_id>`):
+  the commit, branch and Sextant version of its scan, a contents list, and the Markdown
+  with its Mermaid diagrams drawn. "Export as Markdown" saves it as `<name>.md`. Raw HTML in
+  a document shows as text.
+- A restart of `meridian serve` fails each queued or running scan with "Meridian
+  restarted". Press Scan again.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
