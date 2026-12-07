@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import {
   confirmLines,
+  displayUrl,
+  linkText,
   listTags,
   metaLine,
   pollWhile,
@@ -16,7 +18,7 @@ type Overview = components["schemas"]["SystemOverviewOut"];
 
 const repo = (r: Partial<Repo>): Repo => ({
   id: r.url ?? "r",
-  url: "github.com/acme/orders",
+  url: "https://github.com/acme/orders.git",
   branch: "main",
   issues_url: null,
   main_now: "4c1e9a2",
@@ -47,7 +49,7 @@ const detail = (repos: Repo[]): Detail => ({
 });
 
 const shipping = repo({
-  url: "github.com/acme/shipping",
+  url: "https://github.com/acme/shipping.git",
   need: "main moved from 9f8e7d1 to abc1234",
   state: "needs a scan",
   tag: {
@@ -57,7 +59,7 @@ const shipping = repo({
   },
 });
 const billing = repo({
-  url: "gitlab.com/acme/billing",
+  url: "https://gitlab.com/acme/billing.git",
   need: "never scanned",
   state: "never scanned",
   tag: { kind: "none", text: "never scanned", why: null },
@@ -65,11 +67,6 @@ const billing = repo({
 
 describe("stateTag", () => {
   it("is the tag the API gives, with its reason", () => {
-    expect(stateTag(shipping)).toEqual({
-      kind: "you",
-      text: "needs a scan",
-      why: "main moved from 9f8e7d1 to abc1234",
-    });
     expect(
       stateTag(
         repo({
@@ -78,6 +75,35 @@ describe("stateTag", () => {
         }),
       ),
     ).toEqual({ kind: "work", text: "scanning", why: "started 10:14" });
+  });
+
+  it("says only main moved: the commits are in their own columns", () => {
+    expect(stateTag(shipping)).toEqual({
+      kind: "you",
+      text: "needs a scan",
+      why: "main moved",
+    });
+  });
+
+  it("drops Git's ERROR:, fatal: or error: prefix from the reason", () => {
+    const unread = (why: string) =>
+      stateTag(
+        repo({
+          state: "cannot read main",
+          tag: { kind: "you", text: "cannot read main", why },
+        }),
+      ).why;
+    expect(unread("ERROR: Repository not found.")).toBe(
+      "Repository not found.",
+    );
+    expect(unread("fatal: could not read from remote")).toBe(
+      "could not read from remote",
+    );
+    expect(
+      unread(
+        "error: Permission denied (publickey). Add the key to the SSH agent.",
+      ),
+    ).toBe("Permission denied (publickey). Add the key to the SSH agent.");
   });
 });
 
@@ -100,8 +126,17 @@ describe("listTags", () => {
 });
 
 describe("confirmLines", () => {
-  it("names the repos to scan with their reasons, and the repos that stay", () => {
-    const web = repo({ url: "github.com/acme/web" });
+  it("names the repos to scan with their reasons, and each repo that stays with its state", () => {
+    const web = repo({
+      url: "git@github.com:acme/web.git",
+      main_now: null,
+      state: "cannot read main",
+      tag: {
+        kind: "you",
+        text: "cannot read main",
+        why: "ERROR: Repository not found.",
+      },
+    });
     expect(confirmLines(detail([repo({}), shipping, billing, web]))).toEqual({
       title: "Scan 2 repos now?",
       repos: [
@@ -112,7 +147,7 @@ describe("confirmLines", () => {
         { url: "gitlab.com/acme/billing", reason: "never scanned" },
       ],
       unchanged:
-        "github.com/acme/orders and github.com/acme/web stay as they are.",
+        "github.com/acme/orders is current. git@github.com:acme/web.git cannot read main (Repository not found.); it is not scanned.",
     });
   });
 
@@ -122,8 +157,42 @@ describe("confirmLines", () => {
       repos: [{ url: "gitlab.com/acme/billing", reason: "never scanned" }],
       unchanged: null,
     });
-    expect(confirmLines(detail([billing, repo({})])).unchanged).toBe(
-      "github.com/acme/orders stays as it is.",
+  });
+});
+
+describe("displayUrl", () => {
+  it("drops https:// and a trailing .git; an SSH URL stays as it is", () => {
+    expect(displayUrl("https://github.com/acme/orders.git")).toBe(
+      "github.com/acme/orders",
+    );
+    expect(displayUrl("https://github.com/acme/orders")).toBe(
+      "github.com/acme/orders",
+    );
+    expect(displayUrl("git@github.com:acme/web.git")).toBe(
+      "git@github.com:acme/web.git",
+    );
+    expect(displayUrl("ssh://git@host/acme/web.git")).toBe(
+      "ssh://git@host/acme/web.git",
+    );
+  });
+});
+
+describe("linkText", () => {
+  it("keeps a short link whole, without https://", () => {
+    expect(linkText("https://github.com/acme/orders/issues")).toBe(
+      "github.com/acme/orders/issues",
+    );
+  });
+
+  it("gives a long link as host, …, and its last meaningful part", () => {
+    expect(linkText("https://plane.acme.dev/acme/projects/BILL/issues")).toBe(
+      "plane.acme.dev/…/BILL",
+    );
+    expect(linkText("https://plane.acme.dev/acme/projects/BILL/issues/")).toBe(
+      "plane.acme.dev/…/BILL",
+    );
+    expect(linkText("https://jira.acme.dev/a/b/c/PROJ")).toBe(
+      "jira.acme.dev/…/PROJ",
     );
   });
 });
@@ -170,14 +239,14 @@ describe("scanTime and metaLine", () => {
       repos: [
         {
           id: "a",
-          url: "github.com/acme/orders",
+          url: "https://github.com/acme/orders.git",
           branch: "main",
           issues_url: null,
           last_scan: null,
         },
         {
           id: "b",
-          url: "github.com/acme/web",
+          url: "git@github.com:acme/web.git",
           branch: "main",
           issues_url: null,
           last_scan: null,
@@ -187,10 +256,10 @@ describe("scanTime and metaLine", () => {
       last_scan_at: at,
     };
     expect(metaLine(system)).toBe(
-      "github.com/acme/orders · github.com/acme/web · last scan 6 Dec, 16:40",
+      "github.com/acme/orders · git@github.com:acme/web.git · last scan 6 Dec, 16:40",
     );
     expect(metaLine({ ...system, last_scan_at: null })).toBe(
-      "github.com/acme/orders · github.com/acme/web",
+      "github.com/acme/orders · git@github.com:acme/web.git",
     );
     expect(metaLine({ ...system, repos: [], last_scan_at: null })).toBe(
       "No repos yet",

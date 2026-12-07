@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { components } from "@/lib/generated/api";
-import { scanTime, stateTag } from "@/lib/systems";
+import { displayUrl, linkText, scanTime, stateTag } from "@/lib/systems";
 import { Tag } from "../../projects/parts";
 
 type Repo = components["schemas"]["RepoOut"];
@@ -22,7 +22,7 @@ export function RepoTable({
   repos: Repo[];
   busy: boolean;
   onEdit: (repo: Repo, from: HTMLElement) => void;
-  onRemove: (repo: Repo) => void;
+  onRemove: (repo: Repo, from: HTMLElement) => void;
 }) {
   return (
     <table className="repo-table">
@@ -53,13 +53,11 @@ export function RepoTable({
           return (
             <tr key={r.id}>
               <th scope="row">
-                <span className="url">{r.url}</span>
+                <span className="url">{displayUrl(r.url)}</span>
                 <span className="sub">
                   {r.branch} · issues:{" "}
                   {r.issues_url ? (
-                    <a href={r.issues_url}>
-                      {r.issues_url.replace(/^https?:\/\//, "")}
-                    </a>
+                    <a href={r.issues_url}>{linkText(r.issues_url)}</a>
                   ) : (
                     "the system's"
                   )}
@@ -112,6 +110,7 @@ export function RepoTable({
               <td className="acts">
                 <button
                   type="button"
+                  className="small"
                   disabled={busy}
                   onClick={(e) => onEdit(r, e.currentTarget)}
                 >
@@ -119,8 +118,9 @@ export function RepoTable({
                 </button>
                 <button
                   type="button"
+                  className="small"
                   disabled={busy}
-                  onClick={() => onRemove(r)}
+                  onClick={(e) => onRemove(r, e.currentTarget)}
                 >
                   Remove<span className="sr-only"> {r.url}</span>
                 </button>

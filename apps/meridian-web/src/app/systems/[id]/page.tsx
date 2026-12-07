@@ -5,20 +5,22 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { pollWhile, runningLine } from "@/lib/systems";
+import { displayUrl, linkText, pollWhile, runningLine } from "@/lib/systems";
 import { SystemForm } from "../SystemForm";
+import { Ask } from "./Ask";
 import { RepoTable } from "./RepoTable";
 import { ScanConfirm } from "./ScanConfirm";
 
 type Detail = components["schemas"]["SystemDetailOut"];
 type Repo = components["schemas"]["RepoOut"];
 
-/** What is open in the page: one box at a time. */
+/** What is open in the page: one box at a time; while it is open, every opener is off. */
 type Box =
   | { kind: "edit" }
   | { kind: "delete" }
   | { kind: "confirm" }
-  | { kind: "repo"; repo: Repo | null };
+  | { kind: "repo"; repo: Repo | null }
+  | { kind: "remove"; repo: Repo };
 
 const POLL_MS = 3000;
 
@@ -30,27 +32,46 @@ export default function SystemPage() {
   const router = useRouter();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
   const [box, setBox] = useState<Box | null>(null);
   const [busy, setBusy] = useState(false);
   const [boxError, setBoxError] = useState("");
   const opener = useRef<HTMLElement | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
   const path = { params: { path: { system_id: id } } };
 
-  function read() {
-    createApi()
-      .GET("/systems/{system_id}", path)
-      .then(({ data, error: apiError }) => {
-        if (data) setDetail(data);
-        else setError(errorDetail(apiError));
-      })
-      .catch((e: unknown) => setError(String(e)));
+  /** Read the system; true when the read gave an answer. */
+  async function read(): Promise<boolean> {
+    try {
+      const { data, error: apiError } = await createApi().GET(
+        "/systems/{system_id}",
+        path,
+      );
+      if (data) {
+        setDetail(data);
+        setReadError("");
+        return true;
+      }
+      setReadError(errorDetail(apiError));
+    } catch (e) {
+      setReadError(String(e));
+    }
+    return false;
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again only when the id changes
-  useEffect(read, [id]);
+  useEffect(() => {
+    read();
+  }, [id]);
+  // A new answer sets the next read; a failed read tries again after the same wait.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new answer sets the next read
   useEffect(() => {
     if (!detail || !pollWhile(detail)) return;
-    const timer = setTimeout(read, POLL_MS);
+    let timer: ReturnType<typeof setTimeout>;
+    const again = () =>
+      read().then((ok) => {
+        if (!ok) timer = setTimeout(again, POLL_MS);
+      });
+    timer = setTimeout(again, POLL_MS);
     return () => clearTimeout(timer);
   }, [detail]);
 
@@ -97,8 +118,8 @@ export default function SystemPage() {
         <p className="crumb">
           <Link href="/systems">Systems</Link>
         </p>
-        {error ? (
-          <p role="alert">{error}</p>
+        {readError ? (
+          <p role="alert">{readError}</p>
         ) : (
           <p className="lead">Reading the system and its repos…</p>
         )}
@@ -110,6 +131,7 @@ export default function SystemPage() {
     .filter(Boolean)
     .join(" · ");
   const repoBox = box?.kind === "repo" ? box : null;
+  const off = busy || box !== null;
 
   return (
     <main>
@@ -127,7 +149,7 @@ export default function SystemPage() {
           <button
             type="button"
             className="solid"
-            disabled={!scan.on || busy || box?.kind === "confirm"}
+            disabled={!scan.on || off}
             aria-describedby={scan.on ? undefined : "scan-why"}
             onClick={(e) => open({ kind: "confirm" }, e.currentTarget)}
           >
@@ -135,36 +157,34 @@ export default function SystemPage() {
           </button>
         </div>
       </div>
-      <dl className="facts">
-        <div>
-          <dt>Issues</dt>
-          <dd>
-            {system.issues_url ? (
-              <a href={system.issues_url}>
-                {system.issues_url.replace(/^https?:\/\//, "")}
-              </a>
-            ) : (
-              "none"
-            )}
-          </dd>
-        </div>
-        <div className="edit">
+      <div className="facts">
+        <span>
+          <strong>Issues</strong>{" "}
+          {system.issues_url ? (
+            <a href={system.issues_url}>{linkText(system.issues_url)}</a>
+          ) : (
+            "none"
+          )}
+        </span>
+        <span>
           <button
             type="button"
-            disabled={busy || box !== null}
+            className="small"
+            disabled={off}
             onClick={(e) => open({ kind: "edit" }, e.currentTarget)}
           >
             Edit
           </button>
           <button
             type="button"
-            disabled={busy || box !== null}
+            className="small"
+            disabled={off}
             onClick={(e) => open({ kind: "delete" }, e.currentTarget)}
           >
             Delete
           </button>
-        </div>
-      </dl>
+        </span>
+      </div>
 
       {box?.kind === "edit" && (
         <SystemForm
@@ -193,52 +213,51 @@ export default function SystemPage() {
         />
       )}
       {box?.kind === "delete" && (
-        <section className="queue-box" aria-label={`Delete ${system.name}`}>
-          <p>
-            <strong>Delete {system.name}?</strong> Its repos and their documents
-            are deleted too.
-          </p>
-          {boxError && <p role="alert">{boxError}</p>}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              act(
-                () => createApi().DELETE("/systems/{system_id}", path),
-                () => router.push("/systems"),
-              )
-            }
-          >
-            Delete
-          </button>
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-        </section>
+        <Ask
+          title={`Delete ${system.name}?`}
+          act="Delete"
+          busy={busy}
+          error={boxError}
+          onAct={() =>
+            act(
+              () => createApi().DELETE("/systems/{system_id}", path),
+              () => router.push("/systems"),
+            )
+          }
+          onCancel={close}
+        >
+          <p>Its repos and their documents are deleted too.</p>
+        </Ask>
       )}
       {box?.kind === "confirm" && (
-        <>
-          <ScanConfirm
-            detail={detail}
-            busy={busy}
-            onScan={() =>
-              act(
-                () => createApi().POST("/systems/{system_id}/scan", path),
-                () => {
-                  setBox(null);
-                  read();
-                },
-              )
-            }
-            onCancel={close}
-          />
-          {boxError && <p role="alert">{boxError}</p>}
-        </>
+        <ScanConfirm
+          detail={detail}
+          busy={busy}
+          error={boxError}
+          onScan={() =>
+            act(
+              () => createApi().POST("/systems/{system_id}/scan", path),
+              () => {
+                setBox(null);
+                read();
+                // Scan is off now: the status line says what runs
+                setTimeout(() => status.current?.focus());
+              },
+            )
+          }
+          onCancel={close}
+        />
       )}
       {/* always there, so a screen reader announces the text put in it */}
-      <p className="sys-meta status-line" role="status">
+      <p
+        className="sys-meta status-line"
+        role="status"
+        ref={status}
+        tabIndex={-1}
+      >
         {runningLine(detail)}
       </p>
+      {readError && <p role="alert">{readError}</p>}
       {error && <p role="alert">{error}</p>}
 
       <section aria-labelledby="repos-h">
@@ -252,18 +271,39 @@ export default function SystemPage() {
           <RepoTable
             systemId={system.id}
             repos={detail.repos}
-            busy={busy || box !== null}
+            busy={off}
             onEdit={(repo, from) => open({ kind: "repo", repo }, from)}
-            onRemove={(repo) =>
+            onRemove={(repo, from) => open({ kind: "remove", repo }, from)}
+          />
+        )}
+        {/* stays mounted while its form is open, so Cancel can give the focus back */}
+        <button
+          type="button"
+          hidden={repoBox?.repo === null}
+          disabled={off}
+          onClick={(e) => open({ kind: "repo", repo: null }, e.currentTarget)}
+        >
+          Add a repo
+        </button>
+        {box?.kind === "remove" && (
+          <Ask
+            title={`Remove ${displayUrl(box.repo.url)}?`}
+            act="Remove"
+            busy={busy}
+            error={boxError}
+            onAct={() =>
               act(() =>
                 createApi().DELETE("/systems/{system_id}/repos/{repo_id}", {
-                  params: { path: { system_id: id, repo_id: repo.id } },
+                  params: { path: { system_id: id, repo_id: box.repo.id } },
                 }),
               )
             }
-          />
+            onCancel={close}
+          >
+            <p>Its documents are deleted too.</p>
+          </Ask>
         )}
-        {repoBox ? (
+        {repoBox && (
           <SystemForm
             title={repoBox.repo ? "Edit the repo" : "Add a repo"}
             fields={[
@@ -311,14 +351,6 @@ export default function SystemPage() {
             }}
             onCancel={close}
           />
-        ) : (
-          <button
-            type="button"
-            disabled={busy || box !== null}
-            onClick={(e) => open({ kind: "repo", repo: null }, e.currentTarget)}
-          >
-            Add a repo
-          </button>
         )}
       </section>
     </main>

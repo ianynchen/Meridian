@@ -1970,7 +1970,7 @@ button.solid:disabled {
   margin-top: 0.75rem;
 }
 
-/* One line of facts under the head: the issues link, Edit and Delete. */
+/* One line of facts under the head: the issues link, then Edit and Delete. */
 .facts {
   display: flex;
   flex-wrap: wrap;
@@ -1978,26 +1978,23 @@ button.solid:disabled {
   gap: 0.25rem 2rem;
   margin: 0.9rem 0 0;
   font-size: var(--step--1);
-}
-
-.facts dt {
-  display: inline;
-  margin: 0;
-}
-
-.facts dd {
-  display: inline;
-  margin: 0 0 0 0.35rem;
-}
-
-.facts a {
   overflow-wrap: anywhere;
 }
 
-.facts .edit button {
+/* A block-action button: one size smaller, in a row of facts or of a table. */
+button.small {
   margin: 0 0.4rem 0 0;
   padding: 0.15rem 0.55rem;
   font-size: 0.8125rem;
+}
+
+button.small:last-child {
+  margin-right: 0;
+}
+
+/* The status line takes the focus after Scan now; it is not a control. */
+.status-line:focus {
+  outline: none;
 }
 
 /* The repos: fixed columns, so the states line up from row to row. */
@@ -2077,12 +2074,6 @@ button.solid:disabled {
   white-space: nowrap;
 }
 
-.repo-table td.acts button {
-  margin: 0 0 0 0.25rem;
-  padding: 0.15rem 0.55rem;
-  font-size: 0.8125rem;
-}
-
 @media (max-width: 47.99rem) {
   .head .act {
     justify-content: space-between;
@@ -2132,9 +2123,5 @@ button.solid:disabled {
 
   .repo-table td.acts {
     text-align: left;
-  }
-
-  .repo-table td.acts button {
-    margin: 0 0.4rem 0 0;
   }
 }

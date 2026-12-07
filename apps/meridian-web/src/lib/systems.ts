@@ -12,16 +12,33 @@ export type Tag = components["schemas"]["TagOut"];
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
-/** "A", "A and B", "A, B and C". */
-function and(names: string[]): string {
-  return names.length < 2
-    ? names.join("")
-    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+/** A repo as people read it: no `https://` and no trailing `.git`; an SSH URL stays as it
+ * is, since its form says how Git reaches it. */
+export function displayUrl(url: string): string {
+  return url.startsWith("https://")
+    ? url.slice("https://".length).replace(/\.git$/, "")
+    : url;
 }
 
-/** A repo's state tag, with its reason under it (spec "State tags"). */
+/** The visible text of a link: whole when short ("github.com/acme/orders/issues"), else
+ * the host and its last meaningful part ("plane.acme.dev/…/BILL"). */
+export function linkText(url: string): string {
+  const [host, ...parts] = url
+    .replace(/^https?:\/\//, "")
+    .split("/")
+    .filter(Boolean);
+  if (parts.length <= 3) return [host, ...parts].join("/");
+  const last = parts[parts.length - 1] === "issues" ? parts.length - 2 : -1;
+  return `${host}/…/${parts.at(last)}`;
+}
+
+/** A repo's state tag, with its reason under it (spec "State tags"): the API's tag, with
+ * "main moved" alone (the commits are in their own columns) and no Git line prefix. */
 export function stateTag(repo: Repo): Tag {
-  return repo.tag;
+  const why = repo.tag.why?.startsWith("main moved")
+    ? "main moved"
+    : (repo.tag.why?.replace(/^(ERROR|fatal|error):\s*/, "") ?? null);
+  return { ...repo.tag, why };
 }
 
 /** The tags after a system's name in the list. */
@@ -29,23 +46,29 @@ export function listTags(system: Overview): Pick<Tag, "kind" | "text">[] {
   return system.tags.map(({ kind, text }) => ({ kind, text }));
 }
 
-/** The confirmation of a scan: the repos that need one, with their reasons, and the
- * repos that stay as they are. */
+/** The confirmation of a scan: the repos that need one, with their reasons, and each repo
+ * that stays as it is, with its state. */
 export function confirmLines(detail: Detail): {
   title: string;
   repos: { url: string; reason: string }[];
   unchanged: string | null;
 } {
   const repos = detail.repos.flatMap((r) =>
-    r.need ? [{ url: r.url, reason: r.need }] : [],
+    r.need ? [{ url: displayUrl(r.url), reason: r.need }] : [],
   );
-  const stay = detail.repos.filter((r) => !r.need).map((r) => r.url);
+  const stay = detail.repos
+    .filter((r) => !r.need)
+    .map((r) => {
+      const { kind, text, why } = stateTag(r);
+      const url = displayUrl(r.url);
+      return kind === "ok"
+        ? `${url} is ${text}.`
+        : `${url} ${text}${why ? ` (${why})` : ""}; it is not scanned.`;
+    });
   return {
     title: `Scan ${plural(repos.length, "repo", "repos")} now?`,
     repos,
-    unchanged: stay.length
-      ? `${and(stay)} ${stay.length === 1 ? "stays as it is" : "stay as they are"}.`
-      : null,
+    unchanged: stay.length ? stay.join(" ") : null,
   };
 }
 
@@ -75,7 +98,7 @@ export function scanTime(iso: string): string {
 
 /** The muted line of a system in the list: its repos and the last scan time. */
 export function metaLine(system: Overview): string {
-  const parts = system.repos.map((r) => r.url);
+  const parts = system.repos.map((r) => displayUrl(r.url));
   if (system.last_scan_at)
     parts.push(`last scan ${scanTime(system.last_scan_at)}`);
   return parts.length ? parts.join(" · ") : "No repos yet";

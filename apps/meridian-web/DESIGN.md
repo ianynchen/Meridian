@@ -305,7 +305,7 @@ Quiet and small. One strong control on a page at most.
 - **Waits control:** a link with a solid `you` ground and white text (600, 0.875rem, padding 0.45rem 0.9rem). It says how many items wait and opens the first document that waits. The solid ground keeps it apart from a state tag. It is darker on hover.
 - **Primary:** a link with the `shell` ground and `shell-ink` text, the same size as the waits control ("New project"). On hover the ground is `ink`. As a button (`button.solid`: "Add a system", "Scan") it has the same ground; when it is off it looks like a disabled default button, and the reason is a muted line next to it, which is also its accessible description.
 - **Default:** white, a 1px `line-strong` border, 0.875rem, padding 0.35rem 0.8rem. On hover the border is `ink` and the ground is `surface`; when pressed the ground is `line`. When disabled it has no ground, a `line` border and muted text.
-- **Block action:** a default button, one size smaller (0.8125rem). It always shows its border, so it reads as a button (owner, 2026-11-30).
+- **Block action:** a default button, one size smaller (0.8125rem). It always shows its border, so it reads as a button (owner, 2026-11-30). In a row of facts or of a table it is `button.small` (padding 0.15rem 0.55rem, 0.4rem between buttons).
 
 ### Cards / Containers
 
@@ -344,10 +344,14 @@ A section of the Plans page, after "Before the work can start" and before "Work 
 ### Systems
 
 The systems list and a system page (MERIDIAN-139).
+- **Repo URLs:** shown without `https://` and a trailing `.git` ("github.com/acme/orders"); an SSH URL stays as it is. A row button keeps the full URL in its hidden text. A long issues link shows its host and its last meaningful part ("plane.acme.dev/…/BILL"); the link goes to the full URL.
 - **List:** the rows of the Projects list: the system's name as the row link, its state tags after it ("1 repo needs a scan" in `you`, "2 never scanned" in `none`, "current" in `ok`), then one muted line with its repo URLs and the last scan time.
 - **Facts line:** under the head of a system, one line: the issues link, then Edit and Delete as block-action buttons.
-- **Repos table:** fixed columns: repo (its URL in weight 600; under it, muted and 0.8125rem, the branch and issues link, its documents as links on one line, and a muted note for each fact: "These documents are from `abc1234`.", "Dependencies not installed: …", "AI descriptions: …"), main now, last scan (the commit, and "Sextant 0.3.0 · 6 Dec, 16:40" under it), state (a tag with its reason muted under it), and Edit and Remove. Commits are in the monospace face, 7 characters.
+- **Repos table:** fixed columns: repo (its URL in weight 600; under it, muted and 0.8125rem, the branch and issues link, its documents as links on one line, and a muted note for each fact: "These documents are from `abc1234`.", "Dependencies not installed: …", "AI descriptions: …"), main now, last scan (the commit, and "Sextant 0.3.0 · 6 Dec, 16:40" under it), state (a tag with its reason muted under it: "main moved" alone, since the commits are in their own columns; a Git line without its `ERROR:` or `fatal:` prefix), and Edit and Remove. Commits are in the monospace face, 7 characters.
 - **Form in the page:** the in-page panel with the Settings form rows (label at the left, a field at most 52ch at the right, a hint under the field). It opens in the place of what opened it and returns the focus to that button on Cancel.
+- **One box at a time:** while a box is open (the scan confirmation, the system's form, the delete question, a repo's form, the remove question), Scan and every other opener are off.
+- **Delete and Remove** ask in the page with the in-page confirmation: "Delete <name>?" ("Its repos and their documents are deleted too.") and "Remove <repo>?" ("Its documents are deleted too."), with the act and Cancel as default buttons.
+- **The scan confirmation:** each repo to scan with its reason (commits in the monospace face), then a muted line with each repo that stays and its state ("github.com/acme/orders is current. git@github.com:acme/web.git cannot read main (Repository not found.); it is not scanned."). After "Scan now" the focus goes to the status line.
 - **While a scan runs:** a muted status line under the facts ("Scanning 2 repos, one after the other. You can leave this page; the scan goes on."); the page reads the system again every 3 seconds while a repo is queued or scanning.
 - **Phone (below 48rem):** the repos table stacks as the work queue's; each value after its label.
 
