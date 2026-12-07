@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-cli"
-version = "0.5.0"
+version = "0.6.0"
 description = "The `meridian` command: the MVP surface (DEC-0008), an adapter over the application layer."
 requires-python = ">=3.13"
 dependencies = [

@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
+### Added
+- The review of all plans (MERIDIAN-132). The "Review all plans" run on the Plans page reads the
+  TDD, the component plans and the integration plan together and records its findings as items on
+  the document that must change. The integration plan's Ratify waits for a current review with no
+  blocking finding. The Work queue section shows why the work is not ready. Ids in the findings
+  link to the items in every document above (MERIDIAN-136).
+
 ## [0.5.0] - 2026-12-06
 
 ### Added
