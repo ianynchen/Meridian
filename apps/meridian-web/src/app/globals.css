@@ -2074,6 +2074,67 @@ button.small:last-child {
   white-space: nowrap;
 }
 
+/* A scanned document: its scan line, the contents as one wrapping line of links, then
+   the Markdown in one column. */
+.scan-line {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.toc {
+  margin: 1.5rem 0 0;
+  font-size: var(--step--1);
+}
+
+.toc .toc-h {
+  margin: 0 0 0.4rem;
+  color: var(--muted);
+}
+
+.toc ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.md {
+  margin-top: 1.5rem;
+}
+
+.md h2 {
+  margin: 2.25rem 0 0.6rem;
+  padding-top: 1rem;
+}
+
+.md h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.md h3 {
+  margin: 1.5rem 0 0.4rem;
+}
+
+/* A drawn Mermaid diagram: a white box that fits the column. */
+.md .diagram {
+  margin: 0.75rem 0 1.5rem;
+  padding: 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.md .diagram svg {
+  display: block;
+  margin: 0 auto;
+}
+
 @media (max-width: 47.99rem) {
   .head .act {
     justify-content: space-between;
@@ -2123,5 +2184,10 @@ button.small:last-child {
 
   .repo-table td.acts {
     text-align: left;
+  }
+
+  /* a diagram keeps a readable width; its box scrolls sideways, not the page */
+  .md .diagram svg {
+    min-width: 36rem;
   }
 }
