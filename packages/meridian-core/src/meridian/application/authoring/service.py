@@ -2466,10 +2466,15 @@ class AuthoringService:
         verb: str,
         base_revision_id: UUID | None,
         item_id: UUID | None = None,
+        *,
+        sources: Mapping[str, object] | None = None,
     ) -> RunRow:
         """Record a running run, which takes the document's run lock (journey §2); an answer
-        run names its item `item_id`. Raises `RunInProgress` and `DocumentNotFound`."""
-        return await self._store.start_run(document_id, verb, base_revision_id, item_id)
+        run names its item `item_id`, a system-review run its `sources`. Raises
+        `RunInProgress` and `DocumentNotFound`."""
+        return await self._store.start_run(
+            document_id, verb, base_revision_id, item_id, sources=sources
+        )
 
     async def succeed_run(
         self, run_id: UUID, document_id: UUID, attempts: int, usage: dict[str, object] | None

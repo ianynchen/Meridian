@@ -151,6 +151,10 @@ const VERB_INFO: Record<string, Info> = {
   revise: { name: "Revise", help: "Changes a document as your note asks." },
   "plan-fix": { name: "Plan fix", help: "Fixes a plan after a review." },
   review: { name: "Review", help: "Reviews a revision and raises items." },
+  "system-review": {
+    name: "System review",
+    help: "Reviews all the plans of a TDD together.",
+  },
   builder: {
     name: "Builder",
     help: "Reads a low-level TDD or a plan as a builder; lists open questions.",

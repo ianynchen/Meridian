@@ -117,7 +117,7 @@ tool_calls = 150
 [agents.types.editor]        # revise, plan-fix
 profile = "sonnet"
 
-[agents.types.reviewer]      # review, builder, executor, consistency, rate, complete
+[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete
 profile = "opus"             # another model than the writer: a real second opinion
 time_cap_seconds = 900
 max_attempts = 2
@@ -145,7 +145,7 @@ result_chars = 20000
 # A verb is a profile name (`review = "opus"`), or a table with `profile` and limits.
 # The run verbs:     draft, revise, review, extract, detail, describe, options, design,
 #                    design-details, low-level-design, decisions, lookup, builder,
-#                    consistency, plan, plan-fix, research, research-skip
+#                    consistency, plan, plan-fix, research, research-skip, system-review
 # The session verbs: rate, explain, complete, owner_brief, executor (a profile name only)
 
 [agents.verbs]
@@ -167,6 +167,7 @@ executor = "sonnet"          # the coding agent of the executor pass: the model 
 # plan-fix = "sonnet"
 # research = "sonnet"
 # research-skip = "sonnet"
+# system-review = "opus"
 # rate = "opus"
 # explain = "sonnet"
 # complete = "opus"

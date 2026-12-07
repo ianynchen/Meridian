@@ -349,6 +349,7 @@ class RunRow:
     started_at: datetime
     ended_at: datetime | None
     item_id: UUID | None = None
+    sources: dict[str, object] | None = None  # what a system-review run read (None otherwise)
 
 
 @dataclass(frozen=True)
@@ -728,9 +729,10 @@ class DocumentStore(Protocol):
         verb: str,
         base_revision_id: UUID | None,
         item_id: UUID | None = None,
+        sources: Mapping[str, object] | None = None,
     ) -> RunRow:
         """Record a `running` run of `verb` on the document (an answer run names its item
-        `item_id`), which takes the run lock.
+        `item_id`; a system-review run stores `sources`), which takes the run lock.
         Raises `RunInProgress` when a run already works on it, and `DocumentNotFound`."""
         ...
 
