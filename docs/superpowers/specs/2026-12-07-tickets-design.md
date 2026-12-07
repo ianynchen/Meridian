@@ -35,6 +35,13 @@ dedupe key and written before the call. The port is declared in
 - **Where a ticket goes:** the component's repo issues link, else its system's; an integration
   work order goes to the system's issues link.
 - **Blocked-by links:** native on Plane and GitHub; between two trackers, a text link.
+- **A moved work order** (its target changed after its ticket was made: a new TDD revision puts
+  the component in another repo, or a repo gets its own issues link): Meridian makes a new ticket
+  at the new target and **closes** the old one with "This work order moved to <url>" (owner,
+  2026-12-07). Closing a ticket that Meridian made, because Meridian moved it, is not issue
+  management (FR-4.1).
+- **Live test with a minimal set** (owner): a small Plane test project and a small private
+  GitHub test repo, made for the test; 3 work orders in 2 waves; the test tickets are closed after.
 - Accepted cost: TDDs ratified before v27 get a new revision to add the repos, and go back to
   draft with their children (parent-change rule).
 
@@ -54,7 +61,8 @@ dedupe key and written before the call. The port is declared in
 - Status flow-back (FR-4.3), closing tickets, and Waypoint taking tickets.
 - GitLab (MERIDIAN-146).
 - The low-level TDD's agent runs reading the repo's code (MERIDIAN-147).
-- Editing or closing a ticket when a work order changes or leaves the plan (a comment only).
+- Editing a ticket when a work order changes or leaves the plan (a comment only); closing is only
+  for a moved work order.
 - A GitHub App, OAuth, webhooks (MERIDIAN-142).
 
 ## Anti-goals
@@ -145,17 +153,33 @@ project id. The Systems page refuses an issues link of a known tracker host that
 - `find(dedupe_key) -> TicketHandle | None` (the adapter's way to be safe on a retry);
 - `block(ticket, blocked_by) -> bool` (true when the tracker made a native link; false when it
   cannot, then the caller writes a text link);
-- `comment(handle, text)`. `link_back` and `read_status` stay declared, unused here.
+- `comment(handle, text)`;
+- `close(handle, text) -> None` (comment, then close: GitHub `state=closed`,
+  `state_reason=not_planned`; Plane: the project's first state in the `cancelled` group).
+- `link_back` and `read_status` stay declared, unused here.
+- A handle keeps the tracker's REST id **and** the number shown: GitHub's blocked-by call takes
+  the blocking issue's REST `id`, not its number.
+- Rate limits: Plane allows 60 requests a minute for a key; GitHub has its own limits. On HTTP
+  429 (or a GitHub secondary-limit 403) the adapter waits (`Retry-After` or the reset header, at
+  most 60 s) and tries again, up to 3 times, before the call fails.
 - Plane adapter: work items with `external_source = "meridian"` and `external_id = <dedupe key>`
-  (`find` lists by `external_id`); relations at `/work-items/{id}/relations/` with
+  (`find` lists the project's work items filtered by `external_id`); relations at `/work-items/{id}/relations/` with
   `relation_type` (the direction is confirmed by a live test before the adapter is final).
-  GitHub adapter: issues; `find` searches `"<dedupe key>" in:body` in the repo; native links
-  through the issue-dependencies REST API (`/issues/{n}/dependencies/blocked_by`).
-- HTTP through `httpx` (added to meridian-core's dependencies; today it is a dev dependency).
+  GitHub adapter: issues; `find` lists the repo's issues with `creator` = the token's user,
+  `state=all`, newest first (the list, not the search API: search reads a delayed index, drops
+  punctuation and has a lower limit), and matches the `meridian-key:` line in each body; native
+  links through the issue-dependencies REST API (`POST /issues/{n}/dependencies/blocked_by` with
+  the blocking issue's `issue_id`). Whether GitHub allows the link between two repos is checked in
+  the live test; when it refuses, the text-link fallback applies.
+- HTTP through `httpx`, added to meridian-core's runtime dependencies (today only meridian-api's
+  dev extra has it).
 
 **The map.** `ticket_link` (migration `0036-ticket-link`): `tdd_id`, `plan_id`, `work_order`,
-`dedupe_key` (unique: `<tdd_id>/<plan_id>/<work_order>`), `tracker_host`, `external_id`,
-`number` (the text shown: `#12`, `MERIDIAN-12`), `url`, `state` (`pending`, `made`, `failed`),
+`target` (the tracker host and its repo or project, e.g. `github.com/acme/orders`,
+`app.plane.so/acme/<project id>`), `dedupe_key` (unique: `<tdd_id>/<plan_id>/<work_order>@<target>`
+— stable for a work order and tracker, as the port's contract says), `tracker_host`, `external_id`,
+`external_id` (the REST id), `number` (the text shown: `#12`, `BILL-12`), `url`, `state` (`pending`,
+`made`, `failed`, `moved`),
 `error` (one line, no token), `plan_revision_id`, `made_at`, `removed_noted_at`,
 `blocked_by_done` (jsonb: the needs linked). The row is written `pending` before `create`, and
 set `made` from the handle after. A `pending` row on a later press calls `find` first.
@@ -179,10 +203,20 @@ plan, `#<work order id>`>"; a last line `meridian-key: <dedupe key>`. Meridian s
 3. For each made ticket, for each need that has a made ticket and is not yet in
    `blocked_by_done`: `block`; when it returns false or the two tickets are in different
    trackers, add a comment "Blocked by <url>". Record it.
-4. For each `made` link whose work order is no longer in the queue: comment once "This work order
-   left the plan on <date>. See Meridian." and set `removed_noted_at`. A link whose plan revision
-   changed: comment once "The work order changed (plan revision <n>). See Meridian." and store the
-   new revision.
+4. Moved: a `made` link whose work order's target is now different: make the ticket at the new
+   target (a new link row), then `close` the old one with "This work order moved to <url>." and set
+   the old row `moved`.
+5. Removed: a `made` link whose work order is gone from its plan's **latest revision**, or whose
+   plan is deleted: comment once "This work order left the plan on <date>. See Meridian." and set
+   `removed_noted_at`. A plan that went back to draft (its component is in the queue's "not in the
+   queue" list) is **not** a removal: nothing is written, and its links stay as they are (my call
+   after the builder check: the parent-change rule makes this frequent). Changed: a `made` link
+   whose plan revision changed: comment once "The work order changed (plan revision <n>). See
+   Meridian." and store the new revision.
+
+**The queue must be current.** "Make tickets" is off while the queue has an out-of-date notice:
+"The queue is out of date: rebuild it first" (my call: tickets are never made from plan
+revisions that the owner replaced). The API refuses with 409 and the same text.
 
 **API.** `GET /documents/{tdd}/tickets` → each queue work order's ticket (number, url, state,
 error), the skipped work orders with reasons, whether a run is going, and the counts for the
@@ -191,15 +225,25 @@ does not exist; 400 when nothing can be made.
 
 **The page** (Plans page, the work queue section; mockups `tickets-confirm.png`,
 `tickets-made.png`, phone sizes):
-- Under the queue's build line: "Make tickets" (off with its reason when no queue, or no work
-  order can get a ticket). Pressed, the page asks in place (as the work queue does): "Make 12
-  tickets?" with the count for each target ("9 in acme/orders (GitHub)", "3 in Plane
-  ACME/BILL"), "4 work orders are skipped:" with the reasons, the note "Waiting work orders get
-  their tickets when they enter a wave.", "Make tickets" and "Cancel" (default buttons).
-- While a run goes: a status line "Making tickets… 5 of 12". The page reads again every 3 s.
-- The waves table gets a "Ticket" column: the ticket's number as a link (`#12`, `BILL-12`),
-  "failed" with its line, or nothing.
-- After a run: "12 tickets made, 1 failed. Press again to try the failed one."
+- "Make tickets" next to "Rebuild the work queue" (off with its reason, as its accessible
+  description: no queue, the queue is out of date, a run goes, no work order can get a ticket).
+  One box at a time: while the tickets question or the rebuild question is open, both buttons are
+  off.
+- Pressed, the page asks in place (as the work queue does): "Make 12 tickets?", one line on what
+  happens, the count for each target in one form ("9 in GitHub acme/orders", "3 in Plane
+  ACME/BILL"), "1 work order is skipped:" with a list, one item each, name first then the id
+  (small, muted, monospace), then the reason; the note "Waiting work orders get their tickets
+  when they enter a wave."; "Make tickets" and "Cancel" (default buttons).
+- The status line under the buttons (the existing `role="status"` line): "Making tickets… 5 of
+  12" while a run goes (the page reads again every 3 s); after it, "4 tickets made, 1 failed: Bill
+  an order `WO-BIL-01` (Plane refused the token). Press again to try the failed one." (names
+  before ids).
+- The waves table gets a "Ticket" column only when at least one work order has a ticket or a
+  failure: the ticket's number as a link in the id size (`#41`, `BILL-7`) with the target in its
+  accessible name ("acme/orders#41"), or the `you` tag "failed" with its reason under it, or
+  nothing.
+- DESIGN.md gets the Ticket cell and the tickets question; the Systems repo row shows the name
+  first (plain), the URL under it (muted).
 
 ## Tests (through the real path)
 
@@ -211,8 +255,14 @@ does not exist; 400 when nothing can be made.
   and `made` (`find` returns the ticket); blocked-by native and text fallback; removed and
   changed work orders comment once; the token never in a log, error or row; API and page
   (vitest + screenshots).
-- Live: one run against a real Plane project and a real GitHub repo (the owner names both), with
-  a small TDD, checked by hand in both trackers, including the direction of Plane's relation.
+- Live (owner: a minimal set): a small Plane test project and a small private GitHub test repo,
+  made for the test; 3 work orders in 2 waves, with one blocked-by link in each tracker and one
+  across the two; checked by hand in both trackers, including the direction of Plane's relation
+  and whether GitHub links issues of two repos; then a moved work order (close of the old ticket);
+  the test tickets are closed after.
+- No duplicate on GitHub after a lost reply: a create that times out after GitHub made the issue,
+  then a press again finds it by the list and does not make a second one.
+- A 429 from Plane waits and succeeds on a retry.
 
 ## Left to the builder
 
