@@ -369,7 +369,7 @@ Notes on shape:
 - `outbox.occurred_at` carries the ratification timestamp — the FR-5.6 rule
   that keeps the pre-ingestion period's as-of queries honest.
 
-**Systems** (migration `0033-systems`, MERIDIAN-139). Four tables keep the systems, their
+**Systems** (migration `0034-systems`, MERIDIAN-139). Four tables keep the systems, their
 repos and Sextant's architecture documents. Only names and URLs are stored: no secret and no
 local path.
 

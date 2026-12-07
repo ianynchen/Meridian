@@ -310,6 +310,12 @@ class RunCoordinator:
             self.schedule(work, runner)
             return run
 
+    async def start_system_review(self, tdd_id: UUID) -> RunRow:
+        """The owner's "Review all plans" (MERIDIAN-132): the run on the runner current now
+        (`DraftRunner.start_system_review`). Raises as it does; nothing is started then."""
+        async with self.use() as runner:
+            return await runner.start_system_review(tdd_id)
+
     async def review_after_fix(self, suggestion_id: UUID) -> RunRow | None:
         """After the owner accepts suggestion `suggestion_id` (consistency-pass §4.4): start
         the review when its run is a consistency fix, a review request is open and no review

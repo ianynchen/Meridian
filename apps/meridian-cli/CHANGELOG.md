@@ -10,6 +10,10 @@ All notable changes to `meridian-cli` are documented here. Format follows
 
 The changes of this version are in the CHANGELOG at the top of the repository.
 
+## [0.6.0] - 2026-12-06
+
+The changes of this version are in the CHANGELOG at the top of the repository.
+
 ## [0.5.0] - 2026-12-06
 
 The changes of this version are in the CHANGELOG at the top of the repository.

@@ -16,8 +16,10 @@ import { createApi, errorDetail } from "@/lib/generated/client";
 import { problemHref } from "@/lib/integrationPlan";
 import { type Project, projectOf, type Summary } from "@/lib/projects";
 import { typeName } from "@/lib/readable";
+import { reviewProblem } from "@/lib/systemReview";
 import { notReadText, Tag, tally, useDetails, waitsText } from "../../parts";
 import { IntegrationPlan } from "./IntegrationPlan";
+import { SystemReview } from "./SystemReview";
 import { WorkQueue } from "./WorkQueue";
 
 type ComponentsOut = components["schemas"]["ComponentsOut"];
@@ -246,6 +248,18 @@ function TddMap({
   const name = (id: string) =>
     data.components.find((c) => c.id === id)?.name ?? id;
   const plans = data.components.filter((c) => c.plan_id);
+  // The review's line goes before "The integration plan is not ratified.", its cause.
+  const review = reviewProblem(data);
+  const problems = data.problems.map((p) => ({
+    text: p.text,
+    href: problemHref(p),
+  }));
+  if (review) {
+    const at = data.problems.findIndex(
+      (p) => p.kind === "integration-plan-not-ratified",
+    );
+    problems.splice(at < 0 ? problems.length : at, 0, review);
+  }
   return (
     <>
       <p className="lead">{leadText(data.components)}</p>
@@ -264,21 +278,16 @@ function TddMap({
       <StepList data={data} tdd={tdd} />
 
       <h2 className="plans-part">Before the work can start</h2>
-      {data.problems.length === 0 ? (
+      {problems.length === 0 ? (
         <p>
           Ready: every component has a ratified plan, there is no cycle, and
           nothing is missing.
         </p>
       ) : (
         <ul className="problems">
-          {data.problems.map((p) => {
-            const href = problemHref(p);
-            return (
-              <li key={p.text}>
-                {href ? <Link href={href}>{p.text}</Link> : p.text}
-              </li>
-            );
-          })}
+          {problems.map(({ text, href }) => (
+            <li key={text}>{href ? <Link href={href}>{text}</Link> : text}</li>
+          ))}
         </ul>
       )}
 
@@ -286,9 +295,10 @@ function TddMap({
         Integration plan
       </h2>
       <IntegrationPlan tddId={tdd.id} data={data} onChange={onChange} />
+      <SystemReview tddId={tdd.id} data={data} onChange={onChange} />
 
       <h2 className="plans-part">Work queue</h2>
-      <WorkQueue tddId={tdd.id} />
+      <WorkQueue tddId={tdd.id} data={data} />
 
       <h2 className="plans-part">Plans</h2>
       {plans.length === 0 ? (

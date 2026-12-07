@@ -37,6 +37,7 @@ import {
   typeName,
 } from "@/lib/readable";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
+import { PART, REVIEW_WORDS } from "@/lib/systemReview";
 import {
   citedParentDecisions,
   clarificationDecisions,
@@ -49,7 +50,7 @@ import {
   waitingLine,
   waitingOnYou,
 } from "@/lib/whatNeedsYou";
-import { ProjectCrumb } from "../ProjectCrumb";
+import { ProjectCrumb, useProject } from "../ProjectCrumb";
 import { FlowDiagram } from "./FlowDiagram";
 import {
   type Act,
@@ -275,11 +276,14 @@ function ItemRow({
   busy,
   answerWhy,
   childType,
+  reviewHref,
 }: {
   item: Item;
   api: Api;
   act: Act;
   busy: boolean;
+  // Where a finding of the review of all plans links: the review on the Plans page.
+  reviewHref?: string;
   // The type of this document's children, which name a routed item's origin.
   childType?: string;
   // Why "Suggest edit from this answer" cannot start a run now; undefined when it can.
@@ -290,6 +294,15 @@ function ItemRow({
   const open = item.state === "open";
   const noReason = reason.trim() === "";
   const isComment = item.kind === "comment"; // never accepted, rejected or deferred
+  const fromReview = item.raised_by === "system-review";
+  const origin = originText(
+    item.origin,
+    childType,
+    fromReview ? item.created_at : undefined,
+    { open, gates: item.gates },
+  );
+  // the words that link to the review on the Plans page
+  const [before, after] = origin.split(REVIEW_WORDS);
   // `fixInChild`: the parent is right, so the finding moves to the child that raised it.
   const byReason =
     (kind: "reject" | "defer" | "overrule", fixInChild = false) =>
@@ -313,7 +326,19 @@ function ItemRow({
       {item.severity ?? "no rating"} · {item.state}
       {item.reopened && " (reopened by a review)"}
       <ItemText item={item} />
-      {item.origin && <p>{originText(item.origin, childType)}</p>}
+      {(item.origin || fromReview) && (
+        <p>
+          {fromReview && reviewHref && after !== undefined ? (
+            <>
+              {before}
+              <Link href={reviewHref}>{REVIEW_WORDS}</Link>
+              {after}
+            </>
+          ) : (
+            origin
+          )}
+        </p>
+      )}
       {open && item.reason && <> — reason: {item.reason}</>}
       {item.explanation && (
         <details>
@@ -370,7 +395,7 @@ function ItemRow({
                   >
                     Reject
                   </button>
-                  {item.origin && (
+                  {item.origin && !fromReview && (
                     <button
                       type="button"
                       disabled={busy || noReason}
@@ -435,6 +460,7 @@ const OPEN_FIRST = [
  */
 export default function DocumentPage() {
   const { id } = useParams<{ id: string }>();
+  const project = useProject(id);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -839,14 +865,21 @@ export default function DocumentPage() {
           parentItems,
         )),
   ]);
-  const targets = idTargets(detail.sections, detail.parent_passages);
-  // An item id as a link to its block (its text `text`): in this document, or in the parent's.
+  const targets = idTargets(
+    detail.sections,
+    detail.parent_passages,
+    detail.item_places,
+  );
+  // An item id as a link to its block (its text `text`): in this document, in the parent's,
+  // or in a document further above.
   const idLink = (itemId: string, text = itemId) => {
     const to = targets.get(itemId);
     if (!to) return text;
     if (to.section === null)
       return (
-        <Link href={`/documents/${detail.parent_id}#block-${to.blockId}`}>
+        <Link
+          href={`/documents/${to.documentId ?? detail.parent_id}#block-${to.blockId}`}
+        >
           {text}
         </Link>
       );
@@ -900,7 +933,10 @@ export default function DocumentPage() {
 
   return (
     <main>
-      <ProjectCrumb documentId={id} type={typeName(detail.document.doc_type)} />
+      <ProjectCrumb
+        project={project}
+        type={typeName(detail.document.doc_type)}
+      />
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
       {detail.revision && (
@@ -1809,6 +1845,11 @@ export default function DocumentPage() {
                     act={act}
                     busy={running || busy}
                     childType={detail.child_type ?? undefined}
+                    reviewHref={
+                      project
+                        ? `/projects/${project.id}/plans#${PART}`
+                        : undefined
+                    }
                     answerWhy={answerWhy}
                   />
                 ))}

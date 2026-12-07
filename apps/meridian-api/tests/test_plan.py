@@ -84,6 +84,23 @@ async def project(
     return Project(tdd_id, low, plan, wo, criterion)
 
 
+async def reviewed_all(deps: AppDeps, plan: str) -> None:
+    """A succeeded review of all plans with no finding: the integration plan's Ratify needs
+    a current one (MERIDIAN-132)."""
+    tdd = (await deps.service.document_view(UUID(plan))).document.parent_id
+    assert tdd is not None
+    sources = await deps.service.review_sources(tdd)
+    read = {
+        "documents": {str(k): str(v) for k, v in sources.items()},
+        "dependencies": 0,
+        "scenarios": 0,
+    }
+    run = await deps.service.start_run(
+        UUID(plan), "system-review", sources[UUID(plan)], sources=read
+    )
+    await deps.service.store_system_review(run.id, [], agent(), attempts=1, usage=None)
+
+
 async def written(deps: AppDeps, p: Project, plan: str | None = None) -> str:
     """The integration plan of `p` (`plan`, or a new one with its summary), written without a
     run: one scenario of the key flow and one work order that waits for both component work
@@ -184,6 +201,7 @@ async def test_an_integration_work_order_that_waits_on_another_names_the_plan(
     sys_id = (await structured(deps, plan))["system-scenarios"][0]["id"]
     await put(deps, plan, "integration-work-orders", {"title": "After", "goal": "More.", "proof": [sys_id], "waits": [p.wo[C1]], "depends_on": [first]})  # fmt: skip
     await reviewed(deps, plan)
+    await reviewed_all(deps, plan)
     await ratify_only(client, plan)
     # the Store plan goes back to draft: the first waits for it, the second for the first
     one = (await structured(deps, p.plan[C2]))["work-orders"][0]
@@ -201,6 +219,16 @@ async def test_components_counts_the_integration_plan(
     await question(deps, plan, "integration-summary")
     shown = (await components(client, p.tdd))["integration_plan"]
     assert (shown["scenario_count"], shown["work_order_count"], shown["waiting_items"]) == (1, 1, 1)
+
+
+async def test_an_integration_plan_places_the_items_of_the_frd(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    p = await project(client, engine, deps)
+    plan = await written(deps, p)
+    frd_id = (await detail(client, p.tdd))["parent_id"]
+    place = (await detail(client, plan))["item_places"][p.criterion]
+    assert place["document_id"] == frd_id
 
 
 async def test_can_plan_on_an_integration_plan(
@@ -278,6 +306,7 @@ async def test_the_queue_shows_the_integration_plan(
     assert queue["not_in_queue"] == [{"component": "integration", "name": "Integration plan", "reason": "the integration plan is not ratified", "document_id": plan}]  # fmt: skip
 
     await reviewed(deps, plan)
+    await reviewed_all(deps, plan)
     await ratify_only(client, plan)
     queue = (await client.post(f"/documents/{p.tdd}/queue")).json()
     assert queue["not_in_queue"] == []

@@ -41,6 +41,7 @@ RUN_VERBS = frozenset(
         "plan-fix",
         "research",
         "research-skip",
+        "system-review",
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
@@ -65,6 +66,7 @@ VERB_TYPES = {
     "builder": "reviewer",
     "executor": "reviewer",  # the sessions of the builder run on a plan
     "consistency": "reviewer",
+    "system-review": "reviewer",  # the review of all plans of a TDD
     "rate": "reviewer",
     "complete": "reviewer",
     "decisions": "recorder",

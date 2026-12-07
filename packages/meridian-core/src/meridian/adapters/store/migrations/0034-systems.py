@@ -7,7 +7,7 @@ names and URLs are stored: no secret, no local path.
 
 from yoyo import step
 
-__depends__ = {"0032-integration-plan"}
+__depends__ = {"0033-system-review"}
 
 steps = [
     step(

@@ -132,6 +132,7 @@ class ItemOut(BaseModel):
     gates: bool  # its rating refuses ratification while it is open (what-needs-you §3.1)
     reply_authors: list[str]  # the author of each entry of `replies`, in the same order
     created_at: datetime  # the newest accepted "The agent's calls" names the keeper (§3.2)
+    raised_by: str | None = None  # "system-review" for a finding of the review of all plans
 
 
 class BlockOut(BaseModel):
@@ -189,6 +190,13 @@ class CoverageOut(BaseModel):
     target_id: str
     target_text: str
     claimed_by: list[str]
+
+
+class ItemPlaceOut(BaseModel):
+    """Where an item of a document above lives: its document and its block."""
+
+    document_id: UUID
+    block_id: UUID
 
 
 class PassageOut(BaseModel):
@@ -321,6 +329,52 @@ class IntegrationReadyOut(BaseModel):
     reason: str | None  # the rule's text when not ready
 
 
+class ReadyOut(BaseModel):
+    """The review of all plans' start rule (`DraftRunner.system_review_refusal`); the counts are
+    what a run would read now."""
+
+    ready: bool
+    reason: str | None
+    dependencies: int
+    scenarios: int
+
+
+class DocRefOut(BaseModel):
+    id: UUID
+    name: str
+    document_type: str
+
+
+class PlanFindingOut(BaseModel):
+    """An item that the review of all plans raised, with its home document and block."""
+
+    document_id: UUID
+    document_name: str
+    document_type: str
+    document_state: str
+    block_id: str
+    item: str | None  # the item's id; None when the block is gone
+    rating: str | None
+    gates: bool  # its rating refuses ratification while it is open
+    note: str
+    state: str  # the thread's state: open, accepted, rejected, ...
+    reason: str | None
+
+
+class SystemReviewOut(BaseModel):
+    """The integration plan's review of all plans. `state` is none, running, done, out-of-date
+    or failed; a failed state still fills the last succeeded review's fields."""
+
+    state: Literal["none", "running", "done", "out-of-date", "failed"]
+    reviewed_at: datetime | None
+    dependencies: int
+    scenarios: int
+    open: list[PlanFindingOut]
+    closed: list[PlanFindingOut]
+    changed: list[DocRefOut]  # the documents that changed after the last review
+    failed_reason: str | None
+
+
 class ComponentsOut(BaseModel):
     components: list[ComponentOut]  # the TDD's order
     edges: list[list[str]]  # [needer, needed]
@@ -328,6 +382,8 @@ class ComponentsOut(BaseModel):
     problems: list[ProblemOut]  # cycles first; the integration plan's line last
     integration_plan: IntegrationPlanOut | None  # None: not written
     integration_ready: IntegrationReadyOut
+    system_review: SystemReviewOut | None  # None: no integration plan
+    system_review_ready: ReadyOut
 
 
 class QueueEntryOut(BaseModel):
@@ -454,6 +510,7 @@ class DocumentDetail(BaseModel):
     decisions_notice: str | None  # "Ratify is not finished" while decisions are not recorded
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
+    item_places: dict[str, ItemPlaceOut]  # each item id of every document above, nearest wins
     parent_notice: str | None  # the gate reason while a document above is draft
     evidence_summary: EvidenceSummaryOut | None  # None: no review checked evidence yet
     owner_brief: OwnerBriefOut | None  # the newest revision's that has one; None: none has

@@ -4,6 +4,7 @@ Ratify refuses every failure, and the checks read the latest ratified low-level 
 plans that are ratified now."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from test_work_queue_service import W1, W2, a_plan, three
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, ChecksFailed, RatificationRefused
 from meridian.application.identity import agent, operator
+from meridian.domain.docmodel import ReviewItem
 
 #: The second work order of the Api plan: set-up that builds nothing new.
 W1B = "WO-ACME1-02"
@@ -65,6 +67,24 @@ async def design(service: AuthoringService, meridian_store: MeridianStore) -> In
     return Integration(queue.tdd, queue.low, api_plan, plan)
 
 
+async def reviewed_all(
+    service: AuthoringService,  # noqa: F811
+    plan_id: UUID,
+    findings: Sequence[tuple[str, ReviewItem]] = (),
+) -> UUID:
+    """A succeeded review of all plans of the integration plan with `findings`; its run id."""
+    tdd_id = (await service.document_view(plan_id)).document.parent_id
+    assert tdd_id is not None
+    sources = await service.review_sources(tdd_id)
+    run = await service.start_run(
+        plan_id, "system-review", sources[plan_id],
+        sources={"documents": {str(k): str(v) for k, v in sources.items()},
+                 "dependencies": 1, "scenarios": 1},
+    )  # fmt: skip
+    await service.store_system_review(run.id, findings, agent(), attempts=1, usage=None)
+    return run.id
+
+
 async def integration_reasons(service: AuthoringService, plan: UUID) -> list[str]:  # noqa: F811
     """The reasons of the integration plan's gate that the integration checks give."""
     return [
@@ -106,6 +126,7 @@ async def test_ratify_is_refused_while_a_check_fails(
     """Review Focus 3: the Api plan is ratified again after the integration plan, without
     the work order that the integration plan waits for."""
     assert await integration_reasons(service, design.plan) == []
+    await reviewed_all(service, design.plan)
     await ratify(service, meridian_store, design.plan)
 
     gone = (await latest(meridian_store, design.api_plan)).structured["work-orders"][1]

@@ -139,6 +139,14 @@ describe("research-skip verb", () => {
   });
 });
 
+describe("system-review verb", () => {
+  it("names the review of all plans", () => {
+    expect(runStatusText(run("running", { verb: "system-review" }))).toBe(
+      "The agent is reviewing all plans…",
+    );
+  });
+});
+
 describe("plan verb", () => {
   it("names the plan run, and shows why a plan was not written", () => {
     expect(runStatusText(run("running", { verb: "plan" }))).toBe(

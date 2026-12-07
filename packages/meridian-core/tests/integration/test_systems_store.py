@@ -1,4 +1,4 @@
-"""Systems, repos, scans and scanned documents (migration 0033)."""
+"""Systems, repos, scans and scanned documents (migration 0034)."""
 
 import pytest
 
