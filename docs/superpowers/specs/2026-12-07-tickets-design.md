@@ -1,6 +1,6 @@
 # Tickets from the work queue
 
-Status: for the owner's approval, 2026-12-07. MERIDIAN-140, built as two pieces:
+Status: approved by the owner, 2026-12-07. MERIDIAN-140, built as two pieces:
 MERIDIAN-144 (part 1: repo names, the repo field in the TDD) and MERIDIAN-145 (part 2: the
 tickets), in that order. Later tickets: MERIDIAN-146 (GitLab), MERIDIAN-147 (the low-level
 TDD's runs read its repo).
@@ -38,7 +38,9 @@ dedupe key and written before the call. The port is declared in
 - **A moved work order** (its target changed after its ticket was made: a new TDD revision puts
   the component in another repo, or a repo gets its own issues link): Meridian makes a new ticket
   at the new target and **closes** the old one with "This work order moved to <url>" (owner,
-  2026-12-07). Closing a ticket that Meridian made, because Meridian moved it, is not issue
+  2026-12-07) — **only when no work has started on it** (owner, 2026-12-07): Meridian reads the old
+  ticket's status first (Plane: its state group; GitHub: an assignee or a linked pull request or
+  branch). Started: it comments and leaves the ticket open. Done or closed: it only comments. Closing a ticket that Meridian made, because Meridian moved it, is not issue
   management (FR-4.1).
 - **Live test with a minimal set** (owner): a small Plane test project and a small private
   GitHub test repo, made for the test; 3 work orders in 2 waves; the test tickets are closed after.
@@ -156,7 +158,12 @@ project id. The Systems page refuses an issues link of a known tracker host that
 - `comment(handle, text)`;
 - `close(handle, text) -> None` (comment, then close: GitHub `state=closed`,
   `state_reason=not_planned`; Plane: the project's first state in the `cancelled` group).
-- `link_back` and `read_status` stay declared, unused here.
+- `read_status(handle) -> TicketStatus` (`not_started`, `started`, `done`): Plane — the state's
+  group (`backlog`/`unstarted` → not started, `started` → started, `completed`/`cancelled` →
+  done); GitHub — closed → done; open with an assignee, or a linked pull request or branch (the
+  issue's timeline: `connected` and `cross-referenced` events from a pull request) → started;
+  else not started. It is the first piece of status flow-back (FR-4.3).
+- `link_back` stays declared, unused here.
 - A handle keeps the tracker's REST id **and** the number shown: GitHub's blocked-by call takes
   the blocking issue's REST `id`, not its number.
 - Rate limits: Plane allows 60 requests a minute for a key; GitHub has its own limits. On HTTP
@@ -204,8 +211,13 @@ plan, `#<work order id>`>"; a last line `meridian-key: <dedupe key>`. Meridian s
    `blocked_by_done`: `block`; when it returns false or the two tickets are in different
    trackers, add a comment "Blocked by <url>". Record it.
 4. Moved: a `made` link whose work order's target is now different: make the ticket at the new
-   target (a new link row), then `close` the old one with "This work order moved to <url>." and set
-   the old row `moved`.
+   target (a new link row), then `read_status` of the old one:
+   - not started: `close` it with "This work order moved to <url>.";
+   - started: comment "This work order moved to <url>. Work has started here, so this ticket stays
+     open: close it when the work moves." and leave it open;
+   - done: comment "This work order moved to <url>." only.
+   Set the old row `moved` (with `left_open` true when it was started). The Ticket column shows
+   the new ticket, and under it "old ticket still open" with its link when `left_open`.
 5. Removed: a `made` link whose work order is gone from its plan's **latest revision**, or whose
    plan is deleted: comment once "This work order left the plan on <date>. See Meridian." and set
    `removed_noted_at`. A plan that went back to draft (its component is in the queue's "not in the
@@ -258,7 +270,8 @@ does not exist; 400 when nothing can be made.
 - Live (owner: a minimal set): a small Plane test project and a small private GitHub test repo,
   made for the test; 3 work orders in 2 waves, with one blocked-by link in each tracker and one
   across the two; checked by hand in both trackers, including the direction of Plane's relation
-  and whether GitHub links issues of two repos; then a moved work order (close of the old ticket);
+  and whether GitHub links issues of two repos; then a moved work order (close of the old ticket
+  when not started; left open when it has an assignee);
   the test tickets are closed after.
 - No duplicate on GitHub after a lost reply: a create that times out after GitHub made the issue,
   then a press again finds it by the list and does not make a second one.
