@@ -1,0 +1,20 @@
+"""A bare Git repository with one commit on `main`, for the tests that read a remote."""
+
+import subprocess
+from pathlib import Path
+
+
+def make_bare_repo(tmp_path: Path) -> tuple[str, str]:
+    """Returns the `file://` URL of the bare repository and the commit on `main`."""
+    bare, work = tmp_path / "remote.git", tmp_path / "work"
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    subprocess.run([*git, "init", "-q", "-b", "main", str(work)], check=True)
+    (work / "a.txt").write_text("a")
+    subprocess.run([*git, "-C", str(work), "add", "a.txt"], check=True)
+    subprocess.run([*git, "-C", str(work), "commit", "-qm", "first"], check=True)
+    subprocess.run([*git, "-C", str(work), "push", "-q", str(bare), "main"], check=True)
+    commit = subprocess.run(
+        ["git", "-C", str(work), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    return bare.as_uri(), commit
