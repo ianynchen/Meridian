@@ -253,6 +253,12 @@ def test_the_paths(deps: AppDeps) -> None:
         "/items/{item_id}/suggest",
         "/items/{item_id}/close",
         "/documents/{document_id}/blocks/{block_id}/comments",
+        "/systems",
+        "/systems/{system_id}",
+        "/systems/{system_id}/repos",
+        "/systems/{system_id}/repos/{repo_id}",
+        "/systems/{system_id}/scan",
+        "/systems/{system_id}/repos/{repo_id}/documents/{doc_id}",
     }
 
 

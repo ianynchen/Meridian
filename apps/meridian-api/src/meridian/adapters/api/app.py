@@ -17,6 +17,9 @@ from meridian.adapters.api.settings import (
     SettingsRefused,
     settings_router,
 )
+from meridian.adapters.api.systems import systems_router
+from meridian.application.ports import ScanActive
+from meridian.application.systems.service import ScanRefused
 
 
 class Health(BaseModel):
@@ -78,7 +81,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         app.add_middleware(
             CORSMiddleware,
             allow_origins=[deps.portal_origin],
-            allow_methods=["GET", "POST", "PUT"],
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
             allow_headers=["content-type"],
         )
         install_error_handlers(app)
@@ -94,7 +97,15 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
             return JSONResponse({"detail": str(exc)}, status_code=400)
 
         app.include_router(documents_router(deps))
+
+        # ScanActive is a ValueError: the handler of the nearest class wins, so it is a 409
+        @app.exception_handler(ScanActive)
+        @app.exception_handler(ScanRefused)
+        async def _scan_conflict(_: Request, exc: Exception) -> Response:
+            return JSONResponse({"detail": str(exc)}, status_code=409)
+
         app.include_router(settings_router(deps.settings))
+        app.include_router(systems_router(deps.systems))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     return app

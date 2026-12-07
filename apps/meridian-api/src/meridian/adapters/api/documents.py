@@ -143,6 +143,7 @@ from meridian.application.ports import (
     ThreadRow,
 )
 from meridian.application.sweep import DecisionSweep, NoOpenRequest
+from meridian.application.systems.service import SystemsService
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
@@ -163,6 +164,7 @@ class AppDeps:
     portal_origin: str
     sweep: DecisionSweep | None = None
     settings: SettingsPort | None = None
+    systems: SystemsService | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}

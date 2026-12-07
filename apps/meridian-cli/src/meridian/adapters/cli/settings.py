@@ -5,7 +5,7 @@ import hashlib
 import os
 import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +38,7 @@ from meridian.adapters.cli.config import (
 )
 
 #: What a save calls with the new configuration.
-Apply = Callable[[MeridianConfig], None]
+Apply = Callable[[MeridianConfig], Awaitable[None]]
 
 
 def version_of(data: bytes) -> str:
@@ -99,7 +99,7 @@ class SettingsFile:
                 path = str(new_cfg.scratch_dir)
                 raise SettingsRefused(f"scratch_dir {path!r} cannot be made: {error}") from error
             _replace(self._path.resolve(), new_text.encode("utf-8"))
-            self._apply(new_cfg)  # an error here leaves the new file (a known issue)
+            await self._apply(new_cfg)  # an error here leaves the new file (a known issue)
             return await self.read()
 
     def _bytes(self) -> bytes:

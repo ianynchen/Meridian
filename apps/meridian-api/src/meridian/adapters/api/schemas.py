@@ -10,6 +10,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from meridian.application.systems.service import RepoState
+
 
 class RunOut(BaseModel):
     id: UUID
@@ -590,3 +592,101 @@ class DecisionOut(BaseModel):
     outcome: str
     scenario: str
     status: str  # waiting | promoted | declined
+
+
+# -- systems (MERIDIAN-139): the service's views, mapped; the texts come from the service
+
+
+class SystemIn(BaseModel):
+    name: str
+    issues_url: str | None = None
+
+
+class SystemOut(BaseModel):
+    id: UUID
+    name: str
+    issues_url: str | None
+    created_at: datetime
+
+
+class RepoIn(BaseModel):
+    url: str
+    branch: str = "main"
+    issues_url: str | None = None  # null: the system's link
+
+
+class RepoRowOut(BaseModel):
+    id: UUID
+    url: str
+    branch: str
+    issues_url: str | None
+
+
+class TagOut(BaseModel):
+    kind: Literal["ok", "work", "you", "none"]
+    text: str
+    why: str | None
+
+
+class ScanOut(BaseModel):
+    state: Literal["queued", "running", "succeeded", "failed"]
+    commit: str | None
+    sextant_version: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    error: str | None
+
+
+class RepoLastScanOut(RepoRowOut):
+    last_scan: ScanOut | None
+
+
+class SystemOverviewOut(SystemOut):
+    repos: list[RepoLastScanOut]
+    tags: list[TagOut]
+    last_scan_at: datetime | None
+
+
+class SystemDocumentInfoOut(BaseModel):
+    id: UUID
+    name: str
+    size: int  # bytes of the Markdown
+
+
+class RepoOut(RepoRowOut):
+    main_now: str | None
+    read_error: str | None
+    need: str | None  # why the repo needs a scan
+    state: RepoState
+    tag: TagOut
+    last_ok: ScanOut | None
+    last: ScanOut | None
+    documents: list[SystemDocumentInfoOut]
+    install_error: str | None
+    enrich: str | None
+    nothing_read: str | None
+    documents_from: str | None  # the short commit of the documents when main is newer
+
+
+class ScanButtonOut(BaseModel):
+    on: bool
+    why: str | None
+
+
+class SystemDetailOut(BaseModel):
+    system: SystemOut
+    repos: list[RepoOut]
+    sextant_version: str | None
+    scan_button: ScanButtonOut
+
+
+class ScanQueuedOut(BaseModel):
+    queued: list[str]  # the repo URLs, in scan order
+
+
+class SystemDocumentOut(BaseModel):
+    name: str
+    markdown: str
+    commit: str
+    sextant_version: str
+    scanned_at: datetime
