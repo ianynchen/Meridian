@@ -4,14 +4,18 @@ import subprocess
 from pathlib import Path
 
 
-def make_bare_repo(tmp_path: Path) -> tuple[str, str]:
-    """Returns the `file://` URL of the bare repository and the commit on `main`."""
+def make_bare_repo(tmp_path: Path, files: dict[str, str] | None = None) -> tuple[str, str]:
+    """Returns the `file://` URL of the bare repository and the commit on `main`.
+    `files` (path → text) are added to that commit beside `a.txt`."""
     bare, work = tmp_path / "remote.git", tmp_path / "work"
     git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
     subprocess.run([*git, "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
     subprocess.run([*git, "init", "-q", "-b", "main", str(work)], check=True)
     (work / "a.txt").write_text("a")
-    subprocess.run([*git, "-C", str(work), "add", "a.txt"], check=True)
+    for name, text in (files or {}).items():
+        (work / name).parent.mkdir(parents=True, exist_ok=True)
+        (work / name).write_text(text)
+    subprocess.run([*git, "-C", str(work), "add", "-A"], check=True)
     subprocess.run([*git, "-C", str(work), "commit", "-qm", "first"], check=True)
     subprocess.run([*git, "-C", str(work), "push", "-q", str(bare), "main"], check=True)
     commit = subprocess.run(
