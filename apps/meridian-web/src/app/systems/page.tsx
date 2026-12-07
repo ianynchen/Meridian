@@ -1,10 +1,123 @@
-import { NotBuilt } from "../NotBuilt";
+"use client";
 
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import type { components } from "@/lib/generated/api";
+import { createApi, errorDetail } from "@/lib/generated/client";
+import { listTags, metaLine } from "@/lib/systems";
+import { Tag } from "../projects/parts";
+import { SystemForm } from "./SystemForm";
+
+type Overview = components["schemas"]["SystemOverviewOut"];
+
+const ABOUT =
+  "A system is the code that projects change: one or more repos, and where their issues go.";
+
+/** The systems list (spec "The pages"): each system with its state tags, its repos and
+ * its last scan. The API gives the tags; opening the page runs no Git and no scan. */
 export default function SystemsPage() {
+  const [list, setList] = useState<Overview[] | null>(null);
+  const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
+  const add = useRef<HTMLButtonElement>(null);
+
+  function read() {
+    createApi()
+      .GET("/systems")
+      .then(({ data, error: apiError }) => {
+        if (data) setList(data);
+        else setError(errorDetail(apiError));
+      })
+      .catch((e: unknown) => setError(String(e)));
+  }
+  useEffect(read, []);
+
+  function close() {
+    setAdding(false);
+    setFormError("");
+    setTimeout(() => add.current?.focus());
+  }
+
+  async function onAdd(values: Record<string, string>) {
+    setBusy(true);
+    setFormError("");
+    try {
+      const { data, error: apiError } = await createApi().POST("/systems", {
+        body: { name: values.name, issues_url: values.issues_url || null },
+      });
+      if (data) {
+        close();
+        read();
+      } else setFormError(errorDetail(apiError));
+    } catch (e) {
+      setFormError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <NotBuilt
-      title="Systems"
-      will="The systems that the projects change. Each system will have its issue tracker (for example Plane or GitHub), where its work orders go, and its call graph, which Sextant makes from the code."
-    />
+    <main>
+      <div className="head">
+        <h1>Systems</h1>
+        <div className="act">
+          <button
+            type="button"
+            className="solid"
+            ref={add}
+            disabled={adding}
+            onClick={() => setAdding(true)}
+          >
+            Add a system
+          </button>
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {list === null && !error && <p className="lead">Loading…</p>}
+      {list?.length === 0 && <p className="lead">No systems yet. {ABOUT}</p>}
+      {list && list.length > 0 && (
+        <p className="lead">
+          {ABOUT} Sextant scans each repo and writes its architecture documents.
+        </p>
+      )}
+      {adding && (
+        <SystemForm
+          title="Add a system"
+          fields={[
+            { name: "name", label: "Name", value: "", required: true },
+            {
+              name: "issues_url",
+              label: "Issues link",
+              value: "",
+              hint: "Where the work orders of its repos go. A repo can have its own link.",
+            },
+          ]}
+          submit="Add the system"
+          busy={busy}
+          error={formError}
+          onSubmit={onAdd}
+          onCancel={close}
+        />
+      )}
+      {list && list.length > 0 && (
+        <ul className="projects">
+          {list.map((s) => (
+            <li key={s.id}>
+              <div>
+                <Link href={`/systems/${s.id}`}>{s.name}</Link>
+                {listTags(s).map((t) => (
+                  <Tag key={t.text} kind={t.kind}>
+                    {t.text}
+                  </Tag>
+                ))}
+              </div>
+              <p className="sys-meta">{metaLine(s)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
   );
 }

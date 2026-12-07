@@ -1897,3 +1897,244 @@ p.cycle-row > a {
     min-width: 11rem;
   }
 }
+
+/* --- The systems pages (MERIDIAN-139) --- */
+
+/* The one solid control of a page head, as a button (`a.button` is the link form). */
+button.solid {
+  margin: 0;
+  border-color: var(--shell);
+  background: var(--shell);
+  color: var(--shell-ink);
+  font-weight: 600;
+}
+
+button.solid:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--shell-ink);
+}
+
+button.solid:disabled {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.head .act {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* A muted line: a system's repos, the reason Scan is off, the repos a scan leaves. */
+.sys-meta {
+  max-width: none;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.status-line {
+  margin: 1rem 0 0;
+}
+
+/* The form in the page: the work queue's box with the Settings form rows. */
+.sys-form {
+  max-width: 46rem;
+  margin: 1rem 0 0.5rem;
+  padding: 1rem 1.25rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.sys-form h3 {
+  margin: 0 0 0.5rem;
+  font-size: var(--step-0);
+}
+
+.sys-form.settings input.wide {
+  max-width: 52ch;
+}
+
+.sys-form.settings .hint {
+  grid-column: 2;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.sys-form .acts,
+.queue-box .acts {
+  margin-top: 0.75rem;
+}
+
+/* One line of facts under the head: the issues link, Edit and Delete. */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 2rem;
+  margin: 0.9rem 0 0;
+  font-size: var(--step--1);
+}
+
+.facts dt {
+  display: inline;
+  margin: 0;
+}
+
+.facts dd {
+  display: inline;
+  margin: 0 0 0 0.35rem;
+}
+
+.facts a {
+  overflow-wrap: anywhere;
+}
+
+.facts .edit button {
+  margin: 0 0.4rem 0 0;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8125rem;
+}
+
+/* The repos: fixed columns, so the states line up from row to row. */
+.repo-table {
+  margin-top: 0.5rem;
+  table-layout: fixed;
+}
+
+.repo-table :is(th, td) {
+  vertical-align: baseline;
+}
+
+.repo-table .c-main {
+  width: 7rem;
+}
+
+.repo-table .c-scan {
+  width: 12rem;
+}
+
+.repo-table .c-state {
+  width: 14rem;
+}
+
+.repo-table .c-acts {
+  width: 9.5rem;
+}
+
+.repo-table .url {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.repo-table .sub,
+.repo-table .why {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.repo-table .sub {
+  margin-top: 0.15rem;
+}
+
+.repo-table .why {
+  margin-top: 0.2rem;
+}
+
+.repo-table code {
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.repo-table td .sub {
+  white-space: nowrap;
+}
+
+.repo-table .docs {
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.repo-table .docs li {
+  display: inline;
+}
+
+.repo-table .docs li + li::before {
+  color: var(--muted);
+  content: " · ";
+}
+
+.repo-table td.acts {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.repo-table td.acts button {
+  margin: 0 0 0 0.25rem;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 47.99rem) {
+  .head .act {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .sys-form.settings .hint {
+    grid-column: 1;
+  }
+
+  /* Each repo goes down as a block, each value after its label (as the plans list). */
+  .repo-table,
+  .repo-table tbody,
+  .repo-table tr,
+  .repo-table th,
+  .repo-table td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .repo-table {
+    table-layout: auto;
+  }
+
+  .repo-table thead,
+  .repo-table colgroup {
+    display: none;
+  }
+
+  .repo-table tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .repo-table td {
+    margin-top: 0.3rem;
+  }
+
+  .repo-table td[data-label]::before {
+    color: var(--muted);
+    font-size: var(--step--1);
+    content: attr(data-label) ": ";
+  }
+
+  .repo-table td.acts {
+    text-align: left;
+  }
+
+  .repo-table td.acts button {
+    margin: 0 0.4rem 0 0;
+  }
+}

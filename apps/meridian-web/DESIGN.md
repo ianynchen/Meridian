@@ -303,7 +303,7 @@ A small pill with words. It is not a control.
 Quiet and small. One strong control on a page at most.
 - **Shape:** gently curved (6px).
 - **Waits control:** a link with a solid `you` ground and white text (600, 0.875rem, padding 0.45rem 0.9rem). It says how many items wait and opens the first document that waits. The solid ground keeps it apart from a state tag. It is darker on hover.
-- **Primary:** a link with the `shell` ground and `shell-ink` text, the same size as the waits control ("New project"). On hover the ground is `ink`.
+- **Primary:** a link with the `shell` ground and `shell-ink` text, the same size as the waits control ("New project"). On hover the ground is `ink`. As a button (`button.solid`: "Add a system", "Scan") it has the same ground; when it is off it looks like a disabled default button, and the reason is a muted line next to it, which is also its accessible description.
 - **Default:** white, a 1px `line-strong` border, 0.875rem, padding 0.35rem 0.8rem. On hover the border is `ink` and the ground is `surface`; when pressed the ground is `line`. When disabled it has no ground, a `line` border and muted text.
 - **Block action:** a default button, one size smaller (0.8125rem). It always shows its border, so it reads as a button (owner, 2026-11-30).
 
@@ -341,9 +341,19 @@ A section of the Plans page, after "Before the work can start" and before "Work 
 - **Exists:** a row with the link "Integration plan", a state tag and the counts ("9 system scenarios · 4 work orders · 2 items wait on you"). With no work order yet, the counts give way to what the plan waits for: "The agent is writing it" while its run works, "A suggestion waits on you" while the run's suggestion waits; the button does not show. A plan with no work order and neither of these shows the ready or blocked state again.
 - **Waits for:** on an integration work order, a field after "Depends on". It is a list with the component's name first and its work order ids as links to the block on that plan (a run of ids is short, "WO-PRI4-01 to 04", and the link's accessible name gives the full id). Under the list, muted: "and what these need, as the work queue shows". A criterion that came from `proven_elsewhere` shows "· proven elsewhere by <component>" after its id.
 
+### Systems
+
+The systems list and a system page (MERIDIAN-139).
+- **List:** the rows of the Projects list: the system's name as the row link, its state tags after it ("1 repo needs a scan" in `you`, "2 never scanned" in `none`, "current" in `ok`), then one muted line with its repo URLs and the last scan time.
+- **Facts line:** under the head of a system, one line: the issues link, then Edit and Delete as block-action buttons.
+- **Repos table:** fixed columns: repo (its URL in weight 600; under it, muted and 0.8125rem, the branch and issues link, its documents as links on one line, and a muted note for each fact: "These documents are from `abc1234`.", "Dependencies not installed: …", "AI descriptions: …"), main now, last scan (the commit, and "Sextant 0.3.0 · 6 Dec, 16:40" under it), state (a tag with its reason muted under it), and Edit and Remove. Commits are in the monospace face, 7 characters.
+- **Form in the page:** the in-page panel with the Settings form rows (label at the left, a field at most 52ch at the right, a hint under the field). It opens in the place of what opened it and returns the focus to that button on Cancel.
+- **While a scan runs:** a muted status line under the facts ("Scanning 2 repos, one after the other. You can leave this page; the scan goes on."); the page reads the system again every 3 seconds while a repo is queued or scanning.
+- **Phone (below 48rem):** the repos table stacks as the work queue's; each value after its label.
+
 ### In-page confirmation
 
-A question before a costly or one-way act (the build of the work queue) is a white panel in the page, not a modal: a 1px `line-strong` border, an 8px corner, at most 46rem wide, in the place of the button. Its heading takes the focus when it opens, so a screen reader reads it. It lists the consequences, then a default button for the act ("Build anyway") and "Cancel". Cancel closes it and returns the focus to the button that opened it. The out-of-date notice of the queue uses the same panel.
+A question before a costly or one-way act (the build of the work queue, a scan, the delete of a system) is a white panel in the page, not a modal: a 1px `line-strong` border, an 8px corner, at most 46rem wide, in the place of the button. Its heading takes the focus when it opens, so a screen reader reads it. It lists the consequences, then a default button for the act ("Build anyway") and "Cancel". Cancel closes it and returns the focus to the button that opened it. The out-of-date notice of the queue uses the same panel.
 
 ### Inputs / Fields
 
