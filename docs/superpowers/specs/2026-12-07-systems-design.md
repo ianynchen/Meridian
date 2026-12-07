@@ -34,18 +34,20 @@ Sextant makes from the code."
 - **The documents are Markdown** (Sextant writes Markdown with Mermaid diagrams). They are stored in
   PostgreSQL, newest scan only, and rendered as Markdown on the page, with Export as Markdown.
 - **One repo at a time.** A diagram across repos waits for Sextant's linking tier (SEXTANT-180).
-- **Access by a token for now** (a GitHub fine-grained token, a GitLab access token). A system or a
-  repo names a credential; the token is in config. A GitHub App, webhooks and tenants come with the
-  cloud work (MERIDIAN-142).
+- **No token for now** (owner, A, 2026-12-07). A public repo is read over HTTPS with no secret; a
+  private repo uses an SSH URL and the SSH setup of the host (the owner's key in the SSH agent).
+  Meridian stores and reads no secret for this work. Tokens come with the tickets (MERIDIAN-140),
+  which need tracker API tokens anyway; a GitHub App, webhooks and tenants come with the cloud work
+  (MERIDIAN-142), where SSH keys of a person do not move.
 - **Meridian becomes a cloud service for everyone.** New work is designed for the cloud: no local
-  path is stored, a repo is stored by its URL, a credential by its name.
+  path is stored, a repo is stored by its URL.
 
 ## Goals
 
 1. The Systems page lists the systems. The owner adds, edits and deletes a system: its name, its
-   issues link, its credential.
+   issues link.
 2. On a system's page the owner adds, edits and removes its repos: URL, branch (default `main`),
-   an optional issues link, an optional credential (else the system's).
+   an optional issues link (else the system's).
 3. A **Scan** button scans each repo that needs it, one after the other, and stores the Markdown
    documents of each.
 4. For each repo the page shows: its main commit now, the commit and Sextant version of its last
@@ -67,8 +69,9 @@ Sextant makes from the code."
 
 ## Anti-goals
 
-- A token appears in a process argument, a URL, a log line, an error text, the database, an API
-  response or the page.
+- Meridian stores or shows a secret: a URL with a password in it is refused, and an error text
+  never shows a `user:password@` part.
+- Git waits for a person: a passphrase prompt or a new host key question would hang the scan.
 - Opening a page starts a scan.
 - A failed scan removes the documents of the last good scan.
 - Text from the scanned code is rendered as HTML (it is not trusted).
@@ -103,17 +106,11 @@ Sextant makes from the code."
 ### Configuration (`meridian.toml`)
 
 ```toml
-[credentials.github-acme]
-token_file = "~/.config/meridian/github-acme.token"   # the file holds only the token
-
 [sextant]
 command = ["uv", "run", "--project", "~/programming/ai/sextant", "sextant"]
 profile = "sextant"   # the agent profile whose model and auth Sextant's enrich uses
 ```
 
-- A credential has a name (`[a-z0-9][a-z0-9-]*`) and a `token_file`, read and checked as
-  `api_key_file` is (`config.py:209-225`): a missing or empty file stops `meridian serve` with the
-  credential's name. The token is kept out of every `repr`.
 - With no `[sextant]` table, the page works, but the Scan button is off with "Sextant is not set up
   in meridian.toml".
 - `profile` names an agent profile of `[agents]`; the scan passes its model and auth to Sextant's
@@ -125,19 +122,19 @@ profile = "sextant"   # the agent profile whose model and auth Sextant's enrich 
   Any other profile stops `meridian serve` with "[sextant] profile <name> must be a claude profile or
   a langchain profile with an Anthropic model". Without `profile`, the scan skips `enrich` and the
   repo shows "AI descriptions: off (no [sextant] profile)".
-- In the cloud, a credential name points to a GitHub App installation or to a token that a user
-  enters, stored encrypted (MERIDIAN-142). The systems do not change.
+- In the cloud, a repo's access comes from a GitHub App installation or a token that a user enters
+  (MERIDIAN-142); a column for it is added then. The repo rows do not change otherwise.
 
 ### Data (migration `0033-systems`, or the next free number)
 
 - `system`: `id`, `name` (unique, not empty), `issues_url` (null or an `https://` URL),
-  `credential` (null or a name), `created_at`.
-- `system_repo`: `id`, `system_id` (on delete cascade), `url` (an `https://` Git URL, unique in its
-  system), `branch` (default `main`), `issues_url` (null: use the system's), `credential` (null:
-  use the system's), `position`.
+  `created_at`.
+- `system_repo`: `id`, `system_id` (on delete cascade), `url` (a Git URL: `https://…`,
+  `ssh://…` or `git@host:owner/repo.git`; unique in its system), `branch` (default `main`),
+  `issues_url` (null: use the system's), `position`.
 - `repo_scan`: one row for each scan of a repo: `id`, `repo_id` (cascade), `state` (`queued`,
   `running`, `succeeded`, `failed`), `commit`, `sextant_version`, `started_at`, `finished_at`,
-  `error` (one line, no token), `modules` (how many Sextant found), `enrich` (accepted, refused, the
+  `error` (one line, no `user:password@` part), `modules` (how many Sextant found), `enrich` (accepted, refused, the
   reason when partial or failed, as JSON). A partial unique index allows one `queued` or `running`
   scan per repo. At start, `meridian serve` fails each `queued` or `running` scan with "Meridian
   restarted" (as `fail_running_runs` does).
@@ -145,7 +142,13 @@ profile = "sextant"   # the agent profile whose model and auth Sextant's enrich 
   (cascade), `scan_id`, `name` (the module, as Sextant names it), `markdown` (text), `position`.
   A successful scan replaces the repo's documents in one transaction with its own `succeeded` row.
 
-Only names and URLs are stored. No token, no local path.
+Only names and URLs are stored. No secret, no local path.
+
+**Git, for every call:** `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`, so
+Git fails at once instead of asking (a passphrase, a password, a new host key). The page then shows
+Git's first error line, for example "Cannot read main: Permission denied (publickey)."; when the
+line holds "Permission denied (publickey)", the page adds "Add the key to the SSH agent.". The RUNBOOK
+says: put the key in the SSH agent and the host in `known_hosts` before the first scan.
 
 ### The scan
 
@@ -153,7 +156,7 @@ Only names and URLs are stored. No token, no local path.
 failed, or when its main commit now differs from the commit of its last successful scan, or when the
 Sextant version now differs from that scan's version.
 
-- *Main commit now:* `git ls-remote <url> refs/heads/<branch>` with the credential, at most 10 s.
+- *Main commit now:* `git ls-remote <url> refs/heads/<branch>`, at most 10 s.
   It runs when the system's page is read (all repos at the same time), never on the Systems list.
   A failure shows on the repo ("Cannot read main: <first line of the error>") and that repo does
   not count as needing a scan.
@@ -172,8 +175,7 @@ are queued and scanned one after the other. A second system's Scan is refused wh
 
 **The steps for one repo** (a background task, as agent runs are, `asyncio.create_task`):
 1. Make a temporary folder under `scratch_dir`.
-2. Clone the branch with depth 1. The token goes to Git only in the environment
-   (`GIT_CONFIG_COUNT`, `http.extraHeader` with basic auth), never in the URL or the arguments.
+2. Clone the branch with depth 1 (`git clone --depth 1 --branch <branch> -- <url> <folder>`).
    Record the commit that was cloned (it can be newer than the one the page showed).
 3. Install the repo's dependencies (owner decision A, 2026-12-07: a scan may download and install
    them, so the documents are complete; in the cloud this runs in the sandbox, MERIDIAN-142):
@@ -219,8 +221,11 @@ render). Meridian stores them as they are.
   be off.
 - `GET /systems/{id}/repos/{repo_id}/documents/{doc_id}` → one document's Markdown and its scan's
   commit and version.
-- Refusals are 400 with a text: a name that exists, a URL that is not `https://`, a URL already in
-  the system, "No credential named <name> in meridian.toml", an issues link that is not `https://`.
+- Refusals are 400 with a text: a name that exists; a URL that is not `https://`, `ssh://` or
+  `git@host:path` ("A repo URL must start with https://, ssh:// or git@"); an `https://` URL with a
+  user or password in it ("Put no user or password in the URL: use an SSH URL for a private repo");
+  a URL already in the system; a branch that starts with `-` or holds `:` or a space; an issues link
+  that is not `https://`.
 - CORS allows `DELETE` (today it allows `GET`, `POST`, `PUT`).
 
 ### The pages (impeccable, in the house look; mockups in `2026-12-07-systems/`)
@@ -242,15 +247,14 @@ still counts for the Scan button and its confirmation.
   row link, its tags after it ("1 repo needs a scan" in `you`, "1 never scanned" in `none`,
   "current" in `ok`), then one muted line with its repos and the last scan time. "Add a system" in
   the head (the page's one solid control) opens a form in the page with the Settings form rows
-  (`.settings .rows`): name, issues link, credential (a select of the credential names in
-  `meridian.toml`, plus "None (public repos)"); "Add the system" and "Cancel" are default buttons.
+  (`.settings .rows`): name and issues link; "Add the system" and "Cancel" are default buttons.
   With no system: "No systems yet. A system is the code that projects change: one or more repos, and
   where their issues go."
 - **A system** (`/systems/[id]`): crumb; the name; at the right the Sextant version and the one
   solid control, Scan (off with its reason, through `aria-describedby`). Under the head, one line
-  of facts: issues link, credential, Edit and Delete (Delete asks in place: "Delete <name>? Its repos
+  of facts: issues link, Edit and Delete (Delete asks in place: "Delete <name>? Its repos
   and their documents are deleted too."). Then the Repos table with fixed columns: repo (its URL;
-  under it the branch, issues link "the system's" or its own, its credential when it has one, its
+  under it the branch, issues link "the system's" or its own, its
   documents as links, and "These documents are from <commit>." when main moved), main now, last scan
   (commit; Sextant version and when, on one line), state, Edit and Remove. "Add a repo" under the
   table. Remove of a repo that is queued or scanning is refused ("Wait for the scan of this repo to
@@ -286,14 +290,14 @@ still counts for the Scan button and its confirmation.
 
 ### The docs at the end
 
-RUNBOOK (systems, credentials, `[sextant]`, what the host needs: Git, `uv`, and a JDK with Gradle or
-Maven for JVM repos; a scan runs the repo's build and install code and downloads packages), ARCHITECTURE (the tables, the scan job, Sextant as a process), PROJECT.md, DESIGN.md
+RUNBOOK (systems, `[sextant]`, what the host needs: Git, `uv`, and a JDK with Gradle or Maven for
+JVM repos; SSH URLs for private repos, with the key in the SSH agent and the host in `known_hosts`; a scan runs the repo's build and install code and downloads packages), ARCHITECTURE (the tables, the scan job, Sextant as a process), PROJECT.md, DESIGN.md
 (the new pages), the CHANGELOG.
 
 ## Tests (each through the real path)
 
-- Config: a credential with a missing or empty token file stops the start with its name; `[sextant]`
-  is optional; `profile` must name a profile.
+- Config: `[sextant]` is optional; `command` is a list; `profile` must name a claude profile or a
+  langchain profile with an Anthropic model.
 - Systems and repos: create, edit, delete, with each refusal text; deleting a system deletes its
   repos, scans and documents.
 - Need-scan: never scanned, failed, commit changed, version changed, and current, each with its
@@ -309,8 +313,9 @@ Maven for JVM repos; a scan runs the repo's build and install code and downloads
   - `analyze` failure keeps the last good documents;
   - the time limit stops the process and fails the scan;
   - a restart fails a running scan.
-- The token: a test greps the arguments of every process the scan starts, the error texts and the
-  stored rows for the token and finds none.
+- Git never waits: every Git process gets `GIT_TERMINAL_PROMPT=0` and
+  `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`; an error line with `user:password@` comes out without it;
+  an `https://` URL with a user or password is refused at save.
 - API: every route, 409 for a refused scan, 404s, the OpenAPI file is fresh.
 - Web: the need-scan texts and the button state (vitest); the Markdown renderer leaves raw HTML as
   text; screenshots at 1440 px and 390 px.
