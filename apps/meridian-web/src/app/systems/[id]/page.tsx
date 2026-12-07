@@ -37,6 +37,7 @@ export default function SystemPage() {
   const [busy, setBusy] = useState(false);
   const [boxError, setBoxError] = useState("");
   const opener = useRef<HTMLElement | null>(null);
+  const refocus = useRef(false);
   const status = useRef<HTMLParagraphElement>(null);
   const addRepo = useRef<HTMLButtonElement>(null);
   const path = { params: { path: { system_id: id } } };
@@ -88,12 +89,20 @@ export default function SystemPage() {
     setBox(b);
   }
 
-  /** Close the box; its opener is on again before the focus goes back to it. */
+  /** Close the box; the focus goes back to its opener once the opener is on again. */
   function close() {
     setBox(null);
     setBoxError("");
-    setTimeout(() => opener.current?.focus());
+    refocus.current = true;
   }
+  // After a change the opener is on only when `busy` ends too, in a later render than a
+  // timer could wait for; so the focus moves in the render where both have ended.
+  useEffect(() => {
+    if (refocus.current && box === null && !busy) {
+      refocus.current = false;
+      opener.current?.focus();
+    }
+  }, [box, busy]);
 
   /** Run one change; on success close the box and read the system again. */
   async function act(

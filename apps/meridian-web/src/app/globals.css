@@ -2120,8 +2120,8 @@ button.small:last-child {
   margin: 1.5rem 0 0.4rem;
 }
 
-/* a long inline path or name wraps on a phone; a code block in `pre` scrolls */
-.md :not(pre) > code {
+/* a long inline path or name in prose wraps on a phone; a table and a code block scroll */
+.md :is(p, li) > code {
   overflow-wrap: anywhere;
 }
 
