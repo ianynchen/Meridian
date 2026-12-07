@@ -107,6 +107,7 @@ from meridian.application.assistants.sources import (
     SourceReads,
     remote_commit,
 )
+from meridian.application.assistants.system_review import WAITS, _SystemReviewRuns
 from meridian.application.assistants.verbs import (
     _ShortRuns,
 )
@@ -519,6 +520,9 @@ class DraftRunner:
         )
         self._research_checks = _ResearchChecks(
             service, declaration, engine, self._sessions, self._limits, read_chars
+        )
+        self._system_review_runs = _SystemReviewRuns(
+            service, declaration, self._sessions, self._limits, prompt_chars, read_chars
         )
         # The work of each verb, under the names that the API, the tests and the evals call.
         self.run_review = self._review_runs.run_review
@@ -1011,6 +1015,18 @@ class DraftRunner:
         (`start_child`'s rule), each component of it has a plan whose latest revision is
         ratified (the status of the work queue's sources, `queue_preview`), and no suggestion
         of the integration plan waits on the owner (a run stores the plan as a suggestion)."""
+        if reason := await self._parts_refusal(tdd_id):
+            return reason
+        plan = await self._service.integration_plan_of(tdd_id)
+        if plan is not None and any(
+            s.row.state == "waiting" for s in await self._service.suggestions(plan.id)
+        ):
+            return WAITS
+        return None
+
+    async def _parts_refusal(self, tdd_id: UUID) -> str | None:
+        """The parts of `integration_refusal` before the plan: the TDD's latest revision is
+        ratified, its decisions are recorded, and each component has a ratified plan."""
         if not await self._service.latest_ratified(tdd_id):
             return "Start the integration plan needs the TDD's latest revision ratified"
         if (unfinished := await self._service.decisions_notice(tdd_id)) is not None:
@@ -1020,14 +1036,27 @@ class DraftRunner:
                 "The integration plan needs a ratified plan of each component. Not ready: "
                 + "; ".join(f"{name}: {reason}" for _, name, reason in not_ready)
             )
-        plan = await self._service.integration_plan_of(tdd_id)
-        if plan is not None and any(
-            s.row.state == "waiting" for s in await self._service.suggestions(plan.id)
-        ):
-            return (
-                "The integration plan has a suggestion that waits on you: accept or reject it first"
-            )
         return None
+
+    async def system_review_refusal(self, tdd_id: UUID) -> str | None:
+        """Why the TDD's review of all plans cannot start now, or None (MERIDIAN-132, "The
+        start rule"), the first reason that holds: the parts of `integration_refusal` before
+        the plan; a low-level TDD with a draft after its ratification; no integration plan,
+        or none with a work order; a suggestion of it that waits; a run on a document under
+        the TDD; a review of all plans that is current."""
+        return await self._parts_refusal(tdd_id) or await self._system_review_runs.refusal(tdd_id)
+
+    async def start_system_review(self, tdd_id: UUID) -> RunRow:
+        """Start the review of all plans of the TDD on its integration plan in the background
+        and return its `running` row. Raises `ValueError` with the start rule's reason
+        (`system_review_refusal`) or a cycle of the work orders' needs, and `RunInProgress`.
+        Nothing is started when it raises."""
+        open_prompt_record()
+        if reason := await self.system_review_refusal(tdd_id):
+            raise ValueError(reason)
+        run, work = await self._system_review_runs.prepare(tdd_id)
+        self._schedule(work)
+        return run
 
     async def _start_verb(
         self,

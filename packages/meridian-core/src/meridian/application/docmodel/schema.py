@@ -201,6 +201,23 @@ def review_schema(
     return _object(parts)
 
 
+def system_review_schema(declaration: Declaration) -> dict[str, object]:
+    """JSON Schema (vendor-strict subset) for a review of all plans' output (MERIDIAN-132,
+    "The output"): one `{item, rating, class, note, call}` for each finding, `item` the full
+    id of an item of a document under the TDD, `call` the change that the agent proposes or
+    null."""
+    finding = _object(
+        {
+            "item": dict(_STRING),
+            "rating": {"enum": [rating.id for rating in declaration.ratings]},
+            "class": {"enum": list(declaration.finding_classes)},
+            "note": {"type": "string", "minLength": 1},
+            "call": dict(_OPTIONAL_STRING),
+        }
+    )
+    return _object({"findings": {"type": "array", "items": finding}})
+
+
 def builder_schema() -> dict[str, object]:
     """JSON Schema (vendor-strict subset) for a builder run's output (design-review-loop §5):
     the planner's questions, each `{question, why, block}` (`block`: a block id)."""
