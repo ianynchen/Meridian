@@ -30,4 +30,16 @@ describe("Markdown", () => {
     expect(html).toContain("sequenceDiagram");
     expect(html).toContain("<pre>");
   });
+
+  it("leaves out the first # line when it is the first block; a later # is an h2", () => {
+    const html = render("# orders-api\n\n## Overview\n\n# Appendix\n");
+    expect(html).not.toContain("orders-api");
+    expect(html).toContain('<h2 id="overview">Overview</h2>');
+    expect(html).toContain("<h2>Appendix</h2>");
+    expect(html).not.toContain("<h1");
+  });
+
+  it("keeps a # line that is not the first block", () => {
+    expect(render("Intro.\n\n# Title\n")).toContain("<h2>Title</h2>");
+  });
 });

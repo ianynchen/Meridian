@@ -25,6 +25,22 @@ function exportMarkdown(doc: Doc) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+const LANDED_MS = 2400; // the `.landed` animation's length
+
+/** Mark the heading a contents link jumped to with `.landed` (DESIGN.md Motion), so the
+ * owner sees where the jump ended; a second click starts the mark again. */
+function land(slug: string) {
+  const el = document.getElementById(slug);
+  if (!el) return;
+  el.classList.remove("landed");
+  void el.offsetWidth; // a reflow, so the animation starts again
+  el.classList.add("landed");
+  clearTimeout(Number(el.dataset.landed));
+  el.dataset.landed = String(
+    window.setTimeout(() => el.classList.remove("landed"), LANDED_MS),
+  );
+}
+
 /** A scanned document (spec "A document"): its scan line, a contents list of its `##` and
  * `###` headings, then its Markdown, with the Mermaid blocks drawn. */
 function DocumentView() {
@@ -105,7 +121,9 @@ function DocumentView() {
           <ol>
             {toc.map((h) => (
               <li key={h.slug}>
-                <a href={`#${h.slug}`}>{h.text}</a>
+                <a href={`#${h.slug}`} onClick={() => land(h.slug)}>
+                  {h.text}
+                </a>
               </li>
             ))}
           </ol>

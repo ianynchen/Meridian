@@ -44,4 +44,11 @@ describe("headings", () => {
       { depth: 3, text: "¿?", slug: "section" },
     ]);
   });
+
+  it("keeps the heading text as it is drawn: only wrapping marks go", () => {
+    const md = "## order_service and *the* **calls** of `a_b` and __x__\n";
+    expect(headings(md)[0].text).toBe(
+      "order_service and the calls of a_b and x",
+    );
+  });
 });

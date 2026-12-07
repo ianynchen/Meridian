@@ -10,8 +10,16 @@ type Node = {
   type: string;
   tagName?: string;
   value?: string;
+  depth?: number;
   properties?: Record<string, unknown>;
   children?: Node[];
+};
+
+/** Leaves out the document's own `# <name>` line when it is the first block: the page
+ * head carries the name (ruling R15). */
+const dropTitle = () => (tree: Node) => {
+  const first = tree.children?.[0];
+  if (first?.type === "heading" && first.depth === 1) tree.children?.shift();
 };
 
 /** Gives the `h2` and `h3` elements the contents list's slugs, in order, so each contents
@@ -113,7 +121,7 @@ function MermaidBlock({ code }: { code: string }) {
 }
 
 const components: Components = {
-  // the page's name is its one h1; the document's own title is a part of it
+  // the page's name is its one h1; a later # heading is a part of the document
   h1: "h2",
   pre({ node, children }) {
     const code = (node as Node | undefined)?.children?.[0];
@@ -135,7 +143,7 @@ const components: Components = {
 export function Markdown({ text }: { text: string }) {
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, dropTitle]}
       rehypePlugins={[headingIds(text)]}
       components={components}
     >

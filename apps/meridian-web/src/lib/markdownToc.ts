@@ -6,11 +6,15 @@
 
 export type Heading = { depth: 2 | 3; text: string; slug: string };
 
-/** A heading's text without inline marks: `code`, *emphasis*, [link](url) → their words. */
+/** A heading's text as it is drawn: `code`, *emphasis*, ~~strike~~ and [link](url) give
+ * their words; a mark that wraps no text (`order_service`, `a * b`) stays. */
 function plain(text: string): string {
   return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[`*_~]/g, "")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/(\*\*|~~)(?=\S)(.+?)\1/g, "$2")
+    .replace(/\*(?=\S)(.+?)\*/g, "$1")
+    .replace(/(^|[^\p{L}\p{N}])(__?)(?=\S)(.+?)\2(?![\p{L}\p{N}])/gu, "$1$3")
     .trim();
 }
 

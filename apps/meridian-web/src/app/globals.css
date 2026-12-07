@@ -2083,7 +2083,7 @@ button.small:last-child {
 }
 
 .toc {
-  margin: 1.5rem 0 0;
+  margin: 1rem 0 0;
   font-size: var(--step--1);
 }
 
@@ -2105,19 +2105,24 @@ button.small:last-child {
   margin-top: 1.5rem;
 }
 
-.md h2 {
+.md h2:not(:first-child) {
   margin: 2.25rem 0 0.6rem;
   padding-top: 1rem;
 }
 
 .md h2:first-child {
-  margin-top: 0;
+  margin: 0 0 0.6rem;
   padding-top: 0;
   border-top: 0;
 }
 
 .md h3 {
   margin: 1.5rem 0 0.4rem;
+}
+
+/* a contents link lands the heading a little below the window's top */
+.md :is(h2, h3) {
+  scroll-margin-top: 1rem;
 }
 
 /* A drawn Mermaid diagram: a white box that fits the column. */
