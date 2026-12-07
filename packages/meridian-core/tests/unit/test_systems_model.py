@@ -1,0 +1,130 @@
+from uuid import uuid4
+
+import pytest
+
+from meridian.application.ports import ScanRow
+from meridian.application.systems.model import (
+    Need,
+    check_branch,
+    check_issues_url,
+    check_repo_url,
+    need_scan,
+    short,
+    strip_userinfo,
+)
+
+SCHEME = "A repo URL must start with https://, ssh:// or git@"
+USERINFO = "Put no user or password in the URL: use an SSH URL for a private repo"
+BRANCH = "A branch name cannot start with - or hold : or a space"
+
+
+def scan(state="succeeded", commit="a" * 40, version="1.0", error=None) -> ScanRow:
+    return ScanRow(
+        id=uuid4(), repo_id=uuid4(), state=state, commit=commit, sextant_version=version,
+        started_at=None, finished_at=None, error=error, modules=None, enrich=None,
+        install_error=None,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/o/r",
+        "ssh://git@host:2222/o/r.git",
+        "ssh://host/o/r",
+        "git@github.com:o/r.git",
+    ],
+)
+def test_repo_url_accepts(url):
+    assert check_repo_url(url) == url
+
+
+def test_repo_url_strips_trailing_slash():
+    assert check_repo_url("https://github.com/o/r/") == "https://github.com/o/r"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://h/r",
+        "file:///x",
+        "/local/path",
+        "",
+        "-oProxy=x",
+        "https://h/a b",
+        "https://h/a\x00b",
+        "https://h/a\n",
+    ],
+)
+def test_repo_url_refuses(url):
+    with pytest.raises(ValueError, match="^" + SCHEME):
+        check_repo_url(url)
+
+
+@pytest.mark.parametrize("url", ["https://tok@h/r", "https://u:p@h/r"])
+def test_repo_url_refuses_userinfo(url):
+    with pytest.raises(ValueError, match=USERINFO):
+        check_repo_url(url)
+
+
+def test_branch():
+    assert check_branch("") == "main"
+    assert check_branch("feat/x") == "feat/x"
+    for bad in ["-x", "a:b", "a b", "a\x00b"]:
+        with pytest.raises(ValueError, match=BRANCH):
+            check_branch(bad)
+
+
+def test_issues_url():
+    assert check_issues_url(None) is None
+    assert check_issues_url("https://x/issues") == "https://x/issues"
+    with pytest.raises(ValueError, match="An issues link must start with https://"):
+        check_issues_url("http://x")
+
+
+def test_strip_userinfo():
+    assert strip_userinfo("fatal: https://u:p@h/r failed") == "fatal: https://h/r failed"
+    assert strip_userinfo("https://tok@h/r") == "https://h/r"
+    assert strip_userinfo("plain text") == "plain text"
+
+
+def test_short():
+    assert short("abcdef0123") == "abcdef0"
+
+
+def test_need_never_scanned_even_without_main():
+    assert need_scan(None, None, None, None) == Need("never scanned")
+
+
+def test_need_last_failed():
+    ok, bad = scan(), scan("failed", error="boom")
+    assert need_scan(ok, bad, "a" * 40, "1.0") == Need("the last scan failed: boom")
+
+
+def test_need_failed_beats_moved():
+    assert need_scan(scan(), scan("failed", error="e"), "b" * 40, "2") == Need(
+        "the last scan failed: e"
+    )
+
+
+def test_need_main_moved_beats_version():
+    ok = scan(commit="1234567" + "0" * 33)
+    assert need_scan(ok, ok, "7654321" + "0" * 33, "2.0") == Need(
+        "main moved from 1234567 to 7654321"
+    )
+
+
+def test_need_version():
+    ok = scan()
+    assert need_scan(ok, ok, "a" * 40, "2.0") == Need("Sextant 1.0 → 2.0")
+
+
+def test_need_none_when_current():
+    ok = scan()
+    assert need_scan(ok, ok, "a" * 40, "1.0") is None
+
+
+def test_need_main_unknown_is_quiet():
+    ok = scan()
+    assert need_scan(ok, ok, None, "1.0") is None
+    assert need_scan(ok, ok, None, "2.0") == Need("Sextant 1.0 → 2.0")
