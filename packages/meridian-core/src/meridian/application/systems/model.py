@@ -1,6 +1,7 @@
 """The Systems model: what Meridian knows of Sextant and the scanned repositories."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -51,6 +52,23 @@ def check_issues_url(url: str | None) -> str | None:
 def strip_userinfo(text: str) -> str:
     """Remove a `user:password@` part from every URL in a text (for Git error lines)."""
     return _URL_USERINFO.sub("", text)
+
+
+_MARK = re.compile(r"^(fatal|error):\s*", re.IGNORECASE)
+_EXCEPTION_CLASS = re.compile(r"^[\w.]+(Error|Exception): ")
+
+
+def one_line(output: str, hide: Sequence[str] = ()) -> str:
+    """R4: the one line a page shows for a command's error output. The first line that starts
+    with `fatal:` or `error:` (any case), else the last line (a traceback ends with its
+    cause); that word, then an exception class name, removed once. Each text in `hide` (a
+    local path) becomes `.`; no `user:password@`; at most 200 characters."""
+    for text in hide:
+        output = output.replace(text, ".")
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    line = next((x for x in lines if _MARK.match(x)), lines[-1] if lines else "")
+    line = _EXCEPTION_CLASS.sub("", _MARK.sub("", line, count=1), count=1)
+    return strip_userinfo(line or "failed with no message")[:200]
 
 
 def short(commit: str) -> str:

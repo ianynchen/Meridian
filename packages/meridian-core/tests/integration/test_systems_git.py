@@ -56,3 +56,11 @@ async def test_error_line_hides_userinfo() -> None:
     with pytest.raises(GitError) as caught:
         await remote_head("http://user:secret@127.0.0.1:1/x.git", "main", timeout=10)
     assert "secret" not in str(caught.value)
+
+
+async def test_clone_error_is_gits_fatal_line_without_its_prefix(tmp_path: Path) -> None:
+    # `git clone` first writes "Cloning into '<local path>'...": that line is never the error
+    url, _ = make_bare_repo(tmp_path)
+    with pytest.raises(GitError) as caught:
+        await clone(url, "nope", tmp_path / "clone", timeout=30)
+    assert str(caught.value) == "Remote branch nope not found in upstream origin"

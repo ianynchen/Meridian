@@ -4,7 +4,7 @@ import asyncio
 import os
 from pathlib import Path
 
-from meridian.application.systems.model import strip_userinfo
+from meridian.application.systems.model import one_line, strip_userinfo
 
 # Meridian keeps no secret: a remote that needs a login fails at once. The SSH agent stays.
 GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
@@ -30,8 +30,8 @@ async def _git(*args: str, timeout: float) -> str:
         await process.wait()
         raise GitError(f"git {args[0]} timed out") from None
     if process.returncode != 0:
-        lines = err.decode("utf-8", "replace").strip().splitlines()
-        raise GitError(strip_userinfo(lines[0])[:200] if lines else f"git {args[0]} failed")
+        text = err.decode("utf-8", "replace")
+        raise GitError(one_line(text) if text.strip() else f"git {args[0]} failed")
     return out.decode("utf-8", "replace")
 
 
@@ -45,5 +45,16 @@ async def remote_head(url: str, branch: str, *, timeout: float = 10) -> str:
 
 async def clone(url: str, branch: str, into: Path, *, timeout: float) -> str:
     """A shallow clone of one branch; returns its commit."""
-    await _git("clone", "--depth", "1", "--branch", branch, "--", url, str(into), timeout=timeout)
+    await _git(
+        "clone",
+        "--quiet",
+        "--depth",
+        "1",
+        "--branch",
+        branch,
+        "--",
+        url,
+        str(into),
+        timeout=timeout,
+    )
     return (await _git("-C", str(into), "rev-parse", "HEAD", timeout=timeout)).strip()
