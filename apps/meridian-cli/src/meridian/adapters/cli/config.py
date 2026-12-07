@@ -14,6 +14,7 @@ from meridian.application.assistants.budget import (
 from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile
 from meridian.application.assistants.sources import SOURCE_NAME
 from meridian.application.identity import operator as parse_operator
+from meridian.application.systems.model import SextantSettings
 
 DEFAULT_CONFIG_PATH = Path("~/.config/meridian/meridian.toml")
 DEFAULT_PORTAL_ORIGIN = "http://localhost:3000"
@@ -131,6 +132,7 @@ class MeridianConfig:
     completeness_pass: bool = False
     owner_brief_pass: bool = True
     research_skip: str = "ask"
+    sextant: SextantSettings | None = None
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -383,6 +385,39 @@ def _sources(raw: object) -> tuple[dict[str, Path], dict[str, str]]:
     return sources, refs
 
 
+def _sextant(raw: object, profiles: dict[str, AgentProfile]) -> SextantSettings | None:
+    """`[sextant]`: the command that runs Sextant, and the profile that `enrich` uses: a claude
+    profile (subscription) or a langchain profile with an Anthropic model (API key)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ConfigError("[sextant]: a table is required")
+    for key in raw.keys() - {"command", "profile"}:
+        raise ConfigError(f"[sextant]: unknown key {key!r}")
+    command = raw.get("command")
+    if (
+        not isinstance(command, list)
+        or not command
+        or not all(isinstance(c, str) and c for c in command)
+    ):
+        raise ConfigError("[sextant] command: a non-empty list of strings is required")
+    argv = tuple(str(Path(c).expanduser()) if c.startswith("~") else c for c in command)
+    name = raw.get("profile")
+    if name is None:
+        return SextantSettings(argv, None, None)
+    if not isinstance(name, str) or name not in profiles:
+        raise ConfigError(f"[sextant] profile: unknown profile {name!r}")
+    p = profiles[name]
+    if p.backend == "claude":
+        return SextantSettings(argv, "subscription", p.model)
+    if p.backend == "langchain" and p.model.startswith(("claude", "anthropic:")):
+        return SextantSettings(argv, "api-key", p.model, p.api_key)
+    raise ConfigError(
+        f"[sextant] profile {name} must be a claude profile or a langchain profile"
+        " with an Anthropic model"
+    )
+
+
 def load_config(path: Path) -> MeridianConfig:
     path = path.expanduser()
     try:
@@ -460,6 +495,7 @@ def parse_config(text: str, where: str) -> MeridianConfig:
     if not isinstance(portal_origin, str) or not portal_origin:
         raise ConfigError("portal_origin: a non-empty string is required")
     sources, source_refs = _sources(data.get("sources", []))
+    sextant = _sextant(data.get("sextant"), profiles)
     return MeridianConfig(
         dsn,
         operator,
@@ -480,4 +516,5 @@ def parse_config(text: str, where: str) -> MeridianConfig:
         completeness_pass,
         owner_brief_pass,
         research_skip,
+        sextant,
     )

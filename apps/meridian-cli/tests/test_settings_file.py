@@ -388,3 +388,12 @@ async def test_a_new_table_ends_with_a_blank_line(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert 'model = "m"\n\n[agents]\n' in text
     assert '[agents.types.drafter]\nprofile = "opus"\n\n[agents.verbs]\n' in text
+
+
+async def test_a_save_keeps_the_sextant_table(path: Path) -> None:
+    sextant = '\n[sextant]\ncommand = ["uv", "run", "sextant"]  # the scanner\n'
+    path.write_text(path.read_text(encoding="utf-8") + sextant, encoding="utf-8")
+    e = await edits(path)
+    e.agents.web_lookups = True
+    await SettingsFile(path, lambda _: None).save(e)
+    assert sextant in path.read_text(encoding="utf-8")
