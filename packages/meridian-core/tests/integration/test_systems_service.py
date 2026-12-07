@@ -121,7 +121,9 @@ async def test_ssh_key_hint_on_permission_denied(
     assert view.tag.why == (
         "git@github.com: Permission denied (publickey). Add the key to the SSH agent."
     )
-    assert (await service.system_detail(system.id)).scan_button.why == "Every repo is current"
+    assert (await service.system_detail(system.id)).scan_button.why == (
+        "Main cannot be read for 1 repo"
+    )  # it is not current; a never-scanned repo whose main cannot be read is not counted
 
 
 async def test_start_scan_runs_repos_one_after_the_other_and_saves_documents(
@@ -206,6 +208,13 @@ async def test_scan_failure_keeps_old_documents_and_shows_failed(
     )
     assert [d.name for d in view.documents] == ["m"]
     assert view.documents_from == "0123456"
+
+    async def unreadable(url: str, branch: str, *, timeout: float = 10) -> str:
+        raise GitError("fatal: no route")
+
+    monkeypatch.setattr(service_module, "remote_head", unreadable)
+    (view,) = (await service.system_detail(system.id)).repos
+    assert (view.state, view.documents_from) == ("cannot read main", "0123456")
 
 
 async def test_unexpected_error_fails_the_scan_and_the_queue_goes_on(
@@ -321,3 +330,83 @@ async def test_two_presses_at_the_same_moment_start_one_queue(
     refused = [r for r in results if isinstance(r, ScanRefused)]
     assert [str(r) for r in refused] == ["A scan of core is running"]
     assert len(service._tasks) == 1
+
+
+async def test_repo_texts_and_overview_plural(
+    service: SystemsService, meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def head(url: str, branch: str, *, timeout: float = 10) -> str:
+        return OLD
+
+    monkeypatch.setattr(service_module, "remote_head", head)
+    system = await service.create_system("core", None)
+    urls = ("git@h:o/a.git", "git@h:o/b.git", "git@h:o/c.git", "git@h:o/d.git")
+    a, b, c, d = [await service.add_repo(system.id, url, "main", None) for url in urls]
+    for repo, modules, enrich, install in (
+        (a, 1, {"error": "max turns reached", "refused": 2}, "error: No solution found"),
+        (b, 1, None, None),
+        (c, 0, None, None),
+    ):
+        (scan,) = await meridian_store.queue_scans([repo.id])
+        await meridian_store.start_scan(scan.id)
+        docs = [("m", "# m\n")] * modules
+        await meridian_store.finish_scan(scan.id, OLD, "9.9.9", modules, enrich, install, docs)
+    other = await service.create_system("edge", None)
+    failing = [await service.add_repo(other.id, url, "main", None) for url in urls[:2]]
+    for scan in await meridian_store.queue_scans([repo.id for repo in failing]):
+        await meridian_store.fail_scan(scan.id, "Error: x")
+    (scan,) = await meridian_store.queue_scans([d.id])
+    await meridian_store.start_scan(scan.id)
+
+    views = (await service.system_detail(system.id)).repos
+
+    texts = [(v.install_error, v.enrich, v.nothing_read) for v in views]
+    assert texts == [
+        ("Dependencies not installed: error: No solution found",
+         "AI descriptions: max turns reached", None),
+        (None, "AI descriptions: off (no [sextant] profile)", None),
+        (None, None, "Sextant found nothing it reads here (it reads Java, Kotlin and Python)"),
+        (None, None, None),
+    ]  # fmt: skip
+    started = (await meridian_store.last_scans([d.id]))[d.id][1]
+    assert started is not None and started.started_at is not None
+    assert (views[3].state, views[3].tag.why) == (
+        "scanning",
+        f"started {started.started_at.astimezone():%H:%M}",
+    )
+    overview = {o.system.name: o for o in await service.systems_overview()}
+    assert [t.text for t in overview["edge"].tags] == ["2 repos need a scan"]
+
+
+async def test_set_sextant_then_refresh_changes_the_button(
+    meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    service = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
+    system = await service.create_system("core", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None)
+    service.set_sextant(SEXTANT)
+    await service.refresh_version()
+    detail = await service.system_detail(system.id)
+    assert (detail.sextant_version, detail.scan_button.on) == ("9.9.9", True)
+    service.set_sextant(None)
+    await service.refresh_version()
+    detail = await service.system_detail(system.id)
+    assert (detail.sextant_version, detail.scan_button.why) == (
+        None, "Sextant is not set up in meridian.toml",
+    )  # fmt: skip
+
+
+async def test_git_that_cannot_run_is_a_read_error(
+    service: SystemsService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_git(url: str, branch: str, *, timeout: float = 10) -> str:
+        raise FileNotFoundError(2, "No such file or directory", "git")
+
+    monkeypatch.setattr(service_module, "remote_head", no_git)
+    system = await service.create_system("core", None)
+    await service.add_repo(system.id, "git@h:o/r.git", "main", None)
+    (view,) = (await service.system_detail(system.id)).repos
+    assert (view.state, view.read_error) == (
+        "cannot read main",
+        "FileNotFoundError: [Errno 2] No such file or directory: 'git'",
+    )

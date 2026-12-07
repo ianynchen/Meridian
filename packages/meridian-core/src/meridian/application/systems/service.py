@@ -40,6 +40,7 @@ _NOT_SET_UP = "Sextant is not set up in meridian.toml"
 _CURRENT = "Every repo is current"
 _SSH_DENIED = "Permission denied (publickey)"
 _NOTHING_READ = "Sextant found nothing it reads here (it reads Java, Kotlin and Python)"
+_ENRICH_OFF = "AI descriptions: off (no [sextant] profile)"
 
 RepoState = Literal[
     "current", "needs a scan", "never scanned", "queued", "scanning", "failed", "cannot read main"
@@ -131,17 +132,22 @@ class SystemsService:
         self._version_error = "not read yet"
         self._tasks: set[asyncio.Task[None]] = set()
 
+    def set_sextant(self, settings: SextantSettings | None) -> None:
+        """A settings save changed `[sextant]`; the caller then calls `refresh_version()`."""
+        self._sextant = settings
+
     async def refresh_version(self) -> None:
-        """Read `<command> --version` again (at start and after a settings change)."""
-        self._version = None
+        """Read `<command> --version` again (at start and after a settings change). The old
+        version and reason stay until the new read ends."""
         if self._sextant is None:
+            self._version = None
             return
         try:
             self._version = await sextant_version(self._sextant)
         except ScanFailed as error:
-            self._version_error = str(error)
+            self._version, self._version_error = None, str(error)
         except OSError as error:  # a command that cannot run, as a PermissionError
-            self._version_error = _one_line(error)
+            self._version, self._version_error = None, _one_line(error)
 
     # -- systems and repos
 
@@ -247,7 +253,7 @@ class SystemsService:
         try:
             scans = await self._store.queue_scans([repo.id for repo in repos])
         except ScanActive:
-            raise ScanRefused(await self._running_text()) from None
+            raise ScanRefused(await self._running_text(await self._store.active_scans())) from None
         task = asyncio.create_task(
             self._run_queue(list(zip(scans, repos, strict=True)), self._sextant, self._version)
         )
@@ -324,11 +330,17 @@ class SystemsService:
             tag = Tag("you", "needs a scan", need.reason)
         else:
             state, tag = "current", Tag("ok", "current")
-        enrich = last_ok.enrich if last_ok else None
+        enrich_text = None
         documents_from = None  # the documents are from an older commit than main now
-        moved = state == "failed" or main_now not in (None, last_ok and last_ok.commit)
-        if last_ok and last_ok.commit and documents and moved:
-            documents_from = short(last_ok.commit)
+        if last_ok is not None:
+            if last_ok.enrich and "error" in last_ok.enrich:
+                enrich_text = f"AI descriptions: {last_ok.enrich['error']}"
+            elif self._sextant is not None and self._sextant.auth is None and last_ok.modules:
+                enrich_text = _ENRICH_OFF
+            moved = main_now is not None and main_now != last_ok.commit
+            failed = last is not None and last.state == "failed"
+            if last_ok.commit and documents and (moved or failed):
+                documents_from = short(last_ok.commit)
         return RepoView(
             repo=repo,
             last_ok=last_ok,
@@ -344,7 +356,7 @@ class SystemsService:
                 if last_ok and last_ok.install_error
                 else None
             ),
-            enrich=f"AI descriptions: {enrich['error']}" if enrich and "error" in enrich else None,
+            enrich=enrich_text,
             nothing_read=_NOTHING_READ if last_ok and last_ok.modules == 0 else None,
             documents_from=documents_from,
         )
@@ -354,14 +366,17 @@ class SystemsService:
             return ScanButton(False, _NOT_SET_UP)
         if self._version is None:
             return ScanButton(False, f"Cannot read the Sextant version: {self._version_error}")
-        if await self._store.active_scans():
-            return ScanButton(False, await self._running_text())
-        if not any(view.need is not None for view in views):
-            return ScanButton(False, _CURRENT)
-        return ScanButton(True, None)
+        if active := await self._store.active_scans():
+            return ScanButton(False, await self._running_text(active))
+        if any(view.need is not None for view in views):
+            return ScanButton(True, None)
+        unread = sum(view.state == "cannot read main" for view in views)
+        if unread:
+            return ScanButton(False, f"Main cannot be read for {_plural(unread, 'repo', 'repos')}")
+        return ScanButton(False, _CURRENT)
 
-    async def _running_text(self) -> str:
-        active = {scan.repo_id for scan in await self._store.active_scans()}
+    async def _running_text(self, scans: Sequence[ScanRow]) -> str:
+        active = {scan.repo_id for scan in scans}
         for system in await self._store.systems():
             if any(repo.id in active for repo in await self._store.repos(system.id)):
                 return f"A scan of {system.name} is running"
@@ -401,6 +416,8 @@ async def _head(repo: RepoRow) -> tuple[str | None, str | None]:
         return await remote_head(repo.url, repo.branch, timeout=10), None
     except GitError as error:
         return None, str(error)
+    except OSError as error:  # Git itself cannot run
+        return None, _one_line(error)
 
 
 def _check_system(name: str, issues_url: str | None) -> tuple[str, str | None]:
