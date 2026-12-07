@@ -2,7 +2,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from systems_repos import make_bare_repo
+from systems_repos import denied_ssh, make_bare_repo
 
 from meridian.application.systems import git
 from meridian.application.systems.git import GitError, clone, remote_head
@@ -64,3 +64,22 @@ async def test_clone_error_is_gits_fatal_line_without_its_prefix(tmp_path: Path)
     with pytest.raises(GitError) as caught:
         await clone(url, "nope", tmp_path / "clone", timeout=30)
     assert str(caught.value) == "Remote branch nope not found in upstream origin"
+
+
+async def test_ssh_error_is_its_first_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # SSH's own line comes before Git's generic "fatal: Could not read from remote repository."
+    monkeypatch.setitem(git.GIT_ENV, "GIT_SSH_COMMAND", denied_ssh(tmp_path))
+    with pytest.raises(GitError) as caught:
+        await remote_head("git@github.com:o/r.git", "main", timeout=10)
+    assert str(caught.value) == "git@github.com: Permission denied (publickey)."
+
+
+async def test_clone_error_hides_the_given_paths(tmp_path: Path) -> None:
+    url, _ = make_bare_repo(tmp_path)
+    into = tmp_path / "clone"
+    into.mkdir()
+    (into / "x").write_text("x")  # Git names the folder: "destination path '<into>' already …"
+    with pytest.raises(GitError) as caught:
+        await clone(url, "main", into, timeout=30, hide=(str(into),))
+    assert str(tmp_path) not in str(caught.value)
+    assert str(caught.value).startswith("destination path '.' already exists")

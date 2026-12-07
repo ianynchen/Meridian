@@ -259,3 +259,78 @@ async def test_a_build_failure_fails_the_scan(tmp_path: Path) -> None:
         await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
     assert str(failed.value) == "Build failed: no symbol in ./remote/A.java"
     assert failed.value.commit == commit
+
+
+# Typical real failures (R19): Maven -q writes all to stdout; Gradle writes javac and its
+# "What went wrong" block to stderr.
+MAVEN_FAILS = """#!/bin/sh
+echo "[ERROR] COMPILATION ERROR : "
+echo "[ERROR] $PWD/src/main/java/Order.java:[3,8] cannot find symbol"
+echo "  symbol:   class Money"
+echo "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.11.0:compile"
+echo "[ERROR] -> [Help 1]"
+echo "[ERROR] "
+echo "[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch."
+exit 1
+"""
+MAVEN_NO_COMPILE_ERROR = """#!/bin/sh
+echo "[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException"
+echo "[ERROR] Failed to execute goal on project shop: Could not resolve dependencies"
+echo "[ERROR] -> [Help 1]"
+exit 1
+"""
+GRADLE_FAILS = """#!/bin/sh
+echo "> Task :compileJava FAILED"
+cat >&2 <<END
+$PWD/src/main/java/Order.java:3: error: cannot find symbol
+  symbol:   class Money
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileJava'.
+> Compilation failed; see the compiler error output for details.
+END
+echo "BUILD FAILED in 2s"
+exit 1
+"""
+GRADLE_NO_COMPILE_ERROR = """#!/bin/sh
+cat >&2 <<END
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Could not resolve all files for configuration ':compileClasspath'.
+END
+echo "BUILD FAILED in 2s"
+exit 1
+"""
+
+
+@pytest.mark.parametrize(
+    ("files", "why"),
+    [
+        (
+            {"pom.xml": "<project/>", "mvnw": MAVEN_FAILS},
+            "./remote/src/main/java/Order.java:[3,8] cannot find symbol",
+        ),
+        (
+            {"pom.xml": "<project/>", "mvnw": MAVEN_NO_COMPILE_ERROR},
+            "Failed to execute goal on project shop: Could not resolve dependencies",
+        ),
+        (
+            {"build.gradle": "", "gradlew": GRADLE_FAILS},
+            "./remote/src/main/java/Order.java:3: error: cannot find symbol",
+        ),
+        (
+            {"build.gradle": "", "gradlew": GRADLE_NO_COMPILE_ERROR},
+            "Could not resolve all files for configuration ':compileClasspath'.",
+        ),
+    ],
+)
+async def test_a_build_failure_names_the_compiler_error(
+    tmp_path: Path, files: dict[str, str], why: str
+) -> None:
+    url, _ = make_bare_repo(tmp_path, files)
+    with pytest.raises(ScanFailed) as failed:
+        await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert str(failed.value) == f"Build failed: {why}"

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from collections.abc import Sequence
 from pathlib import Path
 
 from meridian.application.systems.model import one_line, strip_userinfo
@@ -14,7 +15,7 @@ class GitError(Exception):
     """A Git call failed; the message is one line, with no `user:password@` part."""
 
 
-async def _git(*args: str, timeout: float) -> str:
+async def _git(*args: str, timeout: float, hide: Sequence[str] = ()) -> str:
     process = await asyncio.create_subprocess_exec(
         "git",
         *args,
@@ -30,8 +31,9 @@ async def _git(*args: str, timeout: float) -> str:
         await process.wait()
         raise GitError(f"git {args[0]} timed out") from None
     if process.returncode != 0:
-        text = err.decode("utf-8", "replace")
-        raise GitError(one_line(text) if text.strip() else f"git {args[0]} failed")
+        # R18: the first line; SSH's own reason comes before Git's generic "fatal: Could not …"
+        lines = [x for x in err.decode("utf-8", "replace").splitlines() if x.strip()]
+        raise GitError(one_line(lines[0], hide) if lines else f"git {args[0]} failed")
     return out.decode("utf-8", "replace")
 
 
@@ -43,8 +45,11 @@ async def remote_head(url: str, branch: str, *, timeout: float = 10) -> str:
     return out.split()[0]
 
 
-async def clone(url: str, branch: str, into: Path, *, timeout: float) -> str:
-    """A shallow clone of one branch; returns its commit."""
+async def clone(
+    url: str, branch: str, into: Path, *, timeout: float, hide: Sequence[str] = ()
+) -> str:
+    """A shallow clone of one branch; returns its commit. Each text in `hide` (a local path)
+    becomes `.` in an error line."""
     await _git(
         "clone",
         "--quiet",
@@ -56,5 +61,6 @@ async def clone(url: str, branch: str, into: Path, *, timeout: float) -> str:
         url,
         str(into),
         timeout=timeout,
+        hide=hide,
     )
-    return (await _git("-C", str(into), "rev-parse", "HEAD", timeout=timeout)).strip()
+    return (await _git("-C", str(into), "rev-parse", "HEAD", timeout=timeout, hide=hide)).strip()

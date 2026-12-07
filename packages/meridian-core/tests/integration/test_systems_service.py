@@ -6,10 +6,11 @@ import sys
 from pathlib import Path
 
 import pytest
-from systems_repos import make_bare_repo
+from systems_repos import denied_ssh, make_bare_repo
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.ports import RepoRow
+from meridian.application.systems import git
 from meridian.application.systems import service as service_module
 from meridian.application.systems.git import GitError
 from meridian.application.systems.model import SextantSettings
@@ -109,12 +110,9 @@ async def test_detail_states(
 
 
 async def test_ssh_key_hint_on_permission_denied(
-    service: SystemsService, monkeypatch: pytest.MonkeyPatch
+    service: SystemsService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    async def denied(url: str, branch: str, *, timeout: float = 10) -> str:
-        raise GitError("git@github.com: Permission denied (publickey).")
-
-    monkeypatch.setattr(service_module, "remote_head", denied)
+    monkeypatch.setitem(git.GIT_ENV, "GIT_SSH_COMMAND", denied_ssh(tmp_path))
     system = await service.create_system("core", None)
     await service.add_repo(system.id, "git@github.com:o/r.git", "main", None)
     (view,) = (await service.system_detail(system.id)).repos

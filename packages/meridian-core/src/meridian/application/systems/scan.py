@@ -28,6 +28,17 @@ _NOTHING_TO_READ = (
 )
 _PARTIAL = re.compile(r"^partial answer \((.*)\) — overlay reflects what exists$", re.MULTILINE)
 _VERSION_TIMEOUT = 60.0
+# R19: a compiler error names a file and a place: javac's `<file>:3: error: …`, Maven's
+# `[ERROR] <file>:[3,8] …`. Maven's lines that only point elsewhere are never the reason.
+_COMPILER_ERROR = re.compile(r": error: |:\[\d+,\d+\] ")
+_MAVEN_NOISE = (
+    "[Help",
+    "-> [Help",
+    "Re-run Maven",
+    "To see the full stack trace",
+    "For more information",
+)
+_GRADLE_WRONG = "* What went wrong:"
 
 
 @dataclass(frozen=True)
@@ -135,7 +146,25 @@ async def _build(root: Path, deadline: float, env: dict[str, str], line: Line) -
     code, out, err = await _run(command, root, deadline, env)
     if code != 0:
         output = out + "\n" + err  # Maven writes its errors on stdout
-        raise ScanFailed(f"Build failed: {line(output)}")
+        raise ScanFailed(f"Build failed: {line(_build_error(err, out) or output)}")
+
+
+def _build_error(err: str, out: str) -> str | None:
+    """R19: the line that says why a build failed (stderr first, then stdout), or None: a
+    compiler error, else Maven's first `[ERROR]` line that is not boilerplate (without
+    `[ERROR] `), else Gradle's first line after `* What went wrong:`."""
+    lines = [x.strip() for x in f"{err}\n{out}".splitlines() if x.strip()]
+    errors = [
+        x.removeprefix("[ERROR]").strip()
+        for x in lines
+        if x.startswith("[ERROR]") or _COMPILER_ERROR.search(x)
+    ]
+    errors = [x for x in errors if x and not x.startswith(_MAVEN_NOISE)]
+    if errors:
+        return next((x for x in errors if _COMPILER_ERROR.search(x)), errors[0])
+    if _GRADLE_WRONG in lines and lines[-1] != _GRADLE_WRONG:
+        return lines[lines.index(_GRADLE_WRONG) + 1]
+    return None
 
 
 def _modules(root: Path, repo_name: str) -> list[tuple[str, Path, Path]]:
@@ -152,14 +181,14 @@ def _modules(root: Path, repo_name: str) -> list[tuple[str, Path, Path]]:
     ]
 
 
-async def _clone(url: str, branch: str, root: Path, deadline: float, line: Line) -> str:
+async def _clone(url: str, branch: str, root: Path, deadline: float, hide: Sequence[str]) -> str:
     loop = asyncio.get_running_loop()
     try:
-        return await clone(url, branch, root, timeout=max(0.0, deadline - loop.time()))
+        return await clone(url, branch, root, timeout=max(0.0, deadline - loop.time()), hide=hide)
     except GitError as error:
         if loop.time() >= deadline:
             raise TimeoutError from None
-        raise ScanFailed(line(str(error))) from None
+        raise ScanFailed(str(error)) from None
 
 
 async def _scan(
@@ -211,10 +240,11 @@ async def scan_repo(
     folder = Path(tempfile.mkdtemp(prefix="scan-", dir=scratch_dir))
     repo_name = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git") or "repo"
     # the resolved path first: on macOS /tmp/x resolves to /private/tmp/x
-    line = partial(one_line, hide=(str(folder.resolve()), str(folder)))
+    hide = (str(folder.resolve()), str(folder))
+    line = partial(one_line, hide=hide)
     commit = None
     try:
-        commit = await _clone(url, branch, folder / repo_name, deadline, line)
+        commit = await _clone(url, branch, folder / repo_name, deadline, hide)
         return await _scan(commit, sextant, folder / repo_name, deadline, line)
     except TimeoutError:
         minutes = max(1, math.ceil(time_cap_seconds / 60))

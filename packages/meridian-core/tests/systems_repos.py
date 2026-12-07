@@ -25,3 +25,16 @@ def make_bare_repo(tmp_path: Path, files: dict[str, str] | None = None) -> tuple
         ["git", "-C", str(work), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
     ).stdout.strip()
     return bare.as_uri(), commit
+
+
+def denied_ssh(tmp_path: Path) -> str:
+    """A `GIT_SSH_COMMAND` that fails as real SSH does for a key the host refuses."""
+    script = tmp_path / "ssh-denied"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo 'git@github.com: Permission denied (publickey).' >&2\n"
+        "echo 'fatal: Could not read from remote repository.' >&2\n"
+        "exit 255\n"
+    )
+    script.chmod(0o755)
+    return str(script)
