@@ -44,6 +44,11 @@ From the brainstorm of 2026-12-07:
   this ticket. A finding of this review, and a criterion id on the integration plan page, link to
   the document that holds the item.
 - Each run reads all of it again. A narrow re-check is a later option.
+- **The work queue does not wait** (owner, 2026-12-07, after the builder check). It builds on the
+  plans that exist, as decided on 2026-12-06, and stays a stored queue (with the owner's moves).
+  Meridian does not run work orders, so a hold on the build would stop only the list, not the
+  work. Instead the Work queue section shows the readiness at its top, where the next work order
+  is taken.
 
 ## Goals
 
@@ -59,6 +64,7 @@ From the brainstorm of 2026-12-07:
   3. **A system scenario that expects a behaviour that no component's design promises.**
 - Each finding is an item on the document that must change, with a link to it.
 - The integration plan's Ratify waits for a current review and for its blocking items.
+- The Work queue section says when the work is not ready to start.
 
 ## Non-goals
 
@@ -66,8 +72,6 @@ From the brainstorm of 2026-12-07:
 - A check that two components build the same logic: it is not on a dependency. Recorded under
   Known limits.
 - A narrow re-check of only the changed documents.
-- OPEN (owner): today the work queue builds without a ratified integration plan; it only leaves
-  the integration work orders out (`build_queue`, MERIDIAN-131). See "Open question".
 
 ## Anti-goals
 
@@ -199,6 +203,9 @@ Two new reasons in the integration plan's `_gate`:
    adapter low-level TDD has 1 open item from this document". An item on the integration plan
    itself already counts as its own blocking item.
 
+**The work queue** does not change: it builds on the plans that exist (MERIDIAN-130, 131). Its
+section shows whether the work is ready (see The pages).
+
 A change to any read document after the review makes it out of date, also a fix of one of its own
 findings. Then the owner presses "Review all plans again". This is the cost of "each run reads all
 of it again".
@@ -253,6 +260,19 @@ plan's line:
 the review of all plans are open."), with a link to this part, until the integration plan is
 ratified.
 
+**The Work queue section.** Until the integration plan's latest revision is ratified, a line at
+the top of the section, before the waves, says why the work is not ready to start, with a link to
+the cause. The first of these that holds:
+
+- "Not ready to start: the integration plan is not written."
+- "Not ready to start: the plans are not reviewed together." (or "… the review of all plans is
+  out of date.")
+- "Not ready to start: 2 blocking findings of the review of all plans are open."
+- "Not ready to start: the integration plan is not ratified."
+
+The build button and the moves do not change. The web computes the line from the `/components`
+reply (`integration_plan`, `system_review`); the API adds nothing for it.
+
 **The integration plan page.** Its Ratify part shows the new reasons in the existing reasons list,
 as plain text.
 
@@ -278,7 +298,8 @@ as plain text.
   `raised_by`.
 - CLI: the verb in `RUN_VERBS` and `VERB_TYPES` (`config.py`).
 - Web: the part on the Plans page; the item's origin line and hidden button; `idTargets` with
-  `item_places`; the line in "Before the work can start"; the verb in `runStatus.ts` ("The agent
+  `item_places`; the line in "Before the work can start"; the Work queue section's readiness
+  line; the verb in `runStatus.ts` ("The agent
   is reviewing all plans") and in `settings.ts`.
 - Version 0.6.0.
 
@@ -287,6 +308,8 @@ as plain text.
 - The start rule: each of the six reasons refuses, through the runner and through the API.
 - The end: a document changed while the run worked: nothing is stored, and the run fails with its
   reason. A run on a home document at the end: the review waits, then stores.
+- The Work queue section's readiness line (vitest): each of its four cases, and no line once the
+  integration plan is ratified.
 - A reject of a finding of this review opens no review request; the next run's prompt has it with
   its reason.
 - The input: on the `design` fixture with 3 components, the prompt has one block for each
@@ -317,11 +340,6 @@ as plain text.
   (MERIDIAN-137, recorded).
 - **The agent can miss a problem.** The review lowers the risk; it does not remove it. The system
   tests of the integration plan are the last check.
-
-## Open question
-
-The work queue's build does not wait for the integration plan today. The owner decides if it
-must wait for the ratified integration plan (so that the review holds the start of the work).
 
 ## Left to the builder
 
