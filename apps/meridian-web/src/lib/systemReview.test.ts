@@ -393,11 +393,11 @@ describe("reviewProblem", () => {
       reviewProblem(
         data({ system_review: review({ open: [finding(), finding()] }) }),
       )?.text,
-    ).toBe("2 findings of the review of all plans are open.");
+    ).toBe("2 blocking findings of the review of all plans are open.");
     expect(
       reviewProblem(data({ system_review: review({ open: [finding()] }) }))
         ?.text,
-    ).toBe("1 finding of the review of all plans is open.");
+    ).toBe("1 blocking finding of the review of all plans is open.");
   });
   it("is none after a clean review, with no plan, or once ratified", () => {
     expect(reviewProblem(data({ system_review: review() }))).toBeNull();
@@ -413,12 +413,24 @@ describe("reviewProblem", () => {
 // Intent (spec "The findings"): a finding of the review of all plans says where it came from
 // and what it holds.
 describe("originText for the review of all plans", () => {
-  it("gives the review's time and what the finding holds", () => {
-    expect(originText("Integration plan", "low-level-tdd", AT)).toBe(
+  it("gives the review's time and what an open blocking finding holds", () => {
+    const open = { open: true, gates: true };
+    expect(originText("Integration plan", "low-level-tdd", AT, open)).toBe(
       "From the review of all plans (7 Dec, 14:21). It holds the integration plan's Ratify until it is closed. A reject is final while nothing changes.",
     );
-    expect(originText(null, undefined, AT)).toBe(
+    expect(originText(null, undefined, AT, open)).toBe(
       "From the review of all plans (7 Dec, 14:21). It holds the integration plan's Ratify until it is closed. A reject is final while nothing changes.",
     );
+  });
+  it("claims no Ratify hold for an advisory finding", () => {
+    expect(originText(null, undefined, AT, { open: true, gates: false })).toBe(
+      "From the review of all plans (7 Dec, 14:21). A reject is final while nothing changes.",
+    );
+  });
+  it("gives only where a closed finding came from", () => {
+    for (const gates of [true, false])
+      expect(originText(null, undefined, AT, { open: false, gates })).toBe(
+        "From the review of all plans (7 Dec, 14:21).",
+      );
   });
 });

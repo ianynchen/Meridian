@@ -294,6 +294,7 @@ function ItemRow({
     item.origin,
     childType,
     fromReview ? item.created_at : undefined,
+    { open, gates: item.gates },
   );
   // the words that link to the review on the Plans page
   const [before, after] = origin.split(REVIEW_WORDS);

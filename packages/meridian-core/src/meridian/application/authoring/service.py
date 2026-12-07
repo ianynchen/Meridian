@@ -1978,9 +1978,7 @@ class AuthoringService:
         revision (a low-level TDD of a component no longer in it is left out). A low-level TDD
         counts at its latest ratification, as a child reads its parent; a plan only while it is
         ratified (one back to draft is not ratified)."""
-        tdd = await self.latest_ratification(tdd_id)
-        content = await self._ratified(tdd)
-        names = _component_names({} if content is None else content.structured)
+        tdd, names = await self._tdd_components(tdd_id)
         lows = {d.component: d for d in await self.component_children(tdd_id) if d.component}
         status: dict[str, Status] = {}
         low_level: dict[str, RatificationRow] = {}
@@ -2009,6 +2007,13 @@ class AuthoringService:
         return _QueueSources(
             tdd, low_level, plans, status, names, None if doc is None else doc.id, integration
         )
+
+    async def _tdd_components(self, tdd_id: UUID) -> tuple[RatificationRow | None, dict[str, str]]:
+        """The TDD's latest ratification and the component id -> name of its revision: the
+        components that the work queue and the review of all plans read."""
+        tdd = await self.latest_ratification(tdd_id)
+        content = await self._ratified(tdd)
+        return tdd, _component_names({} if content is None else content.structured)
 
     async def _queue_view(self, row: QueueRow, notes: tuple[str, ...] = ()) -> QueueView:
         """`row` as a view, with a notice for each document that changed after the build."""
@@ -2087,10 +2092,13 @@ class AuthoringService:
 
     async def _tdd_documents(self, tdd_id: UUID) -> list[DocumentRow]:
         """The TDD, then each child (a low-level TDD with its plan, the integration plan),
-        oldest first: what the review of all plans reads."""
+        oldest first: what the review of all plans reads. A low-level TDD of a component that
+        the TDD's latest ratified revision no longer has is left out, as in `_queue_sources`."""
         found = [await self._document(tdd_id)]
+        _, names = await self._tdd_components(tdd_id)
         for child in await self._store.children_of(tdd_id):
-            found += [child, *await self._store.children_of(child.id)]
+            if child.doc_type != "low-level-tdd" or child.component in names:
+                found += [child, *await self._store.children_of(child.id)]
         return found
 
     async def _tdd_latest(self, tdd_id: UUID) -> dict[UUID, RevisionRow]:

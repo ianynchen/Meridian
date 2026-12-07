@@ -178,7 +178,7 @@ export function reviewProblem(data: ComponentsOut): Line | null {
   const n = blocking(r as Review);
   if (n === 0) return null;
   return {
-    text: `${plural(n, "finding", "findings")} of the review of all plans ${n === 1 ? "is" : "are"} open.`,
+    text: `${plural(n, "blocking finding", "blocking findings")} of the review of all plans ${n === 1 ? "is" : "are"} open.`,
     href,
   };
 }

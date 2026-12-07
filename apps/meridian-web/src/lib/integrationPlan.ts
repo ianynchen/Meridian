@@ -84,14 +84,24 @@ export function waitGroups(waits: Waits[]): {
 }
 
 /** Where a routed item came from: the review of all plans (`reviewAt`: the time of its
- * finding), the integration plan, or a child of the given type. */
+ * finding; `item`: whether it is open and gates Ratify, which its further words say), the
+ * integration plan, or a child of the given type. */
 export function originText(
   origin: string | null,
   childType?: string,
   reviewAt?: string,
+  item?: { open: boolean; gates: boolean },
 ): string {
   if (reviewAt)
-    return `From the ${REVIEW_WORDS} (${reviewedAt(reviewAt)}). It holds the integration plan's Ratify until it is closed. A reject is final while nothing changes.`;
+    return [
+      `From the ${REVIEW_WORDS} (${reviewedAt(reviewAt)}).`,
+      item?.open && item.gates
+        ? "It holds the integration plan's Ratify until it is closed."
+        : "",
+      item?.open ? "A reject is final while nothing changes." : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
   if (origin === TITLE) return "From the integration plan";
   return `From the ${childType ? typeName(childType) : "child document"} of ${origin}`;
 }

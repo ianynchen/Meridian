@@ -103,7 +103,8 @@ class _SystemReviewRuns:
         for doc in docs.values():
             if any(r.state == "running" for r in await self._service.runs_for(doc.id)):
                 return f"A run works on the {_named(doc, docs, names)}; wait for it to finish"
-        if (await self._service.system_review_status(plan.id)).current:
+        status = await self._service.system_review_status(plan.id)
+        if status.current and status.failed is None:  # after a failed run the button is on
             return "Nothing changed since this review"
         return None
 
@@ -152,12 +153,13 @@ class _SystemReviewRuns:
         review, integration, ancestors, names = await self._input(tdd_id, plan)
         sources = await self._service.review_sources(tdd_id)
         docs = await self._documents(tdd_id)
+        labels = {doc_id: _named(doc, docs, names) for doc_id, doc in docs.items()}
         others = []
         for doc_id in sources:
             if doc_id not in (plan.id, tdd_id):
                 content = (await self._service.document_view(doc_id)).latest_revision
                 assert content is not None  # a source has a revision
-                others.append((docs[doc_id].title, StoredContent.model_validate(content.content)))
+                others.append((labels[doc_id], StoredContent.model_validate(content.content)))
         items = ItemReads(
             self._declaration,
             plan.title,
@@ -176,7 +178,6 @@ class _SystemReviewRuns:
                 "scenarios": len(review.scenarios),
             },
         )
-        labels = {doc_id: _named(doc, docs, names) for doc_id, doc in docs.items()}
         return run, self.run(run, tdd_id, review, names, labels, items)
 
     async def run(

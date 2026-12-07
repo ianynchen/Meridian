@@ -256,9 +256,9 @@ plan's line:
 - The last run failed: "The last review failed: <reason>." above the last succeeded review (or
   alone), and the button on.
 
-"Before the work can start" gets the line "The plans are not reviewed together." (or "N findings of
-the review of all plans are open."), with a link to this part, until the integration plan is
-ratified.
+"Before the work can start" gets the line "The plans are not reviewed together." (or "N blocking
+findings of the review of all plans are open.", "1 blocking finding of the review of all plans is
+open." for one), with a link to this part, until the integration plan is ratified.
 
 **The Work queue section.** Until the integration plan's latest revision is ratified, a line at
 the top of the section, before the waves, says why the work is not ready to start, with a link to

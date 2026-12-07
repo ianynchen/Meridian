@@ -108,11 +108,12 @@ async def test_the_start_rule_refuses_with_each_reason_in_order(
     await refused(runs, design.tdd, NOT_READY + "Web: the plan is not ratified")
 
 
-async def test_a_low_level_draft_after_its_ratification_holds_the_start(
+async def test_a_dropped_components_draft_neither_holds_the_start_nor_is_read(
     service: AuthoringService, meridian_store: MeridianStore, design: Integration
 ) -> None:
-    """Rule 2 holds where rule 1 does not look: the low-level TDD of a component that the
-    TDD no longer has, with a draft after its ratification."""
+    """The review reads the components of the TDD's latest ratified revision, as the work
+    queue does: the low-level TDD of a component that the TDD no longer has, with a draft,
+    does not hold the start (rule 2) and is not in what the run reads."""
     tdd = await latest(meridian_store, design.tdd)
     web = next(c for c in tdd.structured["components"] if c["id"] == C3)
     base = await meridian_store.latest_revision(design.tdd)
@@ -127,9 +128,28 @@ async def test_a_low_level_draft_after_its_ratification_holds_the_start(
     await ratify(service, meridian_store, design.tdd)
     await edit(service, meridian_store, design.low[C3], "design-summary", 0, summary="It shows.")
     _, runs = runner(service)
-    await refused(
-        runs, design.tdd, "The low-level TDD of the Web has a draft after its ratification"
-    )
+    assert await runs.system_review_refusal(design.tdd) is None
+    web_plan = [c.id for c in await meridian_store.children_of(design.low[C3])]
+    sources = await service.review_sources(design.tdd)
+    assert design.low[C3] not in sources
+    assert not set(web_plan) & set(sources)
+    assert design.low[C2] in sources and design.plan in sources
+
+
+async def test_a_failed_run_after_a_current_review_lets_the_review_start(
+    service: AuthoringService, design: Integration
+) -> None:
+    """The spec ("The last run failed ... and the button on"): rule 6 does not refuse while a
+    failed run is newer than the last succeeded review."""
+    await reviewed_all(service, design.plan)
+    sources = await service.review_sources(design.tdd)
+    failed = await service.start_run(
+        design.plan, "system-review", sources[design.plan],
+        sources={"documents": {}, "dependencies": 0, "scenarios": 0},
+    )  # fmt: skip
+    await service.fail_run(failed.id, "The agent stopped.", 1, None)
+    _, runs = runner(service)
+    assert await runs.system_review_refusal(design.tdd) is None
 
 
 async def test_the_start_needs_an_integration_plan_with_a_work_order(
@@ -176,7 +196,7 @@ async def test_the_prompt_has_each_dependency_the_work_orders_and_the_scenarios(
         "A dependency that the other side does not give, or gives too late",
         "A system scenario that expects a behaviour that no component's design promises",
         "Ask no question. A gap is a finding on the document that must give the fact.",
-        "unless a text that it names changed",
+        "raise it again only when its reject reason no longer holds for the current text",
     ):
         assert words in text, words
     assert "no earlier finding" in text
@@ -193,6 +213,7 @@ async def test_a_good_output_stores_each_finding_on_its_home(
 
     async def reads_then_answers(session: FakeSession) -> EngineTurn:
         tool = next(t for t in session.tools if t.name == "read_items")
+        read.append(tool.description)
         read.append(await tool.handler(ids=[store_cd, W1, IWO, criterion]))
         return out(finding(store_cd, "Read the order id as a text."), finding(IWO))
 
@@ -201,10 +222,12 @@ async def test_a_good_output_stores_each_finding_on_its_home(
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert (done.state, done.attempts) == ("succeeded", 1), done.reason
+    # read_items names each document by its component and type, a plan as a plan
+    assert "Store low-level TDD: " in read[0] and "Store plan: " in read[0]
     # read_items reaches every document under the TDD and the TDD's ancestors
-    assert "Unknown ids" not in read[0]
+    assert "Unknown ids" not in read[1]
     for words in (store_cd, W1, IWO, criterion):
-        assert words in read[0], words
+        assert words in read[1], words
     sources = await service.review_sources(design.tdd)
     assert done.sources == {
         "documents": {str(k): str(v) for k, v in sources.items()},

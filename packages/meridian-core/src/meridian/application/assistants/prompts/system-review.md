@@ -2,7 +2,7 @@
 description: The first turn of a review of all plans. It reads each place where one component depends on another, the work orders in short and the system scenarios, and raises findings on the documents that must change. It asks the owner nothing.
 version: 1
 updated: 2026-12-07
-hash: 5c99222c180a
+hash: 7a2c5939df3b
 ---
 Review all plans of the system together. Each component has a ratified low-level TDD and a
 ratified plan, and each plan had its own review. That review read only its own component and
@@ -37,8 +37,9 @@ Find these three kinds of problem:
 - Rate each finding by the blocking test: `blocking` when a builder who follows the documents
   builds components that do not work together, or a system test fails, in a probable
   scenario; else `advisory`.
-- Do not raise a finding that was rejected before (see "The earlier findings") again, unless
-  a text that it names changed. Do not raise again a finding that is still open.
+- For a finding that was rejected before (see "The earlier findings"), raise it again only
+  when its reject reason no longer holds for the current text. Do not raise again a finding
+  that is still open.
 - An item in short (one line that ends with `…`) has more text: read it with `read_items`
   before you raise a finding on it. `read_items` reads any item of the TDD, of the documents
   above it, and of each low-level TDD and plan.
