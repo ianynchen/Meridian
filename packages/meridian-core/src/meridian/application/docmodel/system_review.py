@@ -24,7 +24,11 @@ from meridian.application.docmodel.dependencies import (
     _work_orders_of,
     work_order_needs,
 )
-from meridian.application.docmodel.integration import system_scenarios_id
+from meridian.application.docmodel.integration import (
+    _flows_field,
+    _key_flows_section,
+    system_scenarios_id,
+)
 from meridian.application.docmodel.queue import Status, build_queue
 from meridian.application.docmodel.work_orders import Item, refs, rows, with_ids, work_order_section
 from meridian.domain.docmodel import Declaration, DocumentType, Section
@@ -63,10 +67,19 @@ class WorkOrderBrief:
 
 
 @dataclass(frozen=True)
+class ScenarioInput:
+    """A system scenario and the TDD's key flows that it names, in its order, with their
+    `uses`; an unknown flow id is skipped."""
+
+    scenario: Item
+    key_flows: tuple[Item, ...]
+
+
+@dataclass(frozen=True)
 class ReviewInput:
     dependencies: tuple[Dependency, ...]
     work_orders: tuple[WorkOrderBrief, ...]
-    scenarios: tuple[Item, ...]
+    scenarios: tuple[ScenarioInput, ...]
 
 
 def _details_section(doc_type: DocumentType) -> Section | None:
@@ -148,6 +161,15 @@ def review_input(
     scenarios_type = next(
         (t for t in declaration.document_types if system_scenarios_id(t) is not None), None
     )
-    scenarios_id = system_scenarios_id(scenarios_type) if scenarios_type is not None else None
-    scenarios = with_ids(integration.get(scenarios_id, ())) if scenarios_id is not None else {}
-    return ReviewInput(tuple(dependencies), briefs, tuple(scenarios.values()))
+    if scenarios_type is None or (scenarios_id := system_scenarios_id(scenarios_type)) is None:
+        return ReviewInput(tuple(dependencies), briefs, ())
+    flows_field = _flows_field(declaration, scenarios_type, scenarios_id)
+    key_flows = _items(declaration, tdd, _key_flows_section)
+    scenarios = tuple(
+        ScenarioInput(
+            scenario,
+            tuple(key_flows[f] for f in refs(scenario, flows_field or "") if f in key_flows),
+        )
+        for scenario in with_ids(integration.get(scenarios_id, ())).values()
+    )
+    return ReviewInput(tuple(dependencies), briefs, scenarios)

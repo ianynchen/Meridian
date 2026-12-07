@@ -5,11 +5,14 @@ The documents are synthetic: the Draft runner (COMP-R) calls `CON-04.convert` of
 (COMP-C) and `CON-05.render` of the Markdown adapter (COMP-M), which no flow builds; the
 Markdown adapter emits the event `CON-07.done`, which the runner handles."""
 
+from collections.abc import Sequence
+
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.dependencies import ComponentDocs
 from meridian.application.docmodel.system_review import (
     Dependency,
     ReviewInput,
+    ScenarioInput,
     WorkOrderBrief,
     review_input,
 )
@@ -34,8 +37,11 @@ def contract(
             "provider": provider, "description": "A.", "operations": ops}  # fmt: skip
 
 
-TDD = {
+FLOW_01: Item = {"id": "FLOW-01", "name": "convert", "uses": ["CON-04.convert"]}
+FLOW_02: Item = {"id": "FLOW-02", "name": "render", "uses": ["CON-05.render", "CON-07.done"]}
+TDD: dict[str, list[Item]] = {
     "components": [],
+    "key-flows": [FLOW_01, FLOW_02],
     "contracts": [
         contract("CON-04", [R, C], C, [CONVERT]),
         contract("CON-05", [R, M], M, [{"name": "render"}]),
@@ -53,7 +59,7 @@ def detail(id: str, contract: str, *ops: str) -> Item:
     return {"id": id, "contract": contract, "operations": list(ops), "detail": f"{id} text."}
 
 
-def order(id: str, builds: list[str], depends_on: list[str] = ()) -> Item:  # type: ignore[assignment]
+def order(id: str, builds: list[str], depends_on: Sequence[str] = ()) -> Item:
     return {"id": id, "title": f"{id} title", "goal": f"{id} goal.", "builds": builds,
             "depends_on": list(depends_on)}  # fmt: skip
 
@@ -79,8 +85,9 @@ PARTS = [
     ),
     ComponentDocs(M, {"flows": [M_EMITTER]}, {"work-orders": [order("WO-M-01", ["LF-M-01"])]}),
 ]  # fmt: skip
+SCENARIO = {"id": "SYS-01", "name": "Convert", "flows": ["FLOW-02", "FLOW-99", "FLOW-01"]}
 INTEGRATION = {
-    "system-scenarios": [{"id": "SYS-01", "name": "Convert", "flows": ["FLOW-01"]}],
+    "system-scenarios": [SCENARIO],
     "integration-work-orders": [],
 }
 
@@ -133,7 +140,8 @@ def test_each_work_order_is_in_the_briefs_with_its_wave() -> None:
 
 
 def test_the_scenarios_are_the_integration_plans() -> None:
-    assert _input().scenarios == ({"id": "SYS-01", "name": "Convert", "flows": ["FLOW-01"]},)
+    # each with the key flows that it names, in that order, with their `uses`; FLOW-99 is unknown
+    assert _input().scenarios == (ScenarioInput(SCENARIO, (FLOW_02, FLOW_01)),)
 
 
 def test_two_work_orders_that_need_one_operation_share_its_block() -> None:
