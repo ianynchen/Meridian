@@ -3,6 +3,7 @@ import type { components } from "./generated/api";
 import {
   confirmLines,
   displayUrl,
+  exportName,
   linkText,
   listTags,
   metaLine,
@@ -85,25 +86,23 @@ describe("stateTag", () => {
     });
   });
 
-  it("drops Git's ERROR:, fatal: or error: prefix from the reason", () => {
-    const unread = (why: string) =>
+  it("gives a Git reason as the API gives it: the core removed its prefix", () => {
+    const why = "Repository not found.";
+    expect(
       stateTag(
         repo({
           state: "cannot read main",
           tag: { kind: "you", text: "cannot read main", why },
         }),
-      ).why;
-    expect(unread("ERROR: Repository not found.")).toBe(
-      "Repository not found.",
-    );
-    expect(unread("fatal: could not read from remote")).toBe(
-      "could not read from remote",
-    );
-    expect(
-      unread(
-        "error: Permission denied (publickey). Add the key to the SSH agent.",
-      ),
-    ).toBe("Permission denied (publickey). Add the key to the SSH agent.");
+      ).why,
+    ).toBe(why);
+  });
+});
+
+describe("exportName", () => {
+  it("is the document name with each / as -, and .md", () => {
+    expect(exportName("apps/meridian-api")).toBe("apps-meridian-api.md");
+    expect(exportName("orders")).toBe("orders.md");
   });
 });
 
@@ -134,7 +133,7 @@ describe("confirmLines", () => {
       tag: {
         kind: "you",
         text: "cannot read main",
-        why: "ERROR: Repository not found.",
+        why: "Repository not found.",
       },
     });
     expect(confirmLines(detail([repo({}), shipping, billing, web]))).toEqual({

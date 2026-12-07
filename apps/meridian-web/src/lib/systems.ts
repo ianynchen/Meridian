@@ -33,12 +33,17 @@ export function linkText(url: string): string {
 }
 
 /** A repo's state tag, with its reason under it (spec "State tags"): the API's tag, with
- * "main moved" alone (the commits are in their own columns) and no Git line prefix. */
+ * "main moved" alone (the commits are in their own columns). */
 export function stateTag(repo: Repo): Tag {
   const why = repo.tag.why?.startsWith("main moved")
     ? "main moved"
-    : (repo.tag.why?.replace(/^(ERROR|fatal|error):\s*/, "") ?? null);
+    : repo.tag.why;
   return { ...repo.tag, why };
+}
+
+/** The file name of an exported document: a module path's `/` would be cut by the browser. */
+export function exportName(name: string): string {
+  return `${name.replaceAll("/", "-")}.md`;
 }
 
 /** The tags after a system's name in the list. */

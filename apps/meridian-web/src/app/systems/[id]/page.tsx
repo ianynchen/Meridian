@@ -38,6 +38,7 @@ export default function SystemPage() {
   const [boxError, setBoxError] = useState("");
   const opener = useRef<HTMLElement | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
+  const addRepo = useRef<HTMLButtonElement>(null);
   const path = { params: { path: { system_id: id } } };
 
   /** Read the system; true when the read gave an answer. */
@@ -66,13 +67,17 @@ export default function SystemPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new answer sets the next read
   useEffect(() => {
     if (!detail || !pollWhile(detail)) return;
+    let live = true; // a read that ends after the page is left sets no new timer
     let timer: ReturnType<typeof setTimeout>;
     const again = () =>
       read().then((ok) => {
-        if (!ok) timer = setTimeout(again, POLL_MS);
+        if (!ok && live) timer = setTimeout(again, POLL_MS);
       });
     timer = setTimeout(again, POLL_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [detail]);
 
   /** Open a box; `from` is the button that opened it (Safari does not focus a clicked
@@ -279,6 +284,7 @@ export default function SystemPage() {
         {/* stays mounted while its form is open, so Cancel can give the focus back */}
         <button
           type="button"
+          ref={addRepo}
           hidden={repoBox?.repo === null}
           disabled={off}
           onClick={(e) => open({ kind: "repo", repo: null }, e.currentTarget)}
@@ -292,10 +298,17 @@ export default function SystemPage() {
             busy={busy}
             error={boxError}
             onAct={() =>
-              act(() =>
-                createApi().DELETE("/systems/{system_id}/repos/{repo_id}", {
-                  params: { path: { system_id: id, repo_id: box.repo.id } },
-                }),
+              act(
+                () =>
+                  createApi().DELETE("/systems/{system_id}/repos/{repo_id}", {
+                    params: { path: { system_id: id, repo_id: box.repo.id } },
+                  }),
+                () => {
+                  // its Remove button is gone: the focus goes to "Add a repo"
+                  opener.current = addRepo.current;
+                  close();
+                  read();
+                },
               )
             }
             onCancel={close}

@@ -2120,6 +2120,11 @@ button.small:last-child {
   margin: 1.5rem 0 0.4rem;
 }
 
+/* a long inline path or name wraps on a phone; a code block in `pre` scrolls */
+.md :not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
 /* a contents link lands the heading a little below the window's top */
 .md :is(h2, h3) {
   scroll-margin-top: 1rem;
