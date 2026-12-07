@@ -3608,6 +3608,10 @@
       },
       "SystemDocumentOut": {
         "properties": {
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
           "commit": {
             "title": "Commit",
             "type": "string"
@@ -3620,6 +3624,10 @@
             "title": "Name",
             "type": "string"
           },
+          "repo_url": {
+            "title": "Repo Url",
+            "type": "string"
+          },
           "scanned_at": {
             "format": "date-time",
             "title": "Scanned At",
@@ -3628,6 +3636,10 @@
           "sextant_version": {
             "title": "Sextant Version",
             "type": "string"
+          },
+          "system_name": {
+            "title": "System Name",
+            "type": "string"
           }
         },
         "required": [
@@ -3635,7 +3647,10 @@
           "markdown",
           "commit",
           "sextant_version",
-          "scanned_at"
+          "scanned_at",
+          "system_name",
+          "repo_url",
+          "branch"
         ],
         "title": "SystemDocumentOut",
         "type": "object"

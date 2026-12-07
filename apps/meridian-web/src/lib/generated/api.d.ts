@@ -2057,12 +2057,16 @@ export interface components {
         };
         /** SystemDocumentOut */
         SystemDocumentOut: {
+            /** Branch */
+            branch: string;
             /** Commit */
             commit: string;
             /** Markdown */
             markdown: string;
             /** Name */
             name: string;
+            /** Repo Url */
+            repo_url: string;
             /**
              * Scanned At
              * Format: date-time
@@ -2070,6 +2074,8 @@ export interface components {
             scanned_at: string;
             /** Sextant Version */
             sextant_version: string;
+            /** System Name */
+            system_name: string;
         };
         /** SystemIn */
         SystemIn: {

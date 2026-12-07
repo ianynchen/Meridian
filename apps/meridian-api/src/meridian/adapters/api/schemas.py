@@ -690,3 +690,6 @@ class SystemDocumentOut(BaseModel):
     commit: str
     sextant_version: str
     scanned_at: datetime
+    system_name: str
+    repo_url: str
+    branch: str

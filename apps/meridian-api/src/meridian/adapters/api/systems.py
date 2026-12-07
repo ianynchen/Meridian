@@ -134,13 +134,16 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
         summary="One scanned document: its Markdown, commit and Sextant version",
     )
     async def get_document(system_id: UUID, repo_id: UUID, doc_id: UUID) -> SystemDocumentOut:
-        found = await need().document(system_id, repo_id, doc_id)
+        system, repo, found = await need().document(system_id, repo_id, doc_id)
         return SystemDocumentOut(
             name=found.info.name,
             markdown=found.markdown,
             commit=found.commit,
             sextant_version=found.sextant_version,
             scanned_at=found.finished_at,
+            system_name=system.name,
+            repo_url=repo.url,
+            branch=repo.branch,
         )
 
     return router

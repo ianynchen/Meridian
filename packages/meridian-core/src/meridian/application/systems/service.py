@@ -206,13 +206,16 @@ class SystemsService:
         except ScanActive:
             raise ScanActive("Wait for the scan of this repo to end") from None
 
-    async def document(self, system_id: UUID, repo_id: UUID, doc_id: UUID) -> DocumentText:
-        await self._system(system_id)
-        await self._repo(system_id, repo_id)
+    async def document(
+        self, system_id: UUID, repo_id: UUID, doc_id: UUID
+    ) -> tuple[SystemRow, RepoRow, DocumentText]:
+        """The document with its system and repo (the page's crumb and scan line)."""
+        system = await self._system(system_id)
+        repo = await self._repo(system_id, repo_id)
         found = await self._store.document(doc_id)
         if found is None or found.info.repo_id != repo_id:
             raise LookupError(f"No document {doc_id}")
-        return found
+        return system, repo, found
 
     # -- the pages
 

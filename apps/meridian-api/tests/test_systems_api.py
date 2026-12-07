@@ -189,8 +189,13 @@ async def test_scan_then_read_the_documents(
     document = await http.get(f"/systems/{system}/repos/{repo.id}/documents/{doc_id}")
     assert document.status_code == 200, document.text
     body = document.json()
-    assert set(body) == {"name", "markdown", "commit", "sextant_version", "scanned_at"}
+    assert set(body) == {
+        "name", "markdown", "commit", "sextant_version", "scanned_at",
+        "system_name", "repo_url", "branch",
+    }  # fmt: skip
     assert (body["name"], body["markdown"], body["sextant_version"]) == ("lib", "# lib\n", "9.9.9")
+    # the page's crumb and scan line need no second read of the system (no ls-remote)
+    assert (body["system_name"], body["repo_url"], body["branch"]) == ("core", url, "main")
     assert body["commit"] == shown["main_now"]
     no_system = await http.get(f"/systems/{NO_ID}/repos/{repo.id}/documents/{doc_id}")
     assert (no_system.status_code, no_system.json()) == (404, {"detail": f"No system {NO_ID}"})
