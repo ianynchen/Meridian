@@ -497,6 +497,19 @@
             },
             "title": "Problems",
             "type": "array"
+          },
+          "system_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemReviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "system_review_ready": {
+            "$ref": "#/components/schemas/ReadyOut"
           }
         },
         "required": [
@@ -505,7 +518,9 @@
           "cycles",
           "problems",
           "integration_plan",
-          "integration_ready"
+          "integration_ready",
+          "system_review",
+          "system_review_ready"
         ],
         "title": "ComponentsOut",
         "type": "object"
@@ -621,6 +636,30 @@
           "sources"
         ],
         "title": "DescribeIn",
+        "type": "object"
+      },
+      "DocRefOut": {
+        "properties": {
+          "document_type": {
+            "title": "Document Type",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "document_type"
+        ],
+        "title": "DocRefOut",
         "type": "object"
       },
       "DocumentDetail": {
@@ -1526,6 +1565,17 @@
             "title": "Owner Replied",
             "type": "boolean"
           },
+          "raised_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raised By"
+          },
           "reason": {
             "anyOf": [
               {
@@ -2084,6 +2134,92 @@
         "title": "PassageOut",
         "type": "object"
       },
+      "PlanFindingOut": {
+        "description": "An item that the review of all plans raised, with its home document and block.",
+        "properties": {
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_name": {
+            "title": "Document Name",
+            "type": "string"
+          },
+          "document_state": {
+            "title": "Document State",
+            "type": "string"
+          },
+          "document_type": {
+            "title": "Document Type",
+            "type": "string"
+          },
+          "gates": {
+            "title": "Gates",
+            "type": "boolean"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "document_name",
+          "document_type",
+          "document_state",
+          "block_id",
+          "item",
+          "rating",
+          "gates",
+          "note",
+          "state",
+          "reason"
+        ],
+        "title": "PlanFindingOut",
+        "type": "object"
+      },
       "PlanNeedsOut": {
         "properties": {
           "components": {
@@ -2403,6 +2539,42 @@
           "revision_seq"
         ],
         "title": "RatifyIn",
+        "type": "object"
+      },
+      "ReadyOut": {
+        "description": "The review of all plans' start rule (`DraftRunner.system_review_refusal`); the counts are\nwhat a run would read now.",
+        "properties": {
+          "dependencies": {
+            "title": "Dependencies",
+            "type": "integer"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "scenarios": {
+            "title": "Scenarios",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "dependencies",
+          "scenarios"
+        ],
+        "title": "ReadyOut",
         "type": "object"
       },
       "ReasonIn": {
@@ -3163,6 +3335,86 @@
           "delete_transcripts"
         ],
         "title": "SwitchesBody",
+        "type": "object"
+      },
+      "SystemReviewOut": {
+        "description": "The integration plan's review of all plans. `state` is none, running, done, out-of-date\nor failed; a failed state still fills the last succeeded review's fields.",
+        "properties": {
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/DocRefOut"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "closed": {
+            "items": {
+              "$ref": "#/components/schemas/PlanFindingOut"
+            },
+            "title": "Closed",
+            "type": "array"
+          },
+          "dependencies": {
+            "title": "Dependencies",
+            "type": "integer"
+          },
+          "failed_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Reason"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/PlanFindingOut"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "scenarios": {
+            "title": "Scenarios",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "running",
+              "done",
+              "out-of-date",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reviewed_at",
+          "dependencies",
+          "scenarios",
+          "open",
+          "closed",
+          "changed",
+          "failed_reason"
+        ],
+        "title": "SystemReviewOut",
         "type": "object"
       },
       "ValidationError": {
@@ -5838,6 +6090,76 @@
           }
         },
         "summary": "Reject the suggestion with a reason"
+      }
+    },
+    "/documents/{document_id}/system-review": {
+      "post": {
+        "operationId": "system_review_documents__document_id__system_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start the review of all plans of the TDD, on its integration plan"
       }
     },
     "/health": {

@@ -107,12 +107,11 @@ class _SystemReviewRuns:
             return "Nothing changed since this review"
         return None
 
-    async def prepare(self, tdd_id: UUID) -> tuple[RunRow, Coroutine[object, object, RunRow]]:
-        """Start the run on the integration plan, with what it read (`sources`), and return it
-        with its work, not yet scheduled. Raises `ValueError` (a cycle of the work orders'
-        needs), `RunInProgress`."""
-        plan = await self._service.integration_plan_of(tdd_id)
-        assert plan is not None  # the start rule
+    async def _input(
+        self, tdd_id: UUID, plan: DocumentRow
+    ) -> tuple[ReviewInput, StoredContent, dict[str, StoredContent], dict[str, str]]:
+        """The run's input and what it is built from. Raises `ValueError` (a cycle of the
+        work orders' needs)."""
         view = await self._service.document_view(plan.id)
         assert view.latest_revision is not None  # the start rule: it has a work order
         integration = StoredContent.model_validate(view.latest_revision.content)
@@ -130,6 +129,27 @@ class _SystemReviewRuns:
             )
         except QueueCycle as exc:
             raise ValueError(str(exc)) from exc
+        return review, integration, ancestors, names
+
+    async def counts(self, tdd_id: UUID) -> tuple[int, int]:
+        """The dependencies and scenarios that a run would read now; zeros when the input
+        cannot be built (no integration plan or work order, or a cycle)."""
+        plan = await self._service.integration_plan_of(tdd_id)
+        if plan is None or (await self._service.document_view(plan.id)).latest_revision is None:
+            return 0, 0
+        try:
+            review = (await self._input(tdd_id, plan))[0]
+        except ValueError:
+            return 0, 0
+        return len(review.dependencies), len(review.scenarios)
+
+    async def prepare(self, tdd_id: UUID) -> tuple[RunRow, Coroutine[object, object, RunRow]]:
+        """Start the run on the integration plan, with what it read (`sources`), and return it
+        with its work, not yet scheduled. Raises `ValueError` (a cycle of the work orders'
+        needs), `RunInProgress`."""
+        plan = await self._service.integration_plan_of(tdd_id)
+        assert plan is not None  # the start rule
+        review, integration, ancestors, names = await self._input(tdd_id, plan)
         sources = await self._service.review_sources(tdd_id)
         docs = await self._documents(tdd_id)
         others = []

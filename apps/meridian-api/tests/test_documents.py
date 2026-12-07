@@ -231,6 +231,7 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/low-level-design",
         "/documents/{document_id}/plan",
         "/documents/{document_id}/integration-plan",
+        "/documents/{document_id}/system-review",
         "/documents/{document_id}/components",
         "/documents/{document_id}/queue",
         "/documents/{document_id}/queue/preview",

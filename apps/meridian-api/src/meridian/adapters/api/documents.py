@@ -9,7 +9,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from binnacle_core import Actor, BinnacleError, DecisionNotFound, ItemNotFound
@@ -33,6 +33,7 @@ from meridian.adapters.api.schemas import (
     DecisionOut,
     DeclineIn,
     DescribeIn,
+    DocRefOut,
     DocumentDetail,
     DocumentOut,
     DocumentSummary,
@@ -52,6 +53,7 @@ from meridian.adapters.api.schemas import (
     NotReadyOut,
     OwnerBriefOut,
     PassageOut,
+    PlanFindingOut,
     PlanNeedsOut,
     ProblemOut,
     QueueEntryOut,
@@ -59,6 +61,7 @@ from meridian.adapters.api.schemas import (
     QueuePreviewOut,
     Ratified,
     RatifyIn,
+    ReadyOut,
     ReasonIn,
     RecordFieldOut,
     RejectIn,
@@ -76,6 +79,7 @@ from meridian.adapters.api.schemas import (
     Started,
     SuggestionOut,
     SuggestionViewOut,
+    SystemReviewOut,
     WaitingGroupOut,
     WaitOut,
     WaitsOut,
@@ -144,7 +148,7 @@ from meridian.application.ports import (
 )
 from meridian.application.sweep import DecisionSweep, NoOpenRequest
 from meridian.domain.authoring import StoredContent
-from meridian.domain.docmodel import Declaration
+from meridian.domain.docmodel import Declaration, type_name
 
 _log = logging.getLogger(__name__)
 
@@ -260,6 +264,9 @@ def _item_out(
         gates=thread.severity in gating,
         reply_authors=reply_authors or [],
         created_at=thread.created_at,
+        raised_by=by
+        if isinstance(by := (thread.anchor_meta or {}).get("raised_by"), str)
+        else None,
     )
 
 
@@ -755,6 +762,91 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 ],
                 reason=reason,
             ),
+            system_review=None
+            if integration is None
+            else await system_review_out(view, integration),
+            system_review_ready=await system_review_ready(document_id),
+        )
+
+    async def system_review_ready(tdd_id: UUID) -> ReadyOut:
+        reason = await deps.coordinator.runner.system_review_refusal(tdd_id)
+        dependencies, scenarios = await deps.coordinator.runner.system_review_counts(tdd_id)
+        return ReadyOut(
+            ready=reason is None, reason=reason, dependencies=dependencies, scenarios=scenarios
+        )
+
+    async def system_review_out(view: _ComponentView, integration: DocumentRow) -> SystemReviewOut:
+        """The integration plan's review of all plans, its findings with their homes."""
+        status = await service.system_review_status(integration.id)
+        runs = await service.runs_for(integration.id)
+        running = any(r.verb == "system-review" and r.state == "running" for r in runs)
+        component = {doc.id: c for c, pair in view.rows.items() for doc in pair if doc is not None}
+
+        def named(doc: DocumentRow) -> str:
+            if doc.id == integration.id:
+                return "Integration plan"
+            return view.names.get(component.get(doc.id, ""), "") or doc.title
+
+        gating = {r.id for r in deps.declaration.ratings if r.ratification != "none"}
+        open_: list[PlanFindingOut] = []
+        closed: list[PlanFindingOut] = []
+        for thread in await service.system_review_threads(integration.id):
+            home = (await service.document_view(thread.document_id)).document
+            latest = (await service.document_view(home.id)).latest_revision
+            entries = [] if latest is None else StoredContent.model_validate(latest.content).structured.values()  # fmt: skip
+            item = next(
+                (
+                    str(e.get("id"))
+                    for es in entries
+                    for e in es
+                    if str(e.get("block_id")) == thread.block_id
+                ),
+                None,
+            )
+            notes = [
+                m.body for m in await service.thread_messages(home.id) if m.thread_id == thread.id
+            ]
+            (open_ if thread.state == "open" else closed).append(
+                PlanFindingOut(
+                    document_id=home.id,
+                    document_name=named(home),
+                    document_type=type_name(home.doc_type),
+                    document_state=home.state,
+                    block_id=thread.block_id,
+                    item=item,
+                    rating=thread.severity,
+                    gates=thread.severity in gating,
+                    note=(notes or [""])[0],
+                    state=thread.state,
+                    reason=thread.state_reason,
+                )
+            )
+        changed = []
+        for doc_id in status.changed:
+            doc = (await service.document_view(doc_id)).document
+            changed.append(DocRefOut(id=doc.id, name=named(doc), document_type=type_name(doc.doc_type)))  # fmt: skip
+        last, failed = status.last, status.failed
+        counts = (last.sources or {}) if last is not None else {}
+        state: Literal["none", "running", "done", "out-of-date", "failed"] = (
+            "running"
+            if running
+            else "failed"
+            if failed is not None
+            else "none"
+            if last is None
+            else "out-of-date"
+            if not status.current
+            else "done"
+        )
+        return SystemReviewOut(
+            state=state,
+            reviewed_at=None if last is None else last.ended_at,
+            dependencies=int(str(counts.get("dependencies", 0))),
+            scenarios=int(str(counts.get("scenarios", 0))),
+            open=open_,
+            closed=closed,
+            changed=changed,
+            failed_reason=None if failed is None else failed.reason,
         )
 
     async def integration_out(tdd_id: UUID, orders: Sequence[object]) -> IntegrationOut:
@@ -1357,6 +1449,17 @@ def documents_router(deps: AppDeps) -> APIRouter:
         async with deps.coordinator.use() as runner:
             run = await runner.start_integration_plan(document_id, deps.operator)
         return Started(run=_run_out(run))
+
+    @router.post(
+        "/documents/{document_id}/system-review",
+        status_code=202,
+        responses=_ERRORS,
+        summary="Start the review of all plans of the TDD, on its integration plan",
+    )
+    async def system_review(document_id: UUID) -> Started:
+        if (await service.document_view(document_id)).document.doc_type != "tdd":
+            raise ValueError("not a TDD")
+        return Started(run=_run_out(await deps.coordinator.start_system_review(document_id)))
 
     def _sweep() -> DecisionSweep:
         if deps.sweep is None:

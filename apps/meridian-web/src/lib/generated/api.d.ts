@@ -534,6 +534,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/system-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the review of all plans of the TDD, on its integration plan */
+        post: operations["system_review_documents__document_id__system_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -900,6 +917,8 @@ export interface components {
             integration_ready: components["schemas"]["IntegrationReadyOut"];
             /** Problems */
             problems: components["schemas"]["ProblemOut"][];
+            system_review: components["schemas"]["SystemReviewOut"] | null;
+            system_review_ready: components["schemas"]["ReadyOut"];
         };
         /** CoverageOut */
         CoverageOut: {
@@ -946,6 +965,18 @@ export interface components {
         DescribeIn: {
             /** Sources */
             sources: string[];
+        };
+        /** DocRefOut */
+        DocRefOut: {
+            /** Document Type */
+            document_type: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** DocumentDetail */
         DocumentDetail: {
@@ -1253,6 +1284,8 @@ export interface components {
             origin: string | null;
             /** Owner Replied */
             owner_replied: boolean;
+            /** Raised By */
+            raised_by?: string | null;
             /** Reason */
             reason: string | null;
             /** Reopened */
@@ -1429,6 +1462,37 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * PlanFindingOut
+         * @description An item that the review of all plans raised, with its home document and block.
+         */
+        PlanFindingOut: {
+            /** Block Id */
+            block_id: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Name */
+            document_name: string;
+            /** Document State */
+            document_state: string;
+            /** Document Type */
+            document_type: string;
+            /** Gates */
+            gates: boolean;
+            /** Item */
+            item: string | null;
+            /** Note */
+            note: string;
+            /** Rating */
+            rating: string | null;
+            /** Reason */
+            reason: string | null;
+            /** State */
+            state: string;
+        };
         /** PlanNeedsOut */
         PlanNeedsOut: {
             /** Components */
@@ -1535,6 +1599,21 @@ export interface components {
         RatifyIn: {
             /** Revision Seq */
             revision_seq: number;
+        };
+        /**
+         * ReadyOut
+         * @description The review of all plans' start rule (`DraftRunner.system_review_refusal`); the counts are
+         *     what a run would read now.
+         */
+        ReadyOut: {
+            /** Dependencies */
+            dependencies: number;
+            /** Ready */
+            ready: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Scenarios */
+            scenarios: number;
         };
         /** ReasonIn */
         ReasonIn: {
@@ -1834,6 +1913,32 @@ export interface components {
             research_skip: "ask" | "rule" | "assisted";
             /** Web Lookups */
             web_lookups: boolean;
+        };
+        /**
+         * SystemReviewOut
+         * @description The integration plan's review of all plans. `state` is none, running, done, out-of-date
+         *     or failed; a failed state still fills the last succeeded review's fields.
+         */
+        SystemReviewOut: {
+            /** Changed */
+            changed: components["schemas"]["DocRefOut"][];
+            /** Closed */
+            closed: components["schemas"]["PlanFindingOut"][];
+            /** Dependencies */
+            dependencies: number;
+            /** Failed Reason */
+            failed_reason: string | null;
+            /** Open */
+            open: components["schemas"]["PlanFindingOut"][];
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Scenarios */
+            scenarios: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "none" | "running" | "done" | "out-of-date" | "failed";
         };
         /** ValidationError */
         ValidationError: {
@@ -3846,6 +3951,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_review_documents__document_id__system_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
             };
             /** @description Bad Request */
             400: {

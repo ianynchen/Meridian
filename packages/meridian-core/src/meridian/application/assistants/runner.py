@@ -1046,6 +1046,10 @@ class DraftRunner:
         the TDD; a review of all plans that is current."""
         return await self._parts_refusal(tdd_id) or await self._system_review_runs.refusal(tdd_id)
 
+    async def system_review_counts(self, tdd_id: UUID) -> tuple[int, int]:
+        """The dependencies and the system scenarios that a review of all plans would read now."""
+        return await self._system_review_runs.counts(tdd_id)
+
     async def start_system_review(self, tdd_id: UUID) -> RunRow:
         """Start the review of all plans of the TDD on its integration plan in the background
         and return its `running` row. Raises `ValueError` with the start rule's reason
