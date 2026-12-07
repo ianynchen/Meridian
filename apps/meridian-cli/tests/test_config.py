@@ -473,6 +473,10 @@ def test_each_verb_has_an_agent_type() -> None:
     assert VERB_TYPES.keys() == RUN_VERBS | SESSION_VERBS
 
 
+def test_the_system_review_verb_is_a_reviewer() -> None:
+    assert VERB_TYPES["system-review"] == "reviewer"
+
+
 def test_a_type_table_sets_the_profile_and_the_limits_of_its_verbs(tmp_path: Path) -> None:
     text = (
         "[agents]\nmax_attempts = 4\n"
@@ -484,7 +488,8 @@ def test_a_type_table_sets_the_profile_and_the_limits_of_its_verbs(tmp_path: Pat
     cfg = load(tmp_path, text)
     # each verb of the type, a session verb too; a verb entry of its own wins
     assert {v: p for v, p in cfg.verbs.items() if p == "codex"} == {
-        "review": "codex", "consistency": "codex", "rate": "codex", "complete": "codex",
+        "review": "codex", "consistency": "codex", "system-review": "codex", "rate": "codex",
+        "complete": "codex",
         "executor": "codex",
     }  # fmt: skip
     assert cfg.verbs["builder"] == "sonnet" and "design" not in cfg.verbs

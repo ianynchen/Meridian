@@ -35,6 +35,7 @@ from meridian.application.docmodel.schema import (
     rate_schema,
     review_schema,
     revise_schema,
+    system_review_schema,
 )
 from meridian.application.docmodel.template import empty_content, render_template
 from meridian.application.docmodel.work_orders import work_order_section
@@ -67,5 +68,6 @@ __all__ = [
     "review_schema",
     "revise_schema",
     "settle_section",
+    "system_review_schema",
     "work_order_section",
 ]

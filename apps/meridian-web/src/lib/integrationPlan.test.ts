@@ -44,6 +44,13 @@ const data = (d: Partial<ComponentsOut>): ComponentsOut => ({
   problems: [],
   integration_plan: null,
   integration_ready: { ready: false, not_ready: [], reason: null },
+  system_review: null,
+  system_review_ready: {
+    ready: false,
+    reason: null,
+    dependencies: 0,
+    scenarios: 0,
+  },
   ...d,
 });
 

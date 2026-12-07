@@ -169,6 +169,7 @@ describe("names and help", () => {
     expect(verbInfo("low-level-design").name).toBe("Low-level design");
     expect(verbInfo("owner_brief").name).toBe("Owner brief");
     expect(verbInfo("research-skip").help.length).toBeGreaterThan(0);
+    expect(verbInfo("system-review").help.length).toBeGreaterThan(0);
   });
   it("makes a readable name for a key it does not know", () => {
     expect(verbInfo("new-verb")).toEqual({ name: "New verb", help: "" });

@@ -16,6 +16,7 @@ const WORDS: Record<string, [string, string]> = {
   "design-details": ["drafting the details", "details draft"],
   decisions: ["recording the decisions", "decision records"],
   "low-level-design": ["running a design round", "design round"],
+  "system-review": ["reviewing all plans", "all-plans review"],
   plan: ["writing the plan", "plan run"],
   "plan-fix": ["fixing the blocking findings of the review", "fix run"],
   // of a low-level TDD (the planner) and of a plan (the coding agent, one for each work order)

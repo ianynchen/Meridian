@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
+import { readinessLine } from "@/lib/systemReview";
 import {
   builtLine,
   builtStatus,
@@ -13,6 +14,7 @@ import {
   woRange,
 } from "@/lib/workQueue";
 
+type ComponentsOut = components["schemas"]["ComponentsOut"];
 type Queue = components["schemas"]["QueueOut"];
 type Entry = components["schemas"]["QueueEntryOut"];
 type Preview = components["schemas"]["QueuePreviewOut"];
@@ -167,7 +169,13 @@ function Waves({
 
 /** The work queue of one TDD (spec "The page"): built and moved only by the owner's
  * buttons; the API decides every rule, so a refused move comes with its reason. */
-export function WorkQueue({ tddId }: { tddId: string }) {
+export function WorkQueue({
+  tddId,
+  data,
+}: {
+  tddId: string;
+  data: ComponentsOut;
+}) {
   const [queue, setQueue] = useState<Queue | null | "failed">();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -268,8 +276,17 @@ export function WorkQueue({ tddId }: { tddId: string }) {
   const waiting = queue
     ? queue.waiting.reduce((n, g) => n + g.work_orders.length, 0)
     : 0;
+  const notReady = readinessLine(
+    data,
+    !!queue && (queue.waves.length > 0 || waiting > 0),
+  );
   return (
     <div className="work-queue">
+      {notReady && (
+        <p className="not-ready">
+          <Link href={notReady.href}>{notReady.text}</Link>
+        </p>
+      )}
       <p className="lead">
         {queue
           ? builtLine(queue)
