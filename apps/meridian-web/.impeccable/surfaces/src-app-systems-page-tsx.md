@@ -12,7 +12,7 @@ Scope: the systems list (`/systems`), one system (`/systems/[id]`) and one archi
 
 Audience and job: the one technical owner, at a desk. On the list: see which system needs a scan and open it. On a system: keep its repos and issues links right, see which repo is behind main or failed, and start a scan. On a document: read a long Sextant document (Markdown with Mermaid diagrams) and export it.
 
-Content: a system is one or more repos (URL, branch, issues link, credential name). Each repo has its main commit now, its last scan (commit, Sextant version, when) and a state. Documents are Sextant's Markdown, newest scan only. Spec: docs/superpowers/specs/2026-12-07-systems-design.md (MERIDIAN-139).
+Content: a system is one or more repos (URL, branch, issues link). Each repo has its main commit now, its last scan (commit, Sextant version, when) and a state. Documents are Sextant's Markdown, newest scan only. Spec: docs/superpowers/specs/2026-12-07-systems-design.md (MERIDIAN-139).
 
 Constraints: Scan is manual; opening a page never starts a scan. No token is ever shown. Text from scanned code is never rendered as HTML.
 
@@ -26,7 +26,7 @@ OWN-WORLD: Meridian's world unchanged: the dark blue shell bar, the pale ground,
 
 STORY: the owner sees which repos are behind and why, presses Scan, confirms the list in place, and later opens a document to read it.
 
-FIRST VIEWPORT: crumb, the system name at the left, the Sextant version and the one solid Scan button at the right; the issues link and credential as one line of facts; the in-page confirmation when asked; then the Repos table: repo (with its documents), main now, last scan, state, Edit/Remove.
+FIRST VIEWPORT: crumb, the system name at the left, the Sextant version and the one solid Scan button at the right; the issues link as one line of facts; the in-page confirmation when asked; then the Repos table: repo (with its documents), main now, last scan, state, Edit/Remove.
 
 FORM: an extension of the Projects and Plans pages (the work queue's in-page confirmation, the stacked table on a phone, the Settings form rows); no roll. seed: none (pinned) "make sure the experience, look and feel are aligned with Meridian" (owner, 2026-12-07).
 
