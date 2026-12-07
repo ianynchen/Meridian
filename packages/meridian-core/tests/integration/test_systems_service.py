@@ -194,7 +194,7 @@ async def test_scan_failure_keeps_old_documents_and_shows_failed(
 ) -> None:
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "analyze-fails")
     system = await service.create_system("core", None)
-    url, _ = bare(tmp_path, "a")
+    url, commit = bare(tmp_path, "a")
     repo = await meridian_store.add_repo(system.id, url, "main", None)
     await scanned(meridian_store, repo, OLD)
 
@@ -205,8 +205,9 @@ async def test_scan_failure_keeps_old_documents_and_shows_failed(
     assert (view.state, view.tag.text, view.tag.why) == (
         "failed",
         "needs a scan",
-        "the last scan failed: Error: lib (com.x:lib) failed to analyze: mvn is not on the PATH",
+        "the last scan failed: lib (com.x:lib) failed to analyze: mvn is not on the PATH",
     )
+    assert view.last and (view.last.commit, view.last.sextant_version) == (commit, "9.9.9")
     assert [d.name for d in view.documents] == ["m"]
     assert view.documents_from == "0123456"
 
@@ -270,7 +271,7 @@ async def test_unreadable_version_turns_the_button_off(
     await service.refresh_version()
     system = await service.create_system("core", None)
     button = (await service.system_detail(system.id)).scan_button
-    assert button.why == "Cannot read the Sextant version: error: no-such-sextant-command not found"
+    assert button.why == "Cannot read the Sextant version: no-such-sextant-command not found"
 
 
 async def test_overview_does_not_call_git(
@@ -290,6 +291,9 @@ async def test_overview_does_not_call_git(
     await scanned(meridian_store, old, OLD, version="0.2.0")  # 9.9.9 now
     current = await service.add_repo(edge.id, "git@h:o/cur.git", "main", None)
     await scanned(meridian_store, current, OLD)
+    busy = await service.create_system("busy", None)
+    first = await service.add_repo(busy.id, "git@h:o/first.git", "main", None)
+    await meridian_store.queue_scans([first.id])  # its first scan: not "current"
 
     overview = {o.system.name: o for o in await service.systems_overview()}
 
@@ -298,13 +302,15 @@ async def test_overview_does_not_call_git(
         ("none", "1 never scanned"),
     ]
     assert [(t.kind, t.text) for t in overview["edge"].tags] == [("ok", "current")]
+    assert [(t.kind, t.text) for t in overview["empty"].tags] == [("none", "no repos")]
+    assert [(t.kind, t.text) for t in overview["busy"].tags] == [("work", "scanning")]
     assert [r.repo.id for r in overview["core"].repos] == [new.id, old.id]
     assert overview["core"].repos[1].last_ok is not None
     assert overview["core"].last_scan_at is not None
     assert overview["empty"].last_scan_at is None
 
 
-async def test_remove_repo_while_its_scan_is_queued_is_refused(
+async def test_remove_or_edit_repo_while_its_scan_is_queued_is_refused(
     service: SystemsService, meridian_store: MeridianStore
 ) -> None:
     system = await service.create_system("core", None)
@@ -312,6 +318,8 @@ async def test_remove_repo_while_its_scan_is_queued_is_refused(
     await meridian_store.queue_scans([repo.id])
     with pytest.raises(ValueError, match="^Wait for the scan of this repo to end$"):
         await service.remove_repo(system.id, repo.id)
+    with pytest.raises(ValueError, match="^Wait for the scan of this repo to end$"):
+        await service.update_repo(system.id, repo.id, "git@h:o/other.git", "main", None)
     with pytest.raises(ValueError, match="^Wait for the scan of this system to end$"):
         await service.delete_system(system.id)
 

@@ -1587,7 +1587,7 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
   meridian.toml".
 - `meridian serve` reads `<command> --version` at the start and after each Save on the
   Settings page. When the read fails, Scan is off: "Cannot read the Sextant version: <line>".
-- The time cap of one repo's scan (the install included) is the `time_cap_seconds` of
+- The time cap of one repo's scan (the install and the build included) is the `time_cap_seconds` of
   `[agents]` (30 min by default). At the cap, Meridian stops the process group and the scan
   fails: "The scan took longer than 30 min".
 
@@ -1596,7 +1596,11 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
 - Git, and `uv` (a scan installs a Python repo with it).
 - For a Java or Kotlin repo: a JDK, and Gradle or Maven (or the repo's wrapper). Set
   `JAVA_HOME` in the environment of `meridian serve`; each scan process gets that
-  environment.
+  environment. A scan compiles the repo before Sextant reads it (its tests are skipped):
+  `./mvnw -B -q -DskipTests compile` (or `mvn`) when `pom.xml` is at the root, else
+  `./gradlew classes -q -x test` (or `gradle`) when a `build.gradle(.kts)` or
+  `settings.gradle(.kts)` is at the root. The repo's build must compile on the host: a build
+  that fails fails the scan ("Build failed: <line>").
 - **A public repo:** an `https://` URL. No secret is necessary.
 - **A private repo:** an SSH URL (`git@github.com:owner/repo.git` or `ssh://…`). Before the
   first scan, put the key in the SSH agent (`ssh-add`) and the host in `known_hosts` (for
@@ -1609,8 +1613,8 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
   private repo".
 - **A scan runs the repo's code.** It clones the repo, installs its dependencies (`uv sync
   --frozen` when the repo has `uv.lock`, else `uv pip install` of the project or of
-  `requirements.txt`, into a `.venv` in the clone), and lets Gradle or Maven download
-  (`module analyze --allow-resolve`). The build and install code of the repo runs on the
+  `requirements.txt`, into a `.venv` in the clone), compiles a Maven or Gradle repo, and lets
+  Gradle or Maven download (`module analyze --allow-resolve`). The build and install code of the repo runs on the
   host, and packages come from the network. Add only repos that you trust.
 - The clone and its `.venv` are in a temporary folder under `scratch_dir`. Meridian deletes
   the folder at the end of each scan, also when the scan fails.
@@ -1643,7 +1647,7 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
     and the repo says which commit they are from.
 - **A document** opens on its own page (`/systems/<id>/documents/<doc_id>?repo=<repo_id>`):
   the commit, branch and Sextant version of its scan, a contents list, and the Markdown
-  with its Mermaid diagrams drawn. "Export as Markdown" saves it as `<name>.md`. Raw HTML in
+  with its Mermaid diagrams drawn. "Export as Markdown" saves it as `<name>.md` (a `/` in the name becomes `-`). Raw HTML in
   a document shows as text.
 - A restart of `meridian serve` fails each queued or running scan with "Meridian
   restarted". Press Scan again.

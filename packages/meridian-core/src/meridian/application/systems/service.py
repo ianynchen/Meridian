@@ -192,6 +192,8 @@ class SystemsService:
     ) -> RepoRow:
         await self._repo(system_id, repo_id)
         url, branch, issues_url = _check_repo(url, branch, issues_url)
+        if any(scan.repo_id == repo_id for scan in await self._store.active_scans()):
+            raise ScanActive("Wait for the scan of this repo to end")
         try:
             return await self._store.update_repo(repo_id, url, branch, issues_url)
         except NameTaken:
@@ -229,10 +231,16 @@ class SystemsService:
                 for row in rows
             )
             tags = []
-            if needs:
-                tags.append(Tag("you", _plural(needs, "repo needs a scan", "repos need a scan")))
-            if never:
-                tags.append(Tag("none", f"{never} never scanned"))
+            if not rows:
+                tags.append(Tag("none", "no repos"))
+            elif any(row.last and row.last.state in ("queued", "running") for row in rows):
+                tags.append(Tag("work", "scanning"))  # a queued first scan is not "current"
+            else:
+                if needs:
+                    text = _plural(needs, "repo needs a scan", "repos need a scan")
+                    tags.append(Tag("you", text))
+                if never:
+                    tags.append(Tag("none", f"{never} never scanned"))
             ends = [row.last.finished_at for row in rows if row.last and row.last.finished_at]
             overviews.append(
                 SystemOverview(
@@ -257,7 +265,7 @@ class SystemsService:
         assert self._sextant is not None and self._version is not None  # the button is on
         repos = [view.repo for view in views if view.need is not None]
         try:
-            scans = await self._store.queue_scans([repo.id for repo in repos])
+            scans = await self._store.queue_scans([repo.id for repo in repos], self._version)
         except ScanActive:
             raise ScanRefused(await self._running_text(await self._store.active_scans())) from None
         task = asyncio.create_task(
@@ -409,9 +417,13 @@ class SystemsService:
                     outcome.documents,
                 )
             except Exception as error:  # noqa: BLE001 - any error fails this scan only
-                text = str(error) if isinstance(error, ScanFailed) else _one_line(error)
+                text, commit = (
+                    (str(error), error.commit)
+                    if isinstance(error, ScanFailed)
+                    else (_one_line(error), None)
+                )
                 try:
-                    await self._store.fail_scan(scan.id, text)
+                    await self._store.fail_scan(scan.id, text, commit)
                 except Exception:  # the store is down: log it, go on
                     logger.exception("could not record the failed scan %s", scan.id)
 

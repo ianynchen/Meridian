@@ -6,7 +6,8 @@ from pathlib import Path
 
 def make_bare_repo(tmp_path: Path, files: dict[str, str] | None = None) -> tuple[str, str]:
     """Returns the `file://` URL of the bare repository and the commit on `main`.
-    `files` (path → text) are added to that commit beside `a.txt`."""
+    `files` (path → text) are added to that commit beside `a.txt`; one that starts with `#!`
+    is executable."""
     bare, work = tmp_path / "remote.git", tmp_path / "work"
     git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
     subprocess.run([*git, "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
@@ -15,6 +16,8 @@ def make_bare_repo(tmp_path: Path, files: dict[str, str] | None = None) -> tuple
     for name, text in (files or {}).items():
         (work / name).parent.mkdir(parents=True, exist_ok=True)
         (work / name).write_text(text)
+        if text.startswith("#!"):
+            (work / name).chmod(0o755)
     subprocess.run([*git, "-C", str(work), "add", "-A"], check=True)
     subprocess.run([*git, "-C", str(work), "commit", "-qm", "first"], check=True)
     subprocess.run([*git, "-C", str(work), "push", "-q", str(bare), "main"], check=True)

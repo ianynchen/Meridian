@@ -561,14 +561,19 @@ class SystemStore(Protocol):
 
     async def repos(self, system_id: UUID) -> list[RepoRow]: ...
 
-    async def queue_scans(self, repo_ids: list[UUID]) -> list[ScanRow]:
-        """One `queued` scan for each repo, in one transaction. `ScanActive` when any scan
-        is queued or running anywhere (one scan at a time)."""
+    async def queue_scans(
+        self, repo_ids: list[UUID], sextant_version: str | None = None
+    ) -> list[ScanRow]:
+        """One `queued` scan for each repo, with the Sextant version it will run with, in one
+        transaction. `ScanActive` when any scan is queued or running anywhere (one scan at a
+        time)."""
         ...
 
     async def start_scan(self, scan_id: UUID) -> None: ...
 
-    async def fail_scan(self, scan_id: UUID, error: str) -> None: ...
+    async def fail_scan(self, scan_id: UUID, error: str, commit: str | None = None) -> None:
+        """`commit` is the cloned commit, when the clone worked."""
+        ...
 
     async def finish_scan(
         self,

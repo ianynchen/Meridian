@@ -125,14 +125,16 @@ async def test_failed_scan_keeps_the_last_good_documents(meridian_store: Meridia
     first = await _scan(meridian_store, repo)
     await meridian_store.start_scan(first.id)
     await meridian_store.finish_scan(first.id, "c1", "0.1", 1, None, None, [("m", "# m")])
-    second = await _scan(meridian_store, repo)
+    (second,) = await meridian_store.queue_scans([repo.id], "0.2")
     await meridian_store.start_scan(second.id)
-    await meridian_store.fail_scan(second.id, "analyze failed")
+    await meridian_store.fail_scan(second.id, "analyze failed", "c2")
     good, last = (await meridian_store.last_scans([repo.id]))[repo.id]
     assert good is not None and good.id == first.id
     assert last is not None and (last.id, last.state, last.error) == (
         second.id, "failed", "analyze failed",
     )  # fmt: skip
+    # the clone worked: the failed scan records its commit and the version it was queued with
+    assert (last.commit, last.sextant_version) == ("c2", "0.2")
     assert [d.name for d in await meridian_store.documents([repo.id])] == ["m"]
 
 

@@ -91,7 +91,7 @@ async def test_enrich_failure_keeps_the_render_document(
     url, _ = make_bare_repo(tmp_path)
     outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
     assert outcome.documents == [("remote", "# remote\n"), ("lib", "# lib\n")]
-    assert outcome.enrich == {"error": "Error: the agent gave no answer"}
+    assert outcome.enrich == {"error": "the agent gave no answer"}
 
 
 async def test_partial_enrich_keeps_the_document_and_its_reason(
@@ -124,7 +124,7 @@ async def test_analyze_failure_raises_with_its_line(
     url, _ = make_bare_repo(tmp_path)
     with pytest.raises(ScanFailed) as failed:
         await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
-    assert str(failed.value) == "Error: lib (com.x:lib) failed to analyze: mvn is not on the PATH"
+    assert str(failed.value) == "lib (com.x:lib) failed to analyze: mvn is not on the PATH"
     assert scratch_left(tmp_path) == []
 
 
@@ -157,7 +157,8 @@ async def test_install_failure_is_kept_and_the_scan_goes_on(
     url, _ = make_bare_repo(tmp_path, {"requirements.txt": "does-not-exist-xyz-139\n"})
     outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 120)
     assert outcome.install_error is not None
-    assert outcome.install_error.lower().startswith("error:")  # uv's line names no package
+    # uv's `error:` line, its prefix removed (it names no package)
+    assert outcome.install_error == "No solution found when resolving dependencies"
     assert len(outcome.documents) == 2
     assert steps(log())[0] == "analyze"
 
@@ -182,3 +183,79 @@ async def test_uv_lock_repo_is_installed_with_uv_sync_frozen(tmp_path: Path, log
 
 async def test_sextant_version_reads_the_flag() -> None:
     assert await sextant_version(SEXTANT) == "9.9.9"
+
+
+async def test_a_failed_line_holds_no_local_path_and_no_class_name(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "path-error")
+    url, commit = make_bare_repo(tmp_path)
+    with pytest.raises(ScanFailed) as failed:
+        await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert str(failed.value) == "cannot read ./remote/pom.xml (in ./remote)"
+    assert failed.value.commit == commit  # the clone worked: the failed scan records it
+
+
+async def test_an_unexpected_error_is_a_clean_scan_failure(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "no-render")
+    url, commit = make_bare_repo(tmp_path)
+    with pytest.raises(ScanFailed) as failed:
+        await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert str(failed.value) == (
+        "[Errno 2] No such file or directory: './remote/.sextant/render/architecture.md'"
+    )
+    assert failed.value.commit == commit
+    assert scratch_left(tmp_path) == []
+
+
+async def test_a_failed_clone_gives_gits_line_and_no_commit(tmp_path: Path, log: Log) -> None:
+    url, _ = make_bare_repo(tmp_path)
+    with pytest.raises(ScanFailed) as failed:
+        await scan_repo(url, "nope", SEXTANT, tmp_path / "scratch", 60)
+    assert str(failed.value) == "Remote branch nope not found in upstream origin"
+    assert failed.value.commit is None
+
+
+# A build tool stand-in: it writes `target/classes/args` (its name and arguments).
+TOOL = '#!/bin/sh\nmkdir -p target/classes && echo "$(basename "$0") $*" > target/classes/args\n'
+
+
+@pytest.mark.parametrize(
+    ("files", "built"),
+    [
+        ({"pom.xml": "<project/>", "mvnw": TOOL}, "mvnw -B -q -DskipTests compile"),
+        ({"pom.xml": "<project/>"}, "mvn -B -q -DskipTests compile"),
+        ({"build.gradle": "", "gradlew": TOOL}, "gradlew classes -q -x test"),
+        ({"settings.gradle.kts": ""}, "gradle classes -q -x test"),
+    ],
+)
+async def test_a_jvm_repo_is_compiled_before_analyze(
+    tmp_path: Path,
+    log: Log,
+    monkeypatch: pytest.MonkeyPatch,
+    files: dict[str, str],
+    built: str,
+) -> None:
+    tools = tmp_path / "bin"  # `mvn` and `gradle` on the PATH, for a repo with no wrapper
+    tools.mkdir()
+    for name in ("mvn", "gradle"):
+        (tools / name).write_text(TOOL)
+        (tools / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    url, _ = make_bare_repo(tmp_path, files)
+    await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert steps(log())[0] == "analyze"
+    assert log()[0]["built"] == built
+
+
+async def test_a_build_failure_fails_the_scan(tmp_path: Path) -> None:
+    mvnw = (
+        '#!/bin/sh\necho "[INFO] compiling"\necho "error: no symbol in $PWD/A.java" >&2\nexit 1\n'
+    )
+    url, commit = make_bare_repo(tmp_path, {"pom.xml": "<project/>", "mvnw": mvnw})
+    with pytest.raises(ScanFailed) as failed:
+        await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert str(failed.value) == "Build failed: no symbol in ./remote/A.java"
+    assert failed.value.commit == commit

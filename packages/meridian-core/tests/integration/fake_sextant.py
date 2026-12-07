@@ -1,6 +1,7 @@
 """A stand-in for the `sextant` command in the scan tests: it writes known Markdown and logs
-each call (argv, ANTHROPIC_API_KEY, whether `.venv` is there) as one JSON line into the file
-`FAKE_SEXTANT_LOG` names. `FAKE_SEXTANT_MODE` picks the case: ok, no-module, analyze-fails,
+each call (argv, ANTHROPIC_API_KEY, whether `.venv` is there, what a build wrote in
+`target/classes/args`) as one JSON line into the file `FAKE_SEXTANT_LOG` names.
+`FAKE_SEXTANT_MODE` picks the case: ok, no-module, analyze-fails, path-error, no-render,
 enrich-fails, partial, sleep. The error texts copy the real Sextant's (see test_systems_scan.py)."""
 
 import json
@@ -20,6 +21,9 @@ def log(**extra: object) -> None:
             "argv": args,
             "key": os.environ.get("ANTHROPIC_API_KEY"),
             "venv": Path(".venv", "pyvenv.cfg").is_file(),
+            "built": built.read_text().strip()
+            if (built := Path("target/classes/args")).is_file()
+            else None,
             **extra,
         }
         with open(os.environ["FAKE_SEXTANT_LOG"], "a") as file:
@@ -53,6 +57,8 @@ elif args[:2] == ["module", "analyze"]:
         )
     if mode == "analyze-fails":
         fail("resolving lib", "Error: lib (com.x:lib) failed to analyze: mvn is not on the PATH")
+    if mode == "path-error":  # a traceback's last line, with the clone's local path in it
+        fail(f"sextant.x.ScanError: cannot read {root}/pom.xml (in {os.getcwd()})")
     rows = [
         {"dir": ".", "module_id": "com.x:app", "analyzed": True, "results": ".sextant"},
         {"dir": "docs", "module_id": "com.x:docs", "analyzed": False, "results": "docs/.sextant"},
@@ -62,6 +68,8 @@ elif args[:2] == ["module", "analyze"]:
     (root / ".sextant" / "modules.json").write_text(json.dumps({"modules": rows}))
 elif args[:2] == ["module", "render"]:
     log()
+    if mode == "no-render":  # exits 0 with no document: reading it fails in Meridian
+        sys.exit(0)
     (workspace() / "render").mkdir(parents=True)
     (workspace() / "render" / "architecture.md").write_text(f"# {Path(args[2]).name}\n")
 elif args[:2] == ["module", "enrich"]:

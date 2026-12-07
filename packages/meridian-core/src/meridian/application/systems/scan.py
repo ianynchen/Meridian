@@ -1,6 +1,6 @@
 """The scan of one repository (MERIDIAN-139): clone it into a temporary folder, install its
-dependencies, run Sextant as a separate command (analyze, then render and enrich per module)
-and collect the Markdown documents. The temporary folder is deleted in every case."""
+dependencies, compile a Maven or Gradle repo, run Sextant as a separate command (analyze,
+then render and enrich per module) and collect the Markdown documents. The temporary folder is deleted in every case."""
 
 import asyncio
 import contextlib
@@ -11,12 +11,13 @@ import re
 import shutil
 import signal
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from meridian.application.systems.git import GitError, clone
-from meridian.application.systems.model import SextantSettings, strip_userinfo
+from meridian.application.systems.model import SextantSettings, one_line
 
 # `sextant module analyze` exits 1 with one of these when the repo holds no module it reads:
 # a `NoAdapterError` traceback (no build file it knows) or `Error: no Python module found …`.
@@ -39,22 +40,23 @@ class ScanOutcome:
 
 
 class ScanFailed(Exception):
-    """A scan failed; the message is the one line the page shows."""
+    """A scan failed; the message is the one line the page shows. `commit` is the cloned
+    commit, when the clone worked."""
+
+    def __init__(self, message: str, commit: str | None = None) -> None:
+        super().__init__(message)
+        self.commit = commit
 
 
-def _error_line(stderr: str) -> str:
-    """The first `fatal:`/`error:` line, else the last line (a traceback ends with its cause)."""
-    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
-    marked = (line for line in lines if line.lower().startswith(("fatal:", "error:")))
-    return strip_userinfo(next(marked, lines[-1] if lines else "failed with no message"))[:200]
+type Line = Callable[[str], str]  # `one_line` that hides the scan's temporary folder
 
 
-def _enrich_result(code: int, out: str, err: str) -> dict[str, object]:
+def _enrich_result(code: int, out: str, err: str, line: Line) -> dict[str, object]:
     """R5: `{}` when clean; `{"error": reason, "refused": n}` for a partial answer (Sextant
     exits 0 and prints `partial answer (<reason>) — …` and a `refused claim i: …` line per
     refused claim; `refused` is left out when 0); `{"error": line}` when enrich failed."""
     if code != 0:
-        return {"error": _error_line(err)}
+        return {"error": line(err)}
     partial = _PARTIAL.search(out)
     if partial is None:
         return {}
@@ -96,7 +98,7 @@ async def _run(
     return process.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
-async def _install(root: Path, deadline: float, env: dict[str, str]) -> str | None:
+async def _install(root: Path, deadline: float, env: dict[str, str], line: Line) -> str | None:
     """Fills `<root>/.venv`, where Sextant's Python detector looks: beside the build file, and
     at the root for every member of a uv workspace. Returns the first error line, or None."""
     venv: list[tuple[str, ...]] = [("uv", "venv", ".venv")]
@@ -111,8 +113,29 @@ async def _install(root: Path, deadline: float, env: dict[str, str]) -> str | No
     for command in commands:
         code, _, err = await _run(command, root, deadline, env)
         if code != 0:
-            return _error_line(err)
+            return line(err)
     return None
+
+
+def _wrapper_or(root: Path, wrapper: str, tool: str) -> str:
+    path = root / wrapper
+    return f"./{wrapper}" if path.is_file() and os.access(path, os.X_OK) else tool
+
+
+async def _build(root: Path, deadline: float, env: dict[str, str], line: Line) -> None:
+    """R17: compile a Maven or Gradle repo (its tests skipped), so `analyze` reads its classes.
+    A failed build fails the scan."""
+    gradle = ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")
+    if (root / "pom.xml").is_file():
+        command = (_wrapper_or(root, "mvnw", "mvn"), "-B", "-q", "-DskipTests", "compile")
+    elif any((root / name).is_file() for name in gradle):
+        command = (_wrapper_or(root, "gradlew", "gradle"), "classes", "-q", "-x", "test")
+    else:
+        return
+    code, out, err = await _run(command, root, deadline, env)
+    if code != 0:
+        output = out + "\n" + err  # Maven writes its errors on stdout
+        raise ScanFailed(f"Build failed: {line(output)}")
 
 
 def _modules(root: Path, repo_name: str) -> list[tuple[str, Path, Path]]:
@@ -129,18 +152,22 @@ def _modules(root: Path, repo_name: str) -> list[tuple[str, Path, Path]]:
     ]
 
 
-async def _scan(
-    url: str, branch: str, sextant: SextantSettings, root: Path, deadline: float
-) -> ScanOutcome:
+async def _clone(url: str, branch: str, root: Path, deadline: float, line: Line) -> str:
     loop = asyncio.get_running_loop()
     try:
-        commit = await clone(url, branch, root, timeout=max(0.0, deadline - loop.time()))
+        return await clone(url, branch, root, timeout=max(0.0, deadline - loop.time()))
     except GitError as error:
         if loop.time() >= deadline:
             raise TimeoutError from None
-        raise ScanFailed(str(error)) from None
+        raise ScanFailed(line(str(error))) from None
+
+
+async def _scan(
+    commit: str, sextant: SextantSettings, root: Path, deadline: float, line: Line
+) -> ScanOutcome:
     env = _child_env()
-    install_error = await _install(root, deadline, env)
+    install_error = await _install(root, deadline, env, line)
+    await _build(root, deadline, env, line)
     module = (*sextant.command, "module")
     code, _, err = await _run(
         (*module, "analyze", "--allow-resolve", str(root)), root, deadline, env
@@ -148,7 +175,7 @@ async def _scan(
     if code != 0:
         if any(text in err for text in _NOTHING_TO_READ):
             return ScanOutcome(commit, 0, [], None, install_error)
-        raise ScanFailed(_error_line(err))
+        raise ScanFailed(line(err))
     enrich: dict[str, object] | None = None if sextant.auth is None else {}
     enrich_env = env
     if sextant.auth == "api-key" and sextant.api_key:
@@ -158,7 +185,7 @@ async def _scan(
         place = (str(folder), "--workspace", str(results))
         code, _, err = await _run((*module, "render", *place), root, deadline, env)
         if code != 0:
-            raise ScanFailed(_error_line(err))
+            raise ScanFailed(line(err))
         if sextant.auth is not None:
             model = ("--model", sextant.model) if sextant.model else ()
             code, out, err = await _run(
@@ -168,7 +195,7 @@ async def _scan(
                 enrich_env,
             )
             if enrich == {}:  # the first module that is not clean gives the reason
-                enrich = _enrich_result(code, out, err)
+                enrich = _enrich_result(code, out, err, line)
         markdown = results / "render" / "architecture.md"
         documents.append((name, markdown.read_text(encoding="utf-8")))
     return ScanOutcome(commit, len(documents), documents, enrich, install_error)
@@ -177,16 +204,26 @@ async def _scan(
 async def scan_repo(
     url: str, branch: str, sextant: SextantSettings, scratch_dir: Path, time_cap_seconds: float
 ) -> ScanOutcome:
-    """Scan one repository; raises `ScanFailed` with the line the page shows."""
+    """Scan one repository; raises `ScanFailed` with the line the page shows (no local path in
+    it, nor in the outcome's texts) and the cloned commit."""
     deadline = asyncio.get_running_loop().time() + time_cap_seconds
     scratch_dir.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="scan-", dir=scratch_dir))
     repo_name = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git") or "repo"
+    # the resolved path first: on macOS /tmp/x resolves to /private/tmp/x
+    line = partial(one_line, hide=(str(folder.resolve()), str(folder)))
+    commit = None
     try:
-        return await _scan(url, branch, sextant, folder / repo_name, deadline)
+        commit = await _clone(url, branch, folder / repo_name, deadline, line)
+        return await _scan(commit, sextant, folder / repo_name, deadline, line)
     except TimeoutError:
         minutes = max(1, math.ceil(time_cap_seconds / 60))
-        raise ScanFailed(f"The scan took longer than {minutes} min") from None
+        raise ScanFailed(f"The scan took longer than {minutes} min", commit) from None
+    except ScanFailed as error:
+        error.commit = commit
+        raise
+    except Exception as error:  # noqa: BLE001 - e.g. an OSError that names a file in the folder
+        raise ScanFailed(line(f"{type(error).__name__}: {error}".splitlines()[0]), commit) from None
     finally:
         await asyncio.to_thread(shutil.rmtree, folder, True)
 
@@ -199,5 +236,5 @@ async def sextant_version(sextant: SextantSettings) -> str:
     except TimeoutError:
         raise ScanFailed(f"sextant --version took longer than {_VERSION_TIMEOUT:.0f} s") from None
     if code != 0:
-        raise ScanFailed(_error_line(err))
+        raise ScanFailed(one_line(err))
     return out.strip().removeprefix("sextant ")

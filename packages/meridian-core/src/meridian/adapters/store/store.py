@@ -1541,7 +1541,9 @@ class MeridianStore:
             )
             return [RepoRow(**r) for r in await cur.fetchall()]
 
-    async def queue_scans(self, repo_ids: list[UUID]) -> list[ScanRow]:
+    async def queue_scans(
+        self, repo_ids: list[UUID], sextant_version: str | None = None
+    ) -> list[ScanRow]:
         async with self._tx() as conn:
             # the lock makes check-then-insert atomic: two callers cannot both pass the check
             await conn.execute(self._q("LOCK TABLE {s}.repo_scan IN EXCLUSIVE MODE"))
@@ -1554,10 +1556,10 @@ class MeridianStore:
             for repo_id in repo_ids:
                 cur = await conn.execute(
                     self._q(
-                        "INSERT INTO {s}.repo_scan (id, repo_id, state) VALUES (%s, %s, 'queued')"
-                        " RETURNING " + _SCAN_COLS
+                        "INSERT INTO {s}.repo_scan (id, repo_id, state, sextant_version)"
+                        " VALUES (%s, %s, 'queued', %s) RETURNING " + _SCAN_COLS
                     ),
-                    (uuid4(), repo_id),
+                    (uuid4(), repo_id, sextant_version),
                 )
                 scans.append(ScanRow(**await _one(cur)))
             return scans
@@ -1567,11 +1569,11 @@ class MeridianStore:
             scan_id, "state = 'running', started_at = now()", (), "state = 'queued'"
         )
 
-    async def fail_scan(self, scan_id: UUID, error: str) -> None:
+    async def fail_scan(self, scan_id: UUID, error: str, commit: str | None = None) -> None:
         await self._set_scan(
             scan_id,
-            "state = 'failed', error = %s, finished_at = now()",
-            (error,),
+            "state = 'failed', error = %s, commit = %s, finished_at = now()",
+            (error, commit),
             "state IN ('queued', 'running')",
         )
 

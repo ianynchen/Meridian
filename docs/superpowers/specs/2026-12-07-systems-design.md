@@ -183,7 +183,13 @@ are queued and scanned one after the other. A second system's Scan is refused wh
      the build file; the builder checks how it treats a uv workspace), filled with `uv sync --frozen`
      when the repo has `uv.lock`, else with `uv pip install` of the project (or of
      `requirements.txt`).
-   - Java and Kotlin: `module analyze --allow-resolve`, so Maven or Gradle may download.
+   - Java and Kotlin (ruling R17): compile the repo first, its tests skipped, so `analyze` reads
+     its classes. Maven (`pom.xml` at the root): `./mvnw` when it is there and executable, else
+     `mvn`, with `-B -q -DskipTests compile`. Gradle (`build.gradle(.kts)` or
+     `settings.gradle(.kts)` at the root): `./gradlew` when it is there, else `gradle`, with
+     `classes -q -x test`. Same process group and time limit as the other steps. A build that
+     fails fails the scan: "Build failed: <line>". Then `module analyze --allow-resolve`, so
+     Maven or Gradle may download.
    - An install that fails does not stop the scan: `analyze` runs without it, and the repo shows
      "Dependencies not installed: <first line>" (the documents then miss calls into libraries).
 4. Run Sextant's command, each step in its own process with the folder as its working place:
