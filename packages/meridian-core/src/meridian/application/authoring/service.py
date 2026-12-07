@@ -2086,6 +2086,19 @@ class AuthoringService:
                     homes.setdefault(str(entry.get("id")), home)
         return homes
 
+    async def ancestor_item_places(self, document_id: UUID) -> dict[str, tuple[UUID, UUID]]:
+        """Each item id of each ancestor's latest revision, mapped to (that ancestor's
+        document id, the item's block id); parent first, so the nearer ancestor wins.
+        Raises `DocumentNotFound`."""
+        places: dict[str, tuple[UUID, UUID]] = {}
+        for home, revision in (
+            await self._ancestor_latest(await self._document(document_id))
+        ).items():
+            for entries in StoredContent.model_validate(revision.content).structured.values():
+                for entry in entries:
+                    places.setdefault(str(entry.get("id")), (home, UUID(str(entry["block_id"]))))
+        return places
+
     async def _child_running(self, children: Sequence[DocumentRow]) -> str | None:
         """The gate reason while a run works on a child (journey §7; the first such child),
         else None."""

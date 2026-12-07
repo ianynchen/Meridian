@@ -189,4 +189,21 @@ describe("idTargets", () => {
     });
     expect(targets.size).toBe(2);
   });
+
+  it("links an id that only a document above holds to that document", () => {
+    const passages: PassageOut[] = [
+      { block_id: "b-lf", section: "Flows", text: "LF-1 — name: Renew" },
+    ];
+    const places = {
+      "AC-1": { document_id: "frd", block_id: "b-ac" },
+      "LF-1": { document_id: "tdd", block_id: "b-lf" },
+    };
+    const targets = idTargets([], passages, places);
+    expect(targets.get("AC-1")).toEqual({
+      blockId: "b-ac",
+      section: null,
+      documentId: "frd",
+    });
+    expect(targets.get("LF-1")).toEqual({ blockId: "b-lf", section: null });
+  });
 });

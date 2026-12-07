@@ -189,6 +189,13 @@ class CoverageOut(BaseModel):
     claimed_by: list[str]
 
 
+class ItemPlaceOut(BaseModel):
+    """Where an item of a document above lives: its document and its block."""
+
+    document_id: UUID
+    block_id: UUID
+
+
 class PassageOut(BaseModel):
     """One block of the parent's latest ratified revision, which a `block` field can cite."""
 
@@ -451,6 +458,7 @@ class DocumentDetail(BaseModel):
     decisions_notice: str | None  # "Ratify is not finished" while decisions are not recorded
     coverage: list[CoverageOut]
     parent_passages: list[PassageOut]  # in document order; [] for a document without a parent
+    item_places: dict[str, ItemPlaceOut]  # each item id of every document above, nearest wins
     parent_notice: str | None  # the gate reason while a document above is draft
     evidence_summary: EvidenceSummaryOut | None  # None: no review checked evidence yet
     owner_brief: OwnerBriefOut | None  # the newest revision's that has one; None: none has

@@ -203,6 +203,16 @@ async def test_components_counts_the_integration_plan(
     assert (shown["scenario_count"], shown["work_order_count"], shown["waiting_items"]) == (1, 1, 1)
 
 
+async def test_an_integration_plan_places_the_items_of_the_frd(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    p = await project(client, engine, deps)
+    plan = await written(deps, p)
+    frd_id = (await detail(client, p.tdd))["parent_id"]
+    place = (await detail(client, plan))["item_places"][p.criterion]
+    assert place["document_id"] == frd_id
+
+
 async def test_can_plan_on_an_integration_plan(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:

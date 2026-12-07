@@ -754,6 +754,13 @@
               }
             ]
           },
+          "item_places": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ItemPlaceOut"
+            },
+            "title": "Item Places",
+            "type": "object"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ItemOut"
@@ -941,6 +948,7 @@
           "decisions_notice",
           "coverage",
           "parent_passages",
+          "item_places",
           "parent_notice",
           "evidence_summary",
           "owner_brief",
@@ -1599,6 +1607,27 @@
           "created_at"
         ],
         "title": "ItemOut",
+        "type": "object"
+      },
+      "ItemPlaceOut": {
+        "description": "Where an item of a document above lives: its document and its block.",
+        "properties": {
+          "block_id": {
+            "format": "uuid",
+            "title": "Block Id",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "block_id"
+        ],
+        "title": "ItemPlaceOut",
         "type": "object"
       },
       "LayerBody": {

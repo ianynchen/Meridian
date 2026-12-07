@@ -43,6 +43,7 @@ from meridian.adapters.api.schemas import (
     IntegrationPlanOut,
     IntegrationReadyOut,
     ItemOut,
+    ItemPlaceOut,
     MoveIn,
     NeedOut,
     NewDocumentIn,
@@ -1153,6 +1154,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 for c in await service.coverage(document_id)
             ],
             parent_passages=_passages(deps.declaration, await service.parent_content(document_id)),
+            item_places={
+                k: ItemPlaceOut(document_id=d, block_id=b)
+                for k, (d, b) in (await service.ancestor_item_places(document_id)).items()
+            },
             parent_notice=await service.parent_notice(document_id),
             evidence_summary=_evidence_summary(await service.latest_evidence_checks(document_id)),
             owner_brief=None

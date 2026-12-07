@@ -36,17 +36,28 @@ export function blockParts(
   ]);
 }
 
+type IdTarget = {
+  blockId: string;
+  section: string | null;
+  documentId?: string;
+};
+
 /** Where each item id goes: the block of an item of this document (with its section, so
  * the page can open it), or the block of an item of the parent (section null), found from
- * the start of its passage (`<id> — …`). */
+ * the start of its passage (`<id> — …`), or the block of an item of a document higher up
+ * (section null, with its `documentId`). */
 export function idTargets(
   sections: SectionOut[],
   passages: PassageOut[],
-): Map<string, { blockId: string; section: string | null }> {
-  const targets = new Map<
-    string,
-    { blockId: string; section: string | null }
-  >();
+  itemPlaces: Record<string, { document_id: string; block_id: string }> = {},
+): Map<string, IdTarget> {
+  const targets = new Map<string, IdTarget>();
+  for (const [id, p] of Object.entries(itemPlaces))
+    targets.set(id, {
+      blockId: p.block_id,
+      section: null,
+      documentId: p.document_id,
+    });
   for (const p of passages) {
     const id = /^(\S+) — /.exec(p.text)?.[1];
     if (id) targets.set(id, { blockId: p.block_id, section: null });

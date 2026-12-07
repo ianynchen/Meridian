@@ -991,6 +991,10 @@ export interface components {
             evidence_summary: components["schemas"]["EvidenceSummaryOut"] | null;
             gate: components["schemas"]["GateOut"];
             integration: components["schemas"]["IntegrationOut"] | null;
+            /** Item Places */
+            item_places: {
+                [key: string]: components["schemas"]["ItemPlaceOut"];
+            };
             /** Items */
             items: components["schemas"]["ItemOut"][];
             needs: components["schemas"]["PlanNeedsOut"] | null;
@@ -1265,6 +1269,22 @@ export interface components {
             state: string;
             /** Text */
             text: string;
+        };
+        /**
+         * ItemPlaceOut
+         * @description Where an item of a document above lives: its document and its block.
+         */
+        ItemPlaceOut: {
+            /**
+             * Block Id
+             * Format: uuid
+             */
+            block_id: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
         };
         /** LayerBody */
         LayerBody: {

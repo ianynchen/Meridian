@@ -834,14 +834,20 @@ export default function DocumentPage() {
           parentItems,
         )),
   ]);
-  const targets = idTargets(detail.sections, detail.parent_passages);
+  const targets = idTargets(
+    detail.sections,
+    detail.parent_passages,
+    detail.item_places,
+  );
   // An item id as a link to its block: in this document, or in the parent's.
   const idLink = (itemId: string) => {
     const to = targets.get(itemId);
     if (!to) return itemId;
     if (to.section === null)
       return (
-        <Link href={`/documents/${detail.parent_id}#block-${to.blockId}`}>
+        <Link
+          href={`/documents/${to.documentId ?? detail.parent_id}#block-${to.blockId}`}
+        >
           {itemId}
         </Link>
       );
