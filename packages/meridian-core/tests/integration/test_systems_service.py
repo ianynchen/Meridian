@@ -1,0 +1,323 @@
+"""The systems service: CRUD checks, the repo states, the Scan button and the scan queue,
+against the real store, local bare repos and `fake_sextant.py` as the Sextant command."""
+
+import asyncio
+import sys
+from pathlib import Path
+
+import pytest
+from systems_repos import make_bare_repo
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.ports import RepoRow
+from meridian.application.systems import service as service_module
+from meridian.application.systems.git import GitError
+from meridian.application.systems.model import SextantSettings
+from meridian.application.systems.service import RepoView, ScanRefused, SystemsService
+
+FAKE = Path(__file__).with_name("fake_sextant.py")
+SEXTANT = SextantSettings(command=(sys.executable, str(FAKE)), auth=None, model=None)
+OLD = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.fixture
+async def service(meridian_store: MeridianStore, tmp_path: Path):
+    made = SystemsService(meridian_store, SEXTANT, tmp_path / "scratch", 60)
+    await made.refresh_version()
+    yield made
+    await made.aclose()
+
+
+def bare(tmp_path: Path, name: str) -> tuple[str, str]:
+    (tmp_path / name).mkdir()
+    return make_bare_repo(tmp_path / name)
+
+
+async def scanned(store: MeridianStore, repo: RepoRow, commit: str, version: str = "9.9.9") -> None:
+    """A successful scan of `repo` with one document."""
+    (scan,) = await store.queue_scans([repo.id])
+    await store.start_scan(scan.id)
+    await store.finish_scan(scan.id, commit, version, 1, {}, None, [("m", "# m\n")])
+
+
+def by_url(views: tuple[RepoView, ...]) -> dict[str, RepoView]:
+    return {view.repo.url: view for view in views}
+
+
+async def test_url_with_password_is_refused(service: SystemsService) -> None:
+    system = await service.create_system("core", None)
+    with pytest.raises(ValueError, match="^Put no user or password in the URL: use an SSH URL"):
+        await service.add_repo(system.id, "https://user:tok@github.com/o/r.git", "main", None)
+    with pytest.raises(ValueError, match="^A repo URL must start with https://, ssh:// or git@$"):
+        await service.add_repo(system.id, "file:///tmp/r.git", "main", None)
+    with pytest.raises(ValueError, match="^A branch name cannot start with -"):
+        await service.add_repo(system.id, "git@h:o/r.git", "--upload-pack=x", None)
+    repo = await service.add_repo(system.id, "git@h:o/r.git", "", "")
+    assert (repo.branch, repo.issues_url) == ("main", None)
+    with pytest.raises(ValueError, match="^The repo git@h:o/r.git is already in this system$"):
+        await service.add_repo(system.id, "git@h:o/r.git", "main", None)
+    with pytest.raises(ValueError, match="^A system named core exists$"):
+        await service.create_system("core", None)
+    with pytest.raises(ValueError, match="^A system needs a name$"):
+        await service.create_system("  ", None)
+
+
+async def test_detail_states(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    system = await service.create_system("core", None)
+    urls = {name: bare(tmp_path, name) for name in ("never", "current", "moved", "version")}
+    repos = {
+        name: await meridian_store.add_repo(system.id, url, "main", None)
+        for name, (url, _) in urls.items()
+    }
+    await scanned(meridian_store, repos["current"], urls["current"][1])
+    await scanned(meridian_store, repos["moved"], OLD)
+    await scanned(meridian_store, repos["version"], urls["version"][1], version="0.2.0")
+    failed_url, _ = bare(tmp_path, "failed")
+    failed = await meridian_store.add_repo(system.id, failed_url, "main", None)
+    (scan,) = await meridian_store.queue_scans([failed.id])
+    await meridian_store.fail_scan(scan.id, "Error: mvn is not on the PATH")
+    missing = (tmp_path / "missing.git").as_uri()
+    await meridian_store.add_repo(system.id, missing, "main", None)
+
+    detail = await service.system_detail(system.id)
+
+    views = by_url(detail.repos)
+    tags = {url: (v.state, v.tag.kind, v.tag.text, v.tag.why) for url, v in views.items()}
+    assert tags == {
+        urls["never"][0]: ("never scanned", "none", "never scanned", None),
+        urls["current"][0]: ("current", "ok", "current", None),
+        urls["moved"][0]: (
+            "needs a scan", "you", "needs a scan",
+            f"main moved from 0123456 to {urls['moved'][1][:7]}",
+        ),
+        urls["version"][0]: ("needs a scan", "you", "needs a scan", "Sextant 0.2.0 → 9.9.9"),
+        failed_url: (
+            "failed", "you", "needs a scan", "the last scan failed: Error: mvn is not on the PATH",
+        ),
+        missing: ("cannot read main", "you", "cannot read main", views[missing].read_error),
+    }  # fmt: skip
+    assert views[missing].read_error and views[missing].main_now is None
+    assert views[missing].need is None  # a repo whose main cannot be read does not count
+    assert views[urls["current"][0]].main_now == urls["current"][1]
+    assert views[urls["moved"][0]].documents_from == "0123456"
+    assert views[urls["current"][0]].documents_from is None
+    assert [d.name for d in views[urls["current"][0]].documents] == ["m"]
+    assert detail.sextant_version == "9.9.9"
+    assert (detail.scan_button.on, detail.scan_button.why) == (True, None)
+
+
+async def test_ssh_key_hint_on_permission_denied(
+    service: SystemsService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def denied(url: str, branch: str, *, timeout: float = 10) -> str:
+        raise GitError("git@github.com: Permission denied (publickey).")
+
+    monkeypatch.setattr(service_module, "remote_head", denied)
+    system = await service.create_system("core", None)
+    await service.add_repo(system.id, "git@github.com:o/r.git", "main", None)
+    (view,) = (await service.system_detail(system.id)).repos
+    assert view.tag.why == (
+        "git@github.com: Permission denied (publickey). Add the key to the SSH agent."
+    )
+    assert (await service.system_detail(system.id)).scan_button.why == "Every repo is current"
+
+
+async def test_start_scan_runs_repos_one_after_the_other_and_saves_documents(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    system = await service.create_system("core", None)
+    a, b = bare(tmp_path, "a"), bare(tmp_path, "b")
+    for url, _ in (a, b):
+        await meridian_store.add_repo(system.id, url, "main", None)
+
+    queued = await service.start_scan(system.id)
+    assert [repo.url for repo in queued] == [a[0], b[0]]
+    await service.wait_idle()
+
+    detail = await service.system_detail(system.id)
+    scans = await meridian_store.last_scans([view.repo.id for view in detail.repos])
+    rows = [scans[view.repo.id][1] for view in detail.repos]
+    assert [(row.state, row.commit, row.sextant_version) for row in rows if row] == [
+        ("succeeded", a[1], "9.9.9"),
+        ("succeeded", b[1], "9.9.9"),
+    ]
+    assert rows[0] and rows[1] and rows[0].finished_at <= rows[1].started_at  # type: ignore[operator]
+    assert [[d.name for d in view.documents] for view in detail.repos] == [
+        ["remote", "lib"],
+        ["remote", "lib"],
+    ]
+    assert {view.state for view in detail.repos} == {"current"}
+    assert (detail.scan_button.on, detail.scan_button.why) == (False, "Every repo is current")
+    text = await service.document(detail.repos[0].documents[1].id)
+    assert (text.markdown, text.commit) == ("# lib\n", a[1])
+    with pytest.raises(ScanRefused, match="^Every repo is current$"):
+        await service.start_scan(system.id)
+
+
+async def test_second_start_while_running_is_refused(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "sleep")
+    first = await service.create_system("core", None)
+    second = await service.create_system("edge", None)
+    await meridian_store.add_repo(first.id, bare(tmp_path, "a")[0], "main", None)
+    await meridian_store.add_repo(first.id, bare(tmp_path, "b")[0], "main", None)
+    await meridian_store.add_repo(second.id, bare(tmp_path, "c")[0], "main", None)
+
+    await service.start_scan(first.id)
+    with pytest.raises(ScanRefused, match="^A scan of core is running$"):
+        await service.start_scan(second.id)
+    with pytest.raises(ScanRefused, match="^A scan of core is running$"):
+        await service.start_scan(first.id)
+    detail = await service.system_detail(first.id)
+    assert detail.scan_button.why == "A scan of core is running"
+    assert {(v.state, v.tag.kind) for v in detail.repos} <= {
+        ("queued", "work"),
+        ("scanning", "work"),
+    }
+    assert len(service._tasks) == 1
+
+
+async def test_scan_failure_keeps_old_documents_and_shows_failed(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "analyze-fails")
+    system = await service.create_system("core", None)
+    url, _ = bare(tmp_path, "a")
+    repo = await meridian_store.add_repo(system.id, url, "main", None)
+    await scanned(meridian_store, repo, OLD)
+
+    await service.start_scan(system.id)
+    await service.wait_idle()
+
+    (view,) = (await service.system_detail(system.id)).repos
+    assert (view.state, view.tag.text, view.tag.why) == (
+        "failed",
+        "needs a scan",
+        "the last scan failed: Error: lib (com.x:lib) failed to analyze: mvn is not on the PATH",
+    )
+    assert [d.name for d in view.documents] == ["m"]
+    assert view.documents_from == "0123456"
+
+
+async def test_unexpected_error_fails_the_scan_and_the_queue_goes_on(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = service_module.scan_repo
+    calls: list[str] = []
+
+    async def first_breaks(url: str, *args: object):
+        calls.append(url)
+        if len(calls) == 1:
+            raise RuntimeError("boom at https://u:p@h.test/x\nsecond line")
+        return await real(url, *args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service_module, "scan_repo", first_breaks)
+    system = await service.create_system("core", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "b")[0], "main", None)
+
+    await service.start_scan(system.id)
+    await service.wait_idle()
+
+    views = (await service.system_detail(system.id)).repos
+    assert [v.state for v in views] == ["failed", "current"]
+    assert views[0].tag.why == "the last scan failed: RuntimeError: boom at https://h.test/x"
+
+
+async def test_no_sextant_settings_turns_the_button_off(
+    meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    service = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
+    await service.refresh_version()
+    system = await service.create_system("core", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None)
+    detail = await service.system_detail(system.id)
+    text = "Sextant is not set up in meridian.toml"
+    assert (detail.sextant_version, detail.scan_button.on, detail.scan_button.why) == (
+        None, False, text,
+    )  # fmt: skip
+    with pytest.raises(ScanRefused, match=f"^{text}$"):
+        await service.start_scan(system.id)
+
+
+async def test_unreadable_version_turns_the_button_off(
+    meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    broken = SextantSettings(command=("no-such-sextant-command",), auth=None, model=None)
+    service = SystemsService(meridian_store, broken, tmp_path / "scratch", 60)
+    await service.refresh_version()
+    system = await service.create_system("core", None)
+    button = (await service.system_detail(system.id)).scan_button
+    assert button.why == "Cannot read the Sextant version: error: no-such-sextant-command not found"
+
+
+async def test_overview_does_not_call_git(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def no_git(*args: object, **kwargs: object) -> str:
+        raise AssertionError("the overview must not call git")
+
+    monkeypatch.setattr(service_module, "remote_head", no_git)
+    core = await service.create_system("core", None)
+    edge = await service.create_system("edge", None)
+    await service.create_system("empty", None)
+    new = await service.add_repo(core.id, "git@h:o/new.git", "main", None)
+    old = await service.add_repo(core.id, "git@h:o/old.git", "main", None)
+    await scanned(meridian_store, old, OLD, version="0.2.0")  # 9.9.9 now
+    current = await service.add_repo(edge.id, "git@h:o/cur.git", "main", None)
+    await scanned(meridian_store, current, OLD)
+
+    overview = {o.system.name: o for o in await service.systems_overview()}
+
+    assert [(t.kind, t.text) for t in overview["core"].tags] == [
+        ("you", "1 repo needs a scan"),
+        ("none", "1 never scanned"),
+    ]
+    assert [(t.kind, t.text) for t in overview["edge"].tags] == [("ok", "current")]
+    assert [r.repo.id for r in overview["core"].repos] == [new.id, old.id]
+    assert overview["core"].repos[1].last_ok is not None
+    assert overview["core"].last_scan_at is not None
+    assert overview["empty"].last_scan_at is None
+
+
+async def test_remove_repo_while_its_scan_is_queued_is_refused(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    system = await service.create_system("core", None)
+    repo = await service.add_repo(system.id, "git@h:o/r.git", "main", None)
+    await meridian_store.queue_scans([repo.id])
+    with pytest.raises(ValueError, match="^Wait for the scan of this repo to end$"):
+        await service.remove_repo(system.id, repo.id)
+    with pytest.raises(ValueError, match="^Wait for the scan of this system to end$"):
+        await service.delete_system(system.id)
+
+
+async def test_two_presses_at_the_same_moment_start_one_queue(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "sleep")
+    system = await service.create_system("core", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None)
+    results = await asyncio.gather(
+        service.start_scan(system.id), service.start_scan(system.id), return_exceptions=True
+    )
+    refused = [r for r in results if isinstance(r, ScanRefused)]
+    assert [str(r) for r in refused] == ["A scan of core is running"]
+    assert len(service._tasks) == 1
