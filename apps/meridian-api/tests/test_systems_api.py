@@ -16,6 +16,7 @@ from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.systems.model import SextantSettings
 from meridian.application.systems.service import SystemsService
+from meridian.application.tickets.model import TrackerSettings
 
 FAKE = (
     Path(__file__).parents[3]
@@ -268,3 +269,25 @@ async def test_cors_allows_delete(http: httpx.AsyncClient) -> None:
     )
     assert response.status_code == 200
     assert "DELETE" in response.headers["access-control-allow-methods"]
+
+
+async def test_a_known_host_issues_link_that_does_not_parse_is_400(
+    deps: AppDeps, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    trackers = {"github.com": TrackerSettings("github.com", "github", "https://x", "t")}
+    service = SystemsService(meridian_store, None, tmp_path / "scratch", 60, trackers)
+    app = make_app(dataclasses.replace(deps, systems=service))
+    text = "A GitHub issues link looks like https://github.com/<owner>/<repo>/issues"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        bad = {"name": "core", "issues_url": "https://github.com/acme"}
+        response = await client.post("/systems", json=bad)
+        assert (response.status_code, response.json()) == (400, {"detail": text})
+        system = await new_system(client)
+        response = await client.post(
+            f"/systems/{system}/repos",
+            json={"url": "git@h:o/r.git", "issues_url": "https://github.com/acme/x/pulls"},
+        )
+        assert (response.status_code, response.json()) == (400, {"detail": text})
+    await service.aclose()

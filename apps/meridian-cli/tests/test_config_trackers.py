@@ -8,13 +8,14 @@ import pytest
 from meridian.adapters.cli.config import ConfigError, MeridianConfig, parse_config
 
 
-def parse(tmp_path: Path, extra: str) -> MeridianConfig:
+def parse(tmp_path: Path, extra: str, resolve: bool = True) -> MeridianConfig:
     return parse_config(
         'dsn = "postgresql://localhost/meridian"\noperator = "human:yining"\n'
         f'scratch_dir = "{tmp_path / "scratch"}"\n'
         '[agents.profiles.sonnet]\nbackend = "claude"\nmodel = "claude-sonnet-5-5"\n'
         f'[agents.verbs]\ndefault = "sonnet"\n{extra}',
         "t",
+        resolve_tokens=resolve,
     )
 
 
@@ -105,3 +106,22 @@ def test_a_bad_entry_is_refused(tmp_path: Path) -> None:
 def test_the_token_is_not_in_the_repr(tmp_path: Path) -> None:
     got = parse(tmp_path, entry("github.com", "github", f'token_file = "{token(tmp_path)}"'))
     assert "secret-token" not in repr(got)
+
+
+def test_a_timeout_names_the_host_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("meridian.adapters.cli.config.TOKEN_COMMAND_SECONDS", 0.2)
+    slow = f'["{sys.executable}", "-c", "import time; time.sleep(5)"]'
+    with pytest.raises(ConfigError, match="github.com.*TimeoutExpired") as error:
+        parse(tmp_path, entry("github.com", "github", f"token_command = {slow}"))
+    assert str(slow) not in str(error.value)
+
+
+def test_a_parse_without_resolving_does_not_run_the_command(tmp_path: Path) -> None:
+    counter = tmp_path / "count"
+    code = f"open({str(counter)!r}, 'a').write('x'); print('tok')"
+    cmd = f'["{sys.executable}", "-c", "{code}"]'
+    extra = entry("github.com", "github", f"token_command = {cmd}")
+    assert parse(tmp_path, extra, resolve=False).trackers["github.com"].token == ""
+    assert not counter.exists()
+    assert parse(tmp_path, extra).trackers["github.com"].token == "tok"
+    assert counter.read_text() == "x"

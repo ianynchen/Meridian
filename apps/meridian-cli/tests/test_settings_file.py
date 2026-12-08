@@ -4,6 +4,7 @@ Tasks 2 and 3)."""
 import hashlib
 import json
 import stat
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -421,3 +422,18 @@ async def test_a_save_keeps_the_trackers_tables(path: Path) -> None:
     e.agents.web_lookups = True
     await SettingsFile(path, ignore).save(e)
     assert trackers in path.read_text(encoding="utf-8")
+
+
+async def test_a_read_and_a_save_do_not_run_a_token_command(path: Path) -> None:
+    counter = path.parent / "count"
+    code = f"open({str(counter)!r}, 'a').write('x'); print('tok')"
+    trackers = (
+        '\n[[trackers]]\nhost = "github.com"\nkind = "github"\n'
+        f'token_command = ["{sys.executable}", "-c", "{code}"]\n'
+    )
+    path.write_text(path.read_text(encoding="utf-8") + trackers, encoding="utf-8")
+    e = await edits(path)
+    e.agents.web_lookups = True
+    await SettingsFile(path, ignore).save(e)
+    await edits(path)
+    assert not counter.exists()

@@ -427,7 +427,7 @@ TOKEN_COMMAND_SECONDS = 10
 TRACKER_KEYS = {"host", "kind", "token_file", "token_command", "api_url"}
 
 
-def _token(where: str, entry: dict[str, object]) -> str:
+def _token(where: str, entry: dict[str, object], run_command: bool) -> str:
     """The token of a tracker, from `token_file` or `token_command`. An error names the host
     and never holds the token or the command output."""
     file, command = entry.get("token_file"), entry.get("token_command")
@@ -450,6 +450,8 @@ def _token(where: str, entry: dict[str, object]) -> str:
         or not all(isinstance(c, str) and c for c in command)
     ):
         raise ConfigError(f"{where} token_command: a non-empty list of strings is required")
+    if not run_command:  # a settings read or save only checks the shape
+        return ""
     try:
         done = subprocess.run(
             command,
@@ -468,7 +470,7 @@ def _token(where: str, entry: dict[str, object]) -> str:
     return done.stdout.strip()
 
 
-def _trackers(raw: object) -> dict[str, TrackerSettings]:
+def _trackers(raw: object, run_command: bool) -> dict[str, TrackerSettings]:
     """`[[trackers]]`: the Plane and GitHub hosts that Meridian files tickets in."""
     if raw is None:
         return {}
@@ -499,7 +501,9 @@ def _trackers(raw: object) -> dict[str, TrackerSettings]:
             )
         elif not isinstance(api_url, str) or not api_url.startswith("https://"):
             raise ConfigError(f"{where} api_url: a link that starts with https:// is required")
-        trackers[host] = TrackerSettings(host, kind, api_url.rstrip("/"), _token(where, entry))
+        trackers[host] = TrackerSettings(
+            host, kind, api_url.rstrip("/"), _token(where, entry, run_command)
+        )
     return trackers
 
 
@@ -509,11 +513,13 @@ def load_config(path: Path) -> MeridianConfig:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise ConfigError(f"cannot read {str(path)!r}: {error}") from error
-    return parse_config(text, str(path))
+    return parse_config(text, str(path), resolve_tokens=True)
 
 
-def parse_config(text: str, where: str) -> MeridianConfig:
-    """The configuration in `text`; `where` is the path that an error names."""
+def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> MeridianConfig:
+    """The configuration in `text`; `where` is the path that an error names. A `token_command`
+    runs only with `resolve_tokens` (`meridian serve` start): the settings page parses on every
+    read and save, and a token is then empty."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -581,7 +587,7 @@ def parse_config(text: str, where: str) -> MeridianConfig:
         raise ConfigError("portal_origin: a non-empty string is required")
     sources, source_refs = _sources(data.get("sources", []))
     sextant = _sextant(data.get("sextant"), profiles)
-    trackers = _trackers(data.get("trackers"))
+    trackers = _trackers(data.get("trackers"), resolve_tokens)
     return MeridianConfig(
         dsn,
         operator,
