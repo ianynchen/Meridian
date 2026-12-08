@@ -612,6 +612,67 @@ class SystemStore(Protocol):
     async def document(self, doc_id: UUID) -> DocumentText | None: ...
 
 
+@dataclass(frozen=True)
+class TicketLinkRow:
+    """The ticket of one work order at one tracker target (`dedupe_key` is unique)."""
+
+    tdd_id: UUID
+    plan_id: UUID
+    work_order: str
+    target: str
+    dedupe_key: str
+    tracker_host: str
+    external_id: str | None
+    number: str | None
+    url: str | None
+    state: Literal["pending", "made", "failed", "moved"]
+    error: str | None
+    plan_revision_id: UUID | None
+    made_at: datetime | None
+    removed_noted_at: datetime | None
+    blocked_by_done: list[str]
+    left_open: bool
+
+
+class TicketStore(Protocol):
+    """The work order -> ticket map and the one-run-per-TDD guard. Each method is one
+    transaction."""
+
+    async def ticket_links(self, tdd_id: UUID) -> list[TicketLinkRow]: ...
+
+    async def begin_ticket(
+        self, tdd_id: UUID, plan_id: UUID, work_order: str, target: str, tracker_host: str
+    ) -> TicketLinkRow:
+        """Insert the row `pending` under its dedupe key, or return the row already there."""
+        ...
+
+    async def ticket_made(
+        self, dedupe_key: str, external_id: str, number: str, url: str, plan_revision_id: UUID
+    ) -> None: ...
+
+    async def ticket_failed(self, dedupe_key: str, error: str) -> None: ...
+
+    async def ticket_blocked(self, dedupe_key: str, need: str) -> None:
+        """Record that the link to the ticket of `need` is done."""
+        ...
+
+    async def ticket_moved(self, dedupe_key: str, left_open: bool) -> None: ...
+
+    async def ticket_removed_noted(self, dedupe_key: str) -> None: ...
+
+    async def ticket_revision(self, dedupe_key: str, plan_revision_id: UUID) -> None: ...
+
+    async def start_ticket_run(self, tdd_id: UUID) -> bool:
+        """False when a run of this TDD is already active."""
+        ...
+
+    async def end_ticket_run(self, tdd_id: UUID) -> None: ...
+
+    async def clear_ticket_runs(self) -> int:
+        """At `serve` start: no run survives a restart."""
+        ...
+
+
 class DocumentStore(Protocol):
     """Documents, revisions, proposals, threads, ratifications. Each method is one
     transaction; the composites carry spec §4-§6's same-transaction rules.

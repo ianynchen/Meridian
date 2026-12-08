@@ -60,6 +60,7 @@ from meridian.application.ports import (
     ThreadNotFound,
     ThreadReanchor,
     ThreadRow,
+    TicketLinkRow,
     items_snapshot,
 )
 from meridian.domain.docmodel import type_name
@@ -1707,7 +1708,93 @@ class MeridianStore:
                 info, r["markdown"], r["commit"], r["sextant_version"], r["finished_at"]
             )
 
+    # -- tickets -----------------------------------------------------------
 
+    async def ticket_links(self, tdd_id: UUID) -> list[TicketLinkRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT " + _TICKET_COLS + " FROM {s}.ticket_link WHERE tdd_id = %s"
+                    " ORDER BY work_order, target"
+                ),
+                (tdd_id,),
+            )
+            return [TicketLinkRow(**r) for r in await cur.fetchall()]
+
+    async def begin_ticket(
+        self, tdd_id: UUID, plan_id: UUID, work_order: str, target: str, tracker_host: str
+    ) -> TicketLinkRow:
+        key = f"{tdd_id}/{plan_id}/{work_order}@{target}"
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.ticket_link (tdd_id, plan_id, work_order, target, dedupe_key,"
+                    " tracker_host) VALUES (%s, %s, %s, %s, %s, %s)"
+                    " ON CONFLICT (dedupe_key) DO NOTHING"
+                ),
+                (tdd_id, plan_id, work_order, target, key, tracker_host),
+            )
+            cur = await conn.execute(
+                self._q("SELECT " + _TICKET_COLS + " FROM {s}.ticket_link WHERE dedupe_key = %s"),
+                (key,),
+            )
+            return TicketLinkRow(**await _one(cur))
+
+    async def _set_ticket(self, dedupe_key: str, assign: str, params: tuple[object, ...]) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q("UPDATE {s}.ticket_link SET " + assign + " WHERE dedupe_key = %s"),
+                (*params, dedupe_key),
+            )
+
+    async def ticket_made(
+        self, dedupe_key: str, external_id: str, number: str, url: str, plan_revision_id: UUID
+    ) -> None:
+        await self._set_ticket(
+            dedupe_key,
+            "state = 'made', error = NULL, made_at = now(), external_id = %s, number = %s,"
+            " url = %s, plan_revision_id = %s",
+            (external_id, number, url, plan_revision_id),
+        )
+
+    async def ticket_failed(self, dedupe_key: str, error: str) -> None:
+        await self._set_ticket(dedupe_key, "state = 'failed', error = %s", (error,))
+
+    async def ticket_blocked(self, dedupe_key: str, need: str) -> None:
+        await self._set_ticket(
+            dedupe_key, "blocked_by_done = blocked_by_done || %s", (_json([need]),)
+        )
+
+    async def ticket_moved(self, dedupe_key: str, left_open: bool) -> None:
+        await self._set_ticket(dedupe_key, "state = 'moved', left_open = %s", (left_open,))
+
+    async def ticket_removed_noted(self, dedupe_key: str) -> None:
+        await self._set_ticket(dedupe_key, "removed_noted_at = now()", ())
+
+    async def ticket_revision(self, dedupe_key: str, plan_revision_id: UUID) -> None:
+        await self._set_ticket(dedupe_key, "plan_revision_id = %s", (plan_revision_id,))
+
+    async def start_ticket_run(self, tdd_id: UUID) -> bool:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("INSERT INTO {s}.ticket_run (tdd_id) VALUES (%s) ON CONFLICT DO NOTHING"),
+                (tdd_id,),
+            )
+            return cur.rowcount == 1
+
+    async def end_ticket_run(self, tdd_id: UUID) -> None:
+        async with self._tx() as conn:
+            await conn.execute(self._q("DELETE FROM {s}.ticket_run WHERE tdd_id = %s"), (tdd_id,))
+
+    async def clear_ticket_runs(self) -> int:
+        async with self._tx() as conn:
+            return (await conn.execute(self._q("DELETE FROM {s}.ticket_run"))).rowcount
+
+
+_TICKET_COLS = (
+    "tdd_id, plan_id, work_order, target, dedupe_key, tracker_host, external_id, number, url,"
+    " state, error, plan_revision_id, made_at, removed_noted_at, blocked_by_done, left_open"
+)
 _SYSTEM_COLS = "id, name, issues_url, created_at"
 _REPO_COLS = "id, system_id, name, url, branch, issues_url, position"
 _SCAN_COLS = (
