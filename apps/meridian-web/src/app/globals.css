@@ -1279,8 +1279,42 @@ p.cycle-row > a {
   margin-top: 2rem;
 }
 
-.work-queue > button {
-  margin-top: 0.75rem;
+/* The openers ("Rebuild the work queue", "Make tickets") on one line; an off reason, muted,
+   after them. */
+.tk-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+  margin: 0.75rem 0 0;
+}
+
+.tk-line button {
+  margin: 0;
+}
+
+.tk-line p {
+  margin: 0;
+  max-width: var(--measure);
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+/* The status line under the openers: what a build did, a run's progress, what it made. */
+.tk-status {
+  max-width: var(--measure);
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.tk-status:focus {
+  outline: none;
+}
+
+.queue-box p.muted {
+  color: var(--muted);
+  font-size: var(--step--1);
 }
 
 /* The confirmation and the out-of-date notice: a white panel on the ground, in the page. */
@@ -1349,6 +1383,22 @@ p.cycle-row > a {
 .queue-waves .moves button {
   margin: 0 0 0 0.35rem;
   padding: 0.2rem 0.6rem;
+}
+
+/* The Ticket cell: the number in the id size, or "failed" with its reason under it. */
+.queue-waves td.ticket {
+  white-space: nowrap;
+}
+
+td.ticket > a {
+  font: 600 0.78rem / 1.4 var(--mono);
+}
+
+.ticket .why {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  white-space: normal;
 }
 
 /* Moved by the owner: the accent of an action, not a state colour. */
