@@ -45,7 +45,8 @@ async def three(
     await complete_tdd(service, store, tdd_id)
     for label, name in (("C2", "Store"), ("C3", "Web")):
         await add(service, store, tdd_id, "components",
-                  {"label": label, "name": name, "op": "add", "responsibility": "Does."})  # fmt: skip
+                  {"label": label, "name": name, "op": "add", "responsibility": "Does.",
+                   "repo": name.lower()})  # fmt: skip
     await add(service, store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
     await edit(service, store, tdd_id, "contracts", 0, parties=[C1, C2], provider=C1)
     await ratify(service, store, tdd_id)

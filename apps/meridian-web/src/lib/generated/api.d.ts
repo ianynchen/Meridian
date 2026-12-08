@@ -1766,6 +1766,8 @@ export interface components {
             branch: string;
             /** Issues Url */
             issues_url?: string | null;
+            /** Name */
+            name?: string | null;
             /** Url */
             url: string;
         };
@@ -1781,6 +1783,8 @@ export interface components {
             /** Issues Url */
             issues_url: string | null;
             last_scan: components["schemas"]["ScanOut"] | null;
+            /** Name */
+            name: string;
             /** Url */
             url: string;
         };
@@ -1807,6 +1811,8 @@ export interface components {
             last_ok: components["schemas"]["ScanOut"] | null;
             /** Main Now */
             main_now: string | null;
+            /** Name */
+            name: string;
             /** Need */
             need: string | null;
             /** Nothing Read */
@@ -1833,6 +1839,8 @@ export interface components {
             id: string;
             /** Issues Url */
             issues_url: string | null;
+            /** Name */
+            name: string;
             /** Url */
             url: string;
         };

@@ -648,6 +648,16 @@ Recorded, not designed for (low probability):
 - A review fails when Binnacle cannot be read. The decisions part is built in the first
   prompt.
 
+## Where the design is built (v27, MERIDIAN-144)
+
+The Design Summary has `system`: the name of the system that the design changes. Each item of
+New & Changed Components has `repo` (where its code is built: for `change`, the repo that
+holds the code; for `add`, an existing repo or a new one) and `repo_op` (`existing` or `new`).
+The design runs get the Systems list in their first prompt (`systems.md`). Ratify refuses a
+missing or unknown system, a component with no repo, an `existing` repo that the system does
+not have, and a `new` repo that it has (RUNBOOK, "Repo names, and the system and repos of a
+TDD"). A TDD under v26 has none of this.
+
 ## Known issues, recorded and not designed for
 
 - **A secret committed to a source repository** can be read and sent to the

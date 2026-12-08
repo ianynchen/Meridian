@@ -64,9 +64,11 @@ def build_runner(
     declaration: Declaration,
     sweep: DecisionSweep,
     make_engine: MakeEngine = TradewindEngine,
+    systems: SystemsService | None = None,
 ) -> tuple[DraftRunner, Close]:
     """The engine and the runner for `config`, and the engine's close. The start and each
-    settings save use this one code, so a saved value takes effect as a start would."""
+    settings save use this one code, so a saved value takes effect as a start would. The
+    runs on a TDD get the Systems list of `systems`."""
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
     engine = make_engine(
         EngineSettings(
@@ -94,6 +96,7 @@ def build_runner(
         prompt_chars=config.prompt_chars,
         read_chars=config.read_chars,
         limits=config.limits,
+        systems_text=systems.systems_text if systems else None,
     )
     return runner, engine.aclose
 
@@ -134,7 +137,13 @@ async def prepare(
     failed = await service.fail_running_runs(RESTART_REASON)
     logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
     sweep = DecisionSweep(binnacle)
-    runner, close = build_runner(config, service, declaration, sweep, make_engine)
+    failed = await store.fail_active_scans(RESTART_REASON)
+    logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
+    systems = SystemsService(store, config.sextant, config.scratch_dir, _scan_cap(config))
+    await systems.refresh_version()
+    stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
+    service.use_systems(systems.repo_names)
+    runner, close = build_runner(config, service, declaration, sweep, make_engine, systems)
     coordinator = RunCoordinator(runner, close)
     # LIFO: runs finish first, then the engines close, then the store.
     stack.push_async_callback(coordinator.aclose)
@@ -150,14 +159,8 @@ async def prepare(
 
     stack.push_async_callback(wait_for_runs)
 
-    failed = await store.fail_active_scans(RESTART_REASON)
-    logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
-    systems = SystemsService(store, config.sextant, config.scratch_dir, _scan_cap(config))
-    await systems.refresh_version()
-    stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
-
     async def apply(new: MeridianConfig) -> None:
-        coordinator.swap(*build_runner(new, service, declaration, sweep, make_engine))
+        coordinator.swap(*build_runner(new, service, declaration, sweep, make_engine, systems))
         systems.set_time_cap(_scan_cap(new))
         systems.set_sextant(new.sextant)
         await systems.refresh_version()

@@ -1,6 +1,6 @@
 """Ports the application layer depends on; adapters implement them."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -467,7 +467,7 @@ def items_snapshot(
 
 
 class NameTaken(ValueError):
-    """A system name, or a repo URL in its system, is already used."""
+    """A system name, or a repo URL or name in its system, is already used."""
 
 
 class ScanActive(ValueError):
@@ -487,6 +487,7 @@ class SystemRow:
 class RepoRow:
     id: UUID
     system_id: UUID
+    name: str
     url: str
     branch: str
     issues_url: str | None
@@ -529,6 +530,10 @@ class DocumentText:
     finished_at: datetime
 
 
+#: The repo names of the system with that name, or None when there is none.
+SystemRepos = Callable[[str], Awaitable[list[str] | None]]
+
+
 class SystemStore(Protocol):
     """Systems, their repos, scans and scanned documents. Each method is one transaction."""
 
@@ -547,14 +552,16 @@ class SystemStore(Protocol):
     async def system(self, system_id: UUID) -> SystemRow | None: ...
 
     async def add_repo(
-        self, system_id: UUID, url: str, branch: str, issues_url: str | None
+        self, system_id: UUID, url: str, branch: str, issues_url: str | None, name: str
     ) -> RepoRow:
-        """`NameTaken` for a URL already in the system."""
+        """`NameTaken` for a URL or a name already in the system."""
         ...
 
     async def update_repo(
-        self, repo_id: UUID, url: str, branch: str, issues_url: str | None
-    ) -> RepoRow: ...
+        self, repo_id: UUID, url: str, branch: str, issues_url: str | None, name: str
+    ) -> RepoRow:
+        """`NameTaken` as `add_repo`."""
+        ...
 
     async def remove_repo(self, repo_id: UUID) -> None:
         """`ScanActive` while the repo has a queued or running scan."""

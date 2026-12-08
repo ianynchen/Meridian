@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export type Field = {
   name: string;
@@ -8,10 +8,13 @@ export type Field = {
   value: string;
   hint?: string;
   required?: boolean;
+  /** The value an empty field takes, from the values typed so far; shown as its placeholder. */
+  proposed?: (values: Record<string, string>) => string;
 };
 
 /** A form in the page, in the Settings form rows: a system's name and issues link, or a
- * repo's URL, branch and issues link. The fields go back as text, as typed. */
+ * repo's URL, name, branch and issues link. The fields go back as text, as typed; an empty
+ * field with a proposed value goes back as that value. */
 export function SystemForm({
   title,
   fields,
@@ -32,16 +35,29 @@ export function SystemForm({
   const id = useId();
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
+  const [typed, setTyped] = useState<Record<string, string>>(() =>
+    Object.fromEntries(fields.map((f) => [f.name, f.value])),
+  );
   return (
     <form
       className="settings sys-form"
       aria-labelledby={`${id}-h`}
+      onInput={(e) => {
+        const { name, value } = e.target as HTMLInputElement;
+        setTyped((t) => ({ ...t, [name]: value.trim() }));
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
+        const values = Object.fromEntries(
+          fields.map((f) => [f.name, String(data.get(f.name) ?? "").trim()]),
+        );
         onSubmit(
           Object.fromEntries(
-            fields.map((f) => [f.name, String(data.get(f.name) ?? "").trim()]),
+            fields.map((f) => [
+              f.name,
+              values[f.name] || f.proposed?.(values) || "",
+            ]),
           ),
         );
       }}
@@ -59,6 +75,7 @@ export function SystemForm({
               id={`${id}-${f.name}`}
               name={f.name}
               defaultValue={f.value}
+              placeholder={f.proposed?.(typed)}
               required={f.required}
               aria-describedby={f.hint ? `${id}-${f.name}-hint` : undefined}
             />

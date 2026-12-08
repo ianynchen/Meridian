@@ -20,6 +20,7 @@ from meridian.application.docmodel.dependencies import (
     describe_dependency_checks,
 )
 from meridian.application.docmodel.integration import describe_integration_checks
+from meridian.application.docmodel.placement import check_placement, describe_placement_checks
 from meridian.application.docmodel.scenarios import check_scenario_needs, describe_scenario_checks
 from meridian.application.docmodel.work_orders import (
     check_work_orders,
@@ -59,6 +60,8 @@ COMPLETENESS_CODES: frozenset[str] = frozenset(
         "settle-open",
         "flow-error-unhandled",
         "flow-implements-unknown",
+        "system-missing",
+        "repo-missing",
     }
 )
 #: The only findings a review item raise cares about; the content was checked when it was saved.
@@ -87,6 +90,7 @@ def check_document(declaration: Declaration, content: DocumentContent) -> list[D
         + check_flows(declaration, content)
         + check_work_orders(declaration, content)
         + check_components(declaration, content)
+        + check_placement(declaration, content)
         + _evidence_required(doc_type, content.structured)
     )
 
@@ -1723,6 +1727,7 @@ def describe_checks(declaration: Declaration, type_id: str) -> list[str]:
                     lines.append(f"{target.id}: every item is named by {article} {name}")
     lines.extend(describe_work_order_checks(doc_type))
     lines.extend(describe_dependency_checks(doc_type))
+    lines.extend(describe_placement_checks(doc_type))
     lines.extend(describe_scenario_checks(doc_type))
     lines.extend(describe_integration_checks(doc_type))
     kinds = ", ".join(kind.id for kind in declaration.item_kinds)

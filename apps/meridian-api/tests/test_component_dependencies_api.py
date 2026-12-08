@@ -69,7 +69,7 @@ async def a_tdd(
     tdd_id = await new_tdd(client, engine_, deps)
     await complete(client, tdd_id)
     for label, name in more:
-        await put(deps, tdd_id, "components", {"label": label, "name": name, "op": "add", "responsibility": "Does."})  # fmt: skip
+        await put(deps, tdd_id, "components", {"label": label, "name": name, "op": "add", "responsibility": "Does.", "repo": name.lower()})  # fmt: skip
     await put(deps, tdd_id, "contracts", {"label": "K2", "name": "Stock API", "kind": "api", "op": "add", "parties": [C1, C2], "provider": C1, "description": "Reads stock.", "operations": [READ_STOCK]})  # fmt: skip
     await put(deps, tdd_id, "architecture-delta", {"label": "X2", "op": "add", "kind": "endpoint", "subject": "Stock", "driven_by": ["REQ-ACME-001"], "verification": "review-only", "contract": K2})  # fmt: skip
     await reviewed(deps, tdd_id)

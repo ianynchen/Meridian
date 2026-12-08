@@ -27,10 +27,13 @@ from meridian.application.systems.model import (
     SextantSettings,
     check_branch,
     check_issues_url,
+    check_repo_name,
     check_repo_url,
+    name_from_url,
     need_scan,
     short,
     strip_userinfo,
+    systems_text,
 )
 from meridian.application.systems.scan import ScanFailed, scan_repo, sextant_version
 
@@ -178,26 +181,57 @@ class SystemsService:
             raise ScanActive("Wait for the scan of this system to end") from None
 
     async def add_repo(
-        self, system_id: UUID, url: str, branch: str, issues_url: str | None
+        self,
+        system_id: UUID,
+        url: str,
+        branch: str,
+        issues_url: str | None,
+        name: str | None = None,
     ) -> RepoRow:
-        await self._system(system_id)
+        system = await self._system(system_id)
         url, branch, issues_url = _check_repo(url, branch, issues_url)
+        name = check_repo_name(name or name_from_url(url))
         try:
-            return await self._store.add_repo(system_id, url, branch, issues_url)
+            return await self._store.add_repo(system_id, url, branch, issues_url, name)
         except NameTaken:
-            raise NameTaken(f"The repo {url} is already in this system") from None
+            raise await self._taken(system, url, name) from None
 
     async def update_repo(
-        self, system_id: UUID, repo_id: UUID, url: str, branch: str, issues_url: str | None
+        self,
+        system_id: UUID,
+        repo_id: UUID,
+        url: str,
+        branch: str,
+        issues_url: str | None,
+        name: str | None = None,
     ) -> RepoRow:
-        await self._repo(system_id, repo_id)
+        """`name` None keeps the repo's name."""
+        system = await self._system(system_id)
+        current = await self._repo(system_id, repo_id)
         url, branch, issues_url = _check_repo(url, branch, issues_url)
+        name = check_repo_name(name or current.name)
         if any(scan.repo_id == repo_id for scan in await self._store.active_scans()):
             raise ScanActive("Wait for the scan of this repo to end")
         try:
-            return await self._store.update_repo(repo_id, url, branch, issues_url)
+            return await self._store.update_repo(repo_id, url, branch, issues_url, name)
         except NameTaken:
-            raise NameTaken(f"The repo {url} is already in this system") from None
+            raise await self._taken(system, url, name, repo_id) from None
+
+    async def repo_names(self, system_name: str) -> list[str] | None:
+        """The repo names of the system with that name, or None when there is none."""
+        for system in await self._store.systems():
+            if system.name == system_name:
+                return [repo.name for repo in await self._store.repos(system.id)]
+        return None
+
+    async def systems_text(self) -> str:
+        """Each system with its repos, as the runs on a TDD get it (`model.systems_text`)."""
+        return systems_text(
+            [
+                (system.name, await self._store.repos(system.id))
+                for system in await self._store.systems()
+            ]
+        )
 
     async def remove_repo(self, system_id: UUID, repo_id: UUID) -> None:
         await self._repo(system_id, repo_id)
@@ -297,6 +331,15 @@ class SystemsService:
         if found is None:
             raise LookupError(f"No system {system_id}")
         return found
+
+    async def _taken(
+        self, system: SystemRow, url: str, name: str, own: UUID | None = None
+    ) -> NameTaken:
+        """Which of the two (URL, name) the store refused; the URL is told first."""
+        repos = [r for r in await self._store.repos(system.id) if r.id != own]
+        if any(repo.url == url for repo in repos):
+            return NameTaken(f"The repo {url} is already in this system")
+        return NameTaken(f"A repo named {name} is already in {system.name}")
 
     async def _repo(self, system_id: UUID, repo_id: UUID) -> RepoRow:
         for repo in await self._store.repos(system_id):

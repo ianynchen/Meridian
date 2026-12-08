@@ -37,6 +37,7 @@ from meridian.application.docmodel.dependencies import (
     check_across_components,
 )
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
+from meridian.application.docmodel.placement import check_systems, placement
 from meridian.application.docmodel.queue import (
     INTEGRATION,
     Direction,
@@ -80,6 +81,7 @@ from meridian.application.ports import (
     SuggestionOutOfDate,
     SuggestionRow,
     SuggestionWaiting,
+    SystemRepos,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -480,6 +482,12 @@ class AuthoringService:
         self._store = store
         self._declaration = declaration
         self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
+        self._system_repos: SystemRepos | None = None
+
+    def use_systems(self, lookup: SystemRepos) -> None:
+        """Set at wiring: `lookup(name)` is the repo names of the system with that name, or
+        None; the Ratify gate checks a TDD's system and repos against it."""
+        self._system_repos = lookup
 
     def on_decisions_pending(self, check: Callable[[UUID], Awaitable[bool]]) -> None:
         """Set at wiring: `check(document_id)` is whether the decision sweep has items left."""
@@ -1295,18 +1303,34 @@ class AuthoringService:
         )
 
     def _first_content(
-        self, child: DocumentType, parent: DocumentRow, item: str | None, prefix: str
+        self,
+        child: DocumentType,
+        parent: DocumentRow,
+        found: Mapping[str, object] | None,
+        prefix: str,
     ) -> StoredContent:
-        """A child's skeleton with only its system sections filled: the parent link, whose
-        ref into the parent names `item` and whose other fields name the parent, authored by
-        Meridian (the only system section so far)."""
+        """A child's skeleton with only its system sections filled: the parent link, authored
+        by Meridian (the only system section so far). Its ref into the parent names the parent
+        item `found`; a field named like a field of that item takes the item's value (a
+        component's repo), omitted when the item has none; every other field names the
+        parent."""
         meridian = engine().as_str()
         skeleton, _ = build_first_draft(self._declaration, child.id, prefix, {}, meridian)
         ref = _item_ref(child)
+        section = self.item_section(child)
+        shared = {f.name for f in section.item.fields} if section and section.item else set()
+
+        def value(f: Field) -> object:
+            if f is ref and found:
+                return found["id"]
+            if f.name in shared:
+                return (found or {}).get(f.name)
+            return str(parent.id)
+
         system = {
             s.id: (
                 {"block_id": mint_block_id(), "authored_by": meridian}
-                | {f.name: item if f is ref and item else str(parent.id) for f in s.item.fields},
+                | {f.name: v for f in s.item.fields if (v := value(f)) is not None},
             )
             for s in child.sections
             if s.populated_by == "system" and s.item is not None
@@ -1374,6 +1398,7 @@ class AuthoringService:
             raise ValueError(unfinished)
         title = "Integration plan" if child.id == "integration-plan" else parent.title
         section = self.item_section(child)
+        found = None
         if section is None:
             if item is not None:
                 raise ValueError("Only a child started from an item takes an item")
@@ -1398,7 +1423,7 @@ class AuthoringService:
                 raise ValueError(
                     f"{item} gives no valid prefix ({prefix!r}) for its {type_name(child.id)}"
                 )
-        content = self._first_content(child, parent, item, prefix)
+        content = self._first_content(child, parent, found, prefix)
         child_id = uuid4()
         return await self._store.insert_child(
             NewDocument(
@@ -2432,6 +2457,12 @@ class AuthoringService:
             reasons += _rests_on_no_fact(decl, stored, ancestors)
             content = stored.as_document_content()
             parts = await self.parts_for(document_id)
+            system = placement(decl, content).system
+            placed = (
+                check_systems(decl, content, await self._system_repos(system))
+                if system is not None and self._system_repos is not None
+                else []
+            )
             # Every finding against the parent gates: a save may keep a known failure (journey §7).
             reasons += [
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
@@ -2441,6 +2472,7 @@ class AuthoringService:
                         for f in check_document(decl, content)
                         if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES | DEPENDENCY_CODES
                     ),
+                    *placed,
                     *check_against_parent(decl, content, ancestors),
                     *check_across_components(decl, content, ancestors, parts),
                     *check_integration(decl, content, ancestors, parts, _names(ancestors)),

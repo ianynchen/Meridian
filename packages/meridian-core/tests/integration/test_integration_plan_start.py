@@ -70,7 +70,8 @@ async def test_the_run_lock_and_the_parent_change_rule_include_it(
     # the parent-change rule: a new TDD revision ratified sends the integration plan back
     before = await parent_changed(service, plan.id)
     await add(service, meridian_store, tdd_id, "components",
-              {"label": "C3", "name": "Web", "op": "add", "responsibility": "Shows."})  # fmt: skip
+              {"label": "C3", "name": "Web", "op": "add", "responsibility": "Shows.",
+               "repo": "web"})  # fmt: skip
     await ratify(service, meridian_store, tdd_id)
     assert await parent_changed(service, plan.id) - before == 1
     # the run lock: a run on the integration plan holds the TDD's Ratify

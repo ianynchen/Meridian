@@ -113,12 +113,14 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
 
     @router.post("/{system_id}/repos", status_code=201, summary="Add a repo to a system")
     async def add_repo(system_id: UUID, body: RepoIn) -> RepoRowOut:
-        row = await need().add_repo(system_id, body.url, body.branch, body.issues_url)
+        row = await need().add_repo(system_id, body.url, body.branch, body.issues_url, body.name)
         return RepoRowOut.model_validate(row, from_attributes=True)
 
     @router.put("/{system_id}/repos/{repo_id}", summary="Change a repo")
     async def update_repo(system_id: UUID, repo_id: UUID, body: RepoIn) -> RepoRowOut:
-        row = await need().update_repo(system_id, repo_id, body.url, body.branch, body.issues_url)
+        row = await need().update_repo(
+            system_id, repo_id, body.url, body.branch, body.issues_url, body.name
+        )
         return RepoRowOut.model_validate(row, from_attributes=True)
 
     @router.delete("/{system_id}/repos/{repo_id}", status_code=204, summary="Remove a repo")

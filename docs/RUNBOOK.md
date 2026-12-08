@@ -1623,7 +1623,7 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
 
 - **Systems** (`/systems`): each system with its state tags and its repos. "Add a system"
   takes a name and an optional issues link (`https://` only).
-- **A system** (`/systems/<id>`): the repos with their branch, the commit of main now
+- **A system** (`/systems/<id>`): the repos with their name, branch, the commit of main now
   (`git ls-remote`, at most 10 s, each time the page is read), the commit and Sextant
   version of the last scan, and the state: "current", "needs a scan" (with the reason),
   "never scanned", "queued", "scanning", "failed" or "cannot read main". A repo uses the
@@ -1651,6 +1651,37 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
   a document shows as text.
 - A restart of `meridian serve` fails each queued or running scan with "Meridian
   restarted". Press Scan again.
+
+### Repo names, and the system and repos of a TDD (MERIDIAN-144)
+
+- **A repo has a name:** lower-case letters, digits and `-`, starting with a letter or
+  digit, and one only in its system. The repo form has a Name field. Left empty on add, it
+  is the last part of the URL without `.git` (`git@github.com:acme/billing-api.git` gives
+  `billing-api`). On the page, an empty Name takes the name shown in the
+  field (from the URL); through the API, a null `name` on change keeps the current name. A
+  name already in the system is refused (400). Migration 0035 gave each repo made before its name in this way; a clash
+  in one system got `-2`, `-3` by position.
+- **A TDD names its system and its repos** (declaration v27). In the Design Summary,
+  `system` is the name of a system of the Systems list. Each component has `repo`, the repo
+  where its code is built, and `repo_op`: `existing` (a repo name of the system) or `new`
+  (a name that the system does not have). Each design, design-details, answer and fix run
+  on a TDD, and the owner's revise, gets the Systems list in its first prompt, so the agent proposes both. With no system in Meridian,
+  the agent proposes a system name and marks each repo new. Add that system on /systems
+  before Ratify (a system with no repos is enough for the system check). You can change both on the page.
+- **Ratify reasons.** A TDD under v27 is refused at Ratify with the reason as a finding:
+  "Name the system that this design changes"; "Name the repo of <component>"; "No system
+  named <name> in Systems"; "<component>: no repo named <repo> in <system>; add it to the
+  system or mark it new"; "<component>: <repo> exists in <system>; mark it existing".
+  Example: the system `shop` has the repos `web` and `api`. A component with `repo: worker`
+  and `repo_op: existing` is refused. Mark it `new`, or add `worker` to `shop`, then
+  Ratify again. The first two reasons also show as completeness findings; a save is never
+  refused for them.
+- **The low-level TDD** gets the repo of its component in its Parent TDD link when you press
+  Start. A component with no repo gives a link with no repo.
+- **A v26 TDD** has none of these fields and none of these checks. It gets the fields at its
+  next save, because a draft moves to the latest version. Adding them makes a new revision
+  of the TDD, so each low-level TDD of it goes back to draft (as for any new revision of its
+  parent). A ratified TDD stays on v26 until it is amended.
 
 ## Document storage
 

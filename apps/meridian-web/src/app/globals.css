@@ -1835,6 +1835,8 @@ p.cycle-row > a {
   background: transparent;
 }
 
+/* .sys-form: a proposed value (a repo's name from its URL) is read as the value it becomes */
+.sys-form input::placeholder,
 .settings table.limits input::placeholder {
   color: var(--muted);
   opacity: 1;
@@ -2084,8 +2086,11 @@ button.small:last-child {
   width: 9.5rem;
 }
 
-.repo-table .url {
+.repo-table .name {
   font-weight: 600;
+}
+
+.repo-table .url {
   overflow-wrap: anywhere;
 }
 

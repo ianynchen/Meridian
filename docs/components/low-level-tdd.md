@@ -179,6 +179,9 @@ parent prefix `ACME`, component `COMP-ACME-01` gives `ACME1`.
 - A component that the high-level TDD later removes keeps its low-level TDD.
   The cite no longer resolves, so the review reports it (§4).
 
+Under v27 the Parent TDD link also has `repo` (text). Start copies it from the component's
+`repo`, and leaves it out when the component has none (MERIDIAN-144).
+
 ### 3. Draft the design (one agent run)
 
 A new verb, `low-level-design`, with its prompt files. The run reads the

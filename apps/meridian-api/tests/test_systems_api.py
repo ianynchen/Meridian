@@ -87,6 +87,16 @@ async def test_systems_and_repos_round_trip(http: httpx.AsyncClient) -> None:
         json={"url": "git@h:o/r.git", "branch": "dev", "issues_url": None},
     )
     assert moved.status_code == 200 and moved.json()["branch"] == "dev"
+    assert (repo.json()["name"], moved.json()["name"]) == ("r", "r")  # the URL's last part
+    named = await http.put(
+        f"/systems/{system['id']}/repos/{repo.json()['id']}",
+        json={"url": "git@h:o/r.git", "name": "orders"},
+    )
+    assert named.status_code == 200 and named.json()["name"] == "orders"
+    taken = await http.post(
+        f"/systems/{system['id']}/repos", json={"url": "git@h:o/q.git", "name": "orders"}
+    )
+    assert taken.status_code == 400, taken.text
 
     listed = (await http.get("/systems")).json()
     assert [(s["name"], [r["url"] for r in s["repos"]]) for s in listed] == [
@@ -94,6 +104,7 @@ async def test_systems_and_repos_round_trip(http: httpx.AsyncClient) -> None:
     ]
     assert listed[0]["tags"] == [{"kind": "none", "text": "1 never scanned", "why": None}]
     assert listed[0]["repos"][0]["last_scan"] is None
+    assert listed[0]["repos"][0]["name"] == "orders"
 
     renamed = await http.put(f"/systems/{system['id']}", json={"name": "edge", "issues_url": None})
     assert renamed.status_code == 200 and renamed.json()["name"] == "edge"
@@ -170,7 +181,9 @@ async def test_scan_then_read_the_documents(
 ) -> None:
     system = await new_system(http)
     url = bare_repo(tmp_path)
-    repo = await meridian_store.add_repo(system, url, "main", None)  # file:// skips the API check
+    repo = await meridian_store.add_repo(
+        system, url, "main", None, "r"
+    )  # file:// skips the API check
 
     started = await http.post(f"/systems/{system}/scan")
     assert (started.status_code, started.json()) == (202, {"queued": [url]})
@@ -205,7 +218,7 @@ async def test_scan_then_read_the_documents(
     again = await http.post(f"/systems/{system}/scan")
     assert (again.status_code, again.json()) == (409, {"detail": "Every repo is current"})
 
-    other = await meridian_store.add_repo(system, "git@h:o/other.git", "main", None)
+    other = await meridian_store.add_repo(system, "git@h:o/other.git", "main", None, "other")
     elsewhere = await http.get(f"/systems/{system}/repos/{other.id}/documents/{doc_id}")
     assert (elsewhere.status_code, elsewhere.json()) == (404, {"detail": f"No document {doc_id}"})
 
@@ -218,7 +231,7 @@ async def test_a_second_scan_and_a_remove_while_scanning_are_409(
 ) -> None:
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "sleep")
     system = await new_system(http)
-    repo = await meridian_store.add_repo(system, bare_repo(tmp_path), "main", None)
+    repo = await meridian_store.add_repo(system, bare_repo(tmp_path), "main", None, "r")
     assert (await http.post(f"/systems/{system}/scan")).status_code == 202
 
     again = await http.post(f"/systems/{system}/scan")

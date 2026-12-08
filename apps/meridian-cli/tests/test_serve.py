@@ -100,7 +100,9 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
         await prepare(config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema)
         store = MeridianStore(test_dsn, scratch_schema)
         system = await store.create_system("core", None)
-        repo = await store.add_repo(system.id, (tmp_path / "none.git").as_uri(), "main", None)
+        repo = await store.add_repo(
+            system.id, (tmp_path / "none.git").as_uri(), "main", None, "none"
+        )
         await store.queue_scans([repo.id])
         await store.aclose()
     async with AsyncExitStack() as stack:
@@ -108,6 +110,10 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
             config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
         )
         assert deps.systems is not None
+        # the Ratify gate checks a TDD's system and repos against the Systems list
+        assert deps.service._system_repos == deps.systems.repo_names
+        # each revise run on a TDD gets the Systems list
+        assert deps.coordinator.runner._revise_runs._systems_text == deps.systems.systems_text
         detail = await deps.systems.system_detail(system.id)
         assert detail.sextant_version == "9.9.9"
         last = detail.repos[0].last
@@ -263,6 +269,8 @@ async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
         )
         async with deps.coordinator.use() as runner:
             assert runner.research_skip == "rule"
+            assert deps.systems is not None  # the new runner keeps the Systems list
+            assert runner._revise_runs._systems_text == deps.systems.systems_text
         assert len(made) == 2
         assert made[1].settings.verbs["draft"] == "opus"
         assert made[0].settings.verbs.get("draft") is None

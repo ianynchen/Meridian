@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { displayUrl, linkText, pollWhile, runningLine } from "@/lib/systems";
+import { linkText, pollWhile, proposedName, runningLine } from "@/lib/systems";
 import { SystemForm } from "../SystemForm";
 import { Ask } from "./Ask";
 import { RepoTable } from "./RepoTable";
@@ -302,7 +302,7 @@ export default function SystemPage() {
         </button>
         {box?.kind === "remove" && (
           <Ask
-            title={`Remove ${displayUrl(box.repo.url)}?`}
+            title={`Remove ${box.repo.name}?`}
             act="Remove"
             busy={busy}
             error={boxError}
@@ -337,6 +337,13 @@ export default function SystemPage() {
                 hint: "An https:// URL for a public repo, or an SSH URL (git@host:path) for a private repo.",
               },
               {
+                name: "name",
+                label: "Name",
+                value: repoBox.repo?.name ?? "",
+                hint: "Short and stable: the TDD names the repo by it.",
+                proposed: (v) => proposedName(v.url),
+              },
+              {
                 name: "branch",
                 label: "Branch",
                 value: repoBox.repo?.branch ?? "main",
@@ -355,6 +362,7 @@ export default function SystemPage() {
             onSubmit={(v) => {
               const body = {
                 url: v.url,
+                name: v.name,
                 branch: v.branch,
                 issues_url: v.issues_url || null,
               };

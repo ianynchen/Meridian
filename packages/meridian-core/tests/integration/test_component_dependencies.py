@@ -49,7 +49,7 @@ async def old_tdd(meridian_store: MeridianStore) -> UUID:
     """A TDD ratified under v24 (no `provider`): C1 and C2 are parties of K1 and K2."""
     v24 = AuthoringService(meridian_store, load_declaration(24))
     _, _, tdd_id = await chain(v24, meridian_store)
-    await complete_tdd(v24, meridian_store, tdd_id)
+    await complete_tdd(v24, meridian_store, tdd_id, system=None, repo=None)
     await add(v24, meridian_store, tdd_id, "components",
               {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps."})  # fmt: skip
     await edit(v24, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2])
@@ -127,7 +127,7 @@ async def test_an_unrelated_owner_save_of_a_pre_v25_draft_tdd_is_not_refused(
     another item under v25 is not refused (the save keeps the known failure)."""
     v24 = AuthoringService(meridian_store, load_declaration(24))
     _, _, tdd_id = await chain(v24, meridian_store)
-    await complete_tdd(v24, meridian_store, tdd_id)
+    await complete_tdd(v24, meridian_store, tdd_id, system=None, repo=None)
     await add(v24, meridian_store, tdd_id, "components",
               {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps."})  # fmt: skip
     await edit(v24, meridian_store, tdd_id, "contracts", 0, parties=[C1, C2])

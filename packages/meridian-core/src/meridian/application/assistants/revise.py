@@ -8,6 +8,7 @@ import itertools
 import logging
 import re
 from collections.abc import (
+    Awaitable,
     Callable,
     Collection,
     Mapping,
@@ -36,6 +37,7 @@ from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.passes import _Passes
 from meridian.application.assistants.prompts import (
     revise_prompt,
+    systems_part,
 )
 from meridian.application.assistants.sessions import (
     DESCRIBE_SECTION,
@@ -79,6 +81,7 @@ from meridian.application.docmodel import (
 from meridian.application.docmodel.checks import COMPLETENESS_CODES
 from meridian.application.docmodel.dependencies import check_across_components
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
+from meridian.application.docmodel.placement import has_placement
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -1087,7 +1090,8 @@ class _ReviseRuns:
 
     `sweep` reads the decisions of Binnacle (None: none); `limits` are the limits of each verb;
     `prompt_chars` is the prompt budget (None: no limit); with `explain_pass`, the questions of
-    a round get explanations. Concurrency: it keeps no state of a run.
+    a round get explanations; `systems_text` gives the Systems list that a run on a type that
+    names its system gets (None: no list). Concurrency: it keeps no state of a run.
     """
 
     def __init__(
@@ -1100,7 +1104,9 @@ class _ReviseRuns:
         limits: Mapping[str, Limits],
         prompt_chars: int | None,
         explain_pass: bool,
+        systems_text: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
+        self._systems_text = systems_text
         self._service = service
         self._declaration = declaration
         self._sessions = sessions
@@ -1184,11 +1190,12 @@ class _ReviseRuns:
             tail: list[str] = []
             if sources is not None and run.verb != "describe":  # the describe note says it
                 tail.append("\n\n" + sources.part(review=False))
+            doc_type = self._declaration.document_type(view.document.doc_type)
+            if self._systems_text is not None and has_placement(doc_type):
+                tail.append("\n\n" + systems_part(await self._systems_text()))
             if run.verb == "low-level-design":
                 tail.append("\n\n" + await self._sessions.parent_items(run.document_id))
-            settled = _settled(
-                run.verb, self._declaration.document_type(view.document.doc_type), stored
-            )
+            settled = _settled(run.verb, doc_type, stored)
             # an open advisory research question waits for the owner and is not the round's
             # frontier: it holds no round, and the round's list of open questions leaves it out
             # (research trial of 2026-12-02)

@@ -4,6 +4,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+### Added
+- Repo names (MERIDIAN-144). Each repo of a system has a short name (lower-case letters, digits
+  and `-`, one only in its system). Migration 0035 fills the name of a repo made before from the
+  last part of its URL without `.git`; a clash gets `-2`, `-3`. The repo form and the routes
+  take an optional `name`; with none, the URL's last part is used on add and the current name
+  stays on change.
+- Declaration v27: a TDD's Design Summary has `system`, the system that the design changes; each
+  component has `repo` and `repo_op` (`existing` or `new`); the low-level TDD's Parent TDD link
+  has `repo`, which Meridian copies from the component when it starts the low-level TDD.
+- Ratify checks the system and the repos. A missing system or repo is refused with "Name the
+  system that this design changes" or "Name the repo of <component>". Ratify also refuses "No
+  system named <name> in Systems", "<component>: no repo named <repo> in <system>; add it to
+  the system or mark it new" and "<component>: <repo> exists in <system>; mark it existing".
+  A v26 TDD has none of these checks.
+- The design, design-details, answer and fix runs on a TDD, and the owner's revise, see the Systems list (each system with its repos) and how to name
+  the system and the repo of each component (`systems.md`; `design.md` version 21).
+
 ## [0.7.0] - 2026-12-07
 
 ### Added
