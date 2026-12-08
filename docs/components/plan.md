@@ -12,7 +12,7 @@ waiting reasons, moves by hand and a rebuild (spec:
 integration plan (part 2) is built (2026-12-06): the document type `integration-plan` (declaration
 v26), the checks I1 to I7, the run, the review criteria, the work queue's entries and the Plans
 page section (spec: `docs/superpowers/specs/2026-12-06-integration-plan-design.md`; RUNBOOK "The
-integration plan"). The review of all plans (part 3) is not built yet. An independent review checked each
+integration plan"). The review of all plans (part 3, MERIDIAN-132; spec: `docs/superpowers/specs/2026-12-07-all-plans-review-design.md`) is built. The tickets part of the end step is built (2026-12-08, MERIDIAN-145, 0.9.0): "Make tickets" files each wave work order of the queue in Plane or GitHub (spec: `docs/superpowers/specs/2026-12-07-tickets-design.md`, Part 2; RUNBOOK "Tickets"). An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.
@@ -43,7 +43,7 @@ The owner's experience from the trials: the prompt and the checks decide the qua
 - The owner reads the work orders, comments, and ratifies the plan.
 - The project page shows the plan of each component in its Plan column.
 
-Not in this slice: tickets and the issue tracker, the Systems list, the execution of a
+Not in this slice (tickets are built later: MERIDIAN-145): tickets and the issue tracker, the Systems list, the execution of a
 work order, a learning step after the work, work orders that run at the same time, and
 the dependencies between the work orders of different components (§5.4).
 

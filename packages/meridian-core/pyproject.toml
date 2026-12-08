@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-core"
-version = "0.8.0"
+version = "0.9.0"
 description = "Meridian's library (ARCHITECTURE §6): domain, application, and the store/integrations adapter modules."
 requires-python = ">=3.13"
 dependencies = [
