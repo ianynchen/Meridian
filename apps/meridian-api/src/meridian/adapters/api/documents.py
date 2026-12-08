@@ -1036,6 +1036,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Build the work queue of a TDD again from its ratified plans",
     )
     async def build_queue(document_id: UUID) -> QueueOut:
+        if deps.tickets is not None:
+            deps.tickets.check_rebuild(document_id)  # 409 while a ticket run goes
         return await queue_out(await service.build_queue(document_id, deps.operator))
 
     @router.post(

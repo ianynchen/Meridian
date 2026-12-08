@@ -6,16 +6,26 @@ type Ticket = components["schemas"]["WaveTicketOut"];
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
-/** The tickets question: "Make 5 tickets?", the count at each target ("3 in GitHub
- * acme/orders"), and each skipped work order, name first, with its reason. */
+/** The tickets question: "Make 5 tickets?", what a press does, the count at each target
+ * ("3 in GitHub acme/orders"), and each skipped work order, name first, with its reason.
+ * With no new ticket to make, a press still adds links and writes the comments. */
 export function confirmLines(v: View): {
   title: string;
+  lead: string;
   targets: string[];
   skipped: { name: string; id: string; reason: string }[];
 } {
   const total = v.counts.reduce((n, c) => n + c.count, 0);
   return {
-    title: `Make ${plural(total, "ticket", "tickets")}?`,
+    ...(total === 0
+      ? {
+          title: "Update the tickets?",
+          lead: "No new ticket: the run adds missing blocked-by links and writes the comments for moved, changed or removed work orders.",
+        }
+      : {
+          title: `Make ${plural(total, "ticket", "tickets")}?`,
+          lead: 'Each work order in a wave gets one ticket, with "blocked by" links that follow its needs.',
+        }),
     targets: v.counts.map((c) => `${c.count} in ${c.name}`),
     skipped: v.skipped.map((s) => ({
       name: s.title,
@@ -33,7 +43,11 @@ export function statusLine(v: View): string {
   const done = `${plural(made, "ticket", "tickets")} made`;
   if (failed.length === 0) return `${done}.`;
   const which = failed
-    .map((t) => `${t.title} ${t.work_order} (${t.error})`)
+    // the line drops the HTTP status ("… (401)"); the Ticket cell keeps it
+    .map(
+      (t) =>
+        `${t.title} ${t.work_order} (${t.error?.replace(/ \(\d{3}\)$/, "")})`,
+    )
     .join("; ");
   return `${done}, ${failed.length} failed: ${which}. Press again to try the failed ${failed.length === 1 ? "one" : "ones"}.`;
 }

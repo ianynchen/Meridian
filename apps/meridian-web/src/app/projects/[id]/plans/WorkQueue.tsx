@@ -123,7 +123,7 @@ function TicketsConfirm({
   onMake: () => void;
   onCancel: () => void;
 }) {
-  const { title, targets, skipped } = ticketLines(tickets);
+  const { title, lead, targets, skipped } = ticketLines(tickets);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
   useEffect(() => heading.current?.focus(), []);
@@ -132,15 +132,14 @@ function TicketsConfirm({
       <h3 id={id} ref={heading} tabIndex={-1}>
         {title}
       </h3>
-      <p>
-        Each work order in a wave gets one ticket, with "blocked by" links that
-        follow its needs.
-      </p>
-      <ul>
-        {targets.map((t) => (
-          <li key={t}>{t}</li>
-        ))}
-      </ul>
+      <p>{lead}</p>
+      {targets.length > 0 && (
+        <ul>
+          {targets.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      )}
       {skipped.length > 0 && (
         <>
           <p>
@@ -182,9 +181,8 @@ function Ticket({ cell }: { cell: TicketCell }) {
     );
   return (
     <>
-      <a href={cell.url}>
+      <a href={cell.url} aria-label={cell.label}>
         {cell.number}
-        <span className="sr-only"> ({cell.label})</span>
       </a>
       {cell.oldUrl && (
         <span className="why">
@@ -409,23 +407,34 @@ export function WorkQueue({
   async function onMakeTickets() {
     setBusy(true);
     setError("");
+    let started = false;
     try {
       const { data, error: apiError } = await createApi().POST(
         "/documents/{document_id}/tickets",
         { params: { path: { document_id: tddId } } },
       );
-      if (data) takeTickets(data);
-      else {
+      if (data) {
+        started = true;
+        wasRunning.current = true; // a run that ended before this reply still gets its line
+        takeTickets(data);
+      } else {
         setError(errorDetail(apiError));
-        readTickets();
+        await readTickets(); // before the focus moves: a run elsewhere turns the button off
       }
     } catch (e) {
       setError(String(e));
     } finally {
       setBusy(false);
       setAskTickets(false);
-      // "Make tickets" is off while the run goes: the status line takes the focus
-      setTimeout(() => statusLineRef.current?.focus());
+      // refused: the focus goes back to the button; started (or the button is off, since a
+      // run goes): the status line takes it
+      setTimeout(() => {
+        const button = make.current;
+        (started || !button || button.disabled
+          ? statusLineRef.current
+          : button
+        )?.focus();
+      });
     }
   }
 
@@ -484,11 +493,13 @@ export function WorkQueue({
     ? queue.waiting.reduce((n, g) => n + g.work_orders.length, 0)
     : 0;
   const boxOpen = !!preview || askTickets;
-  const ticketsOff = !queue
-    ? "No work queue yet"
-    : tickets === "failed"
-      ? "The tickets could not be read"
-      : (view?.off_reason ?? null);
+  const ticketsOff = running
+    ? "Tickets are being made"
+    : !queue
+      ? "No work queue yet"
+      : tickets === "failed"
+        ? "The tickets could not be read"
+        : (view?.off_reason ?? null);
   const notReady = readinessLine(
     data,
     !!queue && (queue.waves.length > 0 || waiting > 0),
@@ -525,7 +536,8 @@ export function WorkQueue({
           <button
             type="button"
             ref={build}
-            disabled={busy || boxOpen}
+            disabled={busy || boxOpen || running}
+            aria-describedby={running ? ticketsWhy : undefined}
             onClick={onAsk}
           >
             {queue ? "Rebuild the work queue" : "Build the work queue"}
@@ -542,7 +554,12 @@ export function WorkQueue({
             >
               Make tickets
             </button>
-            {ticketsOff && <p id={ticketsWhy}>{ticketsOff}.</p>}
+            {/* while a run goes the status line says it: the reason is for screen readers */}
+            {ticketsOff && (
+              <p id={ticketsWhy} className={running ? "sr-only" : undefined}>
+                {ticketsOff}.
+              </p>
+            )}
           </>
         )}
       </div>

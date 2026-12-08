@@ -42,6 +42,7 @@ OUT_OF_DATE = "The queue is out of date: rebuild it first"
 RUNNING = "Tickets are being made"
 NO_QUEUE = "No work queue yet"
 NOTHING = "No work order can get a ticket"
+REBUILD_IN_RUN = "Tickets are being made: rebuild after the run"
 _NEW = "new"
 #: The fields of a work order that its ticket shows.
 _GOAL, _BUILDS, _PROOF = "goal", "builds", "proof"
@@ -265,6 +266,11 @@ class TicketService:
             running,
             off,
         )
+
+    def check_rebuild(self, tdd_id: UUID) -> None:
+        """`TicketsRefused` while a run of `tdd_id` goes: a rebuild waits for it."""
+        if tdd_id in self._running:
+            raise TicketsRefused(REBUILD_IN_RUN)
 
     async def start(self, tdd_id: UUID) -> None:
         """Start a run in the background. `TicketsRefused` with the reason when it is off."""

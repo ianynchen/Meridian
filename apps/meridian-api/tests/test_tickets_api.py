@@ -144,6 +144,22 @@ async def test_a_press_makes_the_tickets(
     assert (after["running"], after["counts"]) == (False, [])
 
 
+async def test_no_rebuild_while_tickets_are_made(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, gate: asyncio.Event
+) -> None:
+    tdd_id, _ = await two_plans(client, engine, deps)
+    assert (await client.post(f"/documents/{tdd_id}/queue")).status_code == 200
+    gate.clear()  # the run holds at its first `create`
+    assert (await client.post(f"/documents/{tdd_id}/tickets")).status_code == 202
+    refused = await client.post(f"/documents/{tdd_id}/queue")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Tickets are being made: rebuild after the run"
+    gate.set()
+    assert deps.tickets is not None
+    await deps.tickets.wait_idle()
+    assert (await client.post(f"/documents/{tdd_id}/queue")).status_code == 200
+
+
 async def test_no_ticket_service_is_a_503(deps: AppDeps) -> None:
     transport = httpx.ASGITransport(app=make_app(replace(deps, tickets=None)))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:

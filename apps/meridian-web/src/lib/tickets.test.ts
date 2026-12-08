@@ -72,6 +72,7 @@ describe("confirmLines", () => {
     );
     expect(lines).toEqual({
       title: "Make 5 tickets?",
+      lead: 'Each work order in a wave gets one ticket, with "blocked by" links that follow its needs.',
       targets: ["3 in GitHub acme/orders", "2 in Plane ACME/BILL"],
       skipped: [
         {
@@ -88,6 +89,15 @@ describe("confirmLines", () => {
       confirmLines(view({ counts: [{ name: "GitHub acme/orders", count: 1 }] }))
         .title,
     ).toBe("Make 1 ticket?");
+  });
+
+  it("asks to update the tickets when no work order needs a new one", () => {
+    expect(confirmLines(view({ tickets: [made(1)] }))).toEqual({
+      title: "Update the tickets?",
+      lead: "No new ticket: the run adds missing blocked-by links and writes the comments for moved, changed or removed work orders.",
+      targets: [],
+      skipped: [],
+    });
   });
 });
 
@@ -118,6 +128,16 @@ describe("statusLine", () => {
     });
     expect(statusLine(view({ tickets: [made(1), failed, other] }))).toBe(
       "1 ticket made, 2 failed: Bill an order WO-BIL-01 (Plane refused the token); Refund WO-BIL-02 (timed out). Press again to try the failed ones.",
+    );
+  });
+
+  it("leaves the HTTP status of the error out of the line", () => {
+    const refused = ticket({
+      ...failed,
+      error: "Plane refused the token (401)",
+    });
+    expect(statusLine(view({ tickets: [made(1), refused] }))).toBe(
+      "1 ticket made, 1 failed: Bill an order WO-BIL-01 (Plane refused the token). Press again to try the failed one.",
     );
   });
 
