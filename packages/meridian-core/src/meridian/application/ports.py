@@ -1,6 +1,6 @@
 """Ports the application layer depends on; adapters implement them."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -528,6 +528,10 @@ class DocumentText:
     commit: str
     sextant_version: str
     finished_at: datetime
+
+
+#: The repo names of the system with that name, or None when there is none.
+SystemRepos = Callable[[str], Awaitable[list[str] | None]]
 
 
 class SystemStore(Protocol):

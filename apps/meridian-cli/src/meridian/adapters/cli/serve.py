@@ -155,6 +155,7 @@ async def prepare(
     systems = SystemsService(store, config.sextant, config.scratch_dir, _scan_cap(config))
     await systems.refresh_version()
     stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
+    service.use_systems(systems.repo_names)
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(*build_runner(new, service, declaration, sweep, make_engine))

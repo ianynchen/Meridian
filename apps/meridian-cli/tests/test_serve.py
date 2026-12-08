@@ -110,6 +110,8 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
             config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
         )
         assert deps.systems is not None
+        # the Ratify gate checks a TDD's system and repos against the Systems list
+        assert deps.service._system_repos == deps.systems.repo_names
         detail = await deps.systems.system_detail(system.id)
         assert detail.sextant_version == "9.9.9"
         last = detail.repos[0].last

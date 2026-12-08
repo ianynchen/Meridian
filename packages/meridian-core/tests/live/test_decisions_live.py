@@ -69,9 +69,10 @@ async def test_a_real_decisions_run_records_a_waiting_decision_for_each_item(
                   {"label": "B", "name": "Big service", **OPTION, "state": "rejected",
                    "why_rejected": "Slower."})  # fmt: skip
         await add(service, live_store, tdd.id, "design-summary",
-                  {"summary": "One small service.", "realizes": REQS})  # fmt: skip
+                  {"summary": "One small service.", "realizes": REQS, "system": "Shop"})  # fmt: skip
         await add(service, live_store, tdd.id, "components",
-                  {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves orders."})  # fmt: skip
+                  {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves orders.",
+                   "repo": "api"})  # fmt: skip
         await add(service, live_store, tdd.id, "contracts",
                   {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
                    "parties": ["COMP-ACME-01"],

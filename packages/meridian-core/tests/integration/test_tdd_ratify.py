@@ -92,8 +92,11 @@ async def complete_tdd(
     nfrs: list[str] = NFR_IDS,
     state: str = "decided",
     contract: bool = True,
+    system: str | None = "Shop",
+    repo: str | None = "api",
 ) -> None:
-    """The TDD fields of a complete design, minus the one each keyword drops."""
+    """The TDD fields of a complete design, minus the one each keyword drops (`system` and
+    `repo` are v27 fields: None for an older declaration)."""
     option = {"summary": "S.", "components": "C.", "decisions": "D.", "nfr_fit": "F.",
               "risks": "R.", "current_cost": "None."}  # fmt: skip
     await add(service, store, tdd_id, "solution-options",
@@ -101,9 +104,11 @@ async def complete_tdd(
     await add(service, store, tdd_id, "solution-options",
               {"label": "B", "name": "B", **option, "state": "rejected", "why_rejected": "Slower."})  # fmt: skip
     await add(service, store, tdd_id, "design-summary",
-              {"summary": "One service.", "realizes": realizes})  # fmt: skip
+              {"summary": "One service.", "realizes": realizes,
+               **({"system": system} if system else {})})  # fmt: skip
     await add(service, store, tdd_id, "components",
-              {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves."})  # fmt: skip
+              {"label": "C1", "name": "Api", "op": "add", "responsibility": "Serves.",
+               **({"repo": repo} if repo else {})})  # fmt: skip
     await add(service, store, tdd_id, "contracts",
               {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
                "parties": ["COMP-ACME-01"], "description": "Reads orders.",
@@ -182,7 +187,7 @@ async def test_a_contract_with_no_provider_is_refused_at_ratify(meridian_store: 
     spec, "Declaration v25")."""
     v24 = AuthoringService(meridian_store, load_declaration(24))
     _, _, tdd_id = await chain(v24, meridian_store)
-    await complete_tdd(v24, meridian_store, tdd_id)
+    await complete_tdd(v24, meridian_store, tdd_id, system=None, repo=None)
     await add(v24, meridian_store, tdd_id, "components",
               {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps."})  # fmt: skip
     contract = (await latest(meridian_store, tdd_id)).structured["contracts"][0]

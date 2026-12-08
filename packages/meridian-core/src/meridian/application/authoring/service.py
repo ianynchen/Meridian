@@ -37,6 +37,7 @@ from meridian.application.docmodel.dependencies import (
     check_across_components,
 )
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
+from meridian.application.docmodel.placement import check_systems, placement
 from meridian.application.docmodel.queue import (
     INTEGRATION,
     Direction,
@@ -80,6 +81,7 @@ from meridian.application.ports import (
     SuggestionOutOfDate,
     SuggestionRow,
     SuggestionWaiting,
+    SystemRepos,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -480,6 +482,12 @@ class AuthoringService:
         self._store = store
         self._declaration = declaration
         self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
+        self._system_repos: SystemRepos | None = None
+
+    def use_systems(self, lookup: SystemRepos) -> None:
+        """Set at wiring: `lookup(name)` is the repo names of the system with that name, or
+        None; the Ratify gate checks a TDD's system and repos against it."""
+        self._system_repos = lookup
 
     def on_decisions_pending(self, check: Callable[[UUID], Awaitable[bool]]) -> None:
         """Set at wiring: `check(document_id)` is whether the decision sweep has items left."""
@@ -2449,6 +2457,12 @@ class AuthoringService:
             reasons += _rests_on_no_fact(decl, stored, ancestors)
             content = stored.as_document_content()
             parts = await self.parts_for(document_id)
+            system = placement(decl, content).system
+            placed = (
+                check_systems(decl, content, await self._system_repos(system))
+                if system is not None and self._system_repos is not None
+                else []
+            )
             # Every finding against the parent gates: a save may keep a known failure (journey §7).
             reasons += [
                 f"{titles.get(f.section or '', f.section)}: {f.message}"
@@ -2458,6 +2472,7 @@ class AuthoringService:
                         for f in check_document(decl, content)
                         if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES | DEPENDENCY_CODES
                     ),
+                    *placed,
                     *check_against_parent(decl, content, ancestors),
                     *check_across_components(decl, content, ancestors, parts),
                     *check_integration(decl, content, ancestors, parts, _names(ancestors)),

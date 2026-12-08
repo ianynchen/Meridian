@@ -70,10 +70,11 @@ async def test_low_level_design_rounds_design_their_component(
                   {"label": "B", "name": "Big service", **OPTION, "state": "rejected",
                    "why_rejected": "Slower."})  # fmt: skip
         await add(service, live_store, tdd.id, "design-summary",
-                  {"summary": "One small service.", "realizes": REQS})  # fmt: skip
+                  {"summary": "One small service.", "realizes": REQS, "system": "Shop"})  # fmt: skip
         await add(service, live_store, tdd.id, "components",
                   {"label": "C1", "name": "Api", "op": "change", "existing": "#db-py",
-                   "responsibility": "Serves orders from the database module."})  # fmt: skip
+                   "responsibility": "Serves orders from the database module.",
+                   "repo": "orders"})  # fmt: skip
         await add(service, live_store, tdd.id, "contracts",
                   {"label": "K1", "name": "Orders API", "kind": "api", "op": "add",
                    "parties": ["COMP-ACME-01"], "others": ["#db-py"],
