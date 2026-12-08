@@ -1,6 +1,7 @@
 """The `IssueTracker` seam is a structural contract, so it is checked structurally.
 
-ARCHITECTURE §5.5 fixes four methods and their names; an adapter satisfies the
+ARCHITECTURE §5.5 fixes the methods and their names (MERIDIAN-145 adds `find`, `block`
+and `close`); an adapter satisfies the
 port by shape, with no base class to inherit. The test therefore defines a
 conforming stub and asserts the type checker's runtime counterpart agrees —
 which is what would break if a method were renamed, dropped, or made
@@ -9,7 +10,7 @@ synchronous (every call is awaited by the plan hand-off of §5.5).
 
 import inspect
 
-from meridian.adapters.integrations import (
+from meridian.application.tickets.ports import (
     BackLinks,
     IssueTracker,
     TicketBody,
@@ -18,26 +19,36 @@ from meridian.adapters.integrations import (
     WorkOrderRef,
 )
 
-EXPECTED_METHODS = ("create", "link_back", "read_status", "comment")
+EXPECTED_METHODS = ("create", "find", "block", "link_back", "read_status", "comment", "close")
+HANDLE = TicketHandle("github.com", "github.com/acme/orders", "101", "#1", "https://x/1")
 
 
 class _ConformingTracker:
     """A structurally conforming adapter: the minimum FR-4.1 will be written against."""
 
     async def create(self, wo: WorkOrderRef, body: TicketBody, *, dedupe_key: str) -> TicketHandle:
-        return TicketHandle()
+        return HANDLE
+
+    async def find(self, dedupe_key: str) -> TicketHandle | None:
+        return None
+
+    async def block(self, ticket: TicketHandle, blocked_by: TicketHandle) -> bool:
+        return True
 
     async def link_back(self, handle: TicketHandle, refs: BackLinks) -> None:
         return None
 
     async def read_status(self, handle: TicketHandle) -> TicketStatus:
-        return TicketStatus()
+        return "not_started"
 
     async def comment(self, handle: TicketHandle, text: str) -> None:
         return None
 
+    async def close(self, handle: TicketHandle, text: str) -> None:
+        return None
 
-def test_the_port_declares_exactly_the_four_methods_architecture_specifies() -> None:
+
+def test_the_port_declares_exactly_the_methods_architecture_specifies() -> None:
     declared = {
         name
         for name in vars(IssueTracker)

@@ -5,7 +5,8 @@ Meridian's library (ARCHITECTURE §6): the **domain** and **application** layers
 services that gate it — plus the adapter *modules* with a real seam:
 `meridian.adapters.store` (PostgreSQL, the `meridian` schema) and
 `meridian.adapters.integrations` (the embedder behind the optional
-`embeddings` extra, the IssueTracker port). Layering inside the package is
+`embeddings` extra, the tracker adapters behind the IssueTracker port of
+`meridian.application.tickets.ports`). Layering inside the package is
 enforced by import-linter: `adapters → application → domain`, the domain pure,
 the application driver-free.
 

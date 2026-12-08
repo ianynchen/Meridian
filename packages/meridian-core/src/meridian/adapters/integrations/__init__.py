@@ -1,26 +1,6 @@
 """Meridian's outward adapters (ARCHITECTURE §6).
 
-Tradewind (every LLM and agent call), Sextant (ACTUAL architecture) and the
-`IssueTracker` port that hands work orders to a tracker.
-
-Scaffold: only the port is declared. Its adapters — GitHub natively, MCP for
-Plane and Jira — land with FR-4.1.
+Tradewind (every LLM and agent call), Sextant (ACTUAL architecture), the
+embedder, and the tracker adapters (`plane`, with `http` for their calls) behind
+the `IssueTracker` port of `meridian.application.tickets.ports`.
 """
-
-from meridian.adapters.integrations.issue_tracker import (
-    BackLinks,
-    IssueTracker,
-    TicketBody,
-    TicketHandle,
-    TicketStatus,
-    WorkOrderRef,
-)
-
-__all__ = [
-    "BackLinks",
-    "IssueTracker",
-    "TicketBody",
-    "TicketHandle",
-    "TicketStatus",
-    "WorkOrderRef",
-]
