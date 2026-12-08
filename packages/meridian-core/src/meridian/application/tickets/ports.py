@@ -26,7 +26,10 @@ required invariants, ordering and idempotency expectations"):
 """
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Final, Literal, Protocol
+
+#: The last line of a ticket's body is this and the dedupe key; GitHub's `find` matches it.
+KEY_LINE: Final = "meridian-key: "
 
 
 class TrackerError(RuntimeError):

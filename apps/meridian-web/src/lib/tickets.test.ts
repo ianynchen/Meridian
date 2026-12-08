@@ -5,6 +5,7 @@ import {
   showTicketColumn,
   statusLine,
   ticketCell,
+  ticketsOff,
 } from "./tickets";
 
 type View = components["schemas"]["TicketsOut"];
@@ -200,5 +201,25 @@ describe("ticketCell", () => {
     });
     expect(ticketCell(ticket({}))).toBeNull();
     expect(ticketCell(ticket({ state: "pending" }))).toBeNull();
+  });
+});
+
+describe("ticketsOff", () => {
+  it("shows the API's reason when it gives one", () => {
+    const reason = "The queue is out of date: rebuild it first";
+    expect(ticketsOff(view({ off_reason: reason }), true, false)).toBe(reason);
+    expect(
+      ticketsOff(
+        view({ running: true, off_reason: "Tickets are being made" }),
+        true,
+        false,
+      ),
+    ).toBe("Tickets are being made");
+  });
+
+  it("says why when there is no view, and nothing when the press is on", () => {
+    expect(ticketsOff(null, false, false)).toBe("No work queue yet");
+    expect(ticketsOff(null, true, true)).toBe("The tickets could not be read");
+    expect(ticketsOff(view({}), true, false)).toBeNull();
   });
 });

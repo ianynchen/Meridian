@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 from conftest import PORTAL, FakeEngine
+from test_component_dependencies_api import put, structured
 from test_slice2 import detail
 from test_work_queue_api import two_plans
 
@@ -158,6 +159,36 @@ async def test_no_rebuild_while_tickets_are_made(
     assert deps.tickets is not None
     await deps.tickets.wait_idle()
     assert (await client.post(f"/documents/{tdd_id}/queue")).status_code == 200
+
+
+async def test_no_work_order_with_a_target_is_a_400(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id, _ = await two_plans(client, engine, deps)
+    assert (await client.post(f"/documents/{tdd_id}/queue")).status_code == 200
+    assert deps.systems is not None
+    found = await deps.systems.system_named("Shop")
+    assert found is not None
+    shop, repos = found
+    api = next(r for r in repos if r.name == "api")
+    await deps.systems.update_repo(shop.id, api.id, api.url, api.branch, None)
+    refused = await client.post(f"/documents/{tdd_id}/tickets")
+    assert (refused.status_code, refused.json()["detail"]) == (
+        400,
+        "No work order can get a ticket",
+    )
+
+
+async def test_an_out_of_date_queue_is_a_409(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id, ids = await two_plans(client, engine, deps)
+    assert (await client.post(f"/documents/{tdd_id}/queue")).status_code == 200
+    first = (await structured(deps, ids["plan1"]))["work-orders"][0]
+    await put(deps, ids["plan1"], "work-orders", {"title": "Late", "goal": "Later.", "builds": first["builds"], "proof": first["proof"]})  # fmt: skip
+    refused = await client.post(f"/documents/{tdd_id}/tickets")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "The queue is out of date: rebuild it first"
 
 
 async def test_no_ticket_service_is_a_503(deps: AppDeps) -> None:

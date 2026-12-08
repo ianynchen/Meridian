@@ -23,6 +23,7 @@ from meridian.application.ports import RepoRow, SystemRow
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.ports import (
+    KEY_LINE,
     BackLinks,
     TicketBody,
     TicketHandle,
@@ -40,7 +41,8 @@ from meridian.application.tickets.service import (
 )
 
 ORIGIN = "https://meridian.test"
-PLANE = "https://app.plane.so/acme/projects/p1/issues"
+PROJECT = "0b6f3c2a-5d1e-4f7a-9c3b-2e8d1a4f6b90"
+PLANE = f"https://app.plane.so/acme/projects/{PROJECT}/issues"
 TRACKERS = {
     "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t"),
     "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "t"),
@@ -83,9 +85,8 @@ class FakeTracker:
             await self._hub.gate.wait()
         n = len(self._hub.tickets) + 1
         target = self._target.target
-        handle = TicketHandle(
-            self._target.host, target, f"id-{n}", f"#{n}", f"https://{target}/{n}"
-        )
+        number = f"BILL-{n}" if self._target.kind == "plane" else f"#{n}"
+        handle = TicketHandle(self._target.host, target, f"id-{n}", number, f"https://{target}/{n}")
         self._hub.tickets[dedupe_key] = (handle, body)
         self._hub.calls.append(("create", wo.work_order, target))
         if wo.work_order in self._hub.lose:
@@ -119,6 +120,7 @@ class FakeTracker:
     async def close(self, handle: TicketHandle, text: str) -> None:
         self._check()
         self._hub.calls.append(("close", handle.url, text))
+        self._hub.status[handle.url] = "done"
 
 
 @pytest.fixture
@@ -228,7 +230,7 @@ def test_each_skip_reason() -> None:
     assert target(component="integration") == "no issues link for Shop"
     assert target(repo="web") == "no tracker for gitlab.com in meridian.toml"
     plane = IssuesTarget(
-        "plane", "app.plane.so", "app.plane.so/acme/p1", workspace="acme", project="p1"
+        "plane", "app.plane.so", f"app.plane.so/acme/{PROJECT}", workspace="acme", project=PROJECT
     )
     assert target(issues=PLANE) == plane  # the system's link when the repo has none
     assert target(component="integration", issues=PLANE) == plane
@@ -248,12 +250,12 @@ async def test_each_wave_work_order_has_its_target(
         (W1, "GitHub acme/api", None),
         (W1B, "GitHub acme/api", None),
         (W3, "GitHub acme/web", None),
-        (W2, "Plane p1", None),  # store has no issues link: the system's
-        (IWO, "Plane p1", None),  # integration: the system's
+        (W2, "Plane acme/0b6f3c2a", None),  # store has no issues link: the system's
+        (IWO, "Plane acme/0b6f3c2a", None),  # integration: the system's
     ]
     assert view.counts == (
         TargetCount("GitHub acme/api", 2), TargetCount("GitHub acme/web", 1),
-        TargetCount("Plane p1", 2),
+        TargetCount("Plane acme/0b6f3c2a", 2),
     )  # fmt: skip
     assert (view.skipped, view.running, view.off_reason) == ((), False, None)
 
@@ -272,12 +274,14 @@ async def test_each_wave_work_order_has_its_target(
 
 def test_a_body_with_no_goal_starts_with_its_ids() -> None:
     item = {"id": "WO-1", "builds": ["FLOW-1"], "proof": []}
-    assert ticket_markdown(item, [], "https://m/documents/p#WO-1", "k").splitlines() == [
+    lines = ticket_markdown(item, [], "https://m/documents/p#WO-1", "k").splitlines()
+    assert lines == [
         "Builds: FLOW-1",
         "In Meridian: https://m/documents/p#WO-1",
         "",
         "meridian-key: k",
     ]
+    assert lines[-1] == KEY_LINE + "k"  # the line the GitHub adapter's `find` matches
 
 
 async def test_a_press_makes_one_ticket_for_each_wave_work_order(
@@ -290,9 +294,11 @@ async def test_a_press_makes_one_ticket_for_each_wave_work_order(
     view = await press(tickets, queued.tdd)
     assert [(c[1], c[2]) for c in hub.of("create")] == [
         (W1, "github.com/acme/api"), (W1B, "github.com/acme/api"), (W3, "github.com/acme/web"),
-        (W2, "app.plane.so/acme/p1"), (IWO, "app.plane.so/acme/p1"),
+        (W2, f"app.plane.so/acme/{PROJECT}"), (IWO, f"app.plane.so/acme/{PROJECT}"),
     ]  # fmt: skip
     assert all(t.state == "made" and t.number for t in view.tickets)
+    # a made row names the Plane project by its identifier
+    assert {t.target for t in view.tickets if t.work_order in (W2, IWO)} == {"Plane BILL"}
     url = urls(view)
 
     [w2] = [t for t in view.tickets if t.work_order == W2]
@@ -300,7 +306,7 @@ async def test_a_press_makes_one_ticket_for_each_wave_work_order(
     queue = await service.queue_view(queued.tdd)
     assert queue is not None
     [needs] = [e.needs for e in queue.entries if e.ref == (C2, W2)]
-    key = f"{queued.tdd}/{w2.plan_id}/{W2}@app.plane.so/acme/p1"
+    key = f"{queued.tdd}/{w2.plan_id}/{W2}@app.plane.so/acme/{PROJECT}"
     handle, body = hub.tickets[key]
     assert (handle.url, body.title) == (w2.url, "Serve")
     assert body.markdown.splitlines() == [
@@ -504,6 +510,37 @@ async def test_a_moved_work_order(
     hub.calls.clear()
     await press(tickets, queued.tdd)
     assert hub.calls == []
+
+
+async def test_a_work_order_moved_back_gets_a_new_ticket(
+    tickets: TicketService,
+    queued: Integration,
+    hub: Hub,
+    systems: SystemsService,
+    shop: UUID,
+    meridian_store: MeridianStore,
+) -> None:
+    """A to B to A: the old ticket at A was closed, so A gets a new one; B's ticket moves."""
+    first = urls(await press(tickets, queued.tdd))[W3]
+    web = next(r for r in await meridian_store.repos(shop) if r.name == "web")
+    for issues in ("https://github.com/acme/shop-web/issues", web.issues_url):
+        await systems.update_repo(shop, web.id, web.url, web.branch, issues)
+        hub.calls.clear()
+        view = await press(tickets, queued.tdd)
+    [w3] = [t for t in view.tickets if t.work_order == W3]
+    rows = {
+        r.target: r for r in await meridian_store.ticket_links(queued.tdd) if r.work_order == W3
+    }
+    moved = rows["github.com/acme/shop-web"].url
+    assert (w3.target, w3.state) == ("GitHub acme/web", "made") and w3.url not in (first, moved)
+    assert hub.calls == [
+        ("create", W3, "github.com/acme/web"),
+        ("close", moved, MOVED.format(w3.url)),
+    ]
+    assert (rows["github.com/acme/web"].url, rows["github.com/acme/shop-web"].state) == (
+        w3.url,
+        "moved",
+    )
 
 
 # -- when a press is refused

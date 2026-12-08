@@ -52,6 +52,17 @@ export function statusLine(v: View): string {
   return `${done}, ${failed.length} failed: ${which}. Press again to try the failed ${failed.length === 1 ? "one" : "ones"}.`;
 }
 
+/** Why "Make tickets" is off: the API's reason; with no view, no queue or a failed read. */
+export function ticketsOff(
+  v: View | null,
+  queueBuilt: boolean,
+  readFailed: boolean,
+): string | null {
+  if (v?.off_reason) return v.off_reason;
+  if (!queueBuilt) return "No work queue yet";
+  return readFailed ? "The tickets could not be read" : null;
+}
+
 /** The waves table gets its Ticket column when a work order has a ticket or a failure. */
 export function showTicketColumn(v: View): boolean {
   return v.tickets.some((t) => t.state === "made" || t.state === "failed");

@@ -14,6 +14,7 @@ import httpx
 from meridian.adapters.integrations.http import with_retry
 from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.ports import (
+    KEY_LINE,
     BackLinks,
     TicketBody,
     TicketHandle,
@@ -22,7 +23,6 @@ from meridian.application.tickets.ports import (
 )
 
 API_VERSION: Final = "2022-11-28"
-KEY_LINE: Final = "meridian-key: "
 
 
 def _n(handle: TicketHandle) -> str:

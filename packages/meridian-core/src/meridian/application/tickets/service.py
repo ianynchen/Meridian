@@ -28,6 +28,7 @@ from meridian.application.ports import RepoRow, RevisionRow, SystemRow, TicketLi
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.model import IssuesTarget, TrackerSettings, parse_issues_link
 from meridian.application.tickets.ports import (
+    KEY_LINE,
     IssueTracker,
     TicketBody,
     TicketHandle,
@@ -63,7 +64,7 @@ class WaveTicket:
     component: str
     work_order: str
     title: str
-    target: str  # "GitHub acme/orders", "Plane <project id>"
+    target: str  # "GitHub acme/orders", "Plane BILL"
     state: Literal["pending", "made", "failed", "moved"] | None
     number: str | None
     url: str | None
@@ -134,7 +135,7 @@ def ticket_target(
 
 def ticket_markdown(item: Mapping[str, object], needs: Sequence[str], link: str, key: str) -> str:
     """The ticket's body: the goal; Builds, Proof and Depends on (each when it has ids); the
-    work order in Meridian; the last line `meridian-key: <key>`."""
+    work order in Meridian; the last line `KEY_LINE` and the key."""
     goal = item.get(_GOAL)
     lines = [f"{goal}", ""] if isinstance(goal, str) and goal.strip() else []
     lines += [
@@ -146,7 +147,7 @@ def ticket_markdown(item: Mapping[str, object], needs: Sequence[str], link: str,
         )
         if ids
     ]
-    return "\n".join([*lines, f"In Meridian: {link}", "", f"meridian-key: {key}"])
+    return "\n".join([*lines, f"In Meridian: {link}", "", KEY_LINE + key])
 
 
 def _item(content: StoredContent, wo: str) -> Mapping[str, object]:
@@ -160,10 +161,18 @@ def _bare(item: Mapping[str, object]) -> dict[str, object]:
     return {k: v for k, v in item.items() if k not in _SAVED}
 
 
-def _name(target: IssuesTarget) -> str:
+def _name(target: IssuesTarget, links: Sequence[TicketLinkRow]) -> str:
+    """The target's name: "GitHub acme/orders"; "Plane BILL" from a made ticket's number
+    ("BILL-7"), else "Plane <workspace>/<first 8 characters of the project id>"."""
     if target.kind == "github":
         return f"GitHub {target.owner}/{target.repo}"
-    return f"Plane {target.project}"
+    number = next(
+        (r.number for r in links if r.target == target.target and r.state == "made" and r.number),
+        None,
+    )
+    if number is not None:
+        return f"Plane {number.rsplit('-', 1)[0]}"
+    return f"Plane {target.workspace}/{(target.project or '')[:8]}"
 
 
 def _handle(row: TicketLinkRow) -> TicketHandle:
@@ -243,7 +252,7 @@ class TicketService:
                     component=entry.ref[0],
                     work_order=wo,
                     title=entry.title,
-                    target=_name(order.target),
+                    target=_name(order.target, read.links),
                     state=row.state if row else None,
                     number=row.number if row else None,
                     url=row.url if row else None,
@@ -273,10 +282,13 @@ class TicketService:
             raise TicketsRefused(REBUILD_IN_RUN)
 
     async def start(self, tdd_id: UUID) -> None:
-        """Start a run in the background. `TicketsRefused` with the reason when it is off."""
+        """Start a run in the background. `TicketsRefused` with the reason when it is off;
+        `ValueError` when no work order can get a ticket (nothing to make: a 400)."""
         view = await self.tickets_view(tdd_id)
         if view is None:
             raise TicketsRefused(NO_QUEUE)
+        if view.off_reason == NOTHING:
+            raise ValueError(NOTHING)
         if view.off_reason is not None:
             raise TicketsRefused(view.off_reason)
         if not await self._store.start_ticket_run(tdd_id):
@@ -357,9 +369,11 @@ class TicketService:
                     to = tracker(row)
                     body = self._body(order, revision, row.dedupe_key, made, queue)
                     ref = WorkOrderRef(str(tdd_id), str(order.plan_id), wo)
-                    handle = await to.find(row.dedupe_key) or await to.create(
-                        ref, body, dedupe_key=row.dedupe_key
-                    )
+                    handle = await to.find(row.dedupe_key)
+                    # a done ticket is the old one of a work order that moved back: a new one
+                    if handle is not None and await to.read_status(handle) == "done":
+                        handle = None
+                    handle = handle or await to.create(ref, body, dedupe_key=row.dedupe_key)
                 except Exception as error:  # noqa: BLE001 - this work order only
                     await self._store.ticket_failed(row.dedupe_key, _one_line(error))
                     continue

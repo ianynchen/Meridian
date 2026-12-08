@@ -11,6 +11,7 @@ import {
   type TicketCell,
   ticketCell,
   confirmLines as ticketLines,
+  ticketsOff,
 } from "@/lib/tickets";
 import {
   builtLine,
@@ -493,13 +494,7 @@ export function WorkQueue({
     ? queue.waiting.reduce((n, g) => n + g.work_orders.length, 0)
     : 0;
   const boxOpen = !!preview || askTickets;
-  const ticketsOff = running
-    ? "Tickets are being made"
-    : !queue
-      ? "No work queue yet"
-      : tickets === "failed"
-        ? "The tickets could not be read"
-        : (view?.off_reason ?? null);
+  const offReason = ticketsOff(view, !!queue, tickets === "failed");
   const notReady = readinessLine(
     data,
     !!queue && (queue.waves.length > 0 || waiting > 0),
@@ -548,16 +543,16 @@ export function WorkQueue({
             <button
               type="button"
               ref={make}
-              disabled={busy || boxOpen || !view || !!ticketsOff}
-              aria-describedby={ticketsOff ? ticketsWhy : undefined}
+              disabled={busy || boxOpen || !view || !!offReason}
+              aria-describedby={offReason ? ticketsWhy : undefined}
               onClick={() => setAskTickets(true)}
             >
               Make tickets
             </button>
             {/* while a run goes the status line says it: the reason is for screen readers */}
-            {ticketsOff && (
+            {offReason && (
               <p id={ticketsWhy} className={running ? "sr-only" : undefined}>
-                {ticketsOff}.
+                {offReason}.
               </p>
             )}
           </>

@@ -1362,6 +1362,7 @@ version = "0.9.0"
 source = { editable = "apps/meridian-cli" }
 dependencies = [
     { name = "binnacle-core" },
+    { name = "httpx" },
     { name = "meridian-api" },
     { name = "meridian-core" },
     { name = "psycopg", extra = ["binary", "pool"] },
@@ -1372,6 +1373,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
+    { name = "httpx" },
     { name = "meridian-api", editable = "apps/meridian-api" },
     { name = "meridian-core", editable = "packages/meridian-core" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },

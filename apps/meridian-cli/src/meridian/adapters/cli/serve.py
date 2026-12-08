@@ -198,7 +198,7 @@ def _tickets(
     """The ticket service, its trackers on one HTTP client. The trackers and their tokens are
     those of the start: a settings save parses without running `token_command`."""
     trackers = config.trackers
-    client = httpx.AsyncClient()
+    client = httpx.AsyncClient(timeout=30)  # httpx's 5 s default fails a slow create: a failed row
     stack.push_async_callback(client.aclose)  # LIFO: after the runs end, before the store
 
     def tracker_for(target: IssuesTarget) -> IssueTracker:

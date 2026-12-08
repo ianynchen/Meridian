@@ -1766,7 +1766,8 @@ orders that get none. **Make tickets** then runs in the background; you can leav
   "Tickets are being made: rebuild after the run".
 - **API.** `GET /documents/{tdd_id}/tickets` gives the tickets, the skipped work orders, the
   count for each target and whether a run goes (404 when there is no queue). `POST` starts a
-  run (202), or answers 409 with the reason when **Make tickets** is off.
+  run (202), or answers 409 with the reason when **Make tickets** is off (400 when no work
+  order can get a ticket).
 - **One failure does not stop the others.** A tracker that refuses the token fails only its
   tickets; the page shows the line, and the next press tries again.
 
