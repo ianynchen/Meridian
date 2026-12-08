@@ -7,6 +7,7 @@ from meridian.application.docmodel.placement import (
     Placement,
     check_placement,
     check_systems,
+    describe_placement_checks,
     placement,
 )
 from meridian.domain.docmodel import DocFinding, DocumentContent
@@ -110,3 +111,14 @@ def test_check_systems_with_no_such_system_names_only_the_system() -> None:
 
 def test_check_systems_with_no_system_named_is_left_to_system_missing() -> None:
     assert check_systems(D, tdd(component("COMP-X-01", "Api", repo="api")), None) == []
+
+
+def test_a_v27_tdd_type_describes_its_placement_checks_and_a_v26_one_none() -> None:
+    assert describe_placement_checks(D.document_type("tdd")) == [
+        "design-summary: Ratify needs a system: the name of a system in Systems",
+        (
+            "components: Ratify needs a repo for each item: a repo of the system, or a new one"
+            " (repo_op new) that the system does not have"
+        ),
+    ]
+    assert describe_placement_checks(load_declaration(26).document_type("tdd")) == []
