@@ -57,6 +57,26 @@ async def test_start_one_component(service: AuthoringService, meridian_store: Me
     assert "ref-malformed" not in codes
 
 
+async def test_the_parent_link_holds_the_components_repo(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The parent link copies the component's `repo`; a component without one gives no repo,
+    and never the TDD's id (the field is not the `tdd` field)."""
+    *_, tdd_id = await chain(service, meridian_store)
+    await complete_tdd(service, meridian_store, tdd_id)
+    await add(service, meridian_store, tdd_id, "components",
+              {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps.",
+               "repo": "orders", "repo_op": "new"})  # fmt: skip
+    await ratify(service, meridian_store, tdd_id)
+    with_repo = await service.start_child(tdd_id, operator(), C2)
+    [link] = (await latest(meridian_store, with_repo.id)).structured["parent-tdd-link"]
+    assert (link["tdd"], link["component"], link["repo"]) == (str(tdd_id), C2, "orders")
+    without_repo = await service.start_child(tdd_id, operator(), C1)
+    [link] = (await latest(meridian_store, without_repo.id)).structured["parent-tdd-link"]
+    assert (link["tdd"], link["component"]) == (str(tdd_id), C1)
+    assert "repo" not in link
+
+
 async def test_a_low_level_tdd_has_its_own_prefix(
     service: AuthoringService, meridian_store: MeridianStore
 ):

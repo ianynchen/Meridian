@@ -9,7 +9,7 @@ from meridian.application.docmodel import (
 from meridian.domain.authoring import build_first_draft
 from meridian.domain.docmodel import DocumentContent, Field
 
-D = load_declaration()
+D = load_declaration(26)
 TYPE = D.document_type("integration-plan")
 
 

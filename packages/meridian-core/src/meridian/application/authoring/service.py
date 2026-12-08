@@ -1295,18 +1295,34 @@ class AuthoringService:
         )
 
     def _first_content(
-        self, child: DocumentType, parent: DocumentRow, item: str | None, prefix: str
+        self,
+        child: DocumentType,
+        parent: DocumentRow,
+        found: Mapping[str, object] | None,
+        prefix: str,
     ) -> StoredContent:
-        """A child's skeleton with only its system sections filled: the parent link, whose
-        ref into the parent names `item` and whose other fields name the parent, authored by
-        Meridian (the only system section so far)."""
+        """A child's skeleton with only its system sections filled: the parent link, authored
+        by Meridian (the only system section so far). Its ref into the parent names the parent
+        item `found`; a field named like a field of that item takes the item's value (a
+        component's repo), omitted when the item has none; every other field names the
+        parent."""
         meridian = engine().as_str()
         skeleton, _ = build_first_draft(self._declaration, child.id, prefix, {}, meridian)
         ref = _item_ref(child)
+        section = self.item_section(child)
+        shared = {f.name for f in section.item.fields} if section and section.item else set()
+
+        def value(f: Field) -> object:
+            if f is ref and found:
+                return found["id"]
+            if f.name in shared:
+                return (found or {}).get(f.name)
+            return str(parent.id)
+
         system = {
             s.id: (
                 {"block_id": mint_block_id(), "authored_by": meridian}
-                | {f.name: item if f is ref and item else str(parent.id) for f in s.item.fields},
+                | {f.name: v for f in s.item.fields if (v := value(f)) is not None},
             )
             for s in child.sections
             if s.populated_by == "system" and s.item is not None
@@ -1374,6 +1390,7 @@ class AuthoringService:
             raise ValueError(unfinished)
         title = "Integration plan" if child.id == "integration-plan" else parent.title
         section = self.item_section(child)
+        found = None
         if section is None:
             if item is not None:
                 raise ValueError("Only a child started from an item takes an item")
@@ -1398,7 +1415,7 @@ class AuthoringService:
                 raise ValueError(
                     f"{item} gives no valid prefix ({prefix!r}) for its {type_name(child.id)}"
                 )
-        content = self._first_content(child, parent, item, prefix)
+        content = self._first_content(child, parent, found, prefix)
         child_id = uuid4()
         return await self._store.insert_child(
             NewDocument(
