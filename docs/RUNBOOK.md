@@ -1778,9 +1778,13 @@ repos, made for the test.
 
 `packages/meridian-core/tests/live/test_tickets_live.py` builds a fixture (5 work orders in 3
 waves: Api and Web in GitHub, Store and the integration work order in Plane), makes the
-tickets, checks each through the adapters (`find` and `read_status`), presses again (no call
-to a tracker), moves the Web work order to the Api repo (a new ticket; the old one, not
-started, is closed), and closes all test tickets at the end.
+tickets, checks each through the adapters (`find` and `read_status`), presses again (no
+call that changes a tracker; reads such as `find` may happen), moves the Web and Store work
+orders to the Api repo (a new ticket each; the old ones, not started, are closed), and closes
+all test tickets at the end. "Started" is read from GitHub's assignee and linked pull
+requests, and from the state group of Plane. After the move, the new Store ticket is a GitHub
+ticket in the repo of the two Api tickets, so GitHub's native blocked-by call runs (the test
+checks the two `block` calls), and the integration ticket in Plane gets a text link to it.
 
 ```
 MERIDIAN_RUN_AGENT_LIVE=1 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
@@ -1796,10 +1800,13 @@ The test prints the ticket links. Then look in the trackers (the adapters cannot
 
 - In Plane, the integration ticket is blocked by the Store ticket (the direction of the
   relation).
-- The text "Blocked by <url>" is on the Store and integration tickets for the Api tickets
-  (a link across two trackers).
-- The Api repo and the Web repo are two repos: the fixture has no need between two GitHub
-  repos, so whether GitHub links two repos is not tested.
+- The text "Blocked by <url>" is on the first Store ticket and on the integration ticket for
+  the Api tickets, and on the integration ticket for the new Store ticket (links across two
+  trackers).
+- On the new Store ticket in GitHub, "blocked by" shows the two Api tickets (a native link
+  in one repo).
+- The fixture has no need between two GitHub repos, so whether GitHub links two repos (or
+  refuses and Meridian writes the text) is not tested.
 - A work order with an assignee stays open when it moves; the test does not do this (a unit
   test does).
 

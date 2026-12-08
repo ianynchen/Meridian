@@ -16,6 +16,7 @@ Real run, the environment (besides `MERIDIAN_RUN_AGENT_LIVE=1` and `MERIDIAN_TES
 """
 
 import asyncio
+import logging
 import os
 import subprocess
 import sys
@@ -71,13 +72,13 @@ class Setup:
     trackers: dict[str, TrackerSettings]
     links: dict[str, str]  # PLANE, GITHUB_API, GITHUB_WEB
     tracker_for: Callable[[IssuesTarget], IssueTracker]
-    calls: list[tuple[str, str]]  # (method, ticket url), in order
+    calls: list[tuple[str, str, str]]  # (method, ticket url, blocker url or ""), in order
 
 
 class Recording:
     """Passes each call to the real tracker, and records the calls that change a tracker."""
 
-    def __init__(self, inner: IssueTracker, calls: list[tuple[str, str]]) -> None:
+    def __init__(self, inner: IssueTracker, calls: list[tuple[str, str, str]]) -> None:
         self._inner, self._calls = inner, calls
 
     def __getattr__(self, name: str) -> Any:
@@ -88,7 +89,7 @@ class Recording:
         async def call(*args: Any, **kwargs: Any) -> Any:
             reply = await method(*args, **kwargs)
             ticket = reply if name == "create" else args[0]
-            self._calls.append((name, ticket.url))
+            self._calls.append((name, ticket.url, args[1].url if name == "block" else ""))
             return reply
 
         return call
@@ -112,7 +113,7 @@ def _token(file_var: str, command: list[str] | None = None) -> str:
 
 @pytest.fixture
 async def setup() -> AsyncIterator[Setup]:
-    calls: list[tuple[str, str]] = []
+    calls: list[tuple[str, str, str]] = []
     if FAKE:
         hub = Hub()
         yield Setup(FAKE_TRACKERS, FAKE_LINKS, lambda t: Recording(hub(t), calls), calls)  # type: ignore[arg-type,return-value]
@@ -242,8 +243,8 @@ async def test_make_tickets_against_real_trackers(
             # IWO waits for W2 in the same tracker (Plane): a native link; every other need
             # crosses a tracker: the text "Blocked by <url>" (no call shows which: look in
             # the trackers, see the RUNBOOK)
-            assert ("block", url[IWO]) in setup.calls
-            assert sum(1 for c in setup.calls if c[0] == "block") == 1
+            assert setup.calls.count(("block", url[IWO], url[W2])) == 1
+            assert [c[0] for c in setup.calls].count("block") == 1
             print("\nTickets made:", url)  # for the look in the trackers
 
             # 2. the second press: nothing new
@@ -251,21 +252,41 @@ async def test_make_tickets_against_real_trackers(
             assert await press(tickets, queued.tdd) == view
             assert setup.calls == []
 
-            # 3. move W3 (not started): its repo's issues go to the Api repo
-            web = next(r for r in await meridian_store.repos(shop) if r.name == "web")
-            await systems.update_repo(shop, web.id, web.url, web.branch, setup.links["GITHUB_API"])
-            old = url[W3]
+            # 3. move W3 (Web) and W2 (Store) to the Api repo, both not started: each gets a
+            # new ticket there and the old one is closed. W2 is now a GitHub ticket in the repo
+            # of W1 and W1B: GitHub's native blocked-by call runs. IWO (Plane) waits for the
+            # new W2 across trackers: a text link.
+            for name in ("web", "store"):
+                repo = next(r for r in await meridian_store.repos(shop) if r.name == name)
+                await systems.update_repo(
+                    shop, repo.id, repo.url, repo.branch, setup.links["GITHUB_API"]
+                )
+            old = {W3: url[W3], W2: url[W2]}
             moved = await press(tickets, queued.tdd)
-            [w3] = [t for t in moved.tickets if t.work_order == W3]
-            assert w3.state == "made" and w3.url != old and not w3.left_open
-            assert [c[0] for c in setup.calls] == ["create", "close"]
-            assert setup.calls[1] == ("close", old)  # a ticket not started is closed
-            [(target, handle)] = [(t, h) for t, h in await made_handles() if h.url == old]
+            new = {t.work_order: t for t in moved.tickets if t.work_order in old}
+            assert all(t.state == "made" and t.url != old[wo] for wo, t in new.items())
+            assert not any(t.left_open for t in new.values())
+            kinds = sorted(c[0] for c in setup.calls)
+            assert kinds == ["block", "block", "close", "close", "comment", "create", "create"]
+            w2 = new[W2].url
+            assert {c for c in setup.calls if c[0] in ("block", "close")} == {
+                ("block", w2, url[W1]),
+                ("block", w2, url[W1B]),
+                ("close", old[W3], ""),
+                ("close", old[W2], ""),
+            }  # a ticket not started is closed
+            assert ("comment", url[IWO], "") in setup.calls
             if not FAKE:  # the fake keeps no state
-                assert await setup.tracker_for(_target(target, setup)).read_status(handle) == "done"
+                for target, handle in await made_handles():
+                    if handle.url in old.values():
+                        to = setup.tracker_for(_target(target, setup))
+                        assert await to.read_status(handle) == "done"
     finally:
         # 4. close the test tickets (a ticket already closed is left)
         for target, handle in await made_handles():
-            to = setup.tracker_for(_target(target, setup))
-            if await to.read_status(handle) != "done":
-                await to.close(handle, "The live test of Meridian tickets ended.")
+            try:  # one error must not hide the failure or stop the other closes
+                to = setup.tracker_for(_target(target, setup))
+                if await to.read_status(handle) != "done":
+                    await to.close(handle, "The live test of Meridian tickets ended.")
+            except Exception:
+                logging.getLogger(__name__).exception("could not close %s", handle.url)

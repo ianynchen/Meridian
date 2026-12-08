@@ -26,6 +26,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Changed
 - "Rebuild the work queue" is refused while tickets are being made.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added
