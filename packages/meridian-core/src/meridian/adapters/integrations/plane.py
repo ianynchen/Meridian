@@ -5,6 +5,7 @@ Work items carry `external_source = "meridian"` and `external_id = <dedupe key>`
 """
 
 import html
+from collections.abc import Collection
 from typing import Any, Final
 
 import httpx
@@ -55,19 +56,21 @@ class PlaneTracker:
         self._identifier: str | None = None
         self._states: list[dict[str, Any]] | None = None
 
-    async def _call(self, method: str, path: str, **kwargs: Any) -> Any:
-        reply = await with_retry(
+    async def _call(
+        self, method: str, path: str, *, allow: Collection[int] = (), **kwargs: Any
+    ) -> httpx.Response:
+        return await with_retry(
             "Plane",
             self._token,
             lambda: self._client.request(
                 method, f"{self._base}{path}", headers={"X-API-Key": self._token}, **kwargs
             ),
+            allow=allow,
         )
-        return reply.json()
 
     async def _handle(self, item: dict[str, Any]) -> TicketHandle:
         if self._identifier is None:
-            self._identifier = (await self._call("GET", "/"))["identifier"]
+            self._identifier = (await self._call("GET", "/")).json()["identifier"]
         target = self._target
         return TicketHandle(
             host=target.host,
@@ -77,16 +80,25 @@ class PlaneTracker:
             url=f"https://{target.host}/{target.workspace}/projects/{target.project}/issues/{item['id']}",
         )
 
-    async def _all_states(self) -> list[dict[str, Any]]:
+    async def _all_states(self, *, fresh: bool = False) -> list[dict[str, Any]]:
         # shortcut: reads one page of 100 states, page on when a project has more.
-        if self._states is None:
-            self._states = (await self._call("GET", "/states/", params={"per_page": 100}))[
-                "results"
-            ]
+        if self._states is None or fresh:
+            reply = await self._call("GET", "/states/", params={"per_page": 100})
+            self._states = reply.json()["results"]
         return self._states
 
+    async def _group(self, state_id: str) -> str | None:
+        """The group of a state; the states are read again once when the id is new."""
+        for fresh in (False, True):
+            groups: dict[str, str] = {
+                s["id"]: s["group"] for s in await self._all_states(fresh=fresh)
+            }
+            if state_id in groups:
+                return groups[state_id]
+        return None
+
     async def create(self, wo: WorkOrderRef, body: TicketBody, *, dedupe_key: str) -> TicketHandle:
-        item = await self._call(
+        reply = await self._call(
             "POST",
             "/work-items/",
             json={
@@ -95,36 +107,42 @@ class PlaneTracker:
                 "external_source": SOURCE,
                 "external_id": dedupe_key,
             },
+            allow={409},
         )
-        return await self._handle(item)
+        if reply.status_code == 409:  # a work item has the key already: Plane names its id
+            reply = await self._call("GET", f"/work-items/{reply.json()['id']}/")
+        return await self._handle(reply.json())
 
     async def find(self, dedupe_key: str) -> TicketHandle | None:
-        page = await self._call(
-            "GET", "/work-items/", params={"external_id": dedupe_key, "external_source": SOURCE}
+        # With both parameters Plane returns the one matching work item, or 404 when none has
+        # the key; without `external_source` it does not filter.
+        reply = await self._call(
+            "GET",
+            "/work-items/",
+            params={"external_id": dedupe_key, "external_source": SOURCE},
+            allow={404},
         )
-        # Plane filters by the key; the check guards against a server that ignores the filter.
-        found = [
-            item for item in page["results"] if item.get("external_id", dedupe_key) == dedupe_key
-        ]
-        return await self._handle(found[0]) if found else None
+        return None if reply.status_code == 404 else await self._handle(reply.json())
 
     async def block(self, ticket: TicketHandle, blocked_by: TicketHandle) -> bool:
-        await self._call(
+        reply = await self._call(
             "POST",
             f"/work-items/{ticket.external_id}/relations/",
             json={"relation_type": BLOCKED_BY_RELATION, "issues": [blocked_by.external_id]},
         )
-        return True
+        return bool(reply.json())  # Plane answers 201 with [] when it dropped the blocker
 
     async def link_back(self, handle: TicketHandle, refs: BackLinks) -> None:
         raise NotImplementedError("link_back is declared and unused (MERIDIAN-145)")
 
     async def read_status(self, handle: TicketHandle) -> TicketStatus:
-        state = (await self._call("GET", f"/work-items/{handle.external_id}/"))["state"]
-        if isinstance(state, dict):
-            return _STATUS[state["group"]]
-        groups = {s["id"]: s["group"] for s in await self._all_states()}
-        return _STATUS[groups[state]]
+        state = (await self._call("GET", f"/work-items/{handle.external_id}/")).json()["state"]
+        group = state["group"] if isinstance(state, dict) else await self._group(state)
+        status = _STATUS.get(group or "")
+        if status is None:
+            state_id = state["id"] if isinstance(state, dict) else state
+            raise TrackerError(f"Plane said: unknown state {state_id}")
+        return status
 
     async def comment(self, handle: TicketHandle, text: str) -> None:
         await self._call(

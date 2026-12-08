@@ -47,6 +47,7 @@ STATES = {
         {"id": "s-cancel", "name": "Cancelled", "group": "cancelled", "sequence": 5},
     ],
 }
+NOT_FOUND = httpx.Response(404, json={"error": "The requested resource does not exist."})
 HANDLE = TicketHandle(
     host="app.plane.so",
     target="app.plane.so/acme/proj-1",
@@ -109,13 +110,33 @@ async def test_create_sends_the_key_header_the_external_id_and_the_body() -> Non
     }
 
 
-async def test_find_returns_the_handle_by_external_id() -> None:
+async def test_create_of_a_key_plane_has_returns_the_existing_work_item() -> None:
+    """Plane refuses a second work item with the same external id and source with 409 and
+    names the existing one, so a retry after a lost reply heals in one press."""
     tracker, seen = _tracker(
         {
             ("GET", f"{BASE}/"): httpx.Response(200, json=PROJECT),
-            ("GET", f"{BASE}/work-items/"): httpx.Response(
-                200, json={"next_cursor": "20:1:0", "count": 1, "results": [WORK_ITEM]}
+            ("POST", f"{BASE}/work-items/"): httpx.Response(
+                409,
+                json={
+                    "error": "Issue with the same external id and external source already exists",
+                    "id": "wi-7",
+                },
             ),
+            ("GET", f"{BASE}/work-items/wi-7/"): httpx.Response(200, json=WORK_ITEM),
+        }
+    )
+
+    assert await tracker.create(WO, TicketBody("t", "b"), dedupe_key=KEY) == HANDLE
+    assert [r.method for r in seen].count("POST") == 1
+
+
+async def test_find_returns_the_handle_by_external_id() -> None:
+    """With `external_id` and `external_source` Plane's list returns the one work item."""
+    tracker, seen = _tracker(
+        {
+            ("GET", f"{BASE}/"): httpx.Response(200, json=PROJECT),
+            ("GET", f"{BASE}/work-items/"): httpx.Response(200, json=WORK_ITEM),
         }
     )
 
@@ -126,16 +147,19 @@ async def test_find_returns_the_handle_by_external_id() -> None:
 
 
 async def test_find_returns_none_when_no_work_item_has_the_key() -> None:
-    tracker, _ = _tracker(
-        {("GET", f"{BASE}/work-items/"): httpx.Response(200, json={"count": 0, "results": []})}
-    )
+    """Plane answers 404 when no work item has the key."""
+    tracker, _ = _tracker({("GET", f"{BASE}/work-items/"): NOT_FOUND})
 
     assert await tracker.find(KEY) is None
 
 
 async def test_block_posts_the_relation_on_the_blocked_ticket_and_returns_true() -> None:
     tracker, seen = _tracker(
-        {("POST", f"{BASE}/work-items/wi-7/relations/"): httpx.Response(201, json=[[]])}
+        {
+            ("POST", f"{BASE}/work-items/wi-7/relations/"): httpx.Response(
+                201, json=[{"id": "wi-3", "sequence_id": 3, "relation_type": "blocked_by"}]
+            )
+        }
     )
     blocker = TicketHandle("app.plane.so", TARGET.target, "wi-3", "BILL-3", "https://x/3")
 
@@ -266,10 +290,61 @@ async def test_without_retry_after_the_wait_runs_to_the_reset_header(
     replies = iter(
         [
             httpx.Response(429, headers={"X-RateLimit-Reset": "1012"}),
-            httpx.Response(200, json={"results": []}),
+            NOT_FOUND,
         ]
     )
     tracker, _ = _tracker({("GET", f"{BASE}/work-items/"): lambda _: next(replies)})
 
     assert await tracker.find(KEY) is None
     assert no_sleep == [12.0]
+
+
+async def test_block_returns_false_when_plane_dropped_the_blocker() -> None:
+    tracker, _ = _tracker(
+        {("POST", f"{BASE}/work-items/wi-7/relations/"): httpx.Response(201, json=[])}
+    )
+    blocker = TicketHandle("app.plane.so", TARGET.target, "wi-3", "BILL-3", "https://x/3")
+
+    assert await tracker.block(HANDLE, blocker) is False
+
+
+async def test_a_new_state_reads_the_states_again() -> None:
+    added = {"id": "s-review", "name": "Review", "group": "started", "sequence": 6}
+    replies = iter(
+        [
+            httpx.Response(200, json=STATES),
+            httpx.Response(200, json={**STATES, "results": [*STATES["results"], added]}),
+        ]
+    )
+    item = {**WORK_ITEM, "state": "s-todo"}
+    tracker, _ = _tracker(
+        {
+            ("GET", f"{BASE}/states/"): lambda _: next(replies),
+            ("GET", f"{BASE}/work-items/wi-7/"): lambda _: httpx.Response(200, json=item),
+        }
+    )
+    assert await tracker.read_status(HANDLE) == "not_started"  # the states are now cached
+
+    item["state"] = "s-review"  # a state added in Plane after the first read
+    assert await tracker.read_status(HANDLE) == "started"
+
+
+@pytest.mark.parametrize(
+    "state", ["s-gone", {"id": "s-odd", "name": "Odd", "group": "triage"}], ids=["id", "group"]
+)
+async def test_an_unknown_state_is_a_tracker_error(state: object) -> None:
+    tracker, seen = _tracker(
+        {
+            ("GET", f"{BASE}/states/"): httpx.Response(200, json=STATES),
+            ("GET", f"{BASE}/work-items/wi-7/"): httpx.Response(
+                200, json={**WORK_ITEM, "state": state}
+            ),
+        }
+    )
+
+    with pytest.raises(TrackerError) as raised:
+        await tracker.read_status(HANDLE)
+    state_id = state["id"] if isinstance(state, dict) else state
+    assert str(raised.value) == f"Plane said: unknown state {state_id}"
+    if isinstance(state, str):
+        assert [r.url.path for r in seen].count(f"{BASE}/states/") == 2

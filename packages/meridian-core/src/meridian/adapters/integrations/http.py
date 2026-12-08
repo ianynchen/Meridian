@@ -8,7 +8,7 @@ at most 60 s, and try again, up to 3 times. Every failure becomes a
 
 import time
 from asyncio import sleep
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Final
 
 import httpx
@@ -37,10 +37,15 @@ def _wait(reply: httpx.Response) -> float:
 
 
 async def with_retry(
-    tracker: str, token: str, call: Callable[[], Awaitable[httpx.Response]]
+    tracker: str,
+    token: str,
+    call: Callable[[], Awaitable[httpx.Response]],
+    *,
+    allow: Collection[int] = (),
 ) -> httpx.Response:
-    """The successful reply of `call`; `TrackerError` otherwise. `tracker` names it in the
-    text ("Plane"); `token` is masked out of any text the tracker sends back."""
+    """The successful reply of `call`, or one whose status is in `allow`; `TrackerError`
+    otherwise. `tracker` names it in the text ("Plane"); `token` is masked out of any text
+    the tracker sends back."""
     for attempt in range(RETRIES + 1):
         try:
             reply = await call()
@@ -51,7 +56,7 @@ async def with_retry(
         if not _rate_limited(reply) or attempt == RETRIES:
             break
         await sleep(_wait(reply))
-    if reply.is_success:
+    if reply.is_success or reply.status_code in allow:
         return reply
     if reply.status_code in (401, 403) and not _rate_limited(reply):
         raise TrackerError(f"{tracker} refused the token ({reply.status_code})")
